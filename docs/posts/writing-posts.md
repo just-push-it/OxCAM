@@ -107,7 +107,9 @@ A missing method is an error naming it, so a post written for an older OxCAM fai
 new instruction rather than dropping it. A program with a G-code insert whose instruction the
 post has no method for is refused before anything is posted, with the insert's name and the
 method to add ("the post has no handler 'raw' for the raw G-code of the G-code insert 'Pallet
-change': add a 'raw' method to the post, or turn the insert off"). The Fanuc base has both. Methods must finish before they return (no `async`).
+change': add a 'raw' method to the post, or turn the insert off"). The Fanuc base has both.
+After `raw`, the engine calls `forgetModes()` when the post has one, so the post states its modes
+again after code it did not write. Methods must finish before they return (no `async`).
 
 ## Rules posts run under
 

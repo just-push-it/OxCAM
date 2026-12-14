@@ -37,6 +37,9 @@ public:
     /// The snippet Insert took (Mode::Choose), as saved in the library.
     const std::optional<document::Snippet>& chosen() const { return chosen_; }
 
+    /// Closes it once unsaved edits are saved or dropped (settleEdits); stays open on Cancel.
+    void reject() override;
+
 private:
     void reload(const std::string& select = {});
     void showSnippet(int row);

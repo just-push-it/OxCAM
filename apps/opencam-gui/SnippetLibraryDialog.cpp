@@ -146,7 +146,9 @@ SnippetLibraryDialog::SnippetLibraryDialog(Mode mode, QWidget* parent)
             list_->setCurrentRow(current_);
             return;
         }
-        showSnippet(row);
+        // Saving reloads the list, which may sort the snippets differently: the row the user
+        // went to is the current one again, found by its id.
+        showSnippet(list_->currentRow());
     });
     connect(name_, &QLineEdit::textEdited, this, &SnippetLibraryDialog::markEdited);
     connect(description_, &QLineEdit::textEdited, this, &SnippetLibraryDialog::markEdited);
@@ -213,12 +215,18 @@ void SnippetLibraryDialog::reload(const std::string& select) {
             row = static_cast<int>(i);
         }
     }
-    loading_ = false;
-    current_ = -1;
+    // Still loading: the row's change is not a move of the user's that settles edits.
     list_->setCurrentRow(row);
-    if (row < 0) {
-        showSnippet(-1);
+    loading_ = false;
+    showSnippet(row);
+}
+
+void SnippetLibraryDialog::reject() {
+    // Close, Cancel and Escape: unsaved edits are saved or dropped first, or the dialog stays.
+    if (!settleEdits()) {
+        return;
     }
+    QDialog::reject();
 }
 
 void SnippetLibraryDialog::showSnippet(int row) {
@@ -308,6 +316,7 @@ bool SnippetLibraryDialog::saveEdited() {
                              tr("The snippet was not saved: %1").arg(qs(e.what())));
         return false;
     }
+    dirty_ = false;
     reload(s.id);
     return true;
 }
@@ -381,7 +390,13 @@ void SnippetLibraryDialog::removeSelected() {
         QMessageBox::Yes) {
         return;
     }
-    SnippetLibrary::remove(s.id);
+    try {
+        SnippetLibrary::remove(s.id);
+    } catch (const Error& e) {
+        QMessageBox::warning(this, tr("Snippet Library"),
+                             tr("The snippet was not deleted: %1").arg(qs(e.what())));
+        return;
+    }
     dirty_ = false;
     reload();
 }

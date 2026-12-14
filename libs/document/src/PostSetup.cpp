@@ -25,6 +25,7 @@
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <optional>
 
 namespace ocam::document {
 namespace {
@@ -632,6 +633,9 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
     }
     const Setup* const programSetup = setup;
     std::vector<post::PostJob> jobs;
+    // Where the last toolpath left the tool, for a dwell insert's place in the verification; none
+    // before the first one and after raw code.
+    std::optional<Vec3> lastEnd;
     for (const Setup* inSetup : inProgram) {
         Setup placed;
         try {
@@ -661,6 +665,21 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                 if (isNcInsert(op.type)) {
                     // An NC insert (DL-0122): its instruction between the operations around it.
                     jobs.push_back(insertJob(project, *setup, op, name));
+                    const post::NcInstr& insert = *jobs.back().insert;
+                    if (insert.op == post::NcOp::Raw) {
+                        lastEnd.reset();
+                    } else if (insert.op == post::NcOp::Dwell && lastEnd) {
+                        // Verified as a dwell where the last toolpath ended: the insert comes
+                        // before the next operation's link.
+                        toolpath::Toolpath dwell;
+                        dwell.start = *lastEnd;
+                        toolpath::Move pause;
+                        pause.kind = toolpath::MoveKind::Dwell;
+                        pause.end = *lastEnd;
+                        pause.dwell = insert.dwell;
+                        dwell.moves.push_back(pause);
+                        out.toolpaths.push_back(std::move(dwell));
+                    }
                     continue;
                 }
                 ProgressRange range(progress, i / count, (i + 1) / count);
@@ -787,6 +806,12 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                     job.tool = ncTool(*tool, holder);
                 }
                 jobs.push_back(std::move(job));
+                lastEnd = solved.path.start;
+                for (const toolpath::Move& m : solved.path.moves) {
+                    if (m.kind != toolpath::MoveKind::Dwell) {
+                        lastEnd = m.end;
+                    }
+                }
                 out.toolpaths.push_back(std::move(solved.path));
             } catch (const OperationCancelled&) {
                 throw;

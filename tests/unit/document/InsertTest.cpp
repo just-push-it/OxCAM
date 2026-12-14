@@ -125,6 +125,23 @@ TEST_CASE("snippets fill their placeholders", "[inserts]") {
     empty.parameters.front().defaultValue.clear();
     CHECK_THROWS_WITH(fillSnippet(empty, Json::object()), ContainsSubstring("has no value"));
 
+    // A value in a comment cannot close it and put words outside; outside, it is G-code.
+    Snippet note;
+    note.id = "note";
+    note.name = "Note";
+    note.text = "({message})\n{code} ; {tail}\nM01";
+    note.parameters = {SnippetParameter{"message", "Message", false, "CHECK"},
+                       SnippetParameter{"code", "Code", false, "M05"},
+                       SnippetParameter{"tail", "Tail", false, "END"}};
+    CHECK(fillSnippet(note, Json::object()) == "(CHECK)\nM05 ; END\nM01");
+    CHECK_THROWS_WITH(fillSnippet(note, Json{{"message", "CHECK ) M03 S12000 ("}}),
+                      ContainsSubstring("'Message' is in a comment"));
+    CHECK_THROWS_WITH(fillSnippet(note, Json{{"message", "A\nM03"}}),
+                      ContainsSubstring("'Message' is in a comment"));
+    CHECK_THROWS_WITH(fillSnippet(note, Json{{"tail", "X\nM03"}}),
+                      ContainsSubstring("'Tail' is in a comment"));
+    CHECK(fillSnippet(note, Json{{"code", "G0 X1 (MOVE)"}}) == "(CHECK)\nG0 X1 (MOVE) ; END\nM01");
+
     CHECK(snippetProblem(s).empty());
     Snippet bad = s;
     bad.id = "Pallet Change";
@@ -142,6 +159,27 @@ TEST_CASE("snippets fill their placeholders", "[inserts]") {
     newer.text += "\nM01";
     CHECK(libraryIsNewer(newer, s));
     CHECK_FALSE(libraryIsNewer(s, newer));
+    // Changed and saved again in the same second as the project's copy: still an update.
+    Snippet sameSecond = newer;
+    sameSecond.text += "\nM00";
+    CHECK(libraryIsNewer(sameSecond, newer));
+    CHECK_FALSE(libraryIsNewer(newer, newer));
+}
+
+TEST_CASE("a snippet file's fields have their types", "[inserts]") {
+    Json j = snippetFileJson(pallet());
+    j["machine_specific"] = "yes";
+    // A Parse error naming the file, as the library and the import catch, not a JSON type error.
+    try {
+        (void)snippetFromJson(j, "pallet.json");
+        FAIL("a machine_specific of \"yes\" reads");
+    } catch (const Error& e) {
+        CHECK(e.code() == ErrorCode::Parse);
+        CHECK_THAT(e.what(),
+                   ContainsSubstring("pallet.json") && ContainsSubstring("machine_specific"));
+    }
+    j["machine_specific"] = true;
+    CHECK(snippetFromJson(j, "pallet.json").machineSpecific);
 }
 
 TEST_CASE("a snippet library is a folder of files", "[inserts]") {
@@ -167,6 +205,14 @@ TEST_CASE("a snippet library is a folder of files", "[inserts]") {
         std::any_of(read.begin(), read.end(), [](const Snippet& s) { return s.machineSpecific; }));
     removeSnippetFile(folder, "pallet-change");
     CHECK(loadSnippetFolder(folder).size() == exampleSnippets().size());
+    removeSnippetFile(folder, "pallet-change"); // not there: nothing to do
+    // A folder that cannot be listed is said, not an empty library without a word.
+    std::vector<std::string> missing;
+    CHECK(loadSnippetFolder(folder / "not-there", &missing).empty());
+    CHECK(missing.size() == 1);
+    // A snippet that cannot be deleted is said: here a folder in the place of the file.
+    std::filesystem::create_directories(folder / "stuck.json" / "inside");
+    CHECK_THROWS_AS(removeSnippetFile(folder, "stuck"), Error);
     std::filesystem::remove_all(folder);
 }
 
@@ -213,6 +259,11 @@ TEST_CASE("a program with inserts back-plots as its toolpaths", "[inserts]") {
     options.machine = &machineFor(f.doc.project(), f.setup());
     options.skip = out.rawText;     // "#{var}=1" is the user's
     CHECK(out.rawText.size() == 2); // the conveyor's M31 and the pallet change
+    // A, the dwell where A ended (verified with its seconds), B.
+    REQUIRE(out.toolpaths.size() == 3);
+    REQUIRE(out.toolpaths[1].moves.size() == 1);
+    CHECK(out.toolpaths[1].moves.front().kind == toolpath::MoveKind::Dwell);
+    CHECK(out.toolpaths[1].moves.front().dwell == 2.0);
     const post::BackplotResult plotted = post::backplot(out.gcode, options);
     double deviation = 0.0;
     const auto diff = post::compareBackplot(out.toolpaths, plotted.path, 0.0015, &deviation);

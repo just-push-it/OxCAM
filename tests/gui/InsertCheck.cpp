@@ -60,10 +60,24 @@ int checkInserts(MainWindow& window) {
         return d.project().findSetup(setupId)->operations;
     };
 
-    // A library of its own: a new folder gets the examples.
+    // A library of its own: a new folder gets the examples. The setting is put back however the
+    // check ends (run without --settings-dir, it is the user's).
+    const QString libraryKey = QStringLiteral("snippetLibraryFolder");
+    const QVariant libraryBefore = QSettings().value(libraryKey);
+    struct RestoreLibrary {
+        QString key;
+        QVariant value;
+        ~RestoreLibrary() {
+            QSettings settings;
+            if (value.isValid()) {
+                settings.setValue(key, value);
+            } else {
+                settings.remove(key);
+            }
+        }
+    } restoreLibrary{libraryKey, libraryBefore};
     QTemporaryDir dir;
-    QSettings().setValue(QStringLiteral("snippetLibraryFolder"),
-                         dir.filePath(QStringLiteral("snippets")));
+    QSettings().setValue(libraryKey, dir.filePath(QStringLiteral("snippets")));
     const auto examples = SnippetLibrary::load();
     expect(examples.size() == document::exampleSnippets().size(),
            "a new library has the example snippets");
@@ -144,7 +158,8 @@ int checkInserts(MainWindow& window) {
     expect(lastCut != std::string::npos && lastCut < m01,
            "the inserts come after the last operation's cuts");
 
-    // The library's copy changed: the page offers it.
+    // The library's copy changed: the page offers it, also when saved in the same second as the
+    // project's copy (the library's is then the later one).
     document::Snippet changed = *saved;
     changed.text = "(CHECK {what} AGAIN)\nM01";
     SnippetLibrary::save(changed);
@@ -166,7 +181,32 @@ int checkInserts(MainWindow& window) {
         expect(panel->findChild<QPushButton*>(QStringLiteral("insertUpdateSnippet")) == nullptr,
                "then it is not offered any more");
     }
-    QSettings().remove(QStringLiteral("snippetLibraryFolder"));
+
+    // Ctrl+S with the focus still in a raw insert's G-code: what is typed is saved with it.
+    const Command* raw = window.commands().find(QStringLiteral("operation.nc_insert.raw"));
+    const Command* save = window.commands().find(QStringLiteral("file.save"));
+    expect(raw && raw->action && save && save->action, "the raw G-code and Save commands");
+    if (raw && raw->action && save && save->action) {
+        raw->action->trigger();
+        settle();
+        const Uuid rawId = operations().back().id;
+        probe.selectOperationById(rawId);
+        settle();
+        auto* text = panel->findChild<QPlainTextEdit*>(QStringLiteral("insertText"));
+        expect(text != nullptr, "the raw insert's page has its G-code");
+        QTemporaryDir saveDir;
+        if (text && saveDir.isValid()) {
+            probe.saveAs(std::filesystem::path(
+                saveDir.filePath(QStringLiteral("inserts.ocam")).toStdU16String()));
+            text->setPlainText(QStringLiteral("M31\nM32")); // typed: the field not left
+            save->action->trigger();
+            settle();
+            const document::Operation* op = d.project().findOperation(rawId);
+            expect(op && op->parameters.contains("text") && op->parameters.at("text") == "M31\nM32",
+                   "Save keeps the G-code typed in the field");
+            expect(!d.isModified(), "and it is in the file saved");
+        }
+    }
     return failed;
 }
 

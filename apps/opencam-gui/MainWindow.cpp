@@ -2054,6 +2054,7 @@ void MainWindow::openProject(const QString& path) {
 }
 
 bool MainWindow::save() {
+    panel_->commitTyping(); // Ctrl+S with the focus in a field: what is typed is saved too
     if (!doc_->path()) {
         return saveAs();
     }
@@ -2070,6 +2071,7 @@ bool MainWindow::save() {
 }
 
 bool MainWindow::saveAs() {
+    panel_->commitTyping();
     QString path = QFileDialog::getSaveFileName(this, tr("Save project"),
                                                 QString::fromStdString(doc_->project().name) +
                                                     QStringLiteral(".ocam"),
@@ -2093,6 +2095,9 @@ bool MainWindow::saveAs() {
 }
 
 bool MainWindow::maybeSave() {
+    if (doc_ && panel_) {
+        panel_->commitTyping();
+    }
     if (!doc_ || !doc_->isModified()) {
         return true;
     }

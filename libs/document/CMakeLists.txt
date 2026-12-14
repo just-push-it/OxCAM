@@ -59,8 +59,6 @@ ocam_add_library(document
 
 ocam_embed_text(ocam_document snippetOptionalStopCheck
                 ${PROJECT_SOURCE_DIR}/data/snippets/optional-stop-check.json)
-ocam_embed_text(ocam_document snippetDwellMilliseconds
-                ${PROJECT_SOURCE_DIR}/data/snippets/dwell-milliseconds.json)
 ocam_embed_text(ocam_document snippetChipConveyorOn
                 ${PROJECT_SOURCE_DIR}/data/snippets/chip-conveyor-on.json)
 ocam_embed_text(ocam_document snippetChipConveyorOff

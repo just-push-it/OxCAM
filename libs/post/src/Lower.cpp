@@ -231,7 +231,9 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
                 liveKnown = !options.latheApproach; // a mill has no live tool to state
             }
             if (job.insert->op == NcOp::Raw) {
+                // It may change the tool too: the next operation loads its own.
                 stateUnknown = true;
+                currentTool = -1;
                 currentOffset = -1;
                 currentIndex.reset();
                 lastEnd.reset();

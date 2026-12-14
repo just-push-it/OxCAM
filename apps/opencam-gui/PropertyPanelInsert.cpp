@@ -15,6 +15,7 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/strategies/Common.hpp>
 
+#include <QApplication>
 #include <QComboBox>
 #include <QEvent>
 #include <QFontDatabase>
@@ -22,6 +23,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <functional>
@@ -60,6 +62,18 @@ private:
 };
 
 } // namespace
+
+void PropertyPanel::commitTyping() {
+    // A line edit keeps its text at editingFinished: Return, or leaving it.
+    if (auto* line = qobject_cast<QLineEdit*>(QApplication::focusWidget());
+        line && isAncestorOf(line) && line->isModified()) {
+        line->setModified(false);
+        emit line->editingFinished();
+    }
+    if (commitInsertText_) {
+        commitInsertText_();
+    }
+}
 
 void PropertyPanel::buildInsert(QFormLayout* form, const document::Operation& op) {
     // A G-code insert (issue #247, DL-0122): what it puts into the program, written as shown.
@@ -147,15 +161,22 @@ void PropertyPanel::buildInsert(QFormLayout* form, const document::Operation& op
         monospace(text);
         text->setToolTip(tr("Written to the program exactly as it is here, one block per line "
                             "(numbered if the program numbers its blocks)"));
-        // Kept when the field is left: each key is not an edit of its own.
-        new FocusOutWatch(text, [edit, text] {
-            const std::string now = ss(text->toPlainText());
+        // Kept when the field is left (each key is not an edit of its own), and before a save.
+        const QPointer<QPlainTextEdit> field(text);
+        const std::string shown = textOf("text");
+        const auto keep = [edit, field, shown] {
+            if (!field || ss(field->toPlainText()) == shown) {
+                return;
+            }
+            const std::string now = ss(field->toPlainText());
             edit("Change G-code", [&](document::Operation& o) {
                 if (!o.parameters.contains("text") || o.parameters.at("text") != now) {
                     o.parameters["text"] = now;
                 }
             });
-        });
+        };
+        new FocusOutWatch(text, keep);
+        commitInsertText_ = keep;
         form->addRow(tr("G-code"), text);
         note(tr("Counts as 0 s in the cycle time, and the simulation and collision checks pass "
                 "over it. After it the program does not know where the machine is: it goes to "

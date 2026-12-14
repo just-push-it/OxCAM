@@ -1047,8 +1047,15 @@ PostResult PostScript::run(const NcProgram& program, const Json& optionValues,
         }
         const std::size_t before = box.output.text.size();
         box.callAtom(post, handler.atom, handler.name, arg);
-        if (instruction.op == NcOp::Raw && box.output.text.size() > before) {
-            rawText.emplace_back(before, box.output.text.size());
+        if (instruction.op == NcOp::Raw) {
+            // Only the user's code is left out of the verification: the post's own blocks after
+            // it (forgetModes: the safe start again) are its modes from then on.
+            if (box.output.text.size() > before) {
+                rawText.emplace_back(before, box.output.text.size());
+            }
+            if (const JSAtom forget = box.atom("forgetModes"); box.hasFunction(post, forget)) {
+                box.callAtom(post, forget, "forgetModes", arg);
+            }
         }
     }
     box.program = nullptr;

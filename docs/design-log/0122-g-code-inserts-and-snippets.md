@@ -57,14 +57,18 @@ coolant and a lathe's live tool as unknown: the next operation states each of th
 when its values are the same. The work offset, tool and position are left as they were: a stop
 does not move the machine.
 
-**State after raw code.** Raw code may move an axis, change the work offset, turn a rotary
-table, cancel the tool length, change modes. After it, besides what a stop forgets, lowering
-forgets the work offset, the rotary position and the tool length, and the next link starts from
-`LinkFrom::unknown`: it goes to the machine's Z reference (`home_z`) before anything moves, then
-states the offset and the index, rapids over the start, and comes down with `tool_length` (G43)
-as after a tool change. The Fanuc base's `raw` writes the lines and then `forgetModes()`: the
-safe start block again (plane, units, compensation and cycles off, absolute, feed per minute)
-and its modal memory cleared, so every word is written again.
+**State after raw code.** Raw code may move an axis, change the tool or the work offset, turn a
+rotary table, cancel the tool length, change modes, turn a coolant on. After it, besides what a
+stop forgets, lowering forgets the tool, the work offset, the rotary position and the tool
+length, and the next link starts from `LinkFrom::unknown`: it goes to the machine's Z reference
+(`home_z`) before anything moves, loads the operation's tool (also when it is the one from
+before: a tool length applied to another tool would crash), states the offset and the index,
+rapids over the start, and comes down with `tool_length` (G43). The Fanuc base's `raw` writes
+the lines; the engine then calls the post's `forgetModes()`: the safe start block again (plane,
+units, compensation and cycles off, absolute, feed per minute), its modal memory cleared so
+every word is written again, and the coolant unknown, so the next coolant instruction turns the
+coolant off first. After a stop the coolants that were on may still be on (M01 with the switch
+off): the next coolant instruction turns off those it does not want.
 
 **Snippets.** A snippet is a template, not a link: an insert copies the snippet it uses into the
 project (`Project::snippets`, the `snippet.add/set/remove` commands), so the project posts the
@@ -72,19 +76,29 @@ same on another computer or after the library changes, as `Project::posts` do fo
 library is a folder of files (`<id>.json`, `{"format": "oxcam-snippet", "version": 1, name,
 description, text, parameters, machine_specific, modified}`), `snippets` in OxCAM's application
 data like the post library, edited in Tools > Snippet Library (new, edit, delete, duplicate,
-import, export). A new library gets four examples; three are marked as for one machine, because
-their M-codes are Haas's. When the library's copy was saved after the project's and differs from
+import, export). A new library gets three examples; two are marked as for one machine, because
+their M-codes are Haas's. There is no dwell example: a `G4 P{ms}` snippet writes a decimal point
+when the value has one, and a Haas reads `P1000.0` as seconds; the Dwell insert gets its block
+from the post, which knows the machine's form. When the library's copy was saved after the project's and differs from
 it, the insert's page offers **Update From Library**, which replaces the project's copy for every
 insert that uses it. A snippet an insert uses cannot be removed from the project.
 
 Placeholders are `{key}` where `key` is a parameter's key; other braces (a macro's `#{var}`, a
-comment's braces) are written as they are, so a snippet does not need escapes. A number
-parameter is checked to be a number; the value is still written as typed.
+comment's braces) are written as they are, so a snippet does not need escapes. The key decides:
+`{var}` is a placeholder wherever it is when the snippet has a parameter `var`, a macro's
+`#{var}` included, so a snippet that uses braces in its macros names its parameters differently.
+A number parameter is checked to be a number; the value is still written as typed, decimal
+point included. A placeholder inside a comment (after an unclosed `(` or a `;` on its line)
+takes no parenthesis and no line break, so its value cannot close the comment and put words
+outside it.
 
 **Verification.** The posted program's raw text is the user's and may be anything the control
 takes (macro variables, M-codes with any words). The engine records which output bytes the `raw`
 handler wrote, and the back-plot leaves them out (`BackplotOptions::skip`); the rest is
-verified as before.
+verified as before, `forgetModes()`'s safe start included (it is called after the range, so the
+back-plot sees the modes it sets, G94 after inverse time). A dwell insert is verified as a dwell
+of its seconds where the last toolpath ended; after raw code, where that is is not known, so a
+dwell there is not checked.
 
 ## Sources
 

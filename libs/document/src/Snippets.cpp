@@ -15,7 +15,6 @@
 
 namespace ocam::embedded {
 extern const std::string_view snippetOptionalStopCheck;
-extern const std::string_view snippetDwellMilliseconds;
 extern const std::string_view snippetChipConveyorOn;
 extern const std::string_view snippetChipConveyorOff;
 } // namespace ocam::embedded
@@ -51,6 +50,23 @@ template <typename F> void forEachPlaceholder(std::string_view text, F&& f) {
             f(at, key);
         }
     }
+}
+
+/// Whether `at` in `text` is inside a comment of its line: after an unclosed '(' or a ';'.
+bool inComment(std::string_view text, std::size_t at) {
+    const std::size_t lineStart = text.rfind('\n', at == 0 ? 0 : at - 1);
+    bool open = false;
+    for (std::size_t k = lineStart == std::string_view::npos ? 0 : lineStart + 1; k < at; ++k) {
+        if (text[k] == ';' && !open) {
+            return true;
+        }
+        if (text[k] == '(') {
+            open = true;
+        } else if (text[k] == ')') {
+            open = false;
+        }
+    }
+    return open;
 }
 
 /// `text` without '\r', without trailing empty lines and trailing blanks of its lines.
@@ -305,6 +321,13 @@ std::string fillSnippet(const Snippet& snippet, const Json& values) {
                                         "page",
                                         snippet.name, label));
         }
+        // A value in a comment stays in it: no parenthesis to close it and put words outside,
+        // no new line. Values outside comments are G-code, written as typed.
+        if (inComment(text, at) && value.find_first_of("()\n\r") != std::string::npos) {
+            throw userError(fmt::format("snippet '{}': '{}' is in a comment: it cannot have "
+                                        "parentheses or line breaks",
+                                        snippet.name, label));
+        }
         if (p->number && !isNumber(value)) {
             throw userError(fmt::format("snippet '{}': '{}' is a number, not '{}'", snippet.name,
                                         label, value));
@@ -419,7 +442,12 @@ Snippet snippetFromJson(const Json& j, std::string_view source) {
     s.text = text(j, "text");
     s.description = text(j, "description");
     s.modified = text(j, "modified");
-    s.machineSpecific = j.value("machine_specific", false);
+    if (j.contains("machine_specific")) {
+        if (!j.at("machine_specific").is_boolean()) {
+            throw bad("'machine_specific' is true or false");
+        }
+        s.machineSpecific = j.at("machine_specific").get<bool>();
+    }
     if (j.contains("parameters")) {
         if (!j.at("parameters").is_array()) {
             throw bad("'parameters' is a list");
@@ -451,9 +479,31 @@ Snippet snippetFromJson(const Json& j, std::string_view source) {
 std::vector<Snippet> loadSnippetFolder(const std::filesystem::path& folder,
                                        std::vector<std::string>* problems) {
     std::vector<Snippet> out;
+    const auto say = [&](const std::string& what) {
+        if (problems) {
+            problems->push_back(what);
+        }
+    };
+    const auto pathText = [](const std::filesystem::path& p) {
+        const std::u8string text = p.u8string();
+        return std::string(text.begin(), text.end());
+    };
     std::error_code ec;
-    for (const auto& item : std::filesystem::directory_iterator(folder, ec)) {
-        if (!item.is_regular_file() || item.path().extension() != ".json") {
+    std::filesystem::directory_iterator it(folder, ec);
+    if (ec) {
+        say(fmt::format("{}: {}", pathText(folder), ec.message()));
+        return out;
+    }
+    for (; it != std::filesystem::directory_iterator(); it.increment(ec)) {
+        if (ec) {
+            break;
+        }
+        const std::filesystem::directory_entry& item = *it;
+        std::error_code statusError;
+        if (!item.is_regular_file(statusError) || item.path().extension() != ".json") {
+            if (statusError && item.path().extension() == ".json") {
+                say(fmt::format("{}: {}", pathText(item.path().filename()), statusError.message()));
+            }
             continue;
         }
         const std::u8string stem = item.path().stem().u8string();
@@ -468,10 +518,11 @@ std::vector<Snippet> loadSnippetFolder(const std::filesystem::path& folder,
             }
             out.push_back(std::move(s));
         } catch (const Error& e) {
-            if (problems) {
-                problems->push_back(e.what());
-            }
+            say(e.what());
         }
+    }
+    if (ec) {
+        say(fmt::format("{}: {}", pathText(folder), ec.message()));
     }
     std::sort(out.begin(), out.end(), [](const Snippet& a, const Snippet& b) {
         return a.name != b.name ? a.name < b.name : a.id < b.id;
@@ -492,12 +543,17 @@ void removeSnippetFile(const std::filesystem::path& folder, std::string_view id)
     std::filesystem::path file = folder;
     file /= std::filesystem::path(std::u8string(id.begin(), id.end()) + u8".json");
     std::error_code ec;
-    std::filesystem::remove(file, ec);
+    std::filesystem::remove(file, ec); // a file that is not there: false, and no error
+    if (ec) {
+        const std::u8string text = file.u8string();
+        throw Error(ErrorCode::Io,
+                    fmt::format("cannot delete {}: {}", std::string(text.begin(), text.end()),
+                                ec.message()));
+    }
 }
 
 std::vector<Snippet> exampleSnippets() {
     return {exampleFrom(embedded::snippetOptionalStopCheck, "optional-stop-check"),
-            exampleFrom(embedded::snippetDwellMilliseconds, "dwell-milliseconds"),
             exampleFrom(embedded::snippetChipConveyorOn, "chip-conveyor-on"),
             exampleFrom(embedded::snippetChipConveyorOff, "chip-conveyor-off")};
 }
@@ -534,7 +590,9 @@ bool libraryIsNewer(const Snippet& library, const Snippet& inProject) {
     Snippet b = inProject;
     a.modified.clear();
     b.modified.clear();
-    return library.modified > inProject.modified && !(a == b);
+    // Saved in the same second as the project's copy but different: the library's is the later
+    // one, as the project's copy only changes by copying the library's.
+    return library.modified >= inProject.modified && !(a == b);
 }
 
 } // namespace ocam::document

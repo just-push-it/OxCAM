@@ -333,12 +333,16 @@ export default class HaasClassicMill extends FanucMill {
     const want = coolantsOf(i);
     const codes = want.map((c) => this.coolantOnCode(c));
     const on = this.coolantState;
-    if (want.length === on.length && want.every((c) => on.includes(c))) {
+    // After a stop or raw code (the base's coolantsUnsure), what may still be on; null: any.
+    const unsure = this.coolantsUnsure;
+    this.coolantsUnsure = undefined;
+    const mayBeOn = unsure === undefined ? on : unsure ?? Object.keys(COOLANT_OFF);
+    if (unsure === undefined && want.length === on.length && want.every((c) => on.includes(c))) {
       return;
     }
     this.flushPending();
     const offCodes = [];
-    for (const c of on) {
+    for (const c of mayBeOn) {
       if (!want.includes(c) && !offCodes.includes(COOLANT_OFF[c])) offCodes.push(COOLANT_OFF[c]);
     }
     for (const code of offCodes) out.block(code);
@@ -422,10 +426,14 @@ export default class HaasClassicMill extends FanucMill {
       this.note(i.message);
     }
     out.block(i.optional ? "M01" : "M00");
+    if (this.coolantsUnsure === undefined) {
+      this.coolantsUnsure = this.coolantState; // on, or stopped with the switch on
+    }
     this.coolantState = [];
   }
 
-  /// After raw G-code: the base's safe start, and the coolants written again when wanted.
+  /// After raw G-code: the base's safe start, and any coolant turned off before the next one
+  /// (the base's coolantsUnsure is null).
   forgetModes() {
     super.forgetModes();
     this.coolantState = [];

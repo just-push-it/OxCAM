@@ -61,9 +61,10 @@ std::string insertSummary(const Project& project, const Operation& op);
 std::vector<std::string> placeholdersIn(std::string_view text);
 
 /// The text with each placeholder of a parameter replaced by its value in `values` ({key: text}),
-/// else its default. Braces that are not a parameter's placeholder stay as they are. Throws
-/// Error(InvalidArgument) for a number parameter whose value is not a number, or a parameter
-/// with no value.
+/// else its default. Braces that are not a parameter's placeholder stay as they are; a parameter's
+/// key in braces is always its placeholder, a macro's `#{key}` included. Throws
+/// Error(InvalidArgument) for a number parameter whose value is not a number, a parameter with
+/// no value, or a value with a parenthesis or a line break where the placeholder is in a comment.
 std::string fillSnippet(const Snippet& snippet, const Json& values);
 
 /// What is wrong with a snippet (empty: nothing): its id, name, parameter keys.
@@ -79,12 +80,13 @@ inline constexpr int kSnippetFileVersion = 1;
 Json snippetFileJson(const Snippet& snippet);
 
 /// The snippets of a library folder ("<id>.json" files; the id is the file name), by name.
-/// Files that do not read are said in `problems` and left out.
+/// Files that do not read, and a folder that cannot be listed, are said in `problems`; such files
+/// are left out.
 std::vector<Snippet> loadSnippetFolder(const std::filesystem::path& folder,
                                        std::vector<std::string>* problems = nullptr);
 /// Writes `<folder>/<id>.json`. Throws Error(InvalidArgument) for a snippet with a problem.
 void saveSnippetFile(const std::filesystem::path& folder, const Snippet& snippet);
-/// Deletes `<folder>/<id>.json` (nothing when it is not there).
+/// Deletes `<folder>/<id>.json` (nothing when it is not there). Throws Error(Io) when it cannot.
 void removeSnippetFile(const std::filesystem::path& folder, std::string_view id);
 
 /// The example snippets OxCAM ships (data/snippets), for a new library.
@@ -94,8 +96,8 @@ std::vector<Snippet> exampleSnippets();
 /// '-' between words, numbered when needed ("pallet-change-2").
 std::string snippetIdFor(std::string_view name, const std::vector<Snippet>& taken);
 
-/// Whether the library's copy of a snippet is newer than the project's: saved later, and
-/// different.
+/// Whether the library's copy of a snippet is newer than the project's: different, and saved
+/// later or in the same second (the project's copy only changes by copying the library's).
 bool libraryIsNewer(const Snippet& library, const Snippet& inProject);
 
 } // namespace ocam::document

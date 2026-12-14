@@ -145,12 +145,18 @@ TEST_CASE("inserts are instructions in their place, named for messages", "[post]
     }
     SECTION("after raw code everything is stated again, Z homed first") {
         const std::vector<NcOp> next = after(program, NcOp::Raw);
-        CHECK(next.at(1) == NcOp::HomeZ); // after operation_begin
+        // Raw code may have changed the tool: the operation loads its own again, Z home first
+        // (after the coolant and spindle stop of a tool change).
+        const auto home = std::find(next.begin(), next.end(), NcOp::HomeZ);
+        const auto change = std::find(next.begin(), next.end(), NcOp::ToolChange);
+        REQUIRE(home != next.end());
+        REQUIRE(change != next.end());
+        CHECK(home < change);
+        CHECK(std::find(next.begin(), home, NcOp::Rapid) == home); // nothing moves before
         CHECK(has(next, NcOp::WorkOffset));
         CHECK(has(next, NcOp::ToolLength));
         CHECK(has(next, NcOp::Spindle));
         CHECK(has(next, NcOp::Coolant));
-        CHECK_FALSE(has(next, NcOp::ToolChange)); // the same tool stays in
     }
     SECTION("raw code after the last cut comes after the coolant and spindle stop") {
         const auto raw = std::find_if(program.instrs.rbegin(), program.instrs.rend(),
@@ -225,17 +231,19 @@ TEST_CASE("every built-in mill post writes every kind of insert", "[post][insert
         p = at(text, "(SECOND SIDE)", p);
         const std::size_t raw = at(text, "M31", p);
         const std::size_t macro = at(text, "G65 P9832 A1.", raw);
-        // Then the safe start, Z home, the work offset, the tool length, the spindle and coolant
-        // again before the next cut, with no tool change.
+        // Then the safe start, Z home, the tool again (raw code may have changed it), the work
+        // offset, the tool length, the spindle and coolant again before the next cut.
         const std::size_t safe = at(
             text, haas ? "G00 G17 G21 G40 G49 G80 G90 G94" : "G17 G21 G40 G49 G80 G90 G94", macro);
         const std::size_t again = at(text, "(FINISH AGAIN)", safe);
-        CHECK(text.find("M06", safe) == std::string::npos);
         const std::size_t home = at(text, haas ? "G28 Z0." : "G91 G28 Z0.", again);
-        const std::size_t offset = at(text, "G54", home);
+        const std::size_t tool = at(text, "T2 M06", home);
+        const std::size_t offset = at(text, "G54", tool);
         const std::size_t length = at(text, "G43 H2", offset);
         at(text, "M03", home);
         const std::size_t coolant = at(text, "M08", home);
+        // Any coolant may be on after raw code: off before it is turned on again.
+        CHECK(text.rfind("M09", coolant) > macro);
         const std::size_t firstCut = at(text, "G1", std::max(length, coolant));
         CHECK(firstCut > length);
         // The raw code after the last cut: after the coolant and spindle stop.
@@ -274,6 +282,35 @@ TEST_CASE("every built-in lathe post writes every kind of insert", "[post][inser
     }
 }
 
+TEST_CASE("a coolant left on by a stop or raw code is turned off when not wanted",
+          "[post][inserts]") {
+    PostJob dry = cut("DRY", 1, false);
+    dry.path.coolant = tooling::Coolant::Off;
+    PostJob mist = cut("MIST", 1, false);
+    mist.path.coolant = tooling::Coolant::Mist;
+    for (const char* id : {"fanuc-generic-mill", "haas-classic-mill"}) {
+        INFO(id);
+        const PostScript& post = builtinPost(id);
+        // M01 with the switch off leaves the flood on: the dry cut turns it off.
+        std::string text = postJobs(
+            {cut("WET", 1, false), insert("Check", NcOp::Stop, "", true), dry}, post, "P", 1000);
+        std::size_t stop = at(text, "M01");
+        CHECK(text.find("M09", stop) < at(text, "G1", at(text, "(DRY)", stop)));
+        // Raw code may turn on any coolant: off before the dry cut too.
+        text =
+            postJobs({cut("WET", 1, false), insert("Raw", NcOp::Raw, "M8"), dry}, post, "P", 1000);
+        const std::size_t raw = at(text, "M8\n", at(text, "(WET)"));
+        CHECK(text.find("M09", raw) < at(text, "G1", at(text, "(DRY)", raw)));
+        if (std::string(id) != "haas-classic-mill") {
+            // Mist after raw code: flood (which it may have turned on) off first, then mist.
+            text = postJobs({cut("WET", 1, false), insert("Raw", NcOp::Raw, "M8"), mist}, post, "P",
+                            1000);
+            const std::size_t m07 = at(text, "M07", at(text, "(MIST)"));
+            CHECK(text.rfind("M09", m07) > at(text, "(MIST)"));
+        }
+    }
+}
+
 TEST_CASE("raw code is written as typed, one block per line, numbered as the post's own",
           "[post][inserts]") {
     const PostScript post = millWith("this.lineNumbers = { start: 10, step: 10, max: 99999 };");
@@ -285,6 +322,23 @@ TEST_CASE("raw code is written as typed, one block per line, numbered as the pos
     CHECK_THAT(text, ContainsSubstring("/N"));
     CHECK_THAT(text, ContainsSubstring(" M01\n"));
     CHECK_THAT(text, ContainsSubstring(" #100=#100+1\n"));
+}
+
+TEST_CASE("the raw range is the user's code, not the post's safe start after it",
+          "[post][inserts]") {
+    const PostScript& post = mill();
+    const NcProgram program =
+        lower({cut("A", 1, false), insert("R", NcOp::Raw, "M31\n#100=1"), cut("B", 1, false)}, "P",
+              1000, lowerOptionsFor(post.manifest()));
+    CancelToken cancel;
+    const PostResult result = post.run(program, post.optionValues({}), cancel);
+    REQUIRE(result.rawText.size() == 1);
+    const auto [from, to] = result.rawText.front();
+    const std::string skipped = result.text.substr(from, to - from);
+    CHECK_THAT(skipped, ContainsSubstring("M31") && ContainsSubstring("#100=1"));
+    CHECK(skipped.find("G94") == std::string::npos);
+    // The safe start (G94 among it) comes after: the back-plot reads it.
+    CHECK(result.text.find("G17 G21 G40 G49 G80 G90 G94", to) != std::string::npos);
 }
 
 TEST_CASE("a post without a handler for an insert refuses, naming it", "[post][inserts]") {

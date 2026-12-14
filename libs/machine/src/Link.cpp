@@ -58,8 +58,9 @@ std::vector<LinkStep> operationLink(const LinkFrom& from, const LinkTo& to,
     std::vector<LinkStep> steps;
     const bool toolChange = to.tool != from.tool;
     if (toolChange) {
-        if (rules.indexAtHome && from.tool >= 0) {
-            steps.push_back({Kind::HomeZ}); // a turret clear of it all (DL-0067)
+        // A turret clear of it all (DL-0067); after raw G-code, from wherever it left the tool.
+        if ((rules.indexAtHome && from.tool >= 0) || from.unknown) {
+            steps.push_back({Kind::HomeZ});
         }
         steps.push_back({Kind::ToolChange});
     }

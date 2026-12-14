@@ -174,9 +174,13 @@ Around it:
 - after a `stop` or a `raw`, the spindle, the coolant and a lathe's live tool are stated again by
   the next operation, even when they did not change: an operator may have stopped them, and raw
   code may have changed them;
-- after a `raw`, the program does not know the work offset, the rotary position, the tool length
-  or where the tool is: the next operation states the work offset and the index again, and goes
-  to the machine's Z reference (`home_z`) before it comes down with `tool_length`.
+- after a `raw`, the program does not know the tool, the work offset, the rotary position, the
+  tool length or where the tool is: the next operation goes to the machine's Z reference
+  (`home_z`), loads its tool (`tool_change`, also when it is the tool from before), states the
+  work offset and the index again, and comes down with `tool_length`.
+
+After the `raw` handler, the engine calls the post's `forgetModes()` when it has one: what the
+post writes there is not part of the raw range that the back-plot verification skips.
 
 A post that has no handler for an insert's instruction refuses to post, naming the insert and the
 handler to add (`stop`, `raw`); `comment` and `dwell` are handled by every post that cuts.

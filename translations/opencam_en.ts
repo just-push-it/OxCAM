@@ -6241,9 +6241,9 @@ Open its page on GitHub to download it?</source>
     </message>
     <message numerus="yes">
         <source>Delete the folder&apos;s %n operations too, or keep them where the folder was?</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Delete the folder&apos;s operation too, or keep it where the folder was?</numerusform>
+            <numerusform>Delete the folder&apos;s %n operations too, or keep them where the folder was?</numerusform>
         </translation>
     </message>
     <message>
@@ -6260,9 +6260,9 @@ Open its page on GitHub to download it?</source>
     </message>
     <message numerus="yes">
         <source>Copied %n toolpaths</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Copied %n toolpath</numerusform>
+            <numerusform>Copied %n toolpaths</numerusform>
         </translation>
     </message>
     <message>
@@ -6279,9 +6279,9 @@ Open its page on GitHub to download it?</source>
     </message>
     <message numerus="yes">
         <source>Pasted %n toolpaths</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Pasted %n toolpath</numerusform>
+            <numerusform>Pasted %n toolpaths</numerusform>
         </translation>
     </message>
     <message>
@@ -6394,9 +6394,9 @@ Open its page on GitHub to download it?</source>
     </message>
     <message numerus="yes">
         <source>%n time(s), at each instance of its pattern</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n time, at each instance of its pattern</numerusform>
+            <numerusform>%n times, at each instance of its pattern</numerusform>
         </translation>
     </message>
     <message>
@@ -7038,16 +7038,16 @@ Open its page on GitHub to download it?</source>
     </message>
     <message numerus="yes">
         <source>%n operations</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n operation</numerusform>
+            <numerusform>%n operations</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Turned off: %n</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Turned off: %n</numerusform>
+            <numerusform>Turned off: %n</numerusform>
         </translation>
     </message>
     <message>
@@ -8457,9 +8457,9 @@ In your library: copied into the project when chosen</source>
     </message>
     <message numerus="yes">
         <source>%n toolpaths selected</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n toolpath selected</numerusform>
+            <numerusform>%n toolpaths selected</numerusform>
         </translation>
     </message>
     <message>
@@ -8708,9 +8708,9 @@ In your library: copied into the project when chosen</source>
     </message>
     <message numerus="yes">
         <source>%n instance(s) machined</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n instance machined</numerusform>
+            <numerusform>%n instances machined</numerusform>
         </translation>
     </message>
     <message>
@@ -8739,9 +8739,9 @@ In your library: copied into the project when chosen</source>
     </message>
     <message numerus="yes">
         <source>The blank has other faces now, and %n face(s), edge(s) or point(s) picked on it could not be found again. Pick them again in the operations and setups that show a problem.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>The blank has other faces now, and %n face, edge or point picked on it could not be found again. Pick it again in the operations and setups that show a problem.</numerusform>
+            <numerusform>The blank has other faces now, and %n faces, edges or points picked on it could not be found again. Pick them again in the operations and setups that show a problem.</numerusform>
         </translation>
     </message>
     <message>
@@ -8870,9 +8870,9 @@ In your library: copied into the project when chosen</source>
     </message>
     <message numerus="yes">
         <source>%1 wide, %2 deep, %3 and %4; %n locating slot(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%1 wide, %2 deep, %3 and %4; %n locating slot</numerusform>
+            <numerusform>%1 wide, %2 deep, %3 and %4; %n locating slots</numerusform>
         </translation>
     </message>
     <message>
@@ -9017,9 +9017,9 @@ In your library: copied into the project when chosen</source>
     </message>
     <message numerus="yes">
         <source>%1 (%n edge(s) added to join the one clicked)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%1 (%n edge added to join the one clicked)</numerusform>
+            <numerusform>%1 (%n edges added to join the one clicked)</numerusform>
         </translation>
     </message>
     <message>
@@ -15135,9 +15135,9 @@ Keep this exact direction as up? No takes %4.</source>
     </message>
     <message numerus="yes">
         <source>%n locating pin(s) picked</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n locating pin picked</numerusform>
+            <numerusform>%n locating pins picked</numerusform>
         </translation>
     </message>
     <message>
