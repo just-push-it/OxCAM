@@ -137,6 +137,20 @@ int checkTurningSpindle(MainWindow& window) {
     check.expect(above.contains(QStringLiteral("capped at 100000 rpm")) &&
                      above.contains(QStringLiteral("toolpaths are not generated")),
                  QStringLiteral("a limit above the machine's says toolpaths are not generated"));
+    // Out of its range, as a file can hold it: the page is built, and the row says why.
+    probe.modify("Spindle limit out of range", [&](document::Project& p) {
+        if (document::Operation* o = p.findOperation(*firstTurning)) {
+            o->parameters["max_rpm"] = 0;
+        }
+    });
+    settle();
+    const QString outOfRange = PropertyPanelProbe(*panel).turningSpindleSpeed();
+    std::printf("out of range: %s\n", qPrintable(outOfRange));
+    const QStringList built = PropertyPanelProbe(*panel).cuttingRows();
+    check.expect(outOfRange.contains(QStringLiteral("max_rpm")) &&
+                     outOfRange.contains(QStringLiteral("outside")) &&
+                     built.contains(QStringLiteral("Coolant=operationCoolant")),
+                 QStringLiteral("a limit of 0 is said in the row, and the page is built"));
     return check.failed() == 0 ? 0 : 1;
 }
 

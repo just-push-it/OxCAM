@@ -7346,10 +7346,20 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             return nullptr;
         }
         const double vc = op.presetOverrides.appliedTo(*toolPreset).surfaceSpeed; // mm/s
-        const strategies::ParamReader r(*info, op.parameters);
-        const int limit = r.integer("max_rpm");
+        // A value out of its range (a file can hold one) is said here: the page still builds.
+        int limit = 0;
+        bool css = false;
         QString text;
-        if (vc <= 0.0) {
+        try {
+            const strategies::ParamReader r(*info, op.parameters);
+            limit = r.integer("max_rpm");
+            css = r.flag("css");
+        } catch (const Error& e) {
+            text = QString::fromUtf8(e.what());
+        }
+        if (!text.isEmpty()) {
+            // The reader's message names the value and its range.
+        } else if (vc <= 0.0) {
             text = tr("None: no cutting speed. Set the Cutting speed here or in the preset.");
         } else {
             // Where the cutting speed comes to the limit: n = vc / (pi D).
@@ -7360,7 +7370,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                           "less")
                            .arg(limit)
                            .arg(below);
-            } else if (r.flag("css")) {
+            } else if (css) {
                 text = tr("Constant surface speed (G96): the rpm rises as the tool nears the "
                           "axis, capped at %1 rpm, the spindle limit, at Ø%2 and below")
                            .arg(limit)
@@ -7373,7 +7383,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             }
         }
         // What generation refuses (checkSpindleLimit), said where the limit is set.
-        if (onMachine) {
+        if (onMachine && limit > 0) {
             const bool sub =
                 document::onSubSpindle(setup) && onMachine->lathe && onMachine->lathe->subSpindle;
             const double highest =
