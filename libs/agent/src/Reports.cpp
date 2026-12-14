@@ -14,6 +14,7 @@
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Log.hpp>
+#include <ocam/foundation/Progress.hpp>
 #include <ocam/foundation/Version.hpp>
 #include <ocam/post/Engine.hpp>
 #include <ocam/post/Post.hpp>
@@ -549,8 +550,10 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
         giveProgram(lowered.program);
         return r;
     }
+    // The check against the toolpaths reads the program back: a share of the progress of its own.
+    ProgressRange posting(progress, 0.0, args.verify ? 0.95 : 1.0);
     const auto out =
-        document::postSetup(doc, setup->id, machine, script, cancel, progress, options, only);
+        document::postSetup(doc, setup->id, machine, script, cancel, posting, options, only);
     if ((!args.ir.empty() || args.includeProgram) && !out.program.operations.empty()) {
         giveProgram(out.program);
     }
@@ -602,6 +605,7 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
             r.json["errors"] = Json::array({"the post declares no back-plot dialect"});
             return r;
         }
+        progress.report(0.95, "Checking the program against the toolpaths");
         const bool lathe = *dialect == "fanuc-lathe";
         post::BackplotOptions plotOptions;
         plotOptions.lathe = lathe;

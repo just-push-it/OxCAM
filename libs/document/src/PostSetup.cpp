@@ -24,6 +24,9 @@
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace ocam::document {
 namespace {
@@ -31,6 +34,24 @@ namespace {
 Error userError(const std::string& message) {
     return Error(ErrorCode::InvalidArgument, message);
 }
+
+/// Says "Generating <operation>" for whatever a toolpath's generation reports (#268): only a
+/// toolpath that is not in the cache reports while it is looked up (a cached one says "Cached"
+/// when found, which is left out).
+class GeneratingProgress final : public ProgressSink {
+public:
+    GeneratingProgress(ProgressSink& parent, std::string stage)
+        : parent_(parent), stage_(std::move(stage)) {}
+    void report(double fraction, std::string_view stage) override {
+        if (stage != "Cached") {
+            parent_.report(fraction, stage_);
+        }
+    }
+
+private:
+    ProgressSink& parent_;
+    std::string stage_;
+};
 
 /// A tool as the post's tool table shows it.
 post::NcTool ncTool(const tooling::Tool& tool, const tooling::Holder* holder) {
@@ -623,10 +644,19 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
             cancel.throwIfCancelled();
             try {
                 ProgressRange range(progress, i / count, (i + 1) / count);
+                range.report(0.0, fmt::format("Toolpath of {}", name));
                 // The toolpath shown for the operation, when its inputs are unchanged. With a tool
                 // orientation of its own it is posted from its own frame (3+2: arcs and cycles
                 // kept); so is a copy that a pattern turns about the 4th axis (indexed on A).
-                toolpath::Toolpath tp = *cachedToolpathInFrame(doc, *setup, op, cancel, range);
+                // Looked up with the setup as the document has it, as the view and the
+                // simulation do (#268): the placed setup's placement is worked out from the work,
+                // and an operation with a tool orientation has the placement in its key (the
+                // toolpath is the same: generating checks only the index the placement turns to).
+                ProgressRange lookup(range, 0.0, 0.95);
+                GeneratingProgress generating(lookup, fmt::format("Generating {}", name));
+                toolpath::Toolpath tp =
+                    *cachedToolpathInFrame(doc, *inSetup, op, cancel, generating);
+                range.report(0.95, fmt::format("Solving {}", name));
                 const bool copy = !step.transform.isApprox(Transform3::Identity(), 1e-12);
                 const bool tilts = (step.transform.linear().col(2) - Vec3::UnitZ()).norm() > 1e-9;
                 MachiningStep inPlace = step; // the step's fixture hits, the moves left as they are
@@ -762,6 +792,7 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
         out.toolpaths.clear();
         return out;
     }
+    progress.report(1.0, "Lowering the program");
     const std::string programName = fmt::format("{} {}", project.name, setup->name);
     // What the machine says of its moves, wherever a setup is lowered (DL-0067).
     post::LowerOptions lowerOptions = options;
@@ -789,8 +820,10 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
                                          fmt::join(post.manifest().machines, ", ")));
         return out;
     }
+    // The toolpaths (generated only when not in the cache) and their machine moves; then the post.
+    ProgressRange lowering(progress, 0.0, 0.9);
     LoweredSetup lowered = lowerSetup(doc, setupId, machine, post::lowerOptionsFor(post.manifest()),
-                                      cancel, progress, only);
+                                      cancel, lowering, only);
     out.warnings = std::move(lowered.warnings);
     out.errors = std::move(lowered.errors);
     if (!out.errors.empty()) {
@@ -847,6 +880,7 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
             op.options = post.operationOptionValues(values);
         }
         out.program = lowered.program;
+        progress.report(0.9, fmt::format("Posting with {}", post.manifest().name));
         post::PostResult result = post.run(lowered.program, post.optionValues(program), cancel);
         out.gcode = std::move(result.text);
         out.warnings.insert(out.warnings.end(), std::make_move_iterator(result.warnings.begin()),
