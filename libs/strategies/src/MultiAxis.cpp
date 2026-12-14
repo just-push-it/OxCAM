@@ -192,6 +192,8 @@ toolpath::Toolpath rotaryPocket(const geom3d::Mesh& part, double stockRadius, do
     toolpath::Toolpath tp = beginToolpath(ctx, "rotary_pocket", Vec2::Zero());
     const double clearR = std::max(ctx.heights.clearance, stockRadius + 2.0);
     const double retractR = std::max(ctx.heights.retract, stockRadius + 1.0);
+    const Heights entryHeights =
+        detail::entryWithin(ctx.heights, retractR - stockRadius, ctx.unit, tp.warnings);
 
     // Free space: where the part lies below a level (beyond the part's ends everything is free;
     // within them, rays that miss are through holes and are left alone).
@@ -430,6 +432,7 @@ toolpath::Toolpath rotaryPocket(const geom3d::Mesh& part, double stockRadius, do
         flatHeights.clearance = clearR - rho;
         flatHeights.retract = retractR - rho;
         flatHeights.feedClearance = ctx.heights.feedClearance;
+        flatHeights.entryClearance = entryHeights.entryClearance;
         const Context flatCtx{ctx.tool,   ctx.feeds,    flatHeights,  tol,
                               ctx.cancel, ctx.progress, ctx.rapidRate};
         PocketParams pp;

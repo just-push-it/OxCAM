@@ -27,6 +27,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <regex>
 #include <set>
@@ -1132,6 +1133,47 @@ TEST_CASE("operation heights and per-operation cutting values", "[document][gene
         CHECK_THAT(*hv.bottom, WithinAbs(floorZ + 0.5, 1e-6));
         change([](Operation& o) { o.heights.bottom.shape.reset(); });
         CHECK_THROWS_AS(operationHeights(f.doc, f.setup(), op()), Error);
+    }
+
+    SECTION("the entry clearance: where the entry starts above the top, at most the retract "
+            "height (#263)") {
+        // The highest point a ramp or helix starts from.
+        const auto highestRamp = [](const toolpath::Toolpath& tp) {
+            double z = -std::numeric_limits<double>::infinity();
+            Vec3 at = tp.start;
+            for (const toolpath::Move& m : tp.moves) {
+                if (m.feedClass == toolpath::FeedClass::Ramp) {
+                    z = std::max(z, at.z());
+                }
+                at = m.end;
+            }
+            return z;
+        };
+        const auto ofClearance = [&](double clearance) {
+            change([&](Operation& o) {
+                o.parameters[std::string(strategies::kEntryClearanceKey)] = clearance;
+            });
+            return f.generate(id);
+        };
+        // Not set: the parameter's default, the 1 mm entries always started at.
+        CHECK_THAT(highestRamp(f.generate(id)), WithinAbs(1.0, 1e-9));
+        // The top is the stock's, at 0; the feed height is the retract height, above.
+        for (const double clearance : {3.0, 0.0}) {
+            const auto tp = ofClearance(clearance);
+            CAPTURE(clearance, tp.warnings);
+            CHECK(tp.warnings.empty());
+            CHECK_THAT(highestRamp(tp), WithinAbs(clearance, 1e-9));
+        }
+        // Above the feed height, it starts at the clearance (fed from the feed height).
+        change([](Operation& o) { o.heights.feed = {HeightRef::TopHeight, 0.5}; });
+        CHECK_THAT(highestRamp(ofClearance(3.0)), WithinAbs(3.0, 1e-9));
+        // Above the retract height: lowered to it, with a warning.
+        const auto high = ofClearance(10.0);
+        CHECK_THAT(highestRamp(high), WithinAbs(kDefaultHeightAllowance, 1e-9));
+        CHECK(std::any_of(high.warnings.begin(), high.warnings.end(), [](const std::string& w) {
+            return w.starts_with("entry clearance ") &&
+                   w.find(" is above the retract height; lowered to ") != std::string::npos;
+        }));
     }
 
     SECTION("plunge roughing the pocket") {

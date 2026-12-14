@@ -3139,8 +3139,28 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     strategies::Heights heights;
     heights.retract = hv.retract;
     heights.clearance = hv.clearance;
-    // The strategies enter each level just above the material (feedClearance); the feed height
-    // applies where the tool comes down into the operation's top (feedFromFeedHeight below).
+    // The strategies enter each level just above the material: the operation's Entry clearance
+    // where it has one (#263), else feedClearance. The feed height applies where the tool comes
+    // down into the operation's top (feedFromFeedHeight below); an entry clearance above it
+    // starts the entry higher, already at a feed. Above the retract height (at least the top plus
+    // feedClearance in the strategies, so never at the default) it is lowered, with a warning, as
+    // the feed height is.
+    std::vector<std::string> entryWarnings;
+    if (const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+        info && info->find(strategies::kEntryClearanceKey)) {
+        const double wanted =
+            strategies::ParamReader(*info, op.parameters).number(strategies::kEntryClearanceKey);
+        const double top = hv.top.value_or(stock.top);
+        const double room = std::max(hv.retract, top + heights.feedClearance) - top;
+        heights.entryClearance = wanted;
+        // (The wrapped strategies measure theirs radially, and lower it themselves.)
+        if (wanted > room + 1e-9 && !isWrapped(op.type)) {
+            entryWarnings.push_back(fmt::format(
+                "entry clearance {} is above the retract height; lowered to {}",
+                lengthText(wanted, project.displayUnit), lengthText(room, project.displayUnit)));
+            heights.entryClearance = room;
+        }
+    }
     // (With the machine's rapid rate, for the strategies that weigh a lift against a way at
     // depth on time; toolpathInputKey has it for those.)
     const Context ctx{*tool,
@@ -3966,6 +3986,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                     "cutting speed",
                                     tool->number));
     }
+    tp.warnings.insert(tp.warnings.begin(), entryWarnings.begin(), entryWarnings.end());
     tp.warnings.insert(tp.warnings.begin(), hv.warnings.begin(), hv.warnings.end());
     tp.operationId = op.id;
     return tp;

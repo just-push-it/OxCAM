@@ -1269,6 +1269,38 @@ TEST_CASE("flat area finishing enters from above the material over the flat (#15
     }
 }
 
+TEST_CASE("flat area finishing with rest machining: the entry clearance is over the rest top "
+          "(#263)",
+          "[strategies][surface][flat][entry_clearance]") {
+    const auto part = pocketBlock();
+    Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    FlatFinishParams p;
+    p.entry = EntryKind::Ramp;
+    // A facing down to 11 ran before: the stock stands at 11 over the whole block.
+    p.restMaterial = [](double z) {
+        return z < 11.0 - 0.01 ? geom2d::Regions{rect(-21, -21, 21, 21)} : geom2d::Regions{};
+    };
+    p.restTop = [](const Vec2& c, double radius, double z) {
+        const bool over = std::abs(c.x()) <= 21.0 + radius && std::abs(c.y()) <= 21.0 + radius;
+        return over && z < 11.0 - 0.01 ? 11.0 : -std::numeric_limits<double>::infinity();
+    };
+    for (const double clearance : {3.0, 0.0}) {
+        h.heights.entryClearance = clearance;
+        const auto tp = flatFinish(part, 14.0, 3.0, p, h.context());
+        CAPTURE(clearance, tp.warnings);
+        int floorEntries = 0;
+        for (const Entry& e : entriesOf(tp)) {
+            if (e.ramp && std::abs(e.end.z() - 4.0) < 1e-6) {
+                // The pocket floor's: from the rest top, not the top height nor the flat.
+                INFO("entry from " << e.start.transpose());
+                CHECK(e.start.z() == Approx(11.0 + clearance));
+                ++floorEntries;
+            }
+        }
+        CHECK(floorEntries > 0);
+    }
+}
+
 TEST_CASE("flat area finishing still enters open flats from the air beside them (#157)",
           "[strategies][surface][flat]") {
     // The boss on a step on a base, the stock's top above all three flats.

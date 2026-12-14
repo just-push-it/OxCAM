@@ -12,6 +12,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <memory>
 
 namespace ocam::strategies::testing {
@@ -44,6 +45,11 @@ std::vector<std::vector<Vec2>> cutPassesAt(const toolpath::Toolpath& tp, double 
 
 /// Every sampled tool-tip position of feed moves (cycles expanded).
 std::vector<Vec3> feedPoints(const toolpath::Toolpath& tp, double tol = 0.002);
+
+/// Where the entries into each level start (#263): for every feed down straight after a rapid,
+/// its start height, keyed by the height of the first cut it leads to (rounded to 1 µm); the
+/// highest start per level.
+std::map<double, double> highestEntryStarts(const toolpath::Toolpath& tp);
 
 /// Compares against tests/golden/<name>.json; with OCAM_UPDATE_GOLDEN=1 rewrites the file.
 void checkGolden(const std::string& name, const toolpath::Toolpath& tp);

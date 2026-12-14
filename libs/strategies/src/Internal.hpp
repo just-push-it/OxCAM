@@ -32,6 +32,20 @@ inline std::string placesText(int count, const Vec3& first, LengthUnit unit) {
                       : fmt::format("in {} places, the first at {}", count, placeText(first, unit));
 }
 
+/// The entry clearance of `heights` (#263), lowered to `room` (how far the retract height is above
+/// the top) with a warning where it is above it. Document generation does this for the planar
+/// strategies; the wrapped ones, whose heights are radii, do it themselves.
+inline Heights entryWithin(Heights heights, double room, LengthUnit unit,
+                           std::vector<std::string>& warnings) {
+    if (heights.entry() > room + 1e-9) {
+        warnings.push_back(fmt::format("entry clearance {} is above the retract height; lowered "
+                                       "to {}",
+                                       lengthText(heights.entry(), unit), lengthText(room, unit)));
+        heights.entryClearance = room;
+    }
+    return heights;
+}
+
 /// Rotating milling tools only; returns the radius.
 inline double requireMillingTool(const tooling::Tool& tool) {
     if (tooling::isTurningTool(tool.type)) {

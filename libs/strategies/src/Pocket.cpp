@@ -745,7 +745,7 @@ toolpath::Toolpath pocket(const Regions& pocketArea, double topZ, double bottomZ
     bool cutAnything = false;
     for (std::size_t li = 0; li < levels.size(); ++li) {
         const double z = levels[li];
-        const double approachZ = (li == 0 ? topZ : levels[li - 1]) + ctx.heights.feedClearance;
+        const double approachZ = (li == 0 ? topZ : levels[li - 1]) + ctx.heights.entry();
         const std::size_t levelFirstMove = tp.moves.size();
         const Vec3 levelStart = b.position();
 
@@ -1300,7 +1300,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         const Item& item = items[n];
         const Plan& plan = plans[item.plan];
         const double z = plan.z;
-        const double approachZ = plan.columnTop + ctx.heights.feedClearance;
+        const double approachZ = plan.columnTop + ctx.heights.entry();
         const Regions& material = plan.material;
         // Where the tool is clear of every material at or above this level it may plunge and
         // start from; in rest roughing hops must also miss material above the level.
@@ -1773,18 +1773,18 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         if (tree.order.empty()) {
             continue;
         }
-        const double approachZ = z + ctx.heights.feedClearance;
+        const double approachZ = z + ctx.heights.entry();
         // Material may stand above the flat: entries from above start over it, at the top of the
         // in-process stock with rest machining, otherwise at the top height (nothing is known of
         // what earlier operations removed), and ramp down the whole depth.
         std::function<double(const Vec2&)> entryHeight;
         if (fp.restMaterial && fp.restTop) {
             entryHeight = [&, z](const Vec2& c) {
-                return fp.restTop(c, r, z) + ctx.heights.feedClearance;
+                return fp.restTop(c, r, z) + ctx.heights.entry();
             };
         } else if (topZ > z + zTolerance) {
             entryHeight = [&](const Vec2&) {
-                return topZ + ctx.heights.feedClearance;
+                return topZ + ctx.heights.entry();
             };
         }
         const std::size_t levelFirstMove = tp.moves.size();
