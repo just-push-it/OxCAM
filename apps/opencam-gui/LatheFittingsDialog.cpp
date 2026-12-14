@@ -757,14 +757,15 @@ void LatheFittingsDialog::updateScene(bool fit) {
         label(seat, tr("Quill"), kSeatColour);
     }
     if (tool) {
-        // At the back of its shank: the tip has the tool mount's direction on it.
+        // At the back of its shank: the tip has the tool mount's direction on it. A round tool
+        // across is a drill's or a mill's shank; along, a boring bar.
+        const QString kind = !tool->round               ? tr("square shank")
+                             : document::blockAcross(f) ? tr("round shank")
+                                                        : tr("bar");
         label(at * tool->shank.front().lower.front(),
-              tool->sizeStated ? tr("Example tool, %1 mm %2")
-                                     .arg(tool->size, 0, 'f', 1)
-                                     .arg(tool->round ? tr("bar") : tr("square shank"))
-                               : tr("Example tool, %1 mm %2 (placeholder)")
-                                     .arg(tool->size, 0, 'f', 1)
-                                     .arg(tool->round ? tr("bar") : tr("square shank")),
+              tool->sizeStated
+                  ? tr("Example tool, %1 mm %2").arg(tool->size, 0, 'f', 1).arg(kind)
+                  : tr("Example tool, %1 mm %2 (placeholder)").arg(tool->size, 0, 'f', 1).arg(kind),
               0xD9A21B);
         all.extend(at * tool->tip);
     }

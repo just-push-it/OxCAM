@@ -3640,6 +3640,10 @@ Once allowed, AI agents can read the project open here, change it (each change i
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>round shank</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Example tool, %1 mm %2</source>
         <translation type="unfinished"></translation>
     </message>
