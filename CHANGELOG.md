@@ -127,6 +127,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   an rpm typed in a preset comes back a hair off after its conversion to a surface speed. A
   value within a millionth of the limit is at it; anything more is still refused, never
   clamped, and the message prints as many digits as it takes to show the difference (#267)
+- Posting no longer generates again the toolpaths of operations with a tool orientation of their
+  own in a setup placed on the machine by a point of its stock, part or workholding: it uses the
+  toolpaths the view shows, so such a post takes well under a second instead of generating every
+  one (100 s for one 4th-axis setup). The post's progress names what it does: generating an
+  operation (only when its toolpath is not generated yet), solving, posting and checking (#268)
 - With View > Stock **Show** and **In-Process** on, the stock box no longer shows in place of the
   in-process stock: not while it is computed (after opening a project, or after an edit), and
   not after leaving a simulation. An operation's in-process stock shows once it is fully
