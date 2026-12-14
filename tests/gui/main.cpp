@@ -36,6 +36,9 @@
 //   --sim-look <x,y,z>              with --screenshot-sim: look from this direction (view frame, Z
 //                                   up) and fit the view to what it shows before the screenshot;
 //                                   three numbers, not all zero (exit 2 otherwise)
+//   --sim-legend                    with --screenshot-sim: check the stock's legend lists the
+//                                   material states alone, in their colours, and no operation
+//                                   (#235; exit 21 otherwise)
 //   --screenshot-closed-sim <png>   with --screenshot-sim: close the simulation, save the 3D view
 //   --screenshot-sim-panel <png>    with --screenshot-sim: save the simulation panel, its dock
 //                                   floated at the height of a panel docked alone
@@ -242,6 +245,11 @@
 //                                   it waits; Done and Esc show what was shown before; with
 //                                   View > Stock Outline While Picking on, the box shows as its
 //                                   outline while a pick waits (#225)
+//   --in-process-no-box-test        with --smoke-test of the sample project: Show Stock and
+//                                   In-Process on, the box is never drawn and an operation's
+//                                   in-process stock shows only once it is fully computed:
+//                                   opening, an earlier operation changed, leaving a simulation
+//                                   (#238)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -351,6 +359,7 @@
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
 #include "ImportReportDialog.hpp"
+#include "InProcessStockCheck.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibrary.hpp"
 #include "MachineLibraryDialog.hpp"
@@ -7251,6 +7260,10 @@ int main(int argc, char** argv) {
                        "before the screenshot."),
         QStringLiteral("x,y,z"));
     parser.addOption(simLook);
+    const QCommandLineOption simLegend(
+        QStringLiteral("sim-legend"),
+        QStringLiteral("With --screenshot-sim, check the legend lists the material states alone."));
+    parser.addOption(simLegend);
     const QCommandLineOption simBetween(
         QStringLiteral("sim-between"),
         QStringLiteral("With --sim-position <op>:0, show the machine <seconds> into its moves "
@@ -7752,6 +7765,12 @@ int main(int argc, char** argv) {
                        "comes back after (#225); <step> is the stock model."),
         QStringLiteral("step"));
     parser.addOption(pickHidesAllStockTestOption);
+    const QCommandLineOption inProcessNoBoxTestOption(
+        QStringLiteral("in-process-no-box-test"),
+        QStringLiteral("With --smoke-test of the sample project: with In-Process on the stock box "
+                       "is never drawn, and an operation's in-process stock shows only once it "
+                       "is fully computed (#238)."));
+    parser.addOption(inProcessNoBoxTestOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -10208,6 +10227,10 @@ int main(int argc, char** argv) {
                 if (parser.isSet(pickHidesAllStockTestOption)) {
                     QApplication::exit(
                         pickHidesAllStockTest(window, parser.value(pickHidesAllStockTestOption)));
+                    return;
+                }
+                if (parser.isSet(inProcessNoBoxTestOption)) {
+                    QApplication::exit(ocam::gui::checkInProcessNoBox(window));
                     return;
                 }
                 if (parser.isSet(showStockTestOption)) {
@@ -12675,6 +12698,38 @@ int main(int argc, char** argv) {
                         std::fprintf(stderr, "failed to save simulation screenshot\n");
                         QApplication::exit(4);
                         return;
+                    }
+                    if (parser.isSet(screenshotSim) && parser.isSet(simLegend)) {
+                        // The material states, one colour each, whatever the operations (#235).
+                        const auto legend =
+                            SimulationPanelProbe(*MainWindowProbe(window).simulationPanel())
+                                .legend();
+                        auto hex = [](const ocam::sim::Rgb& c) {
+                            return (std::uint32_t{c[0]} << 16) | (std::uint32_t{c[1]} << 8) |
+                                   std::uint32_t{c[2]};
+                        };
+                        const std::vector<std::pair<std::string, std::uint32_t>> states{
+                            {"cut", hex(ocam::sim::kCutColour)},
+                            {"cut by this operation", hex(ocam::sim::kCurrentCutColour)},
+                            {"at size", hex(ocam::sim::kAtSizeColour)},
+                            {"gouge", hex(ocam::sim::kGougeColour)},
+                        };
+                        bool statesOnly = legend.size() == states.size() + 1 &&
+                                          legend.front().first == "uncut stock";
+                        for (std::size_t i = 0; statesOnly && i < states.size(); ++i) {
+                            statesOnly = legend[i + 1] == states[i];
+                        }
+                        std::set<std::uint32_t> colours;
+                        for (const auto& [name, rgb] : legend) {
+                            std::printf("legend: %s %06X\n", name.c_str(), rgb);
+                            colours.insert(rgb);
+                        }
+                        statesOnly = statesOnly && colours.size() == legend.size();
+                        std::printf("sim legend: %s\n", statesOnly ? "states only" : "FAILED");
+                        if (!statesOnly) {
+                            QApplication::exit(21);
+                            return;
+                        }
                     }
                     if (parser.isSet(screenshotSim) && parser.isSet(screenshotClosedSim)) {
                         MainWindowProbe(window).simulationPanel()->closeSimulation();

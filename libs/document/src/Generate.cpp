@@ -4,6 +4,7 @@
 #include "ocam/document/Generate.hpp"
 
 #include "BreakEdges.hpp"
+#include "InputKeys.hpp"
 #include "ocam/document/FixtureHits.hpp"
 #include "ocam/document/Formulas.hpp"
 #include "ocam/document/HoleSelection.hpp"
@@ -5044,16 +5045,6 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             subset.machines.push_back(*m);
         }
     }
-    // Folders only group operations in the project tree (#194): nothing generated depends on
-    // them, so adding, renaming or nesting one, or moving an operation into one, keeps the keys
-    // (#219). The order of Setup::operations, which rest machining and the stock follow, stays.
-    // A pattern folder's pattern is hashed below, for its own operations (DL-0121).
-    for (Setup& s : subset.setups) {
-        s.folders.clear();
-        for (Operation& o : s.operations) {
-            o.folder.reset();
-        }
-    }
     h.update(fmt::format("opencam {} toolpaths r{}|", kVersionString, kToolpathRevision));
     // The machine's rapid rate, for the one clearing that plans its travel with it (DL-0093);
     // no other toolpath depends on it, so no other key changes with it.
@@ -5086,6 +5077,9 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             }
         }
     }
+    // Names, comments and folders change nothing generated (#239); a pattern folder's pattern
+    // is hashed above.
+    leaveOutOfKey(subset);
     h.update(dumpJson(toJson(subset)));
     return Sha256::toHex(h.finish());
 }

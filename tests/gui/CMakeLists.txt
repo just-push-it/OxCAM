@@ -15,6 +15,8 @@ ocam_add_executable(oxcam-gui-test
         FormulaFieldsCheck.hpp
         HolderEditorCheck.cpp
         HolderEditorCheck.hpp
+        InProcessStockCheck.cpp
+        InProcessStockCheck.hpp
         ToolFoldersCheck.cpp
         ToolFoldersCheck.hpp
         UnitFieldsCheck.cpp
@@ -24,6 +26,10 @@ ocam_add_executable(oxcam-gui-test
     DEPS
         oxcam_gui_lib)
 target_include_directories(oxcam-gui-test PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+# main.cpp holds most of the checks: past the 65,536 sections of an MSVC object file (C1128).
+if(MSVC)
+    set_source_files_properties(main.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
+endif()
 # Qt's offscreen platform, for gui.formula_fields (never installed): a shared plugin goes beside
 # the program in platforms/, a static one is linked in.
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
@@ -65,10 +71,12 @@ set_tests_properties(gui.render_as_screenshot PROPERTIES
     PASS_REGULAR_EXPRESSION "render: checked"
     SKIP_REGULAR_EXPRESSION "render skipped"
     LABELS gui TIMEOUT 300)
+# The legend lists the material states alone, not the operations (#235).
 add_test(NAME gui.smoke_test_simulation
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
-            --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_sim.png)
-set_tests_properties(gui.smoke_test_simulation PROPERTIES LABELS gui TIMEOUT 300)
+            --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_sim.png --sim-legend)
+set_tests_properties(gui.smoke_test_simulation PROPERTIES
+    PASS_REGULAR_EXPRESSION "sim legend: states only" LABELS gui TIMEOUT 300)
 # The heavy simulations below run at this ray spacing, not the panel's Auto (about 1/800 of the
 # stock's size), which took minutes on CI's runners. They check that the simulation runs and
 # shows; the CLI and document tests check the simulated stock against the part.
@@ -1242,6 +1250,14 @@ add_test(NAME gui.pick_hides_all_stock
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --pick-hides-all-stock-test ${OCAM_FIXTURE_DIR}/block_pocket.step)
 set_tests_properties(gui.pick_hides_all_stock PROPERTIES LABELS gui TIMEOUT 600)
+# With Show Stock and In-Process on (#238): the stock box is never drawn, and an operation's
+# in-process stock shows only once it is fully computed: opening, an earlier operation changed
+# (the unchanged ones show meanwhile), leaving a simulation paused part way.
+add_test(NAME gui.in_process_no_box
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/in-process-box-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --in-process-no-box-test)
+set_tests_properties(gui.in_process_no_box PROPERTIES LABELS gui TIMEOUT 900)
 # View > Show Stock (#163): off hides the box stock and a stock model above the part, so a height
 # pick lands on the part; on shows the stock again; the setting is remembered.
 add_test(NAME gui.show_stock

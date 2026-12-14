@@ -654,7 +654,7 @@ TEST_CASE("turning the shaft fixture on a lathe", "[document][simulate][lathe]")
     std::size_t green = 0, red = 0;
     for (const auto& c : turned.colours) {
         green += c == atSize ? 1 : 0;
-        red += c[0] > 200 && c[1] < 100 && c[2] < 100 ? 1 : 0;
+        red += c[2] < 20 && c[0] > c[1] + 60 ? 1 : 0;
     }
     CHECK(red == 0);
     CHECK(green > turned.colours.size() / 2);

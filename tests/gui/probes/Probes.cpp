@@ -54,6 +54,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
@@ -1350,6 +1351,21 @@ std::optional<Vec3> TurretPreviewProbe::workPoint() const {
 
 // -- SimulationPanel --------------------------------------------------------------------------
 
+std::vector<std::pair<std::string, std::uint32_t>> SimulationPanelProbe::legend() const {
+    // Each entry is a swatch span with its background colour, then the name (legendEntry).
+    static const QRegularExpression entry(QStringLiteral(
+        "background-color:rgb\\((\\d+),(\\d+),(\\d+)\\)'>[^<]*</span>&nbsp;([^&<]*)"));
+    std::vector<std::pair<std::string, std::uint32_t>> out;
+    auto it = entry.globalMatch(d_.legend_->text());
+    while (it.hasNext()) {
+        const auto m = it.next();
+        const auto rgb =
+            (m.captured(1).toUInt() << 16) | (m.captured(2).toUInt() << 8) | m.captured(3).toUInt();
+        out.emplace_back(m.captured(4).toStdString(), rgb);
+    }
+    return out;
+}
+
 void SimulationPanelProbe::play() {
     if (!d_.playTimer_->isActive()) {
         d_.togglePlay();
@@ -1408,8 +1424,20 @@ double SimulationPanelProbe::simulationProgress() const {
     return d_.simRunning_ && d_.simProgress_ ? d_.simProgress_->load() : 0.0;
 }
 
+bool SimulationPanelProbe::simulating() const {
+    return d_.simRunning_;
+}
+
 bool SimulationPanelProbe::suppressed() const {
     return d_.suppressed_;
+}
+
+std::optional<Uuid> SimulationPanelProbe::previewShown() const {
+    return d_.viewFrame_ == SimulationPanel::ViewFrame::Preview ? d_.viewOperation_ : std::nullopt;
+}
+
+bool SimulationPanelProbe::playbackShown() const {
+    return d_.viewFrame_ == SimulationPanel::ViewFrame::Playback;
 }
 
 void SimulationPanelProbe::setMachineFixed(bool fixed) {

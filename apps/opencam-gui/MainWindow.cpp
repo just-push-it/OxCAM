@@ -2405,6 +2405,8 @@ void MainWindow::updateStockPreview() {
     const bool on = previewAction_ && previewAction_->isChecked() && showStockAction_ &&
                     showStockAction_->isChecked() && doc_ && s.kind == Selection::Kind::Operation &&
                     doc_->project().findOperation(s.id, &owner) && owner;
+    // On, the in-process stock or none while it is computed, never the initial stock (#238).
+    view_->setInProcessStock(on);
     if (!on) {
         simPanel_->stopPreview();
         return;

@@ -263,8 +263,8 @@ TEST_CASE("a WCS origin is measured again only when what it is measured from cha
     REQUIRE(keys().size() == 2);
 
     // Edits that do not change what an origin is measured from leave it exactly where it is.
-    // Those that are not in the toolpath keys either leave every key as it was: a name is in
-    // them, an operation added to the first setup is in the second's (its stock goes on from it).
+    // Those that are not in the toolpath keys either leave every key as it was, names too (#239);
+    // an operation added to the first setup is in the second's (its stock goes on from it).
     struct Edit {
         std::string label;
         bool keysKept;
@@ -299,15 +299,15 @@ TEST_CASE("a WCS origin is measured again only when what it is measured from cha
          [&](Project& p) {
              p.findSetup(second)->workOffset = 2;
          }},
-        {"model name", false,
+        {"model name", true,
          [&](Project& p) {
              p.models.front().name = "Block";
          }},
-        {"setup name", false,
+        {"setup name", true,
          [&](Project& p) {
              p.findSetup(first)->name = "Other";
          }},
-        {"operation name", false,
+        {"operation name", true,
          [&](Project& p) {
              p.findOperation(facing)->name = "Top";
          }},

@@ -976,7 +976,8 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
             simKey_ = result->sim ? key : std::string();
             simLastOperation_ = lastOperation;
             simulationDone(result->sim, cancel->isCancelled() ? tr("Cancelled.") : result->error);
-            if (previewActive_ && previewOperation_ && !startAt_) {
+            // A failed simulation leaves sim_ as it was: its stock is not the operation's.
+            if (previewActive_ && previewOperation_ && !startAt_ && result->sim) {
                 showOperationEnd(*previewOperation_);
             }
             trimSimulationCache();
@@ -1129,7 +1130,7 @@ void SimulationPanel::startNextPrepare() {
                     simLastOperation_.reset();
                     simulationDone(result->sim,
                                    cancel->isCancelled() ? tr("Cancelled.") : QString());
-                    if (previewActive_ && previewOperation_ && !startAt_) {
+                    if (previewActive_ && previewOperation_ && !startAt_ && result->sim) {
                         showOperationEnd(*previewOperation_);
                     }
                 }
@@ -1160,9 +1161,15 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
         emit simulationFinished(false);
         return;
     }
+    // Names are not among a simulation's inputs (#239): one kept from before a rename shows the
+    // names the project has now.
+    if (auto doc = snapshot_()) {
+        sim = document::withCurrentNames(*doc, std::move(sim));
+    }
     fitMachine_ = !sim_ || sim_->setupId != sim->setupId;
     standMachine_ = fitMachine_;
     sim_ = std::move(sim);
+    previewIndex_.reset(); // an index of the simulation before (showOperationEnd sets it again)
     machineModel_ = {};
     machineParts_.reset();
     if (sim_->machine) {
@@ -2220,8 +2227,16 @@ void SimulationPanel::clearStop() {
 }
 
 void SimulationPanel::setDockShown(bool shown) {
+    const bool leaving = dockShown_ && !shown;
     dockShown_ = shown;
     updateSceneShown();
+    if (leaving && previewActive_ && previewOperation_) {
+        // Back to the in-process stock of the operation selected (#238): no playback frame, no
+        // initial stock in its place.
+        const Uuid setupId = previewSetup_;
+        const Uuid operationId = *previewOperation_;
+        previewOperation(setupId, operationId);
+    }
 }
 
 void SimulationPanel::setSuppressed(bool suppressed) {
@@ -2250,7 +2265,7 @@ void SimulationPanel::updateSceneShown() {
     }
     sceneShown_ = shown;
     if (!shown) {
-        view_->setSimulation(std::nullopt); // the model and toolpaths come back
+        clearViewFrame(); // the model and toolpaths come back
     } else if (sim_) {
         cached_.reset();
         requestFrame();
@@ -2385,7 +2400,11 @@ void SimulationPanel::startFrame(Position target) {
             frameRunning_ = false;
             updatePreviewBusy();
             if (sim != sim_) {
-                return; // a newer simulation replaced this one
+                // A newer simulation replaced this one: its frame asked for meanwhile comes next.
+                if (pending_) {
+                    startFrame(*pending_);
+                }
+                return;
             }
             if (result->cutBase) {
                 cutBase_[target.op] = result->cutBase;
@@ -2455,9 +2474,11 @@ void SimulationPanel::startFrame(Position target) {
                     }
                 }
                 axes_->setText(axesText);
-                if (sceneShown_) {
+                if (sceneShown_ && frameWanted(sim.get(), target)) {
                     const bool fit = fitMachine_ && scene.machine;
                     view_->setSimulation(scene);
+                    viewFrame_ = dockShown_ ? ViewFrame::Playback : ViewFrame::Preview;
+                    viewOperation_ = dockShown_ ? std::nullopt : previewOperation_;
                     if (fit) {
                         // The machine came into the view: show all of it once. A new simulation
                         // starts on the machine upright as it stands (DL-0077, #152): a lathe
@@ -2521,17 +2542,15 @@ void SimulationPanel::startFrame(Position target) {
 }
 
 void SimulationPanel::updateLegend() {
-    // One colour per operation for the material it cut; green and red for the comparison.
-    QStringList parts;
-    if (sim_) {
-        for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
-            parts << legendEntry(sim::operationColour(static_cast<int>(i)),
-                                 QString::fromStdString(sim_->operations[i].name));
-        }
-    }
-    parts << legendEntry(sim::comparisonColour(0, 0, 0.02, 2), tr("at size"))
-          << legendEntry(sim::comparisonColour(0, 1, 0.02, 2), tr("gouge"))
-          << legendEntry(stockColour_, tr("uncut stock"));
+    // The material states, the same for every operation (#235): the operation shown is named
+    // in the panel, and what it cuts is highlighted.
+    const QStringList parts{
+        legendEntry(stockColour_, tr("uncut stock")),
+        legendEntry(sim::kCutColour, tr("cut")),
+        legendEntry(sim::kCurrentCutColour, tr("cut by this operation")),
+        legendEntry(sim::kAtSizeColour, tr("at size")),
+        legendEntry(sim::kGougeColour, tr("gouge")),
+    };
     // Each colour stays with its name's first word; the line breaks between entries and words.
     legend_->setText(parts.join(QStringLiteral("&nbsp;&nbsp; ")));
 }
@@ -2690,12 +2709,57 @@ bool SimulationPanel::showOperationEnd(const Uuid& operationId) {
     if (!sim_) {
         return false;
     }
+    int index = -1;
     for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
         if (sim_->operations[i].operationId == operationId) {
-            playTimer_->stop();
-            setPlaying(false);
-            showPosition(static_cast<int>(i), movesOf(static_cast<int>(i)));
-            return true;
+            index = static_cast<int>(i);
+            break;
+        }
+    }
+    if (index < 0 && simLastOperation_ == operationId) {
+        // A disabled operation: simulated up to it, the stock the operations before it leave.
+        index = std::max(0, static_cast<int>(sim_->operations.size()) - 1);
+    }
+    if (index < 0) {
+        return false;
+    }
+    previewIndex_ = index;
+    playTimer_->stop();
+    setPlaying(false);
+    if (sim_->operations.empty()) {
+        requestFrame(Position{0, 0}); // the initial stock
+    } else {
+        showPosition(index, movesOf(index));
+    }
+    return true;
+}
+
+void SimulationPanel::clearViewFrame() {
+    view_->setSimulation(std::nullopt);
+    viewFrame_ = ViewFrame::None;
+    viewOperation_.reset();
+}
+
+bool SimulationPanel::frameWanted(const document::SetupSimulation* sim, const Position& at) const {
+    if (dockShown_) {
+        return true;
+    }
+    return previewActive_ && previewIndex_ && sim == sim_.get() && at.op == *previewIndex_ &&
+           at.move >= movesOf(at.op) && at.fraction == 0.0 && at.between < 0.0;
+}
+
+bool SimulationPanel::operationUnchanged(const document::Document& doc,
+                                         const document::Setup& setup,
+                                         const Uuid& operationId) const {
+    if (!sim_ || sim_->setupId != setup.id) {
+        return false;
+    }
+    for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
+        if (sim_->operations[i].operationId == operationId) {
+            // The stock keys cover everything a stock depends on, the operations before included.
+            const std::vector<std::string> keys =
+                document::stockInputKeys(doc, setup, baseOptions());
+            return i + 1 < keys.size() && sim_->operations[i].inputKey == keys[i + 1];
         }
     }
     return false;
@@ -2705,24 +2769,57 @@ void SimulationPanel::previewOperation(const Uuid& setupId, const Uuid& operatio
     startAt_.reset();
     previewActive_ = true;
     previewOperation_ = operationId;
+    previewSetup_ = setupId;
+    previewIndex_.reset();
     updateSceneShown();
     auto doc = snapshot_();
     const document::Setup* setup = doc ? doc->project().findSetup(setupId) : nullptr;
+    // While the dock is hidden, the view shows this operation's in-process stock once it is fully
+    // computed, and nothing until then (#238): never part of an operation (a playback frame), a
+    // stock that is no longer the operation's, or the initial stock.
+    const auto ready = [&] {
+        if (!dockShown_ && viewFrame_ == ViewFrame::Playback) {
+            clearViewFrame();
+        }
+    };
+    const auto none = [&] {
+        previewIndex_.reset();
+        if (!dockShown_) {
+            clearViewFrame();
+        }
+    };
     if (!setup) {
+        none();
         return;
     }
     // A simulation that is still valid and reaches this operation shows it at once (the one
     // shown, or a recent one of this setup).
     if (simulationValid(*doc, *setup) && showOperationEnd(operationId)) {
+        ready();
         return;
     }
     if (showRecent(*doc, *setup, std::nullopt, operationId)) {
+        ready();
         return;
+    }
+    // A disabled operation: the recent simulation up to it.
+    const document::Operation* op = doc->project().findOperation(operationId);
+    const bool enabled = op && op->enabled;
+    if (!enabled && showRecent(*doc, *setup, operationId, std::nullopt) &&
+        showOperationEnd(operationId)) {
+        ready();
+        return;
+    }
+    // While the setup is simulated again, an operation whose stock has not changed (only
+    // operations after it did) shows from the simulation before.
+    if (operationUnchanged(*doc, *setup, operationId) && showOperationEnd(operationId)) {
+        ready();
+    } else {
+        none();
     }
     // The whole setup, once for all its operations (and kept in the local cache); a disabled
     // operation shows the stock of the enabled ones before it.
-    const document::Operation* op = doc->project().findOperation(operationId);
-    simulate(setupId, op && op->enabled ? std::nullopt : std::optional<Uuid>(operationId));
+    simulate(setupId, enabled ? std::nullopt : std::optional<Uuid>(operationId));
 }
 
 void SimulationPanel::remember(Recent entry) {
@@ -2781,6 +2878,7 @@ void SimulationPanel::stopPreview() {
     }
     previewActive_ = false;
     previewOperation_.reset();
+    previewIndex_.reset();
     updateSceneShown();
 }
 
@@ -2797,7 +2895,12 @@ void SimulationPanel::closeSimulation() {
     statRows_.clear();
     stats_->clear();
     progress_->setValue(0);
-    view_->setSimulation(std::nullopt);
+    // Another document: the preview was of an operation of the one before.
+    previewActive_ = false;
+    previewOperation_.reset();
+    previewIndex_.reset();
+    clearViewFrame();
+    updateSceneShown();
     updateCollisionsSection();
     rebuildControls();
     updateStatus();

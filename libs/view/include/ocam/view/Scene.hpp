@@ -218,6 +218,11 @@ public:
     /// as its outline only (no fill over the part), when Show Stock is on. The simulated stock
     /// and the stock models stay hidden.
     void setPickOutline(bool on);
+    /// View > In-Process Stock on, with an operation selected (#238): the stock shown is the
+    /// in-process stock the simulation gives (setSimulation), or none while it is computed. The
+    /// initial stock (the overlay and the stock models) is not drawn then, with or without a
+    /// simulation, except as the outline while a pick waits (setPickOutline).
+    void setInProcessStock(bool on);
     /// Whether the stock overlay (a box, cylinder or hex stock) is drawn now.
     bool stockOverlayShown() const;
     /// Work coordinate system triad, or none.
@@ -298,8 +303,8 @@ private:
     /// While simulating, models show as the scene says; over an opaque stock a shown part is
     /// drawn see-through on top of it (it would be inside it). Fixtures as the scene says.
     void applyModelVisibility();
-    /// Draws the stock overlay or not: with Show Stock on, no simulation and no pick waiting; while
-    /// a pick waits, as its outline when pickOutline_ is on.
+    /// Draws the stock overlay or not: with Show Stock on, no simulation, no in-process stock and
+    /// no pick waiting; while a pick waits, as its outline when pickOutline_ is on.
     void applyStockOverlay();
     /// Draws a (non-fixture) model see-through over the stock, or as usual, as modelsGhosted_.
     void ghostModel(const occ::handle<AIS_InteractiveObject>& ais);
@@ -341,6 +346,7 @@ private:
     bool picking_ = false;              ///< A pick waits in the view: no stock drawn (#225).
     bool pickOutline_ = false;          ///< ...except the stock overlay's outline.
     bool pickKeepsStockModels_ = false; ///< ...and the stock models, for a pick that takes them.
+    bool inProcess_ = false;            ///< The in-process stock, never the initial one (#238).
     bool toolpathsHidden_ = false;
     std::vector<std::shared_ptr<const sim::DisplayMesh>> simMeshes_;
     Transform3 simXf_ = Transform3::Identity();

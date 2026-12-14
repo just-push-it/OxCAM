@@ -569,7 +569,8 @@ std::optional<Rgb> CutColours::operator()(const Vec3& p, const Vec3& n) const {
         double f = 0.0;
         if (before.nu() != g.nu() || before.nv() != g.nv() ||
             !nearestEnd(before.ray(i, j), e, hi, 1e-5, f)) {
-            return operationColour(static_cast<int>(k));
+            const auto op = static_cast<int>(k);
+            return cutColour(op, static_cast<int>(starts_.size()) - 1);
         }
     }
     return uncut_;
