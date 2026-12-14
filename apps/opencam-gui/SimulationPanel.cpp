@@ -10,6 +10,7 @@
 #include "Units.hpp"
 
 #include <ocam/document/LatheMachine.hpp>
+#include <ocam/document/Patterns.hpp>
 #include <ocam/document/SimulationCache.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
@@ -48,6 +49,7 @@
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSlider>
@@ -877,6 +879,8 @@ SimulationPanel::~SimulationPanel() {
 
 void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOperation,
                                std::optional<Uuid> startAt, std::size_t startMove) {
+    // A simulation of a setup computes its stock too (stockProgress).
+    const auto changed = qScopeGuard([this] { emit stockProgressChanged(); });
     lastSetup_ = setupId;
     startAt_ = startAt;
     startMove_ = startAt ? startMove : 0;
@@ -1084,6 +1088,90 @@ bool SimulationPanel::hasValidWhole(const document::Document& doc,
     });
 }
 
+std::map<Uuid, SimulationPanel::StockProgress> SimulationPanel::stockProgress() const {
+    std::map<Uuid, StockProgress> out;
+    auto doc = snapshot_ ? snapshot_() : nullptr;
+    if (!doc) {
+        return out;
+    }
+    const document::SimulationOptions options = baseOptions();
+    for (const document::Setup& setup : doc->project().setups) {
+        // The setup's steps as simulated (an operation at each instance of its patterns), and
+        // the keys of the stocks after them: a simulation has a step's stock while its entry
+        // there has the step's key (the keys cover every step before it too).
+        std::vector<document::MachiningStep> steps = document::machiningSteps(*doc, setup);
+        std::erase_if(steps, [&](const document::MachiningStep& s) {
+            return !setup.operations[s.operation].enabled;
+        });
+        if (steps.empty()) {
+            continue;
+        }
+        const std::vector<std::string> keys = document::stockInputKeys(*doc, setup, options);
+        // How many steps (from the first) have their stock computed.
+        std::size_t done = 0;
+        // Complete: a whole simulation kept here, or in the local cache.
+        const std::string whole = wholeKey(*doc, setup);
+        const auto completed = completed_.find(setup.id);
+        const bool complete =
+            (completed != completed_.end() && completed->second == whole) ||
+            std::any_of(recent_.begin(), recent_.end(), [&](const Recent& r) {
+                return r.setupId == setup.id && !r.lastOperation && r.key == whole;
+            });
+        if (complete || keys.size() != steps.size() + 1) {
+            done = complete ? steps.size() : 0;
+        } else {
+            const auto validSteps = [&](const document::SetupSimulation& s) {
+                if (s.setupId != setup.id || s.initialKey != keys.front()) {
+                    return std::size_t{0};
+                }
+                for (std::size_t n = std::min(s.operations.size(), steps.size()); n > 0; --n) {
+                    if (s.operations[n - 1].inputKey == keys[n]) {
+                        return n;
+                    }
+                }
+                return std::size_t{0};
+            };
+            for (const Recent& r : recent_) {
+                if (r.setupId == setup.id) {
+                    done = std::max(done, validSteps(*r.sim));
+                }
+            }
+            if (sim_ && !simForgotten_) {
+                done = std::max(done, validSteps(*sim_));
+            }
+            if (const auto it = partials_.find(setup.id); it != partials_.end() && it->second) {
+                done = std::max(done, validSteps(*it->second));
+            }
+        }
+        // Being worked out now, or to be.
+        const bool running = (prepareRunning_ && prepareSetup_ == setup.id) ||
+                             (simRunning_ && simRunSetup_ == setup.id);
+        bool toDo = running || std::find(prepareQueue_.begin(), prepareQueue_.end(), setup.id) !=
+                                   prepareQueue_.end();
+        if (!toDo && !prepareWaiting_.empty()) {
+            const std::vector<const document::Setup*> sources =
+                document::stockSources(doc->project(), setup);
+            toDo = prepareWaiting_.contains(setup.id) ||
+                   std::any_of(sources.begin(), sources.end(), [&](const document::Setup* s) {
+                       return prepareWaiting_.contains(s->id);
+                   });
+        }
+        for (std::size_t k = 0; k < steps.size(); ++k) {
+            const Uuid& id = setup.operations[steps[k].operation].id;
+            // An operation's last step decides (it comes last in `steps`).
+            out[id] = k < done               ? StockProgress::Ready
+                      : running && k == done ? StockProgress::Computing
+                      : running || toDo      ? StockProgress::Waiting
+                                             : StockProgress::NotComputed;
+        }
+        // An operation is computing while any of its steps is (pattern instances).
+        if (running && done < steps.size()) {
+            out[setup.operations[steps[done].operation].id] = StockProgress::Computing;
+        }
+    }
+    return out;
+}
+
 void SimulationPanel::queueSetups() {
     auto doc = snapshot_ ? snapshot_() : nullptr;
     if (!doc) {
@@ -1156,9 +1244,12 @@ void SimulationPanel::takePartial() {
     }
     kept = std::move(latest);
     updatePreviewStock(prepareSetup_);
+    emit stockProgressChanged();
 }
 
 void SimulationPanel::startNextPrepare() {
+    // Called after every computation and change of the queue: whatever it starts or not.
+    const auto changed = qScopeGuard([this] { emit stockProgressChanged(); });
     if (simRunning_ || prepareRunning_) {
         return;
     }
@@ -2871,6 +2962,7 @@ void SimulationPanel::forgetSimulations(const Uuid& setupId) {
         }
         updatePreviewBusy();
     }
+    emit stockProgressChanged();
 }
 
 bool SimulationPanel::forgottenSince(const Uuid& setupId, std::uint64_t epoch) const {
@@ -3126,6 +3218,7 @@ void SimulationPanel::closeDocument() {
     partials_.clear();
     completed_.clear();
     closeSimulation();
+    emit stockProgressChanged();
 }
 
 void SimulationPanel::closeSimulation() {

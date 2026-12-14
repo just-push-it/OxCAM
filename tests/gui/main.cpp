@@ -255,6 +255,12 @@
 //                                   computed in the background without a click, operation by
 //                                   operation; selecting an operation does not restart it, and
 //                                   once complete the last one's stock shows at once (#240)
+//   --tree-stock-test               with --smoke-test of the sample project: the project tree
+//                                   shows how far each operation's in-process stock has got
+//                                   (ready, computing, waiting) and the setup's progress during
+//                                   a background run; after an edit only the operations it
+//                                   changed go back (#251). With --screenshot-window <png>, the
+//                                   window and the tree are saved next to it at each state
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -389,6 +395,7 @@
 #include "ToolTips.hpp"
 #include "ToolpathDataDialog.hpp"
 #include "Translations.hpp"
+#include "TreeStockCheck.hpp"
 #include "TurretPreview.hpp"
 #include "TurretWindow.hpp"
 #include "UnitFieldsCheck.hpp"
@@ -7782,6 +7789,12 @@ int main(int argc, char** argv) {
                        "in the background without a click, operation by operation, and the last "
                        "operation's shows at once once complete (#240)."));
     parser.addOption(inProcessBackgroundTestOption);
+    const QCommandLineOption treeStockTestOption(
+        QStringLiteral("tree-stock-test"),
+        QStringLiteral("With --smoke-test of the sample project: the project tree shows how far "
+                       "each operation's in-process stock has got and the setup's progress "
+                       "(#251); with --screenshot-window, saves each state next to it."));
+    parser.addOption(treeStockTestOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -10246,6 +10259,12 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(inProcessBackgroundTestOption)) {
                     QApplication::exit(ocam::gui::checkInProcessBackground(window));
+                    return;
+                }
+                if (parser.isSet(treeStockTestOption)) {
+                    QApplication::exit(ocam::gui::checkTreeStock(
+                        window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                               : QString()));
                     return;
                 }
                 if (parser.isSet(showStockTestOption)) {

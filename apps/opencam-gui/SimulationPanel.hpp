@@ -98,6 +98,14 @@ public:
     }
     /// The in-process stock preview waits for its operation's stock, which is being worked out.
     bool previewWaiting() const;
+    /// Where an operation's in-process stock has got (#251): computed (in a simulation kept
+    /// here, or complete in the local cache), being computed now (the first one not computed of
+    /// the setup being worked out), waiting (its setup is queued, waits for its toolpaths or is
+    /// being worked out), or not computed (and not to be, as things are: a computation failed).
+    enum class StockProgress { NotComputed, Waiting, Computing, Ready };
+    /// Of every enabled operation of the document's setups (an operation in a pattern folder is
+    /// ready once its last instance is). stockProgressChanged() says when it may have changed.
+    std::map<Uuid, StockProgress> stockProgress() const;
     /// The document changed: the shown simulation may no longer match it, and a background
     /// computation it invalidates stops.
     void markStale();
@@ -140,6 +148,9 @@ signals:
     /// The in-process stock preview is (non-empty text, for the view) or is no longer being
     /// computed (empty).
     void previewBusyChanged(const QString& text);
+    /// An operation's stock was computed, or a computation started, stopped or was queued:
+    /// stockProgress() may give something else.
+    void stockProgressChanged();
 
 protected:
     /// Playback keys while the simulation shows (Space, the arrow keys), unless the focus is
