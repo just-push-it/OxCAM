@@ -518,6 +518,8 @@ TEST_CASE("stock left in a side-wall slot colours only the slot, not the wall ab
     // On the front wall over the slot's width: the slot (stock left) shows the cut that made
     // the wall, the wall above it more than two ray spacings away is at size (the at size test
     // has a margin of 1.5 display cells, here rays).
+    const float aboveLo = 12.0f + 2.0f * static_cast<float>(h);
+    const float aboveHi = 20.0f - 2.0f * static_cast<float>(h);
     int slot = 0, slotCut = 0, above = 0, aboveAtSize = 0, blended = 0;
     auto onWall = [](const std::array<float, 3>& p, const std::array<float, 3>& n) {
         return p[1] < 0.01f && n[1] < -0.9f && p[0] > 16.0f && p[0] < 24.0f;
@@ -535,7 +537,7 @@ TEST_CASE("stock left in a side-wall slot colours only the slot, not the wall ab
                 ++slot;
                 slotCut += chunk->colours[v] == kCurrentCutColour ? 1 : 0;
             }
-            if (p[2] > 12.0f + 2.0f * h && p[2] < 20.0f - 2.0f * h) {
+            if (p[2] > aboveLo && p[2] < aboveHi) {
                 ++above;
                 aboveAtSize += chunk->colours[v] == kAtSizeColour ? 1 : 0;
             }
@@ -547,8 +549,7 @@ TEST_CASE("stock left in a side-wall slot colours only the slot, not the wall ab
                 const std::uint32_t a = chunk->indices[t + c];
                 const std::uint32_t b = chunk->indices[t + (c + 1) % 3];
                 const auto& p = chunk->positions[a];
-                high = high && onWall(p, chunk->normals[a]) && p[2] > 12.0f + 2.0f * h &&
-                       p[2] < 20.0f - 2.0f * h;
+                high = high && onWall(p, chunk->normals[a]) && p[2] > aboveLo && p[2] < aboveHi;
                 mixed = mixed || chunk->colours[a] != chunk->colours[b];
             }
             blended += high && mixed ? 1 : 0;
