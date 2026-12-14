@@ -217,6 +217,7 @@ void OcctView::ensureViewer() {
     scene_->setStockShown(stockShown_);
     scene_->setPicking(picking_, pickKeepsStockModels_);
     scene_->setPickOutline(pickOutline_);
+    scene_->setInProcessStock(inProcessStock_);
     scene_->setVertexPicking(vertexPicking_);
 
     window_ = new Aspect_NeutralWindow();
@@ -298,6 +299,15 @@ void OcctView::setPickOutline(bool on) {
         return;
     }
     scene_->setPickOutline(on);
+    requestRedraw();
+}
+
+void OcctView::setInProcessStock(bool on) {
+    inProcessStock_ = on;
+    if (!scene_) {
+        return;
+    }
+    scene_->setInProcessStock(on);
     requestRedraw();
 }
 

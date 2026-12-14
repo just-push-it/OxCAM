@@ -245,6 +245,11 @@
 //                                   it waits; Done and Esc show what was shown before; with
 //                                   View > Stock Outline While Picking on, the box shows as its
 //                                   outline while a pick waits (#225)
+//   --in-process-no-box-test        with --smoke-test of the sample project: Show Stock and
+//                                   In-Process on, the box is never drawn and an operation's
+//                                   in-process stock shows only once it is fully computed:
+//                                   opening, an earlier operation changed, leaving a simulation
+//                                   (#238)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -354,6 +359,7 @@
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
 #include "ImportReportDialog.hpp"
+#include "InProcessStockCheck.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibrary.hpp"
 #include "MachineLibraryDialog.hpp"
@@ -7759,6 +7765,12 @@ int main(int argc, char** argv) {
                        "comes back after (#225); <step> is the stock model."),
         QStringLiteral("step"));
     parser.addOption(pickHidesAllStockTestOption);
+    const QCommandLineOption inProcessNoBoxTestOption(
+        QStringLiteral("in-process-no-box-test"),
+        QStringLiteral("With --smoke-test of the sample project: with In-Process on the stock box "
+                       "is never drawn, and an operation's in-process stock shows only once it "
+                       "is fully computed (#238)."));
+    parser.addOption(inProcessNoBoxTestOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -10215,6 +10227,10 @@ int main(int argc, char** argv) {
                 if (parser.isSet(pickHidesAllStockTestOption)) {
                     QApplication::exit(
                         pickHidesAllStockTest(window, parser.value(pickHidesAllStockTestOption)));
+                    return;
+                }
+                if (parser.isSet(inProcessNoBoxTestOption)) {
+                    QApplication::exit(ocam::gui::checkInProcessNoBox(window));
                     return;
                 }
                 if (parser.isSet(showStockTestOption)) {

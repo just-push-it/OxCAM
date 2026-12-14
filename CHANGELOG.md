@@ -121,6 +121,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- With View > Stock **Show** and **In-Process** on, the stock box no longer shows in place of the
+  in-process stock: not while it is computed (after opening a project, or after an edit), and
+  not after leaving a simulation. An operation's in-process stock shows once it is fully
+  computed; until then no stock shows, with "Updating in-process stock…". While a setup is
+  simulated again after an edit, the operations before the edited one show their stock at once.
+  Leaving a simulation paused part way through an operation goes back to the selected
+  operation's in-process stock. A setup's stock model is not drawn either while In-Process is on
+  (#238)
 - The simulation no longer shows gouges where a chamfer was cut with a tool orientation of its own
   (turned over, or from the side), where a 3D edge break broke an edge, or where back boring cut a
   back chamfer: these are taken as chamfers in the operation's frame, as a chamfer without an
