@@ -724,12 +724,12 @@ TEST_CASE("threads show in the stock, and read as no gouge", "[document][lathe]"
     REQUIRE(compared);
     CHECK_FALSE(compared->hasGouges());
     const sim::DisplayMesh shown = latheDisplayMesh(sim, 3, after, true, sim::kStockColour);
-    // In the thread's colour where it cut, and nowhere red.
-    const sim::Rgb cut = sim::operationColour(3);
+    // Highlighted where the thread (the operation shown) cut, and no gouge.
+    const sim::Rgb cut = sim::kCurrentCutColour;
     std::size_t coloured = 0, red = 0;
     for (const auto& c : shown.colours) {
         coloured += c == cut ? 1 : 0;
-        red += c[0] > 200 && c[1] < 100 && c[2] < 100 ? 1 : 0;
+        red += c[2] < 20 && c[0] > c[1] + 60 ? 1 : 0;
     }
     CHECK(coloured > 1000);
     CHECK(red == 0);
@@ -1120,7 +1120,7 @@ TEST_CASE("a live tool's holes in the stock and against the part", "[document][l
     const sim::DisplayMesh shown = latheDisplayMesh(sim, 4, wrong, true, sim::kStockColour);
     std::size_t red = 0;
     for (const auto& c : shown.colours) {
-        red += c[0] > 120 && c[1] < 90 && c[2] < 90 ? 1 : 0;
+        red += c[2] < 20 && c[0] > c[1] + 60 ? 1 : 0;
     }
     CHECK(red > 100);
     // Drawn, it holds the volume.

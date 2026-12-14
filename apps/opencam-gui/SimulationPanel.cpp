@@ -1161,6 +1161,11 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
         emit simulationFinished(false);
         return;
     }
+    // Names are not among a simulation's inputs (#239): one kept from before a rename shows the
+    // names the project has now.
+    if (auto doc = snapshot_()) {
+        sim = document::withCurrentNames(*doc, std::move(sim));
+    }
     fitMachine_ = !sim_ || sim_->setupId != sim->setupId;
     standMachine_ = fitMachine_;
     sim_ = std::move(sim);
@@ -2537,17 +2542,15 @@ void SimulationPanel::startFrame(Position target) {
 }
 
 void SimulationPanel::updateLegend() {
-    // One colour per operation for the material it cut; green and red for the comparison.
-    QStringList parts;
-    if (sim_) {
-        for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
-            parts << legendEntry(sim::operationColour(static_cast<int>(i)),
-                                 QString::fromStdString(sim_->operations[i].name));
-        }
-    }
-    parts << legendEntry(sim::comparisonColour(0, 0, 0.02, 2), tr("at size"))
-          << legendEntry(sim::comparisonColour(0, 1, 0.02, 2), tr("gouge"))
-          << legendEntry(stockColour_, tr("uncut stock"));
+    // The material states, the same for every operation (#235): the operation shown is named
+    // in the panel, and what it cuts is highlighted.
+    const QStringList parts{
+        legendEntry(stockColour_, tr("uncut stock")),
+        legendEntry(sim::kCutColour, tr("cut")),
+        legendEntry(sim::kCurrentCutColour, tr("cut by this operation")),
+        legendEntry(sim::kAtSizeColour, tr("at size")),
+        legendEntry(sim::kGougeColour, tr("gouge")),
+    };
     // Each colour stays with its name's first word; the line breaks between entries and words.
     legend_->setText(parts.join(QStringLiteral("&nbsp;&nbsp; ")));
 }

@@ -606,6 +606,8 @@ public:
     std::size_t moves(int op) const;
     /// Plays at the speed the speed box offers nearest to `speed`, not saved in the settings.
     void setSpeed(double speed);
+    /// The stock's colour legend as shown, in order: each entry's name and colour (0xRRGGBB).
+    std::vector<std::pair<std::string, std::uint32_t>> legend() const;
 
 private:
     SimulationPanel& d_;

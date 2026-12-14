@@ -193,6 +193,12 @@ std::string simulationInputKey(const Document& doc, const Setup& setup,
 std::vector<std::string> stockInputKeys(const Document& doc, const Setup& setup,
                                         const SimulationOptions& options = {});
 
+/// `simulation` with the names its operations and turret tools have in `doc` now (its setup's).
+/// Names are not among a simulation's inputs (#239), so one kept from before a rename has the
+/// names it was simulated with. `simulation` itself when they are the same, or its setup is gone.
+std::shared_ptr<const SetupSimulation>
+withCurrentNames(const Document& doc, std::shared_ptr<const SetupSimulation> simulation);
+
 /// Of earlier simulations of a setup (`candidates`, the most recent first), the one a simulation
 /// with `options` goes on from furthest as SimulationOptions::resumeFrom: with the same initial
 /// stock and the most leading operations whose stock is unchanged (simulations up to an earlier

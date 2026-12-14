@@ -5,6 +5,7 @@
 
 #include "ocam/document/LatheMachine.hpp"
 
+#include "InputKeys.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/PostSetup.hpp"
@@ -590,6 +591,7 @@ std::string turretKey(const Document& doc, const Setup& setup) {
             }
         }
     }
+    leaveOutOfKey(tools); // names and where they are bought (#239)
     return tools.tools.empty() ? std::string() : tooling::toJson(tools).dump();
 }
 

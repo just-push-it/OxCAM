@@ -76,17 +76,27 @@ Comparison compareToPart(const Stock& stock, const PartReference& part);
 
 using Rgb = std::array<std::uint8_t, 3>;
 
+/// The material states the simulation colours the stock by (#235), one colour each, the same
+/// for every operation. They stay apart for the common kinds of colour blindness (protan,
+/// deutan, tritan: at least 20 CIELAB units between any two, simulated; DL-0012). Uncut stock is
+/// the user's stock colour, kStockColour by default.
 inline constexpr Rgb kStockColour{196, 178, 150};
+inline constexpr Rgb kCutColour{150, 160, 178};       ///< Cut by an earlier operation.
+inline constexpr Rgb kCurrentCutColour{86, 180, 233}; ///< Cut by the operation shown.
+inline constexpr Rgb kAtSizeColour{0, 130, 100};      ///< Within the tolerance of the part.
+inline constexpr Rgb kGougeColour{213, 94, 0};        ///< Part material cut away (shallowest).
 
-/// Colour scale of the comparison map: gouge red, at size green, a little excess yellow through
-/// orange, and excess of `excessScale` or more in the plain `stock` colour (uncut material reads
-/// as stock rather than as a saturated colour).
+/// Colour scale of the comparison map: gouges kGougeColour, darker the deeper, at size
+/// kAtSizeColour, a little excess yellow through orange, and excess of `excessScale` or more in
+/// the plain `stock` colour (uncut material reads as stock rather than as a saturated colour).
 Rgb comparisonColour(double excess, double gouge, double tolerance, double excessScale,
                      const Rgb& stock = kStockColour);
 
-/// A distinct colour for the material operation `index` (0-based) cut; green and red are left
-/// to "at size" and gouges. Repeats after eight operations.
-Rgb operationColour(int index);
+/// The colour of material operation `operation` (0-based) cut, with operation `current` shown:
+/// kCurrentCutColour for what the current operation cut, kCutColour for the earlier ones.
+constexpr Rgb cutColour(int operation, int current) noexcept {
+    return operation == current ? kCurrentCutColour : kCutColour;
+}
 
 /// Per Z ray (j * nu + i): 1 where `after` holds different material than `before` (with
 /// `topOnly`, where its top moved: the surface seen from above was cut), else 0. Empty when the
@@ -108,11 +118,13 @@ struct DisplayOptions {
     int maxCells = 400;       ///< Rays are merged into at most this many cells per side.
     double excessScale = 2.0; ///< Excess shown fully blue [mm].
     /// Per Z ray: 0 = top not cut, k = top last cut by operation k - 1. A cell's top shows the
-    /// operation that cut it, its walls the operation that cut the neighbour the wall faces
-    /// (which exposed it); uncut surfaces show the stock colour. With a comparison, surfaces at
+    /// cut that made it (cutColour), its walls the cut of the neighbour the wall faces (which
+    /// exposed it); uncut surfaces show the stock colour. With a comparison, surfaces at
     /// size stay green, however much stock their ray has left elsewhere, and gouges red.
     const std::vector<std::uint8_t>* cutBy = nullptr;
     Rgb stockColour = kStockColour; ///< Uncut material.
+    /// The operation shown (0-based; -1 = none): what it cut shows as kCurrentCutColour.
+    int currentOperation = -1;
 };
 
 /// The boundary of all three grids as a smooth surface (Surface.hpp, dual contouring on the lattice
@@ -134,12 +146,13 @@ public:
     StockDisplay(const StockDisplay&) = delete;
     StockDisplay& operator=(const StockDisplay&) = delete;
 
-    /// Shows `stock`. With `part`, material at size is green and gouges red. Rays that changed
-    /// since the previous update are marked as cut by operation `cutting` (0-based; -1 = none).
+    /// Shows `stock`. With `part`, material at size and gouges show their colours. Rays that
+    /// changed since the previous update are marked as cut by operation `cutting` (0-based; -1 =
+    /// none), the operation shown: what it cut is highlighted (cutColour).
     /// `restart` (a new starting point: another operation, a jump back) rebuilds everything
     /// with `cutBy` as the cut marks (see DisplayOptions::cutBy); so does another grid or part.
     /// With `starts` (the stocks before operations 0 .. cutting) the display colours
-    /// each surface point by the operation that cut it (CutColours) instead of by the cut marks.
+    /// each surface point by the cut that made it (CutColours) instead of by the cut marks.
     void update(const Stock& stock, const PartReference* part, int cutting, bool restart,
                 const std::vector<std::uint8_t>* cutBy = nullptr,
                 const std::vector<const Stock*>* starts = nullptr);
