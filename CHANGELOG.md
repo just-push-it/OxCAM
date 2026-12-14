@@ -118,6 +118,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   when one that was on is left out; the Haas-style mill post has M73/M74 for air through the
   spindle. Both refuse a coolant they have no code for, where they used to write coolant off for
   it (#193)
+- Wrapped contours cut a barrel cam's whole track (#274). A groove's faces or one of its rims is
+  followed all the way round at every step down, where it was plunged at two spots: each
+  selection is unrolled at the radius it is drawn at and the passes keep their angles down to
+  the floor, and a wall is the tool's own radius at its top away (a ball groove is the ball's
+  width at its rim, so it is cut on its middle). In Closed contour mode one click on an edge on
+  the cylinder takes its whole outline around the rotary axis, short closing edges included,
+  listed as one contour and drawn with its side and direction; `loop_of` does the same for
+  agents. The "offsets are along the arc" warning, shown on every wrapped contour, is gone, and
+  every warning and refusal now says which setting to change
 
 ### Fixes
 

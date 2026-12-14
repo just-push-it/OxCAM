@@ -27,6 +27,8 @@ ocam_add_executable(oxcam-gui-test
         ToolFoldersCheck.hpp
         UnitFieldsCheck.cpp
         UnitFieldsCheck.hpp
+        WrappedPickCheck.cpp
+        WrappedPickCheck.hpp
         probes/Probes.cpp
         probes/Probes.hpp
     DEPS
@@ -1449,6 +1451,14 @@ add_test(NAME gui.stock_reselect
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/reselect-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --reselect-test)
 set_tests_properties(gui.stock_reselect PROPERTIES LABELS gui TIMEOUT 180)
+# A wrapped contour's Closed pick on a cylinder takes a groove rim's whole outline around the
+# rotary axis (#274): what the check does is in WrappedPickCheck.cpp.
+add_test(NAME gui.wrapped_pick
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-wrapped_pick
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/barrel_cam_project.ocam
+            --wrapped-pick-test)
+set_tests_properties(gui.wrapped_pick PROPERTIES LABELS gui TIMEOUT 180
+    PASS_REGULAR_EXPRESSION "wrapped pick check: all ok")
 # GUI tests never touch the user's simulation cache.
 get_property(guiTests DIRECTORY PROPERTY TESTS)
 set_property(TEST ${guiTests} APPEND PROPERTY ENVIRONMENT "OXCAM_SIMULATION_CACHE=none"

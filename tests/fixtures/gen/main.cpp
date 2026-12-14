@@ -24,8 +24,10 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
@@ -60,6 +62,7 @@
 #include <functional>
 #include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
+#include <gp_Circ.hxx>
 #include <gp_Trsf.hxx>
 #include <map>
 #include <numbers>
@@ -673,6 +676,43 @@ TopoDS_Shape rotaryShaft() {
     return cut(s, ring);
 }
 
+TopoDS_Shape barrelCam() {
+    using namespace barrel_cam;
+    const gp_Dir x(1, 0, 0);
+    // The shaft, its seam at angle 0 (+Z).
+    const TopoDS_Shape shaft =
+        BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), x, gp_Dir(0, 0, 1)), kRadius, kLength)
+            .Shape();
+    // The ball's section square to the track's middle on the surface at angle t, starting
+    // outward, so that the seam a loft draws along it is above the shaft and cut away.
+    const auto section = [](double t) {
+        const gp_Pnt middle(kTrackX + kAmplitude * std::sin(2.0 * t), kRadius * std::sin(t),
+                            kRadius * std::cos(t));
+        const gp_Dir along(2.0 * kAmplitude * std::cos(2.0 * t), kRadius * std::cos(t),
+                           -kRadius * std::sin(t));
+        const gp_Dir outward(0, std::sin(t), std::cos(t)); // square to `along`
+        return BRepBuilderAPI_MakeWire(
+                   BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(middle, along, outward), kBallRadius)))
+            .Wire();
+    };
+    // The track in two lofts through the sections, half way round each, from kTrackStart; they
+    // meet at their ends.
+    TopoDS_Shape track;
+    for (int half = 0; half < 2; ++half) {
+        BRepOffsetAPI_ThruSections loft(true, false, 1e-6);
+        constexpr int n = 90;
+        for (int k = 0; k <= n; ++k) {
+            loft.AddWire(section(kTrackStart + std::numbers::pi * (half + double(k) / n)));
+        }
+        loft.Build();
+        if (!loft.IsDone()) {
+            throw std::runtime_error("barrel cam: the track failed");
+        }
+        track = half == 0 ? loft.Shape() : fuse(track, loft.Shape());
+    }
+    return cut(shaft, track);
+}
+
 TopoDS_Shape turnedAboutZ(const TopoDS_Shape& shape, double degrees) {
     gp_Trsf turn;
     turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), degrees * std::numbers::pi / 180.0);
@@ -850,6 +890,7 @@ int main(int argc, char** argv) {
         write(domePart(), "dome.step");
         write(swarfPart(), "swarf.step");
         write(rotaryShaft(), "rotary_shaft.step");
+        write(barrelCam(), "barrel_cam.step");
         write(wedgeHole(), "wedge_hole.step");
         write(viseJaws(), "vise_jaws.step");
         write(viseBase(), "vise_base.step");
@@ -2268,6 +2309,48 @@ int main(int argc, char** argv) {
         });
         saveFixture(rotaryDoc, out / "rotary_project.ocam");
         std::printf("wrote %s\n", (out / "rotary_project.ocam").string().c_str());
+
+        // A barrel cam on a 4th axis (#274): a wrapped contour with a ball the track's width, its
+        // geometry left to pick, 5 mm deep, beside the edge on its right, ramping in.
+        document::Document cam;
+        const Uuid camModel =
+            ::ocam::test::edit(cam).importModel(out / "barrel_cam.step", cancel, progress);
+        const Uuid camSetup = ::ocam::test::edit(cam).addSetup(camModel);
+        const Vec3 camShift =
+            Vec3(barrel_cam::kLength / 2, 0, 0) - cam.modelBounds(camModel)->center();
+        ::ocam::test::edit(cam).modify("Add the cam groove", [&](document::Project& p) {
+            using namespace barrel_cam;
+            p.name = "barrel cam";
+            document::Setup& s = *p.findSetup(camSetup);
+            s.name = "4th axis";
+            s.machine = "generic-4axis-vmc";
+            s.originFrom.reset();
+            s.wcs = document::Frame{}; // on the A axis at the shaft's end
+            s.stock.kind = document::StockKind::Cylinder;
+            s.stock.size = document::StockSize::Fixed;
+            s.stock.axis = 0;
+            for (int a = 0; a < 3; ++a) {
+                s.stock.position[static_cast<std::size_t>(a)] = {document::StockSide::Centre,
+                                                                 camShift[a]};
+            }
+            s.stock.diameter = 2 * kRadius;
+            s.stock.length = kLength;
+            s.clearanceHeight = kRadius + 10;
+            s.retractHeight = kRadius + 3;
+            const tooling::Tool ball =
+                withPreset(tooling::makeBallEndMill(1, 2 * kBallRadius, 20.0, 60.0));
+            document::Operation o;
+            o.name = "Cam groove";
+            o.type = "rotary_contour";
+            o.toolId = ball.id;
+            o.presetId = ball.presets.front().id;
+            o.presetOverrides = stepDown(2.0);
+            o.parameters = Json{{"depth", kBallRadius}, {"side", "right"}, {"entry", "ramp"}};
+            s.operations.push_back(o);
+            p.tools.tools = {ball};
+        });
+        saveFixture(cam, out / "barrel_cam_project.ocam");
+        std::printf("wrote %s\n", (out / "barrel_cam_project.ocam").string().c_str());
 
         // A 5-axis project: the dome centred on a trunnion table on a 20 mm riser, roughed in
         // 3 axes, finished with a ball end mill leaning 10 degrees in the feed direction, and

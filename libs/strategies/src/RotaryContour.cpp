@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Wrapped contour: curves and slots on a cylinder about the WCS X axis. Each selection is
-// unrolled at the radius its floor is cut at (the arc-length wrap of DL-0024), followed in that
-// plane on the line, beside it, or inside a slot's walls, and wrapped back. A curve or slot that
-// goes all the way around is periodic in the plane: it is offset over three periods and one is
-// kept. See docs/design-log/0082.
+// unrolled at the radius it is drawn at (the arc-length wrap of DL-0024), followed in that plane
+// on the line, beside it, or inside a slot's walls, by the tool's width at that height, then
+// taken down to the radius its floor is cut at, angles kept, and wrapped back. A curve or slot
+// that goes all the way around is periodic in the plane: it is offset over three periods and one
+// is kept. See docs/design-log/0084.
 
 #include "Internal.hpp"
 #include "ocam/strategies/MultiAxis.hpp"
@@ -13,6 +14,7 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/geom2d/Clip.hpp>
 #include <ocam/geom2d/PathOps.hpp>
+#include <ocam/tooling/Profile.hpp>
 #include <ocam/toolpath/PathBuilder.hpp>
 
 #include <fmt/format.h>
@@ -115,7 +117,7 @@ struct Unrolled {
 Unrolled unroll(const WrappedCurve& c, double radius, double tol) {
     const std::size_t n = c.points.size();
     if (n < 2) {
-        throw Error(ErrorCode::InvalidArgument, "a selected curve has no length");
+        throw Error(ErrorCode::InvalidArgument, "a selected edge has no length: remove it");
     }
     const auto angleOf = [](const Vec3& p) {
         return std::atan2(p.y(), p.z()); // from +Z towards +Y, as wrapPoint
@@ -123,7 +125,7 @@ Unrolled unroll(const WrappedCurve& c, double radius, double tol) {
     for (const Vec3& p : c.points) {
         if (std::hypot(p.y(), p.z()) < 1e-6) {
             throw Error(ErrorCode::InvalidArgument,
-                        "a selected curve reaches the rotary axis: it is not around it");
+                        "a selected edge reaches the rotary axis: select edges around the part");
         }
     }
     Unrolled u;
@@ -431,14 +433,15 @@ struct Pass {
     /// wall beside it (on the line, a slot's middle) it goes its own way and has no leads.
     std::optional<bool> climbs;
     std::function<bool(const Vec2&)> allowed; ///< Where the tool centre may go (for leads).
+    bool last = true; ///< Of the last ring a slot is cut in (beside its walls, or its middle).
 };
 
 struct Group {
     std::string name;
-    double radius = 0.0; ///< Unrolled and cut at.
+    double radius = 0.0; ///< Cut at (its passes unrolled at it).
+    double drawn = 0.0;  ///< Where the selection is (a curve's nearest point, a slot's edges).
     double xMin = std::numeric_limits<double>::infinity();
     double xMax = -std::numeric_limits<double>::infinity();
-    double offset = 0.0; ///< Of passes beside walls, 0 = none.
     std::vector<Pass> passes;
 };
 
@@ -466,37 +469,67 @@ double cutRadius(const std::string& name, double floor, const RotaryContourParam
     const double radius = floor - p.depth + p.stockToLeaveZ;
     if (radius <= 10.0 * tol) {
         throw Error(ErrorCode::InvalidArgument,
-                    fmt::format("{}: {:.3f} mm below its floor, {:.3f} mm from the axis, is the "
-                                "axis or past it",
-                                name, p.depth - p.stockToLeaveZ, floor));
+                    fmt::format("{}: Depth reaches the rotary axis: set it below {:.3f} mm", name,
+                                floor + p.stockToLeaveZ - 10.0 * tol));
     }
     return radius;
 }
 
-Group curveGroup(const WrappedCurve& c, const std::string& name, const RotaryContourParams& p,
-                 double d, double tol, std::vector<std::string>& warnings) {
+/// From a wall to the tool's centre where the wall's edge is `height` above the tool's tip: the
+/// tool's radius at that height (a ball or a bull nose is narrower near its tip), plus the stock
+/// to leave on the walls. With the edge at the tip (nothing of the wall below it) the tool's
+/// radius.
+double wallOffset(const tooling::ToolProfile* profile, double r, double height,
+                  const std::string& name, const RotaryContourParams& p) {
+    double w = r;
+    if (profile && height > 1e-6) {
+        const double at = tooling::profileRadiusAt(*profile, height);
+        if (at > 1e-6) {
+            w = std::min(r, at);
+        }
+    }
+    const double d = w + p.stockToLeaveXY;
+    if (d <= 1e-6) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("{}: Radial stock to leave is more negative than the tool's "
+                                "radius at its edge, {:.3f} mm: raise it",
+                                name, w));
+    }
+    return d;
+}
+
+/// A group's passes, worked out unrolled at `drawn` (where the selection is), taken to its
+/// cutting radius: each point at the same angle, so the arc lengths scale.
+void toCutRadius(Group& g, double drawn) {
+    const double k = g.radius / drawn;
+    if (std::abs(k - 1.0) < 1e-12) {
+        return;
+    }
+    for (Pass& pass : g.passes) {
+        for (Vec2& q : pass.pts) {
+            q.y() *= k;
+        }
+        if (pass.allowed) {
+            pass.allowed = [inner = pass.allowed, k](const Vec2& q) {
+                return inner(Vec2(q.x(), q.y() / k));
+            };
+        }
+    }
+}
+
+/// A curve's passes unrolled at `drawn`, its nearest radius, beside it by `d`.
+Group curvePasses(const WrappedCurve& c, const std::string& name, const RotaryContourParams& p,
+                  double drawn, double d, double tol, std::vector<std::string>& warnings) {
     Group g;
     g.name = name;
-    double most = 0.0;
-    const double floor = leastRadius(c.points, &most);
-    if (floor < 1e-6) {
-        throw Error(ErrorCode::InvalidArgument,
-                    fmt::format("{} reaches the rotary axis: it is not around it", name));
-    }
-    if (most - floor > 0.05) {
-        warnings.push_back(fmt::format("{} lies from {:.3f} to {:.3f} mm from the axis: it is cut "
-                                       "at its deepest",
-                                       name, floor, most));
-    }
-    g.radius = cutRadius(name, floor, p, tol);
-    Unrolled u = unroll(c, g.radius, tol);
+    Unrolled u = unroll(c, drawn, tol);
     if (u.pts.size() < 2) {
-        throw Error(ErrorCode::InvalidArgument, fmt::format("{} has no length", name));
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("{} has no length: remove its edges", name));
     }
     const bool beside = p.side != WrapSide::On;
     const bool left = p.side == WrapSide::Left;
-    g.offset = beside ? d : 0.0;
-    const double base = kTwoPi * g.radius;
+    const double base = kTwoPi * drawn;
     if (u.turns != 0) {
         // Around the part: with the angle, and periodic.
         if (u.turns < 0) {
@@ -510,15 +543,17 @@ Group curveGroup(const WrappedCurve& c, const std::string& name, const RotaryCon
         } else {
             if (period < 2.0 * d + 10.0 * tol) {
                 throw Error(ErrorCode::InvalidArgument,
-                            fmt::format("{}: the way around, {:.3f} mm, is too short for the tool "
-                                        "beside it",
-                                        name, period));
+                            fmt::format("{}: the tool is too wide to go around beside it: use a "
+                                        "smaller tool",
+                                        name));
             }
             const std::vector<Vec2> three = tiled(u.pts, period);
             pass.pts = onePeriod(sideOffset(three, d, left, tol), u.pts.front().y(), period, tol);
             if (pass.pts.empty()) {
-                warnings.push_back(
-                    fmt::format("{}: there is no room beside it for the tool", name));
+                warnings.push_back(fmt::format(
+                    "{}: no room for the tool beside it: use a smaller tool or another Tool "
+                    "position",
+                    name));
                 return g;
             }
             const auto cum = std::make_shared<std::vector<double>>(lengthsAlong(three, false));
@@ -569,7 +604,8 @@ Group curveGroup(const WrappedCurve& c, const std::string& name, const RotaryCon
             }
         }
         if (g.passes.empty()) {
-            warnings.push_back(fmt::format("{}: the tool does not fit inside it", name));
+            warnings.push_back(
+                fmt::format("{}: the tool does not fit inside it: use a smaller tool", name));
         }
         return g;
     }
@@ -584,7 +620,9 @@ Group curveGroup(const WrappedCurve& c, const std::string& name, const RotaryCon
     } else {
         pass.pts = sideOffset(u.pts, d, left, tol);
         if (pass.pts.empty()) {
-            warnings.push_back(fmt::format("{}: there is no room beside it for the tool", name));
+            warnings.push_back(fmt::format(
+                "{}: no room for the tool beside it: use a smaller tool or another Tool position",
+                name));
             return g;
         }
         const auto line = std::make_shared<std::vector<Vec2>>(u.pts);
@@ -598,6 +636,31 @@ Group curveGroup(const WrappedCurve& c, const std::string& name, const RotaryCon
     }
     extendX(g, pass.pts);
     g.passes.push_back(std::move(pass));
+    return g;
+}
+
+/// A followed curve: unrolled at its nearest radius, where it is drawn, beside it by the tool's
+/// width at that height above the floor, then taken down to the floor.
+Group curveGroup(const WrappedCurve& c, const std::string& name, const RotaryContourParams& p,
+                 const tooling::ToolProfile* profile, double r, double tol,
+                 std::vector<std::string>& warnings) {
+    double most = 0.0;
+    const double drawn = leastRadius(c.points, &most);
+    if (drawn < 1e-6) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("{} reaches the rotary axis: select edges around the part", name));
+    }
+    if (most - drawn > 0.05) {
+        warnings.push_back(fmt::format("{} is not at one radius: it is cut Depth below its "
+                                       "nearest point, {:.3f} mm from the axis",
+                                       name, drawn));
+    }
+    const double radius = cutRadius(name, drawn, p, tol);
+    const double d = p.side == WrapSide::On ? 0.0 : wallOffset(profile, r, drawn - radius, name, p);
+    Group g = curvePasses(c, name, p, drawn, d, tol, warnings);
+    g.radius = radius;
+    g.drawn = drawn;
+    toCutRadius(g, drawn);
     return g;
 }
 
@@ -809,46 +872,68 @@ std::vector<Floor> unrolledFloor(const WrappedSlot& s, double radius, double par
 }
 
 Group slotGroup(const WrappedSlot& s, const std::string& name, const RotaryContourParams& p,
-                double d, double r, double partXMin, double partXMax, double tol,
-                std::vector<std::string>& warnings) {
+                const tooling::ToolProfile* profile, double r, double partXMin, double partXMax,
+                double tol, std::vector<std::string>& warnings) {
     Group g;
     g.name = name;
     if (s.faces.empty()) {
         throw Error(ErrorCode::InvalidArgument, fmt::format("{} has no face", name));
     }
     g.radius = cutRadius(name, s.floorRadius, p, tol);
-    const double period = kTwoPi * g.radius;
+    // Unrolled where its edges are, its walls' tops: a slot is as wide as drawn there. A floor
+    // face holds no walls (its edges are at the floor): the tool's whole radius beside them. A
+    // groove's own face (walls and floor in one) has its edges above the floor: the tool's width
+    // at that height, so that a ball cuts a ball's groove on its middle.
+    double drawn = 0.0;
+    for (const std::vector<WrappedCurve>& face : s.faces) {
+        for (const WrappedCurve& c : face) {
+            double most = 0.0;
+            leastRadius(c.points, &most);
+            drawn = std::max(drawn, most);
+        }
+    }
+    if (drawn < s.floorRadius) {
+        drawn = s.floorRadius;
+    }
+    g.drawn = drawn;
+    const bool walls = drawn - s.floorRadius > 10.0 * tol;
+    const double d = wallOffset(profile, r, walls ? drawn - g.radius : 0.0, name, p);
+    const double w = d - p.stockToLeaveXY; // the tool's half width at the walls' tops
+    const double period = kTwoPi * drawn;
     const geom2d::ClipOptions clip{tol};
-    for (const Floor& floor : unrolledFloor(s, g.radius, partXMin, partXMax, d + r, tol, name, p)) {
+    for (const Floor& floor : unrolledFloor(s, drawn, partXMin, partXMax, d + w, tol, name, p)) {
         const Regions& slot = floor.area;
-        if (floor.periodic && period < 2.0 * (d + r) + 10.0 * tol) {
-            throw Error(ErrorCode::InvalidArgument,
-                        fmt::format("{}: the way around, {:.3f} mm, is too short for the tool",
-                                    name, period));
+        if (floor.periodic && period < 2.0 * (d + w) + 10.0 * tol) {
+            throw Error(
+                ErrorCode::InvalidArgument,
+                fmt::format("{}: the tool is too wide to go around it: use a smaller tool", name));
         }
         // The passes: inside the walls, stepping in until nothing is left; a slot the tool's
         // width has only its middle line.
         auto centre = std::make_shared<Regions>(geom2d::offset(slot, -d, clip));
         double last = d;
-        bool narrow = false; // narrower than the tool by up to twice the slack
-        if (centre->empty()) {
+        // The tool's width, within the slack either way (narrower by up to twice the slack, or
+        // wider by up to twice the slack): its middle line, found a slack in from the walls, so
+        // that the floor's chords cannot break it up.
+        bool narrow = false;
+        if (centre->empty() || geom2d::offset(slot, -(d + 2.0 * kSlack), clip).empty()) {
             *centre = geom2d::offset(slot, -(d - kSlack), clip);
             last = d - kSlack;
             narrow = true;
             if (centre->empty()) {
-                throw Error(ErrorCode::InvalidArgument,
-                            fmt::format("{} is narrower than the tool{}", name,
-                                        p.stockToLeaveXY > 0.0 ? " and the stock to leave" : ""));
+                throw Error(
+                    ErrorCode::InvalidArgument,
+                    fmt::format("{} is narrower than the tool: use a smaller tool{}", name,
+                                p.stockToLeaveXY > 0.0 ? " or less Radial stock to leave" : ""));
             }
         }
         std::vector<Regions> rings{*centre};
         for (int k = 1; k < 1000 && !narrow; ++k) {
             if (p.stepover <= 0.0) {
-                if (geom2d::totalArea(geom2d::offset(slot, -(d + r), clip)) > tol * tol) {
+                if (geom2d::totalArea(geom2d::offset(slot, -(d + w), clip)) > tol * tol) {
                     throw Error(ErrorCode::InvalidArgument,
-                                fmt::format("{} is wider than the tool cuts in one pass: the "
-                                            "passes across it step by the cutting preset's "
-                                            "radial depth (ae), which is not set",
+                                fmt::format("{} is wider than the tool: set the cutting preset's "
+                                            "radial depth (ae) to step across it",
                                             name));
                 }
                 break;
@@ -860,14 +945,15 @@ Group slotGroup(const WrappedSlot& s, const std::string& name, const RotaryConto
             last = d + k * p.stepover;
             rings.push_back(std::move(next));
         }
-        if (geom2d::totalArea(geom2d::offset(slot, -(last + r), clip)) > tol * tol) {
-            warnings.push_back(fmt::format("{}: the passes do not reach its middle: the stepover "
-                                           "(the preset's ae) is more than the tool's radius",
+        if (geom2d::totalArea(geom2d::offset(slot, -(last + w), clip)) > tol * tol) {
+            warnings.push_back(fmt::format("{}: material is left between the passes: set the "
+                                           "preset's radial depth (ae) below the tool's radius",
                                            name));
         }
         // Innermost first: the walls last, each pass taking a share of the width.
         std::reverse(rings.begin(), rings.end());
         for (const Regions& ring : rings) {
+            const bool outermost = &ring == &rings.back();
             for (const Region& region : ring) {
                 std::vector<const Polyline*> ls{&region.outer};
                 for (const Polyline& h : region.holes) {
@@ -880,7 +966,7 @@ Group slotGroup(const WrappedSlot& s, const std::string& name, const RotaryConto
                     // A sliver: the slot is the tool's width there. Its middle line is cut once.
                     const double width =
                         2.0 * std::abs(l->signedArea()) / std::max(l->length(), 1e-9);
-                    if (width < 3.0 * kSlack) {
+                    if (narrow || width < 3.0 * kSlack) {
                         // Found a slack in from the walls: its ends come back by as much.
                         if (const auto line = middleOf(pts, tol, narrow ? kSlack : 0.0)) {
                             pts = *line;
@@ -890,10 +976,9 @@ Group slotGroup(const WrappedSlot& s, const std::string& name, const RotaryConto
                             const double into = narrow ? kSlack - 0.5 * width : 0.0;
                             if (into > 1e-3) {
                                 warnings.push_back(fmt::format(
-                                    "{} is {:.3f} mm narrower than the tool{}: its middle is "
-                                    "cut, {:.3f} mm into each wall",
-                                    name, 2.0 * into,
-                                    p.stockToLeaveXY > 0.0 ? " and the stock to leave" : "", into));
+                                    "{} is {:.3f} mm narrower than the tool: it cuts {:.3f} mm "
+                                    "into each wall",
+                                    name, 2.0 * into, into));
                             }
                         }
                     }
@@ -907,12 +992,16 @@ Group slotGroup(const WrappedSlot& s, const std::string& name, const RotaryConto
                     if (!floor.periodic) {
                         pieces.push_back(pts);
                     } else if (v1 - v0 >= period) {
-                        // Along the band: one period of it.
+                        // Along the band: one period of it, from the middle of what it covers
+                        // (its rims may start a turn apart, so the band may not cover the
+                        // first period).
                         std::vector<Vec2> run = pts;
                         if (closed) {
                             run.push_back(pts.front());
                         }
-                        const Regions window{{Polyline::rectangle({-1e9, 0.0}, {1e9, period}), {}}};
+                        const double from = 0.5 * (v0 + v1 - period);
+                        const Regions window{
+                            {Polyline::rectangle({-1e9, from}, {1e9, from + period}), {}}};
                         for (const std::vector<Vec2>& piece :
                              geom2d::clipPaths({run}, window, true, clip)) {
                             if (std::abs(std::abs(piece.back().y() - piece.front().y()) - period) <=
@@ -928,6 +1017,7 @@ Group slotGroup(const WrappedSlot& s, const std::string& name, const RotaryConto
                         Pass pass;
                         pass.pts = closed ? startOnLongest(piece) : std::move(piece);
                         pass.closed = closed;
+                        pass.last = outermost;
                         if (!middle) {
                             // Outer loops counter-clockwise, holes clockwise: the walls on the
                             // right.
@@ -943,7 +1033,7 @@ Group slotGroup(const WrappedSlot& s, const std::string& name, const RotaryConto
             }
         }
     }
-    g.offset = d; // the walls are beside every pass
+    toCutRadius(g, drawn);
     return g;
 }
 
@@ -966,7 +1056,8 @@ void rampDown(toolpath::PathBuilder& b, const std::vector<Vec2>& pts, bool close
         2 * std::max(1, static_cast<int>(std::ceil(drop / (2.0 * std::max(run, 1e-9) * slope))));
     if (run <= 1e-6 || legs > 1000) {
         throw Error(ErrorCode::InvalidArgument,
-                    fmt::format("{} is too short to ramp into at {:.1f}°: plunge, or ramp steeper",
+                    fmt::format("{} is too short to ramp into at {:.1f}°: raise Ramp angle or set "
+                                "Entry to Plunge",
                                 name, angle * 180.0 / kPi));
     }
     // The way forth: the points up to `run` and the point there.
@@ -1041,8 +1132,8 @@ toolpath::Toolpath cutGroup(const Group& g, const std::vector<double>& levels, d
         }
         if (!fits(rl)) {
             if (!warnedLead) {
-                warnings.push_back(
-                    fmt::format("{}: leads left out where they would cut the wall", g.name));
+                warnings.push_back(fmt::format(
+                    "{}: no room for leads beside the wall, left out: lower Lead radius", g.name));
                 warnedLead = true;
             }
             return 0.0;
@@ -1111,7 +1202,76 @@ toolpath::Toolpath cutGroup(const Group& g, const std::vector<double>& levels, d
     return flat;
 }
 
+/// The tool's profile, for its width at each height beside the walls; nullopt (its radius all
+/// the way up) when it has none.
+std::optional<tooling::ToolProfile> profileOf(const tooling::Tool& tool) {
+    try {
+        return tooling::toolProfile(tool);
+    } catch (const Error&) {
+        return std::nullopt;
+    }
+}
+
+/// Every selection's passes: the curves', then the slots'.
+std::vector<Group> groupsOf(const std::vector<WrappedCurve>& curves,
+                            const std::vector<WrappedSlot>& slots, double partXMin, double partXMax,
+                            const RotaryContourParams& p, const tooling::ToolProfile* profile,
+                            double r, double tol, std::vector<std::string>& warnings) {
+    std::vector<Group> groups;
+    for (std::size_t k = 0; k < curves.size(); ++k) {
+        groups.push_back(
+            curveGroup(curves[k], fmt::format("curve {}", k + 1), p, profile, r, tol, warnings));
+        limitPasses(groups.back(), r, partXMin, partXMax, tol, p);
+    }
+    for (std::size_t k = 0; k < slots.size(); ++k) {
+        groups.push_back(slotGroup(slots[k], fmt::format("slot {}", k + 1), p, profile, r, partXMin,
+                                   partXMax, tol, warnings));
+    }
+    return groups;
+}
+
 } // namespace
+
+std::vector<WrappedRun> rotaryContourRuns(const std::vector<WrappedCurve>& curves,
+                                          const std::vector<WrappedSlot>& slots, double partXMin,
+                                          double partXMax, const RotaryContourParams& p,
+                                          const tooling::Tool& tool, double chordTolerance) {
+    const double r = detail::requireMillingTool(tool);
+    const std::optional<tooling::ToolProfile> profile = profileOf(tool);
+    const double tol = std::max(chordTolerance, 1e-3);
+    std::vector<std::string> warnings;
+    const bool climb = p.direction == CutDirection::Climb;
+    std::vector<WrappedRun> runs;
+    for (const Group& g : groupsOf(curves, slots, partXMin, partXMax, p,
+                                   profile ? &*profile : nullptr, r, tol, warnings)) {
+        const double period = kTwoPi * g.radius;
+        for (const Pass& pass : g.passes) {
+            if (!pass.last || pass.pts.size() < 2) {
+                continue;
+            }
+            // As cutGroup runs it.
+            std::vector<Vec2> pts = pass.pts;
+            if (pass.climbs && *pass.climbs != climb) {
+                std::reverse(pts.begin(), pts.end());
+            }
+            WrappedRun run;
+            run.closed = pass.closed;
+            // Once around the part: back to its start in 3D.
+            const Vec2 gap = pts.back() - pts.front();
+            if (!run.closed && std::abs(gap.x()) < 10.0 * tol &&
+                std::abs(std::abs(gap.y()) - period) < std::max(10.0 * tol, 1e-3 * period)) {
+                pts.pop_back();
+                run.closed = true;
+            }
+            for (const Vec2& q : pts) {
+                const double t = q.y() / g.radius;
+                run.path.emplace_back(q.x(), g.drawn * std::sin(t), g.drawn * std::cos(t));
+            }
+            runs.push_back(std::move(run));
+        }
+    }
+    return runs;
+}
 
 toolpath::Toolpath rotaryContour(const std::vector<WrappedCurve>& curves,
                                  const std::vector<WrappedSlot>& slots, double stockRadius,
@@ -1125,26 +1285,14 @@ toolpath::Toolpath rotaryContour(const std::vector<WrappedCurve>& curves,
     if (stockRadius <= 0.0) {
         throw Error(ErrorCode::InvalidArgument, "a wrapped contour needs a stock about WCS X");
     }
-    const double d = r + p.stockToLeaveXY; // from the wall to the tool's centre
-    if (d <= 0.0) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "the stock to leave on the walls is more negative than the tool's radius");
-    }
+    const std::optional<tooling::ToolProfile> profile = profileOf(ctx.tool);
     const double tol = std::max(ctx.chordTolerance, 1e-3);
     toolpath::Toolpath tp = beginToolpath(ctx, "rotary_contour", Vec2::Zero());
     const double clearR = std::max(ctx.heights.clearance, stockRadius + 2.0);
     const double retractR = std::max(ctx.heights.retract, stockRadius + 1.0);
 
-    std::vector<Group> groups;
-    for (std::size_t k = 0; k < curves.size(); ++k) {
-        groups.push_back(
-            curveGroup(curves[k], fmt::format("curve {}", k + 1), p, d, tol, tp.warnings));
-        limitPasses(groups.back(), r, partXMin, partXMax, tol, p);
-    }
-    for (std::size_t k = 0; k < slots.size(); ++k) {
-        groups.push_back(slotGroup(slots[k], fmt::format("slot {}", k + 1), p, d, r, partXMin,
-                                   partXMax, tol, tp.warnings));
-    }
+    const std::vector<Group> groups = groupsOf(curves, slots, partXMin, partXMax, p,
+                                               profile ? &*profile : nullptr, r, tol, tp.warnings);
 
     bool started = false;
     for (std::size_t gi = 0; gi < groups.size(); ++gi) {
@@ -1166,19 +1314,9 @@ toolpath::Toolpath rotaryContour(const std::vector<WrappedCurve>& curves,
         const std::vector<double> levels =
             depthLevels(top - g.radius, 0.0, std::max(p.stepDown, 0.0));
         if (levels.empty()) {
-            tp.warnings.push_back(fmt::format("{}: the stock, at radius {:.3f} mm, is not above "
-                                              "its floor at {:.3f} mm: nothing to cut",
-                                              g.name, top, g.radius));
-            continue;
-        }
-        // Offsets are along the arc at the floor: a wall along the axis comes nearer to the
-        // tool's side there by d - rho sin(d / rho).
-        const double nearer = g.offset - g.radius * std::sin(g.offset / g.radius);
-        if (g.offset > 0.0 && nearer > 0.01) {
             tp.warnings.push_back(fmt::format(
-                "{}: offsets are along the arc at the floor, so a wall along the axis comes "
-                "{:.3f} mm nearer the tool than the arc says at its foot",
-                g.name, nearer));
+                "{}: nothing to cut: the stock is not above its floor: raise Depth", g.name));
+            continue;
         }
         const toolpath::Toolpath flat = cutGroup(g, levels, top - g.radius, clearR - g.radius,
                                                  retractR - g.radius, r, p, ctx, tp.warnings);

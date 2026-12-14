@@ -4550,8 +4550,107 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
     }
 }
 
+std::vector<int> outlineEdges(const Document& doc, const Setup& setup, const Operation& op,
+                              const Uuid& modelId, int edgeIndex) {
+    const ModelEntry* entry = doc.project().findModel(modelId);
+    const cad::Model* model = doc.model(modelId);
+    if (!entry || !model) {
+        return {edgeIndex};
+    }
+    const Setup frame = operationSetup(setup, op);
+    const Transform3 toWcs = modelToWcs(*entry, frame);
+    if (isWrapped(op.type)) {
+        // The rotary axis, in the model's own coordinates.
+        const Vec3 axis =
+            machineFor(doc.project(), setup).isLathe() ? Vec3::UnitZ() : Vec3::UnitX();
+        const Transform3 toModel = toWcs.inverse();
+        std::vector<int> loop =
+            cad::edgeLoopAround(*model, edgeIndex, toModel * Vec3::Zero(), toModel.linear() * axis);
+        if (!loop.empty()) {
+            return loop;
+        }
+    }
+    return cad::edgeLoopOf(*model, edgeIndex, toWcs.linear().transpose() * Vec3::UnitZ());
+}
+
+namespace {
+
+/// A wrapped contour's runs (#274): each curve's and slot's last pass at the radius it is drawn
+/// at, its tool axis radial at its start.
+std::vector<ContourRun> wrappedContourRuns(const Document& doc, const Setup& setup,
+                                           const Operation& op) {
+    const Setup frame = operationSetup(setup, op);
+    const tooling::Tool* tool = op.toolId ? doc.project().tools.findTool(*op.toolId) : nullptr;
+    if (!tool || tooling::isTurningTool(tool->type) || tool->mill.diameter <= 0.0) {
+        return {};
+    }
+    const tooling::CuttingPreset* preset = op.presetId ? tool->findPreset(*op.presetId) : nullptr;
+    std::optional<tooling::CuttingPreset> effective;
+    if (preset) {
+        effective = op.presetOverrides.appliedTo(*preset);
+    }
+    const bool onLathe = machineFor(doc.project(), setup).isLathe();
+    const Transform3 toFrame = onLathe ? swappedXZ() : Transform3::Identity();
+    constexpr double tol = 0.01;
+    std::vector<strategies::WrappedCurve> curves;
+    std::vector<strategies::WrappedSlot> slots;
+    wrappedSelection(doc, frame, op, toFrame, tol / 2.0, curves, slots);
+    // The part's ends along the axis, from its box (a slot open at an end runs out past it).
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    double x0 = kInf;
+    double x1 = -kInf;
+    const ModelEntry* part = frame.modelId ? doc.project().findModel(*frame.modelId) : nullptr;
+    if (const cad::Model* model = part ? doc.model(part->id) : nullptr) {
+        const geom3d::Aabb3 local = model->info().bounds;
+        const Transform3 toPart = toFrame * modelToWcs(*part, frame);
+        for (int i = 0; i < 8; ++i) {
+            const Vec3 corner((i & 1) ? local.max.x() : local.min.x(),
+                              (i & 2) ? local.max.y() : local.min.y(),
+                              (i & 4) ? local.max.z() : local.min.z());
+            const double x = (toPart * corner).x();
+            x0 = std::min(x0, x);
+            x1 = std::max(x1, x);
+        }
+    }
+    if (x0 > x1) {
+        x0 = -kInf; // no part: no open ends
+        x1 = kInf;
+    }
+    const strategies::RotaryContourParams params =
+        strategies::rotaryContourParams(op.parameters, *tool, effective ? &*effective : nullptr);
+    const Transform3 toProject = frame.wcs.toParent() * toFrame.inverse();
+    std::vector<ContourRun> runs;
+    for (const strategies::WrappedRun& w :
+         strategies::rotaryContourRuns(curves, slots, x0, x1, params, *tool, tol)) {
+        ContourRun run;
+        run.closed = w.closed;
+        run.toolRadius = tool->mill.diameter / 2.0;
+        for (const Vec3& q : w.path) {
+            run.path.push_back(toProject * q);
+        }
+        // Radial where it starts.
+        const Vec3 start = w.path.front();
+        const Vec3 radial(0.0, start.y(), start.z());
+        run.axis = toProject.linear() *
+                   (radial.norm() > 1e-9 ? Vec3(radial.normalized()) : Vec3(Vec3::UnitZ()));
+        if (run.path.size() >= 2) {
+            runs.push_back(std::move(run));
+        }
+    }
+    return runs;
+}
+
+} // namespace
+
 std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, const Operation& op) {
     const bool chamfer = op.type == "chamfer2d";
+    if (op.type == "rotary_contour") {
+        try {
+            return wrappedContourRuns(doc, setup, op);
+        } catch (const Error&) {
+            return {}; // not generated either: nothing to show
+        }
+    }
     if (op.type != "contour2d" && !chamfer) {
         return {};
     }

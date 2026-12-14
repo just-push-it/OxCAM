@@ -133,7 +133,8 @@ struct ContourRun {
 };
 /// The runs of a 2D contour or chamfer, one per loop of its final pass; empty for other
 /// operations and for one whose geometry cannot be followed. Without a tool the paths are on the
-/// contours themselves.
+/// contours themselves. A wrapped contour's (#274): each curve's and slot's last pass at the
+/// radius the selection is drawn at, closed once around the part, its axis radial at its start.
 std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, const Operation& op);
 
 /// Where an operation's heights are drawn in the view while they are edited (#195), in the
@@ -225,8 +226,11 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // around them, each in and out by the chamfer's own leads, linked at the retract height; a
 // chamfer trimmed after is entered again by a plunge from the feed height (was a ramp across the
 // part), and every edge's way down is fed below the feed height (was the highest edge's only)
-// (#232)
-inline constexpr int kToolpathRevision = 47;
+// (#232); 48: a wrapped contour unrolls each selection at the radius it is drawn at (a curve's
+// nearest point, a slot's rims) and keeps the angles down to the floor, a wall's offset is the
+// tool's radius at the wall's top (a ball groove is cut on its middle), a slot within 0.02 mm of
+// the tool's width is cut on its middle line whole, and the arc offset warning is gone (#274)
+inline constexpr int kToolpathRevision = 48;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
@@ -264,6 +268,14 @@ void checkCoolant(const machine::Machine& machine, const Operation& op,
 /// inside and just outside the outline, a little below and above its height). Default when that
 /// cannot be told (the edge closes no loop, or the part is on both sides or neither).
 GeometrySide automaticSide(const Document& doc, const Setup& setup, const ShapeRef& ref);
+
+/// The edges (1-based) of the outline that a click on an edge takes for an operation (Contour
+/// picking, `loop_of`): for a wrapped operation, its outline on a cylinder about the rotary axis
+/// (the WCS X; on a lathe the spindle) when it lies on one (cad::edgeLoopAround); otherwise its
+/// outline on a face across the operation's tool axis (cad::edgeLoopOf). Just {edgeIndex} when
+/// neither holds it, or the model is not in the project.
+std::vector<int> outlineEdges(const Document& doc, const Setup& setup, const Operation& op,
+                              const Uuid& modelId, int edgeIndex);
 
 /// A contour of an operation's geometry (edges with one ShapeRef::contour number, DL-0109)
 /// chained in the setup's WCS and flattened along its Z.

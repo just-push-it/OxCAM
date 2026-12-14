@@ -263,6 +263,9 @@
 //   --libraries-menu-test <dir>     with --smoke-test of the sample project: the Libraries menu,
 //                                   which was Tools, and where its entries open (#257)
 //                                   (LibrariesMenuCheck)
+//   --wrapped-pick-test             with --smoke-test of the barrel cam project: Closed picking
+//                                   on a cylinder takes a groove rim's whole outline around the
+//                                   rotary axis (#274) (WrappedPickCheck)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -409,6 +412,7 @@
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
 #include "WorkholdingWizard.hpp"
+#include "WrappedPickCheck.hpp"
 #include "probes/Probes.hpp"
 
 #include <ocam/cad/Assembly.hpp>
@@ -7811,6 +7815,11 @@ int main(int argc, char** argv) {
         QStringLiteral("With --smoke-test of the sample project: the Libraries menu (#257)."),
         QStringLiteral("dir"));
     parser.addOption(librariesMenuTestOption);
+    const QCommandLineOption wrappedPickTestOption(
+        QStringLiteral("wrapped-pick-test"),
+        QStringLiteral("With --smoke-test of the barrel cam project: a click on a groove's rim in "
+                       "Closed takes its whole outline around the rotary axis (#274)."));
+    parser.addOption(wrappedPickTestOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -10290,6 +10299,10 @@ int main(int argc, char** argv) {
                 if (parser.isSet(librariesMenuTestOption)) {
                     QApplication::exit(ocam::gui::checkLibrariesMenu(
                         window, parser.value(librariesMenuTestOption)));
+                    return;
+                }
+                if (parser.isSet(wrappedPickTestOption)) {
+                    QApplication::exit(ocam::gui::checkWrappedPick(window));
                     return;
                 }
                 if (parser.isSet(showStockTestOption)) {
