@@ -163,6 +163,8 @@ export default class CentroidCnc12Lathe extends FanucLathe {
     super.programBegin(program);
     this.seconds = number({ decimals: 3, point: "always" });
     this.toolsChanged = 0;
+    this.liveTapRpm = 0; // a live tool for tapping is on: its taps are the user's blocks
+    this.cAngle = 0; // [deg] where the last block left the C axis
   }
 
   // -- Tools, spindle, coolant ----------------------------------------------------------------
@@ -193,12 +195,22 @@ export default class CentroidCnc12Lathe extends FanucLathe {
     super.coolant(i);
   }
 
+  /// The CNC12 manual has no code for a driven tool: milling and drilling with one need the
+  /// user's "Live tool on" and "off"; a tap, the user's live-tap blocks (see cycle).
   liveTool(i) {
     if (i.rpm > 0 && !i.tapping && !this.liveToolOff) {
       error(`${this.program.post.name}: the CNC12 manual has no code for a driven tool: set ` +
             `"Live tool on" and "Live tool off" in the post's options for your machine`);
     }
     super.liveTool(i);
+    this.liveTapRpm = i.rpm > 0 && i.tapping ? i.rpm : 0;
+  }
+
+  rotary(i, force, words) {
+    super.rotary(i, force, words);
+    if (i.axes?.includes("C") && i.c != null) {
+      this.cAngle = i.c;
+    }
   }
 
   // -- Motion ---------------------------------------------------------------------------------
@@ -229,6 +241,14 @@ export default class CentroidCnc12Lathe extends FanucLathe {
     const code = c.type === "peck" ? "G83" : "G84";
     if (c.type !== "peck" && c.type !== "tap" && !left) {
       error(`${c.type} cycles are not in the CNC12 lathe manual: they should have arrived as moves`);
+    }
+    if (this.liveTapRpm > 0 && c.type !== "peck") {
+      // G84 reverses the main spindle, not a driven tool: the user's live-tap blocks, or refused.
+      this.liveTap({ x: i.x, y: i.y, z: c.bottom, c: this.cAngle, rpm: this.liveTapRpm,
+                     pitch: c.pitch, r_plane: c.retract, radial: false, left_hand: left });
+      this.position.x = i.x;
+      this.position.z = c.retract;
+      return;
     }
     this.selectPlane();
     const approach = this.takePending();

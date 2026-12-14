@@ -187,6 +187,14 @@ export default class CentroidCnc12Mill extends FanucMill {
 
   // -- Motion ---------------------------------------------------------------------------------
 
+  /// A fine or back bore turns the spindle to the operation's angle. CNC12's M19 is a macro of
+  /// the machine's that turns it to a preset position, with no angle [MM 13.16]: refused.
+  spindleOrient(i) {
+    error("a fine bore or back bore orients the spindle to an angle, and CNC12 has no code for " +
+          "that: M19 is a machine macro that turns the spindle to its preset position [MM 13.16]. " +
+          "Choose another boring cycle for the operation");
+  }
+
   dwell(i) {
     this.flushPending();
     out.block("G4", "P" + this.seconds.format(i.seconds));

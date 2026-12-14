@@ -90,8 +90,16 @@ take, as moves.
 | End | `G80` | MM 12.28 |
 
 As moves: pecks with a reduction, a cumulative depth or a dwell (G83's dwell is L, and G73 has
-none), peck tapping (no such cycle), `bore_stop` (no G86), `fine_bore` (G76 shifts by the
-control's Parameter 136 angle, which the post cannot see), and `back_bore` (no G87).
+none) and `bore_stop` (no G86).
+
+Refused, so choose another cycle or another post:
+
+- Peck tapping: CNC12 has no such cycle, and plain moves cannot reverse the spindle. Use
+  ordinary tapping.
+- `fine_bore` and `back_bore`: as moves they orient the spindle to the operation's angle, and
+  CNC12 has no code for that. M19 is a machine macro with no default action that turns the
+  spindle to its preset position (MM 13.16). G76 shifts by the Parameter 136 angle, which the
+  post cannot see, and there is no G87.
 
 The back-plot reader (`--verify`) takes a Q on G84 for a peck depth, so leave the rigid tapping
 option off when verifying a program.
@@ -155,9 +163,13 @@ Other drilling, boring and reaming on the axis is posted as moves.
 
 **Live tooling.** The lathe manual documents the C axis (M51, M50) but no code for the driven
 tool: machines do that with their own macros. A live tool operation is refused until you set
-*Live tool on* and *Live tool off* (and, for rigid taps with the driven tool, polar and
-cylindrical interpolation, their blocks) for your machine, as on the
-[generic lathe](fanuc-base.md).
+your machine's codes, as on the [generic lathe](fanuc-base.md):
+
+- Milling and drilling with a driven tool need *Live tool on* and *Live tool off*.
+- Taps with a driven tool, along Z or across the part, need the live-tap blocks for their
+  direction and hand. The post never writes `G84` for such a tap: G84 reverses the main
+  spindle, not the driven tool.
+- Polar and cylindrical interpolation need their own blocks.
 
 **Not covered.** A sub-spindle (CNC12's lathe manual has none), and the bar feeder (no code).
 

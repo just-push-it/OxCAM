@@ -342,3 +342,44 @@ TEST_CASE("Centroid CNC12 lathe: live tooling needs the machine's codes",
     REQUIRE_FALSE(out.ok());
     CHECK_THAT(out.errors.front(), ContainsSubstring("Live tool on"));
 }
+
+TEST_CASE("Centroid CNC12 lathe: a live tap is the machine's blocks, never G84",
+          "[document][post][centroid]") {
+    // G84 reverses the main spindle: a tap with a driven tool needs the user's live-tap blocks.
+    const Document doc = openFixture("millturn_project.ocam");
+    const Setup& setup = doc.project().setups.front();
+    const machine::Machine& machine = machineFor(doc.project(), setup);
+    Json program{{"liveToolOn", "M200 S{rpm}"},
+                 {"liveToolOff", "M201"},
+                 {"polarOn", "G112"},
+                 {"polarOff", "G113"}};
+    CancelToken cancel;
+    NullProgress progress;
+    const PostOutput refused = postSetup(doc, setup.id, machine, lathePost(), cancel, progress,
+                                         Json{{"program", program}});
+    REQUIRE_FALSE(refused.ok());
+    CHECK_THAT(refused.errors.front(), ContainsSubstring("Live tap along Z"));
+
+    program["liveTapAxial"] = "M202 X{x} Z{z} C{c} R{r} S{rpm} F{lead}";
+    program["liveTapRadial"] = "M203 X{x} Z{z} C{c} R{r} S{rpm} F{lead}";
+    const PostOutput tapped = postSetup(doc, setup.id, machine, lathePost(), cancel, progress,
+                                        Json{{"program", program}});
+    INFO((tapped.errors.empty() ? std::string() : tapped.errors.front()));
+    REQUIRE(tapped.ok());
+    CHECK_THAT(tapped.gcode, ContainsSubstring("\nM202 X24. Z-10. C270. R2. S531 F1.\n"));
+    CHECK(tapped.gcode.find("G84") == std::string::npos);
+}
+
+TEST_CASE("Centroid CNC12 mill: a bore that orients the spindle is refused",
+          "[document][post][centroid]") {
+    // M19 is a machine macro with no angle [MM 13.16].
+    const Document doc = withOperation("holes_project.ocam", "Drill",
+                                       [](Operation& op) { op.parameters["cycle"] = "fine_bore"; });
+    const Setup& setup = doc.project().setups.front();
+    CancelToken cancel;
+    NullProgress progress;
+    const PostOutput out =
+        postSetup(doc, setup.id, machineFor(doc.project(), setup), millPost(), cancel, progress);
+    REQUIRE_FALSE(out.ok());
+    CHECK_THAT(out.errors.front(), ContainsSubstring("M19"));
+}
