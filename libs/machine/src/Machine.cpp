@@ -14,6 +14,8 @@
 #include <cctype>
 #include <cmath>
 #include <map>
+#include <string>
+#include <utility>
 
 namespace ocam::embedded {
 extern const std::string_view machineSchemaV19;
@@ -32,6 +34,32 @@ namespace ocam::machine {
 namespace {
 
 constexpr double kPerMinute = 60.0;
+
+// A speed or feed set to exactly a machine limit can come back a few ulps off it: an rpm typed in
+// a cutting preset is stored as a surface speed and divided by the diameter again (#267). Within
+// this relative tolerance a value is at the limit; anything further is beyond it, and refused.
+constexpr double kLimitTolerance = 1e-6;
+
+bool aboveLimit(double value, double limit) {
+    return value > limit * (1.0 + kLimitTolerance);
+}
+
+bool belowLimit(double value, double limit) {
+    return value < limit * (1.0 - kLimitTolerance);
+}
+
+// A refused value and its limit, printed with as many significant digits as it takes to tell them
+// apart: a message never reads "3000 rpm is above 3000 rpm".
+std::pair<std::string, std::string> distinctNumbers(double value, double limit) {
+    for (int digits = 6; digits <= 17; ++digits) {
+        std::string a = fmt::format("{:.{}g}", value, digits);
+        std::string b = fmt::format("{:.{}g}", limit, digits);
+        if (a != b || digits == 17) {
+            return {std::move(a), std::move(b)};
+        }
+    }
+    return {};
+}
 
 std::string_view feedName(toolpath::FeedClass feedClass) {
     switch (feedClass) {
@@ -1220,22 +1248,28 @@ void detail::applyLimits(const Machine& machine, SolveResult& result) {
                 fmt::format("machine '{}' has no live tooling: uncheck the operation's Live "
                             "tool, or choose a machine with it in the setup",
                             machine.name));
-        } else if (out.spindleSpeed > machine.liveMaxSpindle) {
+        } else if (aboveLimit(out.spindleSpeed, machine.liveMaxSpindle)) {
+            const auto [speed, limit] =
+                distinctNumbers(out.spindleSpeed * kPerMinute, machine.liveMaxSpindle * kPerMinute);
             result.errors.push_back(fmt::format(
-                "live tool speed {:.6g} rpm is above the machine's live tool max {:.6g} rpm: "
-                "lower it in {}, or raise the live tool max in the machine library",
-                out.spindleSpeed * kPerMinute, machine.liveMaxSpindle * kPerMinute, where));
+                "live tool speed {} rpm is above the machine's live tool max {} rpm: lower it in "
+                "{}, or raise the live tool max in the machine library",
+                speed, limit, where));
         }
-    } else if (out.spindleSpeed > machine.maxSpindle) {
+    } else if (aboveLimit(out.spindleSpeed, machine.maxSpindle)) {
+        const auto [speed, limit] =
+            distinctNumbers(out.spindleSpeed * kPerMinute, machine.maxSpindle * kPerMinute);
         result.errors.push_back(fmt::format(
-            "spindle speed {:.6g} rpm is above the machine's spindle max {:.6g} rpm: lower it in "
-            "{}, or raise the spindle max in the machine library",
-            out.spindleSpeed * kPerMinute, machine.maxSpindle * kPerMinute, where));
-    } else if (!out.live && out.spindleSpeed > 0.0 && out.spindleSpeed < machine.minSpindle) {
+            "spindle speed {} rpm is above the machine's spindle max {} rpm: lower it in {}, or "
+            "raise the spindle max in the machine library",
+            speed, limit, where));
+    } else if (out.spindleSpeed > 0.0 && belowLimit(out.spindleSpeed, machine.minSpindle)) {
+        const auto [speed, limit] =
+            distinctNumbers(out.spindleSpeed * kPerMinute, machine.minSpindle * kPerMinute);
         result.errors.push_back(fmt::format(
-            "spindle speed {:.6g} rpm is below the machine's spindle min {:.6g} rpm: raise it in "
-            "{}, or lower the spindle min in the machine library",
-            out.spindleSpeed * kPerMinute, machine.minSpindle * kPerMinute, where));
+            "spindle speed {} rpm is below the machine's spindle min {} rpm: raise it in {}, or "
+            "lower the spindle min in the machine library",
+            speed, limit, where));
     }
 
     // The fastest feed of each kind above the limit (in FeedClass order), cycles last (a cycle
@@ -1243,22 +1277,24 @@ void detail::applyLimits(const Machine& machine, SolveResult& result) {
     std::map<toolpath::FeedClass, double> fastest;
     for (const auto& move : out.moves) {
         if (move.kind != toolpath::MoveKind::Rapid && move.kind != toolpath::MoveKind::Cycle &&
-            move.feedRate > machine.maxFeed) {
+            aboveLimit(move.feedRate, machine.maxFeed)) {
             double& f = fastest[move.feedClass];
             f = std::max(f, move.feedRate);
         }
     }
     double fastestCycle = 0.0;
     for (const auto& cycle : out.cycles) {
-        if (cycle.feedRate > machine.maxFeed) {
+        if (aboveLimit(cycle.feedRate, machine.maxFeed)) {
             fastestCycle = std::max(fastestCycle, cycle.feedRate);
         }
     }
     const auto feedError = [&](std::string_view what, double feed) {
+        const auto [value, limit] =
+            distinctNumbers(feed * kPerMinute, machine.maxFeed * kPerMinute);
         result.errors.push_back(fmt::format(
-            "{} feed {:.6g} mm/min is above the machine's max feed {:.6g} mm/min: lower it in {}, "
-            "or raise the max feed in the machine library",
-            what, feed * kPerMinute, machine.maxFeed * kPerMinute, where));
+            "{} feed {} mm/min is above the machine's max feed {} mm/min: lower it in {}, or raise "
+            "the max feed in the machine library",
+            what, value, limit, where));
     };
     for (const auto& [feedClass, feed] : fastest) {
         feedError(feedName(feedClass), feed);
