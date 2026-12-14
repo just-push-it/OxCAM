@@ -86,14 +86,17 @@ int checkTreeStock(MainWindow& window, const QString& screenshots) {
     const auto tip = [&](std::size_t i) {
         return tree.itemToolTip(kOperation, ops[i]);
     };
+    // Saves the window and the tree at a state, when asked to (--screenshot-window).
     const auto save = [&](const QString& state) {
         if (screenshots.isEmpty()) {
             return;
         }
         const QFileInfo base(screenshots);
         const QString stem = base.dir().filePath(base.completeBaseName());
-        window.grab().save(stem + QStringLiteral("-") + state + QStringLiteral(".png"));
-        treeWidget->grab().save(stem + QStringLiteral("-tree-") + state + QStringLiteral(".png"));
+        const QString windowFile = stem + QStringLiteral("-") + state + QStringLiteral(".png");
+        const QString treeFile = stem + QStringLiteral("-tree-") + state + QStringLiteral(".png");
+        expect(window.grab().save(windowFile), "saved " + windowFile.toStdString());
+        expect(treeWidget->grab().save(treeFile), "saved " + treeFile.toStdString());
     };
     const auto pump = [&](int ms, const std::function<bool()>& done,
                           const std::function<void()>& each) {
@@ -129,20 +132,29 @@ int checkTreeStock(MainWindow& window, const QString& screenshots) {
                },
                nullptr),
            "every toolpath is ready");
-    // Fine enough for each operation to take a while, and a spacing no simulation in the local
-    // cache has (read back from it, the setup would be complete at once).
-    const double jitter = static_cast<double>(QDateTime::currentMSecsSinceEpoch() % 1000) * 1e-5;
-    sim.setResolutionMm(0.07 + jitter);
-    QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
-    expect(sim.computingStock(), "the in-process stock is computed again");
+    // What the tree shows is looked at each time the panel says the stock moved on, after the
+    // tree took it (the window's connection comes first), so no state it showed is missed.
+    std::function<void()> observe;
+    const QMetaObject::Connection observing =
+        QObject::connect(panel, &SimulationPanel::stockProgressChanged, panel, [&] {
+            if (observe) {
+                observe();
+            }
+        });
+    const std::array<Stock, 3> allReady{Stock::Ready, Stock::Ready, Stock::Ready};
+    const std::array<Stock, 3> started{Stock::Computing, Stock::Waiting, Stock::Waiting};
+    const std::array<Stock, 3> partWay{Stock::Ready, Stock::Computing, Stock::Waiting};
 
-    // During the run: what the tree's lines say, without a click.
-    bool sawStart = false;   // Face top computing, the others waiting
-    bool sawPartWay = false; // Face top ready, Pocket computing, Profile waiting
+    // The run at the new spacing, with no click: it starts with Face top computing and the others
+    // waiting (nothing has a stock at that spacing), and the operations ready only grow, to every
+    // one. Whether Face top is seen ready while Pocket is computed depends on when the event loop
+    // takes the operations done (the worker keeps only the latest), so it is reported, not
+    // required (#249).
+    bool sawStart = false;
+    std::string startLine;
+    bool sawPartWayFirst = false;
     bool stayedReady = true;
     std::array<bool, 3> wasReady{false, false, false};
-    std::string partWayLine;
-    std::array<QString, 3> partWayTips;
     const auto watch = [&] {
         const auto now = states();
         for (std::size_t i = 0; i < 3; ++i) {
@@ -152,13 +164,54 @@ int checkTreeStock(MainWindow& window, const QString& screenshots) {
             }
             wasReady[i] = wasReady[i] || now[i] == Stock::Ready;
         }
-        if (!sawStart && now[0] == Stock::Computing && now[1] == Stock::Waiting &&
-            now[2] == Stock::Waiting) {
+        if (!sawStart && now == started) {
             sawStart = true;
+            startLine = setupLine().toStdString();
             save(QStringLiteral("start"));
         }
-        if (!sawPartWay && now[0] == Stock::Ready && now[1] == Stock::Computing &&
-            now[2] == Stock::Waiting) {
+        sawPartWayFirst = sawPartWayFirst || now == partWay;
+    };
+    observe = watch;
+    // Fine enough for each operation to take a while, and a spacing no simulation in the local
+    // cache has (read back from it, the setup would be complete at once).
+    const double jitter = static_cast<double>(QDateTime::currentMSecsSinceEpoch() % 1000) * 1e-5;
+    sim.setResolutionMm(0.07 + jitter);
+    expect(sim.computingStock(), "the in-process stock is computed again");
+    watch();
+    expect(pump(
+               600000, [&] { return !sim.computingStock(); }, watch),
+           "the in-process stock is complete");
+    pump(5000, [&] { return states() == allReady; }, watch); // the last change reaches the tree
+    expect(sawStart, "start: Face top computing and the others waiting, seen in the tree");
+    if (sawStart) {
+        expect(startLine.find("· stock 0/3") != std::string::npos,
+               "start: the setup's line shows its progress (" + startLine + ")");
+    }
+    std::printf("Face top ready while Pocket is computed: %s\n",
+                sawPartWayFirst ? "seen" : "not seen (the worker was ahead of the event loop)");
+    expect(stayedReady, "an operation's stock, once ready, stayed ready");
+    expect(states() == allReady,
+           "complete: every operation's stock is ready (" + describe(states()) + ")");
+    expect(!setupLine().contains(QStringLiteral("stock")),
+           "complete: nothing extra on the setup's line (" + setupLine().toStdString() + ")");
+    save(QStringLiteral("ready"));
+
+    // Pocket changed: Face top's stock still holds; Pocket's and Profile's are computed again.
+    // The computation goes on from Face top's stock, so as it starts the tree shows Face top
+    // ready, Pocket computing and Profile waiting, whatever the worker's timing.
+    bool faceKept = true;
+    bool sawEdited = false;
+    bool sawPartWay = false;
+    std::string partWayLine;
+    std::array<QString, 3> partWayTips;
+    const auto watchEdit = [&] {
+        const auto now = states();
+        faceKept = faceKept && now[0] == Stock::Ready;
+        if (!sawEdited && now[1] != Stock::Ready && now[2] != Stock::Ready) {
+            sawEdited = true;
+            save(QStringLiteral("edited"));
+        }
+        if (!sawPartWay && now == partWay) {
             sawPartWay = true;
             partWayLine = setupLine().toStdString();
             for (std::size_t i = 0; i < 3; ++i) {
@@ -167,20 +220,23 @@ int checkTreeStock(MainWindow& window, const QString& screenshots) {
             save(QStringLiteral("computing"));
         }
     };
-    watch();
-    std::printf("at the start: %s, setup line \"%s\"\n", describe(states()).c_str(),
-                setupLine().toStdString().c_str());
+    observe = watchEdit;
+    probe.modify("Pocket in one step", [&](document::Project& p) {
+        for (document::Operation& o : p.setups.front().operations) {
+            if (o.id == pocket) {
+                o.parameters["multiple_step_downs"] = false;
+            }
+        }
+    });
+    watchEdit();
     expect(pump(
-               600000, [&] { return !sim.computingStock(); }, watch),
-           "the in-process stock is complete");
-    // Let the last change reach the tree.
-    pump(
-        5000,
-        [&] { return states() == std::array<Stock, 3>{Stock::Ready, Stock::Ready, Stock::Ready}; },
-        watch);
-    std::printf("start (Face top computing, the others waiting) %s\n",
-                sawStart ? "seen" : "not seen");
-    expect(sawPartWay, "Face top ready, Pocket computing and Profile waiting, seen in the tree");
+               600000, [&] { return sawEdited && !sim.computingStock() && states() == allReady; },
+               watchEdit),
+           "Pocket changed: every operation's stock is ready again");
+    expect(sawEdited, "Pocket changed: Pocket's and Profile's stock were no longer ready");
+    expect(faceKept, "Pocket changed: Face top's stock stayed ready all along");
+    expect(sawPartWay, "Pocket changed: Face top ready, Pocket computing and Profile waiting, "
+                       "seen in the tree");
     if (sawPartWay) {
         expect(partWayLine.find("· stock 1/3") != std::string::npos,
                "part way: the setup's line shows its progress (" + partWayLine + ")");
@@ -192,41 +248,8 @@ int checkTreeStock(MainWindow& window, const QString& screenshots) {
         expect(partWayTips[2].contains(QStringLiteral("Waiting (operation 3 of 3)")),
                "part way: Profile's tooltip says it waits, operation 3 of 3");
     }
-    expect(stayedReady, "an operation's stock, once ready, stayed ready");
-    expect(states() == std::array<Stock, 3>{Stock::Ready, Stock::Ready, Stock::Ready},
-           "complete: every operation's stock is ready (" + describe(states()) + ")");
-    expect(!setupLine().contains(QStringLiteral("stock")),
-           "complete: nothing extra on the setup's line (" + setupLine().toStdString() + ")");
-    save(QStringLiteral("ready"));
-
-    // Pocket changed: Face top's stock still holds; Pocket's and Profile's are computed again.
-    probe.modify("Pocket in one step", [&](document::Project& p) {
-        for (document::Operation& o : p.setups.front().operations) {
-            if (o.id == pocket) {
-                o.parameters["multiple_step_downs"] = false;
-            }
-        }
-    });
-    bool faceKept = true;
-    const auto watchEdit = [&] {
-        faceKept = faceKept && stock(0) == Stock::Ready;
-    };
-    watchEdit();
-    const bool reset = pump(
-        30000, [&] { return stock(1) != Stock::Ready && stock(2) != Stock::Ready; }, watchEdit);
-    expect(reset, "Pocket changed: Pocket's and Profile's stock are no longer ready (" +
-                      describe(states()) + ")");
-    save(QStringLiteral("edited"));
-    expect(pump(
-               600000,
-               [&] {
-                   return !sim.computingStock() &&
-                          states() ==
-                              std::array<Stock, 3>{Stock::Ready, Stock::Ready, Stock::Ready};
-               },
-               watchEdit),
-           "Pocket changed: every operation's stock is ready again");
-    expect(faceKept, "Pocket changed: Face top's stock stayed ready all along");
+    observe = nullptr;
+    QObject::disconnect(observing);
     std::printf("%s\n", failed == 0 ? "tree stock test passed" : "FAILED");
     return failed == 0 ? 0 : 1;
 }

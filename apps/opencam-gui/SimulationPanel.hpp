@@ -399,6 +399,10 @@ private:
     std::string simRunKey_;
     std::shared_ptr<CancelToken> simCancel_;
     std::shared_ptr<std::atomic<double>> simProgress_;
+    /// The operations done so far of the user's simulation running (not one adopted from the
+    /// background, which publishes to partials_): what stockProgress() counts as computed while
+    /// it runs (#251).
+    std::shared_ptr<const document::SetupSimulation> simSofar_;
     bool frameRunning_ = false;
     std::optional<Position> pending_;
     int frameCount_ = 0;

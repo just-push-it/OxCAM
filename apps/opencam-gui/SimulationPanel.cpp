@@ -908,6 +908,7 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
         progressTimer_->stop();
     }
     cancelSimulation();
+    simSofar_.reset(); // of the run cancelled
     playTimer_->stop();
     setPlaying(false);
     stale_ = false;
@@ -945,6 +946,7 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
     simRunning_ = true;
     simRunSetup_ = setupId;
     simRunKey_ = key;
+    simSofar_.reset();
     auto cancel = std::make_shared<CancelToken>();
     simCancel_ = cancel;
     simProgress_ = std::make_shared<std::atomic<double>>(0.0);
@@ -963,6 +965,33 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
     const Transform3 wcsToProject = setup->wcs.toParent();
     std::shared_ptr<StockSourceContext> context;
     options = simulationOptions(doc, *setup, lastOperation, context);
+    // Each operation as it is done, for the project tree (#251): the GUI takes the latest at once
+    // (a queued call, dropped if the panel is gone), while this run is still the one shown.
+    auto slot = std::make_shared<PartialSlot>();
+    options.operationDone = [this, slot, cancel](const document::SetupSimulation& sofar) {
+        auto copy = std::make_shared<const document::SetupSimulation>(sofar);
+        {
+            const std::scoped_lock lock(slot->mutex);
+            slot->latest = std::move(copy);
+        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, slot, cancel] {
+                if (cancel != simCancel_ || !simRunning_ || cancel->isCancelled()) {
+                    return; // superseded, or done
+                }
+                std::shared_ptr<const document::SetupSimulation> latest;
+                {
+                    const std::scoped_lock lock(slot->mutex);
+                    latest = slot->latest;
+                }
+                if (latest && latest != simSofar_) {
+                    simSofar_ = std::move(latest);
+                    emit stockProgressChanged();
+                }
+            },
+            Qt::QueuedConnection);
+    };
     // A whole setup's simulation is kept in the local cache for the next time.
     const std::filesystem::path cacheFile =
         lastOperation ? std::filesystem::path() : simulationCacheFile(key);
@@ -994,6 +1023,7 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
                 remember({setupId, lastOperation, key, result->sim});
             }
             simRunning_ = false;
+            simSofar_.reset();
             progressTimer_->stop();
             updatePreviewBusy();
             wcsToProject_ = wcsToProject;
@@ -1141,6 +1171,9 @@ std::map<Uuid, SimulationPanel::StockProgress> SimulationPanel::stockProgress() 
             }
             if (const auto it = partials_.find(setup.id); it != partials_.end() && it->second) {
                 done = std::max(done, validSteps(*it->second));
+            }
+            if (simRunning_ && simSofar_ && simSofar_->setupId == setup.id) {
+                done = std::max(done, validSteps(*simSofar_));
             }
         }
         // Being worked out now, or to be.
@@ -2944,6 +2977,7 @@ void SimulationPanel::forgetSimulations(const Uuid& setupId) {
     std::erase_if(partials_, [&](const auto& p) { return affected.contains(p.first); });
     if (simRunning_ && affected.contains(simRunSetup_)) {
         cancelSimulation();
+        simSofar_.reset(); // of the old toolpaths
     }
     if (prepareRunning_ && affected.contains(prepareSetup_) && prepareCancel_) {
         prepareCancel_->requestCancel();
