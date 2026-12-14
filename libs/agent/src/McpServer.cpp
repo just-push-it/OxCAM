@@ -433,8 +433,7 @@ public:
         const double progress = std::clamp(fraction, 0.0, 1.0) * 100.0;
         std::lock_guard lock(mutex_);
         const bool nextPercent = static_cast<int>(progress) > static_cast<int>(last_);
-        // A new stage is said at the same progress too ("Solving" after a cached toolpath).
-        const bool newStage = stage != stage_ && progress >= last_;
+        const bool newStage = stage != stage_ && progress > last_;
         if (last_ >= 0.0 && !nextPercent && !newStage) {
             return;
         }

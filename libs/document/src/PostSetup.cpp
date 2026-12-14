@@ -792,7 +792,8 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
         out.toolpaths.clear();
         return out;
     }
-    progress.report(1.0, "Lowering the program");
+    // Each phase at a fraction above the last one's: progress notifications must always rise.
+    progress.report(0.98, "Lowering the program");
     const std::string programName = fmt::format("{} {}", project.name, setup->name);
     // What the machine says of its moves, wherever a setup is lowered (DL-0067).
     post::LowerOptions lowerOptions = options;

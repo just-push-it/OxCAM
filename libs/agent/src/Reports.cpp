@@ -551,7 +551,7 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
         return r;
     }
     // The check against the toolpaths reads the program back: a share of the progress of its own.
-    ProgressRange posting(progress, 0.0, args.verify ? 0.95 : 1.0);
+    ProgressRange posting(progress, 0.0, args.verify ? 0.9 : 1.0);
     const auto out =
         document::postSetup(doc, setup->id, machine, script, cancel, posting, options, only);
     if ((!args.ir.empty() || args.includeProgram) && !out.program.operations.empty()) {
@@ -605,7 +605,7 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
             r.json["errors"] = Json::array({"the post declares no back-plot dialect"});
             return r;
         }
-        progress.report(0.95, "Checking the program against the toolpaths");
+        progress.report(0.92, "Checking the program against the toolpaths");
         const bool lathe = *dialect == "fanuc-lathe";
         post::BackplotOptions plotOptions;
         plotOptions.lathe = lathe;
