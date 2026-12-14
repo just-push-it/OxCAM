@@ -346,6 +346,14 @@ TEST_CASE("a dwell insert is verified after raw code and before the first toolpa
     CHECK(compare(without("G4 P1500", "")).has_value());
     CHECK(compare(without("G4 P2000", "")).has_value());
     CHECK(compare(without("G4 P2000", "G4 P2500")).has_value());
+    // A feed move before a dwell is not in the toolpaths; a rapid or a block that goes nowhere
+    // may come before it.
+    const auto extraFeed = compare(without("G4 P2000", "G1 X123.4 F100.\nG4 P2000"));
+    REQUIRE(extraFeed.has_value());
+    CHECK_THAT(*extraFeed, ContainsSubstring("before its dwell"));
+    CHECK(compare(without("G4 P1500", "G1 X123.4 F100.\nG4 P1500")).has_value());
+    CHECK_FALSE(compare(without("G4 P2000", "G0 Z50.\nG4 P2000")).has_value());
+    CHECK_FALSE(compare(without("G4 P2000", "G1 F100.\nG4 P2000")).has_value());
 }
 
 TEST_CASE("an insert's problems are said, and posting refuses", "[inserts]") {

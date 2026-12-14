@@ -686,7 +686,15 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                 return m.kind == MoveKind::Dwell && m.function == toolpath::MachineFunction::None;
             });
         if (dwellsOnly) {
+            // Only rapids and moves that go nowhere come before it: a feed move there is not in
+            // the toolpaths.
             while (pi < plotted.moves.size() && plotted.moves[pi].kind != MoveKind::Dwell) {
+                const Move& m = plotted.moves[pi];
+                if (m.kind != MoveKind::Rapid && moveLength(ppos, m) >= tol) {
+                    return finish(fmt::format("toolpath {}: the program has a {} move before its "
+                                              "dwell",
+                                              k + 1, toolpath::toString(m.kind)));
+                }
                 advance();
             }
         }
