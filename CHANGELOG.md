@@ -212,6 +212,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   tooling); options for optional stops, the end position, repeating the program (M30 L), cutter
   compensation (MASSO's Advanced portfolio) and coolants on auxiliary outputs. See
   docs/posts/masso-g3.md
+- **Holders from your libraries, and the Libraries menu** (#257). A project tool's **Holder** box
+  ends with **From library…**, which lists the holders of your tool libraries that fit the tool;
+  the one chosen is copied into the project (once) and the tool takes it, one undo step with the
+  rest of the window's edits. A library's **Holders** tab has **Copy to Project**, as its Tools
+  tab has: it copies the selected holders the project does not have yet, one undo step. The
+  **Tools** menu is now **Libraries**, with one **Tool Libraries** entry, which opens on the
+  project's tools (on the default library while simulating). **Project Tools** stays in the
+  project tree's Tools menu, the property pages and the command palette, with its command id and
+  any key bound to it
 - The **in-process stock** is computed in the background after opening a project and after every
   change, every setup in program order, without selecting anything. Each operation's stock shows
   as soon as that operation is done, so the first operations show while the later ones are
