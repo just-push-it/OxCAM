@@ -100,15 +100,10 @@ ThreadMillGeometry threadMillGeometry(const ThreadMillParams& p, double pitch, d
     return g;
 }
 
-toolpath::Toolpath threadMill(const std::vector<HoleTarget>& holes, const ThreadMillParams& p,
-                              const Context& ctx) {
-    const double r = detail::requireMillingTool(ctx.tool);
-    if (ctx.tool.type != tooling::ToolType::ThreadMill) {
-        throw Error(ErrorCode::InvalidArgument, "thread milling needs a thread mill");
-    }
-    const tooling::MillGeometry& tm = ctx.tool.mill;
+double threadMillPitch(const ThreadMillParams& p, const tooling::Tool& tool) {
+    const tooling::MillGeometry& tm = tool.mill;
     double pitch = 0.0;
-    if (tooling::isSinglePointThreadMill(ctx.tool)) {
+    if (tooling::isSinglePointThreadMill(tool)) {
         // One tooth form for a range of pitches (DL-0112): the operation gives the pitch.
         if (p.multiForm) {
             throw Error(ErrorCode::InvalidArgument,
@@ -121,7 +116,7 @@ toolpath::Toolpath threadMill(const std::vector<HoleTarget>& holes, const Thread
                                     "mill cuts pitches from {:g} mm to {:g} mm",
                                     tm.minPitch, tm.maxPitch));
         }
-        if (!tooling::pitchInRange(ctx.tool, p.pitch)) {
+        if (!tooling::pitchInRange(tool, p.pitch)) {
             throw Error(ErrorCode::InvalidArgument,
                         fmt::format("the thread pitch ({:g} mm) is outside the pitches the "
                                     "single-point thread mill cuts ({:g} mm to {:g} mm): change "
@@ -130,12 +125,22 @@ toolpath::Toolpath threadMill(const std::vector<HoleTarget>& holes, const Thread
         }
         pitch = p.pitch;
     } else {
-        pitch = p.pitch > 0.0 ? p.pitch : tooling::madePitch(ctx.tool);
+        pitch = p.pitch > 0.0 ? p.pitch : tooling::madePitch(tool);
     }
     if (pitch <= 0.0) {
         throw Error(ErrorCode::InvalidArgument,
                     "set the thread pitch (on the operation or the thread mill)");
     }
+    return pitch;
+}
+
+toolpath::Toolpath threadMill(const std::vector<HoleTarget>& holes, const ThreadMillParams& p,
+                              const Context& ctx) {
+    const double r = detail::requireMillingTool(ctx.tool);
+    if (ctx.tool.type != tooling::ToolType::ThreadMill) {
+        throw Error(ErrorCode::InvalidArgument, "thread milling needs a thread mill");
+    }
+    const double pitch = threadMillPitch(p, ctx.tool);
     const double lead = p.leadRadius.value_or(kThreadLeadShare * 2.0 * r);
     const auto order = holeOrder(holes);
     toolpath::Toolpath tp = beginToolpath(

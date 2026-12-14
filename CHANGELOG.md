@@ -135,6 +135,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   orientation was, and turned pattern copies keep them too. A back counterbore past the model is
   still a gouge. Where a ray misses part material at two heights, only the two gouges show red, not
   the surface between them (#234)
+- The simulation shows a thread mill's gouges: only the thread itself is taken as meant, a
+  cylinder about each hole out to its major diameter (no further than the thread depth from the
+  modelled hole) or about each boss in to its minor diameter, down the thread's length and no
+  further than a blind hole's floor. A thread mill used to be excused wherever it cut (#243)
 - While a pick waits in the view (an operation's geometry, a height, a start point, a setup's WCS
   or an alignment), no stock covers the part: the stock box and stock models are hidden as well
   as the in-process stock, where the box used to show in place of the in-process stock. When the

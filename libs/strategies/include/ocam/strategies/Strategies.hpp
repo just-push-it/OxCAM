@@ -376,6 +376,10 @@ struct ThreadMillGeometry {
 ThreadMillGeometry threadMillGeometry(const ThreadMillParams& params, double pitch, double diameter,
                                       double toolRadius);
 
+/// The pitch a thread mill cuts: the operation's, or a multi-form tool's own when it is 0. Throws
+/// what threadMill refuses (a single-point tool without a pitch in its range, no pitch at all).
+double threadMillPitch(const ThreadMillParams& params, const tooling::Tool& tool);
+
 /// Threads by helical interpolation. Internal: leads from the hole's axis on a semicircle.
 /// External: from outside the major diameter on a tangent arc of `leadRadius`. The hand and
 /// the cut direction set which way the helix turns and whether it climbs or descends.
