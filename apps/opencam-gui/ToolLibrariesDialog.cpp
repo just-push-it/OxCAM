@@ -499,6 +499,15 @@ void ToolLibrariesDialog::showEntry(const QString& key) {
         }
         projectShown_ = project_.tools();
         shown = new ToolLibraryDialog(projectShown_, ToolLibraryDialog::Mode::ProjectTools, this);
+        // A tool's holder may come from a library: copied into the project's tools, which are
+        // applied with the rest of the edits (one undo step).
+        shown->setLibraryHolders([] {
+            std::vector<tooling::ToolLibrary> libraries;
+            for (auto& entry : ToolLibraries::load()) {
+                libraries.push_back(std::move(entry.library));
+            }
+            return libraries;
+        });
     } else {
         const std::filesystem::path file = toPath(key);
         tooling::ToolLibrary lib;
