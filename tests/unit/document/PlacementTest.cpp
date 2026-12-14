@@ -11,6 +11,7 @@
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Simulate.hpp>
+#include <ocam/document/ToolpathCache.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/machine/Model.hpp>
@@ -22,6 +23,11 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -545,4 +551,91 @@ TEST_CASE("the vise mounted on a 4th axis's faceplate by a point of its box",
     CHECK_THAT(stock.min.x(), WithinAbs(-180.0, 1e-6));
     CHECK_THAT(0.5 * (stock.min.y() + stock.max.y()), WithinAbs(0.0, 1e-6));
     CHECK_THAT(0.5 * (stock.min.z() + stock.max.z()), WithinAbs(0.0, 1e-6));
+}
+
+namespace {
+
+/// The stages a post reports, in order (each once in a row).
+class RecordedStages final : public ProgressSink {
+public:
+    void report(double /*fraction*/, std::string_view stage) override {
+        const std::scoped_lock lock(mutex_);
+        if (!stage.empty() && (stages_.empty() || stages_.back() != stage)) {
+            stages_.emplace_back(stage);
+        }
+    }
+    std::vector<std::string> take() {
+        const std::scoped_lock lock(mutex_);
+        return std::exchange(stages_, {});
+    }
+
+private:
+    std::mutex mutex_;
+    std::vector<std::string> stages_;
+};
+
+bool anyStarts(const std::vector<std::string>& stages, std::string_view prefix) {
+    return std::ranges::any_of(stages, [&](const std::string& s) { return s.starts_with(prefix); });
+}
+
+} // namespace
+
+TEST_CASE("posting reuses the toolpaths shown, in a setup placed by a point of its stock",
+          "[document][placement][post]") {
+    // #268: the post looked toolpaths up with the setup as placed on the machine, whose mount
+    // point is worked out from the stock; an operation with a tool orientation has the placement
+    // in its key, so every post generated it again.
+    Block b(fourthAxisWithFaceplate());
+    const machine::MachineModel model = machine::effectiveModel(b.machine());
+    SetupPlacement p;
+    p.target = machine::snapOnPart(model, partNamed(b.machine(), "faceplate"), Vec3(-180, 30, -40),
+                                   machine::Snap::AxisOnFace);
+    p.carrier = "A";
+    p.mountPoint = MountPoint::StockBox;
+    p.mountBox = {0, 1, 1}; // the stock's left end, centred on the axis
+    b.place(p);
+    REQUIRE(b.setup().placement->resolvedFromWork());
+    REQUIRE(b.setup().operations.at(1).orientation);
+    REQUIRE(placementProblem(b.setup(), b.machine()).empty());
+
+    // The view generates every toolpath (with the setup as the document has it).
+    for (const Operation& op : b.setup().operations) {
+        (void)cachedToolpath(b.doc, b.setup(), op, b.cancel, b.progress);
+    }
+    const std::size_t generated = b.doc.toolpathCache().size();
+    REQUIRE(generated == 2);
+
+    // Posting twice generates nothing: the cache gains no toolpath, and the progress says it
+    // solves and posts each one, never that it generates one.
+    RecordedStages stages;
+    for (int post = 1; post <= 2; ++post) {
+        INFO("post " << post);
+        const PostOutput out =
+            postSetup(b.doc, b.setupId, b.machine(), defaultPostFor(b.machine()), b.cancel, stages);
+        INFO((out.errors.empty() ? std::string() : out.errors.front()));
+        REQUIRE(out.ok());
+        CHECK(b.doc.toolpathCache().size() == generated);
+        const std::vector<std::string> said = stages.take();
+        CHECK_FALSE(anyStarts(said, "Generating"));
+        CHECK(std::ranges::find(said, "Solving front") != said.end());
+        CHECK(anyStarts(said, "Posting with"));
+        CHECK(out.program.operations.size() == 2);
+    }
+
+    // A snapshot (the GUI's and the agent's post) shares the cache.
+    const Document snapshot = b.doc.snapshot();
+    REQUIRE(
+        postSetup(snapshot, b.setupId, b.machine(), defaultPostFor(b.machine()), b.cancel, stages)
+            .ok());
+    CHECK(b.doc.toolpathCache().size() == generated);
+    CHECK_FALSE(anyStarts(stages.take(), "Generating"));
+
+    // A toolpath that is not there yet is generated, and the progress says so.
+    b.doc.toolpathCache().forget(b.setup().operations.at(1).id);
+    REQUIRE(postSetup(b.doc, b.setupId, b.machine(), defaultPostFor(b.machine()), b.cancel, stages)
+                .ok());
+    const std::vector<std::string> said = stages.take();
+    CHECK(std::ranges::find(said, "Generating front") != said.end());
+    CHECK_FALSE(std::ranges::find(said, "Generating top") != said.end());
+    CHECK(b.doc.toolpathCache().size() == generated);
 }

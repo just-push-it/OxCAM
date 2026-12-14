@@ -84,7 +84,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <mutex>
 #include <set>
+#include <string>
+#include <string_view>
 #include <tuple>
 
 namespace ocam::gui {
@@ -120,15 +123,38 @@ std::filesystem::path fromUtf8(const std::string& s) {
     return std::filesystem::path(std::u8string(s.begin(), s.end()));
 }
 
-// Progress of background work, read by the GUI thread.
-class AtomicProgress final : public ProgressSink {
+/// What a background job is doing, written on its thread and read on the GUI thread.
+class SharedStage {
 public:
-    explicit AtomicProgress(std::shared_ptr<std::atomic<double>> value)
-        : value_(std::move(value)) {}
-    void report(double fraction, std::string_view /*stage*/) override { value_->store(fraction); }
+    void set(std::string_view stage) {
+        const std::scoped_lock lock(mutex_);
+        stage_ = stage;
+    }
+    std::string get() const {
+        const std::scoped_lock lock(mutex_);
+        return stage_;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::string stage_;
+};
+
+/// The fraction done and the stage (the post's phase: generating, solving, posting; #268).
+class StagedProgress final : public ProgressSink {
+public:
+    StagedProgress(std::shared_ptr<std::atomic<double>> value, std::shared_ptr<SharedStage> stage)
+        : value_(std::move(value)), stage_(std::move(stage)) {}
+    void report(double fraction, std::string_view stage) override {
+        value_->store(fraction);
+        if (!stage.empty()) {
+            stage_->set(stage);
+        }
+    }
 
 private:
     std::shared_ptr<std::atomic<double>> value_;
+    std::shared_ptr<SharedStage> stage_;
 };
 
 /// Whether the setup is on a lathe: its menus offer no pattern folders (DL-0121).
@@ -2390,9 +2416,10 @@ void MainWindow::postProcess(const Uuid& setupId, const std::vector<Uuid>& only)
     const Uuid id = setupId;
     const machine::Machine machine = document::machineFor(doc_->project(), *setup);
     // Operations whose toolpaths are not generated yet are generated first: that can take a
-    // while, so the progress shows and the post can be cancelled.
+    // while, so the progress shows what it does (#268) and the post can be cancelled.
     auto cancel = std::make_shared<CancelToken>();
     auto fraction = std::make_shared<std::atomic<double>>(0.0);
+    auto stage = std::make_shared<SharedStage>();
     auto* progressDialog =
         new QProgressDialog(tr("Post processing %1...").arg(QString::fromStdString(setup->name)),
                             tr("Cancel"), 0, 1000, this);
@@ -2403,7 +2430,13 @@ void MainWindow::postProcess(const Uuid& setupId, const std::vector<Uuid>& only)
     progressDialog->setAutoReset(false);
     progressDialog->setValue(0); // shows after the minimum duration unless finished by then
     auto* poll = new QTimer(progressDialog);
-    connect(poll, &QTimer::timeout, progressDialog, [progressDialog, fraction] {
+    connect(poll, &QTimer::timeout, progressDialog, [progressDialog, fraction, stage] {
+        if (const std::string now = stage->get(); !now.empty()) {
+            const QString text = QString::fromStdString(now) + QStringLiteral("…");
+            if (progressDialog->labelText() != text) {
+                progressDialog->setLabelText(text);
+            }
+        }
         progressDialog->setValue(static_cast<int>(1000.0 * fraction->load()));
     });
     poll->start(100);
@@ -2414,9 +2447,9 @@ void MainWindow::postProcess(const Uuid& setupId, const std::vector<Uuid>& only)
     });
     runInBackground(
         cancel,
-        [result, snapshot, id, machine, cancel, fraction, only] {
+        [result, snapshot, id, machine, cancel, fraction, stage, only] {
             try {
-                AtomicProgress progress(fraction);
+                StagedProgress progress(fraction, stage);
                 // The setup's post and option values.
                 result->output =
                     document::postSetup(*snapshot, id, machine, *cancel, progress, only);

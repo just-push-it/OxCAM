@@ -26,6 +26,9 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace ocam::document {
 namespace {
@@ -33,6 +36,24 @@ namespace {
 Error userError(const std::string& message) {
     return Error(ErrorCode::InvalidArgument, message);
 }
+
+/// Says "Generating <operation>" for whatever a toolpath's generation reports (#268): only a
+/// toolpath that is not in the cache reports while it is looked up (a cached one says "Cached"
+/// when found, which is left out).
+class GeneratingProgress final : public ProgressSink {
+public:
+    GeneratingProgress(ProgressSink& parent, std::string stage)
+        : parent_(parent), stage_(std::move(stage)) {}
+    void report(double fraction, std::string_view stage) override {
+        if (stage != "Cached") {
+            parent_.report(fraction, stage_);
+        }
+    }
+
+private:
+    ProgressSink& parent_;
+    std::string stage_;
+};
 
 /// A tool as the post's tool table shows it.
 post::NcTool ncTool(const tooling::Tool& tool, const tooling::Holder* holder) {
@@ -637,6 +658,15 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
     // before the first one). The verification finds a dwell insert as the program's next dwell,
     // wherever the tool is (post::compareBackplot), so raw code before it does not matter.
     Vec3 lastEnd = Vec3::Zero();
+    // Each step of every setup in the program (operation, copy or insert) has an equal share of
+    // the progress below lowering's, so the progress always rises.
+    std::size_t stepsInProgram = 0;
+    for (const Setup* inSetup : inProgram) {
+        stepsInProgram += machiningSteps(doc, *inSetup).size();
+    }
+    const double count = static_cast<double>(std::max<std::size_t>(1, stepsInProgram));
+    constexpr double kStepsEnd = 0.97; // "Lowering the program" is at 0.98
+    std::size_t stepsBefore = 0;       // in the setups before this one
     for (const Setup* inSetup : inProgram) {
         Setup placed;
         try {
@@ -651,9 +681,11 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
         std::map<int, std::pair<machine::WorkOrigin, std::string>> ownOffsets;
         // Every operation at every instance of its pattern folders, in their order (DL-0121).
         const std::vector<MachiningStep> steps = machiningSteps(doc, *setup);
-        const auto count = static_cast<double>(std::max<std::size_t>(1, steps.size()));
+        const std::size_t first = stepsBefore;
+        stepsBefore += steps.size();
         for (std::size_t i = 0; i < steps.size(); ++i) {
             const MachiningStep& step = steps[i];
+            const double at = kStepsEnd * static_cast<double>(first + i) / count;
             const Operation& op = setup->operations[step.operation];
             if (!op.enabled || !chosen(op)) {
                 continue;
@@ -665,6 +697,7 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
             try {
                 if (isNcInsert(op.type)) {
                     // An NC insert (DL-0122): its instruction between the operations around it.
+                    progress.report(at, fmt::format("Insert {}", name));
                     jobs.push_back(insertJob(project, *setup, op, name));
                     const post::NcInstr& insert = *jobs.back().insert;
                     if (insert.op == post::NcOp::Dwell) {
@@ -681,11 +714,20 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                     }
                     continue;
                 }
-                ProgressRange range(progress, i / count, (i + 1) / count);
+                ProgressRange range(progress, at, at + kStepsEnd / count);
+                range.report(0.0, fmt::format("Toolpath of {}", name));
                 // The toolpath shown for the operation, when its inputs are unchanged. With a tool
                 // orientation of its own it is posted from its own frame (3+2: arcs and cycles
                 // kept); so is a copy that a pattern turns about the 4th axis (indexed on A).
-                toolpath::Toolpath tp = *cachedToolpathInFrame(doc, *setup, op, cancel, range);
+                // Looked up with the setup as the document has it, as the view and the
+                // simulation do (#268): the placed setup's placement is worked out from the work,
+                // and an operation with a tool orientation has the placement in its key (the
+                // toolpath is the same: generating checks only the index the placement turns to).
+                ProgressRange lookup(range, 0.0, 0.95);
+                GeneratingProgress generating(lookup, fmt::format("Generating {}", name));
+                toolpath::Toolpath tp =
+                    *cachedToolpathInFrame(doc, *inSetup, op, cancel, generating);
+                range.report(0.95, fmt::format("Solving {}", name));
                 const bool copy = !step.transform.isApprox(Transform3::Identity(), 1e-12);
                 const bool tilts = (step.transform.linear().col(2) - Vec3::UnitZ()).norm() > 1e-9;
                 MachiningStep inPlace = step; // the step's fixture hits, the moves left as they are
@@ -827,6 +869,8 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
         out.toolpaths.clear();
         return out;
     }
+    // Each phase at a fraction above the last one's: progress notifications must always rise.
+    progress.report(0.98, "Lowering the program");
     const std::string programName = fmt::format("{} {}", project.name, setup->name);
     // What the machine says of its moves, wherever a setup is lowered (DL-0067).
     post::LowerOptions lowerOptions = options;
@@ -854,8 +898,10 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
                                          fmt::join(post.manifest().machines, ", ")));
         return out;
     }
+    // The toolpaths (generated only when not in the cache) and their machine moves; then the post.
+    ProgressRange lowering(progress, 0.0, 0.9);
     LoweredSetup lowered = lowerSetup(doc, setupId, machine, post::lowerOptionsFor(post.manifest()),
-                                      cancel, progress, only);
+                                      cancel, lowering, only);
     out.warnings = std::move(lowered.warnings);
     out.errors = std::move(lowered.errors);
     if (!out.errors.empty()) {
@@ -912,6 +958,7 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
             op.options = post.operationOptionValues(values);
         }
         out.program = lowered.program;
+        progress.report(0.9, fmt::format("Posting with {}", post.manifest().name));
         post::PostResult result = post.run(lowered.program, post.optionValues(program), cancel);
         out.gcode = std::move(result.text);
         out.rawText = std::move(result.rawText);

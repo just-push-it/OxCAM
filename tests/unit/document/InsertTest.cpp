@@ -22,9 +22,13 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <filesystem>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace ocam;
@@ -248,6 +252,43 @@ TEST_CASE("inserts post at their place between the operations", "[inserts]") {
     // After the raw code, B starts as after a tool change.
     p = at("G43 H", p);
     CHECK(g.find("G81", p) != std::string::npos);
+}
+
+TEST_CASE("posting says each insert, and its progress always rises", "[inserts][post]") {
+    // Each step (operation or insert) has its share below lowering's (#271): no stage is dropped
+    // for being at or below the last one.
+    struct Stages final : ProgressSink {
+        std::vector<std::pair<double, std::string>> said;
+        void report(double fraction, std::string_view stage) override {
+            if (said.empty() || said.back().second != stage) {
+                said.emplace_back(fraction, std::string(stage));
+            }
+        }
+    } stages;
+    Program f;
+    CancelToken cancel;
+    const PostOutput out =
+        postSetup(f.doc, f.setup().id, machineFor(f.doc.project(), f.setup()), cancel, stages);
+    REQUIRE(out.errors.empty());
+    std::vector<std::string> names;
+    for (std::size_t k = 0; k < stages.said.size(); ++k) {
+        names.push_back(stages.said[k].second);
+        if (k > 0) {
+            INFO(stages.said[k - 1].second << " then " << stages.said[k].second);
+            CHECK(stages.said[k].first > stages.said[k - 1].first);
+        }
+    }
+    INFO(fmt::format("{}", fmt::join(names, " | ")));
+    std::size_t p = 0;
+    for (const char* stage : {"Solving A", "Insert Check", "Insert Wait", "Insert Conveyor",
+                              "Insert Change", "Solving B", "Lowering the program"}) {
+        const auto found = std::find(names.begin() + static_cast<std::ptrdiff_t>(p), names.end(),
+                                     std::string(stage));
+        INFO(stage);
+        REQUIRE(found != names.end());
+        p = static_cast<std::size_t>(found - names.begin());
+    }
+    CHECK(names.back() == "Posted");
 }
 
 TEST_CASE("a program with inserts back-plots as its toolpaths", "[inserts]") {
