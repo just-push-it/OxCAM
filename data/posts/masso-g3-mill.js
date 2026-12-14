@@ -103,6 +103,7 @@ const optionOf = (values, id) => values?.[id] ?? DEFAULTS[id];
 
 const MAX_TOOL = 100; // T1-T100: main spindle tools [M: M06]
 const MESSAGE_LENGTH = 34; // MSG shows one line of 34 characters [G: MSG]
+const MAX_AUX_OUTPUT = 16; // M64/M65 P1-P16 [M: M64]
 // The coolants switched by an auxiliary output, and the option naming it.
 const AUX_COOLANTS = { air: "airOutput", through_tool: "throughToolOutput",
                        air_through_spindle: "airThroughSpindleOutput", mql: "mqlOutput",
@@ -114,39 +115,49 @@ const COOLANT_NAMES = { air: "air blast", through_tool: "through-spindle", mql: 
 /// other coolants on the auxiliary outputs the options name (M64 P on, M65 P off).
 function massoCoolant(post, i) {
   const want = coolantsOf(i);
-  const code = (c, on) => {
+  // What switches a coolant: "flood" or "mist", or the auxiliary output's number. Two coolants
+  // may share an output: the codes follow the outputs, not the coolants.
+  const switchOf = (c) => {
     if (c === "flood" || c === "mist") {
-      return on ? (c === "flood" ? "M08" : "M07") : "M09";
+      return c;
     }
-    const output = Number(optionOf(post.options, AUX_COOLANTS[c]) ?? 0);
-    if (!(output >= 1)) {
+    const value = optionOf(post.options, AUX_COOLANTS[c]) ?? 0;
+    const output = Number(value);
+    if (output === 0) {
       error(`an operation uses ${COOLANT_NAMES[c] ?? c} coolant, which MASSO has no code for: ` +
             `wire it to an auxiliary output and give its number in the post's options, or ` +
             `choose another coolant for the operation`);
     }
-    return `${on ? "M64" : "M65"} P${output}`;
+    if (!(Number.isInteger(output) && output >= 1 && output <= MAX_AUX_OUTPUT)) {
+      error(`the auxiliary output of the ${COOLANT_NAMES[c] ?? c} coolant is ${value}: MASSO's ` +
+            `are numbered 1 to ${MAX_AUX_OUTPUT}`);
+    }
+    return output;
+  };
+  const code = (s, on) => {
+    if (s === "flood" || s === "mist") {
+      return on ? (s === "flood" ? "M08" : "M07") : "M09";
+    }
+    return `${on ? "M64" : "M65"} P${s}`;
   };
   const on = post.coolantState ?? [];
   if (want.length === on.length && want.every((c) => on.includes(c))) {
     return;
   }
-  const codes = want.map((c) => code(c, true)); // refuses a coolant with no code first
+  const unique = (list) => list.filter((s, k) => list.indexOf(s) === k);
+  const wanted = unique(want.map(switchOf)); // refuses a coolant with no code first
+  const lit = unique(on.map(switchOf));
   post.flushPending();
-  let left = on.filter((c) => want.includes(c));
-  const offCodes = [];
-  for (const c of on) {
-    if (!want.includes(c) && !offCodes.includes(code(c, false))) offCodes.push(code(c, false));
-  }
+  let left = lit.filter((s) => wanted.includes(s));
+  const offCodes = unique(lit.filter((s) => !wanted.includes(s)).map((s) => code(s, false)));
   // M09 turns off mist and flood both: one still wanted goes on again below.
   if (offCodes.includes("M09")) {
-    left = left.filter((c) => c !== "flood" && c !== "mist");
+    left = left.filter((s) => s !== "flood" && s !== "mist");
   }
   for (const c of offCodes) out.block(c);
-  const onCodes = [];
-  want.forEach((c, k) => {
-    if (!left.includes(c) && !onCodes.includes(codes[k])) onCodes.push(codes[k]);
-  });
-  for (const c of onCodes) out.block(c);
+  for (const s of wanted) {
+    if (!left.includes(s)) out.block(code(s, true));
+  }
   post.coolantState = want;
 }
 
@@ -409,16 +420,17 @@ export default class MassoMill extends FanucMill {
 
   // -- Probing --------------------------------------------------------------------------------
 
-  /// MASSO's G-code probing: G38.7 finds the centre of a bore or pocket from inside [G: G38.7],
-  /// and G10 L2.1 / L20.1 writes the work offset from where the probe stands [G: G10]. Other
-  /// probing cycles are done from MASSO's probing screen.
+  /// MASSO's G-code probing: G38.7 finds the centre of a bore from inside [G: G38.7], and
+  /// G10 L2.1 / L20.1 writes the work offset from where the probe stands [G: G10]. Other probing
+  /// cycles are done from MASSO's probing screen.
   probe(i) {
     const op = this.program.operations[i.operation];
     const name = op ? op.name : "a probing operation";
-    const inside = i.feature === "bore" || i.feature === "pocket";
-    if (i.check || !inside) {
-      error(`${name}: MASSO's G-code probing finds the centre of a bore or pocket (G38.7) and ` +
-            "sets a work offset there; it cannot " +
+    // Not a pocket: G38.7 searches X and Y both, and a slot open across the axis not measured
+    // runs to a soft limit and alarms.
+    if (i.check || i.feature !== "bore") {
+      error(`${name}: MASSO's G-code probing finds the centre of a bore (G38.7, which touches ` +
+            "in X and in Y) and sets a work offset there; it cannot " +
             (i.check ? "check a feature" : `probe a ${i.feature.replaceAll("_", " ")}`) +
             ". Probe from MASSO's probing screen instead");
     }
@@ -438,6 +450,7 @@ export default class MassoMill extends FanucMill {
     // Into the feature at the positioning feed (MASSO has no protected move), then G38.7, which
     // probes -X, +X, -Y, +Y and stops at the centre.
     let measured = false;
+    let exit = null; // the last move after the touches: up out of the bore
     for (const move of i.moves) {
       if (move.kind === "measure") {
         if (!measured) {
@@ -447,7 +460,8 @@ export default class MassoMill extends FanucMill {
         continue;
       }
       if (measured) {
-        break; // G38.7 ends at the centre: the moves after the touches are its own
+        exit = move; // G38.7 ends at the centre: the moves between the touches are its own
+        continue;
       }
       const words = [this.motionWord("G1")];
       this.axes(move, false, words);
@@ -457,9 +471,17 @@ export default class MassoMill extends FanucMill {
     const n = i.work_offset;
     const code = n <= 6 ? `G10 L2.1 P${n}` : `G10 L20.1 P${n - 6}`;
     out.block(code, ...axes.map((a) => `${a}0`));
+    // X and Y are where G38.7 stopped. Out of the bore straight up, to the height the cycle
+    // ends at, at the positioning feed.
     this.motion = null;
     this.axisWords.forEach((w) => w.reset());
     this.lastFeed = null;
+    if (exit && exit.z != null) {
+      const words = [this.motionWord("G1")];
+      this.axes({ z: exit.z }, false, words);
+      words.push(this.feedWord(exit.feed));
+      out.block(...words);
+    }
   }
 
   homeZ(i) {

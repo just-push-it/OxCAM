@@ -223,11 +223,15 @@ export default class MassoLathe extends FanucLathe {
     const code = (c, on) => {
       if (c === "flood") return on ? "M08" : "M09";
       if (c === "mist") return on ? "M07" : "M09";
-      const output = c === "air" ? Number(this.opt("airOutput")) : 0;
-      if (!(output >= 1)) {
+      const value = c === "air" ? this.opt("airOutput") : 0;
+      const output = Number(value ?? 0);
+      if (output === 0) {
         error(`an operation uses ${c.replaceAll("_", " ")} coolant, which MASSO has no code ` +
               "for: choose another coolant for the operation" +
               (c === "air" ? ", or give the air blast's auxiliary output in the options" : ""));
+      }
+      if (!(Number.isInteger(output) && output >= 1 && output <= 16)) { // P1-P16 [M: M64]
+        error(`the auxiliary output of the air blast is ${value}: MASSO's are numbered 1 to 16`);
       }
       return `${on ? "M64" : "M65"} P${output}`;
     };

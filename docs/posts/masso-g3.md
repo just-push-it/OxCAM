@@ -134,16 +134,18 @@ post therefore never writes them.
 
 ### Probing
 
-MASSO's G-code probing finds the **centre of a bore or pocket from inside** (`G38.7`) and writes a
-work offset from where the probe then stands (`G10 L2.1 P<n>`, or `G10 L20.1 P<n>` for an
-extended offset). The post writes a probing operation that sets a work offset's X, Y or XY from a
-**bore** or **pocket** whose nominal centre is at 0 on those axes:
+MASSO's G-code probing finds the **centre of a bore from inside** (`G38.7`, which touches in X
+and in Y) and writes a work offset from where the probe then stands (`G10 L2.1 P<n>`, or
+`G10 L20.1 P<n>` for an extended offset). The post writes a probing operation that sets a work
+offset's X, Y or XY from a **bore** whose nominal centre is at 0 on those axes, then raises the
+probe straight up out of it:
 
 ```
 (PROBE BORE CENTRE: SET G55 XY)
 G1 Z-5 F1000
 G38.7 F100
 G10 L2.1 P2 X0 Y0
+G1 Z5 F1000
 ```
 
 - The moves into the feature are plain `G1` moves at the positioning feed: MASSO has no protected
@@ -152,7 +154,8 @@ G10 L2.1 P2 X0 Y0
 - Give the probe its own tool number so Auto Tool Zero does not try to measure it
   ([Auto Tool Zero](https://docs.masso.com.au/wiring-and-setup/automatic-tool-length-calibration)).
 
-Every other probing cycle is refused: feature checks, surfaces, webs, bosses, corners, and
+Every other probing cycle is refused: feature checks, surfaces, webs, pockets (G38.7 would also
+search across the slot, where it may be open, and alarm at a soft limit), bosses, corners, and
 centres not at 0. Use MASSO's probing screen for those.
 
 ### Mill options

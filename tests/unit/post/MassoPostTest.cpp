@@ -422,6 +422,41 @@ TEST_CASE("MASSO mill: coolants, and outputs for the others", "[post][builtin][m
     }
     // Mist; flood and air (M09 turns mist off); air alone (M09 turns flood off); all off.
     CHECK(codes == std::vector<std::string>{"M07", "M09", "M08", "M64 P3", "M09", "M65 P3"});
+
+    // Outputs are numbered 1 to 16: a fraction is refused, not written as P1.5.
+    CHECK_THROWS_WITH(postMill(js, {{"airOutput", 1.5}}),
+                      ContainsSubstring("air blast coolant is 1.5: MASSO's are numbered 1 to 16"));
+}
+
+TEST_CASE("MASSO mill: two coolants on one auxiliary output", "[post][builtin][masso]") {
+    using tooling::Coolant;
+    std::vector<PostJob> js = jobs();
+    for (PostJob& j : js) {
+        j.path.toolNumber = 1;
+    }
+    js[0].path.coolant = {Coolant::Air, Coolant::ThroughTool};
+    js[1].path.coolant = Coolant::ThroughTool; // air off, but its output still on
+    js[2].path.coolant = Coolant::Air;
+    js[3].path.coolant = Coolant::Mist;
+    const std::string text = postMill(js, {{"airOutput", 1}, {"throughToolOutput", 1}});
+    INFO(text);
+    std::vector<std::string> codes;
+    for (const std::string& line : linesOf(text)) {
+        if (line == "M07" || line == "M09" || line.starts_with("M64") || line.starts_with("M65")) {
+            codes.push_back(line);
+        }
+    }
+    CHECK(codes == std::vector<std::string>{"M64 P1", "M65 P1", "M07", "M09"});
+}
+
+TEST_CASE("MASSO lathe: the air blast's output is 1 to 16", "[post][builtin][masso]") {
+    std::vector<PostJob> js = jobs();
+    js[0].path.coolant = tooling::Coolant::Air;
+    const PostScript& p = builtinPost("masso-g3-lathe");
+    const NcProgram program = lower(js, "Masso test", 1000, lowerOptionsFor(p.manifest()));
+    CancelToken cancel;
+    CHECK_THROWS_WITH(p.run(program, p.optionValues({{"airOutput", 2.5}}), cancel),
+                      ContainsSubstring("air blast is 2.5: MASSO's are numbered 1 to 16"));
 }
 
 TEST_CASE("MASSO mill: a bore's centre sets a work offset with G38.7",
@@ -449,7 +484,8 @@ TEST_CASE("MASSO mill: a bore's centre sets a work offset with G38.7",
     const std::string text = postMill({job});
     INFO(text);
     CHECK_THAT(text, ContainsSubstring("(PROBE BORE CENTRE: SET G55 XY)\n"));
-    CHECK_THAT(text, ContainsSubstring("\nG38.7 F100\nG10 L2.1 P2 X0 Y0\n"));
+    // Out of the bore straight up after G10, to the cycle's retract height (5).
+    CHECK_THAT(text, ContainsSubstring("\nG38.7 F100\nG10 L2.1 P2 X0 Y0\nG1 Z5 F1000\n"));
     CHECK(text.find("G31") == std::string::npos);
 
     // Extended offsets: L20.1.
@@ -476,4 +512,12 @@ TEST_CASE("MASSO mill: a bore's centre sets a work offset with G38.7",
         job.path = cycle(p);
         CHECK_THROWS_WITH(postMill({job}), ContainsSubstring("Probe bore"));
     }
+
+    // A pocket (a width across one axis): G38.7 would search the other axis too, where a slot
+    // may be open.
+    strategies::ProbeParams pocket = bore;
+    pocket.feature = toolpath::ProbeFeature::Pocket;
+    pocket.direction = Vec3(1, 0, 0);
+    job.path = cycle(pocket);
+    CHECK_THROWS_WITH(postMill({job}), ContainsSubstring("it cannot probe a pocket"));
 }
