@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ocam_add_test(post
-    SOURCES BackBorePostTest.cpp BuiltinPostTest.cpp EngineTest.cpp MultiAxisPostTest.cpp
+    SOURCES BackBorePostTest.cpp BuiltinPostTest.cpp EngineTest.cpp MassoPostTest.cpp
+            MultiAxisPostTest.cpp
             NcProgramTest.cpp
             OutputLibraryTest.cpp PostTest.cpp ProbingPostTest.cpp
     DEPS ocam::strategies)

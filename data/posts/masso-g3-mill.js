@@ -1,0 +1,470 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Mill post for the MASSO G3 controller: 3-axis mills and routers, a 4th axis (A) and 5-axis
+// trunnion tables (A and B). MASSO has no tool centre point control: multi-axis toolpaths are
+// machine positions with inverse-time feeds (G93), valid only for the tool lengths and machine
+// they were posted for, and the program says so.
+//
+// Sources (syntax facts only, paraphrased; docs/ip/IP-POLICY.md): MASSO's online documentation,
+// docs.masso.com.au, as read in December 2026:
+//   [G]  Supported G-codes and each code's page (G00-G03, G04, G10, G17-G21, G28, G30, G38.7,
+//        G40-G42, G53, G54-G59, G54.1, G80-G83, G90, G91, G93, G94, G98, G99, F, N, S, T,
+//        comments, MSG, invalid G-code).
+//   [M]  Supported M-codes and each code's page (M00, M01, M03-M09, M30, M64, M65).
+//   [R]  Rotary Axis Quick Start; MASSO FAQ: 5 Axis Machining (A and B, no C, no TCP).
+//   [T]  Manual Tool Changer, Auto Tool Zero, Mill Tool Calibration Steps (the tool length is
+//        applied at M06 from the tool table or the tool setter).
+//   [F]  Loading & Running G-Code, Creating New G-Code Files (.nc files).
+// No post processor was used as a source, MASSO's or anyone else's. "MASSO" names the control the
+// output is for (nominative use); OxCAM is not affiliated with MASSO. See docs/posts/masso-g3.md.
+//
+// What the control requires, and how this post meets it:
+//   - A line the control cannot run is skipped without stopping [G: invalid G-code]: the post
+//     writes only codes MASSO documents, and refuses what has none.
+//   - No program number or "%" is documented: the program starts with its name as a comment and
+//     ends with M30. Comments are in parentheses and do not nest.
+//   - Tools are T1-T100 (others are lasers, torches and other heads), T before M06, and the
+//     spindle stopped with M05 before M06 [M: M06]. The tool length comes from the tool table or
+//     the tool setter at M06 [T]: there is no G43.
+//   - Work offsets: G54-G59 and G54.1 P1-P100 [G: G54.1].
+//   - Arcs: I/J/K are always incremental; R only up to 90 degrees [G: G02]: arcs are written with
+//     I/J/K, in any plane, helical.
+//   - Dwell: G04 P in milliseconds [G: G04]; G82's P too.
+//   - Canned cycles: G81, G82 and G83, with G98/G99 [G]; a new cycle needs G80 before it.
+//     G73's retract between pecks is fixed at 1.0 mm on MASSO, where OxCAM's chip break retract
+//     is a parameter (and verification reads G73 with another): chip breaks are written as
+//     moves. Tapping and boring cycles are not documented: boring is posted as moves, tapping
+//     refused.
+//   - Cutter compensation (G40-G42, no D: the tool table's diameter) is in MASSO's optional
+//     Advanced portfolio [G: G41]: the post writes it only with the option saying the control has
+//     it, and X and Y on the first move after G40.
+//   - Coolant: M07 mist, M08 flood, M09 both off [M]. Other coolants can be wired to auxiliary
+//     outputs, switched by M64/M65 P [M], as the options say.
+//   - Rotary axes are A and B; a C axis is written as A or B [R]. G93 needs F on every G01-G03
+//     move and none on G00 [G: G93]: rapids stay G00, and arcs and cycles go back to G94 first.
+
+import { out, word, error } from "oxcam:post";
+import { FanucMill, coolantsOf } from "oxcam:fanuc";
+
+export const manifest = {
+  id: "masso-g3-mill",
+  name: "MASSO G3 mill (3-axis, 4th axis A, 5-axis A/B trunnions, no tool centre point control)",
+  version: "1.0.0",
+  engine: 1,
+  machines: ["mill3", "mill4_a", "mill5_table_ac", "mill5_table_bc"],
+  extension: "nc",
+  arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
+  // G81, G82 and G83 [G]; the rest is moves (chip breaking, boring) or refused (tapping).
+  cycles: ["drill", "dwell", "peck"],
+  multiAxis: "machine",
+  verify: "fanuc-mill",
+  workOffsets: [
+    { from: 1, to: 6, code: "G{}", start: 54, name: "Standard" },
+    { from: 7, to: 106, code: "G54.1 P{}", start: 1, name: "Extended" },
+  ],
+};
+
+const AUX = { label: "", type: "number", default: 0, min: 0, max: 16 };
+
+export const options = [
+  { id: "units", label: "Program units", type: "choice", default: "mm", choices: ["mm", "inch"] },
+  { id: "lineNumbers", label: "Line numbers", type: "bool", default: false },
+  { id: "optionalStop", label: "Optional stop (M01) before each tool change after the first",
+    type: "bool", default: true },
+  { id: "toolMessage", type: "bool", default: false,
+    label: "Show the next tool on the screen (MSG) before each tool change" },
+  { id: "zUpBeforeToolChange", type: "bool", default: false,
+    label: "Raise Z to machine Z0 (G53 G00 Z0) before each tool change (multi-head machines)" },
+  { id: "homeWith", label: "Raise Z before the table turns with", type: "choice", default: "G28",
+    choices: ["G28", "G53"] },
+  { id: "endPosition", label: "At the end of the program", type: "choice", default: "Z home",
+    choices: ["Z home", "Z then X Y home", "parking position (G30)", "stay"] },
+  { id: "unwindRotary", type: "bool", default: false,
+    label: "Unwind the rotary axes to 0 within a turn at the end (G91 G28 A0)" },
+  { id: "partLoop", type: "choice", default: "end", choices: ["end", "repeat", "count"],
+    label: "At the program's end: end (M30), repeat until stopped (M30 L0) or run a count" },
+  { id: "partCount", label: "Times to run, when counting (M30 L)", type: "number", default: 1,
+    min: 1, max: 999999 },
+  { id: "cutterCompensation", type: "bool", default: false,
+    label: "The control has cutter compensation (G41/G42, MASSO's Advanced portfolio)" },
+  { ...AUX, id: "airOutput", label: "Auxiliary output of the air blast (M64/M65 P; 0: none)" },
+  { ...AUX, id: "throughToolOutput",
+    label: "Auxiliary output of coolant through the spindle (M64/M65 P; 0: none)" },
+  { ...AUX, id: "airThroughSpindleOutput",
+    label: "Auxiliary output of air through the spindle (M64/M65 P; 0: none)" },
+  { ...AUX, id: "mqlOutput", label: "Auxiliary output of minimum quantity lubrication (0: none)" },
+  { ...AUX, id: "vacuumOutput", label: "Auxiliary output of the vacuum or dust collector (0: none)" },
+];
+
+// An option's value, or its default above when the caller left it out.
+const DEFAULTS = Object.fromEntries(options.map((o) => [o.id, o.default]));
+const optionOf = (values, id) => values?.[id] ?? DEFAULTS[id];
+
+const MAX_TOOL = 100; // T1-T100: main spindle tools [M: M06]
+const MESSAGE_LENGTH = 34; // MSG shows one line of 34 characters [G: MSG]
+// The coolants switched by an auxiliary output, and the option naming it.
+const AUX_COOLANTS = { air: "airOutput", through_tool: "throughToolOutput",
+                       air_through_spindle: "airThroughSpindleOutput", mql: "mqlOutput",
+                       vacuum: "vacuumOutput" };
+const COOLANT_NAMES = { air: "air blast", through_tool: "through-spindle", mql: "MQL",
+                        air_through_spindle: "air through the spindle", vacuum: "vacuum" };
+
+/// The coolant handling the MASSO posts share: M07 mist and M08 flood, both off with M09, and
+/// other coolants on the auxiliary outputs the options name (M64 P on, M65 P off).
+function massoCoolant(post, i) {
+  const want = coolantsOf(i);
+  const code = (c, on) => {
+    if (c === "flood" || c === "mist") {
+      return on ? (c === "flood" ? "M08" : "M07") : "M09";
+    }
+    const output = Number(optionOf(post.options, AUX_COOLANTS[c]) ?? 0);
+    if (!(output >= 1)) {
+      error(`an operation uses ${COOLANT_NAMES[c] ?? c} coolant, which MASSO has no code for: ` +
+            `wire it to an auxiliary output and give its number in the post's options, or ` +
+            `choose another coolant for the operation`);
+    }
+    return `${on ? "M64" : "M65"} P${output}`;
+  };
+  const on = post.coolantState ?? [];
+  if (want.length === on.length && want.every((c) => on.includes(c))) {
+    return;
+  }
+  const codes = want.map((c) => code(c, true)); // refuses a coolant with no code first
+  post.flushPending();
+  let left = on.filter((c) => want.includes(c));
+  const offCodes = [];
+  for (const c of on) {
+    if (!want.includes(c) && !offCodes.includes(code(c, false))) offCodes.push(code(c, false));
+  }
+  // M09 turns off mist and flood both: one still wanted goes on again below.
+  if (offCodes.includes("M09")) {
+    left = left.filter((c) => c !== "flood" && c !== "mist");
+  }
+  for (const c of offCodes) out.block(c);
+  const onCodes = [];
+  want.forEach((c, k) => {
+    if (!left.includes(c) && !onCodes.includes(codes[k])) onCodes.push(codes[k]);
+  });
+  for (const c of onCodes) out.block(c);
+  post.coolantState = want;
+}
+
+/// The program's end as the part loop says: M30, M30 L0 (again until stopped) or M30 L<count>
+/// [M: M30].
+function massoEnd(options) {
+  const loop = optionOf(options, "partLoop");
+  if (loop === "repeat") return "M30 L0";
+  if (loop === "count") {
+    const n = Math.round(Number(optionOf(options, "partCount")));
+    if (!(n >= 1)) {
+      error("counting runs needs \"Times to run\" of 1 or more");
+    }
+    return `M30 L${n}`;
+  }
+  return "M30";
+}
+
+/// A message on the MASSO screen: one line of 34 characters [G: MSG].
+function massoMessage(text) {
+  const clean = out.commentText(text ?? "").trim().slice(0, MESSAGE_LENGTH).trim();
+  if (clean !== "") {
+    out.block(`MSG ${clean}`);
+  }
+}
+
+export default class MassoMill extends FanucMill {
+  constructor(context) {
+    super(context);
+    const opt = (id) => optionOf(this.options, id);
+    const inch = opt("units") === "inch";
+    this.units = inch ? "in" : "mm";
+    this.decimals = inch ? { linear: 4, feed: 2, dwell: 3, rotary: 3, feedPerRev: 4 }
+                         : { linear: 3, feed: 0, dwell: 3, rotary: 3, feedPerRev: 3 };
+    this.trailingPoint = false; // MASSO's examples: X10, F100
+    this.lineNumbers = opt("lineNumbers") ? { start: 10, step: 10, max: 99999 } : null;
+    this.header = ["({program_name})"];
+    // G40 only on a control with cutter compensation: a line it cannot run is skipped whole.
+    this.safeStart = `G17 ${inch ? "G20" : "G21"} ${opt("cutterCompensation") ? "G40 " : ""}` +
+                     "G80 G90 G94";
+    this.toolChangeBlocks = ["T{tool} M06 ({tool_name})"];
+    this.toolLengthOffset = ""; // applied at M06 from the tool table or the tool setter
+    this.cutterCompOffset = ""; // the tool table's diameter
+    this.homeZBlocks = opt("homeWith") === "G53" ? ["G53 G00 Z0"] : ["G91 G28 Z0", "G90"];
+    const end = {
+      "Z home": ["G91 G28 Z0", "G90"],
+      "Z then X Y home": ["G91 G28 Z0", "G28 X0 Y0", "G90"],
+      "parking position (G30)": ["G30"],
+      "stay": [],
+    }[opt("endPosition")];
+    if (!end) {
+      error(`the end position is one of "Z home", "Z then X Y home", "parking position (G30)" ` +
+            `or "stay", not "${opt("endPosition")}"`);
+    }
+    this.footer = [...end, massoEnd(this.options)];
+    this.spindleCw = "M03";
+    this.spindleCcw = "M04";
+    this.spindleStop = "M05";
+  }
+
+  opt(id) {
+    return optionOf(this.options, id);
+  }
+
+  // -- Program ------------------------------------------------------------------------------
+
+  programBegin(program) {
+    const capacity = program.machine?.tool_capacity ?? 0;
+    for (const tool of program.tools ?? []) {
+      if (!(tool.number >= 1 && tool.number <= MAX_TOOL)) {
+        error(`tool ${tool.number} (${tool.name}): MASSO's spindle tools are T1 to T${MAX_TOOL}`);
+      }
+      if (capacity > 0 && tool.number > capacity) {
+        error(`tool ${tool.number} (${tool.name}): the machine holds tools 1 to ${capacity}`);
+      }
+    }
+    super.programBegin(program);
+    // MASSO has A and B, no C: a trunnion's C axis is written as the letter it does not use [R].
+    const kinematics = program.machine?.kinematics;
+    if (kinematics === "mill5_table_ac") {
+      this.rotaryWords.C = word("B", this.formats.rotary);
+    } else if (kinematics === "mill5_table_bc") {
+      this.rotaryWords.C = word("A", this.formats.rotary);
+    }
+    this.toolsChanged = 0;
+    this.spindleStopped = false; // M05 written since the spindle last started
+    this.coolantState = [];
+    this.simultaneous = false;
+    this.forceXY = false; // the first move after G40 states X and Y [G: G40]
+    this.cycleSignature = null;
+    if (program.project || program.setup) {
+      this.note([program.project, program.setup].filter((s) => s).join(" - "));
+    }
+    if (program.post) {
+      this.note(`POSTED WITH ${program.post.id} ${program.post.version}` +
+                (program.time ? ` ${program.time}` : ""));
+    }
+  }
+
+  programEnd(program) {
+    this.feedPerMinute(); // the next program does not start in G93
+    this.flushPending();
+    this.coolant({ coolants: [] });
+    if (this.opt("unwindRotary") && program.machine?.kinematics !== "mill3") {
+      // After the end position (Z up): G91 G28 A0 turns A to 0 within one revolution [G: G28].
+      const axes = program.machine?.kinematics === "mill4_a" ? ["A"] : ["A", "B"];
+      const end = this.footer.slice(0, -1).filter((line) => line !== "G90");
+      this.footer = [...end, "G91 G28 " + axes.map((a) => `${a}0`).join(" "), "G90",
+                     this.footer[this.footer.length - 1]];
+    }
+    super.programEnd(program);
+  }
+
+  /// A comment.
+  note(text) {
+    const clean = out.commentText(text ?? "");
+    if (clean !== "") {
+      out.comment(clean);
+    }
+  }
+
+  comment(i) {
+    this.note(i.text);
+  }
+
+  // -- Operations ---------------------------------------------------------------------------
+
+  operationBegin(op) {
+    this.note(op.name);
+    this.note(op.comment);
+    this.simultaneous = op.orientation === "simultaneous";
+    if (this.simultaneous) {
+      const tool = (this.program.tools ?? []).find((t) => t.number === op.tool);
+      const length = tool ? `${this.length(tool.gauge_length)} ${this.inch ? "IN" : "MM"}` : "?";
+      this.note(`NO TCP: VALID ONLY FOR T${op.tool} GAUGE LENGTH ${length}`);
+      this.note("AND THE PIVOT OF THE MACHINE IT WAS POSTED FOR");
+    }
+  }
+
+  operationEnd(op) {
+    this.simultaneous = false;
+  }
+
+  // -- Tools, spindle, coolant --------------------------------------------------------------
+
+  toolChange(i) {
+    if (!(i.tool >= 1 && i.tool <= MAX_TOOL)) {
+      error(`tool ${i.tool}: MASSO's spindle tools are T1 to T${MAX_TOOL}`);
+    }
+    this.flushPending();
+    // Always M05 before M06 [M: M06].
+    if (!this.spindleStopped) {
+      out.block(this.spindleStop);
+      this.spindleStopped = true;
+      this.rpm = 0;
+    }
+    if (this.opt("zUpBeforeToolChange")) {
+      out.block("G53 G00 Z0");
+    }
+    if (this.opt("toolMessage")) {
+      massoMessage(`T${i.tool} ${i.tool_name ?? ""}`);
+    }
+    if (this.toolsChanged > 0 && this.opt("optionalStop")) {
+      out.block("M01");
+    }
+    super.toolChange(i);
+    this.toolsChanged += 1;
+  }
+
+  spindle(i) {
+    super.spindle(i);
+    this.spindleStopped = !(i.rpm > 0);
+  }
+
+  /// MASSO has no spindle orientation: fine and back boring need it.
+  spindleOrient(i) {
+    error("MASSO has no spindle orientation (M19): fine boring and back boring cannot be " +
+          "posted; choose another boring cycle for the operation");
+  }
+
+  coolant(i) {
+    massoCoolant(this, i);
+  }
+
+  // -- Motion -------------------------------------------------------------------------------
+
+  /// Leaves inverse time before a move whose F is per minute (arcs, cycles).
+  feedPerMinute() {
+    if (this.inverseTimeMode) {
+      this.pending.push("G94");
+      this.inverseTimeMode = false;
+      this.lastFeed = null;
+    }
+  }
+
+  /// After G40, the first move states X and Y [G: G40].
+  afterCompensation(i) {
+    if (!this.forceXY) return i;
+    this.forceXY = false;
+    this.axisWords[0].reset();
+    this.axisWords[1].reset();
+    return { ...i, x: i.x ?? this.position.x, y: i.y ?? this.position.y };
+  }
+
+  rapid(i) {
+    super.rapid(this.afterCompensation(i));
+  }
+
+  linear(i) {
+    if (i.pitch > 0) {
+      error("MASSO's G32 threading is for lathes: a thread on the mill is posted as moves");
+    }
+    super.linear(this.afterCompensation(i));
+  }
+
+  arc(i) {
+    this.feedPerMinute();
+    super.arc(i);
+  }
+
+  compensationOn(i) {
+    if (!this.opt("cutterCompensation")) {
+      error("an operation compensates the cutter in the control (G41/G42), which is part of " +
+            "MASSO's Advanced portfolio: turn on the post's \"cutter compensation\" option if " +
+            "the control has it, or compute the compensation in OxCAM");
+    }
+    super.compensationOn(i);
+  }
+
+  compensationOff(i) {
+    super.compensationOff(i);
+    this.forceXY = true;
+  }
+
+  cycle(i) {
+    this.feedPerMinute();
+    // A new cycle needs G80 first [G: G81].
+    const signature = JSON.stringify(i.cycle);
+    if (this.cycleSignature !== null && signature !== this.cycleSignature) {
+      this.endCycle();
+    }
+    this.cycleSignature = signature;
+    super.cycle(i);
+  }
+
+  cycleCancel(i) {
+    super.cycleCancel(i);
+    this.cycleSignature = null;
+  }
+
+  endCycle() {
+    if (this.cycleSignature !== null) {
+      this.flushPending();
+      out.block("G80");
+      this.activeCycle = null;
+      this.motion = null;
+      this.cycleSignature = null;
+    }
+  }
+
+  // -- Probing --------------------------------------------------------------------------------
+
+  /// MASSO's G-code probing: G38.7 finds the centre of a bore or pocket from inside [G: G38.7],
+  /// and G10 L2.1 / L20.1 writes the work offset from where the probe stands [G: G10]. Other
+  /// probing cycles are done from MASSO's probing screen.
+  probe(i) {
+    const op = this.program.operations[i.operation];
+    const name = op ? op.name : "a probing operation";
+    const inside = i.feature === "bore" || i.feature === "pocket";
+    if (i.check || !inside) {
+      error(`${name}: MASSO's G-code probing finds the centre of a bore or pocket (G38.7) and ` +
+            "sets a work offset there; it cannot " +
+            (i.check ? "check a feature" : `probe a ${i.feature.replaceAll("_", " ")}`) +
+            ". Probe from MASSO's probing screen instead");
+    }
+    const axes = i.axes.split("");
+    for (const a of axes) {
+      if (Math.abs(i.nominal[a.toLowerCase()]) > 1e-9) {
+        error(`${name}: the work offset is set with the ${i.feature}'s centre at ` +
+              `${a}${this.length(i.nominal[a.toLowerCase()])}; with MASSO it must be at ${a}0`);
+      }
+    }
+    this.endCycle();
+    this.feedPerMinute();
+    this.selectPlane();
+    this.flushPending();
+    this.note(`PROBE ${i.feature.toUpperCase()} CENTRE: SET ${this.workOffsetCode(i.work_offset)} ` +
+              i.axes);
+    // Into the feature at the positioning feed (MASSO has no protected move), then G38.7, which
+    // probes -X, +X, -Y, +Y and stops at the centre.
+    let measured = false;
+    for (const move of i.moves) {
+      if (move.kind === "measure") {
+        if (!measured) {
+          out.block("G38.7", "F" + this.formats.feed.format(this.toUnit(i.measure_feed)));
+          measured = true;
+        }
+        continue;
+      }
+      if (measured) {
+        break; // G38.7 ends at the centre: the moves after the touches are its own
+      }
+      const words = [this.motionWord("G1")];
+      this.axes(move, false, words);
+      words.push(this.feedWord(move.feed));
+      out.block(...words);
+    }
+    const n = i.work_offset;
+    const code = n <= 6 ? `G10 L2.1 P${n}` : `G10 L20.1 P${n - 6}`;
+    out.block(code, ...axes.map((a) => `${a}0`));
+    this.motion = null;
+    this.axisWords.forEach((w) => w.reset());
+    this.lastFeed = null;
+  }
+
+  homeZ(i) {
+    this.feedPerMinute();
+    this.flushPending();
+    super.homeZ(i);
+  }
+}

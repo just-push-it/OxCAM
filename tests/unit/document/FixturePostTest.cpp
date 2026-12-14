@@ -16,9 +16,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <exception>
 #include <filesystem>
 #include <set>
 #include <sstream>
+#include <string>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -310,4 +313,143 @@ TEST_CASE("a machine's default post and option values; the post's work offsets",
     out = postSetup(doc, sid, machine, cancel, progress);
     REQUIRE(out.ok());
     CHECK(out.gcode.find("G154 P6") != std::string::npos);
+}
+
+// The MASSO G3 posts (#248) on the fixtures their machines cover: the programs back-plot onto the
+// toolpaths, and what MASSO's controller has no code for is refused rather than written.
+
+namespace {
+
+struct MassoPosted {
+    std::string programs;
+    std::vector<std::string> errors; ///< Of the setups the post refused.
+    int posted = 0;
+};
+
+/// Posts the setups of a fixture project that the MASSO post is for (all their operations, or
+/// all but those named in `skip`) and back-plots each program.
+MassoPosted massoPost(const char* file, const char* postId,
+                      const std::vector<std::string>& skip = {}) {
+    const Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / file);
+    const post::PostScript& script = post::builtinPost(postId);
+    const bool lathe = *script.manifest().verify == "fanuc-lathe";
+    MassoPosted result;
+    for (const Setup& setup : doc.project().setups) {
+        CAPTURE(file, setup.name);
+        const machine::Machine& machine = machineFor(doc.project(), setup);
+        if (std::ranges::find(script.manifest().machines,
+                              std::string(machine::toString(machine.kinematics))) ==
+            script.manifest().machines.end()) {
+            continue;
+        }
+        std::vector<Uuid> only;
+        if (!skip.empty()) {
+            for (const Operation& op : setup.operations) {
+                if (op.enabled && std::ranges::find(skip, op.name) == skip.end()) {
+                    only.push_back(op.id);
+                }
+            }
+        }
+        CancelToken cancel;
+        NullProgress progress;
+        PostOutput out;
+        try {
+            out = postSetup(doc, setup.id, machine, script, cancel, progress, Json::object(), only);
+        } catch (const std::exception& e) {
+            out.errors.emplace_back(e.what()); // what the post refuses
+        }
+        if (!out.ok()) {
+            result.errors.insert(result.errors.end(), out.errors.begin(), out.errors.end());
+            continue;
+        }
+        post::BackplotOptions options;
+        options.lathe = lathe;
+        options.machine = &machine;
+        const post::BackplotResult plotted = post::backplot(out.gcode, options);
+        CHECK(post::compareBackplot(out.toolpaths, plotted.path, 1.5e-3, nullptr, !lathe)
+                  .value_or("") == "");
+        result.programs += out.gcode;
+        ++result.posted;
+    }
+    return result;
+}
+
+/// Whether a program moves a C axis (a C word outside comments).
+bool hasCWord(const std::string& programs) {
+    std::istringstream in(programs);
+    for (std::string line; std::getline(in, line);) {
+        line = line.substr(0, line.find('('));
+        for (std::size_t at = line.find(" C"); at != std::string::npos;
+             at = line.find(" C", at + 1)) {
+            const char next = at + 2 < line.size() ? line[at + 2] : ' ';
+            if (next == '-' || next == '.' || (next >= '0' && next <= '9')) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+TEST_CASE("MASSO G3 mill post: 3-axis fixtures", "[document][post][builtin][masso]") {
+    for (const char* file :
+         {"sample_project.ocam", "fixture_project.ocam", "vise_project.ocam", "trace_project.ocam",
+          "dome_project.ocam", "boss_thread_project.ocam", "fillet_pocket_project.ocam"}) {
+        const MassoPosted out = massoPost(file, "masso-g3-mill");
+        CAPTURE(file, out.errors);
+        CHECK(out.errors.empty());
+        CHECK(out.posted > 0);
+        CHECK(out.programs.find("G43") == std::string::npos);
+        CHECK(out.programs.find("\nM30\n") != std::string::npos);
+    }
+}
+TEST_CASE("MASSO G3 mill post: rotary (4-axis)", "[document][post][builtin][masso]") {
+    const MassoPosted out = massoPost("rotary_project.ocam", "masso-g3-mill");
+    CAPTURE(out.errors);
+    REQUIRE(out.posted == 1);
+    CHECK(out.programs.find("G93") != std::string::npos);
+    CHECK(out.programs.find(" A") != std::string::npos);
+    CHECK_FALSE(hasCWord(out.programs));
+}
+TEST_CASE("MASSO G3 mill post: no tapping or boring cycle", "[document][post][builtin][masso]") {
+    // MASSO documents G73, G81, G82 and G83 only: the tapped hole is refused.
+    const MassoPosted out = massoPost("holes_project.ocam", "masso-g3-mill");
+    CHECK(out.posted == 0);
+    CHECK_FALSE(out.errors.empty());
+}
+TEST_CASE("MASSO G3 lathe post: turning, facing, grooving and drilling",
+          "[document][post][builtin][masso]") {
+    for (const char* file :
+         {"shaft_project.ocam", "centres_project.ocam", "bored_project.ocam",
+          "holders_project.ocam", "flip_project.ocam", "backturn_project.ocam",
+          "ranges_project.ocam", "grooved_project.ocam", "chuck_project.ocam",
+          "turret_project.ocam", "turret_tailstock_project.ocam", "turret_blocks_project.ocam"}) {
+        const MassoPosted out = massoPost(file, "masso-g3-lathe");
+        CAPTURE(file, out.errors);
+        CHECK(out.errors.empty());
+        CHECK(out.posted > 0);
+        CHECK(out.programs.find("G43") == std::string::npos);
+        CHECK_FALSE(hasCWord(out.programs));
+    }
+}
+TEST_CASE("MASSO G3 lathe post: threading", "[document][post][builtin][masso]") {
+    // MASSO's G32 cuts along Z only: the straight threads post, the tapered one is refused.
+    const MassoPosted all = massoPost("threads_project.ocam", "masso-g3-lathe");
+    CHECK(all.posted == 0);
+    CHECK_FALSE(all.errors.empty());
+    const MassoPosted straight = massoPost("threads_project.ocam", "masso-g3-lathe", {"Tapered"});
+    CAPTURE(straight.errors);
+    REQUIRE(straight.posted == 1);
+    CHECK(straight.programs.find("G32 Z-20 F1.5\n") != std::string::npos);
+}
+TEST_CASE("MASSO G3 lathe post: what the controller has no code for",
+          "[document][post][builtin][masso]") {
+    // Live tooling and nose radius compensation are not in MASSO's lathe G-code list.
+    for (const char* file : {"live_project.ocam", "millturn_project.ocam", "nose_project.ocam"}) {
+        const MassoPosted out = massoPost(file, "masso-g3-lathe");
+        CAPTURE(file);
+        CHECK(out.posted == 0);
+        CHECK_FALSE(out.errors.empty());
+    }
 }
