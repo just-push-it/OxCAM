@@ -39,6 +39,8 @@ extern const std::string_view fanucGenericMill4AxisJs;
 extern const std::string_view fanucGenericLatheJs;
 extern const std::string_view haasLatheJs;
 extern const std::string_view haasClassicMillJs;
+extern const std::string_view centroidCnc12MillJs;
+extern const std::string_view centroidCnc12LatheJs;
 } // namespace ocam::embedded
 
 namespace ocam::post {
@@ -1114,6 +1116,8 @@ const std::vector<PostScript>& builtinPosts() {
             {"fanuc-generic-lathe.js", embedded::fanucGenericLatheJs},
             {"haas-lathe.js", embedded::haasLatheJs},
             {"haas-classic-mill.js", embedded::haasClassicMillJs},
+            {"centroid-cnc12-mill.js", embedded::centroidCnc12MillJs},
+            {"centroid-cnc12-lathe.js", embedded::centroidCnc12LatheJs},
         };
         CancelToken cancel;
         std::vector<PostScript> loaded;

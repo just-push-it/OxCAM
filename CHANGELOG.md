@@ -205,6 +205,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Built-in posts for **Centroid CNC12** controls: `centroid-cnc12-mill` (3-axis, and a 4th axis A
+  with inverse-time feeds) and `centroid-cnc12-lathe` (2-axis, diameter or radius X, C axis
+  M51/M50). `.cnc` files, `;` comments, one M code a line, dwells in seconds, G54 P1-P12, the
+  control's G73-G89 cycles (the others as moves) and M115/M125 probing moves, all from
+  Centroid's operator manuals (docs/posts/centroid-cnc12.md) (#250)
 - The **in-process stock** is computed in the background after opening a project and after every
   change, every setup in program order, without selecting anything. Each operation's stock shows
   as soon as that operation is done, so the first operations show while the later ones are

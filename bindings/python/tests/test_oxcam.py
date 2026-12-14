@@ -85,7 +85,8 @@ def main(fixtures, data):
     check(gcode.startswith("%") and "M30" in gcode, "built-in post produces a program")
     check(doc.post(post="fanuc-generic-mill") == gcode, "the mill post by id gives the same")
     check(set(oxcam.builtin_posts()) == {"fanuc-generic-mill", "fanuc-generic-mill-4axis",
-                                         "fanuc-generic-lathe", "haas-lathe", "haas-classic-mill"},
+                                         "fanuc-generic-lathe", "haas-lathe", "haas-classic-mill",
+                                         "centroid-cnc12-mill", "centroid-cnc12-lathe"},
           "built-in posts are listed")
     haas = doc.post(post="haas-classic-mill")
     check(haas.startswith("%\nO0") and "M30" in haas, "the Haas-style post by id")
