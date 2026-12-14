@@ -328,6 +328,10 @@ TEST_CASE("MASSO mill: a rotary job as machine positions with inverse-time feeds
     }
     // The table unwinds within a turn after Z is home.
     CHECK(text.ends_with("\nM09\nM05\nG94\nG91 G28 Z0\nG91 G28 A0\nG90\nM30\n"));
+    // Staying where the last cut ended would turn the table with the tool down: refused.
+    CHECK_THROWS_WITH(postMill({job}, {{"unwindRotary", true}, {"endPosition", "stay"}}, &m4),
+                      ContainsSubstring("needs Z raised first, and the end position is \"stay\""));
+    CHECK_NOTHROW(postMill({job}, {{"endPosition", "stay"}}, &m4));
     BackplotOptions bo;
     bo.machine = &m4;
     const BackplotResult plotted = backplot(text, bo);

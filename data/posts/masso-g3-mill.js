@@ -262,6 +262,11 @@ export default class MassoMill extends FanucMill {
     this.flushPending();
     this.coolant({ coolants: [] });
     if (this.opt("unwindRotary") && program.machine?.kinematics !== "mill3") {
+      // Turning the table with the tool where the last cut left it could swing the part into it.
+      if (this.opt("endPosition") === "stay") {
+        error("unwinding the rotary axes at the end needs Z raised first, and the end position " +
+              "is \"stay\": choose an end position that raises Z, or turn unwinding off");
+      }
       // After the end position (Z up): G91 G28 A0 turns A to 0 within one revolution [G: G28].
       const axes = program.machine?.kinematics === "mill4_a" ? ["A"] : ["A", "B"];
       const end = this.footer.slice(0, -1).filter((line) => line !== "G90");
