@@ -245,6 +245,10 @@
 //                                   it waits; Done and Esc show what was shown before; with
 //                                   View > Stock Outline While Picking on, the box shows as its
 //                                   outline while a pick waits (#225)
+//   --turning-spindle-test          with --smoke-test of a lathe project: each turning
+//                                   operation's Cutting tab has Constant surface speed, Spindle
+//                                   limit and the spindle speed under the cutting speed; no
+//                                   other operation shows them (#266, TurningSpindleCheck)
 //   --in-process-no-box-test        with --smoke-test of the sample project: Show Stock and
 //                                   In-Process on, the box is never drawn and an operation's
 //                                   in-process stock shows only once it is fully computed:
@@ -400,6 +404,7 @@
 #include "ToolTips.hpp"
 #include "ToolpathDataDialog.hpp"
 #include "Translations.hpp"
+#include "TurningSpindleCheck.hpp"
 #include "TurretPreview.hpp"
 #include "TurretWindow.hpp"
 #include "UnitFieldsCheck.hpp"
@@ -7787,6 +7792,12 @@ int main(int argc, char** argv) {
                        "is never drawn, and an operation's in-process stock shows only once it "
                        "is fully computed (#238)."));
     parser.addOption(inProcessNoBoxTestOption);
+    const QCommandLineOption turningSpindleTestOption(
+        QStringLiteral("turning-spindle-test"),
+        QStringLiteral("With --smoke-test of a lathe project: each turning operation's Cutting "
+                       "tab has Constant surface speed, Spindle limit and the spindle speed under "
+                       "the cutting speed, and no other operation shows them (#266)."));
+    parser.addOption(turningSpindleTestOption);
     const QCommandLineOption inProcessBackgroundTestOption(
         QStringLiteral("in-process-background-test"),
         QStringLiteral("With --smoke-test of the sample project: the in-process stock is computed "
@@ -10267,6 +10278,10 @@ int main(int argc, char** argv) {
                 if (parser.isSet(pickHidesAllStockTestOption)) {
                     QApplication::exit(
                         pickHidesAllStockTest(window, parser.value(pickHidesAllStockTestOption)));
+                    return;
+                }
+                if (parser.isSet(turningSpindleTestOption)) {
+                    QApplication::exit(ocam::gui::checkTurningSpindle(window));
                     return;
                 }
                 if (parser.isSet(inProcessNoBoxTestOption)) {

@@ -2827,3 +2827,46 @@ TEST_CASE("the trace fixture project simulates cleanly", "[document][simulate][t
     REQUIRE(sim.comparison);
     CHECK_FALSE(sim.comparison->hasGouges());
 }
+
+TEST_CASE("a turning operation's spindle limit above the machine's spindle max is refused",
+          "[document][lathe][turning]") {
+    // #266: never lowered to the machine's (ADR-0004); the message names both values and where
+    // each is set.
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft_project.ocam");
+    const Setup& setup = doc.project().setups.front();
+    REQUIRE(machineFor(doc.project(), setup).isLathe());
+    const std::string machineName = machineFor(doc.project(), setup).name;
+    const double highest = machineFor(doc.project(), setup).maxSpindle * 60.0;
+    REQUIRE(highest > 3000.0); // the operations' default limit is below it
+    const Uuid setupId = setup.id;
+    const Uuid opId = setup.operations.front().id;
+    REQUIRE(setup.operations.front().type == "turn_face");
+    const auto generate = [&] {
+        const Setup* owner = nullptr;
+        const Operation* op = doc.project().findOperation(opId, &owner);
+        return cachedToolpath(doc, *owner, *op, cancel, progress);
+    };
+    const auto setLimit = [&](int rpm) {
+        test::edit(doc).modify("Spindle limit", [&](Project& p) {
+            p.findOperation(opId)->parameters["max_rpm"] = rpm;
+        });
+    };
+    REQUIRE(generate()); // as saved
+    setLimit(static_cast<int>(highest) + 1);
+    CHECK_THROWS_WITH(
+        generate(),
+        ContainsSubstring(fmt::format("Spindle limit of {} rpm", static_cast<int>(highest) + 1)) &&
+            ContainsSubstring(fmt::format("turns at most {:.0f} rpm", highest)) &&
+            ContainsSubstring("Cutting tab") && ContainsSubstring("Spindle max") &&
+            ContainsSubstring(machineName));
+    // Generated without the toolpaths kept, too.
+    CHECK_THROWS(generateToolpath(doc, *doc.project().findSetup(setupId),
+                                  *doc.project().findOperation(opId), cancel, progress));
+    // At the machine's highest speed it generates, with that limit.
+    setLimit(static_cast<int>(highest));
+    const auto path = generate();
+    REQUIRE(path);
+    CHECK_THAT(path->maxSpindle * 60.0, WithinAbs(highest, 1e-6));
+}

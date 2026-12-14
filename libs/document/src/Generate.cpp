@@ -3074,6 +3074,32 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     }
 }
 
+/// A turning operation's Spindle limit above the highest speed of the spindle that turns the
+/// part (#266): refused, naming both, never lowered to the machine's (ADR-0004). A machine
+/// that states no highest speed limits nothing.
+void checkSpindleLimit(const machine::Machine& machine, const Setup& setup, const Operation& op) {
+    if (op.type.rfind("turn_", 0) != 0) {
+        return;
+    }
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    if (!info || !info->find("max_rpm")) {
+        return;
+    }
+    const bool sub = onSubSpindle(setup) && machine.lathe && machine.lathe->subSpindle;
+    const double highest =
+        (sub ? machine.lathe->subSpindle->maxSpindle : machine.maxSpindle) * 60.0;
+    const int limit = strategies::ParamReader(*info, op.parameters).integer("max_rpm");
+    if (highest <= 0.0 || limit <= highest + 1e-9) {
+        return;
+    }
+    throw userError(fmt::format(
+        "operation '{}' has a Spindle limit of {} rpm, but the {} of machine '{}' turns at most "
+        "{:.0f} rpm: lower the Spindle limit on the operation's Cutting tab, or raise the "
+        "machine's {} in the machine library",
+        op.name, limit, sub ? "sub-spindle" : "spindle", machine.name, highest,
+        sub ? "Sub-spindle highest speed" : "Spindle max"));
+}
+
 /// The toolpath of `op` in its own frame. `setup` is the setup as the operation sees it
 /// (operationSetup); `owner` the setup itself, whose earlier operations rest machining
 /// simulates.
@@ -3271,6 +3297,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         if (!tooling::isTurningTool(tool->type)) {
             throw userError("turning operations need a turning insert");
         }
+        checkSpindleLimit(machineFor(project, setup), owner, op);
         const LatheGeometry lg = latheGeometry(doc, setup, cancel);
         geom2d::Aabb2 sb;
         for (const auto& r : lg.stock) {
@@ -5100,7 +5127,8 @@ cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& 
     // A toolpath kept from before is refused as well: without a machine, or with a coolant it
     // does not have (the machine is not part of the key).
     const machine::Machine& onMachine = machineFor(doc.project(), setup);
-    checkFormulas(doc.project(), op); // and one whose formulas cannot be evaluated
+    checkFormulas(doc.project(), op);        // and one whose formulas cannot be evaluated
+    checkSpindleLimit(onMachine, setup, op); // and one turning faster than the machine can
     const std::string key = toolpathInputKey(doc, setup, op);
     ToolpathCache& cache = doc.toolpathCache();
     // Generated once: another thread generating the same toolpath is waited for.

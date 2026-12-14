@@ -205,6 +205,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Turning: the spindle limit is on the Cutting tab** (#266). Every turning operation's
+  **Constant surface speed** and **Spindle limit (rpm)** moved from the Settings tab to the
+  Cutting tab, under the cutting speed, with a **Spindle speed** row saying what they come to:
+  with constant surface speed (G96) the rpm rises towards the axis, capped at the limit below the
+  diameter it shows; without it (G97, and always for threading) the cutting speed at the stock's
+  diameter, capped at the limit. Saved values, toolpaths and programs are unchanged. A Spindle
+  limit above the machine's **Spindle max** (or a sub-spindle setup's highest speed) is now
+  refused when generating, naming both values, instead of being posted as set; the row says so
+  first
 - **Holders from your libraries, and the Libraries menu** (#257). A project tool's **Holder** box
   ends with **From library…**, which lists the holders of your tool libraries that fit the tool;
   the one chosen is copied into the project (once) and the tool takes it, one undo step with the

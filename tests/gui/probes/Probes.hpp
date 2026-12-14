@@ -736,6 +736,12 @@ public:
     QString pendingPick() const;
     /// The text of a tapping operation's Feed row on the Cutting tab (none without one).
     QString tappingFeed() const;
+    /// The rows of an operation page's Cutting tab, top to bottom: each row's label, and for a
+    /// field its object name after '=' ("Spindle limit (rpm)=param_max_rpm"). Empty without
+    /// the tab.
+    QStringList cuttingRows() const;
+    /// The text of a turning operation's Spindle speed row on the Cutting tab (none without one).
+    QString turningSpindleSpeed() const;
     /// The Coolant list of an operation's Cutting tab (DL-0116); nullptr when the page has none.
     QComboBox* coolant() const;
     /// Why generation refuses the operation's coolant, under the list (none when it does not).
