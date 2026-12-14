@@ -207,6 +207,8 @@ int editorWidth(const QWidget* editor) {
 const QString kFilterTypeKey = QStringLiteral("toolLibrary/typeFilter");
 const QString kFilterMinKey = QStringLiteral("toolLibrary/minDiameter");
 const QString kFilterMaxKey = QStringLiteral("toolLibrary/maxDiameter");
+/// The Holder box's "From library…" entry (ProjectTools mode).
+const QString kFromLibrary = QStringLiteral("fromLibrary");
 
 } // namespace
 
@@ -338,9 +340,32 @@ void ToolLibraryDialog::keyPressEvent(QKeyEvent* event) {
 
 void ToolLibraryDialog::setAddToProjectHandler(AddToProjectHandler handler) {
     addToProject_ = std::move(handler);
-    if (copyToProject_) {
-        copyToProject_->setVisible(static_cast<bool>(addToProject_));
+    for (QPushButton* button : {copyToProject_, copyHoldersToProject_}) {
+        if (button) {
+            button->setVisible(static_cast<bool>(addToProject_));
+        }
     }
+}
+
+std::vector<tooling::Holder> ToolLibraryDialog::selectedHolders() const {
+    std::set<int> rows;
+    for (const auto& range : holderTable_->selectedRanges()) {
+        for (int r = range.topRow(); r <= range.bottomRow(); ++r) {
+            rows.insert(r);
+        }
+    }
+    std::vector<tooling::Holder> holders;
+    for (int r : rows) {
+        if (r >= 0 && r < static_cast<int>(lib_.holders.size())) {
+            holders.push_back(lib_.holders[static_cast<std::size_t>(r)]);
+        }
+    }
+    return holders;
+}
+
+void ToolLibraryDialog::setLibraryHolders(LibrarySource source) {
+    libraries_ = std::move(source);
+    refreshHolderCombo();
 }
 
 std::pair<std::vector<tooling::Tool>, std::vector<tooling::Holder>>
@@ -1424,6 +1449,14 @@ void ToolLibraryDialog::commitEditor() {
     if (loading_ || !t) {
         return;
     }
+    if (holder_->currentData().toString() == kFromLibrary) {
+        // Not a holder: the box shows the tool's own again, and the chooser opens once the
+        // box's list has closed.
+        refreshHolderCombo();
+        QMetaObject::invokeMethod(this, &ToolLibraryDialog::chooseLibraryHolder,
+                                  Qt::QueuedConnection);
+        return;
+    }
     const auto oldType = t->type;
     const auto oldHolder = t->holderId;
     const tooling::TurningInsert oldInsert = t->insert;
@@ -2113,6 +2146,21 @@ QWidget* ToolLibraryDialog::buildHolderList() {
     buttons->addWidget(duplicate);
     buttons->addWidget(remove);
     buttons->addStretch(1);
+    if (mode_ == Mode::LibraryFile) {
+        // As the Tools tab's: shown while a project can take them (setAddToProjectHandler).
+        copyHoldersToProject_ = new QPushButton(tr("Copy to Project"));
+        copyHoldersToProject_->setObjectName(QStringLiteral("copyHoldersToProject"));
+        copyHoldersToProject_->setToolTip(tr("Copies the selected holders into the open project; "
+                                             "those it has already are left as they are"));
+        copyHoldersToProject_->setVisible(static_cast<bool>(addToProject_));
+        connect(copyHoldersToProject_, &QPushButton::clicked, this, [this] {
+            const std::vector<tooling::Holder> holders = selectedHolders();
+            if (!holders.empty() && addToProject_) {
+                addToProject_({}, holders);
+            }
+        });
+        buttons->addWidget(copyHoldersToProject_);
+    }
     layout->addLayout(buttons);
     layout->addSpacing(4);
     holderTable_ = new QTableWidget(0, HCount);
@@ -2694,6 +2742,15 @@ void ToolLibraryDialog::refreshHolderCombo() {
             holder_->setItemData(holder_->count() - 1, own, Qt::ToolTipRole);
         }
     }
+    if (t && libraries_) {
+        holder_->insertSeparator(holder_->count());
+        holder_->addItem(tr("From library…"), kFromLibrary);
+        holder_->setItemData(holder_->count() - 1,
+                             tr("Chooses among the holders of your tool libraries that fit this "
+                                "tool, copies the one chosen into the project and gives it to "
+                                "the tool"),
+                             Qt::ToolTipRole);
+    }
     holder_->setCurrentIndex(
         t && t->holderId ? std::max(0, holder_->findData(qs(t->holderId->toString()))) : 0);
     holder_->blockSignals(false);
@@ -2712,6 +2769,97 @@ void ToolLibraryDialog::refreshHolderCombo() {
     if (!own.isEmpty()) {
         holderSection_->reveal(); // a problem is not left folded away
     }
+}
+
+std::vector<std::pair<tooling::Holder, QString>>
+ToolLibraryDialog::libraryHoldersFor(const tooling::Tool& tool) const {
+    std::vector<std::pair<tooling::Holder, QString>> found;
+    if (!libraries_) {
+        return found;
+    }
+    std::set<Uuid> seen;
+    for (const auto& h : lib_.holders) {
+        seen.insert(h.id); // the project's own are in the box already
+    }
+    for (const tooling::ToolLibrary& library : libraries_()) {
+        for (const tooling::Holder& h : library.holders) {
+            if (seen.insert(h.id).second && tooling::holderMismatches(tool, h).empty()) {
+                found.emplace_back(h, library.name.empty() ? tr("(unnamed)") : qs(library.name));
+            }
+        }
+    }
+    return found;
+}
+
+void ToolLibraryDialog::chooseLibraryHolder() {
+    const tooling::Tool* t = currentTool();
+    if (!t) {
+        return;
+    }
+    const auto holders = libraryHoldersFor(*t);
+    QDialog chooser(this);
+    chooser.setObjectName(QStringLiteral("libraryHolderChooser"));
+    chooser.setWindowTitle(tr("Holder From Library"));
+    chooser.resize(620, 380);
+    auto* layout = new QVBoxLayout(&chooser);
+    auto* intro = new QLabel(
+        holders.empty()
+            ? tr("None of your tool libraries has a holder that fits %1 and is not in the project "
+                 "already.")
+                  .arg(qs(t->name))
+            : tr("The holders of your tool libraries that fit %1. The one you choose is copied "
+                 "into the project.")
+                  .arg(qs(t->name)));
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+    auto* list = new QTreeWidget;
+    list->setObjectName(QStringLiteral("libraryHolders"));
+    list->setRootIsDecorated(false);
+    list->setHeaderLabels({tr("Name"), tr("Holds"), tr("Ø"), tr("Length"), tr("Library")});
+    for (std::size_t i = 0; i < holders.size(); ++i) {
+        const tooling::Holder& h = holders[i].first;
+        auto* item = new QTreeWidgetItem(
+            list, {qs(h.name), holderKindText(h.kind), formatLength(2.0 * h.maxRadius(), h.unit),
+                   formatLength(h.gaugeHeight(), h.unit), holders[i].second});
+        item->setData(0, Qt::UserRole, static_cast<int>(i));
+    }
+    list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    if (list->topLevelItemCount() > 0) {
+        list->setCurrentItem(list->topLevelItem(0));
+    }
+    list->setEnabled(!holders.empty());
+    layout->addWidget(list, 1);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Use Holder"));
+    buttons->button(QDialogButtonBox::Ok)->setEnabled(!holders.empty());
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &chooser, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &chooser, &QDialog::reject);
+    connect(list, &QTreeWidget::itemDoubleClicked, &chooser, &QDialog::accept);
+    if (chooser.exec() != QDialog::Accepted || !list->currentItem()) {
+        return;
+    }
+    const int index = list->currentItem()->data(0, Qt::UserRole).toInt();
+    if (index >= 0 && index < static_cast<int>(holders.size())) {
+        useLibraryHolder(holders[static_cast<std::size_t>(index)].first);
+    }
+}
+
+void ToolLibraryDialog::useLibraryHolder(const tooling::Holder& holder) {
+    tooling::Tool* t = currentTool();
+    if (!t) {
+        return;
+    }
+    if (!lib_.findHolder(holder.id)) {
+        lib_.holders.push_back(holder);
+    }
+    t->holderId = holder.id;
+    tooling::fitToHolder(*t, *lib_.findHolder(holder.id));
+    rebuildHolderTable(); // the copy is listed, and the box offers it
+    loadEditor();
+    refreshCurrentRow();
+    updateIssues();
 }
 
 void ToolLibraryDialog::selectHolder(int row) {

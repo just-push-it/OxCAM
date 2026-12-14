@@ -786,22 +786,25 @@ void MainWindow::createActions() {
     populateOperationMenu(addOperationMenu, true);
     editActions_.push_back(addOperationMenu->menuAction());
 
-    const QString toolsCategory = tr("Tools");
-    QMenu* tools = menuBar()->addMenu(tr("&Tools"));
-    command("tools.toolLibraries", toolsCategory, tr("Tool Libraries"),
-            tools->addAction(tr("Tool Li&braries"), this, &MainWindow::showToolLibraries));
-    editActions_.push_back(
-        command("tools.projectTools", toolsCategory, tr("Project Tools"),
-                tools->addAction(tr("&Project Tools"), this, &MainWindow::editProjectTools)));
-    tools->addSeparator();
-    command("tools.machineLibrary", toolsCategory, tr("Machine Library"),
-            tools->addAction(tr("&Machine Library"), this, &MainWindow::showMachineLibrary));
-    command(
-        "tools.workholdingLibrary", toolsCategory, tr("Workholding Library"),
-        tools->addAction(tr("&Workholding Library"), this, &MainWindow::showWorkholdingLibrary));
-    command("tools.fittingsLibrary", toolsCategory, tr("Turret Blocks and Tailstock Centres"),
-            tools->addAction(tr("Turret &Blocks and Tailstock Centres"), this,
-                             &MainWindow::showFittingsLibrary));
+    // The command ids keep their "tools." prefix: keys and toolbar buttons are bound to them.
+    const QString librariesCategory = tr("Libraries");
+    QMenu* libraries = menuBar()->addMenu(tr("&Libraries"));
+    // One window for the project's tools and the libraries' (#257): on the project's tools.
+    command("tools.toolLibraries", librariesCategory, tr("Tool Libraries"),
+            libraries->addAction(tr("&Tool Libraries"), this, &MainWindow::openToolLibraries));
+    // In no menu: the project tree's Tools and the property pages open it too.
+    editActions_.push_back(command("tools.projectTools", librariesCategory, tr("Project Tools"),
+                                   new QAction(tr("Project Tools"), this)));
+    connect(editActions_.back(), &QAction::triggered, this, &MainWindow::editProjectTools);
+    libraries->addSeparator();
+    command("tools.machineLibrary", librariesCategory, tr("Machine Library"),
+            libraries->addAction(tr("&Machine Library"), this, &MainWindow::showMachineLibrary));
+    command("tools.workholdingLibrary", librariesCategory, tr("Workholding Library"),
+            libraries->addAction(tr("&Workholding Library"), this,
+                                 &MainWindow::showWorkholdingLibrary));
+    command("tools.fittingsLibrary", librariesCategory, tr("Turret Blocks and Tailstock Centres"),
+            libraries->addAction(tr("Turret &Blocks and Tailstock Centres"), this,
+                                 &MainWindow::showFittingsLibrary));
 
     const QString viewCategory = tr("View");
     QMenu* viewMenu = menuBar()->addMenu(tr("&View"));
@@ -978,7 +981,9 @@ void MainWindow::createActions() {
         {"setup.regenerate", QT_TR_NOOP("Generate the toolpaths of the current setup again")},
         {"sketch.new", QT_TR_NOOP("Draw a boundary sketch: on the flat face picked in the view, "
                                   "or on the current setup's XY plane")},
-        {"tools.toolLibraries", QT_TR_NOOP("Manage your tool libraries and choose the default")},
+        {"tools.toolLibraries", QT_TR_NOOP("The project's tools and your tool libraries: edit "
+                                           "them, copy tools and holders into the project and "
+                                           "choose the default library")},
         {"tools.projectTools", QT_TR_NOOP("Edit the tools this project uses")},
         {"tools.machineLibrary", QT_TR_NOOP("Your machine definitions: kinematics, travel, "
                                             "spindle, feeds and collision parts")},
@@ -2425,6 +2430,12 @@ void MainWindow::showToolLibraries() {
     openToolLibraryWindow(false, std::nullopt);
 }
 
+void MainWindow::openToolLibraries() {
+    // On the project's tools, which tools and holders are copied to; while simulating, when
+    // they cannot be edited, on the default library.
+    openToolLibraryWindow(true, std::nullopt);
+}
+
 void MainWindow::editToolLibrary(const std::filesystem::path& file) {
     openToolLibraryWindow(false, file);
 }
@@ -2456,11 +2467,15 @@ void MainWindow::openToolLibraryWindow(bool project,
             QString presetName;    // the highlighted preset the operation uses
             QString missing;       // the highlighted preset the project's tool lacks
             bool fallback = false; // the operation took the tool's first preset instead
-            changeProject(forOperation ? "Use library tool" : "Add tools to project",
+            int holdersAdded = 0;  // those the project did not have
+            changeProject(forOperation    ? "Use library tool"
+                          : tools.empty() ? "Add holders to project"
+                                          : "Add tools to project",
                           [&](document::Project& p) {
                               for (const auto& h : holders) {
                                   if (!p.tools.findHolder(h.id)) {
                                       p.tools.holders.push_back(h);
+                                      ++holdersAdded;
                                   }
                               }
                               for (const auto& t : tools) {
@@ -2537,6 +2552,13 @@ void MainWindow::openToolLibraryWindow(bool project,
                 if (!chosen.isEmpty() && window) {
                     QMetaObject::invokeMethod(window, &QDialog::reject, Qt::QueuedConnection);
                 }
+            } else if (tools.empty()) {
+                const int present = static_cast<int>(holders.size()) - holdersAdded;
+                statusBar()->showMessage(
+                    present > 0 ? tr("Added %n holder(s) to the project; %1 it had already",
+                                     nullptr, holdersAdded)
+                                      .arg(present)
+                                : tr("Added %n holder(s) to the project", nullptr, holdersAdded));
             } else {
                 statusBar()->showMessage(
                     tr("Added %n tool(s) to the project", nullptr, static_cast<int>(tools.size())));

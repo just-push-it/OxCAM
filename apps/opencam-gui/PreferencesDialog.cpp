@@ -141,8 +141,9 @@ QWidget* PreferencesDialog::buildGeneral() {
             library_->setCurrentIndex(library_->count() - 1);
         }
     }
-    library_->setToolTip(tr("The library listed first when choosing an operation's tool. Tools > "
-                            "Tool Libraries manages the libraries."));
+    library_->setToolTip(
+        tr("The library listed first when choosing an operation's tool. Libraries > "
+           "Tool Libraries manages the libraries."));
     form->addRow(tr("Default tool library"), library_);
     language_ = new QComboBox;
     language_->addItem(tr("System default"), QString());
