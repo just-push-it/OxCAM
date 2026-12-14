@@ -32,6 +32,8 @@ int checkInProcessNoBox(MainWindow& window);
 ///   it ("Updating…");
 /// - once complete, selecting the last operation shows its stock at once: ready on selection,
 ///   drawn with no "Updating…" and no computation started.
+/// - Regenerate Toolpaths: that stock goes at once (the simulation forgotten is not reused), and
+///   the simulation dock's Close while it is worked out again does not stop the computation.
 /// Returns the exit code: 0 when every check passed; each check is printed.
 int checkInProcessBackground(MainWindow& window);
 

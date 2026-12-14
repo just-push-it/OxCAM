@@ -107,8 +107,13 @@ public:
     /// they would replay the toolpaths generated before. Simulations already running are not
     /// kept when done.
     void forgetSimulations(const Uuid& setupId);
-    /// Removes the simulation from the view and ends the preview (another document opens).
+    /// Removes the simulation from the view and ends the preview (the dock's Close). The
+    /// in-process stock computed in the background goes on: a simulation the user waits for
+    /// that is one of its setups stays computing for the background.
     void closeSimulation();
+    /// Another document opens: closeSimulation(), and everything worked out in the background
+    /// for this one is dropped (its computation stops).
+    void closeDocument();
     /// Shows the end of the last operation with the comparison colours.
     void showFinal();
     /// Shows the stock after `move` moves of operation `op` (clamped).
@@ -299,6 +304,9 @@ private:
     std::shared_ptr<const document::SetupSimulation> sim_;
     /// sim_ has only the operations done so far of a simulation being worked out (#240).
     bool simPartial_ = false;
+    /// sim_ was forgotten (forgetSimulations): it replayed toolpaths generated again since, and
+    /// the preview no longer takes stock from it.
+    bool simForgotten_ = false;
     /// Recent simulations, latest first: going back to a setup (or an operation it reaches)
     /// shows its simulation at once while nothing it depends on changed.
     struct Recent {
@@ -334,6 +342,10 @@ private:
     /// Per setup, the operations done so far of its latest background computation, until it is
     /// whole (#240): shown as each is done, and what a computation stopped goes on from.
     std::map<Uuid, std::shared_ptr<const document::SetupSimulation>> partials_;
+    /// Per setup, the key of its last whole simulation (remember), kept when recent_ lets the
+    /// simulation go: it is complete, and read back from the local cache when the preview asks
+    /// for it (not worked out again by the background).
+    std::map<Uuid, std::string> completed_;
     /// Where the running computation leaves its operations done so far, taken every
     /// prepareTimer_ tick (takePartial).
     std::shared_ptr<PartialSlot> prepareSlot_;

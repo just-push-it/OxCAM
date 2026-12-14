@@ -147,7 +147,7 @@ int checkInProcessNoBox(MainWindow& window) {
         500, [&] { return !busy(); }, untilReady(profile),
         "computing, Profile selected: no stock, not Face top's");
     select(pocket);
-    expect(shows(std::nullopt), "computing, Pocket selected: no stock at once");
+    expect(untilReady(pocket)(), "computing, Pocket selected: no stock but its own at once");
     // Pocket may be done already (each operation shows as soon as it is, #240).
     std::printf("Pocket selected: %s\n",
                 sim.previewReady() == pocket ? "already done" : "still being computed");
@@ -267,23 +267,27 @@ int checkInProcessBackground(MainWindow& window) {
     expect(sim.backgroundRunning() && ready < ops.size(),
            "still computing when the first operation is ready (else make it slower)");
 
-    // Selecting an operation part way: no restart, no new computation.
+    // Selecting an operation part way: no restart, no new computation. The computation may end
+    // while the selection is handled (then there is nothing left to restart).
     const double before = sim.simulationProgress();
     select(first);
-    expect(sim.backgroundRunning() && sim.backgroundSetup() == setupId &&
-               sim.simulationProgress() >= before,
+    expect(!sim.backgroundRunning() ||
+               (sim.backgroundSetup() == setupId && sim.simulationProgress() >= before),
            "selecting a ready operation part way: the computation goes on");
     expect(sim.previewReady() == first, "selecting a ready operation: its stock is ready");
     expect(sim.busyText().isEmpty(), "selecting a ready operation: no \"Updating…\"");
     if (sim.operationsReady(setupId) < ops.size()) {
         const double before2 = sim.simulationProgress();
         select(last);
-        expect(sim.backgroundRunning() && sim.simulationProgress() >= before2,
-               "selecting an operation not done yet: the computation goes on");
-        expect(!sim.previewReady(), "selecting an operation not done yet: nothing is ready");
-        expect(sim.busyText().startsWith(QStringLiteral("Updating in-process stock")),
-               "selecting an operation not done yet: \"Updating…\" (" +
-                   sim.busyText().toStdString() + ")");
+        if (sim.previewReady() == last) {
+            std::printf("the last operation was done while it was selected\n");
+        } else {
+            expect(sim.backgroundRunning() && sim.simulationProgress() >= before2,
+                   "selecting an operation not done yet: the computation goes on");
+            expect(sim.busyText().startsWith(QStringLiteral("Updating in-process stock")),
+                   "selecting an operation not done yet: \"Updating…\" (" +
+                       sim.busyText().toStdString() + ")");
+        }
     }
     probe.selectSetup(setupId);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
@@ -312,6 +316,26 @@ int checkInProcessBackground(MainWindow& window) {
                [&] { quiet = quiet && sim.busyText().isEmpty() && !sim.computingStock(); }),
            "complete, last operation selected: its stock is shown");
     expect(quiet, "complete, last operation selected: no \"Updating…\" or computation meanwhile");
+
+    // Regenerate Toolpaths: the stock shown replayed the old toolpaths; it goes at once and is
+    // not taken from the simulation forgotten, only from the one worked out again.
+    probe.regenerateToolpaths(setupId);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    expect(!sim.previewReady() && !shows(last),
+           "regenerated: the last operation's old stock is gone at once");
+    expect(sim.computingStock(), "regenerated: the stock is worked out again");
+    // The simulation dock's Close while it is: the background computation goes on.
+    expect(pump(
+               120000, [&] { return sim.backgroundRunning(); }, nullptr),
+           "regenerated: the computation runs");
+    panel->closeSimulation();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    expect(sim.computingStock(), "the simulation closed: the background computation goes on");
+    expect(pump(
+               600000, [&] { return !sim.computingStock(); }, nullptr),
+           "the simulation closed: the in-process stock is complete again");
+    expect(sim.operationsReady(setupId) == ops.size(),
+           "the simulation closed: every operation is ready again");
     std::printf("%s\n", failed == 0 ? "in-process background test passed" : "FAILED");
     return failed == 0 ? 0 : 1;
 }

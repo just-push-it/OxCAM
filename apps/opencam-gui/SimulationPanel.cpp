@@ -1096,6 +1096,11 @@ void SimulationPanel::queueSetups() {
         if (setup.operations.empty() || hasValidWhole(*doc, setup)) {
             continue; // nothing to simulate, or complete
         }
+        if (const auto it = completed_.find(setup.id);
+            it != completed_.end() && it->second == wholeKey(*doc, setup) &&
+            !(previewActive_ && !previewAt_ && previewSetup_ == setup.id)) {
+            continue; // complete, in the local cache (read back when the preview asks for it)
+        }
         if (prepareRunning_ && prepareSetup_ == setup.id && prepareKey_ == wholeKey(*doc, setup) &&
             !prepareCancel_->isCancelled()) {
             continue; // being worked out, and still valid
@@ -1183,10 +1188,15 @@ void SimulationPanel::startNextPrepare() {
         document::SimulationOptions options = simulationOptions(doc, *setup, std::nullopt, context);
         // Each operation as it is done (#240): the preview shows it at once.
         auto slot = std::make_shared<PartialSlot>();
-        options.operationDone = [slot](const document::SetupSimulation& sofar) {
+        // The GUI takes it at once (a queued call, dropped if the panel is gone), not at the next
+        // tick of prepareTimer_.
+        options.operationDone = [this, slot](const document::SetupSimulation& sofar) {
             auto copy = std::make_shared<const document::SetupSimulation>(sofar);
-            const std::scoped_lock lock(slot->mutex);
-            slot->latest = std::move(copy);
+            {
+                const std::scoped_lock lock(slot->mutex);
+                slot->latest = std::move(copy);
+            }
+            QMetaObject::invokeMethod(this, [this] { takePartial(); }, Qt::QueuedConnection);
         };
         const std::string key = document::simulationInputKey(*doc, *setup, options);
         prepareRunning_ = true;
@@ -1297,6 +1307,7 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
     standMachine_ = fitMachine_;
     sim_ = std::move(sim);
     simPartial_ = false;
+    simForgotten_ = false;
     previewAt_.reset(); // a position in the simulation before (showPreviewStock sets it again)
     machineModel_ = {};
     machineParts_.reset();
@@ -2846,9 +2857,19 @@ void SimulationPanel::forgetSimulations(const Uuid& setupId) {
     if (prepareRunning_ && affected.contains(prepareSetup_) && prepareCancel_) {
         prepareCancel_->requestCancel();
     }
+    std::erase_if(completed_, [&](const auto& c) { return affected.contains(c.first); });
     if (sim_ && affected.contains(sim_->setupId)) {
         simKey_.clear(); // no longer valid: Simulate works it out again
+        simForgotten_ = true;
         markStale();
+    }
+    // The preview's stock was of the old toolpaths: none until it is worked out again.
+    if (previewActive_ && previewAt_ && affected.contains(previewSetup_)) {
+        previewAt_.reset();
+        if (!dockShown_) {
+            clearViewFrame();
+        }
+        updatePreviewBusy();
     }
 }
 
@@ -2910,10 +2931,15 @@ bool SimulationPanel::showPreviewStock(bool wholeOnly) {
             return std::nullopt;
         }
         int last = -1;
+        std::set<Uuid> present;
         for (std::size_t i = 0; i < s.operations.size(); ++i) {
             if (before.contains(s.operations[i].operationId)) {
                 last = static_cast<int>(i);
+                present.insert(s.operations[i].operationId);
             }
+        }
+        if (present.size() != before.size()) {
+            return std::nullopt; // an operation enabled before it since is not in it
         }
         for (int i = 0; i <= last; ++i) {
             if (!valid(static_cast<std::size_t>(i))) {
@@ -2933,7 +2959,7 @@ bool SimulationPanel::showPreviewStock(bool wholeOnly) {
         std::optional<Uuid> lastOperation;
     };
     std::vector<Candidate> candidates;
-    if (sim_ && !simPartial_) {
+    if (sim_ && !simPartial_ && !simForgotten_) {
         candidates.push_back({sim_, false, simKey_, simLastOperation_});
     }
     for (const Recent& r : recent_) {
@@ -3012,6 +3038,16 @@ void SimulationPanel::previewOperation(const Uuid& setupId, const Uuid& operatio
             it != prepareQueue_.end()) {
             prepareQueue_.erase(it);
             prepareQueue_.push_front(setupId);
+        } else if (const auto done = completed_.find(setupId);
+                   done != completed_.end() && !(prepareRunning_ && prepareSetup_ == setupId)) {
+            // Complete but no longer kept here (recent_ let it go): read back from the local
+            // cache, not worked out again (unless the cache lost it).
+            auto doc = snapshot_ ? snapshot_() : nullptr;
+            const document::Setup* setup = doc ? doc->project().findSetup(setupId) : nullptr;
+            if (setup && done->second == wholeKey(*doc, *setup)) {
+                prepareQueue_.push_front(setupId);
+                startNextPrepare();
+            }
         }
     }
     updatePreviewBusy();
@@ -3021,6 +3057,9 @@ void SimulationPanel::remember(Recent entry) {
     std::erase_if(recent_, [&](const Recent& r) {
         return r.setupId == entry.setupId && r.lastOperation == entry.lastOperation;
     });
+    if (!entry.lastOperation) {
+        completed_[entry.setupId] = entry.key;
+    }
     recent_.push_front(std::move(entry));
     if (recent_.size() > kRecent) {
         recent_.pop_back();
@@ -3066,9 +3105,9 @@ void SimulationPanel::stopPreview() {
     updateSceneShown();
 }
 
-void SimulationPanel::closeSimulation() {
-    // Another document: the background computation was of the one before. Its thread winds down
-    // on its own (its result is not kept: prepareCancel_ is no longer its token).
+void SimulationPanel::closeDocument() {
+    // The background computation was of the document before. Its thread winds down on its own
+    // (its result is not kept: prepareCancel_ is no longer its token).
     if (prepareAdopted_) {
         prepareAdopted_ = false;
         simRunning_ = false;
@@ -3085,6 +3124,19 @@ void SimulationPanel::closeSimulation() {
     prepareSlot_.reset();
     prepareTimer_->stop();
     partials_.clear();
+    completed_.clear();
+    closeSimulation();
+}
+
+void SimulationPanel::closeSimulation() {
+    if (prepareAdopted_) {
+        // The user waited for a background computation: it goes on for the background.
+        prepareAdopted_ = false;
+        simRunning_ = false;
+        simCancel_.reset();
+        progressTimer_->stop();
+        updatePreviewBusy();
+    }
     simPartial_ = false;
     cancelSimulation();
     playTimer_->stop();
