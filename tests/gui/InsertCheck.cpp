@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ocam::gui {
 
@@ -54,7 +55,8 @@ int checkInserts(MainWindow& window) {
         return 2;
     }
     const Uuid setupId = d.project().setups.front().id;
-    const auto operations = [&] {
+    // The setup's operations as they are now (a reference: never a copy kept past an edit).
+    const auto operations = [&]() -> const std::vector<document::Operation>& {
         return d.project().findSetup(setupId)->operations;
     };
 
@@ -103,8 +105,7 @@ int checkInserts(MainWindow& window) {
     probe.insertSnippet(*saved);
     settle();
     expect(operations().size() == before + 2, "an insert from a snippet is added");
-    const document::Operation& fromSnippet = operations().back();
-    const Uuid snippetOp = fromSnippet.id;
+    const Uuid snippetOp = operations().back().id;
     expect(d.project().findSnippet("probe-check") != nullptr,
            "the snippet is copied into the project");
     probe.selectOperationById(snippetOp);

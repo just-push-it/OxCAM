@@ -182,8 +182,8 @@ void PropertyPanel::buildInsert(QFormLayout* form, const document::Operation& op
                               "snippet library into the project"));
         const int shown = choose->currentIndex();
         connect(choose, &QComboBox::activated, this, [this, id, choose, shown, edit](int) {
-            const QString data = choose->currentData().toString();
-            if (data == QStringLiteral("library:")) {
+            const QString picked = choose->currentData().toString();
+            if (picked == QStringLiteral("library:")) {
                 {
                     const QSignalBlocker block(choose);
                     choose->setCurrentIndex(shown);
@@ -203,11 +203,11 @@ void PropertyPanel::buildInsert(QFormLayout* form, const document::Operation& op
                 });
                 return;
             }
-            if (data.isEmpty()) {
+            if (picked.isEmpty()) {
                 return;
             }
             edit("Use snippet",
-                 [&](document::Operation& o) { o.parameters["snippet"] = ss(data); });
+                 [&](document::Operation& o) { o.parameters["snippet"] = ss(picked); });
         });
         form->addRow(tr("Snippet"), choose);
         if (!snippet) {
