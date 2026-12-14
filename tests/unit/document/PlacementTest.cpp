@@ -624,9 +624,9 @@ TEST_CASE("posting reuses the toolpaths shown, in a setup placed by a point of i
 
     // A snapshot (the GUI's and the agent's post) shares the cache.
     const Document snapshot = b.doc.snapshot();
-    REQUIRE(postSetup(snapshot, b.setupId, b.machine(), defaultPostFor(b.machine()), b.cancel,
-                      stages)
-                .ok());
+    REQUIRE(
+        postSetup(snapshot, b.setupId, b.machine(), defaultPostFor(b.machine()), b.cancel, stages)
+            .ok());
     CHECK(b.doc.toolpathCache().size() == generated);
     CHECK_FALSE(anyStarts(stages.take(), "Generating"));
 
