@@ -10,6 +10,7 @@
 #include <ocam/cad/Datum.hpp>
 #include <ocam/cad/Features.hpp>
 #include <ocam/cad/Primitives.hpp>
+#include <ocam/cad/Revolve.hpp>
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/FixtureHits.hpp>
@@ -2871,6 +2872,37 @@ TEST_CASE("a jaw set's stock set in past its stop", "[document][workholding][jaw
                           "way 50.000 mm in"));
         CHECK_THROWS_WITH(setupWorkholdingPose(f.doc, f.setup()),
                           StartsWith("the stock can't go 60.000 mm in past the jaws' stop"));
+    }
+    SECTION("a shoulder of the stock beside the body's face, in one 0.1 mm slice") {
+        // A bar Ø36 from its held end (project Z -20), Ø50 from its shoulder 40.05 up it (Z
+        // 20.05) to Z 82: through the body's Ø40 bore, its shoulder stops on the body's face (Z 60
+        // of the chuck, 50 in from the stop at 110). The face and the shoulder are told apart
+        // where they are less than a slice apart, and how far in it can go is the shoulder's, not
+        // where the face is along the stock.
+        const auto file = std::filesystem::temp_directory_path() / "oxcam_shouldered_bar.step";
+        cad::revolvedAboutZ(
+            {{-20.0, 0.0}, {-20.0, 18.0}, {20.05, 18.0}, {20.05, 25.0}, {82.0, 25.0}, {82.0, 0.0}})
+            .exportStep(file);
+        CancelToken cancel;
+        NullProgress progress;
+        const Uuid shouldered = ::ocam::test::edit(f.doc).importModel(file, cancel, progress);
+        std::filesystem::remove(file);
+        ::ocam::test::edit(f.doc).modify("Shouldered bar", [&](Project& p) {
+            Stock& stock = p.findSetup(f.setupId)->stock;
+            stock.kind = StockKind::Model;
+            stock.model = shouldered;
+        });
+        REQUIRE(pose().stockWidth == Approx(50.0).margin(0.01));
+        // The face 40.02 up the stock, 0.03 below the shoulder: clear of it.
+        f.choose([&](SetupWorkholding& w) { w.stopOffset = -90.02; });
+        CHECK_FALSE(pose().outOfReach);
+        // 0.05 past the shoulder: the body is in its way; it goes 90.05 in, to the shoulder.
+        f.choose([&](SetupWorkholding& w) { w.stopOffset = -90.1; });
+        const auto shown = shownWorkholdingPose(f.doc, f.setup());
+        REQUIRE(shown);
+        REQUIRE(shown->outOfReach);
+        CHECK(shown->outOfReach->by == "Body");
+        CHECK(shown->outOfReach->to == Approx(90.05).margin(0.002));
     }
     SECTION("soft jaws: the bore's floor is a stop") {
         f.choose([&](SetupWorkholding& w) {
