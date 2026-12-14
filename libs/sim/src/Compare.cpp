@@ -74,14 +74,13 @@ std::pair<float, float> gougeSpan(const IntervalList& eroded, const IntervalList
 }
 
 /// Where along the ray the stock `s` lies beyond the part as far as the tolerance allows
-/// (`dilated`).
-std::pair<float, float> excessSpan(const IntervalList& s, const IntervalList& dilated) {
-    double lo = 0.0, hi = 0.0;
-    if (!spanWhere(
-            s, dilated, [](bool inStock, bool inPart) { return inStock && !inPart; }, lo, hi)) {
-        return {0.0f, 0.0f};
+/// (`dilated`): each piece of it (#255), not one span from the lowest to the highest.
+IntervalList excessIntervals(const IntervalList& s, const IntervalList& dilated) {
+    IntervalList out = s;
+    for (const Interval& in : dilated) {
+        subtract(out, static_cast<double>(in.lo), static_cast<double>(in.hi));
     }
-    return {static_cast<float>(lo), static_cast<float>(hi)};
+    return out;
 }
 
 /// Where along the ray the part material that must remain (`eroded`) is missing from the
@@ -293,12 +292,13 @@ struct Cell {
     /// The pieces, not one span over them all: a surface between two gouges is not gouged.
     IntervalList gouges;
     Rgb gougeColour{};
-    /// Compared with a part: whatever surface of the cell lies clear of the stock left to cut,
-    /// between excessLo and excessHi, is at size and shows sizeColour. A ray can have stock left
-    /// well away from a surface it ends on, as when a live tool goes in from the side.
+    /// Compared with a part: whatever surface of the cell lies clear of the stock left to cut
+    /// along its rays is at size and shows sizeColour. A ray can have stock left well away from
+    /// a surface it ends on, as when a live tool goes in from the side. Each piece of that stock
+    /// (sorted, merged), not one span over them all (#255): a wall between stock left in an
+    /// engraving and stock left on the top face is at size.
     bool compared = false;
-    float excessLo = std::numeric_limits<float>::infinity();
-    float excessHi = -std::numeric_limits<float>::infinity();
+    IntervalList excess;
     Rgb sizeColour{};
 
     /// True when [z0, z1] comes within `margin` of the missing material.
@@ -311,8 +311,11 @@ struct Cell {
     /// True when the surface at `z` is at size: the cell's rays mostly are, or the stock left is
     /// more than `margin` away.
     bool atSizeAt(double z, double margin) const noexcept {
-        return compared && (keepsColour || z < static_cast<double>(excessLo) - margin ||
-                            z > static_cast<double>(excessHi) + margin);
+        const auto reaches = [&](const Interval& e) {
+            return z >= static_cast<double>(e.lo) - margin &&
+                   z <= static_cast<double>(e.hi) + margin;
+        };
+        return compared && (keepsColour || std::none_of(excess.begin(), excess.end(), reaches));
     }
 };
 
@@ -373,8 +376,9 @@ struct RayColours {
     /// Where the part material is missing, piece by piece (null on rays without a gouge); when
     /// given, in place of gougeLo and gougeHi.
     const std::unique_ptr<IntervalList>* gougeAt = nullptr;
-    const float* excessLo = nullptr; ///< Without them excess counts for the whole ray.
-    const float* excessHi = nullptr;
+    /// Per ray, the part dilated by the tolerance (PartReference::dilated): the stock beyond it
+    /// is where the excess lies. Without it the excess counts for the whole ray.
+    const IntervalList* dilated = nullptr;
     double tolerance = 0.0;
     const std::uint8_t* cutBy = nullptr;
     double excessScale = 2.0;
@@ -391,8 +395,7 @@ void computeCell(const DexelGrid& g, const RayColours& rc, CellGrid& cg, int ci,
     double excessSum = 0.0, maxGouge = 0.0;
     float bottom = std::numeric_limits<float>::infinity();
     IntervalList gouges;
-    float excessLo = std::numeric_limits<float>::infinity();
-    float excessHi = -std::numeric_limits<float>::infinity();
+    IntervalList excess;
     for (int j = cj * k; j < std::min((cj + 1) * k, g.nv()); ++j) {
         for (int i = ci * k; i < std::min((ci + 1) * k, g.nu()); ++i) {
             ++total;
@@ -427,10 +430,13 @@ void computeCell(const DexelGrid& g, const RayColours& rc, CellGrid& cg, int ci,
                 if (rc.excess[idx] > 0.0f) {
                     ++excessCount;
                     excessSum += static_cast<double>(rc.excess[idx]);
-                    excessLo = std::min(excessLo, rc.excessLo ? rc.excessLo[idx]
-                                                              : -std::numeric_limits<float>::max());
-                    excessHi = std::max(excessHi, rc.excessHi ? rc.excessHi[idx]
-                                                              : std::numeric_limits<float>::max());
+                    if (rc.dilated) {
+                        const IntervalList e = excessIntervals(r, rc.dilated[idx]);
+                        excess.insert(excess.end(), e.begin(), e.end());
+                    } else {
+                        excess.push_back({-std::numeric_limits<float>::max(),
+                                          std::numeric_limits<float>::max()});
+                    }
                 }
             }
         }
@@ -459,8 +465,11 @@ void computeCell(const DexelGrid& g, const RayColours& rc, CellGrid& cg, int ci,
     const bool atSize = compared && excessCount * 2 < filled;
     cell.keepsColour = atSize;
     cell.compared = compared;
-    cell.excessLo = excessLo;
-    cell.excessHi = excessHi;
+    if (compared && !excess.empty()) {
+        std::sort(excess.begin(), excess.end(),
+                  [](const Interval& a, const Interval& b) { return a.lo < b.lo; });
+        cell.excess = unite(excess, {});
+    }
     if (compared) {
         cell.sizeColour = comparisonColour(0.0, 0.0, rc.tolerance, rc.excessScale, rc.stock);
     }
@@ -481,10 +490,8 @@ void computeCell(const DexelGrid& g, const RayColours& rc, CellGrid& cg, int ci,
 struct RayDeviation {
     float gouge = 0.0f; ///< Part material missing beyond the tolerance (0 below 1e-4).
     std::unique_ptr<IntervalList> gougeAt; ///< Where along the ray it is missing (with a gouge).
-    float excess = 0.0f;   ///< Stock outside the part (0 when within the tolerance).
-    float beyond = 0.0f;   ///< Stock beyond the tolerance (for the excess volume).
-    float excessLo = 0.0f; ///< Where along the ray it is.
-    float excessHi = 0.0f;
+    float excess = 0.0f; ///< Stock outside the part (0 when within the tolerance).
+    float beyond = 0.0f; ///< Stock beyond the tolerance (for the excess volume).
 };
 RayDeviation compareRay(const IntervalList& s, const PartReference& ref, std::size_t idx) {
     RayDeviation d;
@@ -501,7 +508,6 @@ RayDeviation compareRay(const IntervalList& s, const PartReference& ref, std::si
     if (beyond > 1e-4) {
         d.excess = static_cast<float>(differenceLength(s, p));
         d.beyond = static_cast<float>(beyond);
-        std::tie(d.excessLo, d.excessHi) = excessSpan(s, ref.dilated[idx]);
     }
     return d;
 }
@@ -646,7 +652,7 @@ struct StockDisplay::State {
     const PartReference* part = nullptr;
     CellGrid cells;
     std::vector<std::uint8_t> cutBy;
-    std::vector<float> excess, gouge, beyond, excessLo, excessHi;
+    std::vector<float> excess, gouge, beyond;
     std::vector<std::unique_ptr<IntervalList>> gougeAt; ///< Per ray, null without a gouge.
     SurfaceLattice lattice;
     int chunksU = 0;
@@ -683,8 +689,7 @@ void StockDisplay::update(const Stock& stock, const PartReference* part, int cut
             rc.excess = s.excess.data();
             rc.gouge = s.gouge.data();
             rc.gougeAt = s.gougeAt.data();
-            rc.excessLo = s.excessLo.data();
-            rc.excessHi = s.excessHi.data();
+            rc.dilated = part->dilated.data();
             rc.tolerance = part->tolerance;
         }
         rc.cutBy = s.cutBy.data();
@@ -697,8 +702,6 @@ void StockDisplay::update(const Stock& stock, const PartReference* part, int cut
         s.gouge[idx] = d.gouge;
         s.gougeAt[idx] = std::move(d.gougeAt);
         s.beyond[idx] = d.beyond;
-        s.excessLo[idx] = d.excessLo;
-        s.excessHi[idx] = d.excessHi;
     };
 
     std::vector<std::uint8_t> dirty; // per chunk
@@ -712,8 +715,6 @@ void StockDisplay::update(const Stock& stock, const PartReference* part, int cut
         s.gougeAt.clear();
         s.gougeAt.resize(part ? count : 0);
         s.beyond.assign(part ? count : 0, 0.0f);
-        s.excessLo.assign(part ? count : 0, 0.0f);
-        s.excessHi.assign(part ? count : 0, 0.0f);
         if (part) {
             tbb::parallel_for(
                 tbb::blocked_range<int>(0, g.nv()), [&](const tbb::blocked_range<int>& rows) {

@@ -469,6 +469,99 @@ TEST_CASE("gouges at two heights colour only themselves, not the surface between
     CHECK(redBetween == 0);
 }
 
+TEST_CASE("stock left in a side-wall slot colours only the slot, not the wall above (#255)",
+          "[sim][compare]") {
+    // The part: a 40 x 30 x 20 block with a slot 1 mm deep in its front wall (Y = 0), X 15..25,
+    // Z 8..12, made of boxes that only touch. The stock: the block at size on every wall, the
+    // slot not cut, 0.5 mm left on the top. The Z rays through the slot have stock left there
+    // and at the top: the wall between them is at size.
+    const double h = 0.25;
+    geom3d::Mesh part;
+    for (const auto& b :
+         {box({0, 1, 0}, {40, 30, 20}), box({0, 0, 0}, {15, 1, 20}), box({25, 0, 0}, {40, 1, 20}),
+          box({15, 0, 0}, {25, 1, 8}), box({15, 0, 12}, {25, 1, 20})}) {
+        const geom3d::Mesh m = boxMesh(b);
+        const auto base = static_cast<std::uint32_t>(part.vertices.size());
+        part.vertices.insert(part.vertices.end(), m.vertices.begin(), m.vertices.end());
+        for (const auto& t : m.triangles) {
+            part.triangles.push_back({t[0] + base, t[1] + base, t[2] + base});
+        }
+    }
+    const Stock before = Stock::box(box({-1, -1, 0}, {41, 31, 21}), h);
+    // The stock after the walls were cut (the first operation), on the same grids.
+    Stock after = before;
+    for (int axis = 0; axis < 3; ++axis) {
+        DexelGrid& g = after.grid(axis);
+        for (int j = 0; j < g.nv(); ++j) {
+            for (int i = 0; i < g.nu(); ++i) {
+                Vec3 at = Vec3::Zero();
+                at[g.uAxis()] = g.u(i);
+                at[g.vAxis()] = g.v(j);
+                const Vec3 lo(0, 0, 0), hi(40, 30, 20.5);
+                bool inside = true;
+                for (const int a : {g.uAxis(), g.vAxis()}) {
+                    inside = inside && at[a] > lo[a] && at[a] < hi[a];
+                }
+                IntervalList& r = g.mutableRay(i, j);
+                r = inside ? intersect(r, IntervalList{{static_cast<float>(lo[axis]),
+                                                        static_cast<float>(hi[axis])}})
+                           : IntervalList{};
+            }
+        }
+    }
+    const PartReference prepared = preparePart(after, part);
+    const std::vector<const Stock*> starts{&before};
+    const std::vector<std::uint8_t> cutBy = changedRays(before, after, true);
+    StockDisplay display;
+    display.update(after, &prepared, 0, true, &cutBy, &starts);
+
+    // On the front wall over the slot's width: the slot (stock left) shows the cut that made
+    // the wall, the wall above it more than two ray spacings away is at size (the at size test
+    // has a margin of 1.5 display cells, here rays).
+    const float aboveLo = 12.0f + 2.0f * static_cast<float>(h);
+    const float aboveHi = 20.0f - 2.0f * static_cast<float>(h);
+    int slot = 0, slotCut = 0, above = 0, aboveAtSize = 0, blended = 0;
+    auto onWall = [](const std::array<float, 3>& p, const std::array<float, 3>& n) {
+        return p[1] < 0.01f && n[1] < -0.9f && p[0] > 16.0f && p[0] < 24.0f;
+    };
+    for (const auto& chunk : display.chunks()) {
+        if (!chunk) {
+            continue;
+        }
+        for (std::size_t v = 0; v < chunk->positions.size(); ++v) {
+            const auto& p = chunk->positions[v];
+            if (!onWall(p, chunk->normals[v])) {
+                continue;
+            }
+            if (p[2] > 8.5f && p[2] < 11.5f) {
+                ++slot;
+                slotCut += chunk->colours[v] == kCurrentCutColour ? 1 : 0;
+            }
+            if (p[2] > aboveLo && p[2] < aboveHi) {
+                ++above;
+                aboveAtSize += chunk->colours[v] == kAtSizeColour ? 1 : 0;
+            }
+        }
+        // No triangle on the wall above the slot blends another colour into the at size one.
+        for (std::size_t t = 0; t + 2 < chunk->indices.size(); t += 3) {
+            bool high = true, mixed = false;
+            for (std::size_t c = 0; c < 3; ++c) {
+                const std::uint32_t a = chunk->indices[t + c];
+                const std::uint32_t b = chunk->indices[t + (c + 1) % 3];
+                const auto& p = chunk->positions[a];
+                high = high && onWall(p, chunk->normals[a]) && p[2] > aboveLo && p[2] < aboveHi;
+                mixed = mixed || chunk->colours[a] != chunk->colours[b];
+            }
+            blended += high && mixed ? 1 : 0;
+        }
+    }
+    CHECK(slot > 0);
+    CHECK(slotCut == slot);
+    CHECK(above > 0);
+    CHECK(aboveAtSize == above);
+    CHECK(blended == 0);
+}
+
 // Hidden from the default run (and from CTest's discovery): it measures time, so CTest runs it on
 // its own (tests/unit/sim/CMakeLists.txt) instead of next to other tests.
 TEST_CASE("simulation throughput", "[.][sim][perf]") {
