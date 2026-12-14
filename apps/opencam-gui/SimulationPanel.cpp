@@ -1160,6 +1160,11 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
         emit simulationFinished(false);
         return;
     }
+    // Names are not among a simulation's inputs (#239): one kept from before a rename shows the
+    // names the project has now.
+    if (auto doc = snapshot_()) {
+        sim = document::withCurrentNames(*doc, std::move(sim));
+    }
     fitMachine_ = !sim_ || sim_->setupId != sim->setupId;
     standMachine_ = fitMachine_;
     sim_ = std::move(sim);

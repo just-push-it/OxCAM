@@ -1,0 +1,295 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// What the cache keys leave out (#239): names, comments, where a tool is bought or a model came
+// from and the folders change nothing generated or simulated, so the toolpath keys, the stock
+// keys and the simulation keys stay as they are; what is cut or simulated still changes them.
+
+#include "DocumentProbe.hpp"
+#include "TestProject.hpp"
+
+#include <ocam/document/Document.hpp>
+#include <ocam/document/Generate.hpp>
+#include <ocam/document/Simulate.hpp>
+#include <ocam/foundation/Cancel.hpp>
+#include <ocam/foundation/Progress.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace ocam;
+using namespace ocam::document;
+
+namespace {
+
+const std::filesystem::path kFixtures(OCAM_FIXTURE_DIR);
+
+/// block_pocket.step in two setups, the second's stock the first's: in the first a facing and a
+/// rest-machining pocket after it (which depends on the facing), in the second a facing. One end
+/// mill in a holder.
+struct TwoSetups {
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    Uuid model;
+    Uuid first;
+    Uuid second;
+    Uuid tool;
+    Uuid holder;
+    Uuid face;
+    Uuid rest;
+
+    TwoSetups() {
+        model = test::edit(doc).importModel(kFixtures / "block_pocket.step", cancel, progress);
+        first = test::edit(doc).addSetup(model);
+        second = test::edit(doc).addSetup(model);
+        tooling::Holder h;
+        h.name = "ER20 collet chuck";
+        h.vendor = "Maker";
+        h.partNumber = "ER20-100";
+        h.profile = geom2d::Polyline::fromPoints(
+            {{0.0, 0.0}, {12.0, 0.0}, {12.0, 40.0}, {0.0, 40.0}}, false);
+        holder = h.id;
+        tooling::Tool t = testing::withPreset(tooling::makeFlatEndMill(3, 6.0, 15.0, 50.0));
+        t.name = "6 mm end mill";
+        t.vendor = "Maker";
+        t.partNumber = "EM-6";
+        t.holderId = holder;
+        t.stickout = 30.0;
+        tool = t.id;
+        test::edit(doc).modify("tools and operations", [&](Project& p) {
+            p.tools.holders.push_back(h);
+            p.tools.tools.push_back(t);
+            REQUIRE(p.findSetup(second)->stock.kind == StockKind::FromSetup);
+            for (Setup& s : p.setups) {
+                Operation op;
+                op.name = "Face";
+                op.type = "facing";
+                op.toolId = t.id;
+                op.presetId = t.presets.front().id;
+                s.operations.push_back(op);
+                if (s.id == first) {
+                    face = op.id;
+                    Operation pocket = op;
+                    pocket.id = Uuid::generate();
+                    pocket.name = "Rest";
+                    pocket.type = "pocket2d";
+                    pocket.parameters = Json{{"rest_machining", true}};
+                    s.operations.push_back(pocket);
+                    rest = pocket.id;
+                }
+            }
+        });
+    }
+
+    const Setup& setup(const Uuid& id) const { return *doc.project().findSetup(id); }
+
+    /// Every key: each operation's toolpath key, each setup's stock keys and simulation key.
+    std::map<std::string, std::string> keys() const {
+        std::map<std::string, std::string> out;
+        int n = 0;
+        for (const Setup& s : doc.project().setups) {
+            const std::string at = "setup " + std::to_string(++n);
+            for (std::size_t k = 0; k < s.operations.size(); ++k) {
+                out[at + " toolpath " + std::to_string(k)] =
+                    toolpathInputKey(doc, s, s.operations[k]);
+            }
+            const std::vector<std::string> stock = stockInputKeys(doc, s);
+            for (std::size_t k = 0; k < stock.size(); ++k) {
+                out[at + " stock " + std::to_string(k)] = stock[k];
+            }
+            out[at + " simulation"] = simulationInputKey(doc, s);
+        }
+        return out;
+    }
+};
+
+tooling::Holder& holderIn(Project& p, const Uuid& id) {
+    for (tooling::Holder& h : p.tools.holders) {
+        if (h.id == id) {
+            return h;
+        }
+    }
+    FAIL("no holder " << id.toString());
+    return p.tools.holders.front();
+}
+
+struct Edit {
+    std::string label;
+    std::function<void(Project&)> change;
+};
+
+} // namespace
+
+TEST_CASE("names, comments and folders leave every key as it is (#239)", "[document][keys]") {
+    TwoSetups f;
+    const auto before = f.keys();
+    REQUIRE(before.size() == 10); // 3 toolpaths, 3 + 2 stocks, 2 simulations
+    const std::vector<Edit> kept = {
+        {"setup name",
+         [&](Project& p) {
+             p.findSetup(f.first)->name = "Front side";
+         }},
+        {"later setup name",
+         [&](Project& p) {
+             p.findSetup(f.second)->name = "Back side";
+         }},
+        {"operation name",
+         [&](Project& p) {
+             p.findOperation(f.face)->name = "Skim";
+         }},
+        {"rest operation name",
+         [&](Project& p) {
+             p.findOperation(f.rest)->name = "Clean up";
+         }},
+        {"operation comment",
+         [&](Project& p) {
+             p.findOperation(f.face)->comment = "check Z";
+         }},
+        {"model name and source",
+         [&](Project& p) {
+             p.models.front().name = "Bracket";
+             p.models.front().sourcePath = "C:/elsewhere/bracket.step";
+         }},
+        {"tool name, comment, vendor and part numbers",
+         [&](Project& p) {
+             tooling::Tool& t = *p.tools.findTool(f.tool);
+             t.name = "Roughing mill";
+             t.comment = "the new one";
+             t.vendor = "Other maker";
+             t.partNumber = "X-6";
+             t.productUrl = "https://example.com/x-6";
+             t.insertPartNumber = "INS";
+             t.insertUrl = "https://example.com/ins";
+         }},
+        {"preset name",
+         [&](Project& p) {
+             p.tools.findTool(f.tool)->presets[0].name = "Alu";
+         }},
+        {"tool library folder",
+         [&](Project& p) {
+             p.tools.findTool(f.tool)->folder = "Mills";
+             p.tools.folders = {"Mills"};
+         }},
+        {"holder name, comment, vendor and part number",
+         [&](Project& p) {
+             tooling::Holder& h = holderIn(p, f.holder);
+             h.name = "Shrink fit";
+             h.comment = "short";
+             h.vendor = "Other maker";
+             h.partNumber = "SF-6";
+         }},
+        {"folders",
+         [&](Project& p) {
+             OperationFolder folder;
+             folder.name = "Roughing";
+             p.findSetup(f.first)->folders.push_back(folder);
+             p.findOperation(f.face)->folder = folder.id;
+         }},
+        {"project name and notes",
+         [&](Project& p) {
+             p.name = "Bracket job";
+             p.notes = "for the second batch";
+         }},
+    };
+    for (const Edit& e : kept) {
+        INFO(e.label);
+        test::edit(f.doc).modify(e.label, e.change);
+        CHECK(f.keys() == before);
+    }
+}
+
+TEST_CASE("what is cut or simulated still changes the keys (#239)", "[document][keys]") {
+    TwoSetups f;
+    const auto before = f.keys();
+    const auto changed = [&](const std::map<std::string, std::string>& now) {
+        std::vector<std::string> out;
+        for (const auto& [what, key] : now) {
+            if (before.at(what) != key) {
+                out.push_back(what);
+            }
+        }
+        return out;
+    };
+    using Names = std::vector<std::string>;
+
+    SECTION(
+        "a parameter of the facing: every key after it, the second setup's facing on its stock") {
+        test::edit(f.doc).modify("step down", [&](Project& p) {
+            p.findOperation(f.face)->presetOverrides = testing::stepDown(0.5);
+        });
+        CHECK(changed(f.keys()) == Names{"setup 1 simulation", "setup 1 stock 1", "setup 1 stock 2",
+                                         "setup 1 toolpath 0", "setup 1 toolpath 1",
+                                         "setup 2 simulation", "setup 2 stock 0", "setup 2 stock 1",
+                                         "setup 2 toolpath 0"});
+    }
+    SECTION("the stock: every key") {
+        test::edit(f.doc).modify("wider",
+                                 [&](Project& p) { p.findSetup(f.first)->stock.offsetSide = 5.0; });
+        CHECK(changed(f.keys()).size() == before.size());
+    }
+    SECTION("the tool's diameter: every key but the first setup's initial stock") {
+        test::edit(f.doc).modify(
+            "diameter", [&](Project& p) { p.tools.findTool(f.tool)->mill.diameter = 8.0; });
+        CHECK(changed(f.keys()).size() == before.size() - 1);
+        CHECK(f.keys().at("setup 1 stock 0") == before.at("setup 1 stock 0"));
+    }
+    SECTION("the holder's shape: every key but the first setup's initial stock") {
+        test::edit(f.doc).modify("holder", [&](Project& p) {
+            holderIn(p, f.holder).profile = geom2d::Polyline::fromPoints(
+                {{0.0, 0.0}, {20.0, 0.0}, {20.0, 40.0}, {0.0, 40.0}}, false);
+        });
+        CHECK(changed(f.keys()).size() == before.size() - 1);
+        CHECK(f.keys().at("setup 1 stock 0") == before.at("setup 1 stock 0"));
+    }
+    SECTION("the second setup's WCS: its keys only") {
+        test::edit(f.doc).modify("offset", [&](Project& p) {
+            Setup& s = *p.findSetup(f.second);
+            s.wcs.xAxis = Vec3::UnitY();
+            s.orientation.reset();
+        });
+        CHECK(changed(f.keys()) == Names{"setup 2 simulation", "setup 2 stock 0", "setup 2 stock 1",
+                                         "setup 2 toolpath 0"});
+    }
+    SECTION("the order of the operations: the rest pocket's and the stocks after them") {
+        test::edit(f.doc).modify("order", [&](Project& p) {
+            auto& ops = p.findSetup(f.first)->operations;
+            std::swap(ops[0], ops[1]);
+        });
+        const Names now = changed(f.keys());
+        CHECK(std::find(now.begin(), now.end(), "setup 1 toolpath 0") != now.end());
+        CHECK(std::find(now.begin(), now.end(), "setup 1 stock 2") != now.end());
+        CHECK(std::find(now.begin(), now.end(), "setup 2 stock 0") != now.end());
+    }
+}
+
+TEST_CASE("a kept simulation takes the names the project has now (#239)", "[document][keys]") {
+    TwoSetups f;
+    auto sim = std::make_shared<SetupSimulation>();
+    sim->setupId = f.first;
+    for (const Operation& op : f.setup(f.first).operations) {
+        OperationSimulation os;
+        os.operationId = op.id;
+        os.name = op.name;
+        sim->operations.push_back(os);
+    }
+    std::shared_ptr<const SetupSimulation> kept = sim;
+    CHECK(withCurrentNames(f.doc, kept) == kept); // the same names: the same simulation
+
+    test::edit(f.doc).modify("rename", [&](Project& p) {
+        p.findOperation(f.face)->name = "Skim";
+        p.findOperation(f.rest)->name = "Clean up";
+    });
+    const auto renamed = withCurrentNames(f.doc, kept);
+    REQUIRE(renamed != kept);
+    CHECK(renamed->operations[0].name == "Skim");
+    CHECK(renamed->operations[1].name == "Clean up");
+    CHECK(kept->operations[0].name == "Face"); // the kept one as it was
+}

@@ -1,0 +1,55 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "InputKeys.hpp"
+
+namespace ocam::document {
+
+void leaveOutOfKey(tooling::ToolLibrary& tools) {
+    tools.name.clear();
+    tools.folders.clear();
+    for (tooling::Tool& t : tools.tools) {
+        t.name.clear();
+        t.comment.clear();
+        t.folder.clear();
+        t.vendor.clear();
+        t.partNumber.clear();
+        t.productUrl.clear();
+        t.insertPartNumber.clear();
+        t.insertUrl.clear();
+        for (tooling::CuttingPreset& preset : t.presets) {
+            preset.name.clear(); // the operation picks it by id
+        }
+    }
+    for (tooling::Holder& h : tools.holders) {
+        h.name.clear();
+        h.comment.clear();
+        h.vendor.clear();
+        h.partNumber.clear();
+    }
+}
+
+void leaveOutOfKey(Project& subset) {
+    subset.name.clear();
+    subset.notes.clear();
+    for (ModelEntry& m : subset.models) {
+        m.name.clear();
+        m.sourcePath.clear();
+    }
+    // Folders only group operations in the project tree (#194): nothing generated depends on
+    // them, so adding, renaming or nesting one, or moving an operation into one, keeps the keys
+    // (#219). The order of Setup::operations, which rest machining and the stock follow, stays.
+    // A pattern folder's pattern is hashed by the keys for its own operations (DL-0121).
+    for (Setup& s : subset.setups) {
+        s.name.clear();
+        s.folders.clear();
+        for (Operation& o : s.operations) {
+            o.name.clear();
+            o.comment.clear();
+            o.folder.reset();
+        }
+    }
+    leaveOutOfKey(subset.tools);
+}
+
+} // namespace ocam::document

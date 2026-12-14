@@ -15,6 +15,7 @@ ocam_add_test(document
         FormulaDocTest.cpp
         GenerateTest.cpp
         HoleSelectionTest.cpp
+        InputKeysTest.cpp
         LegacyFormatTest.cpp
         MachineImportTest.cpp
         MachineStepTest.cpp

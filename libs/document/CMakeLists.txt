@@ -17,6 +17,7 @@ ocam_add_library(document
         src/Generate.cpp
         src/GeometryIds.cpp
         src/HoleSelection.cpp
+        src/InputKeys.cpp
         src/LatheFitting.cpp
         src/LatheMachine.cpp
         src/LibraryEdits.cpp
