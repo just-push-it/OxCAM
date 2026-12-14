@@ -2753,23 +2753,67 @@ std::shared_ptr<const geom3d::Mesh> partMesh(const Document& doc, const PosedPar
     return mesh;
 }
 
-/// The distance from the origin to a triangle in a plane (0 when it covers the origin).
-double distanceFromOrigin(const std::array<Vec2, 3>& q) {
+/// A point of the stock or of a part about the chuck's axis: how far it is in front of the
+/// stock's held end (along the axis, out of the chuck), and where it is across the axis.
+struct AxialPoint {
+    double h = 0.0;
+    Vec2 q = Vec2::Zero();
+};
+
+/// The part of a convex polygon (or a segment, two points) from `lo` to `hi` in front of the held
+/// end; empty when none of it is there.
+std::vector<AxialPoint> clippedToBand(const std::vector<AxialPoint>& polygon, double lo,
+                                      double hi) {
+    const auto clip = [](const std::vector<AxialPoint>& in, double at, bool above) {
+        std::vector<AxialPoint> out;
+        for (std::size_t i = 0; i < in.size(); ++i) {
+            const AxialPoint& a = in[i];
+            const AxialPoint& b = in[(i + 1) % in.size()];
+            const bool aIn = above ? a.h >= at : a.h <= at;
+            const bool bIn = above ? b.h >= at : b.h <= at;
+            if (aIn) {
+                out.push_back(a);
+            }
+            if (aIn != bIn) {
+                const double t = (at - a.h) / (b.h - a.h);
+                out.push_back({at, a.q + t * (b.q - a.q)});
+            }
+        }
+        return out;
+    };
+    return clip(clip(polygon, lo, true), hi, false);
+}
+
+/// The distance from the axis to a convex polygon across it (0 when it covers the axis).
+double distanceFromAxis(const std::vector<AxialPoint>& polygon) {
     const auto cross = [](const Vec2& a, const Vec2& b) {
         return a.x() * b.y() - a.y() * b.x();
     };
-    if (std::abs(cross(q[1] - q[0], q[2] - q[0])) > 1e-12) {
-        const double c0 = cross(q[1] - q[0], -q[0]);
-        const double c1 = cross(q[2] - q[1], -q[1]);
-        const double c2 = cross(q[0] - q[2], -q[2]);
-        if ((c0 >= 0.0 && c1 >= 0.0 && c2 >= 0.0) || (c0 <= 0.0 && c1 <= 0.0 && c2 <= 0.0)) {
+    const std::size_t n = polygon.size();
+    if (n == 0) {
+        return std::numeric_limits<double>::infinity();
+    }
+    double area = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+        area += cross(polygon[i].q, polygon[(i + 1) % n].q);
+    }
+    if (n >= 3 && std::abs(area) > 1e-12) {
+        bool positive = true;
+        bool negative = true;
+        for (std::size_t i = 0; i < n; ++i) {
+            const Vec2& a = polygon[i].q;
+            const double c = cross(polygon[(i + 1) % n].q - a, -a);
+            positive = positive && c >= 0.0;
+            negative = negative && c <= 0.0;
+        }
+        if (positive || negative) {
             return 0.0;
         }
     }
     double nearest = std::numeric_limits<double>::infinity();
-    for (int k = 0; k < 3; ++k) {
-        const Vec2& a = q[k];
-        const Vec2 ab = q[(k + 1) % 3] - a;
+    for (std::size_t i = 0; i < n; ++i) {
+        const Vec2& a = polygon[i].q;
+        const Vec2 ab = polygon[(i + 1) % n].q - a;
         const double len2 = ab.squaredNorm();
         const double t = len2 > 0.0 ? std::clamp(-a.dot(ab) / len2, 0.0, 1.0) : 0.0;
         nearest = std::min(nearest, (a + t * ab).norm());
@@ -2777,14 +2821,124 @@ double distanceFromOrigin(const std::array<Vec2, 3>& q) {
     return nearest;
 }
 
+/// The stock's outside radius about the chuck's axis, slice by slice from its held end: in each
+/// slice, the farthest its surface comes from the axis there.
+class StockProfile {
+public:
+    explicit StockProfile(double length) {
+        // 0.1 mm slices, coarser for very long stock.
+        step_ = std::max(0.1, length / 20000.0);
+        outside_.assign(static_cast<std::size_t>(std::ceil(std::max(length, 0.0) / step_)) + 1,
+                        0.0);
+    }
+    /// Takes in a piece of the stock's surface: a triangle, or a segment of its outline about
+    /// the axis.
+    void add(const std::vector<AxialPoint>& piece) {
+        double lo = std::numeric_limits<double>::infinity();
+        double hi = -lo;
+        for (const AxialPoint& p : piece) {
+            lo = std::min(lo, p.h);
+            hi = std::max(hi, p.h);
+        }
+        for (std::size_t k = sliceOf(lo); k < outside_.size() && bottom(k) <= hi; ++k) {
+            for (const AxialPoint& p : clippedToBand(piece, bottom(k), bottom(k + 1))) {
+                outside_[k] = std::max(outside_[k], p.q.norm());
+                largest_ = std::max(largest_, outside_[k]);
+            }
+        }
+    }
+    double step() const noexcept { return step_; }
+    std::size_t slices() const noexcept { return outside_.size(); }
+    double bottom(std::size_t k) const noexcept { return step_ * static_cast<double>(k); }
+    double outside(std::size_t k) const noexcept { return outside_[k]; }
+    double largest() const noexcept { return largest_; }
+    std::size_t sliceOf(double h) const noexcept {
+        return h <= 0.0 ? 0 : static_cast<std::size_t>(std::floor(h / step_));
+    }
+
+private:
+    double step_ = 0.1;
+    std::vector<double> outside_;
+    double largest_ = 0.0;
+};
+
+/// The setup's stock about the chuck's axis, from its held end. On a lathe, the stock it turns
+/// (latheGeometry: round, what an earlier setup left, DL-0044); elsewhere the stock's own shape.
+/// `toTemplate` takes the WCS into the chuck template; `heldEnd` and `axis` are in it.
+StockProfile stockProfile(const Document& doc, const Setup& setup, const Transform3& toTemplate,
+                          const Vec3& heldEnd, const Vec3& axis, const Vec3& u, const Vec3& v) {
+    const auto at = [&](const Vec3& wcs) {
+        const Vec3 p = toTemplate * wcs - heldEnd;
+        return AxialPoint{p.dot(axis), Vec2(p.dot(u), p.dot(v))};
+    };
+    if (machineFor(doc.project(), setup).isLathe()) {
+        // The lathe plane: X along the spindle axis (WCS Z), Y the radius.
+        CancelToken never;
+        const geom2d::Regions carried = latheGeometry(doc, setup, never).stock;
+        std::vector<std::array<AxialPoint, 2>> segments;
+        double length = 0.0;
+        const auto outline = [&](const geom2d::Polyline& line) {
+            const auto& vs = line.vertices();
+            const std::size_t n = line.isClosed() ? vs.size() : vs.size() - 1;
+            for (std::size_t i = 0; i < n && vs.size() >= 2; ++i) {
+                const geom2d::Vertex& a = vs[i];
+                const geom2d::Vertex& b = vs[(i + 1) % vs.size()];
+                std::vector<Vec2> points{a.p};
+                if (const auto arc = geom2d::arcFromBulge(a.p, b.p, a.bulge)) {
+                    for (int s = 1; s < 32; ++s) {
+                        points.push_back(arc->pointAt(s / 32.0));
+                    }
+                }
+                points.push_back(b.p);
+                for (std::size_t s = 0; s + 1 < points.size(); ++s) {
+                    std::array<AxialPoint, 2> seg{at(Vec3(0.0, 0.0, points[s].x())),
+                                                  at(Vec3(0.0, 0.0, points[s + 1].x()))};
+                    seg[0].q = Vec2(std::abs(points[s].y()), 0.0);
+                    seg[1].q = Vec2(std::abs(points[s + 1].y()), 0.0);
+                    length = std::max({length, seg[0].h, seg[1].h});
+                    segments.push_back(seg);
+                }
+            }
+        };
+        for (const geom2d::Region& r : carried) {
+            outline(r.outer);
+            for (const geom2d::Polyline& hole : r.holes) {
+                outline(hole);
+            }
+        }
+        StockProfile profile(length);
+        for (const auto& seg : segments) {
+            profile.add({seg[0], seg[1]});
+        }
+        return profile;
+    }
+    const std::optional<geom3d::Mesh> stock = stockMeshInWcs(doc, setup, false);
+    if (!stock) {
+        throw userError("the workholding needs the setup's stock, which cannot be resolved");
+    }
+    double length = 0.0;
+    for (const Vec3& p : stock->vertices) {
+        length = std::max(length, at(p).h);
+    }
+    StockProfile profile(length);
+    for (const geom3d::Mesh::Triangle& t : stock->triangles) {
+        profile.add(
+            {at(stock->vertices[t[0]]), at(stock->vertices[t[1]]), at(stock->vertices[t[2]])});
+    }
+    return profile;
+}
+
 /// A jaw set's stock set in past its stop (DL-0069): the part of the chuck or the jaws in its way,
-/// as the parts are modelled. The stock is a cylinder on the chuck's axis from its held end (a
-/// tube for an inside grip, from the diameter gripped out); a part is in its way where it comes
-/// nearer the axis than the stock's outside (and farther than an inside grip's bore) in front of
-/// the held end. A chuck body with a bore the stock fits through is not in its way, nor are the
-/// faces that grip it. Nullopt when nothing is, or the stock is not set in past the stop.
-std::optional<WorkholdingReach> stockInTheWay(const Document& doc, const SetupWorkholding& sw,
+/// as the parts are modelled. The stock is taken slice by slice along the chuck's axis from its
+/// held end, as far from the axis as its surface comes in each slice (an inside grip's stock from
+/// the diameter gripped out); a part is in its way where a piece of it in a slice comes nearer the
+/// axis than the stock there (and farther than an inside grip's bore). A chuck body with a bore the
+/// stock fits through is not in its way, nor are the faces that grip it. The limit is the top of
+/// the highest such piece: within a slice (0.1 mm) of the part's own. Nullopt when nothing is in
+/// the way, or the stock is not set in past the stop.
+std::optional<WorkholdingReach> stockInTheWay(const Document& doc, const Setup& setup,
                                               WorkholdingPose& pose) {
+    const SetupWorkholding& sw = *setup.workholding;
     if (!pose.jaws || pose.outOfReach || !pose.refusal.empty() || !(sw.stopOffset < 0.0)) {
         return std::nullopt;
     }
@@ -2792,11 +2946,12 @@ std::optional<WorkholdingReach> stockInTheWay(const Document& doc, const SetupWo
     const Vec3 axis = j.axis.normalized();
     const Vec3 u = axis.unitOrthogonal();
     const Vec3 v = axis.cross(u);
-    const double outer = 0.5 * pose.stockWidth;
+    const Transform3 toTemplate = pose.templateToWcs.inverse();
+    const StockProfile profile = stockProfile(doc, setup, toTemplate, j.heldEnd, axis, u, v);
     const double inner = j.outside ? 0.0 : 0.5 * j.gripDiameter;
+    const double length = profile.bottom(profile.slices());
     // Faces that touch the stock (the gripping faces) are not in its way.
     constexpr double kClear = 0.05;
-    const Transform3 toTemplate = pose.templateToWcs.inverse();
     double highest = -std::numeric_limits<double>::infinity();
     std::size_t blocker = pose.parts.size();
     for (std::size_t i = 0; i < pose.parts.size(); ++i) {
@@ -2810,21 +2965,49 @@ std::optional<WorkholdingReach> stockInTheWay(const Document& doc, const SetupWo
         }
         const Transform3 xf = toTemplate * part.toWcs;
         for (const geom3d::Mesh::Triangle& t : mesh->triangles) {
-            std::array<Vec2, 3> q;
+            std::vector<AxialPoint> tri(3);
             double top = -std::numeric_limits<double>::infinity();
+            double low = std::numeric_limits<double>::infinity();
             double farthest = 0.0;
-            for (int k = 0; k < 3; ++k) {
-                const Vec3 p = xf * mesh->vertices[t[static_cast<std::size_t>(k)]] - j.heldEnd;
-                top = std::max(top, p.dot(axis)); // in front of the held end
-                q[static_cast<std::size_t>(k)] = Vec2(p.dot(u), p.dot(v));
-                farthest = std::max(farthest, q[static_cast<std::size_t>(k)].norm());
+            for (std::size_t k = 0; k < 3; ++k) {
+                const Vec3 p = xf * mesh->vertices[t[k]] - j.heldEnd;
+                tri[k] = {p.dot(axis), Vec2(p.dot(u), p.dot(v))};
+                top = std::max(top, tri[k].h);
+                low = std::min(low, tri[k].h);
+                farthest = std::max(farthest, tri[k].q.norm());
             }
-            if (top <= kClear || top <= highest) {
-                continue; // behind the held end, or no higher than one found
+            // Behind the held end, past the stock's far end, no higher than one found, or never
+            // near the stock.
+            if (top <= kClear || low >= length || top <= highest || farthest <= inner + kClear ||
+                distanceFromAxis(tri) >= profile.largest() - kClear) {
+                continue;
             }
-            if (distanceFromOrigin(q) < outer - kClear && farthest > inner + kClear) {
-                highest = top;
-                blocker = i;
+            // The highest slice where a piece of it is in the stock's way.
+            const std::size_t first = profile.sliceOf(std::max(low, 0.0));
+            for (std::size_t k = std::min(profile.sliceOf(top), profile.slices() - 1) + 1;
+                 k-- > first;) {
+                if (profile.bottom(k + 1) <= highest) {
+                    break;
+                }
+                const std::vector<AxialPoint> piece =
+                    clippedToBand(tri, std::max(profile.bottom(k), kClear), profile.bottom(k + 1));
+                if (piece.empty() || distanceFromAxis(piece) >= profile.outside(k) - kClear) {
+                    continue;
+                }
+                double outmost = 0.0;
+                double pieceTop = -std::numeric_limits<double>::infinity();
+                for (const AxialPoint& p : piece) {
+                    outmost = std::max(outmost, p.q.norm());
+                    pieceTop = std::max(pieceTop, p.h);
+                }
+                if (outmost <= inner + kClear) {
+                    continue;
+                }
+                if (pieceTop > highest) {
+                    highest = pieceTop;
+                    blocker = i;
+                }
+                break;
             }
         }
     }
@@ -2843,7 +3026,7 @@ std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& s
     if (!pose || !setup.workholding) {
         return pose;
     }
-    if (auto inTheWay = stockInTheWay(doc, *setup.workholding, *pose)) {
+    if (auto inTheWay = stockInTheWay(doc, setup, *pose)) {
         pose->outOfReach = std::move(inTheWay);
     }
     // Where this setup's placement puts it: a chuck kept from the source setup may now be on a

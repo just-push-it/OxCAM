@@ -67,12 +67,16 @@ a perfectly fine default.")
 jaws and the chuck (bar through the jaws into the chuck's bore and the spindle, or gripped on the jaws' full length with no step
 against its end). The reference stays the step's stop face, so projects keep their stock where it was and nothing is converted; the
 field is labelled for it ("Offset from stop face"; soft jaws "Offset from bore floor") and its tooltip says what negative means.
-How far in the work can go is the shape of what holds it, not a number: the work is a cylinder on the chuck's axis from its held end
-(of the stock's width; for an inside grip a tube from the diameter gripped out), and any part of the posed chuck or jaw set that
-comes nearer the axis than that (by more than 0.05 mm, so the faces that grip it do not count) in front of the held end is in its
-way. The highest such point is the limit: past it the setup is beyond its reach (`WorkholdingReach::Kind::Depth`, "the stock can't
-go 60.000 mm in past the jaws' stop: 'Body' is in its way 50.000 mm in"), refused like an opening the jaws cannot reach and shown
-with that part in the error colour. So a bar smaller than the chuck body's bore goes through it, and a bigger one stops on its face;
+How far in the work can go is the shape of what holds it, not a number. The work is taken slice by slice (0.1 mm) along the chuck's
+axis from its held end, each slice as far from the axis as the work's surface comes there: on a lathe the work it turns (round,
+or what an earlier setup left, so a stepped bar is taken as it is behind the stop, not at the diameter gripped), elsewhere the
+stock's own shape; for an inside grip a tube from the diameter gripped out. Every triangle of the posed chuck's and jaw set's
+models is cut into the same slices, and a piece that comes nearer the axis than the work in its slice (by more than 0.05 mm, so the
+faces that grip it do not count) is in its way. Only the piece inside the work counts: a large flat triangle whose high corner is
+off to the side does not set the limit with that corner. The top of the highest such piece is the limit (within a slice of the
+part's own): past it the setup is beyond its reach (`WorkholdingReach::Kind::Depth`, "the stock can't go 60.000 mm in past the
+jaws' stop: 'Body' is in its way 50.000 mm in"), refused like an opening the jaws cannot reach and shown with that part in the error
+colour. A soft set chosen in the dialog after a hard one set in past its stop starts at 0. So a bar smaller than the chuck body's bore goes through it, and a bigger one stops on its face;
 a lower step of the jaws, or a master jaw reaching nearer the axis, stops it where it is. The parts' models are tessellated finely
 (0.01 mm) once per file. The machine's spindle is not modelled with a bore, so nothing past the chuck limits a bar that fits through
 it. A soft set's bore floor is a real stop: negative is refused there (by validation and by the pose), and the length in soft jaws

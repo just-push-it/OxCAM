@@ -528,7 +528,15 @@ void WorkholdingSetupDialog::jawsChosen() {
     const auto place = [&](const std::string& label,
                            const std::function<void(SetupWorkholding&)>& f) {
         document::commands::applyChange(doc_, label, [&](document::Project& p) {
-            f(*p.findSetup(setupId_)->workholding);
+            SetupWorkholding& h = *p.findSetup(setupId_)->workholding;
+            f(h);
+            // Soft jaws stop the stock on their bore's floor (#265): an offset in past a hard
+            // set's stop does not carry over to them.
+            const WorkholdingTemplate* set = h.jawSet ? p.findWorkholding(*h.jawSet) : nullptr;
+            if (set && set->jawSet && set->jawSet->kind == document::JawSet::Kind::Soft &&
+                h.stopOffset < 0.0) {
+                h.stopOffset = 0.0;
+            }
             document::removeUnusedWorkholdings(p);
         });
     };

@@ -17,7 +17,8 @@ class MainWindow;
 /// -10: the jaws go 10 down the stock (the stock 10 deeper into the chuck), nothing said. -60 goes
 /// past the chuck's body (50 in): said under the view, naming it. Back at -10, the dialog is saved
 /// to `screenshot` (when given) and OK keeps it. Opened again, the soft set's field is "Offset
-/// from bore floor" and takes no negative value (cancelled). Returns the exit code: 0 when every
+/// from bore floor", takes no negative value, and the -10 the setup had is 0 there, in the
+/// field and the setup (cancelled). Returns the exit code: 0 when every
 /// check passed; each is printed.
 int checkJawOffset(MainWindow& window, const QString& screenshot);
 

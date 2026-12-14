@@ -173,10 +173,11 @@ int checkJawOffset(MainWindow& window, const QString& screenshot) {
                  QStringLiteral("soft jaws chosen"));
     if (dialog) {
         LengthSpinBox* soft = field();
-        check.expect(soft && labelled(QStringLiteral("Offset from bore floor")) &&
-                         soft->minimum() >= 0.0 &&
-                         soft->toolTip().contains(QStringLiteral("bore's floor")),
-                     QStringLiteral("soft jaws: Offset from bore floor, no negative"));
+        check.expect(
+            soft && labelled(QStringLiteral("Offset from bore floor")) && soft->minimum() >= 0.0 &&
+                soft->mm() == 0.0 && edited().workholding->stopOffset == 0.0 &&
+                soft->toolTip().contains(QStringLiteral("bore's floor")),
+            QStringLiteral("soft jaws: Offset from bore floor, no negative, the -10 now 0"));
         dialog->reject();
         settle();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
