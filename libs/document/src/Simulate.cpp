@@ -1899,12 +1899,12 @@ sim::DisplayMesh latheDisplayMesh(const SetupSimulation& simulation, std::size_t
         }
         for (std::size_t j = starts.size(); j-- > 0;) {
             if (std::abs(starts[j](p)) > 1e-3) {
-                return sim::operationColour(static_cast<int>(j));
+                return sim::cutColour(static_cast<int>(j), static_cast<int>(operationIndex));
             }
         }
         return stockColour;
     };
-    // A cut is in the colour of the operation that made it: the last whose stock lacks it. A hole
+    // A cut is highlighted when the operation shown made it (the last whose stock lacks it). A hole
     // through material the part has is a gouge.
     const std::vector<HoleInPart> inPart =
         part ? holesInPart(simulation, stock, tol) : std::vector<HoleInPart>{};
@@ -1919,7 +1919,7 @@ sim::DisplayMesh latheDisplayMesh(const SetupSimulation& simulation, std::size_t
             const sim::LatheStock& start = before ? *before : *simulation.latheInitial;
             const auto had = static_cast<int>(hole ? start.holes().size() : start.threads().size());
             if (index >= had) {
-                return sim::operationColour(static_cast<int>(j));
+                return sim::cutColour(static_cast<int>(j), static_cast<int>(operationIndex));
             }
         }
         return stockColour; // came with the stock

@@ -76,7 +76,8 @@ Stock resampleStock(const Stock& source, const Transform3& sourceToTarget, const
 class CutColours {
 public:
     CutColours(const Stock& stock, std::vector<const Stock*> starts, const Rgb& uncut);
-    /// operationColour(k) for operation k, `uncut` for boundary the first stock already had,
+    /// cutColour(k, current) for operation k, the current being the last of `starts` (the one
+    /// shown); `uncut` for boundary the first stock already had,
     /// nullopt when no crossing is near the point.
     std::optional<Rgb> operator()(const Vec3& p, const Vec3& n) const;
 

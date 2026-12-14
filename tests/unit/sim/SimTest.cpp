@@ -382,7 +382,7 @@ TEST_CASE("part comparison and display mesh", "[sim][compare]") {
     CHECK(mesh.positions.size() == mesh.colours.size());
     bool red = false;
     for (const Rgb& c : mesh.colours) {
-        red = red || (c[0] > 120 && c[1] < 80);
+        red = red || (c[2] < 20 && c[0] > c[1] + 60);
     }
     CHECK(red);
     // Red only where the part material is missing (the plunge's floor and walls), not down the
@@ -394,7 +394,7 @@ TEST_CASE("part comparison and display mesh", "[sim][compare]") {
     const auto lowestRed = [](const DisplayMesh& m) {
         float lowest = std::numeric_limits<float>::infinity();
         for (std::size_t v = 0; v < m.positions.size(); ++v) {
-            if (m.colours[v][0] > 120 && m.colours[v][1] < 80) {
+            if (m.colours[v][2] < 20 && m.colours[v][0] > m.colours[v][1] + 60) {
                 lowest = std::min(lowest, m.positions[v][2]);
             }
         }
@@ -453,7 +453,8 @@ TEST_CASE("gouges at two heights colour only themselves, not the surface between
         }
         for (std::size_t v = 0; v < chunk->positions.size(); ++v) {
             const auto& p = chunk->positions[v];
-            const bool red = chunk->colours[v][0] > 120 && chunk->colours[v][1] < 80;
+            const bool red =
+                chunk->colours[v][2] < 20 && chunk->colours[v][0] > chunk->colours[v][1] + 60;
             if (p[0] < 0.3f && p[1] > 8.0f && p[1] < 12.0f && p[2] > 5.0f && p[2] < 15.0f) {
                 ++wallBetween; // on the wall below the plunge, halfway up
                 redBetween += red ? 1 : 0;
@@ -607,7 +608,7 @@ TEST_CASE("ball parallel finishing leaves the requested scallop", "[sim][surface
     CHECK(worst >= 0.03);
 }
 
-TEST_CASE("material coloured by the operation that cut it", "[sim][compare]") {
+TEST_CASE("material coloured by its state, not by the operation that cut it", "[sim][compare]") {
     const Stock before = Stock::box(box({0, 0, 0}, {20, 20, 10}), 0.5);
     Stock after = before;
     PathWriter w({10, 10, 20});
@@ -623,11 +624,31 @@ TEST_CASE("material coloured by the operation that cut it", "[sim][compare]") {
 
     DisplayOptions options;
     options.cutBy = &changed; // 1 = operation 0
-    const DisplayMesh mesh = buildDisplayMesh(after, nullptr, options);
-    CHECK(std::find(mesh.colours.begin(), mesh.colours.end(), operationColour(0)) !=
-          mesh.colours.end());
-    CHECK(std::find(mesh.colours.begin(), mesh.colours.end(), kStockColour) != mesh.colours.end());
-    CHECK(operationColour(0) != operationColour(1));
+    auto has = [](const DisplayMesh& mesh, const Rgb& c) {
+        return std::find(mesh.colours.begin(), mesh.colours.end(), c) != mesh.colours.end();
+    };
+    // Operation 0 shown: what it cut is highlighted.
+    options.currentOperation = 0;
+    const DisplayMesh shown = buildDisplayMesh(after, nullptr, options);
+    CHECK(has(shown, kCurrentCutColour));
+    CHECK_FALSE(has(shown, kCutColour));
+    CHECK(has(shown, kStockColour));
+    // A later operation shown: the same cut in the one colour of earlier cuts.
+    options.currentOperation = 1;
+    const DisplayMesh later = buildDisplayMesh(after, nullptr, options);
+    CHECK(has(later, kCutColour));
+    CHECK_FALSE(has(later, kCurrentCutColour));
+    CHECK(cutColour(0, 5) == cutColour(3, 5));
+    // The states stay apart.
+    const std::vector<Rgb> states{kStockColour, kCutColour, kCurrentCutColour, kAtSizeColour,
+                                  kGougeColour};
+    for (std::size_t a = 0; a < states.size(); ++a) {
+        for (std::size_t b = a + 1; b < states.size(); ++b) {
+            CHECK(states[a] != states[b]);
+        }
+    }
+    CHECK(comparisonColour(0.0, 0.0, 0.02, 2.0) == kAtSizeColour);
+    CHECK(comparisonColour(0.0, 1e-3, 0.02, 2.0) != kAtSizeColour);
 }
 
 TEST_CASE("a surface is at size by where it is along its ray", "[sim][compare]") {
@@ -707,7 +728,7 @@ TEST_CASE("incremental stock display", "[sim][compare]") {
             if (mesh) {
                 triangles += mesh->triangleCount();
                 cutVertices += static_cast<std::size_t>(
-                    std::count(mesh->colours.begin(), mesh->colours.end(), operationColour(0)));
+                    std::count(mesh->colours.begin(), mesh->colours.end(), kCurrentCutColour));
             }
         }
         return std::pair(triangles, cutVertices);

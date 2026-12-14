@@ -161,9 +161,13 @@ render_ok(output "simulation-no-tool" --sim-operation "${OPERATION}" --sim-move 
 expect_differ("${WORK_DIR}/simulation.png" "${WORK_DIR}/simulation-no-tool.png" 0.05
               "the simulation with and without the tool")
 render_ok(output "simulation-end" --sim-operation "${OPERATION}")
-# --sim-move is honoured: the stock after move 10 is not the stock at the end.
-render_ok(output "simulation-end-no-tool" --sim-operation "${OPERATION}" --no-tool)
-expect_differ("${WORK_DIR}/simulation-no-tool.png" "${WORK_DIR}/simulation-end-no-tool.png" 0.05
+# --sim-move is honoured: the stock after move 10 is not the stock at the end. The stock alone,
+# without the part: the part is drawn translucent over it and blends the stock's state colours
+# (#235) toward its own, so the pocket's uncut floor and its floor at size come out alike.
+render_ok(output "simulation-stock" --sim-operation "${OPERATION}" --sim-move 10 --no-tool
+          --no-part)
+render_ok(output "simulation-end-stock" --sim-operation "${OPERATION}" --no-tool --no-part)
+expect_differ("${WORK_DIR}/simulation-stock.png" "${WORK_DIR}/simulation-end-stock.png" 0.05
               "the simulated stock after move 10 and at the end")
 render_ok(output "simulation-past" --sim-operation "${OPERATION}" --sim-move 100000000)
 if(NOT output MATCHES "simulation.move: [^\"]* has [0-9]+ moves; shown after the last")
