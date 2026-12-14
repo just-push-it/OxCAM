@@ -3089,7 +3089,8 @@ void checkSpindleLimit(const machine::Machine& machine, const Setup& setup, cons
     const double highest =
         (sub ? machine.lathe->subSpindle->maxSpindle : machine.maxSpindle) * 60.0;
     const int limit = strategies::ParamReader(*info, op.parameters).integer("max_rpm");
-    if (highest <= 0.0 || limit <= highest + 1e-9) {
+    // At the limit within a relative 1e-6, as the machine checks speeds (#267).
+    if (highest <= 0.0 || limit <= highest * (1.0 + 1e-6)) {
         return;
     }
     throw userError(fmt::format(

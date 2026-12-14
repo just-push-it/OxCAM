@@ -7388,7 +7388,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 document::onSubSpindle(setup) && onMachine->lathe && onMachine->lathe->subSpindle;
             const double highest =
                 (sub ? onMachine->lathe->subSpindle->maxSpindle : onMachine->maxSpindle) * 60.0;
-            if (highest > 0.0 && limit > highest + 1e-9) {
+            if (highest > 0.0 && limit > highest * (1.0 + 1e-6)) {
                 text += QLatin1Char('\n') +
                         tr("The limit is above the %1 rpm the %2 of machine '%3' turns at: lower "
                            "it, or toolpaths are not generated")
