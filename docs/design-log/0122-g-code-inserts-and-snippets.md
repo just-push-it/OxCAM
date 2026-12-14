@@ -61,8 +61,9 @@ does not move the machine.
 rotary table, cancel the tool length, change modes, turn a coolant on. After it, besides what a
 stop forgets, lowering forgets the tool, the work offset, the rotary position and the tool
 length, and the next link starts from `LinkFrom::unknown`: it goes to the machine's Z reference
-(`home_z`) before anything moves, loads the operation's tool (also when it is the one from
-before: a tool length applied to another tool would crash), states the offset and the index,
+(`home_z`) before anything moves, always loads the operation's tool, also when it is the one
+from before (decided by the maintainer, 2026-12-14: raw code, a snippet's included, may change the
+tool or its offset, and a tool length applied to another tool would crash), states the offset and the index,
 rapids over the start, and comes down with `tool_length` (G43). The Fanuc base's `raw` writes
 the lines; the engine then calls the post's `forgetModes()`: the safe start block again (plane,
 units, compensation and cycles off, absolute, feed per minute), its modal memory cleared so
