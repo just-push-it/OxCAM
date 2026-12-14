@@ -14,6 +14,8 @@
 #include <cctype>
 #include <cmath>
 #include <set>
+#include <string>
+#include <vector>
 
 namespace ocam::embedded {
 extern const std::string_view fittingSchemaV3;
@@ -50,12 +52,32 @@ FittingPoint pointFrom(const Json& j) {
 }
 
 /// A block's mount type that names a driven tool holder: a milling unit, a live or driven tool
-/// holder ("Wasino LJ milling unit", "VDI 30 live tool").
+/// holder ("Wasino LJ milling unit", "VDI 30 Live Tool"), as whole words, and not negated
+/// ("Non-driven VDI 40", "not live").
 bool namesDrivenHolder(std::string name) {
     std::transform(name.begin(), name.end(), name.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return name.find("milling") != std::string::npos || name.find("live") != std::string::npos ||
-           name.find("driven") != std::string::npos;
+    std::vector<std::string> words;
+    std::string word;
+    for (const char c : name + ' ') {
+        if (std::isalnum(static_cast<unsigned char>(c))) {
+            word += c;
+        } else if (!word.empty()) {
+            words.push_back(std::move(word));
+            word.clear();
+        }
+    }
+    for (std::size_t k = 0; k < words.size(); ++k) {
+        const std::string& w = words[k];
+        if (w != "milling" && w != "live" && w != "driven") {
+            continue;
+        }
+        const std::string before = k > 0 ? words[k - 1] : std::string();
+        if (before != "non" && before != "not" && before != "no" && before != "un") {
+            return true;
+        }
+    }
+    return false;
 }
 
 Vec3 perpendicularPart(const Vec3& v, const Vec3& normal) {
@@ -142,9 +164,11 @@ Json toJson(const LatheFitting& f) {
 }
 
 LatheFitting fittingFromJson(Json doc, std::string_view sourceName) {
-    fittingFormat().upgrade(doc, sourceName);
-    fittingSchema().validate(doc, sourceName);
     try {
+        // In here: a migration reading a field of the wrong type is a file not read (Parse),
+        // and a folder of them goes on to the next file.
+        fittingFormat().upgrade(doc, sourceName);
+        fittingSchema().validate(doc, sourceName);
         LatheFitting f;
         f.id = *Uuid::parse(doc.at("id").get<std::string>());
         f.name = doc.at("name").get<std::string>();

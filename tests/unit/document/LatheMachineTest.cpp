@@ -15,6 +15,7 @@
 #include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/Simulate.hpp>
 #include <ocam/document/SimulationCache.hpp>
+#include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Units.hpp>
 #include <ocam/machine/Turret.hpp>
 #include <ocam/post/Engine.hpp>
@@ -1635,6 +1636,21 @@ TEST_CASE("a fitting's file, library and validation", "[document][lathe][fitting
         CHECK(v2("VDI 30 Live Tool").driven);
         CHECK_FALSE(v2("Wasino LJ bolt-on").driven);
         CHECK_FALSE(v2("VDI 40").driven);
+        // Whole words, not negated.
+        CHECK_FALSE(v2("Non-driven VDI 40").driven);
+        CHECK_FALSE(v2("VDI 40, not live").driven);
+        CHECK_FALSE(v2("Deliverable holder").driven);
+        CHECK(v2("Driven-tool holder").driven);
+        // A field of the wrong type is a file not read, said as such, not an escape.
+        Json bad = toJson(p.fitting);
+        bad["version"] = 2;
+        bad["mount_type"] = nullptr;
+        try {
+            (void)fittingFromJson(bad, "v2");
+            FAIL("read");
+        } catch (const Error& e) {
+            CHECK(e.code() == ErrorCode::Parse);
+        }
         // Said only when driven, and read back.
         LatheFitting live = p.fitting;
         live.driven = true;

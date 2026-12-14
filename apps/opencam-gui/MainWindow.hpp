@@ -291,6 +291,9 @@ private:
     struct ToolpathEntry {
         std::string key;
         std::shared_ptr<const toolpath::Toolpath> path;
+        /// The holder warning among the path's (document::holderWarning, as it was handed out):
+        /// the blocks are not among the key's inputs, so it is brought up to date on a path kept.
+        std::optional<std::string> holder;
         /// The path's lengths and times at the rapid rate `statsRapidRate` (the setup's machine's
         /// when worked out; again when the machine's changes).
         mutable std::optional<toolpath::Stats> stats;

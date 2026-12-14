@@ -4051,9 +4051,6 @@ std::vector<std::string> dovetailCutterWarnings(const Project& project, const Se
     return warnings;
 }
 
-namespace {
-
-/// On a lathe, a live tool in a static block or a still one in a driven block (#278).
 std::optional<std::string> holderWarning(const Project& project, const Setup& setup,
                                          const Operation& op) {
     const machine::Machine* onMachine = findMachineFor(project, setup);
@@ -4062,6 +4059,8 @@ std::optional<std::string> holderWarning(const Project& project, const Setup& se
     }
     return operationHolderMismatch(project, setup, op);
 }
+
+namespace {
 
 /// A toolpath as handed out, with holderWarning added (#278). The blocks are not among the
 /// toolpath's inputs (nothing generated depends on them), so the warning is said each time

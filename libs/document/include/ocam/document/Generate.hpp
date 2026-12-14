@@ -364,6 +364,10 @@ Transform3 sketchPlane(const Document& doc, const Sketch& sketch);
 /// tool is (tooling::isLive, its Live tool setting; none without a tool); the other milling
 /// operations always do, turning never (DL-0097). (Elsewhere it means nothing.)
 bool liveDrive(const Operation& op, const tooling::Tool* tool);
+/// On a lathe, the operation's tool in the other kind of block (operationHolderMismatch, #278):
+/// the warning its toolpath carries when handed out. None elsewhere, or when they agree.
+std::optional<std::string> holderWarning(const Project& project, const Setup& setup,
+                                         const Operation& op);
 /// liveDrive with the operation's tool in `project`.
 bool liveDrive(const Project& project, const Operation& op);
 /// `op` takes `tool`, with its first cutting preset (none without one). A new operation and a

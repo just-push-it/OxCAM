@@ -1477,6 +1477,7 @@ void MainWindow::refreshView() {
 void MainWindow::updateToolpaths() {
     const document::Project& project = doc_->project();
     std::set<Uuid> live;
+    bool holdersChanged = false;
     for (const auto& setup : project.setups) {
         for (const auto& op : setup.operations) {
             if (!op.enabled) {
@@ -1486,9 +1487,23 @@ void MainWindow::updateToolpaths() {
             const std::string key = document::toolpathInputKey(*doc_, setup, op);
             ToolpathEntry& entry = toolpaths_[op.id];
             if (entry.key == key) {
+                // A block changed (its kind, its name) leaves the key: its warning is said anew.
+                auto holder = document::holderWarning(project, setup, op);
+                if (entry.path && !entry.pending && holder != entry.holder) {
+                    auto path = std::make_shared<toolpath::Toolpath>(*entry.path);
+                    if (entry.holder) {
+                        std::erase(path->warnings, *entry.holder);
+                    }
+                    if (holder) {
+                        path->warnings.push_back(*holder);
+                    }
+                    entry.path = std::move(path);
+                    entry.holder = std::move(holder);
+                    holdersChanged = true;
+                }
                 continue;
             }
-            entry = ToolpathEntry{key, nullptr, std::nullopt, 0.0, QString(), true};
+            entry = ToolpathEntry{key, nullptr, std::nullopt, std::nullopt, 0.0, QString(), true};
             std::erase_if(jobs_, [&](const ToolpathJob& j) { return j.operationId == op.id; });
             jobs_.push_back({op.id, setup.id, key});
         }
@@ -1513,6 +1528,10 @@ void MainWindow::updateToolpaths() {
     }
     startNextToolpathJob();
     refreshToolpathData();
+    if (holdersChanged) {
+        panel_->refreshToolpathIssues();
+        tree_->refreshStates();
+    }
 }
 
 void MainWindow::startNextToolpathJob() {
@@ -1550,6 +1569,7 @@ void MainWindow::startNextToolpathJob() {
         std::shared_ptr<const toolpath::Toolpath> path;
         std::optional<toolpath::Stats> stats;
         double statsRapidRate = 0.0;
+        std::optional<std::string> holder;
         QString error;
     };
     auto result = std::make_shared<Result>();
@@ -1568,6 +1588,7 @@ void MainWindow::startNextToolpathJob() {
                 // The snapshot shares the document's cache: toolpaths saved with the project
                 // or generated before come back at once.
                 result->path = document::cachedToolpath(*snapshot, *setup, *op, *cancel, progress);
+                result->holder = document::holderWarning(snapshot->project(), *setup, *op);
                 // Rapids at the rate of the setup's machine, where it says one.
                 if (result->path) {
                     const toolpath::MachineLimits limits =
@@ -1587,6 +1608,7 @@ void MainWindow::startNextToolpathJob() {
             if (it != toolpaths_.end() && it->second.key == job.key) {
                 it->second.pending = false;
                 it->second.path = result->path;
+                it->second.holder = result->holder;
                 it->second.stats = result->stats;
                 it->second.statsRapidRate = result->statsRapidRate;
                 it->second.error = result->error;
