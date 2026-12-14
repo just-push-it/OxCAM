@@ -34,6 +34,60 @@ the GitHub release takes its notes from it, so every release needs its section b
   direction** and **Spindle orientation** (DL-0115). The generic Fanuc-style and Haas-style
   posts write G89 and G86; fine boring is posted as moves with M19 at the operation's angle,
   since G76 orients at the control's own. A lathe refuses fine boring (#185)
+- **Collision detection per operation** (DL-0114): a milling operation's Heights tab has
+  **Collisions**: **Avoid / trim** (the default), **Fail** or **Disabled**. Besides the fixtures and
+  workholding, as before, it keeps the tool's holder, and a shank wider than the cutter, a **Holder
+  gap** (1 mm by default) from the part, and with **Shank / neck** (on by default) the neck and a
+  shank no wider than the cutter off it too (0.05 mm), so that only the flutes touch the part. Under
+  Avoid / trim a 3-axis toolpath is trimmed where they would come closer, holes too deep are skipped
+  and rapids are lifted; a multi-axis or wrapped toolpath shows the places, and one that touches the
+  part is not posted. Fail refuses the toolpath with one line naming the first place, e.g. "Holder
+  collides with the part at move 68". Disabled checks nothing (the chuck check of lathe hole cycles
+  included) and the toolpath is the strategy's own. The stock is not checked: the simulation does
+  that. Projects saved before are under Avoid / trim, so their toolpaths change where a holder or
+  shank comes near the part. `oxcam-cli generate` and MCP report each operation's
+  `collision_detection` (#159)
+- Under **Avoid / trim**, 3D roughing, 2D pockets and flat area finishing plan each level around the
+  fixtures and workholding and around where the holder or a wider shank would reach the part, so
+  their passes, entries, leads and links stay clear of them. Other strategies enter a trimmed cut
+  again by the operation's entry: down to the feed height, then a ramp at the ramp angle and the
+  ramp feed (a plunge only with Entry: Plunge, or above the material's top), where they fed straight
+  down from the retract height at the plunge feed; where the entry does not fit, the stretch is left
+  uncut. Avoid / trim no longer warns that a toolpath was trimmed, planned around an obstacle or had
+  its rapids raised: that is what it is for. Fail still refuses, naming the place (#174)
+- Under **Avoid / trim**, a 2D chamfer goes edge by edge around the fixtures and around where the
+  holder or a wider shank would reach the part: an edge that runs into them is cut in the stretches
+  around them, each ended far enough off for its leads, entered and left by the chamfer's own leads
+  and linked at the retract height, with no warning. A chamfer trimmed after that (by a narrow
+  shank) is entered again by a plunge from the feed height, where it ramped back and forth across
+  the part. Every edge's way down is fed from below the feed height, where only the highest edge's
+  was (#232)
+- 2D pockets and flat area finishing enter uncut material only by the chosen **Entry**: where a ramp
+  or a helix does not fit, the area (and what at that depth can be reached only through it) is left
+  uncut, with no warning, where a helix used to fall back to a ramp and a ramp to a plunge ("plunge
+  entry used where a helix or ramp does not fit"). The loop around an island takes the helix too,
+  where it ramped. Plunge is unchanged (#169)
+- 3D flat area finishing enters from above the material over a flat instead of just above the flat:
+  a ramp, helix or plunge starts at the top height plus the feed clearance, or with rest machining
+  at the top of the in-process stock along the way in, and ramps down the whole depth at the ramp
+  angle. Hops within a flat pass over that material too, not through it. Entries from the air beside
+  a flat are unchanged (#157)
+- 3D flat area finishing has **Rest machining** (off by default), with **Rest detection resolution**
+  and **Ignore rest thinner than**, as 3D parallel finishing has: it finishes only the flats where
+  earlier operations left stock (simulated), within the tool's reach of it, and enters a rest area
+  with a rim in the air by a plunge there, never from the side of the stock. A rest area too small
+  for the tool is skipped; with nothing left the toolpath is empty, with the note "No rest material
+  on the flats". The 3D finishing operations (parallel, waterline, contour, flat area, pencil, steep
+  and shallow) start with **Machining boundary: None**, as 3D roughing does, where they started with
+  Selected faces (with none selected, which meant everywhere); faces are picked once Selected faces
+  is chosen. Older projects keep their selected faces as the boundary. The stock to leave pairs are
+  labelled **Radial stock to leave** and **Axial stock to leave** (#141)
+- Open contours of a 2D contour that lie on one line with a gap between them (the edges on either
+  side of a slot) are cut as one where their **Extend end** and **Extend start** reach across the
+  gap: one lead-in at the free end of the first, a cut straight across the gap at the cutting feed,
+  and one lead-out at the far end of the last. The view's preview of the cut shows them joined.
+  Contours at another height, on the other side, at an angle or offset are cut on their own, as
+  before, and so are a chamfer's (#151)
 - Rotary pocketing, rotary contours and 5-axis finishing on a rotary axis have **Front** and
   **Back** limits along the axis, on the operation's Heights tab: the part's or the stock's end,
   the workholding's face, WCS zero or a picked face or edge, plus an offset into the range, and
@@ -67,13 +121,20 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- The simulation no longer shows gouges where a chamfer was cut with a tool orientation of its own
+  (turned over, or from the side), where a 3D edge break broke an edge, or where back boring cut a
+  back chamfer: these are taken as chamfers in the operation's frame, as a chamfer without an
+  orientation was, and turned pattern copies keep them too. A back counterbore past the model is
+  still a gouge. Where a ray misses part material at two heights, only the two gouges show red, not
+  the surface between them (#234)
 - While a pick waits in the view (an operation's geometry, a height, a start point, a setup's WCS
   or an alignment), no stock covers the part: the stock box and stock models are hidden as well
   as the in-process stock, where the box used to show in place of the in-process stock. When the
   pick ends the view shows the stock as before, and View > Show Stock is not changed. A height
   pick and an alignment keep the stock models, which they may pick on. The new
   **View > Stock Outline While Picking** (off by default) draws the initial stock's outline, with
-  no fill, while a pick waits (#225)
+  no fill, while a pick waits (#225). A message in the status bar with no pick waiting (an
+  error) no longer hides the in-process stock (#150)
 - Posting no longer crashes now and then when the post finishes just as its progress dialog
   updates
 - Adding, renaming or nesting a folder, or moving an operation into or out of one without changing
@@ -97,6 +158,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 - Changing a sized box stock to **From model** or **From earlier setup** no longer fails with
   "the commands did not make this change exactly": the box's size, sides and offsets are left
   behind, as the project file has them
+- With the setup's WCS Z along the model's −Z, the simulation no longer shows the machine upside
+  down: a new simulation opens on the machine as it stands (a mill from its isometric side, a lathe
+  from its door), and turning **Machine fixed** on or off, hiding or showing the machine and closing
+  the simulation keep the view where it was on the machine (#152)
 - While simulating an operation indexed on a rotary axis (for example a 2D contour turned over,
   A at 180°), Alt+7, the other standard views and the view cube follow the machine as it stands,
   with the work turned on it, not the setup's WCS turned with the work: the machine no longer
@@ -152,6 +217,37 @@ the GitHub release takes its notes from it, so every release needs its section b
   toolpaths are generated in its order, each rest operation on the latest stock, and an edit
   starts them again from the first operation it changes. The rest machining options are the
   same in every strategy that has them (DL-0119) (#200)
+- **Formulas in numeric fields** (DL-0120): an operation's parameters, preset overrides, step-down,
+  heights and limits, and the cutting preset editor's fields take a formula with variables, e.g.
+  `#tool_diameter * 0.5` or `60 / #spindle_rpm`: `+ - * / ^`, parentheses, `min`, `max`, `abs`,
+  `sqrt`, `round`, `floor`, `ceil`, `sin`, `cos`, `tan`, `atan` (degrees), `pi` and lengths with a
+  unit (`0.01in`). Typing `#` lists the variables with their values: the tool's, the cutting values
+  after the preset and overrides (`#spindle_rpm`, `#feed_rate`, ...) and the operation's other
+  numeric parameters. A field with a formula shows its value with an italic **f** and the formula in
+  its tooltip, and the formula while it is edited; a number typed in its place replaces the formula.
+  The value worked out, rounded to the field's decimals, is the one kept and used, and formulas are
+  worked out again on every change and when a project opens. A formula that cannot be worked out
+  keeps the old value and turns its **f** red, and generation refuses the operation, naming the
+  field. Agents: `operation.add` and `operation.set` take `formulas`, and `operation.get` shows them
+  (#191)
+- A height measured from a picked face or edge shows a chip under its row, e.g.
+  `Face 12 · Z 25.400 mm` (the feature, and its Z in the operation's frame): hovering it highlights
+  the feature in the view without selecting it, a click keeps it highlighted, and **×** clears the
+  pick, back to the operation's default reference with the offset kept. A feature the model no
+  longer has shows as missing. While the Heights tab is shown, the view draws Clearance, Retract,
+  Feed, Top and Bottom as thin outlined planes over the operation's area, each labelled with its
+  value, in the colour of the moves it governs (rapid, link, plunge, cut, lead); hovering a row
+  draws its plane thicker. Hole operations draw a height measured per hole as a ring at each hole.
+  The default link and plunge colours are darker (`#B37400`, `#1F8A33`) so the labels read on
+  them; colours set in Preferences are kept (#195)
+- A new operation starts with the tool of the setup's last operation, and its cutting preset if the
+  tool still has it, when that tool is of the new operation's kind: a contour after a roughing keeps
+  the end mill, a drilling gets the first drill. The last operation's preset overrides are not
+  copied. Otherwise, and for a setup's first operation, it gets the first suitable tool, as before.
+  A tool or preset given to `operation.add` still wins (#192)
+- While a pick waits in the view, no toolpath is drawn, so the paths and their marks do not cover
+  the faces and edges being picked; they come back when the pick ends. The View > Toolpaths mode is
+  not changed (#196)
 - The **Holes** group holds the operations that cut along the tool's axis: Drilling, Tapping
   and Back boring. Boring with an end mill on a helix is now **Bore** in the **2D** group, and
   **Thread milling** is there too. Their operations and projects are unchanged (#185)
@@ -164,13 +260,116 @@ the GitHub release takes its notes from it, so every release needs its section b
   (interpolated)** in the 2D group circles the far edge with a slot cutter, lollipop or bar that
   passes the hole. Each shows only its own settings. Projects with interpolated back boring open
   with it as the new operation, its settings kept, and cut the same
+- A hole operation with no holes that is given a tool (in the Tool list or with **Select from
+  library…**) opens its Geometry tab and starts picking holes, as its **Select** does. A check box
+  whose text wraps sits on the text's first line (#182)
+- **Select** in the tool library opened from an operation's Tool list (**Select from library…**)
+  gives the operation the cutting preset highlighted in the tool's **Cutting presets** list, or the
+  tool's first preset when none is; the status bar names it. When the project's copy of the tool has
+  no preset of that name, the first preset stays and the status bar says so (#181)
+- **View > Show Stock** (Ctrl+Shift+K, and **Show** in the ribbon's Stock section; on by default and
+  remembered) hides the stock box and the stock models, so picks reach the part through them. It is
+  the master switch: with it off no stock is drawn, the in-process stock included, and
+  **In-Process** keeps its state for when it is on again. The Stock section and the View menu read
+  **Show**, **In-Process**, **Transparent**. Generation and simulation are unchanged (#163, #179)
+- Mill playback no longer waits at a tool change, and a setup's estimated run time in the project
+  tree adds its tool changes at the machine's Tool change time; its tooltip lists the operations'
+  time and e.g. **Tool changes: 2 × 0:15 = 0:30**. The toolpath report of `oxcam-cli` and MCP gives
+  each setup's `time`, `tool_changes` and `tool_change_time` (#172)
+- An operation's Cutting tab no longer ends with "Preset values. Changes here apply to this
+  operation only." when nothing is overridden (#177)
 - Fields with a unit (lengths, feeds, cutting speeds, angles, times) take a value in any unit of
   the same kind and convert it when it is entered: `12mm` in an inch field shows `0.4724 in`,
   `100 mm/min` in an in/min field converts, `90deg` is 90°. The unit is plain text in the field;
   a number alone is in the field's unit, and anything else (`mm` in a feed field, an unknown
   unit) is refused and the field keeps its value. The converted value is rounded to the field's
   decimals, and that shown value is the one kept. Tabbing or clicking into a field selects only
-  the number (#158)
+  the number, and a double-click all of it. A number in the system's own digits, signs and
+  decimal comma is read, e.g. `−10,00°` (#158)
+- **Flip** on a setup's WCS axes and stock axes rows works on an axis that has no pick: it turns the
+  axis over as it stands, shown as e.g. **Current Z (flipped)**, and it stays flipped when other
+  picks, the origin or the stock change. Flip Z alone reverses Z and keeps X, so the third axis
+  turns over too; unflipping puts the axes back (#161)
+- A contour's settings (on the Geometry tab) open at the 3D view's top left instead of over the
+  part, or where they were last moved to in the session, and no longer block the window, so the view
+  can be turned while they are open. They close when another item is selected (#149)
+- Simulation: playing from an operation's start begins at its first move, where it played the tool
+  change before it first. While playback runs from one operation into the next, the label says what
+  happens between them (**Tool change: T1 → T2**, **Indexing A to -90°**, **Moving to the first
+  cut**; on a lathe the turret, the tailstock or the part transfer), and the new **Show tool changes
+  and indexing between operations** (on by default) can skip that motion. A collision on the way
+  still stops playback (#146)
+- The Properties panel's rows and fields are spaced evenly. On the Geometry tab the contour mode's
+  **Closed** and **Open** are one control, with **Finish (n edges)** under it only while an open
+  contour is being built; the start point shows its value once, then **Pick**, and a small **✕**
+  (**Reset to automatic**) while one is set. On a setup's page **Configure...** is under the post
+  list. A parameter has one label in every operation, e.g. **Pass angle**, **Radial passes**,
+  **Sample spacing**, **Scallop height**, **Lead line length**, **Tip below the edge**, **Width**;
+  keys and projects are unchanged (#142)
+- **Organizing in the project tree**: Ctrl-click and Shift-click select several toolpaths, in one
+  setup or across setups, and **Delete**, **Enabled**, **Regenerate Toolpaths** (only those),
+  **Duplicate**, **Copy** and **Post Selected** act on all of them in one undo step; the Properties
+  panel lists them. Toolpaths drag above or below a toolpath or onto a setup, in their order, and
+  setups drag above or below each other; the drop line shows only where they can go. Ctrl+C and
+  Ctrl+V (Edit > **Copy** and **Paste**) paste toolpaths after the selected one or at the end of the
+  selected setup, named "(copy)"; pasting into another project is refused for now. A toolpath moved
+  or pasted into another setup keeps its tool orientation's direction on the part. It is turned off,
+  with a message, where its tool axis would change (the setup's WCS is turned on the part) or the
+  setup does not hold its model; its post options go with it when both setups use the same post and
+  machine. **Post Selected** (Setup menu, a toolpath's menu) posts only the selected toolpaths of
+  one setup, in program order, as that setup's program; selected ones turned off are not posted. For
+  agents: `oxcam-cli project post --operation`, MCP `post` with `operations`, the new
+  `operation.paste`, and `before` on `operation.move` (#140)
+- Tool libraries keep their tools in **folders** (DL-0110): the Tool Library window lists them under
+  their library with a tool count each, a click on a folder shows its tools, and the **Folder**
+  button or a right click makes, renames and deletes folders and moves the selected tools; a new
+  tool goes into the folder shown. A tool in a library may have no number (**None**) or share one; a
+  tool copied into a project gets the next free number when it has none or its number is taken.
+  Agents: `toollib.add` and `toollib.set` take a tool's folder, and `toollib.add` no longer refuses
+  a number another tool has (`T<number>` names a tool only while one tool has that number).
+  Libraries without folders are written as before
+- The Tool Library window's **Import** takes tool libraries exported from Autodesk Fusion as JSON,
+  several files at a time; each file's tools go into a folder named after the file (DL-0110). Every
+  value is taken as the file states it, and a value the file does not give stays 0: no speed, feed
+  or length is made up. A tool of a type OxCAM does not have is left out with a note. A drill's feed
+  per revolution or plunge feed comes in as the feed per tooth that gives the file's feed rate.
+  Tools, presets and holders keep the file's ids, so importing a file again adds nothing twice. An
+  **import report** follows, in place of a message box: the tools and holders imported, a file that
+  could not be read in red, and the notes, one row each, in groups with what needs action first
+  (**Need a value before they can be used**, **Left out of the library**, **Imported differently
+  from the file**). A double-click on a note, or **Show Tool**, shows its tool in the library; the
+  report stays open beside it, and **Copy** puts it on the clipboard (#132)
+- The Tool Library window is laid out by what you do: **Save** and **Save As** on the library's name
+  row, with **Unsaved changes** beside them; **New Tool**, **Duplicate**, **Delete**, **Folder** and
+  **Copy to Project** (was "Copy selected to project") in a row above the list, and the same row on
+  the Holders tab; the search and the type on one row, the diameter range and **Clear Filters**
+  under it. One **Import** button under the libraries replaces Add File... and Import...: an
+  `.ocamtools` file is added to the list (it stays where it is), and a Fusion JSON export's tools go
+  into the library shown. The tool and holder editors are in sections that fold and are remembered,
+  and the window's buttons have no "...". The Tools and Holders tabs have padding inside their frame
+  (#123)
+- New tool types (DL-0111): the **Face mill** (diameter at the bottom, edge height, lead angle, 0°
+  for a square shoulder, corner radius and body height; the editor shows the widest diameter that
+  follows) and the **Dovetail cutter** (diameter at the bottom, cutting height, the dovetail angle
+  between bottom and edge, corner radius and an optional neck). A flat end mill has a **Corner
+  chamfer**, a 45° chamfer at its corner (0 for none), which its outline and the simulation show;
+  toolpaths are laid out as for a sharp corner. Operations lay out a face mill with a lead angle as
+  a sharp-cornered cutter of its diameter (its theoretical corner: above the bottom it is wider, and
+  cuts into a wall beside it), one with a square shoulder as a bull-nose end mill, and a dovetail
+  cutter by its bottom diameter, like a slot cutter; 3D strategies do not take a dovetail cutter.
+  The simulation and the collision checks use the true outline. Face mills, dovetail mills and
+  probes in a Fusion export import as these types
+- Selecting an operation turns the view to the machine's isometric view in the operation's own axes,
+  so its tool axis is up: an operation turned over, or on the side of a 4th axis, is seen from the
+  tool's side, and one without an orientation as with Alt+7. The view turns only when another
+  operation is selected or the orientation changes. It can be turned off in Edit > Preferences >
+  General, **Orient the view to the selected toolpath** (#129)
+- The Simulation panel is laid out by what you do: Simulate (Cancel while it runs) and Close, with a
+  progress bar and a status line in words (collisions counted in red); playback, with the previous
+  and next operation around the operation list, the slider with **Move n of m**, step back, play,
+  step forward and the speed; then sections that fold and are remembered: **Collisions** (only when
+  there are any, counted in the title), **Show**, **Machine** (when the setup has one) and **Stock**
+  (its figures in a table). The simulation is unchanged
 - The Properties panel's **Model** page is in sections: what the model is (size, volume, faces,
   holes, the setups it is stock or a fixture of) in a box under its name; **Position** with the
   origin and rotation; **Turn and align** with one control per row, so the Apply button of an
@@ -292,9 +491,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   cleared) (#117)
 - 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
   tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
-  a sketch, the part's silhouette or the part's bounding box, machined inside or outside, with
-  the tool inside, centred on or outside the boundary and an offset. Finishing keeps its selected
-  faces as before
+  a sketch, the part's silhouette, the part's bounding box or the stock's (#162), machined inside
+  or outside, with the tool inside, centred on or outside the boundary and an offset. Finishing
+  keeps its selected faces as before
 - **Sketches**: Setup > New Sketch draws a boundary sketch on the flat face picked in the view
   (it follows the face) or on the setup's XY plane. Lines, rectangles, circles and arcs snap to
   points and to the model's flat faces; relations (horizontal, vertical, parallel, tangent, ...)
@@ -336,7 +535,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   **Toolpath trimmed to avoid workholding** (or **fixtures**), **Rapids raised over
   workholding** and **N holes skipped: workholding in the way** (was e.g. "kept 1 mm clear of the
   workholding: 1 stretch of cutting (109.5 mm) left out"), in the properties, `oxcam-cli
-  generate` and MCP (#119)
+  generate` and MCP (#119). Under **Avoid / trim** (#159) these warnings are no longer shown
+  (#174)
 - An operation's **Work offset** choice on the Orientation tab reads **Setup (G55)** (was "The
   setup's (G55)"), in line with **Setup WCS** (#117)
 
