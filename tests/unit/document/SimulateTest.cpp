@@ -1176,6 +1176,94 @@ TEST_CASE("chamfers are not gouges, in their setup and the next", "[document][si
     CHECK_FALSE(two.comparison->hasGouges());
 }
 
+TEST_CASE("chamfers at a tool orientation of their own are not gouges (#234)",
+          "[document][simulate][compare]") {
+    using namespace fixtures::block_pocket;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
+    const tooling::Tool tool =
+        testing::withPreset(tooling::makeChamferMill(1, 10.0, 0.0, degToRad(90.0), 50.0));
+    const cad::Model& model = *doc.model(modelId);
+    // The planar face across `axis` at `height` along it, facing along it.
+    const auto face = [&](const Vec3& axis, double height) {
+        ShapeRef ref;
+        for (const auto& f : cad::findPlanarFaces(model, axis)) {
+            if (f.facingUp && std::abs(f.height - height) < 1e-6) {
+                ref = {modelId, cad::SubShapeType::Face, f.face,
+                       cad::signatureOf(model, cad::SubShapeType::Face, f.face)};
+            }
+        }
+        REQUIRE(ref.index > 0);
+        return ref;
+    };
+    // On a 4th axis, a 1 mm chamfer round the side face at Y = kWidth, the tool along Y, and one
+    // round the bottom, the tool turned over: edges the model does not chamfer.
+    const ShapeRef side = face(Vec3::UnitY(), kWidth);
+    const ShapeRef bottom = face(-Vec3::UnitZ(), 0.0);
+    ::ocam::test::edit(doc).modify("chamfers", [&](Project& p) {
+        p.findSetup(setupId)->machine = "generic-4axis-vmc";
+        p.tools.tools.push_back(tool);
+        const auto chamfer = [&](const ShapeRef& ref, const ToolOrientation& orientation) {
+            Operation op;
+            op.name = "Chamfer";
+            op.type = "chamfer2d";
+            op.toolId = tool.id;
+            op.presetId = tool.presets.front().id;
+            op.geometry = {ref};
+            op.parameters = Json{{"width", 1.0}};
+            op.orientation = orientation;
+            p.findSetup(setupId)->operations.push_back(op);
+        };
+        chamfer(side, ToolOrientation{Vec3::UnitX(), Vec3::UnitY(), 0});
+        chamfer(bottom, ToolOrientation{Vec3::UnitX(), -Vec3::UnitZ(), 0});
+    });
+    const Setup& setup = *doc.project().findSetup(setupId);
+    for (const Operation& op : setup.operations) {
+        // The zones are in the operation's frame.
+        const std::vector<ChamferZone> zones = chamferZones(doc, setup, op);
+        REQUIRE(zones.size() == 1);
+        CHECK(zones.front().frame.isApprox(operationFrame(op), 1e-12));
+    }
+    SimulationOptions options;
+    options.resolution = 0.25;
+    const SetupSimulation sim = simulateSetup(doc, setupId, options, cancel, progress);
+    for (const OperationSimulation& os : sim.operations) {
+        INFO(os.error);
+        CHECK(os.error.empty());
+    }
+    REQUIRE_FALSE(sim.hasErrors());
+    REQUIRE(sim.comparison.has_value());
+    // The chamfers cut part material: gouges to a comparison that does not know they are meant.
+    const sim::Comparison plain =
+        sim::compareToPart(sim.finalStock(), sim.part, {options.tolerance});
+    REQUIRE(plain.hasGouges());
+    // Both, on the side and at the bottom.
+    const sim::DexelGrid& g = sim.finalStock().grid(2);
+    bool atSide = false;
+    bool atBottom = false;
+    for (int j = 0; j < g.nv(); ++j) {
+        for (int i = 0; i < g.nu(); ++i) {
+            const std::size_t idx = static_cast<std::size_t>(j) * g.nu() + i;
+            if (plain.gouge[idx] <= 0.0f) {
+                continue;
+            }
+            // Where the part material is missing, in the model's coordinates.
+            const Vec3 at = setup.wcs.toParent() * Vec3(g.u0() + (i + 0.5) * g.spacing(),
+                                                        g.v0() + (j + 0.5) * g.spacing(),
+                                                        static_cast<double>(plain.gougeLo[idx]));
+            atSide = atSide || at.y() > kWidth - 2.0;
+            atBottom = atBottom || at.z() < 2.0;
+        }
+    }
+    CHECK(atSide);
+    CHECK(atBottom);
+    CHECK_FALSE(sim.comparison->hasGouges());
+}
+
 TEST_CASE("a simulation goes on from the operations that did not change",
           "[document][simulate][resume]") {
     using namespace fixtures::block_pocket;

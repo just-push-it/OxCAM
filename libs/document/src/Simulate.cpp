@@ -73,35 +73,6 @@ bool positional(const Operation& op, const MachiningStep& step, const toolpath::
                        [&](const toolpath::Move& m) { return (m.axis - z).norm() < 1e-9; });
 }
 
-/// Chamfer zones moved with a pattern copy (DL-0121): turned about Z and moved, as the copy is;
-/// none when the copy tilts the tool.
-std::vector<ChamferZone> movedZones(std::vector<ChamferZone> zones, const Transform3& t) {
-    if ((t.linear().col(2) - Vec3::UnitZ()).norm() > 1e-9) {
-        return {};
-    }
-    const Eigen::Matrix2d turn = t.linear().topLeftCorner<2, 2>();
-    const Vec2 shift = t.translation().head<2>();
-    const auto movePolyline = [&](geom2d::Polyline& line) {
-        for (geom2d::Vertex& v : line.vertices()) {
-            v.p = turn * v.p + shift; // a turn keeps each arc's bulge
-        }
-    };
-    const auto moveRegions = [&](geom2d::Regions& regions) {
-        for (geom2d::Region& r : regions) {
-            movePolyline(r.outer);
-            for (geom2d::Polyline& h : r.holes) {
-                movePolyline(h);
-            }
-        }
-    };
-    for (ChamferZone& z : zones) {
-        moveRegions(z.outline);
-        moveRegions(z.band);
-        z.z += t.translation().z();
-    }
-    return zones;
-}
-
 /// Sorts per-ray intervals and merges those that overlap.
 void tidy(sim::IntervalList& list) {
     std::sort(list.begin(), list.end(),
@@ -191,9 +162,9 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
             continue;
         }
         std::vector<ChamferZone> zones = chamferZones(doc, setup, *op);
-        if (!os.instance.isApprox(Transform3::Identity(), 1e-12)) {
-            // A pattern's copy (DL-0121): the zones where the copy is; none where it tilts.
-            zones = movedZones(zones, os.instance);
+        for (ChamferZone& z : zones) {
+            // A pattern's copy (DL-0121): the zones where the copy is.
+            z.frame = os.instance * z.frame;
         }
         // A thread mill takes the thread out of a hole modelled at its tap drill: as a chamfer's
         // cut, all of it is meant, and not required of the stock.
@@ -207,22 +178,73 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
             after.nv() != grid.nv()) {
             continue;
         }
+        // Each zone in its frame (the operation's, #234): `toZone` takes the setup's WCS there.
         struct Band {
             geom2d::Regions area;
             double lo, hi;
+            Transform3 toZone;
+            bool upright; ///< The zone's Z is the setup's: a ray's Z only shifts in it.
+            /// A 3D edge break's edges (in the zone) and how far from them it reaches.
+            std::vector<std::vector<Vec3>> lines;
+            double reach = 0.0;
+            geom3d::Aabb3 near; ///< The lines' box grown by the reach.
+            bool contains(const Vec3& p) const {
+                const Vec3 q = toZone * p;
+                if (!lines.empty()) {
+                    return near.contains(q) &&
+                           std::any_of(lines.begin(), lines.end(),
+                                       [&](const auto& line) { return withinOf(line, q); });
+                }
+                return q.z() >= lo && q.z() <= hi &&
+                       std::any_of(area.begin(), area.end(), [&](const geom2d::Region& r) {
+                           return r.contains(q.head<2>());
+                       });
+            }
+            bool withinOf(const std::vector<Vec3>& line, const Vec3& q) const {
+                if (line.size() == 1) {
+                    return (q - line.front()).norm() <= reach;
+                }
+                for (std::size_t k = 0; k + 1 < line.size(); ++k) {
+                    const Vec3 d = line[k + 1] - line[k];
+                    const double len2 = d.squaredNorm();
+                    const double t =
+                        len2 > 0.0 ? std::clamp((q - line[k]).dot(d) / len2, 0.0, 1.0) : 0.0;
+                    if ((q - (line[k] + t * d)).norm() <= reach) {
+                        return true;
+                    }
+                }
+                return false;
+            }
         };
         std::vector<Band> bands;
         for (const ChamferZone& z : zones) {
-            if (!z.band.empty()) {
-                bands.push_back(
-                    {geom2d::offset(z.band, margin), z.z - z.depth - margin, z.z + margin});
-                continue;
+            Band b{{},
+                   z.z - z.depth - margin,
+                   z.z + margin,
+                   z.frame.inverse(),
+                   (z.frame.linear().col(2) - Vec3::UnitZ()).norm() < 1e-9};
+            if (!z.lines.empty()) {
+                b.upright = false; // sampled along the rays
+                b.lines = z.lines;
+                b.reach = z.width + margin;
+                for (const auto& line : z.lines) {
+                    for (const Vec3& v : line) {
+                        b.near.extend(v);
+                    }
+                }
+                b.near.min -= Vec3::Constant(b.reach);
+                b.near.max += Vec3::Constant(b.reach);
+            } else if (!z.band.empty()) {
+                b.area = geom2d::offset(z.band, margin);
+            } else {
+                const double reach = z.width + margin;
+                b.area = geom2d::subtract(geom2d::offset(z.outline, reach),
+                                          geom2d::offset(z.outline, -reach));
             }
-            const double reach = z.width + margin;
-            bands.push_back({geom2d::subtract(geom2d::offset(z.outline, reach),
-                                              geom2d::offset(z.outline, -reach)),
-                             z.z - z.depth - margin, z.z + margin});
+            bands.push_back(std::move(b));
         }
+        // Along a ray across a turned zone: samples a fraction of a spacing apart.
+        const double step = grid.spacing() / 4.0;
         if (out.size() != count) {
             out.assign(count, {});
         }
@@ -253,14 +275,40 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
                             list = sim::unite(list, removed);
                         }
                         for (const Band& b : bands) {
-                            if (std::none_of(
-                                    b.area.begin(), b.area.end(),
-                                    [&](const geom2d::Region& r) { return r.contains(p); })) {
-                                continue;
+                            sim::IntervalList span;
+                            if (b.upright) {
+                                // The zone's heights on this ray, if it lies in the zone's area.
+                                const Vec3 q = b.toZone * Vec3(p.x(), p.y(), 0.0);
+                                if (std::none_of(b.area.begin(), b.area.end(),
+                                                 [&](const geom2d::Region& r) {
+                                                     return r.contains(q.head<2>());
+                                                 })) {
+                                    continue;
+                                }
+                                span = {{static_cast<float>(b.lo - q.z()),
+                                         static_cast<float>(b.hi - q.z())}};
+                            } else {
+                                // The removed material's samples in the zone.
+                                for (const sim::Interval& in : removed) {
+                                    const double lo = static_cast<double>(in.lo);
+                                    const double hi = static_cast<double>(in.hi);
+                                    const int n =
+                                        std::max(1, static_cast<int>(std::ceil((hi - lo) / step)));
+                                    const double d = (hi - lo) / n;
+                                    for (int m = 0; m <= n; ++m) {
+                                        const double z = lo + m * d;
+                                        if (b.contains(Vec3(p.x(), p.y(), z))) {
+                                            span.push_back({static_cast<float>(z - d),
+                                                            static_cast<float>(z + d)});
+                                        }
+                                    }
+                                }
+                                if (span.empty()) {
+                                    continue;
+                                }
+                                tidy(span);
                             }
-                            const sim::IntervalList within = sim::intersect(
-                                removed, {{static_cast<float>(b.lo), static_cast<float>(b.hi)}});
-                            list = sim::unite(list, within);
+                            list = sim::unite(list, sim::intersect(removed, span));
                         }
                     }
                 }

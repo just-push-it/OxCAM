@@ -428,6 +428,46 @@ TEST_CASE("part comparison and display mesh", "[sim][compare]") {
           tinted.colours.end());
 }
 
+TEST_CASE("gouges at two heights colour only themselves, not the surface between (#234)",
+          "[sim][compare]") {
+    // The part 1 mm deeper than the stock: its bottom is missing everywhere. A plunge at the
+    // wall X = 0 takes 1 mm off the top as well: the rays there miss part material at the
+    // bottom and at the top, and the wall between them is not gouged.
+    const geom3d::Mesh part = boxMesh(box({0, 0, -1}, {20, 20, 20}));
+    Stock s = Stock::box(box({0, 0, 0}, {20, 20, 20}), 0.25);
+    const PartReference prepared = preparePart(s, part);
+    PathWriter w({0, 10, 30});
+    w.line({0, 10, 19}).rapid({0, 10, 30});
+    simulateToolpath(s, flat(4), w.path);
+    const Comparison c = compareToPart(s, prepared);
+    REQUIRE(c.hasGouges());
+
+    // Display cells of several rays, as in the viewer: the rays at the wall itself have no part
+    // material that must remain (the tolerance), those further in do.
+    StockDisplay display(DisplayOptions{20, 2.0});
+    display.update(s, &prepared, 0, true);
+    int redTop = 0, redBottom = 0, redBetween = 0, wallBetween = 0;
+    for (const auto& chunk : display.chunks()) {
+        if (!chunk) {
+            continue;
+        }
+        for (std::size_t v = 0; v < chunk->positions.size(); ++v) {
+            const auto& p = chunk->positions[v];
+            const bool red = chunk->colours[v][0] > 120 && chunk->colours[v][1] < 80;
+            if (p[0] < 0.3f && p[1] > 8.0f && p[1] < 12.0f && p[2] > 5.0f && p[2] < 15.0f) {
+                ++wallBetween; // on the wall below the plunge, halfway up
+                redBetween += red ? 1 : 0;
+            }
+            redTop += red && p[2] > 18.0f ? 1 : 0;
+            redBottom += red && p[2] < 1.0f ? 1 : 0;
+        }
+    }
+    CHECK(redTop > 0);
+    CHECK(redBottom > 0);
+    CHECK(wallBetween > 0);
+    CHECK(redBetween == 0);
+}
+
 // Hidden from the default run (and from CTest's discovery): it measures time, so CTest runs it on
 // its own (tests/unit/sim/CMakeLists.txt) instead of next to other tests.
 TEST_CASE("simulation throughput", "[.][sim][perf]") {
