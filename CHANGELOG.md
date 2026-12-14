@@ -216,6 +216,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- On a rotary operation's Heights tab, the **Front** and **Back** rings are labelled like the
+  heights: white text on a box in the ring's colour, with the limit's position ("Front 12.500"),
+  so they read over the model and the dashed lines (#272)
 - **Holders from your libraries, and the Libraries menu** (#257). A project tool's **Holder** box
   ends with **From library…**, which lists the holders of your tool libraries that fit the tool;
   the one chosen is copied into the project (once) and the tool takes it, one undo step with the

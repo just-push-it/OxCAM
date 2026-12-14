@@ -46,6 +46,24 @@ bool sameTransforms(const std::vector<Transform3>& a, const std::vector<Transfor
            });
 }
 
+/// A label over everything that reads over the model and the lines: white text on an opaque box
+/// of `colour`, two spaces either side, its left edge at `at` and centred on it vertically. The
+/// heights (#195) and the rotary limits (#272) look alike this way.
+occ::handle<AIS_TextLabel> overlayLabel(const Vec3& at, const std::string& text,
+                                        std::uint32_t colour, double height) {
+    occ::handle<AIS_TextLabel> label = new AIS_TextLabel();
+    label->SetPosition(gp_Pnt(at.x(), at.y(), at.z()));
+    label->SetHJustification(Graphic3d_HTA_LEFT);
+    label->SetVJustification(Graphic3d_VTA_CENTER);
+    label->SetHeight(height);
+    label->SetColor(Quantity_Color(1.0, 1.0, 1.0, Quantity_TOC_sRGB));
+    label->SetDisplayType(Aspect_TODT_SUBTITLE);
+    label->SetColorSubTitle(quantity(colour));
+    label->SetZLayer(Graphic3d_ZLayerId_Topmost);
+    label->SetText(TCollection_ExtendedString(("  " + text + "  ").c_str(), true));
+    return label;
+}
+
 } // namespace
 
 occ::handle<V3d_Viewer> makeViewer(const occ::handle<Graphic3d_GraphicDriver>& driver) {
@@ -339,17 +357,8 @@ void Scene::setLimitRings(const std::vector<LimitRing>& rings) {
         context_->SetLocation(lines, TopLoc_Location(toTrsf(viewFromProject_)));
         limitPrs_.push_back(lines);
         if (!ring.label.empty()) {
-            occ::handle<AIS_TextLabel> label = new AIS_TextLabel();
-            const Vec3 p = at(ring.radius * 1.08, 0);
-            label->SetPosition(gp_Pnt(p.x(), p.y(), p.z()));
-            label->SetHJustification(Graphic3d_HTA_LEFT);
-            label->SetVJustification(Graphic3d_VTA_BOTTOM);
-            label->SetHeight(14.0);
-            label->SetColor(quantity(colour));
-            label->SetDisplayType(Aspect_TODT_SHADOW);
-            label->SetColorSubTitle(Quantity_Color(0.0, 0.0, 0.0, Quantity_TOC_sRGB));
-            label->SetZLayer(Graphic3d_ZLayerId_Topmost);
-            label->SetText(TCollection_ExtendedString(ring.label.c_str(), true));
+            occ::handle<AIS_InteractiveObject> label =
+                overlayLabel(ring.labelAt, ring.label, colour, 13.0);
             context_->Display(label, 0, -1, false);
             context_->Deactivate(label);
             context_->SetLocation(label, TopLoc_Location(toTrsf(viewFromProject_)));
@@ -386,18 +395,8 @@ void Scene::setHeightPlanes(const std::vector<HeightPlane>& planes) {
         context_->SetLocation(lines, TopLoc_Location(toTrsf(viewFromProject_)));
         heightPrs_.push_back(lines);
         if (!plane.label.empty()) {
-            occ::handle<AIS_TextLabel> label = new AIS_TextLabel();
-            label->SetPosition(gp_Pnt(plane.labelAt.x(), plane.labelAt.y(), plane.labelAt.z()));
-            label->SetHJustification(Graphic3d_HTA_LEFT);
-            label->SetVJustification(Graphic3d_VTA_CENTER);
-            label->SetHeight(plane.emphasized ? 16.0 : 13.0);
-            // An overlay that reads over the model and the lines: white text on an opaque box of
-            // the plane's own colour, two spaces either side.
-            label->SetColor(Quantity_Color(1.0, 1.0, 1.0, Quantity_TOC_sRGB));
-            label->SetDisplayType(Aspect_TODT_SUBTITLE);
-            label->SetColorSubTitle(quantity(plane.colour));
-            label->SetZLayer(Graphic3d_ZLayerId_Topmost);
-            label->SetText(TCollection_ExtendedString(("  " + plane.label + "  ").c_str(), true));
+            occ::handle<AIS_InteractiveObject> label = overlayLabel(
+                plane.labelAt, plane.label, plane.colour, plane.emphasized ? 16.0 : 13.0);
             context_->Display(label, 0, -1, false);
             context_->Deactivate(label);
             context_->SetLocation(label, TopLoc_Location(toTrsf(viewFromProject_)));
