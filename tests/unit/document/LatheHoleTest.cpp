@@ -960,6 +960,52 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
         REQUIRE_FALSE(out.ok());
         CHECK_THAT(out.errors.front(), ContainsSubstring("live tool speed"));
     }
+    SECTION("set to exactly the live tool max, in rpm, it posts (#267)") {
+        // The live tool max as the machine library reads it, and each live operation's speed
+        // typed in rpm as the operation's speeds and feeds store it: a surface speed at the tool's
+        // diameter, which divides back to a few ulps above the max for some diameters.
+        constexpr double kRpm = 3000.0;
+        machine::Machine at = machine::genericLatheLiveY();
+        at.id = "live-3000";
+        at.liveMaxSpindle = kRpm / 60.0;
+        ::ocam::test::edit(f.doc).modify("machine", [&](Project& p) {
+            p.machines.push_back(at);
+            p.setups.front().machine = at.id;
+            for (Operation& op : p.setups.front().operations) {
+                if (op.parameters.value("live_tool", false) && op.toolId) {
+                    const tooling::Tool* tool = p.tools.findTool(*op.toolId);
+                    REQUIRE(tool);
+                    op.presetOverrides.surfaceSpeed = kRpm / 60.0 * kPi * tool->mill.diameter;
+                }
+            }
+        });
+        bool aboveBitwise = false;
+        int live = 0;
+        for (std::size_t k = 0; k < f.setup().operations.size(); ++k) {
+            const toolpath::Toolpath tp = f.generate(k);
+            if (tp.live) {
+                ++live;
+                CHECK(tp.spindleSpeed * 60.0 == Catch::Approx(kRpm));
+                aboveBitwise = aboveBitwise || tp.spindleSpeed > at.liveMaxSpindle;
+            }
+        }
+        CHECK(live >= 3);
+        // The case of the issue: one of them comes out above the max in rev/s.
+        CHECK(aboveBitwise);
+        const auto out = post("haas-lathe");
+        INFO((out.errors.empty() ? std::string() : out.errors.front()));
+        CHECK(out.ok());
+        CHECK_THAT(out.gcode, ContainsSubstring("M133 P3000"));
+
+        // 1 rpm above it is refused, and the message tells the two apart.
+        ::ocam::test::edit(f.doc).modify(
+            "machine", [&](Project& p) { p.machines.back().liveMaxSpindle = (kRpm - 1.0) / 60.0; });
+        const auto over = post("haas-lathe");
+        REQUIRE_FALSE(over.ok());
+        CHECK_THAT(over.errors.front(),
+                   ContainsSubstring("live tool speed 3000 rpm is above the machine's live tool "
+                                     "max 2999 rpm"));
+    }
     SECTION("a generic post asks for the machine's codes") {
         const auto out = post("fanuc-generic-lathe");
         REQUIRE_FALSE(out.ok());
