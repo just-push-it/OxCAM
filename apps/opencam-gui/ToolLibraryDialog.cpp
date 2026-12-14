@@ -2783,7 +2783,8 @@ ToolLibraryDialog::libraryHoldersFor(const tooling::Tool& tool) const {
     }
     for (const tooling::ToolLibrary& library : libraries_()) {
         for (const tooling::Holder& h : library.holders) {
-            if (seen.insert(h.id).second && tooling::holderMismatches(tool, h).empty()) {
+            // A copy that does not fit leaves the id to another library's copy that does.
+            if (tooling::holderMismatches(tool, h).empty() && seen.insert(h.id).second) {
                 found.emplace_back(h, library.name.empty() ? tr("(unnamed)") : qs(library.name));
             }
         }

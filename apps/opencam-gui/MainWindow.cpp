@@ -2468,66 +2468,70 @@ void MainWindow::openToolLibraryWindow(bool project,
             QString missing;       // the highlighted preset the project's tool lacks
             bool fallback = false; // the operation took the tool's first preset instead
             int holdersAdded = 0;  // those the project did not have
-            changeProject(forOperation    ? "Use library tool"
-                          : tools.empty() ? "Add holders to project"
-                                          : "Add tools to project",
-                          [&](document::Project& p) {
-                              for (const auto& h : holders) {
-                                  if (!p.tools.findHolder(h.id)) {
-                                      p.tools.holders.push_back(h);
-                                      ++holdersAdded;
+            const bool changed =
+                changeProject(forOperation    ? "Use library tool"
+                              : tools.empty() ? "Add holders to project"
+                                              : "Add tools to project",
+                              [&](document::Project& p) {
+                                  for (const auto& h : holders) {
+                                      if (!p.tools.findHolder(h.id)) {
+                                          p.tools.holders.push_back(h);
+                                          ++holdersAdded;
+                                      }
                                   }
-                              }
-                              for (const auto& t : tools) {
-                                  if (p.tools.findTool(t.id)) {
-                                      continue;
+                                  for (const auto& t : tools) {
+                                      if (p.tools.findTool(t.id)) {
+                                          continue;
+                                      }
+                                      tooling::Tool copy = t;
+                                      copy.folder.clear(); // folders organize a library
+                                      // A library tool with no number (0), or with one the project
+                                      // has, gets the next free one.
+                                      if (const auto* clash = p.tools.findToolByNumber(copy.number);
+                                          copy.number < 1 || (clash && clash->id != copy.id)) {
+                                          copy.number = p.tools.nextFreeNumber();
+                                      }
+                                      p.tools.tools.push_back(std::move(copy));
                                   }
-                                  tooling::Tool copy = t;
-                                  copy.folder.clear(); // folders organize a library
-                                  // A library tool with no number (0), or with one the project
-                                  // has, gets the next free one.
-                                  if (const auto* clash = p.tools.findToolByNumber(copy.number);
-                                      copy.number < 1 || (clash && clash->id != copy.id)) {
-                                      copy.number = p.tools.nextFreeNumber();
+                                  document::Operation* op =
+                                      forOperation ? p.findOperation(*forOperation) : nullptr;
+                                  if (!op) {
+                                      return;
                                   }
-                                  p.tools.tools.push_back(std::move(copy));
-                              }
-                              document::Operation* op =
-                                  forOperation ? p.findOperation(*forOperation) : nullptr;
-                              if (!op) {
-                                  return;
-                              }
-                              for (const auto& picked : tools) {
-                                  // The project's tool of that id: the copy, or the one the
-                                  // project already had (which it keeps).
-                                  const tooling::Tool* t = p.tools.findTool(picked.id);
-                                  if (!t || !PropertyPanel::toolSuitsOperation(op->type, *t)) {
-                                      continue;
+                                  for (const auto& picked : tools) {
+                                      // The project's tool of that id: the copy, or the one the
+                                      // project already had (which it keeps).
+                                      const tooling::Tool* t = p.tools.findTool(picked.id);
+                                      if (!t || !PropertyPanel::toolSuitsOperation(op->type, *t)) {
+                                          continue;
+                                      }
+                                      // The tool's first preset until another is chosen, and
+                                      // its Live tool.
+                                      document::assignTool(*op, *t);
+                                      chosen = QString::fromStdString(t->name);
+                                      // The preset highlighted in the library, when it is this
+                                      // tool's and the project's tool has it (#181). A project that
+                                      // had the tool keeps its own presets: without that one, the
+                                      // first stays.
+                                      const tooling::CuttingPreset* highlighted =
+                                          preset ? picked.findPreset(*preset) : nullptr;
+                                      const QString name =
+                                          highlighted && !highlighted->name.empty()
+                                              ? QString::fromStdString(highlighted->name)
+                                              : tr("(unnamed)");
+                                      if (highlighted && t->findPreset(*preset)) {
+                                          op->presetId = *preset;
+                                          presetName = name;
+                                      } else if (highlighted) {
+                                          missing = name;
+                                          fallback = !t->presets.empty();
+                                      }
+                                      break;
                                   }
-                                  // The tool's first preset until another is chosen, and
-                                  // its Live tool.
-                                  document::assignTool(*op, *t);
-                                  chosen = QString::fromStdString(t->name);
-                                  // The preset highlighted in the library, when it is this
-                                  // tool's and the project's tool has it (#181). A project that
-                                  // had the tool keeps its own presets: without that one, the
-                                  // first stays.
-                                  const tooling::CuttingPreset* highlighted =
-                                      preset ? picked.findPreset(*preset) : nullptr;
-                                  const QString name =
-                                      highlighted && !highlighted->name.empty()
-                                          ? QString::fromStdString(highlighted->name)
-                                          : tr("(unnamed)");
-                                  if (highlighted && t->findPreset(*preset)) {
-                                      op->presetId = *preset;
-                                      presetName = name;
-                                  } else if (highlighted) {
-                                      missing = name;
-                                      fallback = !t->presets.empty();
-                                  }
-                                  break;
-                              }
-                          });
+                              });
+            if (!changed) {
+                return; // refused, with a message saying why: nothing was added
+            }
             if (forOperation) {
                 QString message;
                 if (chosen.isEmpty()) {

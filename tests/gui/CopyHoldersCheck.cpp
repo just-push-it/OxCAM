@@ -15,7 +15,9 @@
 #include <QAction>
 #include <QApplication>
 #include <QDir>
+#include <QMessageBox>
 #include <QPushButton>
+#include <QStatusBar>
 #include <QTimer>
 #include <QTreeWidget>
 #include <algorithm>
@@ -31,6 +33,7 @@ using test::ToolLibraryDialogProbe;
 
 const QString kA = QStringLiteral("Shop holder A");
 const QString kB = QStringLiteral("Shop holder B");
+const QString kBroken = QStringLiteral("Shop holder with a bad gauge line");
 
 class Check {
 public:
@@ -89,7 +92,10 @@ int checkCopyHolders(MainWindow& window, const QString& directory) {
     library.name = "Holder shop";
     const tooling::Holder a = tooling::makeHolder(kA.toStdString(), {});
     const tooling::Holder b = tooling::makeHolder(kB.toStdString(), {});
-    library.holders = {a, b};
+    // A holder the project refuses: its gauge line is above its outline.
+    tooling::Holder broken = tooling::makeHolder(kBroken.toStdString(), {});
+    broken.gaugeLine = 1.0e6;
+    library.holders = {a, b, broken};
     const std::filesystem::path file(
         dir.filePath(QStringLiteral("shop.ocamtools")).toStdU16String());
     try {
@@ -136,6 +142,24 @@ int checkCopyHolders(MainWindow& window, const QString& directory) {
         copy->click();
         check.expect(project(window) == afterB,
                      QStringLiteral("copied again: nothing changes, nothing is duplicated"));
+
+        // A holder the project refuses: the warning says why, and no "Added" follows it.
+        check.expect(probe.selectHoldersNamed({kBroken}),
+                     QStringLiteral("the holder with a bad gauge line selected"));
+        window.statusBar()->clearMessage();
+        bool warned = false;
+        QTimer::singleShot(200, &dialog, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                warned = true;
+                box->close();
+            }
+        });
+        copy->click();
+        const QString status = window.statusBar()->currentMessage();
+        check.expect(warned, QStringLiteral("a refused copy shows a warning"));
+        check.expect(project(window) == afterB, QStringLiteral("a refused copy changes nothing"));
+        check.expect(!status.startsWith(QStringLiteral("Added")),
+                     QStringLiteral("a refused copy reports no holder added: \"%1\"").arg(status));
         dialog.grab().save(dir.filePath(QStringLiteral("copy_holders.png")));
     });
     check.expect(shown, QStringLiteral("the tool library window shows the library"));

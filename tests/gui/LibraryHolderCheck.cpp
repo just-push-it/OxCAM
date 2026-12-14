@@ -33,6 +33,8 @@ using test::ToolLibraryDialogProbe;
 const QString kFromLibrary = QStringLiteral("From library…");
 const QString kChuck = QStringLiteral("Library collet chuck");
 const QString kShank = QStringLiteral("Library turning shank");
+const QString kMismatched = QStringLiteral("Turning copy of a shared holder");
+const QString kShared = QStringLiteral("Second shop chuck");
 
 class Check {
 public:
@@ -80,17 +82,31 @@ int checkLibraryHolder(MainWindow& window, const QString& directory) {
     tooling::Holder chuck = tooling::makeHolder(kChuck.toStdString(), {});
     tooling::Holder shank = tooling::makeTurningStick({});
     shank.name = kShank.toStdString();
-    library.holders = {chuck, shank};
+    // A holder id two libraries have (Save As keeps ids): the first library's copy is for
+    // turning tools, the second's for milling tools. The chooser offers the one that fits.
+    tooling::Holder mismatched = tooling::makeTurningStick({});
+    mismatched.name = kMismatched.toStdString();
+    library.holders = {chuck, shank, mismatched};
+    tooling::ToolLibrary second;
+    second.id = Uuid::generate();
+    second.name = "Second shop";
+    tooling::Holder shared = tooling::makeHolder(kShared.toStdString(), {});
+    shared.id = mismatched.id;
+    second.holders = {shared};
     const std::filesystem::path file(
         dir.filePath(QStringLiteral("holders.ocamtools")).toStdU16String());
+    const std::filesystem::path secondFile(
+        dir.filePath(QStringLiteral("second.ocamtools")).toStdU16String());
     try {
         tooling::saveToolLibrary(library, file);
+        tooling::saveToolLibrary(second, secondFile);
     } catch (const Error& e) {
         check.expect(false,
                      QStringLiteral("the library is written: ") + QString::fromUtf8(e.what()));
         return 1;
     }
     ToolLibraries::add(file);
+    ToolLibraries::add(secondFile);
 
     const document::Project before = project(window);
     const auto milling =
@@ -138,6 +154,9 @@ int checkLibraryHolder(MainWindow& window, const QString& directory) {
                          QStringLiteral("the chooser lists the milling holder, not the turning "
                                         "one: [%1]")
                              .arg(names.join(QStringLiteral(" | "))));
+            check.expect(names.contains(kShared) && !names.contains(kMismatched),
+                         QStringLiteral("of a holder two libraries have, the chooser lists the "
+                                        "copy that fits"));
             chooser->grab().save(dir.filePath(QStringLiteral("library_holder_chooser.png")));
             auto* list = chooser->findChild<QTreeWidget*>(QStringLiteral("libraryHolders"));
             const auto found = list->findItems(kChuck, Qt::MatchExactly, 0);
