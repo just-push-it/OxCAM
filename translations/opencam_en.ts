@@ -6242,7 +6242,7 @@ Open its page on GitHub to download it?</source>
     <message numerus="yes">
         <source>Delete the folder&apos;s %n operations too, or keep them where the folder was?</source>
         <translation>
-            <numerusform>Delete the folder&apos;s operation too, or keep it where the folder was?</numerusform>
+            <numerusform>Delete the folder&apos;s %n operation too, or keep it where the folder was?</numerusform>
             <numerusform>Delete the folder&apos;s %n operations too, or keep them where the folder was?</numerusform>
         </translation>
     </message>
