@@ -46,8 +46,11 @@ OperationPattern patternFromJson(const Json& json);
 Json sketchToJson(const Sketch& sketch);
 Sketch sketchFromJson(const Json& json);
 /// Migrates, validates (project and embedded tool library schemas) and converts.
-/// Throws ocam::Error (Parse / Unsupported).
-Project projectFromJson(Json doc, std::string_view sourceName = "project.json");
+/// Throws ocam::Error (Parse / Unsupported). `notes`, when given, gets what reading an older
+/// file changed that the user should check, one sentence each (an operation that now cuts
+/// otherwise, say): said once, as the file is opened.
+Project projectFromJson(Json doc, std::string_view sourceName = "project.json",
+                        std::vector<std::string>* notes = nullptr);
 
 struct ArchiveContents {
     std::string projectJson;

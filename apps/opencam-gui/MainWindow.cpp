@@ -2050,6 +2050,22 @@ void MainWindow::openProject(const QString& path) {
             view_->fitAll();
             RecentProjects::add(path);
             statusBar()->showMessage(tr("Opened %1").arg(QFileInfo(path).fileName()));
+            // What reading an older file changed that the user should check, said once
+            // (DL-0097): not blocking the window.
+            if (const auto& notes = doc_->openNotes(); !notes.empty()) {
+                QStringList lines;
+                for (const std::string& n : notes) {
+                    lines << QString::fromStdString(n);
+                }
+                auto* box = new QMessageBox(QMessageBox::Warning, tr("Check these operations"),
+                                            tr("Opening %1 changed what these operations cut:")
+                                                .arg(QFileInfo(path).fileName()),
+                                            QMessageBox::Ok, this);
+                box->setObjectName(QStringLiteral("openNotes"));
+                box->setInformativeText(lines.join(QStringLiteral("\n\n")));
+                box->setAttribute(Qt::WA_DeleteOnClose);
+                box->open();
+            }
             emit loadFinished(true);
         });
 }
@@ -2538,8 +2554,7 @@ void MainWindow::openToolLibraryWindow(bool project,
                                       if (!t || !PropertyPanel::toolSuitsOperation(op->type, *t)) {
                                           continue;
                                       }
-                                      // The tool's first preset until another is chosen, and
-                                      // its Live tool.
+                                      // The tool's first preset until another is chosen.
                                       document::assignTool(*op, *t);
                                       chosen = QString::fromStdString(t->name);
                                       // The preset highlighted in the library, when it is this

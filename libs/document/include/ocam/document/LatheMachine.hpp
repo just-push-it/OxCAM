@@ -53,22 +53,15 @@ struct TurretLoad {
 TurretLoad turretLoad(const Document& doc, const Setup& setup, const machine::Machine& machine,
                       const std::map<Uuid, int>* quadrants = nullptr);
 
-/// Whether `tool` turns in `setup`, as a live tool: an enabled operation of the setup with it
-/// drives it (liveDrive), so a driven holder is what it wants even where another operation
-/// leaves it still. When none uses it (it rides along): a hole tool's Live setting says; a
-/// milling cutter turns; a turning tool, a bar puller or a probe does not.
-bool toolDriven(const Setup& setup, const tooling::Tool& tool);
-
-/// A tool that turns (`driven`) or not, in `block` on `station`: one sentence when the block is
-/// the other kind of holder, a driven tool in a static holder or a still one in a driven (live)
-/// holder (#278). None when they agree.
+/// `tool` in `block` on `station`: one sentence when the block is the other kind of holder, a
+/// live tool (tooling::isLive, the tool's own setting) in a static holder or a static one in a
+/// driven (live) holder, which takes live tools only (#278). None when they agree.
 std::optional<std::string> holderMismatch(const LatheFitting& block, int station,
-                                          const tooling::Tool& tool, bool driven);
+                                          const tooling::Tool& tool);
 
-/// holderMismatch for an operation of a lathe setup: its tool (driven as toolDriven says, as the
-/// turret judges it) in the block on its tool's station. None without a tool, a block there, or
-/// a mismatch. The operation's toolpath says it each time it is handed out (not kept with it),
-/// so generating and posting say it.
+/// holderMismatch for an operation of a lathe setup: its tool in the block on its tool's
+/// station. None without a tool, a block there, or a mismatch. The operation's toolpath says it
+/// each time it is handed out (not kept with it), so generating and posting say it.
 std::optional<std::string> operationHolderMismatch(const Project& project, const Setup& setup,
                                                    const Operation& op);
 

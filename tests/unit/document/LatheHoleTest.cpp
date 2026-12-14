@@ -245,13 +245,15 @@ TEST_CASE("what a lathe cannot do on its axis is refused", "[document][lathe][ho
                    {drill(2, 16.0),
                     document::testing::withPreset(tooling::makeFlatEndMill(3, 10.0, 20.0, 60.0))});
     SECTION("thread milling, on a machine without live tooling") {
-        CHECK_THROWS_WITH(f.generate(f.add("threadmill", 0)), ContainsSubstring("live tooling"));
+        CHECK_THROWS_WITH(f.generate(f.add("threadmill", 1)), ContainsSubstring("live tooling"));
+        // With a static tool it is the tool that is refused first (DL-0097).
+        CHECK_THROWS_WITH(f.generate(f.add("threadmill", 0)), ContainsSubstring("not a live tool"));
     }
     SECTION("helical boring") {
         CHECK_THROWS_WITH(f.generate(f.add("bore", 1)), ContainsSubstring("live tooling"));
     }
-    SECTION("a mill in a drilling operation") {
-        CHECK_THROWS_WITH(f.generate(f.add("drill", 1)), ContainsSubstring("needs a drill"));
+    SECTION("a mill in a drilling operation: always live, so not on the spindle's axis") {
+        CHECK_THROWS_WITH(f.generate(f.add("drill", 1)), ContainsSubstring("no live tooling"));
     }
     SECTION("selected faces") {
         const Uuid id = f.add("drill", 0);
@@ -790,9 +792,10 @@ struct LiveFixture {
         ::ocam::test::edit(doc).modify("machine",
                                        [&](Project& p) { p.setups.front().machine = id; });
     }
+    /// The Live tool of operation k's tool: what turns is the tool's (DL-0097).
     void live(std::size_t k, bool value) {
         ::ocam::test::edit(doc).modify("live tool", [&](Project& p) {
-            p.setups.front().operations[k].parameters["live_tool"] = value;
+            p.tools.findTool(*p.setups.front().operations[k].toolId)->live = value;
         });
     }
 };
@@ -828,7 +831,7 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
         }
         CHECK(feeds);
     }
-    SECTION("the choice is the operation's: nothing makes it") {
+    SECTION("the choice is the tool's: nothing makes it") {
         // Set to the spindle, a hole off the axis is refused, naming the setting.
         ::ocam::test::edit(f.doc).modify("faces", [&](Project& p) {
             Operation& op = p.setups.front().operations[kCross];
@@ -872,6 +875,7 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
     SECTION("a live tool taps") {
         tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 8, 7.0);
         tap.mill.threadPitch = 1.0;
+        tap.live = true;
         ::ocam::test::edit(f.doc).modify("tap", [&](Project& p) {
             p.tools.tools.push_back(tap);
             Operation op;
@@ -879,7 +883,7 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
             op.type = "tap";
             op.toolId = tap.id;
             op.presetId = tap.presets.front().id;
-            op.parameters = Json{{"live_tool", true}};
+            op.parameters = Json::object();
             op.heights = defaultHeights(op);
             p.setups.front().operations.push_back(op);
         });
@@ -905,13 +909,15 @@ TEST_CASE("the spindle drills on its axis; a live tool only the holes selected",
     centre.presets = {tooling::defaultPreset(centre)};
     const auto onAxis = [&](LiveFixture& g, bool live) {
         ::ocam::test::edit(g.doc).modify("hole", [&](Project& p) {
-            p.tools.tools.push_back(centre);
+            tooling::Tool drill = centre;
+            drill.live = live;
+            p.tools.tools.push_back(drill);
             Operation op;
             op.name = "On the axis";
             op.type = "drill";
             op.toolId = centre.id;
             op.presetId = centre.presets.front().id;
-            op.parameters = Json{{"live_tool", live}};
+            op.parameters = Json::object();
             op.heights = defaultHeights(op);
             op.heights.bottom = document::testing::belowHoleTop(10.0);
             p.setups.front().operations.push_back(op);
@@ -972,9 +978,8 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
             p.machines.push_back(at);
             p.setups.front().machine = at.id;
             for (Operation& op : p.setups.front().operations) {
-                if (op.parameters.value("live_tool", false) && op.toolId) {
-                    const tooling::Tool* tool = p.tools.findTool(*op.toolId);
-                    REQUIRE(tool);
+                const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+                if (tool && tooling::isLive(*tool) && isHoleOperation(op.type)) {
                     op.presetOverrides.surfaceSpeed = kRpm / 60.0 * kPi * tool->mill.diameter;
                 }
             }
@@ -1038,6 +1043,7 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
                 tooling::Tool tap = tooling::makeDefaultTool(
                     tooling::ToolType::Tap, 10 + static_cast<int>(from), from == 2 ? 7.0 : 9.0);
                 tap.mill.threadPitch = 1.0;
+                tap.live = true;
                 p.tools.tools.push_back(tap);
                 Operation op = p.setups.front().operations[from];
                 op.id = Uuid::generate();
@@ -1045,7 +1051,7 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
                 op.type = "tap";
                 op.toolId = tap.id;
                 op.presetId = tap.presets.front().id;
-                op.parameters = Json{{"live_tool", true}};
+                op.parameters = Json::object();
                 op.geometry.clear();
                 p.setups.front().operations.push_back(op);
             }

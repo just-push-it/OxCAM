@@ -18,7 +18,6 @@
 #include <ocam/foundation/Units.hpp>
 #include <ocam/machine/Turret.hpp>
 #include <ocam/post/Engine.hpp>
-#include <ocam/strategies/Common.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -1307,8 +1306,9 @@ TEST_CASE("live tools sit on the axis of their block, a block driven or not",
         ::ocam::test::edit(f.doc).modify("Turning tool in a unit", [&](Project& p) {
             p.findSetup(f.setupId)->turretBlocks.push_back({1, radial.fitting.id});
         });
-        CHECK(said("'Turn' does not turn (it is not a live tool), and the block on station 1, "
-                   "'Radial milling unit', is a driven (live) tool holder"));
+        CHECK(said("'Turn' is a static tool, and the block on station 1, 'Radial milling unit', "
+                   "is a driven (live) tool holder, which takes live tools only: choose a static "
+                   "holder"));
         // Generating says it on the operation's toolpath, so posting does too.
         const Operation& face = setup().operations.front();
         const auto why = operationHolderMismatch(f.doc.project(), setup(), face);
@@ -1345,23 +1345,29 @@ TEST_CASE("live tools sit on the axis of their block, a block driven or not",
         CHECK(toolpathInputKey(f.doc, setup(), setup().operations.front()) == key);
         CHECK_FALSE(mentions(handed(), "holder"));
     }
-    SECTION("a tool some operations drive and others leave still: judged by the tool") {
-        // A drill drilling live off the axis and standing still on it: a driven holder holds it
-        // for both, and a static one is wrong for both. Turret and toolpaths say the same.
+    SECTION("one rule, the tool's Live tool, for the turret and every operation") {
+        // A drill drilling twice from station 3, in a driven block (MZW20): live or static is
+        // the tool's own setting (DL-0097), so both operations are what it is, and the turret
+        // and the toolpaths say the same.
         ::ocam::test::edit(f.doc).modify("Two drillings", [&](Project& p) {
             Setup& s = *p.findSetup(f.setupId);
             s.turret.clear();
-            for (const bool live : {true, false}) {
+            for (const char* name : {"Cross holes", "Centre hole"}) {
                 Operation op;
-                op.name = live ? "Cross holes" : "Centre hole";
+                op.name = name;
                 op.type = "drill";
                 op.toolId = drillId;
                 op.parameters = Json::object();
-                op.parameters[std::string(strategies::kLiveToolKey)] = live;
                 s.operations.push_back(op);
             }
-            p.tools.findTool(drillId)->live = false; // what the operations say counts
+            p.tools.findTool(drillId)->live = false;
         });
+        FittingPackage unit = axial;
+        unit.fitting.id = Uuid::generate();
+        unit.fitting.name = "MZW20";
+        unit.fitting.driven = true;
+        f.doc.useFitting(unit);
+        blocks(unit.fitting.id, axial.fitting.id);
         const auto drillings = [&] {
             std::vector<const Operation*> out;
             for (const Operation& op : setup().operations) {
@@ -1372,37 +1378,87 @@ TEST_CASE("live tools sit on the axis of their block, a block driven or not",
             REQUIRE(out.size() == 2);
             return out;
         };
-        REQUIRE(toolDriven(setup(), *f.doc.project().tools.findTool(drillId)));
-        blocks(axial.fitting.id, axial.fitting.id); // driven
+        const auto everywhere = [&](std::string_view text) {
+            bool all = said(std::string(text));
+            for (const Operation* op : drillings()) {
+                CHECK(liveDrive(f.doc.project(), *op) ==
+                      tooling::isLive(*f.doc.project().tools.findTool(drillId)));
+                const auto why = operationHolderMismatch(f.doc.project(), setup(), *op);
+                all = all && why && why->find(text) != std::string::npos;
+            }
+            return all;
+        };
+        // Static in a driven block: said on the turret and on both operations, with the fix.
+        CHECK(everywhere("'Drill' is a static tool, and the block on station 3, 'MZW20', is a "
+                         "driven (live) tool holder, which takes live tools only: tick Live tool "
+                         "in the tool's settings, or choose a static holder"));
+        // Live: both drillings are live, and nothing is said.
+        ::ocam::test::edit(f.doc).modify(
+            "Live", [&](Project& p) { p.tools.findTool(drillId)->live = true; });
         CHECK_FALSE(said("'Drill'"));
         for (const Operation* op : drillings()) {
+            CHECK(liveDrive(f.doc.project(), *op));
             CHECK_FALSE(operationHolderMismatch(f.doc.project(), setup(), *op));
         }
-        FittingPackage still = axial;
-        still.fitting.id = Uuid::generate();
-        still.fitting.name = "Static axial holder";
-        still.fitting.driven = false;
-        f.doc.useFitting(still);
-        blocks(still.fitting.id, axial.fitting.id);
-        CHECK(said("'Drill' is a live tool"));
-        for (const Operation* op : drillings()) {
-            const auto why = operationHolderMismatch(f.doc.project(), setup(), *op);
-            REQUIRE(why);
-            CHECK_THAT(*why, ContainsSubstring("'Drill' is a live tool"));
-        }
+        // Live in a static block: said everywhere too.
+        FittingPackage plain = unit;
+        plain.fitting.driven = false;
+        f.doc.useFitting(plain);
+        CHECK(everywhere("'Drill' is a live tool, and the block on station 3, 'MZW20', is a "
+                         "static holder that does not drive it: choose a driven (live) tool "
+                         "holder, or untick Live tool in the tool's settings"));
     }
-    SECTION("riding along: a milling cutter turns, a hole tool as its Live setting says") {
+    SECTION("milling on a lathe needs a live tool, the tool's own setting") {
+        ::ocam::test::edit(f.doc).modify("Facing with a drill", [&](Project& p) {
+            Operation op;
+            op.name = "Face mill";
+            op.type = "facing";
+            op.toolId = drillId;
+            op.presetId = p.tools.findTool(drillId)->presets.front().id;
+            op.parameters = Json::object();
+            op.heights = defaultHeights(op);
+            p.findSetup(f.setupId)->operations.push_back(op);
+            p.tools.findTool(drillId)->live = false;
+        });
+        CancelToken cancel;
+        NullProgress progress;
+        const auto generate = [&] {
+            return generateToolpath(f.doc, setup(), setup().operations.back(), cancel, progress);
+        };
+        CHECK_THROWS_WITH(generate(),
+                          ContainsSubstring("'Drill' is not a live tool, and milling on a lathe "
+                                            "needs one: tick Live tool in the tool's settings"));
+        ::ocam::test::edit(f.doc).modify(
+            "Live", [&](Project& p) { p.tools.findTool(drillId)->live = true; });
+        try {
+            (void)generate();
+        } catch (const std::exception& e) {
+            CHECK_THAT(e.what(), !ContainsSubstring("not a live tool"));
+        }
+        // A tool that never turns: a turning tool, whatever its Live tool says.
+        ::ocam::test::edit(f.doc).modify("Facing with a turning tool", [&](Project& p) {
+            Operation& op = p.findSetup(f.setupId)->operations.back();
+            tooling::Tool& turn = p.tools.tools[0];
+            turn.live = true;
+            op.toolId = turn.id;
+            op.presetId = turn.presets.front().id;
+        });
+        CHECK_THROWS_WITH(generate(), ContainsSubstring("does not turn, and milling on a lathe "
+                                                        "needs a live tool"));
+    }
+    SECTION("what a tool is: a milling cutter live, a hole tool as its Live tool says") {
         tooling::Tool fresh = mill;
-        fresh.id = Uuid::generate();
-        fresh.live = false; // means nothing for a mill
-        CHECK(toolDriven(setup(), fresh));
+        fresh.live = false; // means nothing for a mill: shown ticked, not to be changed
+        CHECK(tooling::isLive(fresh));
+        CHECK_FALSE(tooling::liveIsChosen(fresh.type));
         tooling::Tool still = drill;
         still.live = false;
-        CHECK_FALSE(toolDriven(setup(), still));
-        CHECK(toolDriven(setup(), drill));
-        CHECK_FALSE(toolDriven(setup(), f.doc.project().tools.tools[0])); // Turn, used
+        CHECK_FALSE(tooling::isLive(still));
+        CHECK(tooling::isLive(drill));
         tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 11);
-        CHECK_FALSE(toolDriven(setup(), turn));
+        turn.live = true;
+        CHECK_FALSE(tooling::isLive(turn));
+        CHECK_FALSE(tooling::isLive(tooling::makeDefaultTool(tooling::ToolType::Probe, 12)));
     }
 }
 

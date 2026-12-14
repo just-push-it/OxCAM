@@ -1607,13 +1607,16 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
     return g;
 }
 
-bool liveDrive(const Operation& op) {
+bool liveDrive(const Operation& op, const tooling::Tool* tool) {
     if (op.type != "drill" && op.type != "tap" && op.type != "bore") {
         return !op.type.starts_with("turn_") && op.type != "bar_pull" &&
                op.type != "spindle_transfer";
     }
-    return strategies::ParamReader(*strategies::findStrategy(op.type), op.parameters)
-        .flag(strategies::kLiveToolKey);
+    return tool && tooling::isLive(*tool);
+}
+
+bool liveDrive(const Project& project, const Operation& op) {
+    return liveDrive(op, op.toolId ? project.tools.findTool(*op.toolId) : nullptr);
 }
 
 namespace {
@@ -1728,7 +1731,7 @@ Operation newOperation(const Project& project, std::string_view type, std::strin
     op.name = std::move(name);
     // The previous operation's tool when it suits the type, with the preset it runs if the tool
     // still has it; not its overrides (ADR-0004). Else the first suitable tool and its first
-    // preset. Its Live tool is the tool's either way, unless the parameters say.
+    // preset.
     const tooling::Tool* kept =
         previous && previous->toolId ? project.tools.findTool(*previous->toolId) : nullptr;
     if (kept && toolSuitsType(type, kept->type)) {
@@ -1753,14 +1756,10 @@ void assignTool(Operation& op, const tooling::Tool& tool) {
     if (!tool.presets.empty()) {
         op.presetId = tool.presets.front().id;
     }
-    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
-    if (info && info->find(strategies::kLiveToolKey)) {
-        op.parameters[std::string(strategies::kLiveToolKey)] = tool.live;
-    }
 }
 
 bool liveGoesAround(const Operation& op, const tooling::Tool& tool) {
-    if (!liveDrive(op) || op.type == "drill" || op.type == "tap") {
+    if (!liveDrive(op, &tool) || op.type == "drill" || op.type == "tap") {
         return false;
     }
     return op.type != "bore" ||
@@ -2130,8 +2129,11 @@ public:
         using tooling::ToolType;
         const ToolType t = tool.type;
         if (!op.geometry.empty()) {
-            throw userError("the spindle drills on its axis only: to drill the selected faces, "
-                            "check the operation's Live tool, or clear them");
+            throw userError(fmt::format(
+                "the spindle drills on its axis only, and T{} is not a live tool: to drill the "
+                "selected faces, tick Live tool in the tool's settings in the tool library, or "
+                "clear them",
+                tool.number));
         }
         if (op.type == "tap" && t != ToolType::Tap) {
             throw userError("tapping needs a tap");
@@ -3096,6 +3098,19 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     if (strategies::isProbingStrategy(op.type)) {
         return generateProbing(doc, setup, op, *tool, cancel, progress); // no preset (DL-0090)
     }
+    // On a lathe a milling operation needs a live tool, and whether a tool is one is its own
+    // setting (DL-0097): nothing turns it on behind the user's back.
+    if (const machine::Machine* m = findMachineFor(project, setup);
+        m && m->isLathe() && liveDrive(op, nullptr) && !tooling::isLive(*tool)) {
+        throw userError(
+            tooling::liveIsChosen(tool->type)
+                ? fmt::format("T{} '{}' is not a live tool, and milling on a lathe needs one: tick "
+                              "Live tool in the tool's settings in the tool library",
+                              tool->number, tool->name)
+                : fmt::format("T{} '{}' does not turn, and milling on a lathe needs a live tool: "
+                              "choose a milling tool",
+                              tool->number, tool->name));
+    }
     const tooling::CuttingPreset* preset = op.presetId ? tool->findPreset(*op.presetId) : nullptr;
     // Speeds and feeds come only from the operation's cutting preset: nothing is guessed.
     if (!preset) {
@@ -3721,7 +3736,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         }
         std::vector<std::string> warnings;
         std::optional<LatheHole> lathe;
-        const bool live = onLathe && liveDrive(op);
+        const bool live = onLathe && liveDrive(op, tool);
         std::vector<strategies::HoleTarget> holes;
         // Each hole down to the Bottom height. On a lathe the hole's top is the part's front.
         // A tap or a thread mill stops at a hole's bottom.
@@ -3741,8 +3756,11 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         };
         if (onLathe && !live) {
             if (op.orientation) {
-                throw userError("the spindle drills along its own axis: for a tool orientation of "
-                                "its own, check the operation's Live tool");
+                throw userError(fmt::format(
+                    "the spindle drills along its own axis, and T{} is not a live tool: for a "
+                    "tool orientation of its own, tick Live tool in the tool's settings in the "
+                    "tool library",
+                    tool->number));
             }
             lathe.emplace(doc, owner, op, *tool, cancel);
         }
@@ -3750,9 +3768,10 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             const machine::Machine& onMachine = machineFor(project, setup);
             if (!onMachine.liveTooling) {
                 throw userError(fmt::format(
-                    "machine '{}' has no live tooling: uncheck the operation's Live tool, or "
-                    "choose a machine with it in the setup",
-                    onMachine.name));
+                    "machine '{}' has no live tooling, and T{} is a live tool: untick Live tool in "
+                    "the tool's settings in the tool library, or choose a machine with live "
+                    "tooling in the setup",
+                    onMachine.name, tool->number));
             }
         }
         // A feed height replaces the R plane above each hole.
@@ -4738,7 +4757,7 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
     // generation says what is wrong.
     const machine::Machine* onMachine = findMachineFor(project, setup);
     const bool spindle =
-        isHoleOperation(op.type) && onMachine && onMachine->isLathe() && !liveDrive(op);
+        isHoleOperation(op.type) && onMachine && onMachine->isLathe() && !liveDrive(project, op);
     if (spindle && op.geometry.empty()) {
         // The spindle drills on its axis, where generation finds the hole's top and bottom
         // from the stock its earlier operations leave (LatheHole): too much to work out here.

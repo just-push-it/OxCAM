@@ -126,6 +126,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   MXW20, a Ø6 drill 31 mm off and a Ø5 end mill 6.5 mm off), in the simulation, the machine
   check and the turret preview. A round tool's tip is on its axis now, in a block or without
   one; turning tools are unchanged. Toolpaths and programs did not use it, so they are unchanged.
+- **Live or static is the tool's setting only** (#278): a drill, reamer, boring bar or tap is
+  live or static as its **Live tool** in the tool library says, for every operation that uses
+  it; drilling, tapping and boring have no Live tool of their own any more. A milling cutter is
+  always live (its box shown ticked), and milling on a lathe with a tool that is not live is
+  refused, saying to tick Live tool. A project whose operation chose otherwise than its tool
+  says so once as it opens, naming the operation: the tool decides now, so check it. Toolpaths
+  of such operations change (toolpath revision 48).
 - **Turret blocks say whether they are driven (live) tool holders** (#278): the block editor has
   **Driven (live) tool holder**, and a live tool in a static holder, or a static tool in a driven
   one, is reported in the turret's problems and on the operation's toolpath, so generating,

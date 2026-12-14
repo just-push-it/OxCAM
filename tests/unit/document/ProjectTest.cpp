@@ -13,7 +13,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <numbers>
@@ -267,7 +269,7 @@ TEST_CASE("project JSON round-trip is exact and deterministic", "[document][io]"
     CHECK(dumpJson(toJson(back)) == dumpJson(doc));
 }
 
-TEST_CASE("an operation takes its tool's Live tool", "[document][project][live]") {
+TEST_CASE("a hole operation is live as its tool is", "[document][project][live]") {
     Project p = testing::sampleProject();
     Operation& drill = p.setups[1].operations[0];
     REQUIRE(drill.type == "drill");
@@ -278,51 +280,92 @@ TEST_CASE("an operation takes its tool's Live tool", "[document][project][live]"
     const tooling::Tool& still = p.tools.tools[1];
     REQUIRE_FALSE(still.live);
 
-    // A new operation, or another tool: the tool's value, its first preset.
+    // Taking a tool gives its first preset, and nothing of the operation's own (DL-0097).
     assignTool(drill, live);
     CHECK(drill.toolId == live.id);
-    CHECK(drill.parameters.at("live_tool") == true);
     CHECK(drill.presetId == live.presets.front().id);
-    CHECK(liveDrive(drill));
-    assignTool(drill, still);
-    CHECK(drill.parameters.at("live_tool") == false);
-    CHECK_FALSE(liveDrive(drill));
-    // The operation's own choice stands until it takes a tool again.
-    drill.parameters["live_tool"] = true;
-    CHECK(liveDrive(drill));
-    // Operations without the setting get none: a pocket's tool always turns.
-    Operation& pocket = p.setups[0].operations[1];
-    assignTool(pocket, live);
-    CHECK_FALSE(pocket.parameters.contains("live_tool"));
+    CHECK_FALSE(drill.parameters.contains("live_tool"));
+    CHECK(liveDrive(drill, &live));
+    CHECK_FALSE(liveDrive(drill, &still));
+    CHECK_FALSE(liveDrive(drill, nullptr));
+    p.tools.tools.push_back(live);
+    CHECK(liveDrive(p, drill));
+    // Milling always turns its tool, turning never.
+    const Operation& pocket = p.setups[0].operations[1];
+    CHECK(liveDrive(pocket, &still));
+    Operation turn = pocket;
+    turn.type = "turn_face";
+    CHECK_FALSE(liveDrive(turn, &live));
+    // What a tool is: a hole tool as it says, a milling cutter always live, a turning tool never.
+    tooling::Tool mill = p.tools.tools[0];
+    mill.live = false;
+    CHECK(tooling::isLive(mill));
+    CHECK_FALSE(tooling::liveIsChosen(mill.type));
+    CHECK(tooling::liveIsChosen(still.type));
+    CHECK_FALSE(tooling::isLive(tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 9)));
 }
 
-TEST_CASE("older files' Tool drive becomes Live tool", "[document][io][live]") {
-    for (const int version : {1, 2}) {
+TEST_CASE("older files' own Live tool goes, said where it changes what turns",
+          "[document][io][live]") {
+    for (const int version : {1, 2, 3}) {
         CAPTURE(version);
         Project p = testing::sampleProject();
-        Operation spindle = p.setups[1].operations[0];
-        spindle.id = Uuid::generate();
-        Operation unset = spindle;
-        unset.id = Uuid::generate();
-        p.setups[1].operations.push_back(spindle);
-        p.setups[1].operations.push_back(unset);
+        p.setups[1].machine = "generic-lathe-live";
+        tooling::Tool live = p.tools.tools[1];
+        live.id = Uuid::generate();
+        live.number = 7;
+        live.name = "Live drill";
+        live.live = true;
+        p.tools.tools.push_back(live);
+        std::vector<Operation>& ops = p.setups[1].operations;
+        Operation base = ops.at(0);
+        ops.clear();
+        // Static tool: chose live by "drive", by "live_tool", chose static, said nothing.
+        // Live tool: chose live, said nothing.
+        const auto add = [&](const char* name, const tooling::Tool& tool) {
+            Operation op = base;
+            op.id = Uuid::generate();
+            op.name = name;
+            op.toolId = tool.id;
+            ops.push_back(op);
+        };
+        add("Drive live", p.tools.tools[1]);
+        add("Own live", p.tools.tools[1]);
+        add("Own static", p.tools.tools[1]);
+        add("Unset", p.tools.tools[1]);
+        add("Live agrees", live);
+        add("Live unset", live);
         Json doc = toJson(p);
-        doc["version"] = version;
-        Json& ops = doc.at("setups").at(1).at("operations");
-        ops.at(0)["parameters"]["drive"] = "live";
-        ops.at(1)["parameters"]["drive"] = "spindle";
-        const Project back = projectFromJson(doc);
-        const auto& read = back.setups[1].operations;
-        // A live tool stays one; the spindle, and no setting at all, stay the spindle.
-        CHECK(read.at(0).parameters.at("live_tool") == true);
-        CHECK(liveDrive(read.at(0)));
-        for (const Operation& op : read) {
+        doc["version"] = std::min(version, kProjectVersion);
+        Json& saved = doc.at("setups").at(1).at("operations");
+        saved.at(0)["parameters"]["drive"] = "live";
+        saved.at(1)["parameters"]["live_tool"] = true;
+        saved.at(2)["parameters"]["live_tool"] = false;
+        saved.at(4)["parameters"]["live_tool"] = true;
+        std::vector<std::string> notes;
+        const Project back = projectFromJson(doc, "project.json", &notes);
+        for (const Operation& op : back.setups[1].operations) {
             CHECK_FALSE(op.parameters.contains("drive"));
+            CHECK_FALSE(op.parameters.contains("live_tool"));
         }
-        CHECK_FALSE(read.at(1).parameters.contains("live_tool"));
-        CHECK_FALSE(liveDrive(read.at(1)));
-        CHECK_FALSE(read.at(2).parameters.contains("live_tool"));
-        CHECK_FALSE(liveDrive(read.at(2)));
+        // Said once each where what turns changes; the agreeing ones go quietly.
+        const auto noted = [&](std::string_view name) {
+            return std::count_if(notes.begin(), notes.end(), [&](const std::string& n) {
+                return n.find(fmt::format("Operation '{}'", name)) != std::string::npos;
+            });
+        };
+        CHECK(notes.size() == 3);
+        CHECK(noted("Drive live") == 1);
+        CHECK(noted("Own live") == 1);
+        CHECK(noted("Live unset") == 1);
+        REQUIRE_FALSE(notes.empty());
+        CHECK_THAT(notes.front(), ContainsSubstring("Live or static is now set on the tool only"));
+        CHECK_THAT(notes.front(), ContainsSubstring("T2"));
+        // On a mill it meant nothing: no note.
+        doc.at("setups").at(1)["machine"] = "generic-3axis";
+        notes.clear();
+        (void)projectFromJson(doc, "project.json", &notes);
+        CHECK(notes.empty());
     }
 }
 

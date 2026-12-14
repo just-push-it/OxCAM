@@ -167,56 +167,24 @@ double rapidTime(const machine::Machine& machine, const AxisPosition& a, const A
 
 } // namespace
 
-bool toolDriven(const Setup& setup, const tooling::Tool& tool) {
-    bool used = false;
-    for (const Operation& op : setup.operations) {
-        if (op.enabled && op.toolId && *op.toolId == tool.id) {
-            if (liveDrive(op)) {
-                return true;
-            }
-            used = true;
-        }
-    }
-    if (used) {
-        return false;
-    }
-    // Riding along: what the tool is. A hole tool (a drill, a tap, a reamer, a boring bar) can
-    // cut standing still on the spindle's axis, and its Live setting says; a milling cutter
-    // always turns on a lathe; a turning tool, a bar puller or a probe never does.
-    using tooling::ToolType;
-    switch (tool.type) {
-    case ToolType::Drill:
-    case ToolType::SpotDrill:
-    case ToolType::CenterDrill:
-    case ToolType::Reamer:
-    case ToolType::BoringBar:
-    case ToolType::Tap:
-        return tool.live;
-    case ToolType::Probe:
-    case ToolType::TurningInsert:
-    case ToolType::GroovingInsert:
-    case ToolType::ThreadingInsert:
-    case ToolType::PartingInsert:
-    case ToolType::BarPuller:
-        return false;
-    default:
-        return true;
-    }
-}
-
 std::optional<std::string> holderMismatch(const LatheFitting& block, int station,
-                                          const tooling::Tool& tool, bool driven) {
-    if (block.kind != LatheFitting::Kind::Block || block.driven == driven) {
+                                          const tooling::Tool& tool) {
+    const bool live = tooling::isLive(tool);
+    if (block.kind != LatheFitting::Kind::Block || block.driven == live) {
         return std::nullopt;
     }
-    if (driven) {
+    // Live or static is the tool's own setting (DL-0097); the fix is there or in the block.
+    const bool chosen = tooling::liveIsChosen(tool.type);
+    if (live) {
         return fmt::format("'{}' is a live tool, and the block on station {}, '{}', is a static "
-                           "holder that does not drive it: choose a driven (live) tool holder",
-                           tool.name, station, block.name);
+                           "holder that does not drive it: choose a driven (live) tool holder{}",
+                           tool.name, station, block.name,
+                           chosen ? ", or untick Live tool in the tool's settings" : "");
     }
-    return fmt::format("'{}' does not turn (it is not a live tool), and the block on station {}, "
-                       "'{}', is a driven (live) tool holder: choose a static holder",
-                       tool.name, station, block.name);
+    return fmt::format("'{}' is a static tool, and the block on station {}, '{}', is a driven "
+                       "(live) tool holder, which takes live tools only: {}choose a static holder",
+                       tool.name, station, block.name,
+                       chosen ? "tick Live tool in the tool's settings, or " : "");
 }
 
 std::optional<std::string> operationHolderMismatch(const Project& project, const Setup& setup,
@@ -228,10 +196,7 @@ std::optional<std::string> operationHolderMismatch(const Project& project, const
     for (const StationBlock& b : setup.turretBlocks) {
         if (b.station == tool->number) {
             const LatheFitting* block = project.findFitting(b.block);
-            // Judged by the tool, as the turret is: a tool some operation drives wants a driven
-            // holder, which also holds it for an operation that leaves it still.
-            return block ? holderMismatch(*block, b.station, *tool, toolDriven(setup, *tool))
-                         : std::nullopt;
+            return block ? holderMismatch(*block, b.station, *tool) : std::nullopt;
         }
     }
     return std::nullopt;
@@ -331,7 +296,7 @@ TurretLoad turretLoad(const Document& doc, const Setup& setup, const machine::Ma
             }
             s.across = holdsAcross;
             s.acrossSet = false;
-            if (const auto why = holderMismatch(*block, s.station, tool, toolDriven(setup, tool))) {
+            if (const auto why = holderMismatch(*block, s.station, tool)) {
                 load.problems.push_back(*why);
             }
             s.overhang = entry && entry->overhang ? *entry->overhang : block->overhang;

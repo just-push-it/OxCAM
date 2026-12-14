@@ -2137,14 +2137,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Live tool</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>On a lathe: the tool turns itself, with the part standing still, on or off the spindle&apos;s axis, if the machine has live tooling. Off: the spindle turns the part against the tool, on the spindle&apos;s axis only. Set from the tool&apos;s Live tool when the operation takes the tool.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Which point of the drill reaches the Bottom height. Full diameter: the full drill diameter (the point goes deeper). Tip: the point</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6124,6 +6116,14 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>The operation uses %1 now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Check these operations</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Opening %1 changed what these operations cut:</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -10907,7 +10907,7 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>On a lathe: a driven tool in the turret, turning itself while the part stands still. Drilling, tapping and boring operations start with their Live tool checked when they take this tool; each operation can change it. Changing it here leaves operations that already have the tool as they are.</source>
+        <source>Live or static, for every operation that uses this tool. On a lathe a live tool turns itself in a driven (live) holder while the part stands still; a static one stands still while the spindle turns the part, on its axis. A drill, reamer, boring bar or tap can be either. A milling cutter is always live, a turning tool always static.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
