@@ -146,7 +146,8 @@ std::vector<sim::IntervalList> moveChamfered(const SetupSimulation& source,
 
 /// The setup's chamfered material (SetupSimulation::chamfered): the stock's from earlier setups
 /// and what each chamfer operation removed near its edges (within its width, a ray spacing
-/// and the tolerance, down to its depth). What a chamfer cuts anywhere else is not in it.
+/// and the tolerance, down to its depth), and each thread mill in its thread's cylinder (#243).
+/// What a chamfer or a thread mill cuts anywhere else is not in it.
 std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setup& setup,
                                                  const SimulationOptions& options,
                                                  const SetupSimulation& sim) {
@@ -167,10 +168,7 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
             // A pattern's copy (DL-0121): the zones where the copy is.
             z.frame = os.instance * z.frame;
         }
-        // A thread mill takes the thread out of a hole modelled at its tap drill: as a chamfer's
-        // cut, all of it is meant, and not required of the stock.
-        const bool thread = op->type == "threadmill";
-        if (zones.empty() && !thread) {
+        if (zones.empty()) {
             continue;
         }
         const sim::DexelGrid& before = sim.stockBefore(k).grid(2);
@@ -272,9 +270,6 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
                         sim::IntervalList& list =
                             out[static_cast<std::size_t>(j) * static_cast<std::size_t>(grid.nu()) +
                                 static_cast<std::size_t>(i)];
-                        if (thread) {
-                            list = sim::unite(list, removed);
-                        }
                         for (const Band& b : bands) {
                             sim::IntervalList span;
                             if (b.upright) {

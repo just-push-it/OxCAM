@@ -20,6 +20,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <chrono>
@@ -28,6 +29,7 @@
 #include <iostream>
 #include <limits>
 #include <numbers>
+#include <optional>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -1737,4 +1739,203 @@ TEST_CASE("a lathe simulation goes on from the operations that did not change (#
     REQUIRE(second.comparison);
     REQUIRE(fresh.comparison);
     CHECK(second.comparison->excessVolume == fresh.comparison->excessVolume);
+}
+
+namespace {
+
+/// A setup of `step` with a thread mill (pitch 1.5 mm, multi-form, Ø5) and thread mill
+/// operations on the hole or boss faces picked, simulated with the part comparison (#243).
+struct ThreadSim {
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    Uuid modelId;
+    Uuid setupId;
+    tooling::Tool tool;
+
+    explicit ThreadSim(const char* step) {
+        modelId = ::ocam::test::edit(doc).importModel(
+            std::filesystem::path(OCAM_FIXTURE_DIR) / step, cancel, progress);
+        setupId = ::ocam::test::edit(doc).addSetup(modelId);
+        tool = tooling::makeDefaultTool(tooling::ToolType::ThreadMill, 1, 5.0);
+        tool.mill.threadPitch = 1.5;
+        tool.mill.fluteLength = 25.0;
+        tool = testing::withPreset(tool);
+        ::ocam::test::edit(doc).modify("tool", [&](Project& p) { p.tools.tools.push_back(tool); });
+    }
+
+    /// The wall face of the hole (or boss) whose axis is at (x, y) in the model, along `axis`.
+    ShapeRef feature(double x, double y, bool boss, const Vec3& axis = Vec3::UnitZ()) const {
+        const cad::Model& model = *doc.model(modelId);
+        int face = 0;
+        if (boss) {
+            for (const cad::Boss& b : cad::findBosses(model, axis)) {
+                if ((b.entry.head<2>() - Vec2(x, y)).norm() < 1e-6) {
+                    face = b.faces.front();
+                }
+            }
+        } else {
+            for (const cad::Hole& h : cad::findHoles(model, axis)) {
+                if ((h.entry.head<2>() - Vec2(x, y)).norm() < 1e-6) {
+                    face = h.faces.front();
+                }
+            }
+        }
+        REQUIRE(face > 0);
+        return {modelId, cad::SubShapeType::Face, face,
+                cad::signatureOf(model, cad::SubShapeType::Face, face)};
+    }
+
+    Uuid add(std::vector<ShapeRef> geometry, Json params,
+             std::optional<ToolOrientation> orientation = std::nullopt) {
+        Operation op;
+        op.name = "Thread";
+        op.type = "threadmill";
+        op.toolId = tool.id;
+        op.presetId = tool.presets.front().id;
+        op.geometry = std::move(geometry);
+        params["form"] = "multi";
+        op.parameters = std::move(params);
+        op.orientation = orientation;
+        ::ocam::test::edit(doc).modify(
+            "thread", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
+        return op.id;
+    }
+
+    SetupSimulation simulate() {
+        SimulationOptions options;
+        options.resolution = 0.2;
+        SetupSimulation sim = simulateSetup(doc, setupId, options, cancel, progress);
+        for (const OperationSimulation& os : sim.operations) {
+            INFO(os.error);
+            CHECK(os.error.empty());
+        }
+        REQUIRE_FALSE(sim.hasErrors());
+        REQUIRE(sim.comparison.has_value());
+        // The thread mill cut part material: gouges to a comparison that does not excuse it.
+        CHECK(sim::compareToPart(sim.finalStock(), sim.part, {options.tolerance}).hasGouges());
+        return sim;
+    }
+
+    /// Where `comparison` shows gouges, in the model's coordinates.
+    std::vector<Vec3> gouges(const SetupSimulation& sim, const sim::Comparison& comparison) const {
+        const Setup& setup = *doc.project().findSetup(setupId);
+        const sim::DexelGrid& g = sim.finalStock().grid(2);
+        std::vector<Vec3> out;
+        for (int j = 0; j < g.nv(); ++j) {
+            for (int i = 0; i < g.nu(); ++i) {
+                const std::size_t idx = static_cast<std::size_t>(j) * g.nu() + i;
+                if (comparison.gouge[idx] > 0.0f) {
+                    out.push_back(setup.wcs.toParent() *
+                                  Vec3(g.u0() + (i + 0.5) * g.spacing(),
+                                       g.v0() + (j + 0.5) * g.spacing(),
+                                       static_cast<double>(comparison.gougeLo[idx])));
+                }
+            }
+        }
+        return out;
+    }
+};
+
+} // namespace
+
+TEST_CASE("thread milling holes at their tap drill is not a gouge (#243)",
+          "[document][simulate][compare][threadmill]") {
+    using namespace fixtures::hole_plate;
+    ThreadSim t("hole_plate.step");
+    // The through hole and the blind one, each modelled at its tap drill: the major diameter is
+    // the hole's + 1.0825 × pitch.
+    const Uuid op = t.add(
+        {t.feature(kThroughX, kThroughY, false), t.feature(kFlatX, kFlatY, false)}, Json::object());
+    const Setup& setup = *t.doc.project().findSetup(t.setupId);
+    const std::vector<ChamferZone> zones =
+        chamferZones(t.doc, setup, *t.doc.project().findOperation(op));
+    REQUIRE(zones.size() == 2);
+    for (const ChamferZone& z : zones) {
+        REQUIRE(z.band.size() == 1);
+        CHECK(z.band.front().holes.empty()); // the whole cylinder, out to the major diameter
+        const geom2d::Aabb2 box = z.band.front().bounds();
+        const double major = box.max.x() - box.min.x();
+        const bool through = major > kThroughDiameter;
+        CHECK_THAT(major, Catch::Matchers::WithinAbs(
+                              (through ? kThroughDiameter : kFlatDiameter) + 1.0825 * 1.5, 1e-3));
+        CHECK_THAT(z.depth, Catch::Matchers::WithinAbs(through ? kThickness : kFlatDepth, 1e-6));
+    }
+    const SetupSimulation sim = t.simulate();
+    CHECK_FALSE(sim.comparison->hasGouges());
+}
+
+TEST_CASE("a thread mill too wide for its hole is a gouge, only where it is (#243)",
+          "[document][simulate][compare][threadmill]") {
+    using namespace fixtures::hole_plate;
+    ThreadSim t("hole_plate.step");
+    // An M14 thread in the Ø10 hole: the thread depth from its wall reaches Ø11.6, the tool Ø14.
+    t.add({t.feature(kThroughX, kThroughY, false)}, Json{{"major_diameter", 14.0}});
+    const SetupSimulation sim = t.simulate();
+    REQUIRE(sim.comparison->hasGouges());
+    for (const Vec3& at : t.gouges(sim, *sim.comparison)) {
+        // Between what the hole lets the thread reach and the major diameter.
+        const double r = (at.head<2>() - Vec2(kThroughX, kThroughY)).norm();
+        INFO(r);
+        CHECK(r > (kThroughDiameter + 1.0825 * 1.5) / 2.0);
+        CHECK(r < 7.0 + 0.5);
+    }
+}
+
+TEST_CASE("thread milling a boss is not a gouge (#243)",
+          "[document][simulate][compare][threadmill]") {
+    using namespace fixtures::boss_plate;
+    ThreadSim t("boss_plate.step");
+    // An external thread on the boss, its major diameter the boss's, 10 mm down from its top.
+    const Uuid op = t.add({t.feature(kBossX, kBossY, true)}, Json{{"side", "external"}});
+    ::ocam::test::edit(t.doc).modify("length", [&](Project& p) {
+        p.findOperation(op)->heights.bottom = testing::belowHoleTop(10.0);
+    });
+    const Setup& setup = *t.doc.project().findSetup(t.setupId);
+    const std::vector<ChamferZone> zones =
+        chamferZones(t.doc, setup, *t.doc.project().findOperation(op));
+    REQUIRE(zones.size() == 1);
+    // A ring from the minor diameter to the major.
+    REQUIRE(zones.front().band.size() == 1);
+    CHECK(zones.front().band.front().holes.size() == 1);
+    CHECK_THAT(zones.front().depth, Catch::Matchers::WithinAbs(10.0, 1e-6));
+    const SetupSimulation sim = t.simulate();
+    CHECK_FALSE(sim.comparison->hasGouges());
+}
+
+TEST_CASE("thread milling at a tool orientation of its own is not a gouge (#243)",
+          "[document][simulate][compare][threadmill]") {
+    using namespace fixtures::hole_plate;
+    ThreadSim t("hole_plate.step");
+    // On a 4th axis, the through hole threaded from below, the tool turned over.
+    ::ocam::test::edit(t.doc).modify(
+        "4th axis", [&](Project& p) { p.findSetup(t.setupId)->machine = "generic-4axis-vmc"; });
+    const Uuid op = t.add({t.feature(kThroughX, kThroughY, false, -Vec3::UnitZ())}, Json::object(),
+                          ToolOrientation{Vec3::UnitX(), -Vec3::UnitZ(), 0});
+    const Setup& setup = *t.doc.project().findSetup(t.setupId);
+    const Operation& o = *t.doc.project().findOperation(op);
+    const std::vector<ChamferZone> zones = chamferZones(t.doc, setup, o);
+    REQUIRE(zones.size() == 1);
+    CHECK(zones.front().frame.isApprox(operationFrame(o), 1e-12));
+    const SetupSimulation sim = t.simulate();
+    CHECK_FALSE(sim.comparison->hasGouges());
+}
+
+TEST_CASE("a thread mill's zone stops at a blind hole's floor (#243)",
+          "[document][simulate][compare][threadmill]") {
+    using namespace fixtures::hole_plate;
+    ThreadSim t("hole_plate.step");
+    // A Bottom height 3 mm past the blind hole's floor: the zone ends at the floor. (The thread
+    // mill stops there too, with a warning: nothing below it is excused or cut.)
+    const Uuid op = t.add({t.feature(kFlatX, kFlatY, false)}, Json::object());
+    ::ocam::test::edit(t.doc).modify("deep", [&](Project& p) {
+        p.findOperation(op)->heights.bottom = testing::belowHoleTop(kFlatDepth + 3.0);
+    });
+    const Setup& setup = *t.doc.project().findSetup(t.setupId);
+    const std::vector<ChamferZone> zones =
+        chamferZones(t.doc, setup, *t.doc.project().findOperation(op));
+    REQUIRE(zones.size() == 1);
+    CHECK_THAT(zones.front().depth, Catch::Matchers::WithinAbs(kFlatDepth, 1e-6));
+    const SetupSimulation sim = t.simulate();
+    CHECK_FALSE(sim.comparison->hasGouges());
 }
