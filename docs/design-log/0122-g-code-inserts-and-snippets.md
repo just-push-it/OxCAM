@@ -4,7 +4,7 @@
 - **Module:** libs/document (`Snippets`, `Generate`, `Simulate`, `PostSetup`, the snippet
   commands), libs/post (`Lower`, the `stop` and `raw` instructions, `Engine`, `Backplot`),
   libs/machine (`Link`), the Fanuc base and Haas mill posts, apps/opencam-gui (G-code menu,
-  insert page, Tools > Snippet Library)
+  insert page, Libraries > Snippet Library)
 - **Patent gate:** low; text put between blocks of a program, as every CAM system lets a user do
 - **Author(s):** OxCAM contributors
 
@@ -78,7 +78,7 @@ project (`Project::snippets`, the `snippet.add/set/remove` commands), so the pro
 same on another computer or after the library changes, as `Project::posts` do for posts. The
 library is a folder of files (`<id>.json`, `{"format": "oxcam-snippet", "version": 1, name,
 description, text, parameters, machine_specific, modified}`), `snippets` in OxCAM's application
-data like the post library, edited in Tools > Snippet Library (new, edit, delete, duplicate,
+data like the post library, edited in Libraries > Snippet Library (new, edit, delete, duplicate,
 import, export). A new library gets three examples; two are marked as for one machine, because
 their M-codes are Haas's. There is no dwell example: a `G4 P{ms}` snippet writes a decimal point
 when the value has one, and a Haas reads `P1000.0` as seconds; the Dwell insert gets its block

@@ -211,12 +211,21 @@ the GitHub release takes its notes from it, so every release needs its section b
   from your library with its values filled in. Inserts move, copy and turn off like operations,
   show what they write in the tree, and count in the cycle time (a dwell its seconds, a stop
   0 s). After a stop the spindle and coolant are turned on again; after raw code the program also
-  goes to the Z reference and states the work offset and tool length again. **Tools > Snippet
-  Library** keeps your G-code templates (new, edit, delete, duplicate, import, export); a
+  goes to the Z reference and states the work offset and tool length again. **Libraries >
+  Snippet Library** keeps your G-code templates (new, edit, delete, duplicate, import, export); a
   project keeps a copy of each snippet it uses, and **Update From Library** takes a newer one. A
   post with no handler for an insert refuses to post rather than leave it out. NC program
   version 10 adds the `stop` and `raw` instructions. Agents: `snippet.add`, `snippet.set` and
   `snippet.remove`, and `operation.add` with type `nc_insert` (#247)
+- **Holders from your libraries, and the Libraries menu** (#257). A project tool's **Holder** box
+  ends with **From library…**, which lists the holders of your tool libraries that fit the tool;
+  the one chosen is copied into the project (once) and the tool takes it, one undo step with the
+  rest of the window's edits. A library's **Holders** tab has **Copy to Project**, as its Tools
+  tab has: it copies the selected holders the project does not have yet, one undo step. The
+  **Tools** menu is now **Libraries**, with one **Tool Libraries** entry, which opens on the
+  project's tools (on the default library while simulating). **Project Tools** stays in the
+  project tree's Tools menu, the property pages and the command palette, with its command id and
+  any key bound to it
 - The **in-process stock** is computed in the background after opening a project and after every
   change, every setup in program order, without selecting anything. Each operation's stock shows
   as soon as that operation is done, so the first operations show while the later ones are

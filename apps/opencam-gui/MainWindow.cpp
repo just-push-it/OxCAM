@@ -788,25 +788,28 @@ void MainWindow::createActions() {
     populateOperationMenu(addOperationMenu, true);
     editActions_.push_back(addOperationMenu->menuAction());
 
-    const QString toolsCategory = tr("Tools");
-    QMenu* tools = menuBar()->addMenu(tr("&Tools"));
-    command("tools.toolLibraries", toolsCategory, tr("Tool Libraries"),
-            tools->addAction(tr("Tool Li&braries"), this, &MainWindow::showToolLibraries));
-    editActions_.push_back(
-        command("tools.projectTools", toolsCategory, tr("Project Tools"),
-                tools->addAction(tr("&Project Tools"), this, &MainWindow::editProjectTools)));
-    tools->addSeparator();
-    command("tools.machineLibrary", toolsCategory, tr("Machine Library"),
-            tools->addAction(tr("&Machine Library"), this, &MainWindow::showMachineLibrary));
-    command(
-        "tools.workholdingLibrary", toolsCategory, tr("Workholding Library"),
-        tools->addAction(tr("&Workholding Library"), this, &MainWindow::showWorkholdingLibrary));
-    command("tools.fittingsLibrary", toolsCategory, tr("Turret Blocks and Tailstock Centres"),
-            tools->addAction(tr("Turret &Blocks and Tailstock Centres"), this,
-                             &MainWindow::showFittingsLibrary));
-    tools->addSeparator();
-    command("tools.snippetLibrary", toolsCategory, tr("Snippet Library"),
-            tools->addAction(tr("&Snippet Library"), this, &MainWindow::showSnippetLibrary));
+    // The command ids keep their "tools." prefix: keys and toolbar buttons are bound to them.
+    const QString librariesCategory = tr("Libraries");
+    QMenu* libraries = menuBar()->addMenu(tr("&Libraries"));
+    // One window for the project's tools and the libraries' (#257): on the project's tools.
+    command("tools.toolLibraries", librariesCategory, tr("Tool Libraries"),
+            libraries->addAction(tr("&Tool Libraries"), this, &MainWindow::openToolLibraries));
+    // In no menu: the project tree's Tools and the property pages open it too.
+    editActions_.push_back(command("tools.projectTools", librariesCategory, tr("Project Tools"),
+                                   new QAction(tr("Project Tools"), this)));
+    connect(editActions_.back(), &QAction::triggered, this, &MainWindow::editProjectTools);
+    libraries->addSeparator();
+    command("tools.machineLibrary", librariesCategory, tr("Machine Library"),
+            libraries->addAction(tr("&Machine Library"), this, &MainWindow::showMachineLibrary));
+    command("tools.workholdingLibrary", librariesCategory, tr("Workholding Library"),
+            libraries->addAction(tr("&Workholding Library"), this,
+                                 &MainWindow::showWorkholdingLibrary));
+    command("tools.fittingsLibrary", librariesCategory, tr("Turret Blocks and Tailstock Centres"),
+            libraries->addAction(tr("Turret &Blocks and Tailstock Centres"), this,
+                                 &MainWindow::showFittingsLibrary));
+    libraries->addSeparator();
+    command("tools.snippetLibrary", librariesCategory, tr("Snippet Library"),
+            libraries->addAction(tr("&Snippet Library"), this, &MainWindow::showSnippetLibrary));
 
     const QString viewCategory = tr("View");
     QMenu* viewMenu = menuBar()->addMenu(tr("&View"));
@@ -983,7 +986,9 @@ void MainWindow::createActions() {
         {"setup.regenerate", QT_TR_NOOP("Generate the toolpaths of the current setup again")},
         {"sketch.new", QT_TR_NOOP("Draw a boundary sketch: on the flat face picked in the view, "
                                   "or on the current setup's XY plane")},
-        {"tools.toolLibraries", QT_TR_NOOP("Manage your tool libraries and choose the default")},
+        {"tools.toolLibraries", QT_TR_NOOP("The project's tools and your tool libraries: edit "
+                                           "them, copy tools and holders into the project and "
+                                           "choose the default library")},
         {"tools.projectTools", QT_TR_NOOP("Edit the tools this project uses")},
         {"tools.snippetLibrary",
          QT_TR_NOOP("Your G-code templates for G-code inserts: new, edit, delete, duplicate, "
@@ -2516,6 +2521,12 @@ void MainWindow::showToolLibraries() {
     openToolLibraryWindow(false, std::nullopt);
 }
 
+void MainWindow::openToolLibraries() {
+    // On the project's tools, which tools and holders are copied to; while simulating, when
+    // they cannot be edited, on the default library.
+    openToolLibraryWindow(true, std::nullopt);
+}
+
 void MainWindow::editToolLibrary(const std::filesystem::path& file) {
     openToolLibraryWindow(false, file);
 }
@@ -2547,63 +2558,71 @@ void MainWindow::openToolLibraryWindow(bool project,
             QString presetName;    // the highlighted preset the operation uses
             QString missing;       // the highlighted preset the project's tool lacks
             bool fallback = false; // the operation took the tool's first preset instead
-            changeProject(forOperation ? "Use library tool" : "Add tools to project",
-                          [&](document::Project& p) {
-                              for (const auto& h : holders) {
-                                  if (!p.tools.findHolder(h.id)) {
-                                      p.tools.holders.push_back(h);
+            int holdersAdded = 0;  // those the project did not have
+            const bool changed =
+                changeProject(forOperation    ? "Use library tool"
+                              : tools.empty() ? "Add holders to project"
+                                              : "Add tools to project",
+                              [&](document::Project& p) {
+                                  for (const auto& h : holders) {
+                                      if (!p.tools.findHolder(h.id)) {
+                                          p.tools.holders.push_back(h);
+                                          ++holdersAdded;
+                                      }
                                   }
-                              }
-                              for (const auto& t : tools) {
-                                  if (p.tools.findTool(t.id)) {
-                                      continue;
+                                  for (const auto& t : tools) {
+                                      if (p.tools.findTool(t.id)) {
+                                          continue;
+                                      }
+                                      tooling::Tool copy = t;
+                                      copy.folder.clear(); // folders organize a library
+                                      // A library tool with no number (0), or with one the project
+                                      // has, gets the next free one.
+                                      if (const auto* clash = p.tools.findToolByNumber(copy.number);
+                                          copy.number < 1 || (clash && clash->id != copy.id)) {
+                                          copy.number = p.tools.nextFreeNumber();
+                                      }
+                                      p.tools.tools.push_back(std::move(copy));
                                   }
-                                  tooling::Tool copy = t;
-                                  copy.folder.clear(); // folders organize a library
-                                  // A library tool with no number (0), or with one the project
-                                  // has, gets the next free one.
-                                  if (const auto* clash = p.tools.findToolByNumber(copy.number);
-                                      copy.number < 1 || (clash && clash->id != copy.id)) {
-                                      copy.number = p.tools.nextFreeNumber();
+                                  document::Operation* op =
+                                      forOperation ? p.findOperation(*forOperation) : nullptr;
+                                  if (!op) {
+                                      return;
                                   }
-                                  p.tools.tools.push_back(std::move(copy));
-                              }
-                              document::Operation* op =
-                                  forOperation ? p.findOperation(*forOperation) : nullptr;
-                              if (!op) {
-                                  return;
-                              }
-                              for (const auto& picked : tools) {
-                                  // The project's tool of that id: the copy, or the one the
-                                  // project already had (which it keeps).
-                                  const tooling::Tool* t = p.tools.findTool(picked.id);
-                                  if (!t || !PropertyPanel::toolSuitsOperation(op->type, *t)) {
-                                      continue;
+                                  for (const auto& picked : tools) {
+                                      // The project's tool of that id: the copy, or the one the
+                                      // project already had (which it keeps).
+                                      const tooling::Tool* t = p.tools.findTool(picked.id);
+                                      if (!t || !PropertyPanel::toolSuitsOperation(op->type, *t)) {
+                                          continue;
+                                      }
+                                      // The tool's first preset until another is chosen, and
+                                      // its Live tool.
+                                      document::assignTool(*op, *t);
+                                      chosen = QString::fromStdString(t->name);
+                                      // The preset highlighted in the library, when it is this
+                                      // tool's and the project's tool has it (#181). A project that
+                                      // had the tool keeps its own presets: without that one, the
+                                      // first stays.
+                                      const tooling::CuttingPreset* highlighted =
+                                          preset ? picked.findPreset(*preset) : nullptr;
+                                      const QString name =
+                                          highlighted && !highlighted->name.empty()
+                                              ? QString::fromStdString(highlighted->name)
+                                              : tr("(unnamed)");
+                                      if (highlighted && t->findPreset(*preset)) {
+                                          op->presetId = *preset;
+                                          presetName = name;
+                                      } else if (highlighted) {
+                                          missing = name;
+                                          fallback = !t->presets.empty();
+                                      }
+                                      break;
                                   }
-                                  // The tool's first preset until another is chosen, and
-                                  // its Live tool.
-                                  document::assignTool(*op, *t);
-                                  chosen = QString::fromStdString(t->name);
-                                  // The preset highlighted in the library, when it is this
-                                  // tool's and the project's tool has it (#181). A project that
-                                  // had the tool keeps its own presets: without that one, the
-                                  // first stays.
-                                  const tooling::CuttingPreset* highlighted =
-                                      preset ? picked.findPreset(*preset) : nullptr;
-                                  const QString name =
-                                      highlighted && !highlighted->name.empty()
-                                          ? QString::fromStdString(highlighted->name)
-                                          : tr("(unnamed)");
-                                  if (highlighted && t->findPreset(*preset)) {
-                                      op->presetId = *preset;
-                                      presetName = name;
-                                  } else if (highlighted) {
-                                      missing = name;
-                                      fallback = !t->presets.empty();
-                                  }
-                                  break;
-                              }
-                          });
+                              });
+            if (!changed) {
+                return; // refused, with a message saying why: nothing was added
+            }
             if (forOperation) {
                 QString message;
                 if (chosen.isEmpty()) {
@@ -2628,6 +2647,13 @@ void MainWindow::openToolLibraryWindow(bool project,
                 if (!chosen.isEmpty() && window) {
                     QMetaObject::invokeMethod(window, &QDialog::reject, Qt::QueuedConnection);
                 }
+            } else if (tools.empty()) {
+                const int present = static_cast<int>(holders.size()) - holdersAdded;
+                statusBar()->showMessage(
+                    present > 0 ? tr("Added %n holder(s) to the project; %1 it had already",
+                                     nullptr, holdersAdded)
+                                      .arg(present)
+                                : tr("Added %n holder(s) to the project", nullptr, holdersAdded));
             } else {
                 statusBar()->showMessage(
                     tr("Added %n tool(s) to the project", nullptr, static_cast<int>(tools.size())));

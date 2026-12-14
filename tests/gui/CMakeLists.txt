@@ -9,6 +9,8 @@ ocam_add_executable(oxcam-gui-test
         main.cpp
         AgentAttachCheck.cpp
         AgentAttachCheck.hpp
+        CopyHoldersCheck.cpp
+        CopyHoldersCheck.hpp
         Focus.cpp
         Focus.hpp
         FormulaFieldsCheck.cpp
@@ -19,6 +21,10 @@ ocam_add_executable(oxcam-gui-test
         InProcessStockCheck.hpp
         InsertCheck.cpp
         InsertCheck.hpp
+        LibrariesMenuCheck.cpp
+        LibrariesMenuCheck.hpp
+        LibraryHolderCheck.cpp
+        LibraryHolderCheck.hpp
         ToolFoldersCheck.cpp
         ToolFoldersCheck.hpp
         UnitFieldsCheck.cpp
@@ -1266,6 +1272,26 @@ add_test(NAME gui.in_process_no_box
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --in-process-no-box-test)
 set_tests_properties(gui.in_process_no_box PROPERTIES LABELS gui TIMEOUT 900)
+# Holders and the Libraries menu (#257): what the checks do is in LibraryHolderCheck.cpp,
+# CopyHoldersCheck.cpp and LibrariesMenuCheck.cpp.
+add_test(NAME gui.library_holder
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-library_holder
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --library-holder-test ${PROJECT_BINARY_DIR}/library_holder)
+set_tests_properties(gui.library_holder PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "library holder check: all ok")
+add_test(NAME gui.copy_holders
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-copy_holders
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --copy-holders-test ${PROJECT_BINARY_DIR}/copy_holders)
+set_tests_properties(gui.copy_holders PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "copy holders check: all ok")
+add_test(NAME gui.libraries_menu
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-libraries_menu
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --libraries-menu-test ${PROJECT_BINARY_DIR}/libraries_menu)
+set_tests_properties(gui.libraries_menu PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "libraries menu check: all ok")
 # The in-process stock is computed in the background without a click, operation by operation
 # (#240): with nothing selected the operations become ready one by one, selecting one does not
 # restart the computation, and once complete the last operation's stock shows at once.

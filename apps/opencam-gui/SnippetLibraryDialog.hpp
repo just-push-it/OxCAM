@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Tools > Snippet Library (issue #247, DL-0122): the user's G-code templates (SnippetLibrary),
+// Libraries > Snippet Library (issue #247, DL-0122): the user's G-code templates (SnippetLibrary),
 // listed by name, each edited beside the list: its name, what it is for, whether it is for one
 // machine, its G-code with {placeholders}, and its parameters. New, duplicate, delete, import
 // and export (a snippet file each). Opened to choose one, it also inserts the selected snippet.
@@ -29,7 +29,7 @@ class SnippetLibraryDialog : public QDialog {
 
 public:
     enum class Mode {
-        Edit,   ///< Tools > Snippet Library.
+        Edit,   ///< Libraries > Snippet Library.
         Choose, ///< Adding a G-code insert from a snippet: Insert takes the selected one.
     };
     explicit SnippetLibraryDialog(Mode mode, QWidget* parent = nullptr);

@@ -5223,14 +5223,6 @@ Once allowed, AI agents can read the project open here, change it (each change i
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Tools</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>&amp;Tools</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Tool Libraries</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5537,14 +5529,6 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Tool Li&amp;braries</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>&amp;Project Tools</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>&amp;Machine Library</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5574,10 +5558,6 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Draw a boundary sketch: on the flat face picked in the view, or on the current setup&apos;s XY plane</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Manage your tool libraries and choose the default</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5677,6 +5657,18 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Libraries</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Libraries</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Tool Libraries</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>With Show on, show the stock after the selected operation and the ones before it (simulated as needed) in place of the initial stock</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5706,6 +5698,10 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Post only the toolpaths selected in the project tree, of one setup, as a complete program; those turned off are not posted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The project&apos;s tools and your tool libraries: edit them, copy tools and holders into the project and choose the default library</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6175,6 +6171,20 @@ Open its page on GitHub to download it?</source>
     <message>
         <source>The operation uses %1 now, with the cutting preset &quot;%2&quot;</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Added %n holder(s) to the project; %1 it had already</source>
+        <translation>
+            <numerusform>Added %n holder to the project; %1 it had already</numerusform>
+            <numerusform>Added %n holders to the project; %1 it had already</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Added %n holder(s) to the project</source>
+        <translation>
+            <numerusform>Added %n holder to the project</numerusform>
+            <numerusform>Added %n holders to the project</numerusform>
+        </translation>
     </message>
     <message numerus="yes">
         <source>Added %n tool(s) to the project</source>
@@ -6814,10 +6824,6 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The library listed first when choosing an operation&apos;s tool. Tools &gt; Tool Libraries manages the libraries.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Default tool library</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6943,6 +6949,10 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Shortcut in use</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The library listed first when choosing an operation&apos;s tool. Libraries &gt; Tool Libraries manages the libraries.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -11103,6 +11113,10 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>The snippet was not deleted: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Import Snippet</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11134,7 +11148,7 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Your own machines (kinematics, travel, spindle, feeds, collision parts) live in Tools &gt; Machine Library. Setups keep a copy, so projects open anywhere.</source>
+        <source>Your own machines (kinematics, travel, spindle, feeds, collision parts) live in Libraries &gt; Machine Library. Setups keep a copy, so projects open anywhere.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -11637,6 +11651,14 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>From library…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Chooses among the holders of your tool libraries that fit this tool, copies the one chosen into the project and gives it to the tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>This tool keeps its holder, but it does not fit: %1.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11646,6 +11668,26 @@ The offset goes into the range from the reference. Open: the tool runs out past 
             <numerusform>%n holder hidden, not fitting this insert.</numerusform>
             <numerusform>%n holders hidden, not fitting this insert.</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Holder From Library</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>None of your tool libraries has a holder that fits %1 and is not in the project already.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The holders of your tool libraries that fit %1. The one you choose is copied into the project.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Library</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use Holder</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Radius</source>
@@ -12429,6 +12471,10 @@ The offset goes into the range from the reference. Open: the tool runs out past 
     </message>
     <message>
         <source>Deletes the selected holders</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copies the selected holders into the open project; those it has already are left as they are</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

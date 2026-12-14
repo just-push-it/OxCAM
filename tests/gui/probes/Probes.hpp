@@ -36,6 +36,7 @@ class QComboBox;
 class QDialog;
 class QMenu;
 class QMessageBox;
+class QPushButton;
 class QToolButton;
 class QTreeWidgetItem;
 class QWidget;
@@ -202,6 +203,9 @@ public:
     /// Fills `menu` as a right-click on the project tree's selection does (#194); its actions
     /// do what the menu's do. False when there is no menu.
     bool contextMenu(QMenu& menu, const Selection& selection);
+    /// Fills `menu` as a right-click on the project tree's group `group` ("tools", "setups", …)
+    /// does. False when there is no menu.
+    bool groupMenu(QMenu& menu, const QString& group);
     /// The Properties dock's page.
     PropertyPanel* propertyPanel() const;
     /// Selects a model in the project tree (its page shows).
@@ -673,6 +677,14 @@ public:
     bool selectFirstShown();
     /// The drawing of the tool or holder beside the editors.
     ToolProfileView& preview();
+    /// The current tool's Holder box: its entries' texts, top to bottom (no separators).
+    QStringList holderChoices() const;
+    /// Picks the Holder box's entry `text`, as a click in its list does; false when there is none.
+    bool pickHolderChoice(const QString& text);
+    /// Selects the Holders tab's rows of the holders named `names`; false when one is not listed.
+    bool selectHoldersNamed(const QStringList& names);
+    /// The Holders tab's Copy to Project button.
+    QPushButton* copyHoldersButton() const;
 
 private:
     ToolLibraryDialog& d_;

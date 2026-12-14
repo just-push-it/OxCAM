@@ -253,7 +253,11 @@ private:
     /// A new empty document in the preferred unit.
     std::unique_ptr<document::Document> newDocument() const;
     void editToolLibrary(const std::filesystem::path& file);
+    /// The tool library window on the default library.
     void showToolLibraries();
+    /// Libraries > Tool Libraries: the tool library window on the project's tools (on the
+    /// default library while simulating).
+    void openToolLibraries();
     /// The tool library window, showing the project's tools (`project`) or a library file (the
     /// default when none is given). With `forOperation`, the window's Select button copies the
     /// selected tools into the project and has the operation use the first that suits it, then
