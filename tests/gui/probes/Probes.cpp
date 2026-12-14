@@ -546,6 +546,10 @@ bool MainWindowProbe::contextMenu(QMenu& menu, const Selection& selection) {
     return w_.fillContextMenu(menu, selection, QString());
 }
 
+bool MainWindowProbe::groupMenu(QMenu& menu, const QString& group) {
+    return w_.fillContextMenu(menu, Selection{}, group);
+}
+
 void MainWindowProbe::modify(const std::string& label,
                              const std::function<void(document::Project&)>& change) {
     ::ocam::test::edit(*w_.doc_).modify(label, change);
@@ -1624,6 +1628,49 @@ void ToolLibraryDialogProbe::showHolderTab() {
 
 ToolProfileView& ToolLibraryDialogProbe::preview() {
     return *d_.preview_;
+}
+
+QStringList ToolLibraryDialogProbe::holderChoices() const {
+    QStringList texts;
+    for (int i = 0; i < d_.holder_->count(); ++i) {
+        if (!d_.holder_->itemText(i).isEmpty()) { // a separator has none
+            texts << d_.holder_->itemText(i);
+        }
+    }
+    return texts;
+}
+
+bool ToolLibraryDialogProbe::pickHolderChoice(const QString& text) {
+    const int index = d_.holder_->findText(text);
+    if (index < 0) {
+        return false;
+    }
+    d_.holder_->setCurrentIndex(index);
+    return true;
+}
+
+bool ToolLibraryDialogProbe::selectHoldersNamed(const QStringList& names) {
+    d_.holderTable_->clearSelection();
+    for (const QString& name : names) {
+        int row = -1;
+        for (int i = 0; i < static_cast<int>(d_.lib_.holders.size()); ++i) {
+            if (QString::fromStdString(d_.lib_.holders[static_cast<std::size_t>(i)].name) == name) {
+                row = i;
+                break;
+            }
+        }
+        if (row < 0 || row >= d_.holderTable_->rowCount()) {
+            return false;
+        }
+        d_.holderTable_->selectionModel()->select(d_.holderTable_->model()->index(row, 0),
+                                                  QItemSelectionModel::Select |
+                                                      QItemSelectionModel::Rows);
+    }
+    return true;
+}
+
+QPushButton* ToolLibraryDialogProbe::copyHoldersButton() const {
+    return d_.copyHoldersToProject_;
 }
 
 std::vector<int> ToolProfileViewProbe::highlighted() const {

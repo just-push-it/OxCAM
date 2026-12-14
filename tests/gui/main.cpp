@@ -261,6 +261,14 @@
 //                                   a background run; after an edit only the operations it
 //                                   changed go back (#251). With --screenshot-window <png>, the
 //                                   window and the tree are saved next to it at each state
+//   --library-holder-test <dir>     with --smoke-test of the sample project: a project tool takes
+//                                   a holder from a tool library, "From library…" (#257)
+//                                   (LibraryHolderCheck)
+//   --copy-holders-test <dir>       with --smoke-test of the sample project: Copy to Project on a
+//                                   library's Holders tab (#257) (CopyHoldersCheck)
+//   --libraries-menu-test <dir>     with --smoke-test of the sample project: the Libraries menu,
+//                                   which was Tools, and where its entries open (#257)
+//                                   (LibrariesMenuCheck)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -363,6 +371,7 @@
 #include "AppStartup.hpp"
 #include "Appearance.hpp"
 #include "ComboLists.hpp"
+#include "CopyHoldersCheck.hpp"
 #include "CuttingPresetDialog.hpp"
 #include "DocumentProbe.hpp"
 #include "Focus.hpp"
@@ -372,6 +381,8 @@
 #include "ImportReportDialog.hpp"
 #include "InProcessStockCheck.hpp"
 #include "LatheFittingsDialog.hpp"
+#include "LibrariesMenuCheck.hpp"
+#include "LibraryHolderCheck.hpp"
 #include "MachineLibrary.hpp"
 #include "MachineLibraryDialog.hpp"
 #include "MachinePartsImportDialog.hpp"
@@ -7796,6 +7807,24 @@ int main(int argc, char** argv) {
                        "each operation's in-process stock has got and the setup's progress "
                        "(#251); with --screenshot-window, saves each state next to it."));
     parser.addOption(treeStockTestOption);
+    // #257: each check is in its own file.
+    const QCommandLineOption libraryHolderTestOption(
+        QStringLiteral("library-holder-test"),
+        QStringLiteral("With --smoke-test of the sample project: a project tool takes a holder "
+                       "from a tool library (#257)."),
+        QStringLiteral("dir"));
+    parser.addOption(libraryHolderTestOption);
+    const QCommandLineOption copyHoldersTestOption(
+        QStringLiteral("copy-holders-test"),
+        QStringLiteral("With --smoke-test of the sample project: Copy to Project on a library's "
+                       "Holders tab (#257)."),
+        QStringLiteral("dir"));
+    parser.addOption(copyHoldersTestOption);
+    const QCommandLineOption librariesMenuTestOption(
+        QStringLiteral("libraries-menu-test"),
+        QStringLiteral("With --smoke-test of the sample project: the Libraries menu (#257)."),
+        QStringLiteral("dir"));
+    parser.addOption(librariesMenuTestOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -10266,6 +10295,21 @@ int main(int argc, char** argv) {
                     QApplication::exit(ocam::gui::checkTreeStock(
                         window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
                                                                : QString()));
+                    return;
+                }
+                if (parser.isSet(libraryHolderTestOption)) {
+                    QApplication::exit(ocam::gui::checkLibraryHolder(
+                        window, parser.value(libraryHolderTestOption)));
+                    return;
+                }
+                if (parser.isSet(copyHoldersTestOption)) {
+                    QApplication::exit(
+                        ocam::gui::checkCopyHolders(window, parser.value(copyHoldersTestOption)));
+                    return;
+                }
+                if (parser.isSet(librariesMenuTestOption)) {
+                    QApplication::exit(ocam::gui::checkLibrariesMenu(
+                        window, parser.value(librariesMenuTestOption)));
                     return;
                 }
                 if (parser.isSet(showStockTestOption)) {
