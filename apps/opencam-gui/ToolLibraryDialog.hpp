@@ -7,9 +7,10 @@
 // STEP model. The tool list shows the tools by number, then name, as a machine's tool table does
 // (a click on a column header sorts by that column; the library keeps its own order). It filters by
 // type or family, diameter and text (the type and diameter filters are kept per user); a tool's
-// holder is picked among holders of its kind, and its stickout and the assembly's gauge length are
-// edited together. A tool's cutting presets are edited in their own window (CuttingPresetDialog). A
-// library file's name is edited at the top; closing with unsaved changes asks first. A library
+// holder is picked among holders of its kind (a project tool's also from the user's libraries:
+// "From library…"), and its stickout and the assembly's gauge length are edited together. A
+// tool's cutting presets are edited in their own window (CuttingPresetDialog). A library file's
+// name is edited at the top; closing with unsaved changes asks first. A library
 // file's tools are organized in folders, shown beside the list (a click shows a folder's tools),
 // and may have no tool number, or share one: they get theirs in the project (DL-0110). Import
 // adds the tools of tool libraries exported from Autodesk Fusion as JSON, each file's in a folder.
@@ -75,13 +76,26 @@ public:
     void setFile(const std::optional<std::filesystem::path>& file);
     const std::optional<std::filesystem::path>& file() const noexcept { return file_; }
 
-    /// LibraryFile mode: enables "Copy selected to project"; the handler receives the selected
-    /// tools and the holders they reference.
+    /// LibraryFile mode: shows Copy to Project on the Tools tab, where the handler receives the
+    /// selected tools and the holders they reference, and on the Holders tab, where it receives
+    /// no tool and the selected holders.
     using AddToProjectHandler =
         std::function<void(const std::vector<tooling::Tool>&, const std::vector<tooling::Holder>&)>;
     void setAddToProjectHandler(AddToProjectHandler handler);
     /// The selected tools the filters show, and the holders they reference.
     std::pair<std::vector<tooling::Tool>, std::vector<tooling::Holder>> selectedTools() const;
+    /// The holders selected in the Holders tab.
+    std::vector<tooling::Holder> selectedHolders() const;
+
+    /// The user's tool libraries, for their holders (see setLibraryHolders()).
+    using LibrarySource = std::function<std::vector<tooling::ToolLibrary>()>;
+    /// ProjectTools mode: a tool's Holder box ends with "From library…", which chooses among
+    /// the holders of these libraries that fit the tool and are not the project's yet. The
+    /// holder chosen is copied into the library edited here and the tool takes it.
+    void setLibraryHolders(LibrarySource source);
+    /// Copies `holder` into the library (unless one of its id is there) and gives it to the
+    /// current tool, as choosing it from a library does.
+    void useLibraryHolder(const tooling::Holder& holder);
     /// The id of the preset highlighted in the current tool's Cutting presets list; none when
     /// no preset is highlighted.
     std::optional<Uuid> selectedPreset() const;
@@ -247,6 +261,12 @@ private:
     void rebuildHolderTable();
     void refreshHolderRow();
     void refreshHolderCombo();
+    /// The holders of the user's libraries that fit `tool` and the library has not, each once:
+    /// with the name of the library it is taken from.
+    std::vector<std::pair<tooling::Holder, QString>>
+    libraryHoldersFor(const tooling::Tool& tool) const;
+    /// "From library…": asks for one of libraryHoldersFor() the current tool and uses it.
+    void chooseLibraryHolder();
     /// Why `holder` does not take `tool`, in a sentence.
     QString holderMismatchText(const tooling::Tool& tool, const tooling::Holder& holder) const;
     void selectHolder(int row);
@@ -274,6 +294,7 @@ private:
     std::optional<std::filesystem::path> file_;
     tooling::ToolLibrary saved_; ///< LibraryFile mode: the library as the file holds it.
     AddToProjectHandler addToProject_;
+    LibrarySource libraries_; ///< ProjectTools mode: where "From library…" finds holders.
 
     QTableWidget* table_ = nullptr;
     QTreeWidget* folders_ = nullptr;     ///< LibraryFile mode: the library's folders.
@@ -319,6 +340,7 @@ private:
     QPointer<QLabel> issues_;
     bool statusHosted_ = false; ///< `issues_` is in the footer of the window this is part of.
     QPushButton* copyToProject_ = nullptr;
+    QPushButton* copyHoldersToProject_ = nullptr; ///< The Holders tab's Copy to Project.
     QPushButton* openButton_ = nullptr;
     QPushButton* importButton_ = nullptr;
     QDialogButtonBox* buttonBox_ = nullptr;

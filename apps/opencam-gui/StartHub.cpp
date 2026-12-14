@@ -46,7 +46,7 @@ const char* const kTips[] = {
                       "operation's geometry or to align a setup's WCS to a planar face."),
     QT_TRANSLATE_NOOP("ocam::gui::StartHub",
                       "Your own machines (kinematics, travel, spindle, feeds, collision parts) "
-                      "live in Tools > Machine Library. Setups keep a copy, so projects open "
+                      "live in Libraries > Machine Library. Setups keep a copy, so projects open "
                       "anywhere."),
     QT_TRANSLATE_NOOP("ocam::gui::StartHub",
                       "F5 simulates the current setup; the simulation panel lists gouges, holder "
