@@ -344,6 +344,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     resize(1400, 860);
 
     view_ = new OcctView(this);
+    // Clicks outside the view end geometry picking and clear the view's selection (#275).
+    qApp->installEventFilter(this);
     centre_ = new QStackedWidget(this);
     centre_->addWidget(view_);
     setCentralWidget(centre_);
@@ -2155,6 +2157,61 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     } else {
         event->ignore();
     }
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    const QEvent::Type type = event->type();
+    if ((type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick ||
+         type == QEvent::MouseButtonRelease) &&
+        watched->isWidgetType()) {
+        auto* target = static_cast<QWidget*>(watched);
+        // A click a widget ignores goes on to its parents as the same event: only the widget
+        // clicked says where the click is.
+        const bool passedOn =
+            event == lastClick_ && lastClickTarget_ && target->isAncestorOf(lastClickTarget_);
+        lastClick_ = event;
+        lastClickTarget_ = target;
+        if (!passedOn) {
+            clickOutsideView(target, type != QEvent::MouseButtonRelease);
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::clickOutsideView(QWidget* target, bool press) {
+    if (!view_ || !panel_) {
+        return;
+    }
+    // In `area`, or in a menu, popup or dialog opened from it (parents across windows).
+    const auto within = [target](const QWidget* area) {
+        for (const QWidget* w = target; w; w = w->parentWidget()) {
+            if (w == area) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!within(this) || within(view_)) {
+        return; // another window's, or the view's own (orbit, pan, pick, its menu)
+    }
+    if (press) {
+        // The property panel's own clicks (Done, Finish, the pick modes) leave picking on.
+        if (!within(panel_)) {
+            panel_->stopGeometryPick();
+        }
+        return;
+    }
+    // Opening a menu of the menu bar is no choice yet: a menu's action may use the selection.
+    if (qobject_cast<QMenuBar*>(target) || viewClearPosted_) {
+        return;
+    }
+    viewClearPosted_ = true;
+    QTimer::singleShot(0, this, [this] {
+        viewClearPosted_ = false;
+        if (!view_->selectedShapes().empty()) {
+            view_->selectShapes({});
+        }
+    });
 }
 
 void MainWindow::addSetup() {

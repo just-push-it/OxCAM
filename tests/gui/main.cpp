@@ -255,6 +255,10 @@
 //                                   computed in the background without a click, operation by
 //                                   operation; selecting an operation does not restart it, and
 //                                   once complete the last one's stock shows at once (#240)
+//   --pick-exit-test                with --smoke-test of the sample project: leaving the Geometry
+//                                   tab or clicking the tree ends geometry picking as Done does;
+//                                   a click outside the view clears its selection (#275)
+//                                   (PickExitCheck)
 //   --library-holder-test <dir>     with --smoke-test of the sample project: a project tool takes
 //                                   a holder from a tool library, "From library…" (#257)
 //                                   (LibraryHolderCheck)
@@ -384,6 +388,7 @@
 #include "OcctView.hpp"
 #include "OpenCamSettings.hpp"
 #include "OperationDefaults.hpp"
+#include "PickExitCheck.hpp"
 #include "PostDialog.hpp"
 #include "PostProcessDialog.hpp"
 #include "PreferencesDialog.hpp"
@@ -7793,6 +7798,12 @@ int main(int argc, char** argv) {
                        "in the background without a click, operation by operation, and the last "
                        "operation's shows at once once complete (#240)."));
     parser.addOption(inProcessBackgroundTestOption);
+    const QCommandLineOption pickExitTestOption(
+        QStringLiteral("pick-exit-test"),
+        QStringLiteral("With --smoke-test of the sample project: leaving the Geometry tab or "
+                       "clicking outside the view ends geometry picking, and the view's selection "
+                       "is cleared (#275)."));
+    parser.addOption(pickExitTestOption);
     // #257: each check is in its own file.
     const QCommandLineOption libraryHolderTestOption(
         QStringLiteral("library-holder-test"),
@@ -10275,6 +10286,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(inProcessBackgroundTestOption)) {
                     QApplication::exit(ocam::gui::checkInProcessBackground(window));
+                    return;
+                }
+                if (parser.isSet(pickExitTestOption)) {
+                    QApplication::exit(ocam::gui::checkPickExit(window));
                     return;
                 }
                 if (parser.isSet(libraryHolderTestOption)) {

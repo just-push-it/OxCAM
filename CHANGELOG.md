@@ -216,6 +216,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Geometry picking ends where you leave it** (#275). On any operation that picks geometry
+  (2D contour, pocket, chamfer, wrapped contour, drilling…), leaving the **Geometry** tab ends
+  picking as **Done** does: what was picked is kept, an open contour being picked is finished
+  (dropped when it has no edges) and the prompt goes; coming back to the tab does not start it
+  again. A click outside the 3D view (the project tree, a menu, a dialog…) does the same, and
+  clears the view's selection, so no faces or edges stay highlighted there. A click in the
+  property panel clears the selection but leaves picking on; clicks in the view change neither.
 - **Holders from your libraries, and the Libraries menu** (#257). A project tool's **Holder** box
   ends with **From library…**, which lists the holders of your tool libraries that fit the tool;
   the one chosen is copied into the project (once) and the tool takes it, one undo step with the

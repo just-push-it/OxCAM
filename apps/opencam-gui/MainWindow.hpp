@@ -106,8 +106,20 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    /// Watches the application's mouse clicks for clickOutsideView.
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    /// A click in this window or one of its dialogs, menus or docks outside the 3D view (#275):
+    /// pressing outside the view and the property panel ends picking an operation's geometry as
+    /// Done does, and once the click is handled (what it does may use the view's selection) the
+    /// view's selection is cleared. Clicks in the view, or in a menu it opens, change nothing.
+    void clickOutsideView(QWidget* target, bool press);
+    bool viewClearPosted_ = false; ///< A clear of the view's selection is queued.
+    /// The last click seen and the widget it went to, to tell a click passed on to the widget's
+    /// parents from a new one (only compared, never read).
+    const QEvent* lastClick_ = nullptr;
+    QPointer<QWidget> lastClickTarget_;
     /// Starts placeOnMachine and returns its panel (nullptr when the setup cannot be placed).
     SetupPlacementPanel* startPlacement(std::optional<Uuid> setupId);
     /// Ends placeOnMachine: `apply` commits the placement; the properties and the view come back.

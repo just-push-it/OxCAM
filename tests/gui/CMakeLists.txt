@@ -23,6 +23,8 @@ ocam_add_executable(oxcam-gui-test
         LibrariesMenuCheck.hpp
         LibraryHolderCheck.cpp
         LibraryHolderCheck.hpp
+        PickExitCheck.cpp
+        PickExitCheck.hpp
         ToolFoldersCheck.cpp
         ToolFoldersCheck.hpp
         UnitFieldsCheck.cpp
@@ -1449,6 +1451,14 @@ add_test(NAME gui.stock_reselect
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/reselect-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --reselect-test)
 set_tests_properties(gui.stock_reselect PROPERTIES LABELS gui TIMEOUT 180)
+# Geometry picking ends where the user leaves it (#275): another tab or a click on the project
+# tree ends it as Done does (an open contour finished, what was picked kept), and a click outside
+# the 3D view clears the view's selection. What the checks do is in PickExitCheck.cpp.
+add_test(NAME gui.pick_exit
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --pick-exit-test)
+set_tests_properties(gui.pick_exit PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "pick exit: ok")
 # GUI tests never touch the user's simulation cache.
 get_property(guiTests DIRECTORY PROPERTY TESTS)
 set_property(TEST ${guiTests} APPEND PROPERTY ENVIRONMENT "OXCAM_SIMULATION_CACHE=none"
