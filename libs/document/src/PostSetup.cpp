@@ -633,9 +633,10 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
     }
     const Setup* const programSetup = setup;
     std::vector<post::PostJob> jobs;
-    // Where the last toolpath left the tool, for a dwell insert's place in the verification; none
-    // before the first one and after raw code.
-    std::optional<Vec3> lastEnd;
+    // Where the last toolpath left the tool, for a dwell insert's place (the program's origin
+    // before the first one). The verification finds a dwell insert as the program's next dwell,
+    // wherever the tool is (post::compareBackplot), so raw code before it does not matter.
+    Vec3 lastEnd = Vec3::Zero();
     for (const Setup* inSetup : inProgram) {
         Setup placed;
         try {
@@ -666,16 +667,14 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                     // An NC insert (DL-0122): its instruction between the operations around it.
                     jobs.push_back(insertJob(project, *setup, op, name));
                     const post::NcInstr& insert = *jobs.back().insert;
-                    if (insert.op == post::NcOp::Raw) {
-                        lastEnd.reset();
-                    } else if (insert.op == post::NcOp::Dwell && lastEnd) {
-                        // Verified as a dwell where the last toolpath ended: the insert comes
-                        // before the next operation's link.
+                    if (insert.op == post::NcOp::Dwell) {
+                        // Verified as a dwell with its seconds; it comes before the next
+                        // operation's link.
                         toolpath::Toolpath dwell;
-                        dwell.start = *lastEnd;
+                        dwell.start = lastEnd;
                         toolpath::Move pause;
                         pause.kind = toolpath::MoveKind::Dwell;
-                        pause.end = *lastEnd;
+                        pause.end = lastEnd;
                         pause.dwell = insert.dwell;
                         dwell.moves.push_back(pause);
                         out.toolpaths.push_back(std::move(dwell));

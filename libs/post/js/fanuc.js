@@ -1080,6 +1080,20 @@ export class FanucLathe extends FanucMill {
     this.rotaryWords.C.reset();
   }
 
+  /// After raw G-code: polar and cylindrical interpolation off, with the post's own blocks for
+  /// them, before the safe start. The raw code may have left either on, and in them X and Y mean
+  /// something else (in Haas's G112 X is a radius); a home move in G112 is an alarm on a Haas.
+  forgetModes() {
+    for (const off of [this.polarOff, this.wrapOff]) {
+      if (off) {
+        for (const block of off.split("|")) out.block(block.trim());
+      }
+    }
+    this.polarMode = false;
+    this.wrapRadius = 0;
+    super.forgetModes();
+  }
+
   /// A driven tool on: feed per minute (the part stands still, so per revolution means nothing),
   /// the spindle a C axis, the tool turning. Off: all that back.
   liveTool(i) {

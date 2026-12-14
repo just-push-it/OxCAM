@@ -271,6 +271,83 @@ TEST_CASE("a program with inserts back-plots as its toolpaths", "[inserts]") {
     CHECK_FALSE(diff.has_value());
 }
 
+TEST_CASE("a dwell insert is verified after raw code and before the first toolpath", "[inserts]") {
+    // One hole drilled twice: the second drill starts where the first one ended, with raw code
+    // and a dwell between them, and a dwell before the first.
+    Document doc = cmd::newProject(Json{{"name", "Plate"}});
+    (void)cmd::run(doc, "model.import", Json{{"path", fixture("hole_levels.step")}});
+    (void)cmd::run(doc, "setup.add", Json{{"name", "Op 1"}});
+    (void)cmd::run(doc, "tool.add",
+                   Json{{"type", "drill"},
+                        {"diameter", fixtures::hole_levels::kDiameter},
+                        {"name", "6 mm drill"}});
+    std::string hole;
+    const Json holes = cmd::query(doc, "model.holes", Json{{"setup", "Op 1"}});
+    for (const Json& h : holes.at("holes")) {
+        if (std::abs(h.at("diameter").get<double>() - fixtures::hole_levels::kDiameter) < 1e-6) {
+            hole = h.at("id").get<std::string>();
+            break;
+        }
+    }
+    REQUIRE_FALSE(hole.empty());
+    const auto drill = [&](const char* name) {
+        (void)cmd::run(doc, "operation.add",
+                       Json{{"setup", "Op 1"},
+                            {"type", "drill"},
+                            {"name", name},
+                            {"geometry", {{"set", {hole}}}}});
+    };
+    const auto add = [&](const char* name, const Json& parameters) {
+        (void)cmd::run(doc, "operation.add",
+                       Json{{"setup", "Op 1"},
+                            {"type", "nc_insert"},
+                            {"name", name},
+                            {"parameters", parameters}});
+    };
+    add("First", Json{{"kind", "dwell"}, {"seconds", 1.5}});
+    drill("A");
+    add("Macro", Json{{"kind", "raw"}, {"text", "G65 P9001\n"}});
+    add("Wait", Json{{"kind", "dwell"}, {"seconds", 2.0}});
+    drill("Again");
+    const Setup& setup = doc.project().setups.front();
+    CancelToken cancel;
+    NullProgress progress;
+    const PostOutput out =
+        postSetup(doc, setup.id, machineFor(doc.project(), setup), cancel, progress);
+    INFO(fmt::format("{}", fmt::join(out.errors, "\n")));
+    REQUIRE(out.errors.empty());
+    INFO(out.gcode);
+    // The first dwell, A, the dwell after the raw code, the drill again from where A ended.
+    REQUIRE(out.toolpaths.size() == 4);
+    CHECK(out.toolpaths[0].moves.front().dwell == 1.5);
+    CHECK(out.toolpaths[2].moves.front().dwell == 2.0);
+    const toolpath::Toolpath& a = out.toolpaths[1];
+    CHECK((out.toolpaths[3].start - a.moves.back().end).norm() < 1e-9);
+
+    post::BackplotOptions options;
+    options.machine = &machineFor(doc.project(), setup);
+    options.skip = out.rawText;
+    const auto compare = [&](const std::string& gcode) {
+        const post::BackplotResult plotted = post::backplot(gcode, options);
+        return post::compareBackplot(out.toolpaths, plotted.path, 0.0015, nullptr);
+    };
+    const auto diff = compare(out.gcode);
+    INFO(diff.value_or(std::string()));
+    CHECK_FALSE(diff.has_value());
+
+    // A program without one of the dwells, or with another time, is not the toolpaths.
+    const auto without = [&](const std::string& what, const std::string& with) {
+        std::string g = out.gcode;
+        const std::size_t p = g.find(what);
+        REQUIRE(p != std::string::npos);
+        g.replace(p, what.size(), with);
+        return g;
+    };
+    CHECK(compare(without("G4 P1500", "")).has_value());
+    CHECK(compare(without("G4 P2000", "")).has_value());
+    CHECK(compare(without("G4 P2000", "G4 P2500")).has_value());
+}
+
 TEST_CASE("an insert's problems are said, and posting refuses", "[inserts]") {
     Program f;
     (void)cmd::run(f.doc, "operation.set",

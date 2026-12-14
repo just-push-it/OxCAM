@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace ocam;
@@ -279,6 +280,29 @@ TEST_CASE("every built-in lathe post writes every kind of insert", "[post][inser
         const std::size_t pallet = at(text, "M60", coolant);
         CHECK(text.rfind("M09", pallet) > coolant);
         CHECK(text.rfind("M05", pallet) > coolant);
+    }
+}
+
+TEST_CASE("polar and cylindrical interpolation are off after raw code on a lathe",
+          "[post][inserts]") {
+    // Raw code that leaves G112 on: X would be a radius in the next cut, and the turret's home
+    // move an alarm. The post's own off blocks come before the safe start and the home move.
+    const std::vector<std::pair<const char*, std::vector<const char*>>> posts = {
+        {"haas-lathe", {"G113", "G107"}}, {"fanuc-generic-lathe", {"G13.1", "G7.1 C0"}}};
+    for (const auto& [id, offs] : posts) {
+        INFO(id);
+        const PostScript& post = builtinPost(id);
+        const std::string text = postJobs(
+            {cut("A", 1, true), insert("Polar", NcOp::Raw, "G17\nG112"), cut("B", 1, true)}, post,
+            "P", 1000);
+        const std::size_t raw = at(text, "G112\n", at(text, "(A)"));
+        const std::size_t safe = at(text, "G18 G21 G40 G80 G99", raw);
+        for (const char* off : offs) {
+            CHECK(at(text, std::string(off) + "\n", raw) < safe);
+        }
+        CHECK(safe < at(text, "G28 U0.", safe));
+        // B turns with X a diameter again: 30, as in A (no G112 in between).
+        CHECK(at(text, "X30.", at(text, "(B)", safe)) > safe);
     }
 }
 

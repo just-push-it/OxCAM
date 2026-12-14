@@ -67,7 +67,9 @@ rapids over the start, and comes down with `tool_length` (G43). The Fanuc base's
 the lines; the engine then calls the post's `forgetModes()`: the safe start block again (plane,
 units, compensation and cycles off, absolute, feed per minute), its modal memory cleared so
 every word is written again, and the coolant unknown, so the next coolant instruction turns the
-coolant off first. After a stop the coolants that were on may still be on (M01 with the switch
+coolant off first. The Fanuc lathe's `forgetModes()` first writes its polar and cylindrical
+interpolation off blocks (the post's options): raw code may leave G112 on, where X is a radius on
+a Haas and a home move is an alarm. After a stop the coolants that were on may still be on (M01 with the switch
 off): the next coolant instruction turns off those it does not want.
 
 **Snippets.** A snippet is a template, not a link: an insert copies the snippet it uses into the
@@ -97,8 +99,9 @@ takes (macro variables, M-codes with any words). The engine records which output
 handler wrote, and the back-plot leaves them out (`BackplotOptions::skip`); the rest is
 verified as before, `forgetModes()`'s safe start included (it is called after the range, so the
 back-plot sees the modes it sets, G94 after inverse time). A dwell insert is verified as a dwell
-of its seconds where the last toolpath ended; after raw code, where that is is not known, so a
-dwell there is not checked.
+of its seconds: a toolpath of dwells only does not move the tool, so `compareBackplot` finds it
+as the program's next dwell wherever the tool is, also after raw code (which the back-plot skips)
+and before the first toolpath.
 
 ## Sources
 

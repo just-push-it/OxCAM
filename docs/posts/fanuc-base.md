@@ -96,7 +96,7 @@ Words are written only when their value changes (X, Y, Z, A, B, C, F, the motion
 | `feedWord(feed)` | `"F.."` when the feed changes (per revolution when `feedPerRev` and the spindle turns) |
 | `takePending()`, `flushPending()` | Takes the pending words; writes them as a block |
 | `selectPlane(plane)` | Queues `G17`/`G18`/`G19` when the plane changes |
-| `forgetModes()` | After code the post did not write (the engine calls it after `raw`, when the post has it): writes `safeStart` again and forgets the motion code, the axes, the feed, the cycle and the spindle speed, so each is written again. Any coolant may be on (`coolantsUnsure` is null): the next `coolant` writes the coolant off first. A subclass that keeps state of its own resets it here too |
+| `forgetModes()` | After code the post did not write (the engine calls it after `raw`, when the post has it): writes `safeStart` again and forgets the motion code, the axes, the feed, the cycle and the spindle speed, so each is written again. Any coolant may be on (`coolantsUnsure` is null): the next `coolant` writes the coolant off first. A subclass that keeps state of its own resets it here too; the lathe writes its polar and cylindrical interpolation off blocks (`polarOff`, `wrapOff`) first |
 
 ## Overriding
 

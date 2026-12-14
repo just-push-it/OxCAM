@@ -678,10 +678,22 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
     for (std::size_t k = 0; k < expected.size(); ++k) {
         const toolpath::Toolpath e = toolpath::expandCycles(expected[k]);
         const bool multiAxis = toolpath::isMultiAxis(e);
-        while (pi < plotted.moves.size() && (ppos - e.start).norm() > tol) {
+        // A toolpath of dwells only (a dwell insert, DL-0122) does not move the tool: it is found
+        // as the program's next dwell wherever the tool is, also after raw code the back-plot
+        // skips and before the first toolpath.
+        const bool dwellsOnly =
+            !e.moves.empty() && std::all_of(e.moves.begin(), e.moves.end(), [](const Move& m) {
+                return m.kind == MoveKind::Dwell && m.function == toolpath::MachineFunction::None;
+            });
+        if (dwellsOnly) {
+            while (pi < plotted.moves.size() && plotted.moves[pi].kind != MoveKind::Dwell) {
+                advance();
+            }
+        }
+        while (!dwellsOnly && pi < plotted.moves.size() && (ppos - e.start).norm() > tol) {
             advance();
         }
-        if ((ppos - e.start).norm() > tol) {
+        if (!dwellsOnly && (ppos - e.start).norm() > tol) {
             return finish(
                 fmt::format("toolpath {}: the program never reaches its start position", k + 1));
         }
@@ -739,7 +751,7 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                 }
             }
             const Move& pm = plotted.moves[pi];
-            const double dev = (pm.end - em.end).norm();
+            const double dev = dwellsOnly ? 0.0 : (pm.end - em.end).norm();
             maxDev = std::max(maxDev, dev);
             if (dev > tol) {
                 return finish(describe("end point", dev));
