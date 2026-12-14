@@ -67,6 +67,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- With View > Stock **Show** and **In-Process** on, the stock box no longer shows in place of the
+  in-process stock: not while it is computed (after opening a project, or after an edit), and
+  not after leaving a simulation. An operation's in-process stock shows once it is fully
+  computed; until then no stock shows, with "Updating in-process stock…". While a setup is
+  simulated again after an edit, the operations before the edited one show their stock at once.
+  Leaving a simulation paused part way through an operation goes back to the selected
+  operation's in-process stock. A setup's stock model is not drawn either while In-Process is on
+  (#238)
 - While a pick waits in the view (an operation's geometry, a height, a start point, a setup's WCS
   or an alignment), no stock covers the part: the stock box and stock models are hidden as well
   as the in-process stock, where the box used to show in place of the in-process stock. When the

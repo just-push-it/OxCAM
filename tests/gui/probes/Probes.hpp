@@ -552,9 +552,16 @@ public:
     void setResolutionMm(double mm);
     /// How far the simulation running has got, 0 to 1 (0 when none runs).
     double simulationProgress() const;
+    /// Whether a simulation runs (not a playback frame being computed).
+    bool simulating() const;
     bool hasSimulation() const;
     /// The in-process stock is held off the view while a pick waits (#150).
     bool suppressed() const;
+    /// The operation whose in-process stock (the end of it) the view shows for the preview, or
+    /// none (#238).
+    std::optional<Uuid> previewShown() const;
+    /// Whether the view shows a playback frame of the simulation (the dock shown).
+    bool playbackShown() const;
     /// Shows or hides a part of the simulated machine, as its check box in the list does.
     void setMachinePartShown(const std::string& name, bool shown);
     /// Machine fixed (the part turns with the table) or not (the machine turns around the part),

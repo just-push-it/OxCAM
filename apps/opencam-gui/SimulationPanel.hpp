@@ -94,7 +94,7 @@ public:
     /// they would replay the toolpaths generated before. Simulations already running are not
     /// kept when done.
     void forgetSimulations(const Uuid& setupId);
-    /// Removes the simulation from the view.
+    /// Removes the simulation from the view and ends the preview (another document opens).
     void closeSimulation();
     /// Shows the end of the last operation with the comparison colours.
     void showFinal();
@@ -245,6 +245,25 @@ private:
     bool suppressed_ = false;
     bool previewActive_ = false;
     std::optional<Uuid> previewOperation_;
+    Uuid previewSetup_; ///< The setup of previewOperation_.
+    /// The preview's operation in sim_ whose stock is ready (#238): only the frame at its end
+    /// goes into the view while the dock is hidden. Unset: nothing is ready for it, no stock shows.
+    std::optional<int> previewIndex_;
+    /// What the simulation puts in the view now: nothing, the end of an operation for the preview,
+    /// or a playback frame (the dock shown).
+    enum class ViewFrame { None, Preview, Playback };
+    ViewFrame viewFrame_ = ViewFrame::None;
+    std::optional<Uuid> viewOperation_; ///< ViewFrame::Preview: the operation whose stock it is.
+    /// Takes the simulated stock out of the view (the initial stock does not come back while the
+    /// in-process stock is on, view::Scene::setInProcessStock).
+    void clearViewFrame();
+    /// Whether a frame of `sim` at `at` may go into the view: any while the dock shows; for the
+    /// preview, the end of its operation when it is ready.
+    bool frameWanted(const document::SetupSimulation* sim, const Position& at) const;
+    /// sim_ is of `setup` and its stock after `operationId` is still what the document gives
+    /// (only operations after it changed), though sim_ as a whole is not (#238).
+    bool operationUnchanged(const document::Document& doc, const document::Setup& setup,
+                            const Uuid& operationId) const;
     /// The operation whose start the simulation asked for shows when done (simulate()).
     std::optional<Uuid> startAt_;
     std::size_t startMove_ = 0;            ///< With startAt_: how many of its moves to show done.
@@ -254,7 +273,9 @@ private:
     QString previewBusyText_;
     /// sim_ still matches the document (with the options it was computed with).
     bool simulationValid(const document::Document& doc, const document::Setup& setup) const;
-    /// Shows the end of operation `operationId` of sim_ (false when sim_ does not have it).
+    /// Shows the end of operation `operationId` of sim_ (false when sim_ does not have it) and
+    /// makes it the preview's (previewIndex_). A disabled operation that sim_ was simulated up to
+    /// shows the end of the last operation before it.
     bool showOperationEnd(const Uuid& operationId);
 
     std::shared_ptr<const document::SetupSimulation> sim_;

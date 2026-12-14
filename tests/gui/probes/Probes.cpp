@@ -1408,8 +1408,20 @@ double SimulationPanelProbe::simulationProgress() const {
     return d_.simRunning_ && d_.simProgress_ ? d_.simProgress_->load() : 0.0;
 }
 
+bool SimulationPanelProbe::simulating() const {
+    return d_.simRunning_;
+}
+
 bool SimulationPanelProbe::suppressed() const {
     return d_.suppressed_;
+}
+
+std::optional<Uuid> SimulationPanelProbe::previewShown() const {
+    return d_.viewFrame_ == SimulationPanel::ViewFrame::Preview ? d_.viewOperation_ : std::nullopt;
+}
+
+bool SimulationPanelProbe::playbackShown() const {
+    return d_.viewFrame_ == SimulationPanel::ViewFrame::Playback;
 }
 
 void SimulationPanelProbe::setMachineFixed(bool fixed) {

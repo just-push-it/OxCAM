@@ -62,6 +62,9 @@ public:
     void setPicking(bool on, bool keepStockModels = false);
     /// View > Stock Outline While Picking (view::Scene::setPickOutline).
     void setPickOutline(bool on);
+    /// The in-process stock is on (#238): the initial stock is not drawn in its place
+    /// (view::Scene::setInProcessStock).
+    void setInProcessStock(bool on);
 
     /// Work coordinate system triad, or none.
     void setWcs(const std::optional<document::Frame>& wcs);
@@ -231,6 +234,7 @@ private:
     bool picking_ = false;
     bool pickKeepsStockModels_ = false;
     bool pickOutline_ = false;
+    bool inProcessStock_ = false;
     bool vertexPicking_ = false;
     /// The background in colors_.
     void applyViewColors();

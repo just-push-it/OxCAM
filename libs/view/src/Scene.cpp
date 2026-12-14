@@ -1009,8 +1009,10 @@ void Scene::applyModelVisibility() {
     const bool hideFixtures = simActive_ && !sceneShowsFixtures_;
     // While simulating, the simulated stock takes its place; View > Show Stock off hides it, and
     // so does a pick waiting (#225): no stock covers the part being picked, unless the pick may
-    // land on a stock model.
-    const bool hideStock = simActive_ || !stockShown_ || (picking_ && !pickKeepsStockModels_);
+    // land on a stock model. With the in-process stock on, a stock model is the initial stock: not
+    // drawn either (#238), unless a pick may land on it.
+    const bool hideStock =
+        simActive_ || !stockShown_ || (picking_ ? !pickKeepsStockModels_ : inProcess_);
     if (hideModels == modelsHidden_ && hideFixtures == fixturesHidden_ &&
         hideStock == stockModelsHidden_) {
         return;
@@ -1067,13 +1069,24 @@ void Scene::setPickOutline(bool on) {
     applyStockOverlay();
 }
 
+void Scene::setInProcessStock(bool on) {
+    if (on == inProcess_) {
+        return;
+    }
+    inProcess_ = on;
+    applyStockOverlay();
+    applyModelVisibility();
+}
+
 void Scene::applyStockOverlay() {
     if (!stock_) {
         return;
     }
     // While a pick waits the simulated stock is not shown (the simulation panel holds it off).
+    // With the in-process stock on, the initial stock never takes its place (#238): not while it
+    // is computed, nor between a simulation and the next frame.
     const bool outline = picking_ && pickOutline_;
-    const bool show = stockShown_ && (picking_ ? outline : !simActive_);
+    const bool show = stockShown_ && (picking_ ? outline : !simActive_ && !inProcess_);
     const int mode = outline ? AIS_WireFrame : AIS_Shaded;
     if (!show) {
         if (context_->IsDisplayed(stock_)) {
