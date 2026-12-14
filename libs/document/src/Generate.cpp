@@ -4368,7 +4368,7 @@ double backChamferDepth(const tooling::Tool& tool, double rh, double width) {
 std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
                                       const Operation& op) {
     if ((op.type != "chamfer2d" && op.type != "trace2d" && op.type != "edgebreak3d" &&
-         op.type != "backbore" && op.type != "backbore_interpolated") ||
+         op.type != "backbore" && op.type != "backbore_interpolated" && op.type != "threadmill") ||
         !op.toolId) {
         return {};
     }
@@ -4440,6 +4440,54 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
                 }
             }
             return zone.lines.empty() ? std::vector<ChamferZone>{} : framed({zone});
+        } catch (const Error&) {
+            return {}; // not generated either: nothing it cut
+        }
+    }
+    if (op.type == "threadmill") {
+        try {
+            // The thread of each hole or boss as threadMill cuts it (#243): the holes, their
+            // Bottom height and the thread's geometry as the toolpath has them.
+            const strategies::ThreadMillParams tp = strategies::threadMillParams(op.parameters);
+            const double pitch = strategies::threadMillPitch(tp, *tool);
+            const double r = tool->mill.diameter / 2.0;
+            std::vector<std::string> warnings;
+            std::vector<strategies::HoleTarget> holes =
+                selectedHoles(doc, inFrame, op, warnings, tp.external);
+            // The modelled holes: no zone goes past a blind hole's floor (or a boss's foot).
+            const std::vector<strategies::HoleTarget> modelled = holes;
+            applyHoleBottom(holes, heightsIn(doc, inFrame, op), true, warnings);
+            std::vector<ChamferZone> zones;
+            for (std::size_t k = 0; k < holes.size(); ++k) {
+                const strategies::HoleTarget& h = holes[k];
+                const strategies::ThreadMillGeometry g =
+                    strategies::threadMillGeometry(tp, pitch, h.diameter, r);
+                if (g.major <= 0.0 || h.depth <= 0.0) {
+                    continue; // nothing threaded
+                }
+                // A cylinder about the axis, the thread's length down from the hole's top: out
+                // to the major diameter in a hole, but no further than the thread depth from
+                // the hole's modelled wall (a major diameter too large for the hole shows);
+                // around a boss, from the minor diameter (the major less the thread depth) out
+                // to the major.
+                const double outer = !tp.external && h.diameter > 0.0
+                                         ? std::min(g.major, h.diameter + 2.0 * g.threadDepth)
+                                         : g.major;
+                const geom2d::Regions major{
+                    {geom2d::Polyline::circle(h.position, outer / 2.0), {}}};
+                ChamferZone zone;
+                zone.z = h.topZ;
+                zone.depth = modelled[k].through ? h.depth : std::min(h.depth, modelled[k].depth);
+                zone.band =
+                    tp.external
+                        ? geom2d::subtract(
+                              major,
+                              {{geom2d::Polyline::circle(h.position, g.major / 2.0 - g.threadDepth),
+                                {}}})
+                        : major;
+                zones.push_back(std::move(zone));
+            }
+            return framed(std::move(zones));
         } catch (const Error&) {
             return {}; // not generated either: nothing it cut
         }

@@ -99,7 +99,9 @@ AxialLimitValues operationLimits(const Document& doc, const Setup& setup, const 
 /// A trace (DL-0088) is the same: an engraving's groove within the tool's reach of its edges,
 /// down by its depth. So are a back chamfer (DL-0083: on a hole's far edge, the zone turned over)
 /// and a 3D edge break (DL-0083: within the break's width of its edges, `lines`).
-/// An operation with a tool orientation of its own (3+2) has its zones in its frame (#234).
+/// A thread mill's thread (#243) is one too: a hole's taken out of a hole modelled at its tap
+/// drill, out to the major diameter, or a boss's in to its minor diameter, down the thread's
+/// length. An operation with a tool orientation of its own (3+2) has its zones in its frame (#234).
 struct ChamferZone {
     geom2d::Regions outline; ///< The selected edges at one height (in `frame`).
     double z = 0.0;          ///< Their height (in `frame`).
@@ -114,9 +116,9 @@ struct ChamferZone {
     /// for an operation without a tool orientation of its own.
     Transform3 frame = Transform3::Identity();
 };
-/// The zones of a chamfer, trace, back chamfer or 3D edge break operation; empty for other
-/// operations (a back counterbore included: it cuts a modelled feature), for a trace following
-/// the surface, and for one that cannot be generated.
+/// The zones of a chamfer, trace, back chamfer, 3D edge break or thread mill operation; empty for
+/// other operations (a back counterbore included: it cuts a modelled feature), for a trace
+/// following the surface, and for one that cannot be generated.
 std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, const Operation& op);
 
 /// How a 2D contour or chamfer runs along one of its selected contours (#117): the side the tool
