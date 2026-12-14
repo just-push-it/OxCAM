@@ -1176,6 +1176,19 @@ TEST_CASE("operation heights and per-operation cutting values", "[document][gene
         }));
     }
 
+    SECTION("the toolpath key follows the display unit once the entry gap is set (#263)") {
+        // A lowered entry gap's warning gives lengths in the display unit; the default is never
+        // lowered, so an operation that does not set it keeps its key.
+        const auto keyIn = [&](LengthUnit unit) {
+            ::ocam::test::edit(f.doc).modify("unit", [&](Project& p) { p.displayUnit = unit; });
+            return toolpathInputKey(f.doc, f.setup(), op());
+        };
+        CHECK(keyIn(LengthUnit::Millimeter) == keyIn(LengthUnit::Inch));
+        change(
+            [](Operation& o) { o.parameters[std::string(strategies::kEntryClearanceKey)] = 10.0; });
+        CHECK(keyIn(LengthUnit::Millimeter) != keyIn(LengthUnit::Inch));
+    }
+
     SECTION("plunge roughing the pocket") {
         const Uuid plunge =
             f.addOperation("plunge_rough", {f.faceAtHeight(kHeight - kPocketDepth)});

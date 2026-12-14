@@ -3153,8 +3153,9 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         const double top = hv.top.value_or(stock.top);
         const double room = std::max(hv.retract, top + heights.feedClearance) - top;
         heights.entryClearance = wanted;
-        // (The wrapped strategies measure theirs radially, and lower it themselves.)
-        if (wanted > room + 1e-9 && !isWrapped(op.type)) {
+        // (The wrapped strategies measure theirs radially, and lower it themselves; a bore lowers
+        // it to each hole's R plane, from each hole's top.)
+        if (wanted > room + 1e-9 && !isWrapped(op.type) && op.type != "bore") {
             entryWarnings.push_back(fmt::format(
                 "entry gap {} is above the retract height; lowered to {}",
                 lengthText(wanted, project.displayUnit), lengthText(room, project.displayUnit)));
@@ -5072,9 +5073,12 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     if (plansTravelOnTime(op)) {
         h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));
     }
-    // The warnings of 5-axis finishing and swarf give lengths in the display unit (DL-0106).
-    // Fixture hits are kept in mm and said in it when shown, so no other key changes with it.
-    if (op.type == "multiaxis_finish" || op.type == "swarf5x") {
+    // The warnings of 5-axis finishing and swarf give lengths in the display unit (DL-0106), and
+    // so does an entry gap's that is lowered (#263): only one the operation sets can be (the
+    // default never is), so the keys of the others stay. Fixture hits are kept in mm and said in
+    // it when shown, so no other key changes with it.
+    if (op.type == "multiaxis_finish" || op.type == "swarf5x" ||
+        op.parameters.contains(std::string(strategies::kEntryClearanceKey))) {
         h.update(fmt::format("unit {}|", toString(p.displayUnit)));
     }
     // Toolpath patterns (DL-0121): the copies are checked with the toolpath, so the patterns of
