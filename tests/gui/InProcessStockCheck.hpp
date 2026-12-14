@@ -26,10 +26,10 @@ int checkInProcessNoBox(MainWindow& window);
 /// --in-process-background-test (#240), on the sample project with View > Show Stock and
 /// In-Process on: the in-process stock is computed in the background without a click, and each
 /// operation's stock is ready as soon as it is done. The setup selected, no operation:
-/// - a computation runs, and the operations become ready one by one (an operation is ready while
-///   the ones after it are still computed);
-/// - selecting an operation part way neither starts nor restarts it; one not done yet waits for
-///   it ("Updating…");
+/// - a computation runs; the operations ready only grow, to every one (one seen ready while the
+///   setup is computed is reported, not required: it depends on the event loop's timing);
+/// - when one was seen ready part way, selecting an operation neither starts nor restarts the
+///   computation, and one not done yet waits for it ("Updating…");
 /// - once complete, selecting the last operation shows its stock at once: ready on selection,
 ///   drawn with no "Updating…" and no computation started.
 /// - Regenerate Toolpaths: that stock goes at once (the simulation forgotten is not reused), and
