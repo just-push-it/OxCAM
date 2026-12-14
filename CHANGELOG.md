@@ -8,7 +8,7 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
-- **Entry clearance** (#263): the operations that ramp, helix or plunge into the material level
+- **Entry gap** (#263): the operations that ramp, helix or plunge into the material level
   by level have it on their Heights tab: 2D pocket, 2D contour, chamfer, 2D trace, bore
   (helical), 3D roughing, 3D flat area finishing, wrapped pocket and wrapped contour. It is how
   far above the material each entry starts (the top, the level above, or the in-process stock's

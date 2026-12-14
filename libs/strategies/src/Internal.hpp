@@ -38,7 +38,7 @@ inline std::string placesText(int count, const Vec3& first, LengthUnit unit) {
 inline Heights entryWithin(Heights heights, double room, LengthUnit unit,
                            std::vector<std::string>& warnings) {
     if (heights.entry() > room + 1e-9) {
-        warnings.push_back(fmt::format("entry clearance {} is above the retract height; lowered "
+        warnings.push_back(fmt::format("entry gap {} is above the retract height; lowered "
                                        "to {}",
                                        lengthText(heights.entry(), unit), lengthText(room, unit)));
         heights.entryClearance = room;

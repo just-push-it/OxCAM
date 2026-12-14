@@ -1171,7 +1171,7 @@ TEST_CASE("operation heights and per-operation cutting values", "[document][gene
         const auto high = ofClearance(10.0);
         CHECK_THAT(highestRamp(high), WithinAbs(kDefaultHeightAllowance, 1e-9));
         CHECK(std::any_of(high.warnings.begin(), high.warnings.end(), [](const std::string& w) {
-            return w.starts_with("entry clearance ") &&
+            return w.starts_with("entry gap ") &&
                    w.find(" is above the retract height; lowered to ") != std::string::npos;
         }));
     }

@@ -50,7 +50,7 @@ struct Heights {
     double clearance = 15.0;    ///< Rapid level between regions and operations.
     double retract = 5.0;       ///< Rapid level within an operation.
     double feedClearance = 1.0; ///< Distance above uncut material where feed moves start.
-    /// The operation's Entry clearance (kEntryClearanceKey, #263): how far above the material a
+    /// The operation's Entry gap (kEntryClearanceKey, #263): how far above the material a
     /// level's entry (its ramp, helix or plunge) and the hops between entries start. Not set:
     /// feedClearance. Links just off a cut floor and the retract floor keep feedClearance.
     std::optional<double> entryClearance;
@@ -176,7 +176,7 @@ struct StrategyInfo {
 /// flag is on; then in levels a step down apart (stepDownOf, presetStepDown).
 inline constexpr std::string_view kMultipleStepDownsKey = "multiple_step_downs";
 
-/// The Entry clearance (#263), on the Heights tab of every operation that ramps, helixes or
+/// The Entry gap (#263), on the Heights tab of every operation that ramps, helixes or
 /// plunges into the material level by level: how far above the material each entry starts
 /// (Heights::entryClearance). Document generation reads it and lowers it to the retract height.
 inline constexpr std::string_view kEntryClearanceKey = "entry_clearance";

@@ -304,7 +304,7 @@ toolpath::Toolpath bore(const std::vector<HoleTarget>& holes, const BoreParams& 
         if (helixTop > highest + 1e-9) {
             if (!warnedEntry) {
                 tp.warnings.push_back(
-                    fmt::format("entry clearance {} is above the R plane; lowered to {}",
+                    fmt::format("entry gap {} is above the R plane; lowered to {}",
                                 lengthText(ctx.heights.entry(), ctx.unit),
                                 lengthText(highest - h.topZ, ctx.unit)));
                 warnedEntry = true;

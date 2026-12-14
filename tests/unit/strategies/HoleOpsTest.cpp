@@ -564,7 +564,7 @@ TEST_CASE("boring: the helix starts the entry clearance above the hole, at most 
     CHECK_THAT(helixStart(tp), WithinAbs(5.0, 1e-9));
     REQUIRE(tp.warnings.size() == 1);
     CHECK_THAT(tp.warnings.front(),
-               ContainsSubstring("entry clearance 3.000 mm is above the R plane; lowered to "
+               ContainsSubstring("entry gap 3.000 mm is above the R plane; lowered to "
                                  "2.000 mm"));
 }
 

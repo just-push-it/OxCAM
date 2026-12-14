@@ -3139,7 +3139,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     strategies::Heights heights;
     heights.retract = hv.retract;
     heights.clearance = hv.clearance;
-    // The strategies enter each level just above the material: the operation's Entry clearance
+    // The strategies enter each level just above the material: the operation's Entry gap
     // where it has one (#263), else feedClearance. The feed height applies where the tool comes
     // down into the operation's top (feedFromFeedHeight below); an entry clearance above it
     // starts the entry higher, already at a feed. Above the retract height (at least the top plus
@@ -3156,7 +3156,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         // (The wrapped strategies measure theirs radially, and lower it themselves.)
         if (wanted > room + 1e-9 && !isWrapped(op.type)) {
             entryWarnings.push_back(fmt::format(
-                "entry clearance {} is above the retract height; lowered to {}",
+                "entry gap {} is above the retract height; lowered to {}",
                 lengthText(wanted, project.displayUnit), lengthText(room, project.displayUnit)));
             heights.entryClearance = room;
         }
