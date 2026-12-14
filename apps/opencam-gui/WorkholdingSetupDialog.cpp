@@ -925,12 +925,21 @@ void WorkholdingSetupDialog::fillPlacement() {
             place("Change jaw step", [&](SetupWorkholding& h) { h.step = name; });
         });
         form->addRow(soft ? tr("Clamps on") : tr("Step"), step);
-        auto* offset = new LengthSpinBox(w.stopOffset, unit_, 0.0);
+        // Measured from the step's stop face (soft jaws: the bore's floor). Hard jaws take the
+        // stock in past it (negative), as far as the chuck and the jaws let it (DL-0069).
+        auto* offset = new LengthSpinBox(w.stopOffset, unit_, soft ? 0.0 : -100000.0);
         offset->setObjectName(QStringLiteral("setupJawStopOffset"));
+        offset->setToolTip(
+            soft ? tr("How far the stock's end stands out from the bore's floor: 0 against it. "
+                      "The floor is a stop: to hold the stock deeper, bore the jaws deeper")
+                 : tr("How far the stock's end stands out from the step's stop face: 0 against "
+                      "it. Negative: that far in past the stop, deeper into the jaws and the "
+                      "chuck, as far as they let it (the chuck's body, unless the stock fits "
+                      "through its bore)"));
         connect(offset, &LengthSpinBox::mmChanged, this, [this](double v) {
-            place("Change jaw face offset", [&](SetupWorkholding& h) { h.stopOffset = v; });
+            place("Change offset from stop", [&](SetupWorkholding& h) { h.stopOffset = v; });
         });
-        form->addRow(tr("Jaw face offset"), offset);
+        form->addRow(soft ? tr("Offset from bore floor") : tr("Offset from stop face"), offset);
 
         // Where the jaws went, as the pose has it. Why they cannot is said under the view, once.
         try {

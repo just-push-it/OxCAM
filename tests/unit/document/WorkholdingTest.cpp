@@ -2793,6 +2793,104 @@ TEST_CASE("jaw sets on a chuck's master jaws", "[document][workholding][jaws]") 
     }
 }
 
+TEST_CASE("a jaw set's stock set in past its stop", "[document][workholding][jaws]") {
+    // #265: the stock's held end out from the step's stop face (positive), against it (0), or in
+    // past it (negative), deeper into the jaws and the chuck as far as they let it. The test
+    // chuck's body (Z 0..60) has a bore of Ø40; the hard set's stop is 110 up its axis (the set's
+    // seat, Z 60 in its own coordinates, on the master jaw's seat at Z 100), its jaws stand from
+    // Z 100 to 140, gripping the bar with their inner faces.
+    JawSetup f;
+    f.choose([&](SetupWorkholding& w) { w.jawSet = f.hardId; });
+    const auto pose = [&] {
+        const auto p = setupWorkholdingPose(f.doc, f.setup());
+        REQUIRE(p);
+        REQUIRE(p->jaws);
+        return *p;
+    };
+    // Where jaw 1 of the set is, along the axis (WCS Z), with the stock where it is.
+    const auto jawZ = [](const WorkholdingPose& p) {
+        const auto jaw1 = std::find_if(p.parts.begin(), p.parts.end(), [](const PosedPart& x) {
+            return x.name.rfind("Jaw 1:", 0) == 0;
+        });
+        REQUIRE(jaw1 != p.parts.end());
+        return jaw1->toWcs.translation().z();
+    };
+    const WorkholdingPose home = pose();
+    const double stockBottom = home.jaws->stopZ; // the held end, against the stop
+    const double bar = home.stockWidth;
+    REQUIRE(bar < 40.0); // the shaft's bar, Ø32: through the body's bore
+
+    SECTION("-10, 0 and +10: the jaws that far up or down the stock, gripping it still") {
+        for (const double offset : {-10.0, 0.0, 10.0}) {
+            CAPTURE(offset);
+            f.choose([&](SetupWorkholding& w) { w.stopOffset = offset; });
+            CHECK(f.doc.project().validate().empty());
+            const WorkholdingPose p = pose();
+            CHECK_FALSE(p.outOfReach);
+            CHECK(p.refusal.empty());
+            // The stock stays; the stop is `offset` below its held end, the jaws with it.
+            CHECK(p.jaws->stopZ == Approx(stockBottom - offset));
+            CHECK(jawZ(p) == Approx(jawZ(home) - offset));
+            CHECK(p.jaws->gripDiameter == Approx(bar));
+            CHECK(p.jaws->travel == Approx(home.jaws->travel));
+            CHECK(p.jaws->heldEnd.z() - home.jaws->heldEnd.z() == Approx(offset));
+        }
+    }
+    SECTION("a bar that fits through the chuck's bore goes in past its body") {
+        f.choose([&](SetupWorkholding& w) { w.stopOffset = -80.0; });
+        const WorkholdingPose p = pose();
+        CHECK_FALSE(p.outOfReach);
+        CHECK(p.jaws->stopZ == Approx(stockBottom + 80.0));
+    }
+    SECTION("a bar too big for the bore stops on the chuck's body: refused past it") {
+        // Ø42: 6 a side over the shaft's Ø30.
+        ::ocam::test::edit(f.doc).modify(
+            "Bigger bar", [&](Project& p) { p.findSetup(f.setupId)->stock.offsetSide = 6.0; });
+        const double stop = pose().jaws->stopZ;
+        REQUIRE(pose().stockWidth == Approx(42.0));
+        // The body's face is 50 in from the stop (Z 60 against 110): as far as it goes.
+        f.choose([&](SetupWorkholding& w) { w.stopOffset = -50.0; });
+        CHECK_FALSE(pose().outOfReach);
+        CHECK(pose().jaws->stopZ == Approx(stop + 50.0));
+        // 10 further is refused: said in the setup's pose, shown with the body marked.
+        f.choose([&](SetupWorkholding& w) { w.stopOffset = -60.0; });
+        CHECK(f.doc.project().validate().empty()); // the shape decides, not the number
+        const auto shown = shownWorkholdingPose(f.doc, f.setup());
+        REQUIRE(shown);
+        REQUIRE(shown->outOfReach);
+        CHECK(shown->outOfReach->kind == WorkholdingReach::Kind::Depth);
+        CHECK(shown->outOfReach->wanted == Approx(60.0));
+        CHECK(shown->outOfReach->to == Approx(50.0).margin(0.01));
+        CHECK(shown->outOfReach->by == "Body");
+        for (const PosedPart& part : shown->parts) {
+            CAPTURE(part.name);
+            CHECK(part.outOfReach == (part.name == "Body"));
+        }
+        CHECK_THAT(reachMessage(*shown->outOfReach, LengthUnit::Millimeter),
+                   Equals("the stock can't go 60.000 mm in past the jaws' stop: 'Body' is in its "
+                          "way 50.000 mm in"));
+        CHECK_THROWS_WITH(setupWorkholdingPose(f.doc, f.setup()),
+                          StartsWith("the stock can't go 60.000 mm in past the jaws' stop"));
+    }
+    SECTION("soft jaws: the bore's floor is a stop") {
+        f.choose([&](SetupWorkholding& w) {
+            w.jawSet = f.softId;
+            w.softBore = SoftBore{std::nullopt, 0.1, 12.0, 30.0};
+            w.stopOffset = 2.0;
+        });
+        CHECK(f.doc.project().validate().empty());
+        CHECK_NOTHROW(pose());
+        f.choose([&](SetupWorkholding& w) { w.stopOffset = -1.0; });
+        std::string issues;
+        for (const std::string& issue : f.doc.project().validate()) {
+            issues += issue;
+        }
+        CHECK_THAT(issues, ContainsSubstring("cannot go in past the soft jaws' bore floor"));
+        CHECK_THROWS_WITH(setupWorkholdingPose(f.doc, f.setup()),
+                          ContainsSubstring("cannot go in past the soft jaws' bore floor"));
+    }
+}
+
 TEST_CASE("a setup's workholding set up apart and taken back", "[document][workholding][jaws]") {
     // The workholding dialog edits a snapshot; OK takes the setup's workholding from it.
     JawSetup f;
@@ -2923,15 +3021,13 @@ TEST_CASE("step jaws turned either way on the master jaws", "[document][workhold
         CHECK(p.jaws->stopZ == Approx(against - 12.0));
         CHECK(radiusOf(p, "Body face").second == Approx(p.jaws->stopZ));
         CHECK(radiusOf(p, "Step 1 face").first == Approx(0.5 * p.stockWidth));
-        // Never in past the stop.
+        // In past the stop (#265): the jaws 1 further up the stock.
         f.choose([&](SetupWorkholding& w) { w.stopOffset = -1.0; });
-        std::string issues;
-        for (const std::string& issue : f.doc.project().validate()) {
-            issues += issue;
-        }
-        CHECK_THAT(issues, ContainsSubstring("cannot go in past the jaws' stop"));
-        CHECK_THROWS_WITH(setupWorkholdingPose(f.doc, f.setup()),
-                          ContainsSubstring("cannot go in past the jaws' stop"));
+        CHECK(f.doc.project().validate().empty());
+        const WorkholdingPose in = pose();
+        REQUIRE(in.jaws);
+        CHECK(in.jaws->stopZ == Approx(against + 1.0));
+        CHECK(radiusOf(in, "Body face").second == Approx(in.jaws->stopZ));
     }
     SECTION("Auto takes the step that reaches") {
         // A bar step 1 cannot reach (its face goes out to 40.25 at most), step 2 can.

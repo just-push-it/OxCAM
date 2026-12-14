@@ -10,6 +10,7 @@
 
 #include <ocam/cad/Datum.hpp>
 #include <ocam/cad/Revolve.hpp>
+#include <ocam/cad/Tessellation.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Math.hpp>
 #include <ocam/foundation/Sha256.hpp>
@@ -1928,6 +1929,13 @@ std::string reachMessage(const WorkholdingReach& r, LengthUnit unit) {
     case WorkholdingReach::Kind::Tenon:
         return fmt::format("the flanks can't hold a {} {} tenon: they open {}", length(r.wanted),
                            suffix, range);
+    case WorkholdingReach::Kind::Depth:
+        return r.to > kTol ? fmt::format("the stock can't go {} {} in past the jaws' stop: '{}' is "
+                                         "in its way {} {} in",
+                                         length(r.wanted), suffix, r.by, length(r.to), suffix)
+                           : fmt::format("the stock can't go {} {} in past the jaws' stop: '{}' "
+                                         "is in its way there",
+                                         length(r.wanted), suffix, r.by);
     }
     return {};
 }
@@ -2278,15 +2286,23 @@ WorkholdingPose poseUpright(const WorkholdingTemplate& w, const SetupWorkholding
                 cut = c;
             }
             travel = memberTravels(w, {{"Jaw 1", jp.travel}});
-            if (!(placement.stopOffset >= 0.0)) {
-                throw userError("the stock cannot go in past the jaws' stop");
+            if (!std::isfinite(placement.stopOffset)) {
+                throw userError("the stock's distance out from the jaws' stop is no number");
+            }
+            if (soft && placement.stopOffset < 0.0) {
+                throw userError("the stock cannot go in past the soft jaws' bore floor: bore them "
+                                "deeper, or set the stock's end 0 or more out from the floor");
             }
             jp.stopZ = z0 - placement.stopOffset;
-            out.jaws = jp;
-            // The stock's held end against the stop (or as far out from it as set), on the axis.
+            // The stock's held end against the stop, as far out from it as set, or (negative) that
+            // far in past it, on the axis. How far in it can go is the chuck's and the jaws' shape
+            // (stockInTheWay, with the parts' models).
             aT = g.radial;
             zT = g.axis;
             anchorT = g.axisPoint + g.axis * (stopHeight + placement.stopOffset);
+            jp.heldEnd = anchorT;
+            jp.axis = zT;
+            out.jaws = jp;
             anchorW = 0.5 * (a0 + a1) * aW + 0.5 * (b0 + b1) * bW + z0 * Vec3::UnitZ();
             const Transform3 inTemplate = Frame{anchorT, aT, zT}.toParent();
             const Transform3 inWcs = Frame{anchorW, aW, Vec3::UnitZ()}.toParent();
@@ -2450,11 +2466,18 @@ std::optional<double> softJawLength(const Document& doc, const SetupWorkholding&
     if (!set || !set->jawSet || set->jawSet->kind != JawSet::Kind::Soft) {
         return std::nullopt;
     }
-    return sw.softBore->depth - sw.stopOffset;
+    // Never more than the depth bored: the stock does not go in past the bore's floor.
+    return sw.softBore->depth - std::max(sw.stopOffset, 0.0);
 }
 
-/// The length of the stock a chuck closes on, from its held end: in soft jaws, as above;
-/// otherwise the grip length.
+/// How far from its held end the length a chuck closes on starts: a jaw set's stock set in past
+/// its stop (DL-0069) is gripped from the stop out; otherwise 0.
+double gripFrom(const SetupWorkholding& sw) {
+    return sw.jawSet ? std::max(-sw.stopOffset, 0.0) : 0.0;
+}
+
+/// The length of the stock a chuck closes on, from where it starts (gripFrom): in soft jaws, as
+/// above; otherwise the grip length.
 double gripLength(const Document& doc, const SetupWorkholding& sw, const StockHolding* held) {
     if (const std::optional<double> soft = softJawLength(doc, sw)) {
         return *soft;
@@ -2648,13 +2671,14 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
         // A chuck closes on what is there over the length in its jaws, as above.
         if (held && held->kind == HoldingKind::Chuck) {
             const double grip = gripLength(doc, *setup.workholding, held);
+            const double from = all.min.x() + gripFrom(*setup.workholding);
             geom2d::Aabb2 gripped;
-            for (const auto& r : geom2d::intersect(
-                     carried,
-                     {{geom2d::Polyline::rectangle(Vec2(all.min.x(), -1.0),
-                                                   Vec2(all.min.x() + grip, all.max.y() + 1.0)),
-                       {}}},
-                     {1e-3})) {
+            for (const auto& r :
+                 geom2d::intersect(carried,
+                                   {{geom2d::Polyline::rectangle(
+                                         Vec2(from, -1.0), Vec2(from + grip, all.max.y() + 1.0)),
+                                     {}}},
+                                   {1e-3})) {
                 gripped.extend(r.bounds());
             }
             if (!gripped.isEmpty()) {
@@ -2680,12 +2704,13 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
                 all.extend(r.bounds());
             }
             const double grip = setup.workholding->gripDepth.value_or(held ? held->gripDepth : 0.0);
+            // From the stop out, for stock set in past it.
+            const double from = all.min.x() + gripFrom(*setup.workholding);
             geom2d::Aabb2 gripped;
             for (const auto& r : geom2d::intersect(
                      stockNow,
                      {{geom2d::Polyline::rectangle(
-                           Vec2(all.min.x(), -1.0),
-                           Vec2(all.min.x() + std::max(grip, 0.1), all.max.y() + 1.0)),
+                           Vec2(from, -1.0), Vec2(from + std::max(grip, 0.1), all.max.y() + 1.0)),
                        {}}},
                      {1e-3})) {
                 gripped.extend(r.bounds());
@@ -2706,10 +2731,120 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
     return pose;
 }
 
+/// A workholding part's model as triangles, its own coordinates: made once per file (a part with
+/// a cut, soft jaws, each time).
+std::shared_ptr<const geom3d::Mesh> partMesh(const Document& doc, const PosedPart& part) {
+    const cad::Model* model = posedPartModel(doc, part);
+    if (!model) {
+        return nullptr;
+    }
+    // Fine enough that a round face's chords stay within the clearance stockInTheWay allows.
+    const cad::TessellationOptions fine{0.01, 0.1};
+    if (part.cut) {
+        return std::make_shared<const geom3d::Mesh>(cad::tessellate(*model, fine));
+    }
+    static std::mutex lock;
+    static std::map<std::string, std::shared_ptr<const geom3d::Mesh>> made;
+    const std::lock_guard<std::mutex> guard(lock);
+    auto& mesh = made[part.sha256];
+    if (!mesh) {
+        mesh = std::make_shared<const geom3d::Mesh>(cad::tessellate(*model, fine));
+    }
+    return mesh;
+}
+
+/// The distance from the origin to a triangle in a plane (0 when it covers the origin).
+double distanceFromOrigin(const std::array<Vec2, 3>& q) {
+    const auto cross = [](const Vec2& a, const Vec2& b) {
+        return a.x() * b.y() - a.y() * b.x();
+    };
+    if (std::abs(cross(q[1] - q[0], q[2] - q[0])) > 1e-12) {
+        const double c0 = cross(q[1] - q[0], -q[0]);
+        const double c1 = cross(q[2] - q[1], -q[1]);
+        const double c2 = cross(q[0] - q[2], -q[2]);
+        if ((c0 >= 0.0 && c1 >= 0.0 && c2 >= 0.0) || (c0 <= 0.0 && c1 <= 0.0 && c2 <= 0.0)) {
+            return 0.0;
+        }
+    }
+    double nearest = std::numeric_limits<double>::infinity();
+    for (int k = 0; k < 3; ++k) {
+        const Vec2& a = q[k];
+        const Vec2 ab = q[(k + 1) % 3] - a;
+        const double len2 = ab.squaredNorm();
+        const double t = len2 > 0.0 ? std::clamp(-a.dot(ab) / len2, 0.0, 1.0) : 0.0;
+        nearest = std::min(nearest, (a + t * ab).norm());
+    }
+    return nearest;
+}
+
+/// A jaw set's stock set in past its stop (DL-0069): the part of the chuck or the jaws in its way,
+/// as the parts are modelled. The stock is a cylinder on the chuck's axis from its held end (a
+/// tube for an inside grip, from the diameter gripped out); a part is in its way where it comes
+/// nearer the axis than the stock's outside (and farther than an inside grip's bore) in front of
+/// the held end. A chuck body with a bore the stock fits through is not in its way, nor are the
+/// faces that grip it. Nullopt when nothing is, or the stock is not set in past the stop.
+std::optional<WorkholdingReach> stockInTheWay(const Document& doc, const SetupWorkholding& sw,
+                                              WorkholdingPose& pose) {
+    if (!pose.jaws || pose.outOfReach || !pose.refusal.empty() || !(sw.stopOffset < 0.0)) {
+        return std::nullopt;
+    }
+    const JawPlacement& j = *pose.jaws;
+    const Vec3 axis = j.axis.normalized();
+    const Vec3 u = axis.unitOrthogonal();
+    const Vec3 v = axis.cross(u);
+    const double outer = 0.5 * pose.stockWidth;
+    const double inner = j.outside ? 0.0 : 0.5 * j.gripDiameter;
+    // Faces that touch the stock (the gripping faces) are not in its way.
+    constexpr double kClear = 0.05;
+    const Transform3 toTemplate = pose.templateToWcs.inverse();
+    double highest = -std::numeric_limits<double>::infinity();
+    std::size_t blocker = pose.parts.size();
+    for (std::size_t i = 0; i < pose.parts.size(); ++i) {
+        const PosedPart& part = pose.parts[i];
+        if (!part.collides) {
+            continue;
+        }
+        const std::shared_ptr<const geom3d::Mesh> mesh = partMesh(doc, part);
+        if (!mesh) {
+            continue;
+        }
+        const Transform3 xf = toTemplate * part.toWcs;
+        for (const geom3d::Mesh::Triangle& t : mesh->triangles) {
+            std::array<Vec2, 3> q;
+            double top = -std::numeric_limits<double>::infinity();
+            double farthest = 0.0;
+            for (int k = 0; k < 3; ++k) {
+                const Vec3 p = xf * mesh->vertices[t[static_cast<std::size_t>(k)]] - j.heldEnd;
+                top = std::max(top, p.dot(axis)); // in front of the held end
+                q[static_cast<std::size_t>(k)] = Vec2(p.dot(u), p.dot(v));
+                farthest = std::max(farthest, q[static_cast<std::size_t>(k)].norm());
+            }
+            if (top <= kClear || top <= highest) {
+                continue; // behind the held end, or no higher than one found
+            }
+            if (distanceFromOrigin(q) < outer - kClear && farthest > inner + kClear) {
+                highest = top;
+                blocker = i;
+            }
+        }
+    }
+    if (blocker == pose.parts.size()) {
+        return std::nullopt;
+    }
+    pose.parts[blocker].outOfReach = true;
+    const double wanted = -sw.stopOffset;
+    const double can = std::max(wanted - highest, 0.0);
+    return WorkholdingReach{WorkholdingReach::Kind::Depth, wanted, 0.0, can, {},
+                            pose.parts[blocker].name};
+}
+
 std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& setup) {
     std::optional<WorkholdingPose> pose = posedAroundStock(doc, setup);
     if (!pose || !setup.workholding) {
         return pose;
+    }
+    if (auto inTheWay = stockInTheWay(doc, *setup.workholding, *pose)) {
+        pose->outOfReach = std::move(inTheWay);
     }
     // Where this setup's placement puts it: a chuck kept from the source setup may now be on a
     // rotary axis.
