@@ -20,6 +20,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   post with no handler for an insert refuses to post rather than leave it out. NC program
   version 10 adds the `stop` and `raw` instructions. Agents: `snippet.add`, `snippet.set` and
   `snippet.remove`, and `operation.add` with type `nc_insert` (#247)
+- The **project tree** shows how far each operation's **in-process stock** has got: a filled
+  check when its stock is ready, an outlined check while it waits, and an outlined check with a
+  small turning ring while it is computed. The setup's line adds "· stock 5/14" until every
+  operation's stock is ready, and an operation's tooltip says "In-process stock: Ready",
+  "Computing…" or "Waiting (operation 6 of 14)". After an edit only the operations it changed go
+  back. Warnings and errors keep their icons (#251)
 
 ## 0.4.0
 
