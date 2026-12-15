@@ -248,6 +248,9 @@ export default class MassoMill extends FanucMill {
     this.simultaneous = false;
     this.forceXY = false; // the first move after G40 states X and Y [G: G40]
     this.cycleSignature = null;
+    this.compensating = false; // G41/G42 on
+    this.rotaryAt = null; // [A, B, C] of the last move that gave them
+    this.operationName = null;
     if (program.project || program.setup) {
       this.note([program.project, program.setup].filter((s) => s).join(" - "));
     }
@@ -258,6 +261,9 @@ export default class MassoMill extends FanucMill {
   }
 
   programEnd(program) {
+    if (this.footer.length > 1) {
+      this.beforeReturn("the end position");
+    }
     this.feedPerMinute(); // the next program does not start in G93
     this.flushPending();
     this.coolant({ coolants: [] });
@@ -267,13 +273,29 @@ export default class MassoMill extends FanucMill {
         error("unwinding the rotary axes at the end needs Z raised first, and the end position " +
               "is \"stay\": choose an end position that raises Z, or turn unwinding off");
       }
-      // After the end position (Z up): G91 G28 A0 turns A to 0 within one revolution [G: G28].
+      // G91 G28 A0 turns A to 0 within one revolution [G: G28], with Z home.
       const axes = program.machine?.kinematics === "mill4_a" ? ["A"] : ["A", "B"];
+      const unwind = "G91 G28 " + axes.map((a) => `${a}0`).join(" ");
+      const last = this.footer[this.footer.length - 1];
       const end = this.footer.slice(0, -1).filter((line) => line !== "G90");
-      this.footer = [...end, "G91 G28 " + axes.map((a) => `${a}0`).join(" "), "G90",
-                     this.footer[this.footer.length - 1]];
+      if (end.includes("G30")) {
+        // G30 ends with Z at its own parking height [G: G30]: unwind with Z home, then park.
+        this.footer = ["G91 G28 Z0", unwind, "G90", ...end, last];
+      } else {
+        this.footer = [...end, unwind, "G90", last]; // after the end position's Z home
+      }
     }
     super.programEnd(program);
+  }
+
+  /// A reference return or tool change needs a move in X and Y after G40 first [G: G41, after
+  /// G40]: a lead-out to a safe place, which the post cannot choose.
+  beforeReturn(what) {
+    if (this.forceXY) {
+      error(`cutter compensation ends (G40) with no move after it, and ${what} follows: ` +
+            "MASSO needs a lead-out in X and Y after G40. End the operation with a lead-out " +
+            "and a retract, or compute the compensation in OxCAM");
+    }
   }
 
   /// A comment.
@@ -291,6 +313,7 @@ export default class MassoMill extends FanucMill {
   // -- Operations ---------------------------------------------------------------------------
 
   operationBegin(op) {
+    this.operationName = op.name;
     this.note(op.name);
     this.note(op.comment);
     this.simultaneous = op.orientation === "simultaneous";
@@ -312,6 +335,7 @@ export default class MassoMill extends FanucMill {
     if (!(i.tool >= 1 && i.tool <= MAX_TOOL)) {
       error(`tool ${i.tool}: MASSO's spindle tools are T1 to T${MAX_TOOL}`);
     }
+    this.beforeReturn("a tool change");
     this.flushPending();
     // Always M05 before M06 [M: M06].
     if (!this.spindleStopped) {
@@ -367,20 +391,51 @@ export default class MassoMill extends FanucMill {
     return { ...i, x: i.x ?? this.position.x, y: i.y ?? this.position.y };
   }
 
+  /// Under G41/G42 only X and Y may move: Z, A or B moves give unpredictable motion
+  /// [G: G41, plane and axes].
+  inPlane(i) {
+    if (!this.compensating) return;
+    const zMoves = i.z != null && Math.abs(i.z - this.position.z) > 1e-6;
+    const rotary = [i.a, i.b, i.c];
+    const turns = i.axes && this.rotaryAt &&
+                  rotary.some((v, k) => v != null && Math.abs(v - (this.rotaryAt[k] ?? v)) > 1e-6);
+    if (zMoves || turns) {
+      const axis = zMoves ? "Z" : "a rotary axis";
+      error(`${this.operationName ?? "an operation"}: with cutter compensation in the control ` +
+            `(G41/G42) MASSO moves only X and Y, and a move changes ${axis} (a ramp, a tab or ` +
+            "a helix): compute the compensation in OxCAM for this operation");
+    }
+  }
+
+  /// Where the rotary axes are, for inPlane.
+  rotaryFrom(i) {
+    if (i.axes) this.rotaryAt = [i.a, i.b, i.c];
+  }
+
   rapid(i) {
     super.rapid(this.afterCompensation(i));
+    this.rotaryFrom(i);
   }
 
   linear(i) {
     if (i.pitch > 0) {
       error("MASSO's G32 threading is for lathes: a thread on the mill is posted as moves");
     }
+    this.inPlane(i);
     super.linear(this.afterCompensation(i));
+    this.rotaryFrom(i);
   }
 
   arc(i) {
+    this.inPlane(i);
     this.feedPerMinute();
     super.arc(i);
+    this.rotaryFrom(i);
+  }
+
+  index(i) {
+    super.index(i);
+    this.rotaryFrom(i);
   }
 
   compensationOn(i) {
@@ -390,10 +445,12 @@ export default class MassoMill extends FanucMill {
             "the control has it, or compute the compensation in OxCAM");
     }
     super.compensationOn(i);
+    this.compensating = true;
   }
 
   compensationOff(i) {
     super.compensationOff(i);
+    this.compensating = false;
     this.forceXY = true;
   }
 
@@ -490,6 +547,7 @@ export default class MassoMill extends FanucMill {
   }
 
   homeZ(i) {
+    this.beforeReturn("a return of Z to home");
     this.feedPerMinute();
     this.flushPending();
     super.homeZ(i);

@@ -332,6 +332,9 @@ TEST_CASE("MASSO mill: a rotary job as machine positions with inverse-time feeds
     CHECK_THROWS_WITH(postMill({job}, {{"unwindRotary", true}, {"endPosition", "stay"}}, &m4),
                       ContainsSubstring("needs Z raised first, and the end position is \"stay\""));
     CHECK_NOTHROW(postMill({job}, {{"endPosition", "stay"}}, &m4));
+    // G30 leaves Z at its parking height: the table unwinds with Z home, then parks.
+    CHECK(postMill({job}, {{"unwindRotary", true}, {"endPosition", "parking position (G30)"}}, &m4)
+              .ends_with("\nG94\nG91 G28 Z0\nG91 G28 A0\nG90\nG30\nM30\n"));
     BackplotOptions bo;
     bo.machine = &m4;
     const BackplotResult plotted = backplot(text, bo);
@@ -401,6 +404,41 @@ TEST_CASE("MASSO mill: cutter compensation only on a control that has it",
     CAPTURE(block);
     CHECK(block.find('X') != std::string::npos);
     CHECK(block.find('Y') != std::string::npos);
+}
+
+TEST_CASE("MASSO mill: what cutter compensation cannot do", "[post][builtin][masso]") {
+    using toolpath::MoveKind;
+    const Json on = {{"cutterCompensation", true}};
+    std::vector<PostJob> js = jobs();
+    toolpath::Toolpath& contour = js[2].path;
+    contour.compensation = toolpath::Compensation::Left;
+
+    // Only X and Y move under G41/G42: a feed move that changes Z (a tab, a ramp) is refused.
+    {
+        std::vector<PostJob> z = js;
+        auto& moves = z[2].path.moves;
+        auto cut = std::ranges::find_if(moves, [](const toolpath::Move& m) {
+            return m.kind == MoveKind::Linear && m.feedClass == toolpath::FeedClass::Cut;
+        });
+        REQUIRE(cut != moves.end());
+        auto next = std::find_if(cut + 1, moves.end(), [](const toolpath::Move& m) {
+            return m.kind == MoveKind::Linear;
+        });
+        REQUIRE(next != moves.end());
+        next->end.z() += 0.5;
+        CHECK_THROWS_WITH(postMill(z, on), ContainsSubstring("and a move changes Z"));
+    }
+
+    // G40 needs a move in X and Y after it: a reference return or the end right after it is
+    // refused.
+    std::vector<PostJob> last = {js[0], js[2]};
+    auto& moves = last[1].path.moves;
+    while (!moves.empty() && moves.back().kind == MoveKind::Rapid) {
+        moves.pop_back();
+    }
+    CHECK_THROWS_WITH(postMill(last, on),
+                      ContainsSubstring("cutter compensation ends (G40) with no move after it"));
+    CHECK_NOTHROW(postMill(last, {{"cutterCompensation", true}, {"endPosition", "stay"}}));
 }
 
 TEST_CASE("MASSO mill: coolants, and outputs for the others", "[post][builtin][masso]") {

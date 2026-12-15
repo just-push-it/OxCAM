@@ -80,7 +80,7 @@ M30
 | Arcs | `G2`/`G3` with I/J/K (always incremental), at most 180° per block, XY/ZX/YZ, helical. MASSO's R works only up to 90°, so R is never used | G02, G03, G17-G19 |
 | Dwell | `G4 P<milliseconds>` | G04 |
 | Canned cycles | `G81`, `G82` (P in milliseconds), `G83` (Q), with `G99`; `G80` before each new cycle, as MASSO requires. Other cycles: see below | G80-G83, G98, G99 |
-| Cutter compensation | `G41`/`G42` without D (MASSO uses the tool table's diameter), `G40`, X and Y both on the first move after G40. Only with the `cutterCompensation` option, since it is part of MASSO's optional Advanced portfolio | G40, G41, G42 |
+| Cutter compensation | `G41`/`G42` without D (MASSO uses the tool table's diameter), `G40`, X and Y both on the first move after G40. Refused: a move that changes Z, A or B while compensation is on (a ramp, a tab, a helix), and a reference return, tool change or end position right after G40 with no move in X and Y. Only with the `cutterCompensation` option, since it is part of MASSO's optional Advanced portfolio | G40, G41, G42 |
 | Reference returns | Before the table turns without a tool change: `G91 G28 Z0` / `G90`, or `G53 G00 Z0`. At the end: see `endPosition` | G28, G53, G30 |
 | Stops | `M01` before each tool change after the first | M01 |
 
@@ -171,7 +171,7 @@ Set on the setup page (*Post*) or with `--option name=value`.
 | `zUpBeforeToolChange` | off | `G53 G00 Z0` before each tool change, as MASSO suggests for multi-head machines |
 | `homeWith` | `G28` | How Z is raised before the table turns without a tool change: `G91 G28 Z0` / `G90`, or `G53` for `G53 G00 Z0` |
 | `endPosition` | `Z home` | `Z home` (`G91 G28 Z0`), `Z then X Y home` (then `G28 X0 Y0`), `parking position (G30)` (the parking position on MASSO's F4 screen) or `stay` |
-| `unwindRotary` | off | At the end, `G91 G28 A0` (and `B0`): the rotary axes go back to 0 within one turn, after the end position. Refused with `stay`, which leaves Z where the last cut ended |
+| `unwindRotary` | off | At the end, `G91 G28 A0` (and `B0`): the rotary axes go back to 0 within one turn, with Z home: after the end position, or before `G30`, which leaves Z at its own parking height. Refused with `stay`, which leaves Z where the last cut ended |
 | `partLoop`, `partCount` | `end` | `repeat`: `M30 L0`, the program runs again until stopped; `count`: `M30 L<partCount>` |
 | `cutterCompensation` | off | The control has cutter compensation (MASSO's Advanced portfolio): G41/G42 are written, and G40 is in the safe start. Off: an operation that compensates in the control is refused. MASSO's rules then apply: XY moves only while it is on, linear lead-in and lead-out longer than the cutter radius |
 | `airOutput`, `throughToolOutput`, `airThroughSpindleOutput`, `mqlOutput`, `vacuumOutput` | 0 | The auxiliary output (1-16) each coolant is wired to, switched with M64/M65 P; 0: none, and the coolant is refused |
