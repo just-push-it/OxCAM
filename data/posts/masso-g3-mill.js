@@ -428,10 +428,12 @@ export default class MassoMill extends FanucMill {
     if (i.feed_class !== "lead_out") {
       this.noLeadOut("a cutting move");
     }
-    const length = Math.hypot((i.x ?? this.position.x) - this.position.x,
-                              (i.y ?? this.position.y) - this.position.y);
-    if (!(length > this.cutterRadius + 1e-6)) {
-      this.noLeadOut(`a line of ${this.length(length)} ${this.units}`);
+    // Measured between the coordinates as written: rounding can make the line shorter.
+    const written = (mm) => Number.parseFloat(this.length(mm));
+    const length = Math.hypot(written(i.x ?? this.position.x) - written(this.position.x),
+                              written(i.y ?? this.position.y) - written(this.position.y));
+    if (!(length > this.toUnit(this.cutterRadius))) {
+      this.noLeadOut(`a line of ${this.formats.linear.format(length)} ${this.units}`);
     }
     super.compensationOff(i);
     this.compensating = false;
@@ -469,6 +471,12 @@ export default class MassoMill extends FanucMill {
       error("an operation compensates the cutter in the control (G41/G42), which is part of " +
             "MASSO's Advanced portfolio: turn on the post's \"cutter compensation\" option if " +
             "the control has it, or compute the compensation in OxCAM");
+    }
+    // The lead-out must be longer than the cutter's radius: no diameter, no check.
+    if (!(Number.isFinite(this.cutterRadius) && this.cutterRadius > 0)) {
+      error(`${this.operationName ?? "an operation"}: cutter compensation in the control (G41/G42) ` +
+            "needs the cutter's diameter, to check the lead-out against MASSO's, and the tool has " +
+            "none: set the tool's diameter, or compute the compensation in OxCAM");
     }
     super.compensationOn(i);
     this.compensating = true;

@@ -449,6 +449,22 @@ TEST_CASE("MASSO mill: what cutter compensation cannot do", "[post][builtin][mas
                                         "line length\" longer than the cutter's radius"));
     CHECK_THROWS_WITH(postMill({compensatedSquare(5.0, toolpath::FeedClass::Cut)}, on),
                       ContainsSubstring("ends with a cutting move"));
+    // The length is the written line's: 3.0001 mm is written X-3, a line of 3 mm, in mm and in
+    // inches alike.
+    CHECK_THROWS_WITH(postMill({compensatedSquare(3.0001)}, on),
+                      ContainsSubstring("ends with a line of 3 mm"));
+    CHECK_THROWS_WITH(
+        postMill({compensatedSquare(3.0001)}, {{"cutterCompensation", true}, {"units", "inch"}}),
+        ContainsSubstring("ends with a line of"));
+    // Without the cutter's diameter the lead-out cannot be checked.
+    {
+        PostJob none = compensatedSquare(5.0);
+        none.tool.reset();
+        CHECK_THROWS_WITH(postMill({none}, on), ContainsSubstring("needs the cutter's diameter"));
+        PostJob zero = compensatedSquare(5.0);
+        zero.tool->diameter = 0.0;
+        CHECK_THROWS_WITH(postMill({zero}, on), ContainsSubstring("needs the cutter's diameter"));
+    }
     {
         // Ending on an arc: no line to cancel on.
         PostJob arc = compensatedSquare(0.0);
