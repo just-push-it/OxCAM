@@ -168,8 +168,10 @@ SimFrame simulationFrame(const SimFrameRequest& request, sim::StockDisplay& disp
             if (!op.insert.isEmpty()) {
                 const auto index = static_cast<std::size_t>(target.op);
                 stock = sim->stockBefore(index);
-                sim::clipToLathe(stock, turnedTo(op, *sim->latheBefore(index), 0, 0.0, target.move,
-                                                 target.fraction));
+                const sim::LatheStock& before = *sim->latheBefore(index);
+                // Only where this frame has turned: the rest of the stock is as it was (#281).
+                sim::clipTurned(stock, before,
+                                turnedTo(op, before, 0, 0.0, target.move, target.fraction));
             } else if (op.tool && target.move > from && op.toolpath.strategy != "tap") {
                 sim::SimulateOptions options;
                 options.checkCollisions = false;

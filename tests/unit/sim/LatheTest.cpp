@@ -13,6 +13,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace ocam;
@@ -768,5 +769,71 @@ TEST_CASE("a bar pulled out of the chuck (DL-0091)", "[sim][lathe][barpull]") {
         CHECK(barPulledBy(tp, pull, 0.5) == Approx(16.5));
         CHECK(barPulledBy(tp, pull + 1) == Approx(33.0));
         CHECK(barPulledBy(tp, tp.moves.size()) == Approx(33.0)); // the chuck closed: no more
+    }
+}
+
+TEST_CASE("turning milled dexels where the profile changed is clipping them all (#281)",
+          "[sim][lathe]") {
+    LatheStock before = LatheStock::cylinder(-40, 0, 10.0);
+    const tooling::Tool tool = insert(tooling::ToolType::ThreadingInsert);
+    before.cutThread(tooling::turningShape(tool).outline, Vec2(-5.0, 9.08), Vec2(-20.0, 9.08), 1.5);
+    // Milled: a flat across the back, past the thread.
+    Stock milled = latheStockDexels(before, 0.25);
+    for (int axis = 0; axis < 3; ++axis) {
+        DexelGrid& g = milled.grid(axis);
+        for (int j = 0; j < g.nv(); ++j) {
+            for (int i = 0; i < g.nu(); ++i) {
+                if (axis != 0 && (axis == 1 ? g.v(j) : g.u(i)) > 7.0) {
+                    g.mutableRay(i, j).clear();
+                } else if (axis == 0) {
+                    g.mutableRay(i, j) = intersect(g.ray(i, j), {{-20.0F, 7.0F}});
+                }
+            }
+        }
+    }
+    // Then a groove turned behind the thread, and the front parted down.
+    LatheStock after = before;
+    after.subtract(geom2d::unite(rect(-30, -25, 6, 11), rect(-2, 0.5, 3, 11)));
+    Stock all = milled;
+    clipToLathe(all, after);
+    Stock window = milled;
+    clipTurned(window, before, after);
+    // The same rays. Where they differ, clipToLathe stamped the thread on again from a mesh of the
+    // whole profile, whose facets cut a ray grazing the groove's floor a little short; clipTurned
+    // has it from the exact profile.
+    for (int axis = 0; axis < 3; ++axis) {
+        const DexelGrid& a = all.grid(axis);
+        const DexelGrid& w = window.grid(axis);
+        double worst = 0.0;
+        bool sameCount = true;
+        for (int j = 0; j < a.nv(); ++j) {
+            for (int i = 0; i < a.nu(); ++i) {
+                const IntervalList& p = a.ray(i, j);
+                const IntervalList& q = w.ray(i, j);
+                if (p.size() != q.size()) {
+                    sameCount = false;
+                    continue;
+                }
+                for (std::size_t k = 0; k < p.size(); ++k) {
+                    worst = std::max({worst, std::abs(static_cast<double>(p[k].lo - q[k].lo)),
+                                      std::abs(static_cast<double>(p[k].hi - q[k].hi))});
+                }
+            }
+        }
+        INFO("axis " << axis);
+        CHECK(sameCount);
+        CHECK(worst < 0.02);
+    }
+    CHECK(window.volume() == Approx(all.volume()).epsilon(1e-4));
+    CHECK(window.volume() < milled.volume() - 100.0);
+    { // A cut since (a thread turned after the milling): all of it, its thread included.
+        LatheStock threaded = after;
+        threaded.cutThread(tooling::turningShape(tool).outline, Vec2(-32.0, 9.08),
+                           Vec2(-38.0, 9.08), 1.5);
+        Stock again = all;
+        clipToLathe(again, threaded);
+        Stock turned = all;
+        clipTurned(turned, after, threaded);
+        CHECK(turned.volume() == Approx(again.volume()).epsilon(1e-9));
     }
 }

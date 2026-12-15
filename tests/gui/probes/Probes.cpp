@@ -1433,9 +1433,9 @@ void SimulationPanelProbe::setResolutionMm(double mm) {
 
 double SimulationPanelProbe::simulationProgress() const {
     if (d_.simRunning_ && d_.simProgress_) {
-        return d_.simProgress_->load();
+        return d_.simProgress_->fraction.load();
     }
-    return d_.prepareRunning_ && d_.prepareProgress_ ? d_.prepareProgress_->load() : 0.0;
+    return d_.prepareRunning_ && d_.prepareProgress_ ? d_.prepareProgress_->fraction.load() : 0.0;
 }
 
 bool SimulationPanelProbe::simulating() const {

@@ -801,7 +801,7 @@ LatheMachineParts latheMachineParts(const machine::Machine& machine,
 }
 
 void simulateLatheMachine(const Document& doc, const Setup& setup, const machine::Machine& machine,
-                          SetupSimulation& out, CancelToken& cancel) {
+                          SetupSimulation& out, CancelToken& cancel, ProgressSink& progress) {
     const Project& project = doc.project();
     const machine::MachineModel model = machine::effectiveModel(machine);
     out.machine = std::make_shared<const machine::Machine>(machine);
@@ -891,6 +891,8 @@ void simulateLatheMachine(const Document& doc, const Setup& setup, const machine
     for (std::size_t i = 0; i < out.operations.size(); ++i) {
         OperationSimulation& os = out.operations[i];
         cancel.throwIfCancelled();
+        progress.report(static_cast<double>(i) / static_cast<double>(out.operations.size()),
+                        fmt::format("Checking '{}' on the machine", os.name));
         if (!os.error.empty() || os.toolpath.moves.empty()) {
             continue;
         }
