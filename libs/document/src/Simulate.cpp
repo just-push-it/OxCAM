@@ -977,10 +977,11 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
             sim::simulateTurning(next, os.insert, os.toolpath, 0,
                                  std::numeric_limits<std::size_t>::max(), &cancel, &os.collisions);
             os.removedVolume = current.volume() - next.volume();
+            const std::shared_ptr<const sim::LatheStock> before = os.latheAfter;
             current = std::move(next);
             os.latheAfter = std::make_shared<const sim::LatheStock>(current);
             if (milled) {
-                sim::clipToLathe(*milled, current, &cancel);
+                sim::clipTurned(*milled, *before, current, &cancel);
             }
         } catch (const OperationCancelled&) {
             throw;

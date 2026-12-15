@@ -9,6 +9,8 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/geom2d/Clip.hpp>
 
+#include <tbb/parallel_for.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -1028,6 +1030,117 @@ void clipToLathe(Stock& stock, const LatheStock& lathe, CancelToken* cancel) {
     }
     if (lathe.hasCuts()) {
         applyLatheCuts(stock, lathe, cancel);
+    }
+}
+
+namespace {
+
+/// clipTurned's rays along the spindle axis: each crossing the radii that changed is clipped to
+/// the profile between the Z where it changed (and kept as it is beyond), a tile row per task.
+/// They cross the whole stock, so refilling them, as the other two grids are, would take most of a
+/// frame.
+void clipTurnedAlongZ(DexelGrid& grid, const std::vector<std::vector<Vec2>>& loops,
+                      const geom2d::Aabb2& window, CancelToken* cancel) {
+    const double h = grid.spacing();
+    const double r0 = window.min.y() - h;
+    const double r1 = window.max.y() + h;
+    const auto z0 = static_cast<float>(window.min.x() - h);
+    const auto z1 = static_cast<float>(window.max.x() + h);
+    constexpr float kFar = std::numeric_limits<float>::max();
+    const Edges edges = edgesOf(loops, 1, r0, r1);
+    tbb::parallel_for(0, grid.tileRows(), [&](int tj) {
+        if (cancel) {
+            cancel->throwIfCancelled();
+        }
+        // Rays of this tile row only: each task clones its own tiles.
+        const int j1 = std::min(grid.nv(), (tj + 1) * DexelGrid::kTile);
+        for (int j = tj * DexelGrid::kTile; j < j1; ++j) {
+            for (int i = 0; i < grid.nu(); ++i) {
+                const double rho = std::hypot(grid.u(i), grid.v(j));
+                const IntervalList& ray = grid.ray(i, j);
+                if (rho < r0 || rho > r1 || ray.empty()) {
+                    continue;
+                }
+                IntervalList keep{{-kFar, z0}};
+                for (const auto& [a, b] : scan(edges, 1, rho)) {
+                    const float lo = std::max(static_cast<float>(a), z0);
+                    const float hi = std::min(static_cast<float>(b), z1);
+                    if (lo >= hi) {
+                        continue;
+                    }
+                    if (lo <= keep.back().hi) {
+                        keep.back().hi = std::max(keep.back().hi, hi);
+                    } else {
+                        keep.push_back({lo, hi});
+                    }
+                }
+                if (z1 <= keep.back().hi) {
+                    keep.back().hi = kFar;
+                } else {
+                    keep.push_back({z1, kFar});
+                }
+                IntervalList left = intersect(ray, keep);
+                if (left != ray) {
+                    grid.mutableRay(i, j) = std::move(left);
+                }
+            }
+        }
+    });
+}
+
+} // namespace
+
+void clipTurned(Stock& stock, const LatheStock& before, const LatheStock& after,
+                CancelToken* cancel) {
+    if (after.threads().size() != before.threads().size() ||
+        after.holes().size() != before.holes().size()) {
+        clipToLathe(stock, after, cancel); // cut since: all of it again
+        return;
+    }
+    geom2d::Aabb2 window;
+    for (const geom2d::Region& r : geom2d::subtract(before.profile(), after.profile(), {1e-4})) {
+        window.extend(r.bounds());
+    }
+    if (window.isEmpty()) {
+        return;
+    }
+    const auto loops = loopsOf(after.profile(), 1e-3);
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!stock.triDexel() && axis != 2) {
+            continue;
+        }
+        DexelGrid& grid = stock.grid(axis);
+        if (axis == 2) {
+            clipTurnedAlongZ(grid, loops, window, cancel);
+            continue;
+        }
+        // The stock's own rays, the profile's where it changed: elsewhere the stock is inside it.
+        DexelGrid shape = grid;
+        fillRevolved(shape, loops, &window, cancel);
+        for (int tj = 0; tj < grid.tileRows(); ++tj) {
+            if (cancel) {
+                cancel->throwIfCancelled();
+            }
+            for (int ti = 0; ti < grid.tileColumns(); ++ti) {
+                if (shape.tileId(ti, tj) == grid.tileId(ti, tj)) {
+                    continue; // not refilled
+                }
+                const int j1 = std::min(grid.nv(), (tj + 1) * DexelGrid::kTile);
+                const int i1 = std::min(grid.nu(), (ti + 1) * DexelGrid::kTile);
+                for (int j = tj * DexelGrid::kTile; j < j1; ++j) {
+                    for (int i = ti * DexelGrid::kTile; i < i1; ++i) {
+                        const IntervalList& ray = grid.ray(i, j);
+                        if (ray.empty() || ray == shape.ray(i, j)) {
+                            continue;
+                        }
+                        IntervalList left = intersect(ray, shape.ray(i, j));
+                        if (left != ray) {
+                            grid.mutableRay(i, j) = std::move(left);
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

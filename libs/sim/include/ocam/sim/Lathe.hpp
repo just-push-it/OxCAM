@@ -166,6 +166,13 @@ Stock latheStockDexels(const LatheStock& stock, double resolution, bool triDexel
 /// Throws OperationCancelled when `cancel` is (`stock` then part way).
 void clipToLathe(Stock& stock, const LatheStock& lathe, CancelToken* cancel = nullptr);
 
+/// clipToLathe for a `stock` already inside `before` with its cuts, turned since to `after`: only
+/// the rays crossing what turning took off the profile are clipped, and only cuts `after` has
+/// beyond `before`'s are added. Each frame of turning after milling, without the whole stock
+/// (#281). The same result as clipToLathe(stock, after).
+void clipTurned(Stock& stock, const LatheStock& before, const LatheStock& after,
+                CancelToken* cancel = nullptr);
+
 /// True when a toolpath leaves the spindle's axis plane or its tool lies off the axis: it cuts
 /// holes rather than sweeping an area in the lathe plane. How far a bar-pull toolpath has moved the
 /// bar by move `end` (moves before it; DL-0091): the tool's travel along Z while the chuck is open,
