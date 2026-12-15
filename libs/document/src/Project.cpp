@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <set>
 #include <utility>
@@ -1175,9 +1176,17 @@ std::vector<std::string> Project::validate() const {
             if (w->gripDepth && *w->gripDepth < 0.0) {
                 issues.push_back(label + ": the grip depth must not be negative");
             }
-            if (!(w->stopOffset >= 0.0)) {
-                issues.push_back(label + ": the stock cannot go in past the jaws' stop: its "
-                                         "distance out from the stop must not be negative");
+            // Negative: in past a hard jaw set's stop, as far as the chuck lets it (DL-0069).
+            // Soft jaws' bore floor is a real stop.
+            const WorkholdingTemplate* set = w->jawSet ? findWorkholding(*w->jawSet) : nullptr;
+            if (!std::isfinite(w->stopOffset)) {
+                issues.push_back(label + ": the stock's distance out from the jaws' stop is no "
+                                         "number");
+            } else if (w->stopOffset < 0.0 && set && set->jawSet &&
+                       set->jawSet->kind == JawSet::Kind::Soft) {
+                issues.push_back(label + ": the stock cannot go in past the soft jaws' bore "
+                                         "floor: its distance out from the floor must not be "
+                                         "negative");
             }
             if (w->jaws == JawSetting::Opening && w->opening < 0.0) {
                 issues.push_back(label + ": the jaw opening must not be negative");

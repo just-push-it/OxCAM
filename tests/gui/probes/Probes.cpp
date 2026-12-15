@@ -30,9 +30,12 @@
 
 #include <AIS_DisplayMode.hxx>
 #include <AIS_ManipulatorOwner.hxx>
+#include <AIS_TextLabel.hxx>
 #include <AIS_ViewCube.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <NCollection_List.hxx>
+#include <Prs3d_Drawer.hxx>
+#include <Prs3d_TextAspect.hxx>
 #include <QAbstractButton>
 #include <QCheckBox>
 #include <QComboBox>
@@ -299,6 +302,31 @@ std::vector<view::HeightPlane> OcctViewProbe::heightPlanes() const {
 
 std::size_t OcctViewProbe::heightPresentationsDisplayed() const {
     return v_.scene_ ? view::test::SceneProbe(*v_.scene_).heightPresentationsDisplayed() : 0;
+}
+
+std::optional<std::vector<view::test::ShownLabel>> OcctViewProbe::limitLabels() const {
+    if (!v_.scene_) {
+        return std::nullopt;
+    }
+    return view::test::SceneProbe(*v_.scene_).limitLabels();
+}
+
+std::optional<std::vector<view::test::ShownLabel>> OcctViewProbe::heightLabels() const {
+    if (!v_.scene_) {
+        return std::nullopt;
+    }
+    return view::test::SceneProbe(*v_.scene_).heightLabels();
+}
+
+std::optional<std::vector<view::LimitRing>> OcctViewProbe::limitRings() const {
+    if (!v_.scene_) {
+        return std::nullopt;
+    }
+    return view::test::SceneProbe(*v_.scene_).limitRings();
+}
+
+std::uint32_t OcctViewProbe::limitColour(bool stop) const {
+    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).limitColour(stop) : 0;
 }
 
 std::size_t OcctViewProbe::contourRuns() const {
@@ -2256,6 +2284,52 @@ std::size_t SceneProbe::heightPresentationsDisplayed() const {
     return static_cast<std::size_t>(
         std::count_if(s_.heightPrs_.begin(), s_.heightPrs_.end(),
                       [&](const auto& prs) { return s_.context_->IsDisplayed(prs); }));
+}
+
+namespace {
+
+std::uint32_t rgb(const Quantity_Color& c) {
+    double r = 0.0;
+    double g = 0.0;
+    double b = 0.0;
+    c.Values(r, g, b, Quantity_TOC_sRGB);
+    const auto byte = [](double v) {
+        return static_cast<std::uint32_t>(std::lround(std::clamp(v, 0.0, 1.0) * 255.0));
+    };
+    return (byte(r) << 16) | (byte(g) << 8) | byte(b);
+}
+
+std::vector<ShownLabel> labelsOf(const AIS_InteractiveContext& context,
+                                 const std::vector<occ::handle<AIS_InteractiveObject>>& prs) {
+    std::vector<ShownLabel> labels;
+    for (const auto& p : prs) {
+        const occ::handle<AIS_TextLabel> label = occ::down_cast<AIS_TextLabel>(p);
+        if (label.IsNull()) {
+            continue;
+        }
+        const occ::handle<Prs3d_TextAspect>& aspect = label->Attributes()->TextAspect();
+        ShownLabel shown;
+        const TCollection_ExtendedString& text = label->Text();
+        shown.text = QString::fromUtf16(reinterpret_cast<const char16_t*>(text.ToExtString()),
+                                        text.Length());
+        shown.subtitle = aspect->Aspect()->DisplayType() == Aspect_TODT_SUBTITLE;
+        shown.textColour = rgb(aspect->Aspect()->Color());
+        shown.boxColour = rgb(aspect->Aspect()->ColorSubTitle());
+        shown.height = aspect->Height();
+        shown.displayed = context.IsDisplayed(label);
+        labels.push_back(std::move(shown));
+    }
+    return labels;
+}
+
+} // namespace
+
+std::vector<ShownLabel> SceneProbe::limitLabels() const {
+    return labelsOf(*s_.context_, s_.limitPrs_);
+}
+
+std::vector<ShownLabel> SceneProbe::heightLabels() const {
+    return labelsOf(*s_.context_, s_.heightPrs_);
 }
 
 bool SceneProbe::stockOutlined() const {
