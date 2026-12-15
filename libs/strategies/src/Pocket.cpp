@@ -1665,6 +1665,23 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
     toolpath::PathBuilder b(tp);
     const double retract =
         std::max(ctx.heights.retract, std::max(topZ, bounds.max.z()) + ctx.heights.feedClearance);
+    // Rest entries start over the in-process stock, which can stand above the top height: there
+    // the entry gap is lowered to the retract height (never below feedClearance, so never at the
+    // default), with one warning, as document generation does over the top.
+    bool restEntryLowered = false;
+    const auto restEntry = [&](double restTop) {
+        const double room = std::max(retract - restTop, ctx.heights.feedClearance);
+        if (ctx.heights.entry() > room + 1e-9) {
+            if (!restEntryLowered) {
+                restEntryLowered = true;
+                tp.warnings.push_back(fmt::format(
+                    "entry gap {} is above the retract height over the rest stock; lowered to {}",
+                    lengthText(ctx.heights.entry(), ctx.unit), lengthText(room, ctx.unit)));
+            }
+            return restTop + room;
+        }
+        return restTop + ctx.heights.entry();
+    };
     int unreachable = 0;
     bool cutAnything = false;
     // Rest machining: whether any flat had stock left on it, and how far tool centres go from
@@ -1780,7 +1797,7 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         std::function<double(const Vec2&)> entryHeight;
         if (fp.restMaterial && fp.restTop) {
             entryHeight = [&, z](const Vec2& c) {
-                return fp.restTop(c, r, z) + ctx.heights.entry();
+                return restEntry(fp.restTop(c, r, z));
             };
         } else if (topZ > z + zTolerance) {
             entryHeight = [&](const Vec2&) {

@@ -25,6 +25,8 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <string>
+#include <tuple>
 #include <unordered_map>
 
 using namespace ocam;
@@ -1298,6 +1300,45 @@ TEST_CASE("flat area finishing with rest machining: the entry clearance is over 
             }
         }
         CHECK(floorEntries > 0);
+    }
+}
+
+TEST_CASE("flat area finishing with rest machining: an entry over rest stock above the top height "
+          "is lowered to the retract height (#263)",
+          "[strategies][surface][flat][entry_clearance]") {
+    const auto part = pocketBlock();
+    Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    h.heights.retract = 13.0;
+    FlatFinishParams p;
+    p.entry = EntryKind::Ramp;
+    // The stock stands at 11 over the block; the top height (9) is below it.
+    p.restMaterial = [](double z) {
+        return z < 11.0 - 0.01 ? geom2d::Regions{rect(-21, -21, 21, 21)} : geom2d::Regions{};
+    };
+    p.restTop = [](const Vec2& c, double radius, double z) {
+        const bool over = std::abs(c.x()) <= 21.0 + radius && std::abs(c.y()) <= 21.0 + radius;
+        return over && z < 11.0 - 0.01 ? 11.0 : -std::numeric_limits<double>::infinity();
+    };
+    // {gap, where the floor's entries start, whether it was lowered}
+    for (const auto& [gap, start, lowered] :
+         {std::tuple{3.0, 13.0, true}, std::tuple{2.0, 13.0, false}, std::tuple{1.0, 12.0, false},
+          std::tuple{0.0, 11.0, false}}) {
+        h.heights.entryClearance = gap;
+        const auto tp = flatFinish(part, 9.0, 3.0, p, h.context());
+        CAPTURE(gap, tp.warnings);
+        int floorEntries = 0;
+        for (const Entry& e : entriesOf(tp)) {
+            if (e.ramp && std::abs(e.end.z() - 4.0) < 1e-6) {
+                INFO("entry from " << e.start.transpose());
+                CHECK(e.start.z() == Approx(start));
+                ++floorEntries;
+            }
+        }
+        CHECK(floorEntries > 0);
+        const auto warned = std::ranges::count(
+            tp.warnings, std::string("entry gap 3.000 mm is above the retract height over the "
+                                     "rest stock; lowered to 2.000 mm"));
+        CHECK(warned == (lowered ? 1 : 0));
     }
 }
 

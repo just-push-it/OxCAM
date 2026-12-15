@@ -74,7 +74,8 @@ floor, the margin rapids keep from the part and the lowest retract height
 An entry gap that puts the first level's entry above the retract height (or above the top
 plus 1 mm where the retract height is lower, which the strategies already lift it to) is lowered
 to it with a warning, as the feed height is. A bore lowers it to each hole's R plane the same
-way. At the default nothing is lowered, so toolpaths of existing projects do not change.
+way. Flat finishing with rest machining does the same over in-process stock that stands above
+the top height (its entries start over that stock, not the top). At the default nothing is lowered, so toolpaths of existing projects do not change.
 
 **Holes.** The strategies' "R plane above hole" parameter is now the feed height, measured
 from each hole's top (`HeightRef::HoleTop`). A feed height measured from anything else puts one
@@ -92,7 +93,8 @@ becomes the default offset.
 - that clearance and retract measured from each other fail.
 - the entry gap: where the entry starts, above a lower feed height, and lowered to the
   retract height with a warning (#263). The strategy tests check each level's entry for 2D
-  pocket, 2D contour, 3D roughing, flat finishing over rest stock and boring.
+  pocket, 2D contour, 3D roughing, flat finishing over rest stock (lowered where that
+  stock is above the top height) and boring.
 
 Drilling checks that the default R plane is 2 mm above the hole's top. `kToolpathRevision` is
 2, so cached toolpaths are generated again.
