@@ -354,10 +354,15 @@ TEST_CASE("older files' own Live tool goes, said where it changes what turns",
                 return n.find(fmt::format("Operation '{}'", name)) != std::string::npos;
             });
         };
-        CHECK(notes.size() == 3);
+        // Only a choice the file saved: "Live unset" saved none, as a file written now does.
+        CHECK(notes.size() == 2);
         CHECK(noted("Drive live") == 1);
         CHECK(noted("Own live") == 1);
-        CHECK(noted("Live unset") == 1);
+        CHECK(noted("Live unset") == 0);
+        // Saved and opened again: nothing to say.
+        std::vector<std::string> again;
+        (void)projectFromJson(toJson(back), "project.json", &again);
+        CHECK(again.empty());
         REQUIRE_FALSE(notes.empty());
         CHECK_THAT(notes.front(), ContainsSubstring("Live or static is now set on the tool only"));
         CHECK_THAT(notes.front(), ContainsSubstring("T2"));

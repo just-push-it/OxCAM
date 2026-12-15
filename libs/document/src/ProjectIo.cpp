@@ -1268,7 +1268,9 @@ void adoptLiveTool(Project& p, std::vector<std::string>* notes) {
             if (!op.parameters.is_object()) {
                 continue;
             }
-            bool chose = false; // neither said: the spindle turned the part
+            // Only a choice the file saved is weighed: a file written since saves none, and
+            // before the tool's Live tool (DL-0097) no tool was live, so none to differ from.
+            std::optional<bool> chose;
             for (const char* key : {"drive", "live_tool"}) {
                 if (const auto it = op.parameters.find(key); it != op.parameters.end()) {
                     chose = it->is_boolean() ? it->get<bool>()
@@ -1276,21 +1278,21 @@ void adoptLiveTool(Project& p, std::vector<std::string>* notes) {
                     op.parameters.erase(it);
                 }
             }
-            if (op.type != "drill" && op.type != "tap" && op.type != "bore") {
+            if (!chose || (op.type != "drill" && op.type != "tap" && op.type != "bore")) {
                 continue;
             }
             const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
-            if (!lathe || !tool || !notes || tooling::isLive(*tool) == chose) {
+            if (!lathe || !tool || !notes || tooling::isLive(*tool) == *chose) {
                 continue;
             }
             notes->push_back(fmt::format(
                 "Operation '{}' (setup '{}') was set on the operation to {}, and its tool T{} "
                 "'{}' is {}. Live or static is now set on the tool only (Live tool, in the tool's "
                 "settings), so the operation now {}. Check the tool's setting.",
-                op.name, s.name, chose ? "cut with a live tool" : "cut on the spindle's axis",
-                tool->number, tool->name, chose ? "static" : "a live tool",
-                chose ? "cuts on the spindle's axis, the part turning"
-                      : "cuts with the tool turning, the part standing still"));
+                op.name, s.name, *chose ? "cut with a live tool" : "cut on the spindle's axis",
+                tool->number, tool->name, *chose ? "static" : "a live tool",
+                *chose ? "cuts on the spindle's axis, the part turning"
+                       : "cuts with the tool turning, the part standing still"));
         }
     }
 }

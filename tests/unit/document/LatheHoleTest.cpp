@@ -8,8 +8,10 @@
 #include "HolesThatFit.hpp"
 #include "TestProject.hpp"
 
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/Simulate.hpp>
 #include <ocam/document/SimulationCache.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -27,6 +29,8 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 using namespace ocam;
@@ -1207,4 +1211,37 @@ TEST_CASE("a live tool's holes in the stock and against the part", "[document][l
     CHECK(back->operations.back().latheAfter->holes() == last.holes());
     REQUIRE(latheComparison(*back, wrong));
     CHECK(latheComparison(*back, wrong)->hasGouges());
+}
+
+TEST_CASE("an older file whose operation chose otherwise than its tool says so as it opens",
+          "[document][lathe][live][io]") {
+    // live_project.ocam's drills are live tools; the bolt circle saved its own choice, static,
+    // as a file from before DL-0097's amendment could.
+    const std::filesystem::path from =
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "live_project.ocam";
+    std::ifstream in(from, std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    ArchiveContents archive = readArchive(bytes, "live_project.ocam");
+    Json project = parseJson(archive.projectJson, "project.json");
+    project.at("setups").at(0).at("operations").at(2)["parameters"]["live_tool"] = false;
+    archive.projectJson = dumpJson(project);
+    const std::filesystem::path older =
+        std::filesystem::temp_directory_path() /
+        fmt::format("oxcam-older-live-{}.ocam", Uuid::generate().toString());
+    {
+        std::ofstream out(older, std::ios::binary);
+        out << writeArchive(archive);
+    }
+    Document doc = Document::open(older);
+    std::filesystem::remove(older);
+    REQUIRE(doc.openNotes().size() == 1);
+    CHECK_THAT(doc.openNotes().front(), ContainsSubstring("Operation 'Bolt circle'"));
+    // A headless caller sees it in the project's summary, before it saves or acts.
+    const Json summary = commands::query(doc, "project.get", Json::object());
+    REQUIRE(summary.contains("opened_notes"));
+    CHECK(summary.at("opened_notes").size() == 1);
+    // The fixture itself, written now, has nothing to say.
+    CHECK(Document::open(from).openNotes().empty());
+    CHECK_FALSE(commands::query(Document::open(from), "project.get", Json::object())
+                    .contains("opened_notes"));
 }

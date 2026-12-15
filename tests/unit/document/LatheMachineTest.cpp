@@ -1639,6 +1639,8 @@ TEST_CASE("a fitting's file, library and validation", "[document][lathe][fitting
         // Whole words, not negated.
         CHECK_FALSE(v2("Non-driven VDI 40").driven);
         CHECK_FALSE(v2("VDI 40, not live").driven);
+        CHECK_FALSE(v2("VDI 40, not a live tool holder").driven);
+        CHECK(v2("VDI 40 Live Tool").driven);
         CHECK_FALSE(v2("Deliverable holder").driven);
         CHECK(v2("Driven-tool holder").driven);
         // A field of the wrong type is a file not read, said as such, not an escape.

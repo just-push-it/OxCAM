@@ -72,7 +72,13 @@ bool namesDrivenHolder(std::string name) {
         if (w != "milling" && w != "live" && w != "driven") {
             continue;
         }
-        const std::string before = k > 0 ? words[k - 1] : std::string();
+        // The word before it, past an article ("not a live tool holder").
+        std::size_t at = k;
+        while (at > 0 &&
+               (words[at - 1] == "a" || words[at - 1] == "an" || words[at - 1] == "the")) {
+            --at;
+        }
+        const std::string before = at > 0 ? words[at - 1] : std::string();
         if (before != "non" && before != "not" && before != "no" && before != "un") {
             return true;
         }
