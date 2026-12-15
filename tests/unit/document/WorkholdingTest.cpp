@@ -2904,6 +2904,58 @@ TEST_CASE("a jaw set's stock set in past its stop", "[document][workholding][jaw
         CHECK(shown->outOfReach->by == "Body");
         CHECK(shown->outOfReach->to == Approx(90.05).margin(0.002));
     }
+    SECTION("the stock goes in from the stop: what it cannot pass on its way stops it") {
+        // A bar Ø36 with a collar Ø50 at its held end (project Z -20 to -19), long enough to stay
+        // in the jaws (to Z 160). The collar cannot go through the body's Ø40 bore: it meets the
+        // body's face (Z 60) 50 in from the stop, wherever the bar ends up past it.
+        const auto stockOf = [&](const std::vector<Vec2>& outline) {
+            const auto file = std::filesystem::temp_directory_path() / "oxcam_collared_bar.step";
+            cad::revolvedAboutZ(outline).exportStep(file);
+            CancelToken cancel;
+            NullProgress progress;
+            const Uuid model = ::ocam::test::edit(f.doc).importModel(file, cancel, progress);
+            std::filesystem::remove(file);
+            ::ocam::test::edit(f.doc).modify("Collared bar", [&](Project& p) {
+                Stock& stock = p.findSetup(f.setupId)->stock;
+                stock.kind = StockKind::Model;
+                stock.model = model;
+            });
+        };
+        const auto refused = [&](double in) {
+            f.choose([&](SetupWorkholding& w) { w.stopOffset = -in; });
+            const auto shown = shownWorkholdingPose(f.doc, f.setup());
+            REQUIRE(shown);
+            REQUIRE(shown->outOfReach);
+            CHECK(shown->outOfReach->kind == WorkholdingReach::Kind::Depth);
+            CHECK(shown->outOfReach->by == "Body");
+            CHECK(shown->outOfReach->to == Approx(50.0).margin(0.002));
+        };
+        // 115 in, the collar 5 below the body (Z -5), the bar in the bore clear of it.
+        stockOf({{-20.0, 0.0},
+                 {-20.0, 25.0},
+                 {-19.0, 25.0},
+                 {-19.0, 18.0},
+                 {160.0, 18.0},
+                 {160.0, 0.0}});
+        f.choose([&](SetupWorkholding& w) { w.stopOffset = -50.0; });
+        CHECK_FALSE(pose().outOfReach); // the collar against the face
+        refused(50.5);                  // the collar half in the face
+        refused(115.0);                 // past the body, with nothing where it ends up
+        // A second Ø50 band 150 up the bar (Z 130 to 140), in the bore 230 in. On its way in the
+        // collar is in the body from 50 to 111 in, the band from 200 in, clear between: the first
+        // is how far it goes, not where halving from 230 would land (between, then the band's).
+        stockOf({{-20.0, 0.0},
+                 {-20.0, 25.0},
+                 {-19.0, 25.0},
+                 {-19.0, 18.0},
+                 {130.0, 18.0},
+                 {130.0, 25.0},
+                 {140.0, 25.0},
+                 {140.0, 18.0},
+                 {240.0, 18.0},
+                 {240.0, 0.0}});
+        refused(230.0);
+    }
     SECTION("soft jaws: the bore's floor is a stop") {
         f.choose([&](SetupWorkholding& w) {
             w.jawSet = f.softId;

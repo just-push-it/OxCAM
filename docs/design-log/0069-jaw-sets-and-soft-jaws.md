@@ -74,9 +74,15 @@ triangle of the posed chuck's and jaw set's models is cut into 0.1 mm slices alo
 it comes nearer the axis than the work's surface over the same stretch (by more than 0.05 mm, so the faces that grip it do not
 count). Where the work's surface changes within a slice (a shoulder), the stretch is halved, down to 1 µm, so a face just beside a
 shoulder is not taken for one in its way, and only the piece of a triangle inside the work counts, never a corner off to the side.
-The test never misses what is in the way: each comparison takes the work's largest radius over the stretch. How far in the work can
-go is then found by halving the depth (to 0.01 µm) between the stop and the depth set, and the part named is the one in its way just
-past that: for a shouldered bar, where its shoulder meets the face, not where the face is along it. Past it the setup is beyond its
+The test never misses what is in the way: each comparison takes the work's largest radius over the stretch. The work goes in from
+the stop, so the parts that stay put (the chuck's base, no member) are in its way wherever it passes them on its way in, not only
+where it ends up: a piece of one is compared with the work's largest radius from that far nearer its held end on, as far as the
+work has come in. A collar that cannot go through the bore stops on the body's face even where the work would end up past the body,
+or inside it, with nothing where it ends. The jaws open to let the work by, so they are in its way only where it ends up. How far in
+the work can go is then found by halving the depth (to 0.01 µm) between the stop and the depth set; "in the way anywhere on the way
+in" only grows with the depth, so for the parts that stay put this is where the work first meets one, never a later contact past a
+clear stretch. The nearer of that and the jaws' is reported, and the part named is the one in its way just past it: for a
+shouldered bar, where its shoulder meets the face, not where the face is along it. Past it the setup is beyond its
 reach (`WorkholdingReach::Kind::Depth`, "the stock can't go 60.000 mm in past the jaws' stop: 'Body' is in its way 50.000 mm in"),
 refused like an opening the jaws cannot reach and shown with that part in the error colour. A soft set chosen in the dialog after a hard one set in past its stop starts at 0. So a bar smaller than the chuck body's bore goes through it, and a bigger one stops on its face;
 a lower step of the jaws, or a master jaw reaching nearer the axis, stops it where it is. The parts' models are tessellated finely
@@ -200,7 +206,9 @@ carries a maker's catalogue.
 - "a jaw set's stock set in past its stop" (#265): at −10, 0 and +10 the stop and the jaws that far down the stock, gripping it as
   before; a Ø32 bar through the chuck's Ø40 bore goes 80 in; a Ø42 bar goes 50 in (to the body's face) and is refused at 60, the
   body named and marked; a bar Ø36 with a Ø50 shoulder 40.05 up it, the body's face 0.03 below the shoulder (one slice) clear,
-  0.05 past it refused, going 90.05 in (to the shoulder); soft jaws refuse −1 (validation and pose).
+  0.05 past it refused, going 90.05 in (to the shoulder); a Ø36 bar with a Ø50 collar at its held end refused 50.5 and 115 in
+  (the collar past the body, nothing where it ends), going 50 in, and with a second Ø50 band that is in the bore 230 in, still 50
+  (the collar's contact, not the band's after a clear stretch); soft jaws refuse −1 (validation and pose).
 - The vise, self-centring vise, dovetail, chuck and collet tests: stock beyond their reach refused with the short message; the
   vise posed as far as it goes, its moving jaw at the end of its travel and marked.
 - `SubShapeGeometryTest` and the strategies' count follow the rest.
