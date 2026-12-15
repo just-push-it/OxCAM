@@ -1652,6 +1652,7 @@ int main(int argc, char** argv) {
                 drill.mill.fluteLength = 60.0;
                 drill.mill.overallLength = 100.0;
                 drill.presets = {tooling::defaultPreset(drill)};
+                drill.live = true; // live tools, every operation with them (DL-0097)
                 return drill;
             };
             const tooling::Tool bolt = makeDrill(2, livetool::kBoltDiameter);
@@ -1675,7 +1676,7 @@ int main(int argc, char** argv) {
             document::ToolOrientation fromX;
             fromX.zAxis = Vec3::UnitX();
             fromX.xAxis = Vec3::UnitY();
-            const Json live{{"live_tool", true}};
+            const Json live = Json::object();
             op("Face", "turn_face", turn, Json::object());
             op("Rough", "turn_rough", turn, Json::object(), {}, stepDown(1.5));
             op("Bolt circle", "drill", bolt, live);
@@ -1744,6 +1745,7 @@ int main(int argc, char** argv) {
                 drill.mill.fluteLength = 40.0;
                 drill.mill.overallLength = 80.0;
                 drill.presets = {tooling::defaultPreset(drill)};
+                drill.live = true; // live tools, every operation with them (DL-0097)
                 return drill;
             };
             const tooling::Tool threadDrill = makeDrill(4, kThreadDrill);
@@ -1751,6 +1753,7 @@ int main(int argc, char** argv) {
             tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 6, kTapMajor);
             tap.mill.threadPitch = kTapPitch;
             tap.presets = {tooling::defaultPreset(tap)};
+            tap.live = true;
             auto op = [&](const char* name, const char* type, const tooling::Tool& tool,
                           Json params, std::vector<document::ShapeRef> geometry = {},
                           std::optional<document::ToolOrientation> orientation = {},
@@ -1769,8 +1772,8 @@ int main(int argc, char** argv) {
             };
             // The flat: from outside along the WCS's +X, its top the flat (WCS z 0 is the front).
             const document::ToolOrientation flatPose{Vec3::UnitY(), Vec3::UnitX(), 0};
-            const Json liveHole{{"live_tool", true}};
-            const Json liveDrill{{"live_tool", true}, {"depth_mode", "tip"}};
+            const Json liveHole = Json::object();
+            const Json liveDrill{{"depth_mode", "tip"}};
             op("Face", "turn_face", turn, Json::object());
             op("Rough", "turn_rough", turn, Json::object(), {}, {}, stepDown(1.5));
             op("Pocket", "pocket2d", mill, Json::object(), {floorAt(kLength - kPocketDepth)});

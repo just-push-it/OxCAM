@@ -23,7 +23,7 @@
 
 namespace ocam::document {
 
-inline constexpr int kFittingVersion = 2;
+inline constexpr int kFittingVersion = 3;
 const FormatSpec& fittingFormat();
 const SchemaValidator& fittingSchema();
 

@@ -34,10 +34,15 @@ namespace {
 using machine::AxisPosition;
 using machine::LatheStep;
 
-/// A tool across the spindle has its shank along X; a tool along it has a bar along Z.
+/// A tool across the spindle has its shank along X; a tool along it has a bar along Z. A live
+/// tool is across when its operation tilts it off the spindle's axis, or cuts on a cylinder
+/// round it (wrapped on the stock, #278): such a tool points at the axis.
 bool acrossByDefault(const tooling::Tool& tool, const Operation* op, int quadrant) {
     if (tooling::isTurningTool(tool.type)) {
         return tooling::turningSideOf(quadrant) != tooling::TurningSide::Inside;
+    }
+    if (op && (op->type == "rotary_contour" || op->type == "rotary_pocket")) {
+        return true;
     }
     return op && op->orientation && std::abs(operationFrame(*op).linear().col(2).z()) < 0.5;
 }
@@ -126,8 +131,13 @@ std::vector<sim::TurretTool::Solid> toolSolids(const tooling::Tool& tool,
 }
 
 /// How far the tool's own centre line lies from its tip: along Z for a tool across the spindle, in
-/// X for one along it. By its largest solid: the shank, not the head.
-double centreLineOf(const std::vector<sim::TurretTool::Solid>& solids, bool across) {
+/// X for one along it. A turning tool's by its largest solid: the shank, not the head. A tool that
+/// turns or stands on its axis (a drill, a mill) has its tip on its centre line: 0 (#278).
+double centreLineOf(const tooling::Tool& tool, const std::vector<sim::TurretTool::Solid>& solids,
+                    bool across) {
+    if (!tooling::isTurningTool(tool.type)) {
+        return 0.0;
+    }
     double best = -1.0;
     double line = 0.0;
     for (const sim::TurretTool::Solid& s : solids) {
@@ -156,6 +166,41 @@ double rapidTime(const machine::Machine& machine, const AxisPosition& a, const A
 }
 
 } // namespace
+
+std::optional<std::string> holderMismatch(const LatheFitting& block, int station,
+                                          const tooling::Tool& tool) {
+    const bool live = tooling::isLive(tool);
+    if (block.kind != LatheFitting::Kind::Block || block.driven == live) {
+        return std::nullopt;
+    }
+    // Live or static is the tool's own setting (DL-0097); the fix is there or in the block.
+    const bool chosen = tooling::liveIsChosen(tool.type);
+    if (live) {
+        return fmt::format("'{}' is a live tool, and the block on station {}, '{}', is a static "
+                           "holder that does not drive it: choose a driven (live) tool holder{}",
+                           tool.name, station, block.name,
+                           chosen ? ", or untick Live tool in the tool's settings" : "");
+    }
+    return fmt::format("'{}' is a static tool, and the block on station {}, '{}', is a driven "
+                       "(live) tool holder, which takes live tools only: {}choose a static holder",
+                       tool.name, station, block.name,
+                       chosen ? "tick Live tool in the tool's settings, or " : "");
+}
+
+std::optional<std::string> operationHolderMismatch(const Project& project, const Setup& setup,
+                                                   const Operation& op) {
+    const tooling::Tool* tool = op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
+    if (!tool || op.type == "spindle_transfer") {
+        return std::nullopt;
+    }
+    for (const StationBlock& b : setup.turretBlocks) {
+        if (b.station == tool->number) {
+            const LatheFitting* block = project.findFitting(b.block);
+            return block ? holderMismatch(*block, b.station, *tool) : std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
 
 TurretLoad turretLoad(const Document& doc, const Setup& setup, const machine::Machine& machine,
                       const std::map<Uuid, int>* quadrants) {
@@ -251,9 +296,12 @@ TurretLoad turretLoad(const Document& doc, const Setup& setup, const machine::Ma
             }
             s.across = holdsAcross;
             s.acrossSet = false;
+            if (const auto why = holderMismatch(*block, s.station, tool)) {
+                load.problems.push_back(*why);
+            }
             s.overhang = entry && entry->overhang ? *entry->overhang : block->overhang;
             const Transform3 onStation = blockOnStation(*block, layout, sub);
-            const double centre = centreLineOf(solids, s.across);
+            const double centre = centreLineOf(tool, solids, s.across);
             const Vec3 line =
                 s.across ? Vec3(0.0, 0.0, sub ? -centre : centre) : Vec3(centre, 0.0, 0.0);
             s.tipPoint = onStation * block->mount.point +
@@ -310,7 +358,7 @@ TurretLoad turretLoad(const Document& doc, const Setup& setup, const machine::Ma
         } else {
             machine::StationMount mount;
             mount.across = s.across;
-            mount.centreLine = centreLineOf(solids, s.across);
+            mount.centreLine = centreLineOf(tool, solids, s.across);
             mount.towardsPlusZ = sub;
             s.tip = machine::defaultTipFromCentre(layout, mount);
             s.tipPoint = machine::tipPoint(layout, s.tip);
@@ -536,6 +584,23 @@ ExampleTool exampleTool(const LatheFitting& block) {
         }
         return p;
     };
+    if (blockAcross(block) && block.takes == LatheFitting::Takes::Round) {
+        // A round tool, a drill's or a mill's (#278): its axis on the tool mount's, the tip on
+        // it, out of the mouth by the overhang; the shank back into the block.
+        const double r = block.roundBar.value_or(kBar) / 2.0;
+        out.size = 2.0 * r;
+        out.round = true;
+        out.sizeStated = block.roundBar.has_value();
+        out.tip = m + d * block.overhang;
+        const double depth = (m - block.seat.point).dot(d);
+        // Back into the block's collet, short of the turret's face.
+        const double back = depth > 1.0 ? std::min(3.0 * r, depth - 1.0) : 3.0 * r;
+        const double flutes = std::min(0.6 * block.overhang, 4.0 * r);
+        out.shank.push_back(
+            sim::roundPrism(m - d * back, d, r, back + std::max(0.0, block.overhang - flutes)));
+        out.insert.push_back(sim::roundPrism(out.tip - d * flutes, d, 0.9 * r, flutes));
+        return out;
+    }
     if (blockAcross(block)) {
         // A turning holder: its shank below the tip's height, the tip at its side towards the
         // work.

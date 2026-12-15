@@ -226,11 +226,14 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // around them, each in and out by the chamfer's own leads, linked at the retract height; a
 // chamfer trimmed after is entered again by a plunge from the feed height (was a ramp across the
 // part), and every edge's way down is fed below the feed height (was the highest edge's only)
-// (#232); 48: a wrapped contour unrolls each selection at the radius it is drawn at (a curve's
-// nearest point, a slot's rims) and keeps the angles down to the floor, a wall's offset is the
-// tool's radius at the wall's top (a ball groove is cut on its middle), a slot within 0.02 mm of
-// the tool's width is cut on its middle line whole, and the arc offset warning is gone (#274)
-inline constexpr int kToolpathRevision = 48;
+// (#232); 48: drilling, tapping and boring on a lathe are live or static as their tool's Live
+// tool says, not by a setting of the operation's (an operation that chose otherwise now cuts as
+// its tool is, DL-0097, #278); 49: a wrapped contour unrolls each selection at the radius it is
+// drawn at (a curve's nearest point, a slot's rims) and keeps the angles down to the floor, a
+// wall's offset is the tool's radius at the wall's top (a ball groove is cut on its middle), a
+// slot within 0.02 mm of the tool's width is cut on its middle line whole, and the arc offset
+// warning is gone (#274)
+inline constexpr int kToolpathRevision = 49;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
@@ -370,14 +373,18 @@ Transform3 sketchPlane(const Document& doc, const Sketch& sketch);
 /// Z axis, or the part's envelope grown by the stock offsets), or what the earlier lathe setup it
 /// comes from left (DL-0044). Throws Error(InvalidArgument) when the setup has no model, the stock
 /// is not a bar on the spindle axis, or an earlier setup's stock cannot be carried over.
-/// On a lathe, does this operation cut with a live tool? Drilling, tapping and boring: their Live
-/// tool (strategies::kLiveToolKey); the other milling operations always do, turning never.
-/// (Elsewhere the setting means nothing.)
-bool liveDrive(const Operation& op);
-/// `op` takes `tool`: its first cutting preset (none without one) and, for drilling, tapping and
-/// boring, its Live tool. A new operation and a change of tool both go through here, so the
-/// operation's Live tool is the tool's until the user changes it on the operation; editing the
-/// tool later leaves operations that have it as they are.
+/// On a lathe, does this operation cut with a live tool? Drilling, tapping and boring: as their
+/// tool is (tooling::isLive, its Live tool setting; none without a tool); the other milling
+/// operations always do, turning never (DL-0097). (Elsewhere it means nothing.)
+bool liveDrive(const Operation& op, const tooling::Tool* tool);
+/// On a lathe, the operation's tool in the other kind of block (operationHolderMismatch, #278):
+/// the warning its toolpath carries when handed out. None elsewhere, or when they agree.
+std::optional<std::string> holderWarning(const Project& project, const Setup& setup,
+                                         const Operation& op);
+/// liveDrive with the operation's tool in `project`.
+bool liveDrive(const Project& project, const Operation& op);
+/// `op` takes `tool`, with its first cutting preset (none without one). A new operation and a
+/// change of tool both go through here.
 void assignTool(Operation& op, const tooling::Tool& tool);
 
 /// The tool a new operation of `type` starts with: the first of the project's tools that suits

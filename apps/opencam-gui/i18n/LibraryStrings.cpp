@@ -116,8 +116,6 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Triangular: ramp up and over"),
     QT_TRANSLATE_NOOP("Strategies", "Drilling"),
     QT_TRANSLATE_NOOP("Strategies", "Drills the selected holes with canned cycles: plain drilling, pecking, chip breaking, dwell, tapping or boring. On a lathe: on the spindle axis, centre holes included, with the tool standing still."),
-    QT_TRANSLATE_NOOP("Strategies", "Live tool"),
-    QT_TRANSLATE_NOOP("Strategies", "On a lathe: the tool turns itself, with the part standing still, on or off the spindle's axis, if the machine has live tooling. Off: the spindle turns the part against the tool, on the spindle's axis only. Set from the tool's Live tool when the operation takes the tool."),
     QT_TRANSLATE_NOOP("Strategies", "Cycle"),
     QT_TRANSLATE_NOOP("Strategies", "The cycle. Automatic: a tap taps, a reamer or boring bar bores and other tools drill, pecking with full retracts in holes deeper than 3 × the tool diameter. Chip break: after each peck the tool backs off a little to break the chip. Peck: after each peck it goes back up to the R plane to clear the chips. Peck tap: the tap goes in a peck depth at a time from the R plane, reversing out to it after each; the setup's post must take peck tapping. Boring (stop + rapid out): the spindle stops at the bottom and the tool comes straight out. Fine boring: the spindle stops at its orientation and the tool shifts off the wall before it comes out, leaving no mark"),
     QT_TRANSLATE_NOOP("Strategies", "Automatic"),

@@ -968,23 +968,13 @@ TEST_CASE("CodeRabbit review: renames, kept values and explicit parameters",
         (void)cmd::run(f.doc, "setup.set", Json{{"setup", "Op 1"}, {"name", "Renamed"}});
         CHECK(f.doc.project().setups.front().fixtureClearance == 3.0);
     }
-    SECTION("a Live value given stays, whatever the tool's") {
-        const std::string live(strategies::kLiveToolKey);
-        (void)cmd::run(f.doc, "operation.add",
-                       Json{{"setup", "Op 1"},
-                            {"type", "drill"},
-                            {"name", "Live"},
-                            {"parameters", {{live, true}}}});
-        (void)cmd::run(f.doc, "operation.add",
-                       Json{{"setup", "Op 1"},
-                            {"type", "drill"},
-                            {"name", "Live with tool"},
-                            {"tool", "6 mm drill"},
-                            {"parameters", {{live, true}}}});
-        for (const Operation& op : f.doc.project().setups.front().operations) {
-            INFO(op.name);
-            CHECK(op.parameters.value(live, false) == true);
-        }
+    SECTION("an operation has no Live value of its own: it is the tool's") {
+        CHECK_THROWS_AS(cmd::run(f.doc, "operation.add",
+                                 Json{{"setup", "Op 1"},
+                                      {"type", "drill"},
+                                      {"name", "Live"},
+                                      {"parameters", {{"live_tool", true}}}}),
+                        cmd::CommandError);
     }
     SECTION("a type change by the panel drops the old type's parameters") {
         (void)cmd::run(f.doc, "operation.add",
