@@ -42,7 +42,8 @@ struct TurretStation {
 struct TurretLoad {
     std::vector<TurretStation> stations; ///< By station.
     /// Two tools at one station, a station it does not have, a block or centre the machine does
-    /// not take.
+    /// not take, a tool in a block of the other shank or the other kind of holder (driven or
+    /// static, holderMismatch).
     std::vector<std::string> problems;
 };
 
@@ -51,6 +52,18 @@ struct TurretLoad {
 /// toolpaths, says which way a turning tool cuts; else its insert's tip orientation does.
 TurretLoad turretLoad(const Document& doc, const Setup& setup, const machine::Machine& machine,
                       const std::map<Uuid, int>* quadrants = nullptr);
+
+/// `tool` in `block` on `station`: one sentence when the block is the other kind of holder, a
+/// live tool (tooling::isLive, the tool's own setting) in a static holder or a static one in a
+/// driven (live) holder, which takes live tools only (#278). None when they agree.
+std::optional<std::string> holderMismatch(const LatheFitting& block, int station,
+                                          const tooling::Tool& tool);
+
+/// holderMismatch for an operation of a lathe setup: its tool in the block on its tool's
+/// station. None without a tool, a block there, or a mismatch. The operation's toolpath says it
+/// each time it is handed out (not kept with it), so generating and posting say it.
+std::optional<std::string> operationHolderMismatch(const Project& project, const Setup& setup,
+                                                   const Operation& op);
 
 /// Whether the setup's work sits on the sub-spindle (its placement's carrier is C2).
 bool onSubSpindle(const Setup& setup) noexcept;
@@ -103,14 +116,17 @@ std::vector<sim::TurretBlock> turretBlocks(const Document& doc, const Setup& set
                                            std::vector<std::string>* problems = nullptr);
 
 /// A representative tool in a block, in the block's coordinates, to show which way a tool sits in
-/// it (the block editor): a square shank with an insert for a block across, a round bar with one
-/// for a block along. The sizes the block states, else placeholders; not a tool of the project.
+/// it (the block editor), by the shank it takes: a square shank with an insert in a block that
+/// takes square shanks (across); a round bar with one in a block that takes round ones only, its
+/// axis on the tool mount (along: the tip out of its side; across: the tip on its axis, a drill's
+/// or a mill's). A block across that takes both shows the square shank, one along the bar. The
+/// sizes the block states, else placeholders; not a tool of the project.
 struct ExampleTool {
     std::vector<sim::ConvexPrism> shank;
     std::vector<sim::ConvexPrism> insert;
     Vec3 tip = Vec3::Zero();
     double size = 0.0;       ///< The shank's side or the bar's diameter [mm].
-    bool round = false;      ///< A bar (a block along) rather than a square shank.
+    bool round = false;      ///< A round shank or bar rather than a square shank.
     bool sizeStated = false; ///< The block's own size; else a placeholder.
 };
 ExampleTool exampleTool(const LatheFitting& block);
