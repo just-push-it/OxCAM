@@ -18,6 +18,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QLabel>
+#include <QMenuBar>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QStatusBar>
@@ -301,6 +302,41 @@ private:
         c_.expect(w_.statusBar()->currentMessage().isEmpty(),
                   QStringLiteral("panel click: its description is gone (%1)")
                       .arg(w_.statusBar()->currentMessage()));
+        menuKeepsSelection();
+    }
+
+    // A face selected, then a menu of the menu bar opened: its actions may use the face. The
+    // release of the opening click goes to the menu, as the mouse's does.
+    void menuKeepsSelection() {
+        clickView(top_);
+        QMenuBar* bar = w_.menuBar();
+        QAction* first = bar && !bar->actions().isEmpty() ? bar->actions().front() : nullptr;
+        if (!first || view_->selectedShapes().empty()) {
+            c_.expect(false, QStringLiteral("menu: a face selected and a menu"));
+            return;
+        }
+        const QPoint at = bar->actionGeometry(first).center();
+        const QPointF global = bar->mapToGlobal(QPointF(at));
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(at), global, Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(bar, &press);
+        wait(300);
+        QWidget* menu = QApplication::activePopupWidget();
+        QWidget* to = menu ? menu : bar;
+        QMouseEvent release(QEvent::MouseButtonRelease, to->mapFromGlobal(global), global,
+                            Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(to, &release);
+        wait(500);
+        std::printf("menu opened: %s, %zu selected in the view\n", menu ? "yes" : "no",
+                    view_->selectedShapes().size());
+        c_.expect(menu != nullptr, QStringLiteral("menu: the click opens the menu"));
+        c_.expect(!view_->selectedShapes().empty(),
+                  QStringLiteral("menu: opening a menu keeps the view's selection"));
+        if (QWidget* open = QApplication::activePopupWidget()) {
+            open->close();
+            wait(300);
+        }
+        view_->selectShapes({});
     }
 
     // A pocket: a face picked, then Heights; a face picked, then the tree.

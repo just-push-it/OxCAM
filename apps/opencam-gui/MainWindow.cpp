@@ -50,6 +50,7 @@
 
 #include <fmt/format.h>
 
+#include <QAction>
 #include <QActionGroup>
 #include <QApplication>
 #include <QBuffer>
@@ -2230,13 +2231,13 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         if (!passedOn) {
             lastClick_ = seen;
             lastClickTarget_ = target;
-            clickOutsideView(target, type != QEvent::MouseButtonRelease);
+            clickOutsideView(target, type != QEvent::MouseButtonRelease, seen.at);
         }
     }
     return QMainWindow::eventFilter(watched, event);
 }
 
-void MainWindow::clickOutsideView(QWidget* target, bool press) {
+void MainWindow::clickOutsideView(QWidget* target, bool press, const QPointF& at) {
     if (!view_ || !panel_) {
         return;
     }
@@ -2259,9 +2260,16 @@ void MainWindow::clickOutsideView(QWidget* target, bool press) {
         }
         return;
     }
-    // Opening a menu of the menu bar is no choice yet: a menu's action may use the selection.
+    // Opening a menu is no choice yet: a menu's action may use the selection. The release of
+    // the click that opens a menu goes to that menu, over none of its actions.
     if (qobject_cast<QMenuBar*>(target) || viewClearPosted_) {
         return;
+    }
+    if (auto* menu = qobject_cast<QMenu*>(target)) {
+        const QAction* action = menu->actionAt(menu->mapFromGlobal(at.toPoint()));
+        if (!action || action->menu() || action->isSeparator() || !action->isEnabled()) {
+            return;
+        }
     }
     viewClearPosted_ = true;
     QTimer::singleShot(0, this, [this] {
