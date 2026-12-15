@@ -5148,9 +5148,18 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // The highest speed of the spindle a turning operation's Spindle limit is checked against
     // (#266): a toolpath kept from before is refused once the machine turns slower than it, and
     // so are those that work on the stock it cuts (its cut is then left out of that stock).
+    // On a lathe every operation works on the stock the earlier ones of its setup left, those the
+    // key leaves out included (a wrapped operation's): their limits count with its own.
+    const auto limited = [](auto first, auto last) {
+        return std::any_of(first, last,
+                           [](const Operation& o) { return spindleLimited(o) != nullptr; });
+    };
+    const auto ownEnd = std::find_if(setup.operations.begin(), setup.operations.end(),
+                                     [&](const Operation& o) { return o.id == op.id; });
     for (const Setup& in : subset.setups) {
-        if (std::none_of(in.operations.begin(), in.operations.end(),
-                         [](const Operation& o) { return spindleLimited(o) != nullptr; })) {
+        const bool cutBefore =
+            lathe && in.id == setup.id && limited(setup.operations.begin(), ownEnd);
+        if (!cutBefore && !limited(in.operations.begin(), in.operations.end())) {
             continue;
         }
         // Its own placement (the key's copy may have none): it says which spindle turns it.

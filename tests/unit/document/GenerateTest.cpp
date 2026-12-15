@@ -2886,21 +2886,30 @@ TEST_CASE("a turning operation's spindle limit above the machine's spindle max i
     CHECK(key() != before);
     CHECK_THROWS_WITH(generate(),
                       ContainsSubstring(fmt::format("turns at most {:.0f} rpm", highest - 100.0)));
-    // So is one that works on the stock a turning operation cuts: a drill after the face.
+    // So is one that works on the stock a turning operation cuts: a drill after the face, and a
+    // wrapped pocket, whose key leaves the face out but which works on the stock it leaves.
     Document mt = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "millturn_project.ocam");
     const Uuid mtSetup = mt.project().setups.front().id;
     const auto& mtOps = mt.project().setups.front().operations;
     REQUIRE(mtOps.front().type == "turn_face");
-    const auto drill = std::find_if(mtOps.begin(), mtOps.end(),
-                                    [](const Operation& o) { return o.type == "drill"; });
-    REQUIRE(drill != mtOps.end());
-    const Uuid drillId = drill->id;
-    const auto drillKey = [&] {
+    const auto idOf = [&](std::string_view type) {
+        const auto at = std::find_if(mtOps.begin(), mtOps.end(),
+                                     [&](const Operation& o) { return o.type == type; });
+        REQUIRE(at != mtOps.end());
+        return at->id;
+    };
+    const Uuid drillId = idOf("drill");
+    const Uuid pocketId = idOf("pocket2d");
+    const auto keyOf = [&](const Uuid& id) {
         const Setup* owner = nullptr;
-        const Operation* op = mt.project().findOperation(drillId, &owner);
+        const Operation* op = mt.project().findOperation(id, &owner);
         return toolpathInputKey(mt, *owner, *op);
     };
+    const auto drillKey = [&] {
+        return keyOf(drillId);
+    };
     const std::string drillBefore = drillKey();
+    const std::string pocketBefore = keyOf(pocketId);
     test::edit(mt).modify("Spindle max", [&](Project& p) {
         machine::Machine slower = machineFor(p, *p.findSetup(mtSetup));
         slower.maxSpindle *= 0.5;
@@ -2908,4 +2917,5 @@ TEST_CASE("a turning operation's spindle limit above the machine's spindle max i
         p.machines.push_back(slower);
     });
     CHECK(drillKey() != drillBefore);
+    CHECK(keyOf(pocketId) != pocketBefore);
 }
