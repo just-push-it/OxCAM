@@ -11,6 +11,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 - On a rotary operation's Heights tab, the **Front** and **Back** rings are labelled like the
   heights: white text on a box in the ring's colour, with the limit's position ("Front 12.500"),
   so they read over the model and the dashed lines (#272)
+- The **project tree** shows how far each operation's **in-process stock** has got: a filled
+  check when its stock is ready, an outlined check while it waits, and an outlined check with a
+  small turning ring while it is computed. The setup's line adds "· stock 5/14" until every
+  operation's stock is ready, and an operation's tooltip says "In-process stock: Ready",
+  "Computing…" or "Waiting (operation 6 of 14)". After an edit only the operations it changed go
+  back. Warnings and errors keep their icons (#251)
 
 ## 0.4.0
 

@@ -100,6 +100,15 @@ public:
     }
     /// The in-process stock preview waits for its operation's stock, which is being worked out.
     bool previewWaiting() const;
+    /// Where an operation's in-process stock has got (#251): computed (in a simulation kept
+    /// here, or complete in the local cache), being computed now (the first one not computed of
+    /// the setup being worked out), waiting (its setup is queued, waits for its toolpaths or is
+    /// being worked out), not computed (and not to be, as things are: a computation failed), or
+    /// failed (its entry in the simulation has an error, so it was not simulated: not ready).
+    enum class StockProgress { NotComputed, Waiting, Computing, Ready, Failed };
+    /// Of every enabled operation of the document's setups (an operation in a pattern folder is
+    /// ready once its last instance is). stockProgressChanged() says when it may have changed.
+    std::map<Uuid, StockProgress> stockProgress() const;
     /// The document changed: the shown simulation may no longer match it, and a background
     /// computation it invalidates stops.
     void markStale();
@@ -142,6 +151,9 @@ signals:
     /// The in-process stock preview is (non-empty text, for the view) or is no longer being
     /// computed (empty).
     void previewBusyChanged(const QString& text);
+    /// An operation's stock was computed, or a computation started, stopped or was queued:
+    /// stockProgress() may give something else.
+    void stockProgressChanged();
 
 protected:
     /// Playback keys while the simulation shows (Space, the arrow keys), unless the focus is
@@ -348,6 +360,13 @@ private:
     /// simulation go: it is complete, and read back from the local cache when the preview asks
     /// for it (not worked out again by the background).
     std::map<Uuid, std::string> completed_;
+    /// Per setup, the operations whose entry in that whole simulation has an error (not
+    /// simulated): stockProgress() never counts their stock as ready (#251).
+    std::map<Uuid, std::set<Uuid>> completedFailed_;
+    /// Per setup, its stock keys (stockInputKeys) and the whole key they were worked out with
+    /// (wholeKey, from the same inputs): stockProgress() asks on every change, and working them
+    /// out hashes a longer text for each step (#251).
+    mutable std::map<Uuid, std::pair<std::string, std::vector<std::string>>> stockKeys_;
     /// Where the running computation leaves its operations done so far, taken every
     /// prepareTimer_ tick (takePartial).
     std::shared_ptr<PartialSlot> prepareSlot_;
@@ -404,6 +423,10 @@ private:
     /// What the status says while it runs ("Simulating <setup>…"), above the stage it is at.
     QString simStatus_;
     QString simStage_;
+    /// The operations done so far of the user's simulation running (not one adopted from the
+    /// background, which publishes to partials_): what stockProgress() counts as computed while
+    /// it runs (#251).
+    std::shared_ptr<const document::SetupSimulation> simSofar_;
     bool frameRunning_ = false;
     std::optional<Position> pending_;
     int frameCount_ = 0;
