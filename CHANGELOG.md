@@ -6,6 +6,16 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Fixes
+
+- A lathe chuck's hard jaw set can hold the stock deeper than the step's stop: the field, now
+  **Offset from stop face** (soft jaws: **Offset from bore floor**), takes negative values, the
+  stock that far in past the stop, into the jaws, the chuck and its bore. How deep it can go is
+  the chuck's and the jaws' shape: a bar that fits through the chuck's bore goes through it, a
+  bigger one stops on its body, and past that the setup is refused, naming the part in the way
+  and showing it in red. Soft jaws still stop the stock on their bore's floor. Existing projects
+  keep their stock where it was (#265)
+
 ### UX Improvements
 
 - **Geometry picking ends where you leave it** (#275). On any operation that picks geometry
@@ -15,6 +25,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   again. A click outside the 3D view (the project tree, a menu, a dialog…) does the same, and
   clears the view's selection, so no faces or edges stay highlighted there. A click in the
   property panel clears the selection but leaves picking on; clicks in the view change neither.
+- On a rotary operation's Heights tab, the **Front** and **Back** rings are labelled like the
+  heights: white text on a box in the ring's colour, with the limit's position ("Front 12.500"),
+  so they read over the model and the dashed lines (#272)
 - The **project tree** shows how far each operation's **in-process stock** has got: a filled
   check when its stock is ready, an outlined check while it waits, and an outlined check with a
   small turning ring while it is computed. The setup's line adds "· stock 5/14" until every
