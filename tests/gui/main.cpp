@@ -176,6 +176,9 @@
 //                                   editor's warning for up +X, up picked on the jaw tops
 //   --limits-test                   with --smoke-test of the rotary project: set the wrapped
 //                                   pocket's Front and Back limits on its Heights tab (DL-0108)
+//   --ring-labels-test              with --smoke-test of the rotary project: the Front and Back
+//                                   rings' labels look like the heights', with their positions
+//                                   (#272); --screenshot-window saves the Heights tab
 //   --setup-double-click-test       with --smoke-test of the rotary project and --select-setup:
 //                                   double-click setups in the project tree (3-axis, turned WCS,
 //                                   lathe, 4th axis), check each view is Alt+7's for it (#79)
@@ -404,6 +407,7 @@
 #include "PreferencesDialog.hpp"
 #include "ProjectTree.hpp"
 #include "PropertyPanel.hpp"
+#include "RingLabelsCheck.hpp"
 #include "SetupPlacementPanel.hpp"
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
@@ -3638,8 +3642,8 @@ int limitsTest(ocam::gui::MainWindow& window) {
     expect(summary && summary->text().contains(QStringLiteral("Back at X30")),
            QStringLiteral("the page says where the Back is: ") +
                (summary ? summary->text() : QString()));
-    const auto backRing =
-        std::find_if(rings.begin(), rings.end(), [](const auto& r) { return r.label == "Back"; });
+    const auto backRing = std::find_if(
+        rings.begin(), rings.end(), [](const auto& r) { return r.label.rfind("Back ", 0) == 0; });
     expect(backRing != rings.end() && std::abs(backRing->centre.x() - 30.0) < 1e-6 &&
                backRing->stop,
            QStringLiteral("the Back's ring moves to X30, drawn as a stop"));
@@ -3681,8 +3685,8 @@ int limitsTest(ocam::gui::MainWindow& window) {
         offset->setMm(0.0);
     }
     settle();
-    const auto frontRing =
-        std::find_if(rings.begin(), rings.end(), [](const auto& r) { return r.label == "Front"; });
+    const auto frontRing = std::find_if(
+        rings.begin(), rings.end(), [](const auto& r) { return r.label.rfind("Front ", 0) == 0; });
     const double ringMiddle = 12.0; // the groove from X 8 to 16
     expect(frontRing != rings.end() && std::abs(frontRing->centre.x() - ringMiddle) < 1e-3,
            QStringLiteral("the Front's ring at the face's centre"));
@@ -7686,6 +7690,12 @@ int main(int argc, char** argv) {
                        "and Back limits on its Heights tab (reference, offset, end, Pick) and "
                        "check the operation and the rings in the view."));
     parser.addOption(limitsTestOption);
+    const QCommandLineOption ringLabelsTestOption(
+        QStringLiteral("ring-labels-test"),
+        QStringLiteral("With --smoke-test of the rotary project: the Front and Back rings' labels "
+                       "look like the heights' and show their positions (#272); "
+                       "--screenshot-window saves the Heights tab."));
+    parser.addOption(ringLabelsTestOption);
     const QCommandLineOption operationOrientationTestOption(
         QStringLiteral("operation-orientation-test"),
         QStringLiteral("With --smoke-test of the 3+2 plate project: Z ⟂ face on the front face "
@@ -10898,6 +10908,11 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(limitsTestOption)) {
                         QApplication::exit(limitsTest(window));
+                        return;
+                    }
+                    if (parser.isSet(ringLabelsTestOption)) {
+                        QApplication::exit(
+                            ocam::gui::checkRingLabels(window, parser.value(screenshotWindow)));
                         return;
                     }
                     if (parser.isSet(treeOrganizeTestOption)) {
