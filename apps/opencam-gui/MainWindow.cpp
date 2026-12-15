@@ -456,6 +456,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     connect(previewTimer_, &QTimer::timeout, this, &MainWindow::updateStockPreview);
     // The view says when the in-process stock it shows is still being worked out.
     connect(simPanel_, &SimulationPanel::previewBusyChanged, view_, &OcctView::setBusyText);
+    // The tree shows how far each operation's in-process stock has got (#251), as each is done.
+    connect(simPanel_, &SimulationPanel::stockProgressChanged, this,
+            &MainWindow::refreshStockStates);
     connect(simPanel_, &SimulationPanel::simulationFinished, this, [this](bool) {
         if (simPanel_->previewing()) {
             statusBar()->clearMessage();
@@ -507,6 +510,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     });
     tree_->setOperationState([this](const Uuid& id) { return toolpathState(id); });
     tree_->setOperationInfo([this](const Uuid& id) { return operationInfo(id); });
+    // Shown whether In-Process is on or not: the stock is computed in the background either way.
+    tree_->setStockState([this](const Uuid& id) {
+        const auto it = stockStates_.find(id);
+        return it == stockStates_.end() ? ProjectTree::StockState::Unknown : it->second;
+    });
     tree_->setSetupInfo([this](const Uuid& id) {
         ProjectTree::SetupInfo info;
         const document::Setup* setup = doc_ ? doc_->project().findSetup(id) : nullptr;
@@ -1677,6 +1685,26 @@ void MainWindow::refreshToolpathDisplay() {
     view_->setToolpaths(views);
 }
 
+void MainWindow::refreshStockStates() {
+    std::map<Uuid, ProjectTree::StockState> states;
+    if (doc_) {
+        using Progress = SimulationPanel::StockProgress;
+        using State = ProjectTree::StockState;
+        for (const auto& [id, progress] : simPanel_->stockProgress()) {
+            states[id] = progress == Progress::Ready       ? State::Ready
+                         : progress == Progress::Computing ? State::Computing
+                         : progress == Progress::Waiting   ? State::Waiting
+                         : progress == Progress::Failed    ? State::Failed
+                                                           : State::NotComputed;
+        }
+    }
+    if (states == stockStates_) {
+        return;
+    }
+    stockStates_ = std::move(states);
+    tree_->refreshStates();
+}
+
 ProjectTree::OperationState MainWindow::toolpathState(const Uuid& operationId) const {
     using State = ProjectTree::OperationState;
     auto it = toolpaths_.find(operationId);
@@ -1826,6 +1854,41 @@ ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) co
             }
             notes += QStringLiteral("</ul>");
         }
+    }
+    // Its in-process stock (#251): where the background computation has got.
+    if (const auto stock = stockStates_.find(operationId);
+        stock != stockStates_.end() && owner && op->enabled) {
+        using State = ProjectTree::StockState;
+        QString text;
+        switch (stock->second) {
+        case State::Ready:
+            text = tr("Ready");
+            break;
+        case State::Computing:
+            text = tr("Computing…");
+            break;
+        case State::Waiting: {
+            // Its place among the setup's operations that are simulated.
+            int place = 0;
+            int count = 0;
+            for (const document::Operation& o : owner->operations) {
+                if (stockStates_.contains(o.id)) {
+                    ++count;
+                    place = o.id == operationId ? count : place;
+                }
+            }
+            text = tr("Waiting (operation %1 of %2)").arg(place).arg(count);
+            break;
+        }
+        case State::Failed:
+            text = tr("Not simulated (see the simulation)");
+            break;
+        case State::NotComputed:
+        case State::Unknown:
+            text = tr("Not computed");
+            break;
+        }
+        rows += row(tr("In-process stock"), text);
     }
     info.tooltip = QStringLiteral("<p><b>%1</b></p><table>%2</table>%3")
                        .arg(QString::fromStdString(op->name).toHtmlEscaped(), rows, notes);
