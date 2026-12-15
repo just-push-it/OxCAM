@@ -158,11 +158,17 @@ LatheFittingsDialog::LatheFittingsDialog(QWidget* parent) : QDialog(parent) {
                              "says otherwise"));
     takes_ = new QComboBox;
     takes_->setObjectName(QStringLiteral("fittingTakes"));
-    takes_->addItem(tr("Square shanks"));
-    takes_->addItem(tr("Round shanks and bars"));
-    takes_->addItem(tr("Both"));
-    takes_->setToolTip(tr("A turning holder has a square shank; a boring bar, a drill or a mill a "
-                          "round one. A tool with the other kind is reported."));
+    // In the order of LatheFitting::Takes.
+    takes_->addItem(tr("Square"));
+    takes_->addItem(tr("Round"));
+    takes_->addItem(tr("Square or round"));
+    takes_->setToolTip(tr("The tool shank it holds. A turning holder has a square shank; a boring "
+                          "bar, a drill or a mill a round one. A tool with the other kind is "
+                          "reported."));
+    driven_ = new QCheckBox(tr("Driven (live) tool holder"));
+    driven_->setObjectName(QStringLiteral("fittingDriven"));
+    driven_->setToolTip(tr("A milling unit that turns its tool, for live tools. A live tool in a "
+                           "static holder, or a static tool in a driven one, is reported."));
     // A size is either stated or not: never a 0 that means anything.
     const auto sizeRow = [&](QCheckBox*& stated, QDoubleSpinBox*& size, const QString& tip) {
         stated = new QCheckBox(tr("States its size"));
@@ -185,9 +191,10 @@ LatheFittingsDialog::LatheFittingsDialog(QWidget* parent) : QDialog(parent) {
     boreStated_->setObjectName(QStringLiteral("fittingBoreStated"));
     blockForm->addRow(tr("Turned on the seat"), seatTurn_);
     blockForm->addRow(tr("Tool sticks out"), overhang_);
-    blockForm->addRow(tr("Takes"), takes_);
-    blockForm->addRow(tr("Square shank"), shankRow_);
+    blockForm->addRow(tr("Tool shank"), takes_);
+    blockForm->addRow(tr("Square shank size"), shankRow_);
     blockForm->addRow(tr("Round bore"), boreRow_);
+    blockForm->addRow(QString(), driven_);
     editorLayout->addWidget(blockOnly_);
 
     status_ = new QLabel;
@@ -236,7 +243,7 @@ LatheFittingsDialog::LatheFittingsDialog(QWidget* parent) : QDialog(parent) {
     }
     connect(kind_, &QComboBox::activated, this, &LatheFittingsDialog::fieldsChanged);
     connect(takes_, &QComboBox::activated, this, &LatheFittingsDialog::fieldsChanged);
-    for (QCheckBox* box : {shankStated_, boreStated_}) {
+    for (QCheckBox* box : {shankStated_, boreStated_, driven_}) {
         connect(box, &QCheckBox::toggled, this, &LatheFittingsDialog::fieldsChanged);
     }
     connect(mountType_, &QComboBox::currentTextChanged, this, &LatheFittingsDialog::fieldsChanged);
@@ -433,6 +440,7 @@ void LatheFittingsDialog::showFitting(int row) {
     shank_->setValue(p.fitting.squareShank.value_or(shank_->value()));
     boreStated_->setChecked(p.fitting.roundBar.has_value());
     bore_->setValue(p.fitting.roundBar.value_or(bore_->value()));
+    driven_->setChecked(p.fitting.driven);
     fillMountTypes(p.fitting.kind == document::LatheFitting::Kind::Block);
     mountType_->setEditText(qs(p.fitting.mountType));
     loading_ = false;
@@ -484,6 +492,7 @@ void LatheFittingsDialog::fieldsChanged() {
     f.squareShank =
         shankStated_->isChecked() ? std::optional<double>(shank_->value()) : std::nullopt;
     f.roundBar = boreStated_->isChecked() ? std::optional<double>(bore_->value()) : std::nullopt;
+    f.driven = f.kind == document::LatheFitting::Kind::Block && driven_->isChecked();
     f.mountType = ss(mountType_->currentText().simplified());
     if (f.kind != was) {
         loading_ = true;
@@ -584,8 +593,10 @@ void LatheFittingsDialog::updateScene(bool fit) {
     Transform3 at = Transform3::Identity();
     if (onLathe && block) {
         const Transform3 onStation = document::blockOnStation(f, lathe, false);
-        const Vec3 target = tool->round ? Vec3(0.5 * kWorkRadius, 0.0, kWorkLength - 10.0)
-                                        : Vec3(kWorkRadius, 0.0, kWorkLength - 10.0);
+        // A bar along bores; a tool across, square or round, stands at the work's outside.
+        const bool boring = tool->round && !document::blockAcross(f);
+        const Vec3 target = boring ? Vec3(0.5 * kWorkRadius, 0.0, kWorkLength - 10.0)
+                                   : Vec3(kWorkRadius, 0.0, kWorkLength - 10.0);
         shift = target - onStation * tool->tip;
         at = Eigen::Translation3d(shift) * onStation;
     } else if (onLathe) {
@@ -746,14 +757,15 @@ void LatheFittingsDialog::updateScene(bool fit) {
         label(seat, tr("Quill"), kSeatColour);
     }
     if (tool) {
-        // At the back of its shank: the tip has the tool mount's direction on it.
+        // At the back of its shank: the tip has the tool mount's direction on it. A round tool
+        // across is a drill's or a mill's shank; along, a boring bar.
+        const QString kind = !tool->round               ? tr("square shank")
+                             : document::blockAcross(f) ? tr("round shank")
+                                                        : tr("bar");
         label(at * tool->shank.front().lower.front(),
-              tool->sizeStated ? tr("Example tool, %1 mm %2")
-                                     .arg(tool->size, 0, 'f', 1)
-                                     .arg(tool->round ? tr("bar") : tr("square shank"))
-                               : tr("Example tool, %1 mm %2 (placeholder)")
-                                     .arg(tool->size, 0, 'f', 1)
-                                     .arg(tool->round ? tr("bar") : tr("square shank")),
+              tool->sizeStated
+                  ? tr("Example tool, %1 mm %2").arg(tool->size, 0, 'f', 1).arg(kind)
+                  : tr("Example tool, %1 mm %2 (placeholder)").arg(tool->size, 0, 'f', 1).arg(kind),
               0xD9A21B);
         all.extend(at * tool->tip);
     }

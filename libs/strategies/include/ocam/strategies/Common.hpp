@@ -176,10 +176,6 @@ inline constexpr std::string_view kRestMachiningKey = "rest_machining";
 inline constexpr std::string_view kRestResolutionKey = "rest_resolution";
 inline constexpr std::string_view kRestMinThicknessKey = "rest_min_thickness";
 
-/// Drilling, tapping and boring on a lathe: a live tool turns (on), or the spindle turns the part
-/// (off).
-inline constexpr std::string_view kLiveToolKey = "live_tool";
-
 /// The machining boundary of the 3D roughing and finishing operations (DL-0103): what it is
 /// ("none", "faces", "contours", "sketch", "silhouette", "box", "stock_box"), which side is
 /// machined ("inside", "outside"), where the tool stands to it ("inside", "center", "outside") and
