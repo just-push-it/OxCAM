@@ -37,7 +37,7 @@ for how the stock is held, and a view:
   stock, for a setup that has no set chosen, until one is.)
 - **Holding the stock:** every field of how the workholding holds the stock: the holding, Jaw position and the opening, the grip
   length or depth, First jaw along (or Jaws close along), Shift along jaws, members' travel and, with a jaw set, Part gripping,
-  Step, Jaw face offset (DL-0069) and the soft jaws' bore, with what the jaws come to under them.
+  Step, Offset from stop face (DL-0069; soft jaws: Offset from bore floor) and the soft jaws' bore, with what the jaws come to under them.
 - **Copied into this project:** every template the project holds, the setups that use it, and whether the library has it the
   same, differently, or not at all. Update from library replaces the project's copy with the library's, keeping what every setup
   chose (`Document::updateWorkholding`); Save to library puts the project's copy in the library (asking first when that replaces
@@ -68,8 +68,8 @@ None: the dialog shows what DL-0035 and DL-0069 already define.
   snapshot leave the document as it was; taken back, the setup's settings and the updated copy come with one undo step, an unused
   set is dropped, and undo restores both; updating a template the project lacks is refused.
 - `gui.jaws_setup` (VM): on the chuck project, with no Jaws section on the page, the dialog chooses the jaw sets, finds Jaw
-  position and First jaw along in it, says once why the reversed entry cannot grip outside, takes a Jaw face offset (no helper
-  text) and an opening out of reach (said once); the project is unchanged until OK, and the page then names the set and has
+  position and First jaw along in it, says once why the reversed entry cannot grip outside, takes an Offset from stop face (its tooltip
+  saying from what) and an opening out of reach (said once); the project is unchanged until OK, and the page then names the set and has
   none of the fields. Soft jaws are bored in the dialog and their operation added from the page.
 - `gui.workholding_setup` (VM): the dialog on the chuck project, a throwaway library holding the test chuck changed: the lists'
   titles, the lists' rows (no entry for the chuck's own top jaws), "choose the chuck's jaws" said before a set is chosen, the copy

@@ -555,7 +555,8 @@ struct SetupWorkholding {
     GripSide grip = GripSide::Outside;
     std::string step; ///< The step that grips; empty: the first that grips the way `grip` says.
     /// A jaw set: how far the stock's held end stands out from the step's stop face (soft jaws:
-    /// from the bore's floor) [mm]; 0: against it.
+    /// from the bore's floor) [mm]; 0: against it. Negative (hard jaws): that far in past the
+    /// stop, deeper into the jaws and the chuck, as far as their shape lets it (DL-0069).
     double stopOffset = 0.0;
     std::optional<SoftBore> softBore; ///< A soft jaw set: bored to fit.
 
