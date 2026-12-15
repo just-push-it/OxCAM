@@ -58,10 +58,39 @@ The step is the setup's, or (Auto) the first that grips the way asked (OD or ID)
 jaws stand, in the error colour, so it can be seen which way they face.
 
 With a jaw set on, the work goes into the jaws as far as the step's stop face: the chuck's grip length does not apply, and the
-setup page does not show it. The setup's `stop_offset` (Jaw face offset, 0 by default) stands the work's held end that far out from
-the stop face (a soft set: from its bore's floor), for work that is not pushed home against it; the stop moves down the work, not
-the work along the jaws. It cannot be negative: the work does not go in past the stop. (The maintainer asked for it on
-2026-11-07: "stock won't always be hard against a back stop, but it's a perfectly fine default.")
+setup page does not show it. The setup's `stop_offset` (Offset from stop face, 0 by default) stands the work's held end that far out
+from the stop face (a soft set: from its bore's floor), for work that is not pushed home against it; the stop moves down the work,
+not the work along the jaws. (The maintainer asked for it on 2026-11-07: "stock won't always be hard against a back stop, but it's
+a perfectly fine default.")
+
+**In past the stop (#265).** For a hard set it may be negative: the work's held end that far in past the stop face, deeper into the
+jaws and the chuck (bar through the jaws into the chuck's bore and the spindle, or gripped on the jaws' full length with no step
+against its end). The reference stays the step's stop face, so projects keep their stock where it was and nothing is converted; the
+field is labelled for it ("Offset from stop face"; soft jaws "Offset from bore floor") and its tooltip says what negative means.
+How far in the work can go is the shape of what holds it, not a number. The work is its surface about the chuck's axis from its
+held end: on a lathe the work it turns (round, or what an earlier setup left, so a stepped bar is taken as it is behind the stop,
+not at the diameter gripped), elsewhere the stock's own shape; for an inside grip a tube from the diameter gripped out. Every
+triangle of the posed chuck's and jaw set's models is cut into 0.1 mm slices along the axis, and a piece is in the work's way where
+it comes nearer the axis than the work's surface over the same stretch (by more than 0.05 mm, so the faces that grip it do not
+count). Where the work's surface changes within a slice (a shoulder), the stretch is halved, down to 1 µm, so a face just beside a
+shoulder is not taken for one in its way, and only the piece of a triangle inside the work counts, never a corner off to the side.
+The test never misses what is in the way: each comparison takes the work's largest radius over the stretch. The work goes in from
+the stop, so the parts that stay put (the chuck's base, no member) are in its way wherever it passes them on its way in, not only
+where it ends up: a piece of one is compared with the work's largest radius from that far nearer its held end on, as far as the
+work has come in. A collar that cannot go through the bore stops on the body's face even where the work would end up past the body,
+or inside it, with nothing where it ends. The jaws open to let the work by, so they are in its way only where it ends up. How far in
+the work can go is then found by halving the depth (to 0.01 µm) between the stop and the depth set; "in the way anywhere on the way
+in" only grows with the depth, so for the parts that stay put this is where the work first meets one, never a later contact past a
+clear stretch. The nearer of that and the jaws' is reported, and the part named is the one in its way just past it: for a
+shouldered bar, where its shoulder meets the face, not where the face is along it. Past it the setup is beyond its
+reach (`WorkholdingReach::Kind::Depth`, "the stock can't go 60.000 mm in past the jaws' stop: 'Body' is in its way 50.000 mm in"),
+refused like an opening the jaws cannot reach and shown with that part in the error colour. A soft set chosen in the dialog after a hard one set in past its stop starts at 0. So a bar smaller than the chuck body's bore goes through it, and a bigger one stops on its face;
+a lower step of the jaws, or a master jaw reaching nearer the axis, stops it where it is. The parts' models are tessellated finely
+(0.01 mm) once per file. The machine's spindle is not modelled with a bore, so nothing past the chuck limits a bar that fits through
+it. A soft set's bore floor is a real stop: negative is refused there (by validation and by the pose), and the length in soft jaws
+never grows past the depth bored. Stock set in past the stop is gripped from the stop out: the diameter a lathe setup's jaws close on
+(from an earlier setup's stock) and an inside grip's bore are measured from there. No check of the stock against the workholding
+exists in the setup or the simulation (they check the tools), so the work inside the chuck is no collision.
 
 Gripping diameter `D` needs `t = (D/2 − ρ0)/k`. The range of stock a set holds is the master jaws' travel range, as for any
 workholding: a diameter that needs master jaw 1 outside it is beyond its reach (below).
@@ -173,13 +202,23 @@ carries a maker's catalogue.
   its middle, its back flat): as modelled, step 1 grips the bar with its end on the stop, and step 2 cannot (said, shown); Auto
   takes step 2 for a bar step 1 cannot reach; turned round, its back grips the bar and its steps a bore; an entry with no step
   for the way asked is refused, and shown with its jaws marked; the stock stood 12 out from the stop still gripped, the stop 12
-  down it, and a negative distance refused (by validation and by the pose). The setup's choices round trip with Out from stop.
+  down it, and 1 in past it. The setup's choices round trip with Out from stop.
+- "a jaw set's stock set in past its stop" (#265): at −10, 0 and +10 the stop and the jaws that far down the stock, gripping it as
+  before; a Ø32 bar through the chuck's Ø40 bore goes 80 in; a Ø42 bar goes 50 in (to the body's face) and is refused at 60, the
+  body named and marked; a bar Ø36 with a Ø50 shoulder 40.05 up it, the body's face 0.03 below the shoulder (one slice) clear,
+  0.05 past it refused, going 90.05 in (to the shoulder); a Ø36 bar with a Ø50 collar at its held end refused 50.5 and 115 in
+  (the collar past the body, nothing where it ends), going 50 in, and with a second Ø50 band that is in the bore 230 in, still 50
+  (the collar's contact, not the band's after a clear stretch); a solid body (no bore) with the bar's held end inside it, only
+  its face in the way, square to the axis on a slice's boundary, refused, going 50 in; soft jaws refuse −1 (validation and
+  pose).
 - The vise, self-centring vise, dovetail, chuck and collet tests: stock beyond their reach refused with the short message; the
   vise posed as far as it goes, its moving jaw at the end of its travel and marked.
 - `SubShapeGeometryTest` and the strategies' count follow the rest.
 - `gui.jaws_setup` (VM): see DL-0078; it chooses the hard set's entries, takes a Jaw face offset of 5 mm and an opening of
   200 mm ("The jaws can't reach Ø200.000 mm: on step 'Inner' they grip Ø9.000–135.000 mm.", said once, the jaws drawn in red
   as far as they go), bores the soft set and adds the boring operation.
+- `gui.jaw_offset` (VM, #265): the soft set's field takes no negative; the hard set's, labelled and explained, takes −10 (the stop
+  10 up the stock, nothing said), says the body is in the way at −60, and OK keeps −10.
 - `gui.workholding_jaws` (VM): the library's Jaws section reads a jaw set with two options, a soft one and a chuck's mount and top
   jaws and gives them back; it shows the second option, adds a third as its copy, and unticks a top jaw.
 

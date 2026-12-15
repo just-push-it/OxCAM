@@ -4,9 +4,9 @@
 // Sets up a setup's workholding (DL-0035, DL-0069): what holds the stock (a vise, a chuck, a
 // fixture, from the project or the library) and, on a chuck with a jaw mount, which jaws; what the
 // project has copied in, and whether the library's copy differs; how it holds the stock (the jaw
-// position, the grip, the step, the jaw face offset, the soft jaws' bore); with a view of the stock
-// held. It edits a snapshot of the document: OK hands it back (Document::takeWorkholding), Cancel
-// leaves the project as it was.
+// position, the grip, the step, the offset from the stop face, the soft jaws' bore); with a view of
+// the stock held. It edits a snapshot of the document: OK hands it back
+// (Document::takeWorkholding), Cancel leaves the project as it was.
 
 #pragma once
 
