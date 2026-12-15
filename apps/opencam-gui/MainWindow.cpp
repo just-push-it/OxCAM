@@ -66,6 +66,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QProgressDialog>
 #include <QPushButton>
@@ -560,6 +561,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     connect(panel_, &PropertyPanel::postSettingsRequested, this,
             [this](const Uuid& setupId) { configurePost(setupId); });
     connect(view_, &OcctView::selectionChanged, this, [this](const QString& text) {
+        selectionText_ = text;
         statusBar()->showMessage(text);
         // May finish a "pick then apply" action; Shift picks single edges.
         panel_->viewSelectionChanged(view_->lastClickWithShift(), view_->lastClickWasDouble());
@@ -2218,13 +2220,16 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
          type == QEvent::MouseButtonRelease) &&
         watched->isWidgetType()) {
         auto* target = static_cast<QWidget*>(watched);
-        // A click a widget ignores goes on to its parents as the same event: only the widget
-        // clicked says where the click is.
-        const bool passedOn =
-            event == lastClick_ && lastClickTarget_ && target->isAncestorOf(lastClickTarget_);
-        lastClick_ = event;
-        lastClickTarget_ = target;
+        const auto* mouse = static_cast<const QMouseEvent*>(event);
+        // A click a widget ignores goes on to its parents as a copy of the event (same type,
+        // place and time): only the widget clicked says where the click is.
+        const ClickSeen seen{type, mouse->globalPosition(), mouse->timestamp()};
+        const bool passedOn = lastClickTarget_ && seen.type == lastClick_.type &&
+                              seen.at == lastClick_.at && seen.time == lastClick_.time &&
+                              target->isAncestorOf(lastClickTarget_);
         if (!passedOn) {
+            lastClick_ = seen;
+            lastClickTarget_ = target;
             clickOutsideView(target, type != QEvent::MouseButtonRelease);
         }
     }
@@ -2263,6 +2268,10 @@ void MainWindow::clickOutsideView(QWidget* target, bool press) {
         viewClearPosted_ = false;
         if (!view_->selectedShapes().empty()) {
             view_->selectShapes({});
+            // Its description goes too; a prompt or what the click said stays.
+            if (statusBar()->currentMessage() == selectionText_) {
+                statusBar()->clearMessage();
+            }
         }
     });
 }

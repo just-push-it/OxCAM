@@ -246,7 +246,7 @@ private:
         outline_ = id;
     }
 
-    // A click on the panel's page (its title) while picking leaves picking on.
+    // A click on the panel's page (its title) or its frame while picking leaves picking on.
     void panelClickKeepsPicking() {
         if (!outline_ || !pressSelect()) {
             c_.expect(false, QStringLiteral("panel click: Select"));
@@ -257,6 +257,9 @@ private:
             click(title, QPoint(5, 5));
         }
         c_.expect(title && picking(), QStringLiteral("panel click: picking stays on"));
+        // The panel ignores a click on its frame, which goes on to its dock.
+        click(panel_, QPoint(0, 0));
+        c_.expect(picking(), QStringLiteral("panel frame click: picking stays on"));
     }
 
     // The tree clicked while picking an open contour, and with a face selected in the view.
@@ -286,6 +289,18 @@ private:
         clickTree();
         c_.expect(view_->selectedShapes().empty(),
                   QStringLiteral("tree: the click clears the view's selection"));
+        // A face selected (its description in the status bar), then the panel's title.
+        clickView(top_);
+        c_.expect(!view_->selectedShapes().empty() && !w_.statusBar()->currentMessage().isEmpty(),
+                  QStringLiteral("panel click: a face is selected and described"));
+        if (auto* title = shown<QLabel>(w_, QStringLiteral("pageTitle"))) {
+            click(title, QPoint(5, 5));
+        }
+        c_.expect(view_->selectedShapes().empty(),
+                  QStringLiteral("panel click: the view's selection is cleared"));
+        c_.expect(w_.statusBar()->currentMessage().isEmpty(),
+                  QStringLiteral("panel click: its description is gone (%1)")
+                      .arg(w_.statusBar()->currentMessage()));
     }
 
     // A pocket: a face picked, then Heights; a face picked, then the tree.

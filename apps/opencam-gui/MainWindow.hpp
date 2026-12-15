@@ -11,7 +11,9 @@
 #include <ocam/document/ProjectLock.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
+#include <QEvent>
 #include <QMainWindow>
+#include <QPointF>
 #include <QPointer>
 #include <array>
 #include <deque>
@@ -116,10 +118,17 @@ private:
     /// view's selection is cleared. Clicks in the view, or in a menu it opens, change nothing.
     void clickOutsideView(QWidget* target, bool press);
     bool viewClearPosted_ = false; ///< A clear of the view's selection is queued.
-    /// The last click seen and the widget it went to, to tell a click passed on to the widget's
-    /// parents from a new one (only compared, never read).
-    const QEvent* lastClick_ = nullptr;
+    /// A click as clickOutsideView's filter saw it: a copy passed on to a parent has the same.
+    struct ClickSeen {
+        QEvent::Type type = QEvent::None;
+        QPointF at;
+        quint64 time = 0;
+    };
+    /// The last click seen and the widget clicked, to tell a click passed on to the widget's
+    /// parents from a new one.
+    ClickSeen lastClick_;
     QPointer<QWidget> lastClickTarget_;
+    QString selectionText_; ///< The status bar's description of the view's selection.
     /// Starts placeOnMachine and returns its panel (nullptr when the setup cannot be placed).
     SetupPlacementPanel* startPlacement(std::optional<Uuid> setupId);
     /// Ends placeOnMachine: `apply` commits the placement; the properties and the view come back.
