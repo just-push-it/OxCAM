@@ -388,6 +388,15 @@ TEST_CASE("a barrel cam's track on a 4th axis (#274)", "[document][mill][wrap]")
         }
         REQUIRE(shortest);
         const Operation& op = f.setup().operations.front();
+        {
+            // A machine the project does not know: no rotary axis to pick round, and picking
+            // (hover, click) must not throw.
+            Setup unknown = f.setup();
+            unknown.machine = "no such machine";
+            std::vector<int> picked;
+            CHECK_NOTHROW(picked = outlineEdges(f.doc, unknown, op, *unknown.modelId, *shortest));
+            CHECK_FALSE(picked.empty());
+        }
         const std::vector<int> loop =
             outlineEdges(f.doc, f.setup(), op, *f.setup().modelId, *shortest);
         CHECK(loop.size() >= 2);

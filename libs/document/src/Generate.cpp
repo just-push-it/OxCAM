@@ -4607,10 +4607,12 @@ std::vector<int> outlineEdges(const Document& doc, const Setup& setup, const Ope
     }
     const Setup frame = operationSetup(setup, op);
     const Transform3 toWcs = modelToWcs(*entry, frame);
-    if (isWrapped(op.type)) {
+    // Without a known machine there is no rotary axis: pick as on a flat part (hover and click
+    // must not throw).
+    const machine::Machine* machine = findMachineFor(doc.project(), setup);
+    if (isWrapped(op.type) && machine) {
         // The rotary axis, in the model's own coordinates.
-        const Vec3 axis =
-            machineFor(doc.project(), setup).isLathe() ? Vec3::UnitZ() : Vec3::UnitX();
+        const Vec3 axis = machine->isLathe() ? Vec3::UnitZ() : Vec3::UnitX();
         const Transform3 toModel = toWcs.inverse();
         std::vector<int> loop =
             cad::edgeLoopAround(*model, edgeIndex, toModel * Vec3::Zero(), toModel.linear() * axis);
