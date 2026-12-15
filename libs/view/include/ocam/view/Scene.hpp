@@ -141,6 +141,9 @@ struct LimitRing {
     Vec3 axis = Vec3::UnitX();  ///< Unit, project frame.
     double radius = 1.0;
     std::string label;
+    /// Where the label starts, project frame: apart from the heights' labels over the part
+    /// (#272).
+    Vec3 labelAt = Vec3::Zero();
     bool stop =
         false; ///< The tool's edge stops at it (drawn in the rapid colour, else the link's).
     bool operator==(const LimitRing&) const = default;

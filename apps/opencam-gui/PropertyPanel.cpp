@@ -5990,6 +5990,11 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
             }
         }
         radius += 3.0;
+        // The labels go on each ring's spoke towards the operator (WCS -Y) at the axis' height,
+        // below the heights' labels, which are over the part (#272), and part way out: the ring
+        // itself reaches the edge of the view as it is fitted. Any way across on an axis along Y.
+        Vec3 side = -Vec3::UnitY() + values->axis.y() * values->axis;
+        side = side.norm() > 1e-6 ? side.normalized() : values->axis.unitOrthogonal();
         for (const auto& [at, name, stops] :
              {std::tuple{values->front, tr("Front"), values->frontStops},
               std::tuple{values->back, tr("Back"), values->backStops}}) {
@@ -5997,7 +6002,10 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
             ring.centre = wcsToProject * Vec3(at * values->axis);
             ring.axis = axis;
             ring.radius = radius;
-            ring.label = name.toStdString();
+            ring.labelAt = wcsToProject * Vec3(at * values->axis + 0.6 * radius * side);
+            // Its position, as the heights show theirs (#272).
+            ring.label =
+                QStringLiteral("%1 %2").arg(name, formatLength(at, unit_, false)).toStdString();
             ring.stop = stops;
             limitRings_.push_back(std::move(ring));
         }

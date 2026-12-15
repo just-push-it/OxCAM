@@ -176,6 +176,9 @@
 //                                   editor's warning for up +X, up picked on the jaw tops
 //   --limits-test                   with --smoke-test of the rotary project: set the wrapped
 //                                   pocket's Front and Back limits on its Heights tab (DL-0108)
+//   --ring-labels-test              with --smoke-test of the rotary project: the Front and Back
+//                                   rings' labels look like the heights', with their positions
+//                                   (#272); --screenshot-window saves the Heights tab
 //   --setup-double-click-test       with --smoke-test of the rotary project and --select-setup:
 //                                   double-click setups in the project tree (3-axis, turned WCS,
 //                                   lathe, 4th axis), check each view is Alt+7's for it (#79)
@@ -270,6 +273,9 @@
 //                                   (LibraryHolderCheck)
 //   --copy-holders-test <dir>       with --smoke-test of the sample project: Copy to Project on a
 //                                   library's Holders tab (#257) (CopyHoldersCheck)
+//   --jaw-offset-test <png>         with --smoke-test of the chuck project and --select-setup: a
+//                                   jaw set's stock set in past its stop, as far as the chuck lets
+//                                   it (#265) (JawOffsetCheck)
 //   --libraries-menu-test <dir>     with --smoke-test of the sample project: the Libraries menu,
 //                                   which was Tools, and where its entries open (#257)
 //                                   (LibrariesMenuCheck)
@@ -388,6 +394,8 @@
 #include "ImportReportDialog.hpp"
 #include "InProcessStockCheck.hpp"
 #include "InsertCheck.hpp"
+#include "JawOffsetCheck.hpp"
+#include "JawSets.hpp"
 #include "LatheBlockFieldsCheck.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "LibrariesMenuCheck.hpp"
@@ -404,6 +412,7 @@
 #include "PreferencesDialog.hpp"
 #include "ProjectTree.hpp"
 #include "PropertyPanel.hpp"
+#include "RingLabelsCheck.hpp"
 #include "SetupPlacementPanel.hpp"
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
@@ -519,54 +528,9 @@
 #include <set>
 
 using namespace ocam::gui::test; // the probes
+using ocam::gui::testJawSets;
 
 namespace {
-
-/// The test chuck taking jaw sets (DL-0069), and a hard and a soft jaw set made of one of its jaws:
-/// placeholder shapes, as in the unit tests. The chuck is changed in place; the sets come back.
-std::pair<ocam::document::WorkholdingTemplate, ocam::document::WorkholdingTemplate>
-testJawSets(ocam::document::WorkholdingTemplate& chuck) {
-    namespace doc = ocam::document;
-    const auto typed = [](const char* name, const ocam::Vec3& at, const ocam::Vec3& dir,
-                          const char* member = "") {
-        doc::WorkholdingDatum d;
-        d.name = name;
-        d.kind = doc::DatumKind::Typed;
-        d.member = member;
-        d.point = at;
-        d.direction = dir;
-        return d;
-    };
-    chuck.datums.push_back(typed("Jaw seat", {50, 0, 100}, ocam::Vec3::UnitZ(), "Jaw 1"));
-    chuck.jawMount = doc::JawMount{"Test jaws", "Jaw seat"};
-    for (doc::WorkholdingPart& part : chuck.parts) {
-        part.topJaw = !part.member.empty();
-    }
-    doc::WorkholdingPart jaw = chuck.parts[1];
-    jaw.member.clear();
-    jaw.topJaw = false;
-    doc::WorkholdingTemplate hard;
-    hard.name = "Step jaws (test)";
-    hard.parts = {jaw};
-    hard.datums = {typed("Seat", {47.5, 0, 60}, ocam::Vec3::UnitZ()),
-                   typed("Grip", {25, 0, 80}, -ocam::Vec3::UnitX()),
-                   typed("Stop", {30, 0, 70}, ocam::Vec3::UnitZ()),
-                   typed("Front", {47.5, 0, 100}, ocam::Vec3::UnitZ())};
-    // Two ways on, as a vise's holdings: the step grips an outside diameter one way and, the jaw
-    // turned round on its seat, an inside one the other.
-    hard.jawSet =
-        doc::JawSet{"Test jaws",
-                    doc::JawSet::Kind::Hard,
-                    "Front",
-                    {{"OD", "Seat", -ocam::Vec3::UnitX(), {{"Inner", "Grip", "Stop"}}},
-                     {"Reversed (ID)", "Seat", ocam::Vec3::UnitX(), {{"Inner", "Grip", "Stop"}}}}};
-    doc::WorkholdingTemplate soft = hard;
-    soft.id = ocam::Uuid::generate();
-    soft.name = "Soft jaws (test)";
-    soft.jawSet->kind = doc::JawSet::Kind::Soft;
-    soft.jawSet->options = {{"Normal", "Seat", -ocam::Vec3::UnitX(), {{"Clamp", "Grip", "Stop"}}}};
-    return {hard, soft};
-}
 
 /// Right-clicks the current item of the project tree and chooses an item of the menu that opens,
 /// as the user would. Blocks while the menu is open, as the menu does; false when it has no such
@@ -3683,8 +3647,8 @@ int limitsTest(ocam::gui::MainWindow& window) {
     expect(summary && summary->text().contains(QStringLiteral("Back at X30")),
            QStringLiteral("the page says where the Back is: ") +
                (summary ? summary->text() : QString()));
-    const auto backRing =
-        std::find_if(rings.begin(), rings.end(), [](const auto& r) { return r.label == "Back"; });
+    const auto backRing = std::find_if(
+        rings.begin(), rings.end(), [](const auto& r) { return r.label.rfind("Back ", 0) == 0; });
     expect(backRing != rings.end() && std::abs(backRing->centre.x() - 30.0) < 1e-6 &&
                backRing->stop,
            QStringLiteral("the Back's ring moves to X30, drawn as a stop"));
@@ -3726,8 +3690,8 @@ int limitsTest(ocam::gui::MainWindow& window) {
         offset->setMm(0.0);
     }
     settle();
-    const auto frontRing =
-        std::find_if(rings.begin(), rings.end(), [](const auto& r) { return r.label == "Front"; });
+    const auto frontRing = std::find_if(
+        rings.begin(), rings.end(), [](const auto& r) { return r.label.rfind("Front ", 0) == 0; });
     const double ringMiddle = 12.0; // the groove from X 8 to 16
     expect(frontRing != rings.end() && std::abs(frontRing->centre.x() - ringMiddle) < 1e-3,
            QStringLiteral("the Front's ring at the face's centre"));
@@ -7731,6 +7695,12 @@ int main(int argc, char** argv) {
                        "and Back limits on its Heights tab (reference, offset, end, Pick) and "
                        "check the operation and the rings in the view."));
     parser.addOption(limitsTestOption);
+    const QCommandLineOption ringLabelsTestOption(
+        QStringLiteral("ring-labels-test"),
+        QStringLiteral("With --smoke-test of the rotary project: the Front and Back rings' labels "
+                       "look like the heights' and show their positions (#272); "
+                       "--screenshot-window saves the Heights tab."));
+    parser.addOption(ringLabelsTestOption);
     const QCommandLineOption operationOrientationTestOption(
         QStringLiteral("operation-orientation-test"),
         QStringLiteral("With --smoke-test of the 3+2 plate project: Z ⟂ face on the front face "
@@ -7834,6 +7804,13 @@ int main(int argc, char** argv) {
                        "Holders tab (#257)."),
         QStringLiteral("dir"));
     parser.addOption(copyHoldersTestOption);
+    const QCommandLineOption jawOffsetTestOption(
+        QStringLiteral("jaw-offset-test"),
+        QStringLiteral("With --smoke-test of the chuck project and --select-setup: a jaw set's "
+                       "stock set in past its stop in the workholding dialog (#265); saves the "
+                       "dialog to the file."),
+        QStringLiteral("png"));
+    parser.addOption(jawOffsetTestOption);
     const QCommandLineOption librariesMenuTestOption(
         QStringLiteral("libraries-menu-test"),
         QStringLiteral("With --smoke-test of the sample project: the Libraries menu (#257)."),
@@ -10947,6 +10924,11 @@ int main(int argc, char** argv) {
                         QApplication::exit(limitsTest(window));
                         return;
                     }
+                    if (parser.isSet(ringLabelsTestOption)) {
+                        QApplication::exit(
+                            ocam::gui::checkRingLabels(window, parser.value(screenshotWindow)));
+                        return;
+                    }
                     if (parser.isSet(treeOrganizeTestOption)) {
                         QApplication::exit(treeOrganizeTest(window));
                         return;
@@ -11016,6 +10998,11 @@ int main(int argc, char** argv) {
                         }
                         QApplication::exit(
                             workholdingSetupTestRun(window, parser.value(screenshotWindow)));
+                        return;
+                    }
+                    if (parser.isSet(jawOffsetTestOption)) {
+                        QApplication::exit(
+                            ocam::gui::checkJawOffset(window, parser.value(jawOffsetTestOption)));
                         return;
                     }
                     if (parser.isSet(jawsTest)) {
@@ -11140,15 +11127,15 @@ int main(int argc, char** argv) {
                                   edited().workholding->jawOption == "OD" && problems().isEmpty() &&
                                   note().find("holds") != std::string::npos);
                         auto* offset = length("setupJawStopOffset");
-                        check("Jaw face offset, no helper text",
-                              offset && offset->toolTip().isEmpty() &&
-                                  labelled(QStringLiteral("Jaw face offset")) &&
-                                  !labelled(QStringLiteral("Out from stop")));
+                        check("Offset from stop face, its tooltip saying from what",
+                              offset && offset->toolTip().contains(QStringLiteral("stop face")) &&
+                                  labelled(QStringLiteral("Offset from stop face")) &&
+                                  !labelled(QStringLiteral("Jaw face offset")));
                         if (offset) {
                             offset->setMm(5.0);
                             settle();
                         }
-                        check("stock 5 off the jaw face",
+                        check("stock 5 off the stop face",
                               edited().workholding->stopOffset == 5.0 && problems().isEmpty() &&
                                   note().find("holds") != std::string::npos);
                         // Jaw position Manual, opened beyond the jaws' reach: drawn as far as they

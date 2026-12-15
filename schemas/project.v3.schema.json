@@ -439,7 +439,7 @@
         "jaw_reversed": { "description": "Ignored: an earlier draft's reversed jaws (a jaw set's options say the ways it goes on)." },
         "grip": { "description": "The jaws grip an outside diameter ('od') or an inside one ('id').", "enum": ["od", "id"] },
         "step": { "description": "A hard jaw set's step that grips (absent: the first that grips the way 'grip' says).", "type": "string" },
-        "stop_offset": { "description": "A jaw set: how far (mm) the stock's held end stands out from the step's stop face, or a soft jaw set's bore floor (absent: 0, against it).", "type": "number", "minimum": 0 },
+        "stop_offset": { "description": "A jaw set: how far (mm) the stock's held end stands out from the step's stop face, or a soft jaw set's bore floor (absent: 0, against it). Negative for a hard jaw set: that far in past the stop, as far as the chuck and the jaws let it (a soft jaw set's bore floor is a stop the stock does not pass).", "type": "number" },
         "serration": { "description": "Ignored: from an earlier draft." },
         "soft_bore": {
           "description": "Soft jaws bored to fit: to 'diameter' mm (absent: the held diameter of the stock plus 'clearance', minus for an inside grip), 'depth' mm back from the jaws' front, with the jaws clamping a ring or plug of 'clamp_diameter' mm on the step chosen.",
