@@ -259,7 +259,8 @@ export default class CentroidCnc12Mill extends FanucMill {
     const tap = c.type === "tap" || c.type === "tap_left";
     const lead = tap && this.opt("rigidTapping")
       ? "Q" + this.formats.lead.format(this.toUnit(c.pitch)) : "";
-    const dwell = BOTTOM_DWELL.has(c.type) && c.dwell > 0 ? "P" + this.seconds.format(c.dwell) : "";
+    // P is stored until G80 like every cycle word [MM 12.28]: G82 and G89 always write theirs.
+    const dwell = BOTTOM_DWELL.has(c.type) ? "P" + this.seconds.format(c.dwell ?? 0) : "";
     const signature = [code, this.length(c.bottom), this.length(c.retract), this.length(c.peck),
                        dwell, this.formats.feed.format(this.toUnit(c.feed)), c.pitch].join(" ");
     const words = this.takePending();

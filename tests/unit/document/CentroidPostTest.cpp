@@ -253,6 +253,10 @@ TEST_CASE("Centroid CNC12 mill: drilling, the control's cycles and the others as
     CHECK_THAT(text, ContainsSubstring("G73 X"));
     text = drillAs(Json{{"cycle", "bore_dwell"}, {"dwell", 1.0}});
     CHECK_THAT(text, ContainsSubstring("G89 X"));
+    // A zero dwell is written too: P is stored until G80 [MM 12.28].
+    text = drillAs(Json{{"cycle", "dwell"}, {"dwell", 0.0}});
+    CHECK_THAT(text, ContainsSubstring("G82 X"));
+    CHECK_THAT(text, ContainsSubstring(" P0. "));
     // Cycles it has not (or not with these settings): moves.
     text = drillAs(Json{{"cycle", "bore_stop"}});
     CHECK(text.find("G86") == std::string::npos);
