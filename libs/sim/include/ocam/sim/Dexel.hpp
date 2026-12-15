@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Math.hpp>
 #include <ocam/geom2d/Region.hpp>
 #include <ocam/geom3d/Bounds.hpp>
@@ -130,9 +131,10 @@ public:
                           bool triDexel = true);
     static Stock box(const geom3d::Aabb3& box, double resolution, bool triDexel = true);
     /// The solid of revolution of (u = Z, v = radius >= 0) regions about the Z axis, filled
-    /// exactly ray by ray (one-way conversion of an axisymmetric stock, see Lathe.hpp).
+    /// exactly ray by ray (one-way conversion of an axisymmetric stock, see Lathe.hpp). Throws
+    /// OperationCancelled when `cancel` is.
     static Stock fromRevolvedProfile(const geom2d::Regions& profile, double resolution,
-                                     bool triDexel = true);
+                                     bool triDexel = true, CancelToken* cancel = nullptr);
 
     const DexelGrid& grid(int axis) const { return grids_[static_cast<std::size_t>(axis)]; }
     DexelGrid& grid(int axis) { return grids_[static_cast<std::size_t>(axis)]; }

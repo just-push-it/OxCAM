@@ -128,6 +128,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   bigger one stops on its body, and past that the setup is refused, naming the part in the way
   and showing it in red. Soft jaws still stop the stock on their bore's floor. Existing projects
   keep their stock where it was (#265)
+- **A lathe part with a turned thread and live-tool milling simulates again** (#281): a lathe
+  setup that mills with a live tool keeps each operation's stock as dexels, and with a thread on
+  the part that copy was made through a surface mesh of the whole stock at its resolution. On a
+  large bar (the promo part's Ø60 × 220 mm) the first operation after the thread ran out of memory
+  and the simulation never finished. The thread now goes onto the stock's own rays: the promo
+  part simulates in under a minute. While a lathe setup simulates, the Simulation panel shows the
+  operation it is at (and the machine check after them), the progress moves through each
+  operation, and Cancel stops it within a moment.
 - **Live tools in a radial turret block sit on its axis** (#278): a drill or an end mill in a
   radial milling unit was placed half its flute length off the unit's axis (on the Wasino's
   MXW20, a Ø6 drill 31 mm off and a Ø5 end mill 6.5 mm off), in the simulation, the machine
