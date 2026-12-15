@@ -7422,9 +7422,15 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
         label->setObjectName(QStringLiteral("turningSpindleSpeed"));
         label->setWordWrap(true);
         label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        label->setToolTip(tr("The spindle speed is the cutting speed at the diameter cut: "
-                             "rpm = cutting speed / (π × diameter), never above the spindle "
-                             "limit"));
+        // As generation turns: G96 at the diameter cut, G97 (and threads) one speed from the
+        // stock's diameter for the whole operation.
+        label->setToolTip(
+            css && op.type != "turn_thread"
+                ? tr("The spindle speed is the cutting speed at the diameter cut: "
+                     "rpm = cutting speed / (π × diameter), never above the spindle limit")
+                : tr("The spindle speed is the cutting speed at the stock's diameter, held for "
+                     "the whole operation: rpm = cutting speed / (π × stock diameter), never "
+                     "above the spindle limit"));
         return label;
     };
 

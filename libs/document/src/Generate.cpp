@@ -5146,10 +5146,19 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));
     }
     // The highest speed of the spindle a turning operation's Spindle limit is checked against
-    // (#266): a toolpath kept from before is refused once the machine turns slower than it.
-    if (spindleLimited(op)) {
-        h.update(
-            fmt::format("spindle {:.6f}|", onMachine ? highestSpindleRpm(*onMachine, setup) : 0.0));
+    // (#266): a toolpath kept from before is refused once the machine turns slower than it, and
+    // so are those that work on the stock it cuts (its cut is then left out of that stock).
+    for (const Setup& in : subset.setups) {
+        if (std::none_of(in.operations.begin(), in.operations.end(),
+                         [](const Operation& o) { return spindleLimited(o) != nullptr; })) {
+            continue;
+        }
+        // Its own placement (the key's copy may have none): it says which spindle turns it.
+        const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
+        const Setup& turned = own ? *own : in;
+        const machine::Machine* m = findMachineFor(p, turned);
+        h.update(fmt::format("spindle {} {:.6f}|", in.id.toString(),
+                             m ? highestSpindleRpm(*m, turned) : 0.0));
     }
     // The warnings of 5-axis finishing and swarf give lengths in the display unit (DL-0106).
     // Fixture hits are kept in mm and said in it when shown, so no other key changes with it.

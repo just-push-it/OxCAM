@@ -2886,4 +2886,26 @@ TEST_CASE("a turning operation's spindle limit above the machine's spindle max i
     CHECK(key() != before);
     CHECK_THROWS_WITH(generate(),
                       ContainsSubstring(fmt::format("turns at most {:.0f} rpm", highest - 100.0)));
+    // So is one that works on the stock a turning operation cuts: a drill after the face.
+    Document mt = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "millturn_project.ocam");
+    const Uuid mtSetup = mt.project().setups.front().id;
+    const auto& mtOps = mt.project().setups.front().operations;
+    REQUIRE(mtOps.front().type == "turn_face");
+    const auto drill = std::find_if(mtOps.begin(), mtOps.end(),
+                                    [](const Operation& o) { return o.type == "drill"; });
+    REQUIRE(drill != mtOps.end());
+    const Uuid drillId = drill->id;
+    const auto drillKey = [&] {
+        const Setup* owner = nullptr;
+        const Operation* op = mt.project().findOperation(drillId, &owner);
+        return toolpathInputKey(mt, *owner, *op);
+    };
+    const std::string drillBefore = drillKey();
+    test::edit(mt).modify("Spindle max", [&](Project& p) {
+        machine::Machine slower = machineFor(p, *p.findSetup(mtSetup));
+        slower.maxSpindle *= 0.5;
+        std::erase_if(p.machines, [&](const machine::Machine& m) { return m.id == slower.id; });
+        p.machines.push_back(slower);
+    });
+    CHECK(drillKey() != drillBefore);
 }
