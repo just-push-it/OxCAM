@@ -232,7 +232,7 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // drawn at (a curve's nearest point, a slot's rims) and keeps the angles down to the floor, a
 // wall's offset is the tool's widest radius up to the wall's top (a ball groove is cut on its
 // middle), a slot within 0.02 mm of the tool's width is cut on its middle line whole, and the arc
-// offset warning is gone (#274)
+// offset warning is gone; at a Stop a slot keeps the tool's whole radius inside it (#274)
 inline constexpr int kToolpathRevision = 49;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
