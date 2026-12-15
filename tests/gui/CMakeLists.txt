@@ -19,12 +19,18 @@ ocam_add_executable(oxcam-gui-test
         HolderEditorCheck.hpp
         InProcessStockCheck.cpp
         InProcessStockCheck.hpp
+        JawOffsetCheck.cpp
+        JawOffsetCheck.hpp
+        JawSets.cpp
+        JawSets.hpp
         LatheBlockFieldsCheck.cpp
         LatheBlockFieldsCheck.hpp
         LibrariesMenuCheck.cpp
         LibrariesMenuCheck.hpp
         LibraryHolderCheck.cpp
         LibraryHolderCheck.hpp
+        RingLabelsCheck.cpp
+        RingLabelsCheck.hpp
         ToolFoldersCheck.cpp
         ToolFoldersCheck.hpp
         TreeStockCheck.cpp
@@ -615,6 +621,13 @@ add_test(NAME gui.jaws_setup
             --screenshot-window ${PROJECT_BINARY_DIR}/jaws_setup.png)
 set_tests_properties(gui.jaws_setup PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "jaws test: all ok")
+# A jaw set's stock set in past its stop, as far as the chuck lets it (#265).
+add_test(NAME gui.jaw_offset
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-jaw_offset
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/chuck_project.ocam --select-setup
+            --jaw-offset-test ${PROJECT_BINARY_DIR}/jaw_offset.png)
+set_tests_properties(gui.jaw_offset PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "jaw offset test: all ok")
 # The workholding dialog (DL-0078), its library a folder of the build's own (the test writes
 # the same file into it each run).
 add_test(NAME gui.workholding_setup
@@ -640,6 +653,13 @@ add_test(NAME gui.rotary_limits
             --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --limits-test)
 set_tests_properties(gui.rotary_limits PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "limits test: all ok")
+# The Front and Back rings' labels drawn like the heights', with their positions (#272).
+add_test(NAME gui.ring_labels
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-ring_labels
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam
+            --ring-labels-test --screenshot-window ${PROJECT_BINARY_DIR}/ring_labels.png)
+set_tests_properties(gui.ring_labels PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "ring labels test: all ok")
 # A wrapped pocket into the chuck on the 4th axis (DL-0106): generated with its places on the
 # chuck kept, shown as an error with links, and a link shows the simulation there.
 add_test(NAME gui.fixture_hits
