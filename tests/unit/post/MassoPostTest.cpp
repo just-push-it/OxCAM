@@ -382,63 +382,111 @@ TEST_CASE("MASSO mill: program options", "[post][builtin][masso]") {
     CHECK(repeat.ends_with("\nG91 G28 Z0\nG28 X0 Y0\nG90\nM30 L0\n"));
 }
 
+namespace {
+
+/// A 20 mm square cut at Z-1 with cutter compensation in the control, tool 3 of 6 mm: a lead-in
+/// line, the four sides and a lead-out line of `leadOut` along -X (none for 0), then up.
+PostJob compensatedSquare(double leadOut,
+                          toolpath::FeedClass leadOutClass = toolpath::FeedClass::LeadOut) {
+    using toolpath::FeedClass;
+    using toolpath::MoveKind;
+    toolpath::Toolpath t = jobs()[2].path;
+    t.moves.clear();
+    t.toolNumber = 3;
+    t.start = Vec3(-10, 0, 5);
+    t.compensation = toolpath::Compensation::Left;
+    auto add = [&](MoveKind kind, const Vec3& end, FeedClass feedClass = FeedClass::Cut) {
+        toolpath::Move m;
+        m.kind = kind;
+        m.end = end;
+        m.feedClass = feedClass;
+        m.feedRate = kind == MoveKind::Rapid ? 0.0 : 10.0;
+        t.moves.push_back(m);
+    };
+    add(MoveKind::Rapid, Vec3(-10, 0, 5));
+    add(MoveKind::Linear, Vec3(-10, 0, -1), FeedClass::Plunge);
+    add(MoveKind::Linear, Vec3(0, 0, -1), FeedClass::LeadIn);
+    add(MoveKind::Linear, Vec3(20, 0, -1));
+    add(MoveKind::Linear, Vec3(20, 20, -1));
+    add(MoveKind::Linear, Vec3(0, 20, -1));
+    add(MoveKind::Linear, Vec3(0, 0, -1));
+    if (leadOut > 0.0) {
+        add(MoveKind::Linear, Vec3(-leadOut, 0, -1), leadOutClass);
+    }
+    add(MoveKind::Rapid, Vec3(-leadOut, 0, 5));
+    PostJob job{"Square", t, "em 6", 1};
+    job.tool = NcTool{3, "em 6"};
+    job.tool->diameter = 6.0;
+    return job;
+}
+
+} // namespace
+
 TEST_CASE("MASSO mill: cutter compensation only on a control that has it",
           "[post][builtin][masso]") {
-    std::vector<PostJob> js = jobs();
-    js[2].path.compensation = toolpath::Compensation::Left;
+    const std::vector<PostJob> js = {compensatedSquare(5.0)};
     CHECK_THROWS_WITH(postMill(js), ContainsSubstring("Advanced portfolio"));
     const std::string text = postMill(js, {{"cutterCompensation", true}});
     INFO(text);
     CHECK(text.starts_with("(MASSO TEST)\nG17 G21 G40 G80 G90 G94\n"));
-    const auto g41 = text.find("G41");
-    REQUIRE(g41 != std::string::npos);
-    CHECK(text.find(" D", g41) == std::string::npos); // the tool table's diameter
-    // X and Y both on the first move after G40.
-    const auto g40 = text.find("G40", g41);
-    REQUIRE(g40 != std::string::npos);
-    std::string block = text.substr(g40, text.find('\n', g40) - g40);
-    if (block.find('X') == std::string::npos) { // G40 alone: the next block
-        const auto next = text.find('\n', g40) + 1;
-        block = text.substr(next, text.find('\n', next) - next);
-    }
-    CAPTURE(block);
-    CHECK(block.find('X') != std::string::npos);
-    CHECK(block.find('Y') != std::string::npos);
+    // On at the lead-in line, without D (the tool table's diameter).
+    CHECK_THAT(text, ContainsSubstring("\nG1 Z-1 F600\nG41 X0\n"));
+    // Off with the lead-out line: G40, then out in X and Y both, then up [G: G41].
+    CHECK_THAT(text, ContainsSubstring("\nX0\nY0\nG40 X-5 Y0\nG0 Z5\n"));
+    CHECK(text.find("G40", text.find("G41")) == text.find("G40 X-5 Y0"));
 }
 
 TEST_CASE("MASSO mill: what cutter compensation cannot do", "[post][builtin][masso]") {
     using toolpath::MoveKind;
     const Json on = {{"cutterCompensation", true}};
-    std::vector<PostJob> js = jobs();
-    toolpath::Toolpath& contour = js[2].path;
-    contour.compensation = toolpath::Compensation::Left;
+
+    // MASSO's lead-out after G40 is a straight line longer than the cutter's radius: no lead
+    // line, one of 2 mm (radius 3) or a last move that cuts is refused.
+    CHECK_THROWS_WITH(postMill({compensatedSquare(0.0)}, on),
+                      ContainsSubstring("the compensated cut ends with a cutting move"));
+    CHECK_THROWS_WITH(postMill({compensatedSquare(2.0)}, on),
+                      ContainsSubstring("ends with a line of 2 mm: set the operation's \"Lead "
+                                        "line length\" longer than the cutter's radius"));
+    CHECK_THROWS_WITH(postMill({compensatedSquare(5.0, toolpath::FeedClass::Cut)}, on),
+                      ContainsSubstring("ends with a cutting move"));
+    {
+        // Ending on an arc: no line to cancel on.
+        PostJob arc = compensatedSquare(0.0);
+        auto& moves = arc.path.moves;
+        moves.pop_back(); // the rapid up
+        toolpath::Move lead;
+        lead.kind = MoveKind::ArcCCW;
+        lead.feedClass = toolpath::FeedClass::LeadOut;
+        lead.end = Vec3(-5, 5, -1);
+        lead.center = Vec3(0, 5, -1);
+        lead.feedRate = 10.0;
+        moves.push_back(lead);
+        toolpath::Move up;
+        up.kind = MoveKind::Rapid;
+        up.end = Vec3(-5, 5, 5);
+        moves.push_back(up);
+        CHECK_THROWS_WITH(postMill({arc}, on), ContainsSubstring("ends with an arc"));
+    }
 
     // Only X and Y move under G41/G42: a feed move that changes Z (a tab, a ramp) is refused.
     {
-        std::vector<PostJob> z = js;
-        auto& moves = z[2].path.moves;
-        auto cut = std::ranges::find_if(moves, [](const toolpath::Move& m) {
-            return m.kind == MoveKind::Linear && m.feedClass == toolpath::FeedClass::Cut;
-        });
-        REQUIRE(cut != moves.end());
-        auto next = std::find_if(cut + 1, moves.end(), [](const toolpath::Move& m) {
-            return m.kind == MoveKind::Linear;
-        });
-        REQUIRE(next != moves.end());
-        next->end.z() += 0.5;
-        CHECK_THROWS_WITH(postMill(z, on), ContainsSubstring("and a move changes Z"));
+        PostJob z = compensatedSquare(5.0);
+        z.path.moves[4].end.z() = -0.5; // the second side climbs
+        CHECK_THROWS_WITH(postMill({z}, on), ContainsSubstring("and a move changes Z"));
     }
-
-    // G40 needs a move in X and Y after it: a reference return or the end right after it is
-    // refused.
-    std::vector<PostJob> last = {js[0], js[2]};
-    auto& moves = last[1].path.moves;
-    while (!moves.empty() && moves.back().kind == MoveKind::Rapid) {
-        moves.pop_back();
+    // An arc out of the XY plane is refused, even one that starts and ends at the same Z.
+    {
+        PostJob zx = compensatedSquare(5.0);
+        toolpath::Move half;
+        half.kind = MoveKind::ArcCW;
+        half.plane = toolpath::ArcPlane::ZX;
+        half.end = Vec3(10, 0, -1); // over a semicircle in ZX from (20, 0, -1)
+        half.center = Vec3(15, 0, -1);
+        half.feedRate = 10.0;
+        zx.path.moves.insert(zx.path.moves.begin() + 4, half);
+        zx.path.moves[5].end = Vec3(10, 20, -1);
+        CHECK_THROWS_WITH(postMill({zx}, on), ContainsSubstring("MASSO moves only X and Y"));
     }
-    CHECK_THROWS_WITH(postMill(last, on),
-                      ContainsSubstring("cutter compensation ends (G40) with no move after it"));
-    CHECK_NOTHROW(postMill(last, {{"cutterCompensation", true}, {"endPosition", "stay"}}));
 }
 
 TEST_CASE("MASSO mill: coolants, and outputs for the others", "[post][builtin][masso]") {
