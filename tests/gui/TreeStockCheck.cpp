@@ -74,6 +74,8 @@ int checkTreeStock(MainWindow& window, const QString& screenshots) {
             return "computing";
         case Stock::Ready:
             return "ready";
+        case Stock::Failed:
+            return "not simulated";
         }
         return "?";
     };
@@ -248,7 +250,31 @@ int checkTreeStock(MainWindow& window, const QString& screenshots) {
         expect(partWayTips[2].contains(QStringLiteral("Waiting (operation 3 of 3)")),
                "part way: Profile's tooltip says it waits, operation 3 of 3");
     }
+
+    // Profile without a tool: its simulation entry has an error (not simulated), so its stock
+    // is never ready, though the computation is done (CodeRabbit on #252).
+    const Uuid profile = ops[2];
     observe = nullptr;
+    probe.modify("Profile without a tool", [&](document::Project& p) {
+        for (document::Operation& o : p.setups.front().operations) {
+            if (o.id == profile) {
+                o.toolId.reset();
+            }
+        }
+    });
+    const auto failedOne = [&] {
+        const auto now = states();
+        return now[0] == Stock::Ready && now[1] == Stock::Ready && now[2] == Stock::Failed;
+    };
+    expect(pump(
+               600000, [&] { return !sim.computingStock() && failedOne(); }, [] {}),
+           "Profile without a tool: Face top and Pocket ready, Profile not simulated (" +
+               describe(states()) + ")");
+    expect(tip(2).contains(QStringLiteral("Not simulated")),
+           "Profile without a tool: its tooltip says it was not simulated");
+    expect(!setupLine().contains(QStringLiteral("stock")),
+           "Profile without a tool: nothing extra on the setup's line once done (" +
+               setupLine().toStdString() + ")");
     QObject::disconnect(observing);
     std::printf("%s\n", failed == 0 ? "tree stock test passed" : "FAILED");
     return failed == 0 ? 0 : 1;

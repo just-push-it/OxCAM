@@ -1152,20 +1152,45 @@ std::map<Uuid, SimulationPanel::StockProgress> SimulationPanel::stockProgress() 
         if (steps.empty()) {
             continue;
         }
-        const std::vector<std::string> keys = document::stockInputKeys(*doc, setup, options);
         // How many steps (from the first) have their stock computed.
         std::size_t done = 0;
+        // Operations not simulated (their entry has an error) among those: never ready.
+        std::set<Uuid> failed;
+        const auto addFailed = [&](const document::SetupSimulation& s, std::size_t count) {
+            for (std::size_t i = 0; i < std::min(count, s.operations.size()); ++i) {
+                if (!s.operations[i].error.empty()) {
+                    failed.insert(s.operations[i].operationId);
+                }
+            }
+        };
         // Complete: a whole simulation kept here, or in the local cache.
         const std::string whole = wholeKey(*doc, setup);
         const auto completed = completed_.find(setup.id);
-        const bool complete =
-            (completed != completed_.end() && completed->second == whole) ||
-            std::any_of(recent_.begin(), recent_.end(), [&](const Recent& r) {
-                return r.setupId == setup.id && !r.lastOperation && r.key == whole;
-            });
-        if (complete || keys.size() != steps.size() + 1) {
-            done = complete ? steps.size() : 0;
-        } else {
+        const auto recentWhole = std::find_if(recent_.begin(), recent_.end(), [&](const Recent& r) {
+            return r.setupId == setup.id && !r.lastOperation && r.key == whole;
+        });
+        const bool complete = (completed != completed_.end() && completed->second == whole) ||
+                              recentWhole != recent_.end();
+        // The stock keys are only compared while the setup is not complete. They come from the
+        // same inputs as its whole key: kept while that is unchanged.
+        const std::vector<std::string>* keysPtr = nullptr;
+        if (!complete) {
+            auto& cached = stockKeys_[setup.id];
+            if (cached.first != whole || cached.second.empty()) {
+                cached = {whole, document::stockInputKeys(*doc, setup, options)};
+            }
+            keysPtr = &cached.second;
+        }
+        if (complete) {
+            done = steps.size();
+            if (recentWhole != recent_.end()) {
+                addFailed(*recentWhole->sim, steps.size());
+            } else if (const auto f = completedFailed_.find(setup.id);
+                       f != completedFailed_.end()) {
+                failed = f->second;
+            }
+        } else if (keysPtr->size() == steps.size() + 1) {
+            const std::vector<std::string>& keys = *keysPtr;
             const auto validSteps = [&](const document::SetupSimulation& s) {
                 if (s.setupId != setup.id || s.initialKey != keys.front()) {
                     return std::size_t{0};
@@ -1177,19 +1202,30 @@ std::map<Uuid, SimulationPanel::StockProgress> SimulationPanel::stockProgress() 
                 }
                 return std::size_t{0};
             };
+            // The simulation that has the most steps' stock gives which of them failed.
+            const document::SetupSimulation* best = nullptr;
+            const auto consider = [&](const document::SetupSimulation& s) {
+                if (const std::size_t n = validSteps(s); n > done) {
+                    done = n;
+                    best = &s;
+                }
+            };
             for (const Recent& r : recent_) {
                 if (r.setupId == setup.id) {
-                    done = std::max(done, validSteps(*r.sim));
+                    consider(*r.sim);
                 }
             }
             if (sim_ && !simForgotten_) {
-                done = std::max(done, validSteps(*sim_));
+                consider(*sim_);
             }
             if (const auto it = partials_.find(setup.id); it != partials_.end() && it->second) {
-                done = std::max(done, validSteps(*it->second));
+                consider(*it->second);
             }
             if (simRunning_ && simSofar_ && simSofar_->setupId == setup.id) {
-                done = std::max(done, validSteps(*simSofar_));
+                consider(*simSofar_);
+            }
+            if (best) {
+                addFailed(*best, done);
             }
         }
         // Being worked out now, or to be.
@@ -1217,7 +1253,15 @@ std::map<Uuid, SimulationPanel::StockProgress> SimulationPanel::stockProgress() 
         if (running && done < steps.size()) {
             out[setup.operations[steps[done].operation].id] = StockProgress::Computing;
         }
+        // Not simulated: its stock is not ready, however far the steps after it have got.
+        for (const Uuid& id : failed) {
+            if (const auto it = out.find(id); it != out.end()) {
+                it->second = StockProgress::Failed;
+            }
+        }
     }
+    // The keys of setups gone.
+    std::erase_if(stockKeys_, [&](const auto& k) { return !doc->project().findSetup(k.first); });
     return out;
 }
 
@@ -3000,6 +3044,7 @@ void SimulationPanel::forgetSimulations(const Uuid& setupId) {
         prepareCancel_->requestCancel();
     }
     std::erase_if(completed_, [&](const auto& c) { return affected.contains(c.first); });
+    std::erase_if(completedFailed_, [&](const auto& c) { return affected.contains(c.first); });
     if (sim_ && affected.contains(sim_->setupId)) {
         simKey_.clear(); // no longer valid: Simulate works it out again
         simForgotten_ = true;
@@ -3202,6 +3247,13 @@ void SimulationPanel::remember(Recent entry) {
     });
     if (!entry.lastOperation) {
         completed_[entry.setupId] = entry.key;
+        std::set<Uuid>& failed = completedFailed_[entry.setupId];
+        failed.clear();
+        for (const document::OperationSimulation& o : entry.sim->operations) {
+            if (!o.error.empty()) {
+                failed.insert(o.operationId);
+            }
+        }
     }
     recent_.push_front(std::move(entry));
     if (recent_.size() > kRecent) {
@@ -3268,6 +3320,8 @@ void SimulationPanel::closeDocument() {
     prepareTimer_->stop();
     partials_.clear();
     completed_.clear();
+    completedFailed_.clear();
+    stockKeys_.clear();
     closeSimulation();
     emit stockProgressChanged();
 }

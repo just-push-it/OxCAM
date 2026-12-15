@@ -103,8 +103,9 @@ public:
     /// Where an operation's in-process stock has got (#251): computed (in a simulation kept
     /// here, or complete in the local cache), being computed now (the first one not computed of
     /// the setup being worked out), waiting (its setup is queued, waits for its toolpaths or is
-    /// being worked out), or not computed (and not to be, as things are: a computation failed).
-    enum class StockProgress { NotComputed, Waiting, Computing, Ready };
+    /// being worked out), not computed (and not to be, as things are: a computation failed), or
+    /// failed (its entry in the simulation has an error, so it was not simulated: not ready).
+    enum class StockProgress { NotComputed, Waiting, Computing, Ready, Failed };
     /// Of every enabled operation of the document's setups (an operation in a pattern folder is
     /// ready once its last instance is). stockProgressChanged() says when it may have changed.
     std::map<Uuid, StockProgress> stockProgress() const;
@@ -359,6 +360,13 @@ private:
     /// simulation go: it is complete, and read back from the local cache when the preview asks
     /// for it (not worked out again by the background).
     std::map<Uuid, std::string> completed_;
+    /// Per setup, the operations whose entry in that whole simulation has an error (not
+    /// simulated): stockProgress() never counts their stock as ready (#251).
+    std::map<Uuid, std::set<Uuid>> completedFailed_;
+    /// Per setup, its stock keys (stockInputKeys) and the whole key they were worked out with
+    /// (wholeKey, from the same inputs): stockProgress() asks on every change, and working them
+    /// out hashes a longer text for each step (#251).
+    mutable std::map<Uuid, std::pair<std::string, std::vector<std::string>>> stockKeys_;
     /// Where the running computation leaves its operations done so far, taken every
     /// prepareTimer_ tick (takePartial).
     std::shared_ptr<PartialSlot> prepareSlot_;

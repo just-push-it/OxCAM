@@ -1694,6 +1694,7 @@ void MainWindow::refreshStockStates() {
             states[id] = progress == Progress::Ready       ? State::Ready
                          : progress == Progress::Computing ? State::Computing
                          : progress == Progress::Waiting   ? State::Waiting
+                         : progress == Progress::Failed    ? State::Failed
                                                            : State::NotComputed;
         }
     }
@@ -1879,6 +1880,9 @@ ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) co
             text = tr("Waiting (operation %1 of %2)").arg(place).arg(count);
             break;
         }
+        case State::Failed:
+            text = tr("Not simulated (see the simulation)");
+            break;
         case State::NotComputed:
         case State::Unknown:
             text = tr("Not computed");

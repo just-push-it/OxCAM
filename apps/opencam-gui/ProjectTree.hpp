@@ -68,11 +68,12 @@ public:
     void setOperationState(std::function<OperationState(const Uuid&)> state);
     /// The in-process stock state of an operation (#251), drawn into its toolpath state's icon
     /// when the toolpath is ready: a filled check once its stock is computed, an outlined one
-    /// while it is not (Waiting, NotComputed), with a turning arc while it is being computed.
+    /// while it is not (Waiting, NotComputed, Failed: not simulated, its entry has an error),
+    /// with a turning arc while it is being computed.
     /// Unknown (a disabled operation, no stock): the icon as the toolpath state alone gives it.
     /// A setup's line shows how many of its operations' stocks are ready while any is computed
     /// or waits ("· stock 1/3").
-    enum class StockState { Unknown, NotComputed, Waiting, Computing, Ready };
+    enum class StockState { Unknown, NotComputed, Waiting, Computing, Ready, Failed };
     void setStockState(std::function<StockState(const Uuid&)> state);
     /// What an operation's line shows of its toolpath: the estimated run time after its name
     /// ("3D Rough (1:12)"), and a rich tooltip on hover.
