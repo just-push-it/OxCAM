@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // A turned thread and a drilled bore ahead of a live tool's milling, at a fine resolution (#281):
-// each operation's stock is kept as dexels, threads included, and that must stay quick, report
-// its progress and stop when cancelled.
+// each operation's stock is kept as dexels, threads included, and that must fit in the tests'
+// memory cap, report its progress and stop when cancelled. Run alone, not discovered
+// (tests/unit/document/CMakeLists.txt).
 
 #include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
@@ -30,6 +31,21 @@ using namespace ocam::document;
 namespace {
 
 using Clock = std::chrono::steady_clock;
+
+// Wall-clock bounds say nothing under a sanitizer (several times slower, on shared runners): there
+// the checks of work done stand alone. Elsewhere the bounds are generous; the memory cap
+// (tests/support/MemoryCap.cpp) is what catches the blow-up of #281.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+constexpr bool kTimed = false;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+constexpr bool kTimed = false;
+#else
+constexpr bool kTimed = true;
+#endif
+#else
+constexpr bool kTimed = true;
+#endif
 
 double secondsSince(Clock::time_point t0) {
     return std::chrono::duration<double>(Clock::now() - t0).count();
@@ -97,6 +113,9 @@ public:
         if (stages.empty() || stages.back() != stage) {
             stages.emplace_back(stage);
         }
+        if (cancelled && stage != cancelAt_) {
+            afterCancel.emplace_back(stage);
+        }
         if (cancel_ && !cancelled && stage == cancelAt_) {
             cancel_->requestCancel();
             cancelled = Clock::now();
@@ -106,6 +125,7 @@ public:
     bool backwards = false;
     std::vector<std::string> stages;
     std::optional<Clock::time_point> cancelled;
+    std::vector<std::string> afterCancel; ///< Stages reported after the cancelled one.
 
 private:
     CancelToken* cancel_;
@@ -129,9 +149,11 @@ TEST_CASE("a turned thread and a bore before a live tool mills simulate quickly 
     const double seconds = secondsSince(t0);
     INFO("simulated in " << seconds << " s");
     // Before #281 the stock after the bore, threads stamped on through a surface mesh of the
-    // whole stock, did not fit in the tests' 8 GB; it now takes about 30 s (a 2026 desktop,
-    // RelWithDebInfo).
-    CHECK(seconds < 90.0);
+    // whole stock, did not fit in the tests' 8 GB. It now takes about 30 s on a 2026 desktop
+    // (RelWithDebInfo); 125 s under ASan on a CI runner.
+    if (kTimed) {
+        CHECK(seconds < 240.0);
+    }
     REQUIRE(sim.operations.size() == 12);
     for (const auto& op : sim.operations) {
         INFO(op.name << ": " << op.error);
@@ -163,8 +185,19 @@ TEST_CASE("a lathe simulation stops soon after it is cancelled (#281)",
     // Cancelled as the operation after the thread starts: its stock as dexels, threads included,
     // is what took the time.
     Recorder progress(&f.cancel, "Simulating 'Bore'");
+    std::size_t doneAfterCancel = 0;
+    options.operationDone = [&](const SetupSimulation&) {
+        if (progress.cancelled) {
+            ++doneAfterCancel;
+        }
+    };
     CHECK_THROWS_AS(simulateSetup(f.doc, f.setup().id, options, f.cancel, progress),
                     OperationCancelled);
     REQUIRE(progress.cancelled);
-    CHECK(secondsSince(*progress.cancelled) < 2.0);
+    // It stops within the operation: that one is not finished, and nothing after it starts.
+    CHECK(doneAfterCancel == 0);
+    CHECK(progress.afterCancel.empty());
+    if (kTimed) {
+        CHECK(secondsSince(*progress.cancelled) < 10.0);
+    }
 }
