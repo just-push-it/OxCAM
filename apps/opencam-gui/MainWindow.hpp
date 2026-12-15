@@ -298,6 +298,12 @@ private:
     /// time, moves, warnings or why it has no toolpath).
     ProjectTree::OperationInfo operationInfo(const Uuid& operationId) const;
     ProjectTree::OperationState toolpathState(const Uuid& operationId) const;
+    /// The in-process stock state of each enabled operation (#251), as the simulation panel last
+    /// said (refreshStockStates); the tree's icons and tooltips show it.
+    std::map<Uuid, ProjectTree::StockState> stockStates_;
+    /// Takes the stock states from the simulation panel, and refreshes the tree when they
+    /// changed.
+    void refreshStockStates();
     /// The earlier operations of its setup an operation waits for (#200): it depends on the
     /// in-process stock before it (document::dependsOnStockBefore) and their toolpaths are
     /// still to come. Empty when it does not wait.

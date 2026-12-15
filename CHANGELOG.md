@@ -15,6 +15,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   again. A click outside the 3D view (the project tree, a menu, a dialog…) does the same, and
   clears the view's selection, so no faces or edges stay highlighted there. A click in the
   property panel clears the selection but leaves picking on; clicks in the view change neither.
+- The **project tree** shows how far each operation's **in-process stock** has got: a filled
+  check when its stock is ready, an outlined check while it waits, and an outlined check with a
+  small turning ring while it is computed. The setup's line adds "· stock 5/14" until every
+  operation's stock is ready, and an operation's tooltip says "In-process stock: Ready",
+  "Computing…" or "Waiting (operation 6 of 14)". After an edit only the operations it changed go
+  back. Warnings and errors keep their icons (#251)
 
 ## 0.4.0
 
