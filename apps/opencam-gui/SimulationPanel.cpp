@@ -338,14 +338,19 @@ void trimSimulationCache() {
     }
 }
 
-class AtomicProgress final : public ProgressSink {
+template <typename Run> class AtomicProgress final : public ProgressSink {
 public:
-    explicit AtomicProgress(std::shared_ptr<std::atomic<double>> value)
-        : value_(std::move(value)) {}
-    void report(double fraction, std::string_view /*stage*/) override { value_->store(fraction); }
+    explicit AtomicProgress(std::shared_ptr<Run> value) : value_(std::move(value)) {}
+    void report(double fraction, std::string_view stage) override {
+        value_->fraction.store(fraction);
+        if (!stage.empty()) {
+            std::lock_guard lock(value_->mutex);
+            value_->stage = stage;
+        }
+    }
 
 private:
-    std::shared_ptr<std::atomic<double>> value_;
+    std::shared_ptr<Run> value_;
 };
 
 /// A legend entry: the colour and what it stands for. The colour stays with the first word; a
@@ -779,7 +784,14 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     connect(playTimer_, &QTimer::timeout, this, &SimulationPanel::playTick);
     connect(progressTimer_, &QTimer::timeout, this, [this] {
         if (simProgress_) {
-            progress_->setValue(static_cast<int>(simProgress_->load() * 1000.0));
+            progress_->setValue(static_cast<int>(simProgress_->fraction.load() * 1000.0));
+            // What it is at, under what it is simulating: it moves on while an operation is
+            // simulated (#281).
+            const QString stage = QString::fromStdString(simProgress_->currentStage());
+            if (simRunning_ && !stage.isEmpty() && stage != simStage_) {
+                simStage_ = stage;
+                setStatus(simStatus_ + QLatin1Char('\n') + stage);
+            }
         }
         updatePreviewBusy();
     });
@@ -927,7 +939,9 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
         simCancel_ = prepareCancel_;
         simProgress_ = prepareProgress_;
         progressTimer_->start();
-        setStatus(tr("Simulating %1…").arg(QString::fromStdString(setup->name)));
+        simStatus_ = tr("Simulating %1…").arg(QString::fromStdString(setup->name));
+        simStage_.clear();
+        setStatus(simStatus_);
         rebuildControls();
         updatePreviewBusy();
         return;
@@ -949,10 +963,12 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
     simSofar_.reset();
     auto cancel = std::make_shared<CancelToken>();
     simCancel_ = cancel;
-    simProgress_ = std::make_shared<std::atomic<double>>(0.0);
+    simProgress_ = std::make_shared<RunProgress>();
     progress_->setValue(0);
     progressTimer_->start();
-    setStatus(tr("Simulating %1…").arg(QString::fromStdString(setup->name)));
+    simStatus_ = tr("Simulating %1…").arg(QString::fromStdString(setup->name));
+    simStage_.clear();
+    setStatus(simStatus_);
     rebuildControls();
     updatePreviewBusy();
 
@@ -1331,7 +1347,7 @@ void SimulationPanel::startNextPrepare() {
         prepareEpoch_ = context->epoch;
         auto cancel = std::make_shared<CancelToken>();
         prepareCancel_ = cancel;
-        prepareProgress_ = std::make_shared<std::atomic<double>>(0.0);
+        prepareProgress_ = std::make_shared<RunProgress>();
         auto progressValue = prepareProgress_;
         struct Result {
             std::shared_ptr<const document::SetupSimulation> sim;
@@ -2539,11 +2555,12 @@ void SimulationPanel::updatePreviewBusy() {
     // its frame is drawn (#240).
     QString text;
     if (!dockShown_ && !suppressed_ && previewWaiting()) {
-        const std::shared_ptr<std::atomic<double>> progress =
+        const std::shared_ptr<RunProgress> progress =
             simRunning_ && simRunSetup_ == previewSetup_        ? simProgress_
             : prepareRunning_ && prepareSetup_ == previewSetup_ ? prepareProgress_
                                                                 : nullptr;
-        text = progress ? tr("Updating in-process stock… %1%").arg(qRound(progress->load() * 100.0))
+        text = progress ? tr("Updating in-process stock… %1%")
+                              .arg(qRound(progress->fraction.load() * 100.0))
                         : tr("Updating in-process stock…");
     }
     if (text != previewBusyText_) {

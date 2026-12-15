@@ -9,6 +9,8 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/geom2d/Clip.hpp>
 
+#include <tbb/parallel_for.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -707,7 +709,7 @@ namespace {
 /// crossing it are filled again, and only those whose material changed are written (so the
 /// others keep the tiles they share with a snapshot).
 void fillRevolved(DexelGrid& g, const std::vector<std::vector<Vec2>>& loops,
-                  const geom2d::Aabb2* window) {
+                  const geom2d::Aabb2* window, CancelToken* cancel = nullptr) {
     const int axis = g.axis();
     const int nu = g.nu();
     const int nv = g.nv();
@@ -724,6 +726,9 @@ void fillRevolved(DexelGrid& g, const std::vector<std::vector<Vec2>>& loops,
         const Edges edges = window ? edgesOf(loops, 1, window->min.y() - h, window->max.y() + h)
                                    : edgesOf(loops, 1, -kAll, kAll);
         for (int j = 0; j < nv; ++j) {
+            if (cancel) {
+                cancel->throwIfCancelled();
+            }
             for (int i = 0; i < nu; ++i) {
                 const double rho = std::hypot(g.u(i), g.v(j));
                 if (window && (rho < window->min.y() - h || rho > window->max.y() + h)) {
@@ -755,6 +760,9 @@ void fillRevolved(DexelGrid& g, const std::vector<std::vector<Vec2>>& loops,
         annuli[static_cast<std::size_t>(k)] = scan(edges, 0, zIsV ? g.v(k) : g.u(k));
     }
     for (int j = zIsV ? k0 : 0; j <= (zIsV ? k1 : nv - 1); ++j) {
+        if (cancel) {
+            cancel->throwIfCancelled();
+        }
         for (int i = zIsV ? 0 : k0; i <= (zIsV ? nu - 1 : k1); ++i) {
             const double c = zIsV ? g.u(i) : g.v(j);
             if (window && std::abs(c) > window->max.y() + h) {
@@ -791,7 +799,8 @@ void fillRevolved(DexelGrid& g, const std::vector<std::vector<Vec2>>& loops,
 
 } // namespace
 
-Stock Stock::fromRevolvedProfile(const geom2d::Regions& profile, double resolution, bool triDexel) {
+Stock Stock::fromRevolvedProfile(const geom2d::Regions& profile, double resolution, bool triDexel,
+                                 CancelToken* cancel) {
     if (resolution <= 0.0) {
         throw Error(ErrorCode::InvalidArgument, "simulation resolution must be positive");
     }
@@ -822,7 +831,7 @@ Stock Stock::fromRevolvedProfile(const geom2d::Regions& profile, double resoluti
         const int nu = std::max(1, static_cast<int>(std::ceil(size[ua] / resolution)));
         const int nv = std::max(1, static_cast<int>(std::ceil(size[va] / resolution)));
         DexelGrid g(axis, s.bounds_.min[ua], s.bounds_.min[va], resolution, nu, nv);
-        fillRevolved(g, loops, nullptr);
+        fillRevolved(g, loops, nullptr, cancel);
         s.grids_[static_cast<std::size_t>(axis)] = std::move(g);
     }
     return s;
@@ -924,10 +933,16 @@ void cutHole(DexelGrid& g, const LatheHoleCut& hole) {
 }
 
 /// What a stock's cuts take off dexels. A thread by its mesh, which has no seam to lose rays on.
-void applyLatheCuts(Stock& stock, const LatheStock& lathe) {
+void applyLatheCuts(Stock& stock, const LatheStock& lathe, CancelToken* cancel) {
+    const auto stopIfCancelled = [&] {
+        if (cancel) {
+            cancel->throwIfCancelled();
+        }
+    };
     for (int axis = 0; axis < 3; ++axis) {
         if (stock.triDexel() || axis == 2) {
             for (const LatheHoleCut& hole : lathe.holes()) {
+                stopIfCancelled();
                 cutHole(stock.grid(axis), hole);
             }
         }
@@ -943,6 +958,7 @@ void applyLatheCuts(Stock& stock, const LatheStock& lathe) {
     const DisplayMesh shown = latheStockMesh(
         threads, std::min(0.005, 0.1 * resolution), [](const Vec2&, const Vec2&) { return Rgb{}; },
         [](bool, int) { return Rgb{}; });
+    stopIfCancelled();
     geom3d::Mesh mesh;
     mesh.vertices.reserve(shown.positions.size());
     for (const auto& p : shown.positions) {
@@ -952,18 +968,24 @@ void applyLatheCuts(Stock& stock, const LatheStock& lathe) {
     for (std::size_t k = 0; k + 2 < shown.indices.size(); k += 3) {
         mesh.triangles.push_back({shown.indices[k], shown.indices[k + 1], shown.indices[k + 2]});
     }
-    const Stock aligned =
-        resampleStock(Stock::fromMesh(mesh, mesh.bounds(), resolution, stock.triDexel()),
-                      Transform3::Identity(), stock);
+    // Filled straight on the stock's own rays: no grid of its own to resample from, which meant a
+    // surface mesh of the whole stock at its resolution and ran out of memory (#281).
     for (int axis = 0; axis < 3; ++axis) {
         if (!stock.triDexel() && axis != 2) {
             continue;
         }
         DexelGrid& grid = stock.grid(axis);
+        if (grid.isEmpty()) {
+            continue;
+        }
+        stopIfCancelled();
+        DexelGrid threaded(axis, grid.u0(), grid.v0(), grid.spacing(), grid.nu(), grid.nv());
+        threaded.fillFromMesh(mesh);
         for (int j = 0; j < grid.nv(); ++j) {
+            stopIfCancelled();
             for (int i = 0; i < grid.nu(); ++i) {
-                if (!grid.ray(i, j).empty() && grid.ray(i, j) != aligned.grid(axis).ray(i, j)) {
-                    grid.mutableRay(i, j) = intersect(grid.ray(i, j), aligned.grid(axis).ray(i, j));
+                if (!grid.ray(i, j).empty() && grid.ray(i, j) != threaded.ray(i, j)) {
+                    grid.mutableRay(i, j) = intersect(grid.ray(i, j), threaded.ray(i, j));
                 }
             }
         }
@@ -972,15 +994,16 @@ void applyLatheCuts(Stock& stock, const LatheStock& lathe) {
 
 } // namespace
 
-Stock latheStockDexels(const LatheStock& stock, double resolution, bool triDexel) {
-    Stock out = Stock::fromRevolvedProfile(stock.profile(), resolution, triDexel);
+Stock latheStockDexels(const LatheStock& stock, double resolution, bool triDexel,
+                       CancelToken* cancel) {
+    Stock out = Stock::fromRevolvedProfile(stock.profile(), resolution, triDexel, cancel);
     if (stock.hasCuts()) {
-        applyLatheCuts(out, stock);
+        applyLatheCuts(out, stock, cancel);
     }
     return out;
 }
 
-void clipToLathe(Stock& stock, const LatheStock& lathe) {
+void clipToLathe(Stock& stock, const LatheStock& lathe, CancelToken* cancel) {
     const auto loops = loopsOf(lathe.profile(), 1e-3);
     for (int axis = 0; axis < 3; ++axis) {
         if (!stock.triDexel() && axis != 2) {
@@ -988,8 +1011,11 @@ void clipToLathe(Stock& stock, const LatheStock& lathe) {
         }
         DexelGrid& grid = stock.grid(axis);
         DexelGrid shape(axis, grid.u0(), grid.v0(), grid.spacing(), grid.nu(), grid.nv());
-        fillRevolved(shape, loops, nullptr);
+        fillRevolved(shape, loops, nullptr, cancel);
         for (int j = 0; j < grid.nv(); ++j) {
+            if (cancel) {
+                cancel->throwIfCancelled();
+            }
             for (int i = 0; i < grid.nu(); ++i) {
                 const IntervalList& ray = grid.ray(i, j);
                 if (ray.empty() || ray == shape.ray(i, j)) {
@@ -1003,7 +1029,118 @@ void clipToLathe(Stock& stock, const LatheStock& lathe) {
         }
     }
     if (lathe.hasCuts()) {
-        applyLatheCuts(stock, lathe);
+        applyLatheCuts(stock, lathe, cancel);
+    }
+}
+
+namespace {
+
+/// clipTurned's rays along the spindle axis: each crossing the radii that changed is clipped to
+/// the profile between the Z where it changed (and kept as it is beyond), a tile row per task.
+/// They cross the whole stock, so refilling them, as the other two grids are, would take most of a
+/// frame.
+void clipTurnedAlongZ(DexelGrid& grid, const std::vector<std::vector<Vec2>>& loops,
+                      const geom2d::Aabb2& window, CancelToken* cancel) {
+    const double h = grid.spacing();
+    const double r0 = window.min.y() - h;
+    const double r1 = window.max.y() + h;
+    const auto z0 = static_cast<float>(window.min.x() - h);
+    const auto z1 = static_cast<float>(window.max.x() + h);
+    constexpr float kFar = std::numeric_limits<float>::max();
+    const Edges edges = edgesOf(loops, 1, r0, r1);
+    tbb::parallel_for(0, grid.tileRows(), [&](int tj) {
+        if (cancel) {
+            cancel->throwIfCancelled();
+        }
+        // Rays of this tile row only: each task clones its own tiles.
+        const int j1 = std::min(grid.nv(), (tj + 1) * DexelGrid::kTile);
+        for (int j = tj * DexelGrid::kTile; j < j1; ++j) {
+            for (int i = 0; i < grid.nu(); ++i) {
+                const double rho = std::hypot(grid.u(i), grid.v(j));
+                const IntervalList& ray = grid.ray(i, j);
+                if (rho < r0 || rho > r1 || ray.empty()) {
+                    continue;
+                }
+                IntervalList keep{{-kFar, z0}};
+                for (const auto& [a, b] : scan(edges, 1, rho)) {
+                    const float lo = std::max(static_cast<float>(a), z0);
+                    const float hi = std::min(static_cast<float>(b), z1);
+                    if (lo >= hi) {
+                        continue;
+                    }
+                    if (lo <= keep.back().hi) {
+                        keep.back().hi = std::max(keep.back().hi, hi);
+                    } else {
+                        keep.push_back({lo, hi});
+                    }
+                }
+                if (z1 <= keep.back().hi) {
+                    keep.back().hi = kFar;
+                } else {
+                    keep.push_back({z1, kFar});
+                }
+                IntervalList left = intersect(ray, keep);
+                if (left != ray) {
+                    grid.mutableRay(i, j) = std::move(left);
+                }
+            }
+        }
+    });
+}
+
+} // namespace
+
+void clipTurned(Stock& stock, const LatheStock& before, const LatheStock& after,
+                CancelToken* cancel) {
+    if (after.threads().size() != before.threads().size() ||
+        after.holes().size() != before.holes().size()) {
+        clipToLathe(stock, after, cancel); // cut since: all of it again
+        return;
+    }
+    geom2d::Aabb2 window;
+    for (const geom2d::Region& r : geom2d::subtract(before.profile(), after.profile(), {1e-4})) {
+        window.extend(r.bounds());
+    }
+    if (window.isEmpty()) {
+        return;
+    }
+    const auto loops = loopsOf(after.profile(), 1e-3);
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!stock.triDexel() && axis != 2) {
+            continue;
+        }
+        DexelGrid& grid = stock.grid(axis);
+        if (axis == 2) {
+            clipTurnedAlongZ(grid, loops, window, cancel);
+            continue;
+        }
+        // The stock's own rays, the profile's where it changed: elsewhere the stock is inside it.
+        DexelGrid shape = grid;
+        fillRevolved(shape, loops, &window, cancel);
+        for (int tj = 0; tj < grid.tileRows(); ++tj) {
+            if (cancel) {
+                cancel->throwIfCancelled();
+            }
+            for (int ti = 0; ti < grid.tileColumns(); ++ti) {
+                if (shape.tileId(ti, tj) == grid.tileId(ti, tj)) {
+                    continue; // not refilled
+                }
+                const int j1 = std::min(grid.nv(), (tj + 1) * DexelGrid::kTile);
+                const int i1 = std::min(grid.nu(), (ti + 1) * DexelGrid::kTile);
+                for (int j = tj * DexelGrid::kTile; j < j1; ++j) {
+                    for (int i = ti * DexelGrid::kTile; i < i1; ++i) {
+                        const IntervalList& ray = grid.ray(i, j);
+                        if (ray.empty() || ray == shape.ray(i, j)) {
+                            continue;
+                        }
+                        IntervalList left = intersect(ray, shape.ray(i, j));
+                        if (left != ray) {
+                            grid.mutableRay(i, j) = std::move(left);
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

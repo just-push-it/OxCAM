@@ -24,8 +24,10 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
+#include <string>
 #include <vector>
 
 class QCheckBox;
@@ -372,11 +374,22 @@ private:
     void stopInvalidPrepare();
     /// The ray spacing changed (resolutionMm_): every stock is another one, worked out again.
     void resolutionChanged();
+    /// A background computation's progress, written on its thread and read on the GUI's: how far
+    /// it is, and the stage it is at (the operation it simulates, #281).
+    struct RunProgress {
+        std::atomic<double> fraction{0.0};
+        std::mutex mutex;
+        std::string stage;
+        std::string currentStage() {
+            std::lock_guard lock(mutex);
+            return stage;
+        }
+    };
     bool prepareRunning_ = false;
     Uuid prepareSetup_;
     std::string prepareKey_;
     std::shared_ptr<CancelToken> prepareCancel_;
-    std::shared_ptr<std::atomic<double>> prepareProgress_;
+    std::shared_ptr<RunProgress> prepareProgress_;
     bool prepareAdopted_ = false;
     Transform3 prepareWcs_ = Transform3::Identity();
     void startNextPrepare();
@@ -398,7 +411,10 @@ private:
     Uuid simRunSetup_;
     std::string simRunKey_;
     std::shared_ptr<CancelToken> simCancel_;
-    std::shared_ptr<std::atomic<double>> simProgress_;
+    std::shared_ptr<RunProgress> simProgress_;
+    /// What the status says while it runs ("Simulating <setup>…"), above the stage it is at.
+    QString simStatus_;
+    QString simStage_;
     /// The operations done so far of the user's simulation running (not one adopted from the
     /// background, which publishes to partials_): what stockProgress() counts as computed while
     /// it runs (#251).

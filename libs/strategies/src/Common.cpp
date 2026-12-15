@@ -1265,19 +1265,8 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
     for (const char* id : {"drill", "tap", "threadmill", "bore"}) {
         find(id).geometry = GeometryUse::Holes;
     }
-    // On a lathe (the panel shows it there only), what turns. The operation takes its tool's
-    // Live tool when it gets the tool (document::assignTool); nothing else picks it.
-    for (const char* id : {"drill", "tap", "bore"}) {
-        auto& params = find(id).params;
-        params.insert(params.begin(),
-                      on(ParamPlace::Cutting,
-                         flag(std::string(kLiveToolKey), "Live tool", false,
-                              "On a lathe: the tool turns itself, with the part standing still, "
-                              "on or off the spindle's axis, if the machine has live tooling. "
-                              "Off: the spindle turns the part against the tool, on the "
-                              "spindle's axis only. Set from the tool's Live tool when the "
-                              "operation takes the tool.")));
-    }
+    // On a lathe what turns, for drilling, tapping and boring, is the tool's own Live tool
+    // setting (tooling::isLive, DL-0097): no parameter of the operation's.
     // On a lathe (the panel shows them there only), how a live tool goes around what it cuts.
     for (StrategyInfo& s : all) {
         if (s.id.starts_with("turn_") || s.id == "bar_pull" || s.id == "spindle_transfer" ||
@@ -1295,11 +1284,8 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
                                     "On a lathe's face: where C stands while X, Y and Z move. "
                                     "Across the part the tool's direction sets it."),
                               "live_axes", {"y"});
-        if (s.id == "bore") {
-            axes = when(std::move(axes), std::string(kLiveToolKey), {"on"});
-        }
-        const auto at = s.params.begin() + (s.id == "bore" ? 1 : 0);
-        s.params.insert(s.params.insert(at, std::move(heldC)), std::move(axes));
+        // A bore's are shown with a live tool only (the panel asks its tool).
+        s.params.insert(s.params.insert(s.params.begin(), std::move(heldC)), std::move(axes));
     }
     for (const char* id : {"zlevel_rough", "parallel3d", "waterline3d", "contour3d", "flat3d",
                            "pencil3d", "steep_shallow3d"}) {

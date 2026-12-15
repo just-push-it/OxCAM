@@ -8,8 +8,10 @@
 #include "HolesThatFit.hpp"
 #include "TestProject.hpp"
 
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/Simulate.hpp>
 #include <ocam/document/SimulationCache.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -27,6 +29,8 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 using namespace ocam;
@@ -245,13 +249,15 @@ TEST_CASE("what a lathe cannot do on its axis is refused", "[document][lathe][ho
                    {drill(2, 16.0),
                     document::testing::withPreset(tooling::makeFlatEndMill(3, 10.0, 20.0, 60.0))});
     SECTION("thread milling, on a machine without live tooling") {
-        CHECK_THROWS_WITH(f.generate(f.add("threadmill", 0)), ContainsSubstring("live tooling"));
+        CHECK_THROWS_WITH(f.generate(f.add("threadmill", 1)), ContainsSubstring("live tooling"));
+        // With a static tool it is the tool that is refused first (DL-0097).
+        CHECK_THROWS_WITH(f.generate(f.add("threadmill", 0)), ContainsSubstring("not a live tool"));
     }
     SECTION("helical boring") {
         CHECK_THROWS_WITH(f.generate(f.add("bore", 1)), ContainsSubstring("live tooling"));
     }
-    SECTION("a mill in a drilling operation") {
-        CHECK_THROWS_WITH(f.generate(f.add("drill", 1)), ContainsSubstring("needs a drill"));
+    SECTION("a mill in a drilling operation: always live, so not on the spindle's axis") {
+        CHECK_THROWS_WITH(f.generate(f.add("drill", 1)), ContainsSubstring("no live tooling"));
     }
     SECTION("selected faces") {
         const Uuid id = f.add("drill", 0);
@@ -790,9 +796,10 @@ struct LiveFixture {
         ::ocam::test::edit(doc).modify("machine",
                                        [&](Project& p) { p.setups.front().machine = id; });
     }
+    /// The Live tool of operation k's tool: what turns is the tool's (DL-0097).
     void live(std::size_t k, bool value) {
         ::ocam::test::edit(doc).modify("live tool", [&](Project& p) {
-            p.setups.front().operations[k].parameters["live_tool"] = value;
+            p.tools.findTool(*p.setups.front().operations[k].toolId)->live = value;
         });
     }
 };
@@ -828,7 +835,7 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
         }
         CHECK(feeds);
     }
-    SECTION("the choice is the operation's: nothing makes it") {
+    SECTION("the choice is the tool's: nothing makes it") {
         // Set to the spindle, a hole off the axis is refused, naming the setting.
         ::ocam::test::edit(f.doc).modify("faces", [&](Project& p) {
             Operation& op = p.setups.front().operations[kCross];
@@ -872,6 +879,7 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
     SECTION("a live tool taps") {
         tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 8, 7.0);
         tap.mill.threadPitch = 1.0;
+        tap.live = true;
         ::ocam::test::edit(f.doc).modify("tap", [&](Project& p) {
             p.tools.tools.push_back(tap);
             Operation op;
@@ -879,7 +887,7 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
             op.type = "tap";
             op.toolId = tap.id;
             op.presetId = tap.presets.front().id;
-            op.parameters = Json{{"live_tool", true}};
+            op.parameters = Json::object();
             op.heights = defaultHeights(op);
             p.setups.front().operations.push_back(op);
         });
@@ -905,13 +913,15 @@ TEST_CASE("the spindle drills on its axis; a live tool only the holes selected",
     centre.presets = {tooling::defaultPreset(centre)};
     const auto onAxis = [&](LiveFixture& g, bool live) {
         ::ocam::test::edit(g.doc).modify("hole", [&](Project& p) {
-            p.tools.tools.push_back(centre);
+            tooling::Tool drill = centre;
+            drill.live = live;
+            p.tools.tools.push_back(drill);
             Operation op;
             op.name = "On the axis";
             op.type = "drill";
             op.toolId = centre.id;
             op.presetId = centre.presets.front().id;
-            op.parameters = Json{{"live_tool", live}};
+            op.parameters = Json::object();
             op.heights = defaultHeights(op);
             op.heights.bottom = document::testing::belowHoleTop(10.0);
             p.setups.front().operations.push_back(op);
@@ -960,6 +970,51 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
         REQUIRE_FALSE(out.ok());
         CHECK_THAT(out.errors.front(), ContainsSubstring("live tool speed"));
     }
+    SECTION("set to exactly the live tool max, in rpm, it posts (#267)") {
+        // The live tool max as the machine library reads it, and each live operation's speed
+        // typed in rpm as the operation's speeds and feeds store it: a surface speed at the tool's
+        // diameter, which divides back to a few ulps above the max for some diameters.
+        constexpr double kRpm = 3000.0;
+        machine::Machine at = machine::genericLatheLiveY();
+        at.id = "live-3000";
+        at.liveMaxSpindle = kRpm / 60.0;
+        ::ocam::test::edit(f.doc).modify("machine", [&](Project& p) {
+            p.machines.push_back(at);
+            p.setups.front().machine = at.id;
+            for (Operation& op : p.setups.front().operations) {
+                const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+                if (tool && tooling::isLive(*tool) && isHoleOperation(op.type)) {
+                    op.presetOverrides.surfaceSpeed = kRpm / 60.0 * kPi * tool->mill.diameter;
+                }
+            }
+        });
+        bool aboveBitwise = false;
+        int live = 0;
+        for (std::size_t k = 0; k < f.setup().operations.size(); ++k) {
+            const toolpath::Toolpath tp = f.generate(k);
+            if (tp.live) {
+                ++live;
+                CHECK(tp.spindleSpeed * 60.0 == Catch::Approx(kRpm));
+                aboveBitwise = aboveBitwise || tp.spindleSpeed > at.liveMaxSpindle;
+            }
+        }
+        CHECK(live >= 3);
+        // The case of the issue: one of them comes out above the max in rev/s.
+        CHECK(aboveBitwise);
+        const auto out = post("haas-lathe");
+        INFO((out.errors.empty() ? std::string() : out.errors.front()));
+        CHECK(out.ok());
+        CHECK_THAT(out.gcode, ContainsSubstring("M133 P3000"));
+
+        // 1 rpm above it is refused, and the message tells the two apart.
+        ::ocam::test::edit(f.doc).modify(
+            "machine", [&](Project& p) { p.machines.back().liveMaxSpindle = (kRpm - 1.0) / 60.0; });
+        const auto over = post("haas-lathe");
+        REQUIRE_FALSE(over.ok());
+        CHECK_THAT(over.errors.front(),
+                   ContainsSubstring("live tool speed 3000 rpm is above the machine's live tool "
+                                     "max 2999 rpm"));
+    }
     SECTION("a generic post asks for the machine's codes") {
         const auto out = post("fanuc-generic-lathe");
         REQUIRE_FALSE(out.ok());
@@ -992,6 +1047,7 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
                 tooling::Tool tap = tooling::makeDefaultTool(
                     tooling::ToolType::Tap, 10 + static_cast<int>(from), from == 2 ? 7.0 : 9.0);
                 tap.mill.threadPitch = 1.0;
+                tap.live = true;
                 p.tools.tools.push_back(tap);
                 Operation op = p.setups.front().operations[from];
                 op.id = Uuid::generate();
@@ -999,7 +1055,7 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
                 op.type = "tap";
                 op.toolId = tap.id;
                 op.presetId = tap.presets.front().id;
-                op.parameters = Json{{"live_tool", true}};
+                op.parameters = Json::object();
                 op.geometry.clear();
                 p.setups.front().operations.push_back(op);
             }
@@ -1155,4 +1211,37 @@ TEST_CASE("a live tool's holes in the stock and against the part", "[document][l
     CHECK(back->operations.back().latheAfter->holes() == last.holes());
     REQUIRE(latheComparison(*back, wrong));
     CHECK(latheComparison(*back, wrong)->hasGouges());
+}
+
+TEST_CASE("an older file whose operation chose otherwise than its tool says so as it opens",
+          "[document][lathe][live][io]") {
+    // live_project.ocam's drills are live tools; the bolt circle saved its own choice, static,
+    // as a file from before DL-0097's amendment could.
+    const std::filesystem::path from =
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "live_project.ocam";
+    std::ifstream in(from, std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    ArchiveContents archive = readArchive(bytes, "live_project.ocam");
+    Json project = parseJson(archive.projectJson, "project.json");
+    project.at("setups").at(0).at("operations").at(2)["parameters"]["live_tool"] = false;
+    archive.projectJson = dumpJson(project);
+    const std::filesystem::path older =
+        std::filesystem::temp_directory_path() /
+        fmt::format("oxcam-older-live-{}.ocam", Uuid::generate().toString());
+    {
+        std::ofstream out(older, std::ios::binary);
+        out << writeArchive(archive);
+    }
+    Document doc = Document::open(older);
+    std::filesystem::remove(older);
+    REQUIRE(doc.openNotes().size() == 1);
+    CHECK_THAT(doc.openNotes().front(), ContainsSubstring("Operation 'Bolt circle'"));
+    // A headless caller sees it in the project's summary, before it saves or acts.
+    const Json summary = commands::query(doc, "project.get", Json::object());
+    REQUIRE(summary.contains("opened_notes"));
+    CHECK(summary.at("opened_notes").size() == 1);
+    // The fixture itself, written now, has nothing to say.
+    CHECK(Document::open(from).openNotes().empty());
+    CHECK_FALSE(commands::query(Document::open(from), "project.get", Json::object())
+                    .contains("opened_notes"));
 }
