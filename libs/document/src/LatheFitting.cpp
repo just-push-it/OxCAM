@@ -11,11 +11,14 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <set>
+#include <string>
+#include <vector>
 
 namespace ocam::embedded {
-extern const std::string_view fittingSchemaV2;
+extern const std::string_view fittingSchemaV3;
 extern const std::string_view fittingRadialBlock;
 extern const std::string_view fittingAxialBlock;
 extern const std::string_view fittingLiveCentre;
@@ -48,6 +51,41 @@ FittingPoint pointFrom(const Json& j) {
     return p;
 }
 
+/// A block's mount type that names a driven tool holder: a milling unit, a live or driven tool
+/// holder ("Wasino LJ milling unit", "VDI 30 Live Tool"), as whole words, and not negated
+/// ("Non-driven VDI 40", "not live").
+bool namesDrivenHolder(std::string name) {
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::vector<std::string> words;
+    std::string word;
+    for (const char c : name + ' ') {
+        if (std::isalnum(static_cast<unsigned char>(c))) {
+            word += c;
+        } else if (!word.empty()) {
+            words.push_back(std::move(word));
+            word.clear();
+        }
+    }
+    for (std::size_t k = 0; k < words.size(); ++k) {
+        const std::string& w = words[k];
+        if (w != "milling" && w != "live" && w != "driven") {
+            continue;
+        }
+        // The word before it, past an article ("not a live tool holder").
+        std::size_t at = k;
+        while (at > 0 &&
+               (words[at - 1] == "a" || words[at - 1] == "an" || words[at - 1] == "the")) {
+            --at;
+        }
+        const std::string before = at > 0 ? words[at - 1] : std::string();
+        if (before != "non" && before != "not" && before != "no" && before != "un") {
+            return true;
+        }
+    }
+    return false;
+}
+
 Vec3 perpendicularPart(const Vec3& v, const Vec3& normal) {
     return v - normal * normal.dot(v);
 }
@@ -77,6 +115,14 @@ const FormatSpec& fittingFormat() {
                 doc["round_bar"] = bore;
             }
         };
+        // Version 3: a block says whether it is a driven (live) tool holder. One written before
+        // is, when its mount type names a milling unit or a live tool holder (#278); else static.
+        s.migrations[2] = [](Json& doc) {
+            if (doc.value("kind", std::string()) == "block" &&
+                namesDrivenHolder(doc.value("mount_type", std::string()))) {
+                doc["driven"] = true;
+            }
+        };
         return s;
     }();
     return spec;
@@ -84,7 +130,7 @@ const FormatSpec& fittingFormat() {
 
 const SchemaValidator& fittingSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::fittingSchemaV2, "fitting.v2.schema.json"));
+        parseJson(embedded::fittingSchemaV3, "fitting.v3.schema.json"));
     return validator;
 }
 
@@ -113,6 +159,9 @@ Json toJson(const LatheFitting& f) {
         if (f.roundBar && f.takesRound()) {
             j["round_bar"] = *f.roundBar;
         }
+        if (f.driven) {
+            j["driven"] = true;
+        }
     }
     if (!f.mountType.empty()) {
         j["mount_type"] = f.mountType;
@@ -121,9 +170,11 @@ Json toJson(const LatheFitting& f) {
 }
 
 LatheFitting fittingFromJson(Json doc, std::string_view sourceName) {
-    fittingFormat().upgrade(doc, sourceName);
-    fittingSchema().validate(doc, sourceName);
     try {
+        // In here: a migration reading a field of the wrong type is a file not read (Parse),
+        // and a folder of them goes on to the next file.
+        fittingFormat().upgrade(doc, sourceName);
+        fittingSchema().validate(doc, sourceName);
         LatheFitting f;
         f.id = *Uuid::parse(doc.at("id").get<std::string>());
         f.name = doc.at("name").get<std::string>();
@@ -147,6 +198,7 @@ LatheFitting fittingFromJson(Json doc, std::string_view sourceName) {
             f.roundBar = it->get<double>();
         }
         f.mountType = doc.value("mount_type", std::string());
+        f.driven = f.kind == LatheFitting::Kind::Block && doc.value("driven", false);
         return f;
     } catch (const Json::exception& e) {
         throw Error(ErrorCode::Parse, fmt::format("{}: {}", sourceName, e.what()));

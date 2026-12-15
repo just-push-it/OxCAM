@@ -698,7 +698,8 @@ std::vector<Entry> makeRegistry() {
     r.push_back({{"project.get",
                   "Project",
                   "The project: its name and units, its models (with their revisions), tools and "
-                  "setups, and its consistency problems.",
+                  "setups, and its consistency problems; \"opened_notes\": what opening an older "
+                  "file changed that should be checked (an operation that now cuts otherwise).",
                   Kind::Query,
                   {},
                   {}},

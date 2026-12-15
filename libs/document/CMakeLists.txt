@@ -64,7 +64,7 @@ ocam_embed_text(ocam_document snippetChipConveyorOn
 ocam_embed_text(ocam_document snippetChipConveyorOff
                 ${PROJECT_SOURCE_DIR}/data/snippets/chip-conveyor-off.json)
 ocam_embed_text(ocam_document projectSchemaV3 ${PROJECT_SOURCE_DIR}/schemas/project.v3.schema.json)
-ocam_embed_text(ocam_document fittingSchemaV2 ${PROJECT_SOURCE_DIR}/schemas/fitting.v2.schema.json)
+ocam_embed_text(ocam_document fittingSchemaV3 ${PROJECT_SOURCE_DIR}/schemas/fitting.v3.schema.json)
 ocam_embed_text(ocam_document fittingRadialBlock ${PROJECT_SOURCE_DIR}/data/fittings/radial-block.step)
 ocam_embed_text(ocam_document fittingAxialBlock ${PROJECT_SOURCE_DIR}/data/fittings/axial-block.step)
 ocam_embed_text(ocam_document fittingLiveCentre ${PROJECT_SOURCE_DIR}/data/fittings/live-centre.step)

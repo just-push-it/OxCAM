@@ -997,6 +997,9 @@ struct LatheFitting {
     /// through a collet or sleeve (a milling unit's, a boring holder's).
     std::optional<double> squareShank;
     std::optional<double> roundBar;
+    /// Block: a driven (live) tool holder, a milling unit that turns its tool; else a static
+    /// holder, whose tool stands still. A tool in the other kind of holder is reported.
+    bool driven = false;
     /// How it goes on, by name: a block's kind of mount ("VDI 40", "BMT 55"), a centre's interface
     /// with the quill ("MT 4"). Matched against the machine's (machine::sameMountName); empty: it
     /// does not say.

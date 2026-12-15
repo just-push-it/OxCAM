@@ -158,7 +158,7 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
 
     Document doc;
     doc.project_ = projectFromJson(parseJson(archive.projectJson, name + "/project.json"),
-                                   name + "/project.json");
+                                   name + "/project.json", &doc.openNotes_);
 
     for (machine::Machine& m : doc.project_.machines) {
         machine::attachPartFiles(

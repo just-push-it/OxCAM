@@ -734,7 +734,7 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
         } else {
             const tooling::Tool& tool = findToolArg(p, args.at("tool"), command, "/tool");
             if (op.toolId != tool.id) {
-                assignTool(op, tool); // its first preset, and its Live tool
+                assignTool(op, tool); // its first preset
             }
         }
     }
@@ -1971,10 +1971,6 @@ Json operationAdd(Document& doc, const Json& args) {
         rest.erase(done);
     }
     applyOperationArgs(doc, setup, op, rest, command);
-    // A tool given sets its Live value again: one the parameters give stays.
-    if (const std::string live(strategies::kLiveToolKey); parameters.contains(live)) {
-        op.parameters[live] = parameters.at(live);
-    }
     if (args.contains("geometry")) {
         // operation.geometry's arguments, checked against its declaration.
         const Json& geometry = args.at("geometry");

@@ -267,6 +267,9 @@
 //   --libraries-menu-test <dir>     with --smoke-test of the sample project: the Libraries menu,
 //                                   which was Tools, and where its entries open (#257)
 //                                   (LibrariesMenuCheck)
+//   --lathe-block-fields-test <dir> the turret block editor's Tool shank choices, its driven
+//                                   (live) holder field and the round example tool of a radial
+//                                   milling unit (#278) (LatheBlockFieldsCheck)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -379,6 +382,7 @@
 #include "ImportReportDialog.hpp"
 #include "InProcessStockCheck.hpp"
 #include "InsertCheck.hpp"
+#include "LatheBlockFieldsCheck.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "LibrariesMenuCheck.hpp"
 #include "LibraryHolderCheck.hpp"
@@ -8046,6 +8050,13 @@ int main(int argc, char** argv) {
                        "Prints each and exits 0 when all hold."),
         QStringLiteral("file"));
     parser.addOption(fittingsEditTest);
+    const QCommandLineOption latheBlockFieldsTest(
+        QStringLiteral("lathe-block-fields-test"),
+        QStringLiteral("A radial milling unit in a block library in <dir>: the block editor's "
+                       "Tool shank choices, its driven holder field and its round example tool "
+                       "(#278). Saves the dialog to <dir>."),
+        QStringLiteral("dir"));
+    parser.addOption(latheBlockFieldsTest);
     const QCommandLineOption quietWindows(
         QStringLiteral("quiet-windows"),
         QStringLiteral("With a screenshot option: windows open off the screen and do not take the "
@@ -9199,6 +9210,10 @@ int main(int argc, char** argv) {
         std::fflush(stdout);
         setLibraryFolder(QStringLiteral("fittingLibraryFolder"), {});
         return failed == 0 ? 0 : 6;
+    }
+    if (parser.isSet(latheBlockFieldsTest)) {
+        return ocam::gui::checkLatheBlockFields(parser.value(latheBlockFieldsTest),
+                                                [&](QWidget& w) { keepAside(w); });
     }
     if (parser.isSet(fittingsEditTest)) {
         namespace cad = ocam::cad;
@@ -12220,6 +12235,12 @@ int main(int argc, char** argv) {
                         unit.fitting.name = "Milling unit (test)";
                         unit.fitting.mountType = "Unit";
                         doc::saveFitting(library, unit);
+                        // A driven holder, which takes live tools only (#278).
+                        doc::FittingPackage driven = unit;
+                        driven.fitting.id = ocam::Uuid::generate();
+                        driven.fitting.name = "Live unit (test)";
+                        driven.fitting.driven = true;
+                        doc::saveFitting(library, driven);
                         // A name longer than the panel's lists are wide.
                         doc::FittingPackage longNamed = holder;
                         longNamed.fitting.id = ocam::Uuid::generate();
@@ -12405,6 +12426,35 @@ int main(int argc, char** argv) {
                         check("one undo step each",
                               MainWindowProbe(window).document()->undoLabel() ==
                                   "Put a tool on a station");
+                        // A driven holder on station 5 offers live tools only: the static
+                        // drill and the turning tools are left out, and the list says so.
+                        check("a driven holder put on station 5",
+                              click(list("Block", 5), QStringLiteral("Live unit")) &&
+                                  blockOn(5) == "Live unit (test)");
+                        settle();
+                        std::printf("station 5 tools: %s\n",
+                                    items(list("Tool", 5)).toUtf8().constData());
+                        check("it offers no static tool, and says why",
+                              list("Tool", 5) &&
+                                  list("Tool", 5)->findText(QStringLiteral("Drill 16"),
+                                                            Qt::MatchContains) < 0 &&
+                                  list("Tool", 5)->findText(QStringLiteral("CNMG"),
+                                                            Qt::MatchContains) < 0 &&
+                                  list("Tool", 5)->findText(
+                                      QStringLiteral("static tools: the block is a driven holder"),
+                                      Qt::MatchContains) >= 0);
+                        ::ocam::test::edit(*changing).modify("Live drill", [&](doc::Project& p) {
+                            for (auto& t : p.tools.tools) {
+                                if (t.name == "Drill 16") {
+                                    t.live = true;
+                                }
+                            }
+                        });
+                        settle();
+                        check("the drill made live is offered there",
+                              list("Tool", 5) &&
+                                  list("Tool", 5)->findText(QStringLiteral("Drill 16"),
+                                                            Qt::MatchContains) >= 0);
                         std::printf("station tools test: %s\n", failed == 0 ? "all ok" : "WRONG");
                         std::fflush(stdout);
                         if (parser.isSet(screenshotWindow)) {
