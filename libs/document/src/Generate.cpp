@@ -4639,33 +4639,30 @@ std::vector<ContourRun> wrappedContourRuns(const Document& doc, const Setup& set
     }
     const bool onLathe = machineFor(doc.project(), setup).isLathe();
     const Transform3 toFrame = onLathe ? swappedXZ() : Transform3::Identity();
-    constexpr double tol = 0.01;
+    // Generation's tolerance: it decides what a selection is (a groove's walls, a slot's width).
+    constexpr double tol = 0.002;
     std::vector<strategies::WrappedCurve> curves;
     std::vector<strategies::WrappedSlot> slots;
     wrappedSelection(doc, frame, op, toFrame, tol / 2.0, curves, slots);
-    // The part's ends along the axis, from its box (a slot open at an end runs out past it).
-    constexpr double kInf = std::numeric_limits<double>::infinity();
-    double x0 = kInf;
-    double x1 = -kInf;
-    const ModelEntry* part = frame.modelId ? doc.project().findModel(*frame.modelId) : nullptr;
-    if (const cad::Model* model = part ? doc.model(part->id) : nullptr) {
-        const geom3d::Aabb3 local = model->info().bounds;
-        const Transform3 toPart = toFrame * modelToWcs(*part, frame);
-        for (int i = 0; i < 8; ++i) {
-            const Vec3 corner((i & 1) ? local.max.x() : local.min.x(),
-                              (i & 2) ? local.max.y() : local.min.y(),
-                              (i & 4) ? local.max.z() : local.min.z());
-            const double x = (toPart * corner).x();
-            x0 = std::min(x0, x);
-            x1 = std::max(x1, x);
-        }
-    }
-    if (x0 > x1) {
-        x0 = -kInf; // no part: no open ends
-        x1 = kInf;
-    }
-    const strategies::RotaryContourParams params =
+    strategies::RotaryContourParams params =
         strategies::rotaryContourParams(op.parameters, *tool, effective ? &*effective : nullptr);
+    // The part's ends along the axis, from its mesh as generation has them (a slot open at an
+    // end runs out past it), and the operation's limits from them.
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    double x0 = -kInf; // no part: no open ends
+    double x1 = kInf;
+    geom3d::Mesh part = partMeshInWcs(doc, frame, 0.005);
+    part.transform(toFrame);
+    const geom3d::Aabb3 pb = part.bounds();
+    if (!part.vertices.empty() && pb.min.x() <= pb.max.x()) {
+        x0 = pb.min.x();
+        x1 = pb.max.x();
+        const AxialLimitValues lim = limitsIn(doc, frame, op, x0, x1);
+        params.xMin = lim.lower();
+        params.xMax = lim.upper();
+        params.stopAtXMin = lim.lowerStops();
+        params.stopAtXMax = lim.upperStops();
+    }
     const Transform3 toProject = frame.wcs.toParent() * toFrame.inverse();
     std::vector<ContourRun> runs;
     for (const strategies::WrappedRun& w :

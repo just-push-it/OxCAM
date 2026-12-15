@@ -36,10 +36,12 @@ A curve that is not at one radius warns that it is cut the depth below its neare
 added where the angle turns more than the chord tolerance allows, so the unrolled curve is the image of the chords, not a chord of
 it.
 
-**How far from a wall.** The tool's radius where it meets the wall's top edge: its profile's radius at the edge's height above the
-floor (`tooling::profileRadiusAt`), at most its radius, plus the radial stock to leave. A flat end mill's is its radius; a ball's at
-a groove's rim, less deep than the ball, is narrower, so a ball groove is the ball's width at its rim and is cut on its middle. A
-curve on the floor (no height) and a slot with no walls above its floor take the full radius.
+**How far from a wall.** The tool's widest radius up to the wall's top edge: its profile's largest radius from its tip to the edge's
+height above the floor (`tooling::profileRadiusAt` and the profile's points below it), at most its radius, plus the radial stock to
+leave. A flat end mill's is its radius, also where a relieved neck reaches the wall's top; a ball's at a groove's rim, less deep than
+the ball, is narrower, so a ball groove is the ball's width at its rim and is cut on its middle. A curve on the floor (no height)
+and a slot with no walls above its floor take the full radius. At a Stop (DL-0108) a slot's floor is cut off that much further in
+than the radius, so the tool's whole radius stays inside the Stop.
 
 **Curves (edges).** Chained end to start in 3D. On the line, the tool centre follows the unrolled curve. Left or right, it follows
 the curve's side at the tool radius plus the stock to leave: for a closed curve the inward or outward offset of the region it bounds,

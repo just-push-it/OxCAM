@@ -408,5 +408,26 @@ TEST_CASE("a barrel cam's track on a 4th axis (#274)", "[document][mill][wrap]")
             CHECK(std::abs(q.x() - (kTrackX + kAmplitude * std::sin(2 * t))) < 0.02);
             CHECK(std::hypot(q.y(), q.z()) == Catch::Approx(kRadius).margin(1e-3));
         }
+        // A Front stop across the track: the preview stops where the cut does, the tool's
+        // edge on the stop.
+        ::ocam::test::edit(f.doc).modify("Stop", [&](Project& p) {
+            p.setups.front().operations.front().limits.front = {LimitRef::PartFront, 50.0,
+                                                                std::nullopt, LimitEnd::Stop};
+        });
+        const toolpath::Toolpath stopped = f.generate();
+        REQUIRE_FALSE(stopped.moves.empty());
+        double cutTo = -1e9;
+        for (const toolpath::Move& m : stopped.moves) {
+            CHECK(m.end.x() + kBallRadius <= kTrackX + 0.02);
+            cutTo = std::max(cutTo, m.end.x());
+        }
+        double shownTo = -1e9;
+        for (const ContourRun& run : contourRuns(f.doc, f.setup(), f.setup().operations.front())) {
+            for (const Vec3& q : run.path) {
+                shownTo = std::max(shownTo, q.x());
+            }
+        }
+        CHECK(shownTo == Catch::Approx(kTrackX - kBallRadius).margin(0.02));
+        CHECK(cutTo == Catch::Approx(kTrackX - kBallRadius).margin(0.02));
     }
 }

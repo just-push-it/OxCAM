@@ -476,14 +476,19 @@ double cutRadius(const std::string& name, double floor, const RotaryContourParam
 }
 
 /// From a wall to the tool's centre where the wall's edge is `height` above the tool's tip: the
-/// tool's radius at that height (a ball or a bull nose is narrower near its tip), plus the stock
-/// to leave on the walls. With the edge at the tip (nothing of the wall below it) the tool's
-/// radius.
+/// tool's widest radius up to that height (a ball or a bull nose is narrower near its tip; a
+/// relieved neck above the flutes does not make it narrower), plus the stock to leave on the
+/// walls. With the edge at the tip (nothing of the wall below it) the tool's radius.
 double wallOffset(const tooling::ToolProfile* profile, double r, double height,
                   const std::string& name, const RotaryContourParams& p) {
     double w = r;
     if (profile && height > 1e-6) {
-        const double at = tooling::profileRadiusAt(*profile, height);
+        double at = tooling::profileRadiusAt(*profile, height);
+        for (const Vec2& q : profile->outline.discretize(1e-4)) {
+            if (q.y() <= height) {
+                at = std::max(at, q.x());
+            }
+        }
         if (at > 1e-6) {
             w = std::min(r, at);
         }
@@ -741,11 +746,13 @@ struct Floor {
 /// runs out past them by `runOut`.
 /// The floor within the limits along the axis (DL-0108): cut off at a stop, so that the passes
 /// inside it keep the tool's edge inside, and at an open limit within the part, past which what
-/// reaches it runs out by `runOut`, as at the part's ends.
-Regions limitedFloor(Regions all, double partXMin, double partXMax, double runOut, double tol,
-                     const RotaryContourParams& p) {
+/// reaches it runs out by `runOut`, as at the part's ends. `narrower` is how much less than the
+/// tool's radius the walls are offset by: a stop is that much further in, so that the tool's
+/// whole radius stays inside it.
+Regions limitedFloor(Regions all, double partXMin, double partXMax, double runOut, double narrower,
+                     double tol, const RotaryContourParams& p) {
     constexpr double kInf = std::numeric_limits<double>::infinity();
-    const double inset = std::max(0.0, -p.stockToLeaveXY);
+    const double inset = std::max(0.0, -p.stockToLeaveXY) + narrower;
     const bool openLo = !p.stopAtXMin && p.xMin > partXMin + 1e-9;
     const bool openHi = !p.stopAtXMax && p.xMax < partXMax - 1e-9;
     const double lo = p.stopAtXMin ? p.xMin + inset : openLo ? p.xMin : -kInf;
@@ -794,7 +801,7 @@ Regions limitedFloor(Regions all, double partXMin, double partXMax, double runOu
 }
 
 std::vector<Floor> unrolledFloor(const WrappedSlot& s, double radius, double partXMin,
-                                 double partXMax, double runOut, double tol,
+                                 double partXMax, double runOut, double narrower, double tol,
                                  const std::string& name, const RotaryContourParams& p) {
     const double period = kTwoPi * radius;
     const geom2d::ClipOptions clip{tol};
@@ -851,7 +858,7 @@ std::vector<Floor> unrolledFloor(const WrappedSlot& s, double radius, double par
     // Hairline gaps where faces meet are closed.
     constexpr double kGap = 1e-4;
     all = geom2d::offset(geom2d::offset(all, kGap, clip), -kGap, clip);
-    all = limitedFloor(std::move(all), partXMin, partXMax, runOut, tol, p);
+    all = limitedFloor(std::move(all), partXMin, partXMax, runOut, narrower, tol, p);
     if (all.empty()) {
         return {}; // outside the limits
     }
@@ -901,7 +908,8 @@ Group slotGroup(const WrappedSlot& s, const std::string& name, const RotaryConto
     const double w = d - p.stockToLeaveXY; // the tool's half width at the walls' tops
     const double period = kTwoPi * drawn;
     const geom2d::ClipOptions clip{tol};
-    for (const Floor& floor : unrolledFloor(s, drawn, partXMin, partXMax, d + w, tol, name, p)) {
+    for (const Floor& floor :
+         unrolledFloor(s, drawn, partXMin, partXMax, d + w, r - w, tol, name, p)) {
         const Regions& slot = floor.area;
         if (floor.periodic && period < 2.0 * (d + w) + 10.0 * tol) {
             throw Error(

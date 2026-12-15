@@ -230,9 +230,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // tool says, not by a setting of the operation's (an operation that chose otherwise now cuts as
 // its tool is, DL-0097, #278); 49: a wrapped contour unrolls each selection at the radius it is
 // drawn at (a curve's nearest point, a slot's rims) and keeps the angles down to the floor, a
-// wall's offset is the tool's radius at the wall's top (a ball groove is cut on its middle), a
-// slot within 0.02 mm of the tool's width is cut on its middle line whole, and the arc offset
-// warning is gone (#274)
+// wall's offset is the tool's widest radius up to the wall's top (a ball groove is cut on its
+// middle), a slot within 0.02 mm of the tool's width is cut on its middle line whole, and the arc
+// offset warning is gone (#274)
 inline constexpr int kToolpathRevision = 49;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,

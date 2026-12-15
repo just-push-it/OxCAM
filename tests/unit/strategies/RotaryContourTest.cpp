@@ -237,6 +237,19 @@ TEST_CASE("wrapped contour: beside a wall", "[strategies][multiaxis][wrap]") {
         REQUIRE(cuts.size() >= 2);
         CHECK(cuts.back().x() < cuts.front().x());
     }
+    SECTION("a relieved neck at the wall's top: still the cutter's whole radius away") {
+        // 4 mm of flutes, a D4 neck to 20 mm; the wall 10 mm high, its top at the neck.
+        f.h.tool.mill.fluteLength = 4.0;
+        f.h.tool.mill.neckDiameter = 4.0;
+        f.h.tool.mill.neckLength = 20.0;
+        f.p.side = WrapSide::Left;
+        f.p.depth = 10.0;
+        const auto cuts = cutsAt(f.run({lineAlongX(10.0, 40.0, 0.0, kR)}), kR - 10.0);
+        REQUIRE(cuts.size() >= 2);
+        for (const Vec3& q : cuts) {
+            CHECK_THAT(angleOf(q), WithinAbs((kD / 2.0) / kR, 1e-6));
+        }
+    }
 }
 
 TEST_CASE("wrapped contour: a helical groove", "[strategies][multiaxis][wrap]") {
@@ -513,6 +526,23 @@ TEST_CASE("wrapped contour between Front and Back limits (DL-0108)",
         const auto [lo, hi] = span(cutsAt(tp, floor));
         CHECK_THAT(lo, WithinAbs(10.0 + r, 0.02));
         CHECK_THAT(hi, WithinAbs(30.0 - r, 0.02));
+    }
+    SECTION("a ball's groove at a stop: the ball's whole radius inside it") {
+        // Walls as high as the groove is deep: offset by the ball's width at the rim, less than
+        // its radius, but at the stop by its radius.
+        f.h.tool = tooling::makeBallEndMill(1, kD, 15.0, 50.0);
+        const double depth = 2.0;
+        const double w = std::sqrt(depth * (kD - depth));
+        WrappedSlot groove;
+        groove.faces = {{box(10.0, 40.0, t0 - w / kR, t0 + w / kR, kR)}};
+        groove.floorRadius = kR - depth;
+        f.p.xMax = 30.0;
+        f.p.stopAtXMax = true;
+        const toolpath::Toolpath tp = f.run({}, {groove});
+        edgeInside(tp, -1e9, 30.0);
+        const auto [lo, hi] = span(cutsAt(tp, kR - depth));
+        CHECK_THAT(hi, WithinAbs(30.0 - r, 0.02));
+        CHECK(lo < 10.0 + r); // the closed end: the ball's narrower width at the rim
     }
     SECTION("a slot runs out past an open limit, as at the part's end") {
         f.p.xMax = 30.0;
