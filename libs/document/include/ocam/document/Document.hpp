@@ -96,6 +96,9 @@ public:
 
     const Project& project() const noexcept { return project_; }
     const std::optional<std::filesystem::path>& path() const noexcept { return path_; }
+    /// What opening the file changed that the user should check (projectFromJson's notes):
+    /// shown once, when it is opened. Empty for a document not read from a file.
+    const std::vector<std::string>& openNotes() const noexcept { return openNotes_; }
     bool isModified() const noexcept { return undoIndex_ != cleanIndex_; }
     /// Whether the file at path() is no longer what this document last read from or wrote to
     /// it: another program (or OxCAM's window) saved it since. False without a file, or when the
@@ -287,6 +290,7 @@ private:
     std::size_t undoIndex_ = 0;
     std::size_t cleanIndex_ = 0;
     std::optional<std::filesystem::path> path_;
+    std::vector<std::string> openNotes_;
     /// The file at path_ as this document last read or wrote it.
     struct FileStamp {
         std::uintmax_t size = 0;

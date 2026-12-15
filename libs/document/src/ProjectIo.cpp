@@ -5,6 +5,7 @@
 
 #include "ocam/document/Folders.hpp"
 #include "ocam/document/LatheFitting.hpp"
+#include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Workholding.hpp"
 
 #include <ocam/foundation/Error.hpp>
@@ -1254,24 +1255,44 @@ void adoptOutlineSides(Project& p) {
     }
 }
 
-// Drilling, tapping and boring on a lathe chose what turns with "drive": "spindle" (the default)
-// or "live". It is the Live tool flag now, on for "live" only, so each operation turns as before.
-void adoptLiveTool(Project& p) {
+// Drilling, tapping and boring on a lathe chose what turns themselves: first with "drive"
+// ("spindle", the default, or "live"), then with their own Live tool ("live_tool"). Live or
+// static is the tool's own setting now (DL-0097, #278), and both go. An operation on a lathe
+// that chose otherwise than its tool now cuts otherwise: it is said once, in `notes`, never
+// switched silently; one that agreed goes quietly.
+void adoptLiveTool(Project& p, std::vector<std::string>* notes) {
     for (Setup& s : p.setups) {
+        const machine::Machine* onMachine = findMachineFor(p, s);
+        const bool lathe = onMachine && onMachine->isLathe();
         for (Operation& op : s.operations) {
             if (!op.parameters.is_object()) {
                 continue;
             }
-            const auto it = op.parameters.find("drive");
-            if (it == op.parameters.end()) {
+            // Only a choice the file saved is weighed: a file written since saves none, and
+            // before the tool's Live tool (DL-0097) no tool was live, so none to differ from.
+            std::optional<bool> chose;
+            for (const char* key : {"drive", "live_tool"}) {
+                if (const auto it = op.parameters.find(key); it != op.parameters.end()) {
+                    chose = it->is_boolean() ? it->get<bool>()
+                                             : it->is_string() && it->get<std::string>() == "live";
+                    op.parameters.erase(it);
+                }
+            }
+            if (!chose || (op.type != "drill" && op.type != "tap" && op.type != "bore")) {
                 continue;
             }
-            const bool live = it->is_string() && it->get<std::string>() == "live";
-            op.parameters.erase(it);
-            const std::string key(strategies::kLiveToolKey);
-            if (live && !op.parameters.contains(key)) {
-                op.parameters[key] = true;
+            const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+            if (!lathe || !tool || !notes || tooling::isLive(*tool) == *chose) {
+                continue;
             }
+            notes->push_back(fmt::format(
+                "Operation '{}' (setup '{}') was set on the operation to {}, and its tool T{} "
+                "'{}' is {}. Live or static is now set on the tool only (Live tool, in the tool's "
+                "settings), so the operation now {}. Check the tool's setting.",
+                op.name, s.name, *chose ? "cut with a live tool" : "cut on the spindle's axis",
+                tool->number, tool->name, *chose ? "static" : "a live tool",
+                *chose ? "cuts on the spindle's axis, the part turning"
+                       : "cuts with the tool turning, the part standing still"));
         }
     }
 }
@@ -1633,7 +1654,7 @@ Json toJson(const Project& project) {
     return doc;
 }
 
-Project projectFromJson(Json doc, std::string_view sourceName) {
+Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::string>* notes) {
     projectFormat().upgrade(doc, sourceName);
     projectSchema().validate(doc, sourceName);
     try {
@@ -1701,7 +1722,7 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
         adoptToolLengths(p);
         adoptOutlineSides(p);
         adoptBackBoreMethods(p);
-        adoptLiveTool(p);
+        adoptLiveTool(p, notes);
         keepLinkedWorkholdings(p);
         return p;
     } catch (const Json::exception& e) {
