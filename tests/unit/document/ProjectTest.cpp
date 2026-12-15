@@ -277,7 +277,7 @@ TEST_CASE("a hole operation is live as its tool is", "[document][project][live]"
     live.id = Uuid::generate();
     live.live = true;
     live.presets = {tooling::defaultPreset(live)};
-    const tooling::Tool& still = p.tools.tools[1];
+    const tooling::Tool still = p.tools.tools[1]; // a copy: tools are added below
     REQUIRE_FALSE(still.live);
 
     // Taking a tool gives its first preset, and nothing of the operation's own (DL-0097).
