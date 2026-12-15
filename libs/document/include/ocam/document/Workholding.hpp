@@ -229,7 +229,8 @@ struct PosedPart {
 };
 
 /// Stock beyond a workholding's reach: what it would hold and what it can, in one measure (a
-/// diameter gripped, clamped or held by a collet, or a width the jaws or flanks open to) [mm].
+/// diameter gripped, clamped or held by a collet, a width the jaws or flanks open to, or how far
+/// the stock goes in past a jaw set's stop) [mm].
 struct WorkholdingReach {
     enum class Kind {
         Grip,   ///< Jaws on a diameter (a chuck's, or a jaw set's step).
@@ -237,12 +238,16 @@ struct WorkholdingReach {
         Collet, ///< A collet's range of bars.
         Open,   ///< A vise's jaws on a width.
         Tenon,  ///< A dovetail's flanks on a tenon.
+        /// A jaw set's stock in past its stop (a negative SetupWorkholding::stopOffset): `wanted`
+        /// how far in, `from` and `to` how far in it can go before `by` is in its way.
+        Depth,
     };
     Kind kind = Kind::Grip;
     double wanted = 0.0;
     double from = 0.0;
     double to = 0.0;
     std::string step; ///< A jaw set's step; empty for the rest.
+    std::string by;   ///< Depth: the part in the stock's way.
     bool operator==(const WorkholdingReach&) const = default;
 };
 
@@ -261,6 +266,10 @@ struct JawPlacement {
     /// The stop face (a soft jaw's bore floor), along the workholding's up from the WCS origin
     /// (WCS Z when up is +Z, as on a lathe).
     double stopZ = 0.0;
+    /// The stock's held end on the chuck's axis, and the axis out of the chuck, in the chuck
+    /// template's coordinates: where the stock goes in from (how deep it can go, DL-0069).
+    Vec3 heldEnd = Vec3::Zero();
+    Vec3 axis = Vec3::UnitZ();
     double minTravel = 0.0;
     double maxTravel = 0.0;
     double gripDiameter = 0.0; ///< What the jaws hold [mm].
@@ -327,7 +336,9 @@ bool jawSetFits(const WorkholdingTemplate& chuck, const WorkholdingTemplate& jaw
 
 /// The setup's workholding placed around its stock; nullopt without one. Throws
 /// Error(InvalidArgument) when it cannot be placed (missing template, stock that cannot be
-/// resolved, stock beyond its reach: reachMessage in the project's display unit).
+/// resolved, stock beyond its reach: reachMessage in the project's display unit). Stock set in
+/// past a jaw set's stop is beyond its reach where a part of the chuck or the jaws (the chuck's
+/// body, unless the stock fits through its bore; a master jaw; a step) is in its way.
 std::optional<WorkholdingPose> setupWorkholdingPose(const Document& doc, const Setup& setup);
 /// The same for showing it: stock beyond its reach is posed as far as it goes, and said in
 /// `outOfReach`, so the views draw what does not reach. Other problems still throw.
