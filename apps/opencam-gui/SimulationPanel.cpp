@@ -10,6 +10,7 @@
 #include "Units.hpp"
 
 #include <ocam/document/LatheMachine.hpp>
+#include <ocam/document/Patterns.hpp>
 #include <ocam/document/SimulationCache.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
@@ -48,6 +49,7 @@
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSlider>
@@ -889,6 +891,8 @@ SimulationPanel::~SimulationPanel() {
 
 void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOperation,
                                std::optional<Uuid> startAt, std::size_t startMove) {
+    // A simulation of a setup computes its stock too (stockProgress).
+    const auto changed = qScopeGuard([this] { emit stockProgressChanged(); });
     lastSetup_ = setupId;
     startAt_ = startAt;
     startMove_ = startAt ? startMove : 0;
@@ -916,6 +920,7 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
         progressTimer_->stop();
     }
     cancelSimulation();
+    simSofar_.reset(); // of the run cancelled
     playTimer_->stop();
     setPlaying(false);
     stale_ = false;
@@ -955,6 +960,7 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
     simRunning_ = true;
     simRunSetup_ = setupId;
     simRunKey_ = key;
+    simSofar_.reset();
     auto cancel = std::make_shared<CancelToken>();
     simCancel_ = cancel;
     simProgress_ = std::make_shared<RunProgress>();
@@ -975,6 +981,33 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
     const Transform3 wcsToProject = setup->wcs.toParent();
     std::shared_ptr<StockSourceContext> context;
     options = simulationOptions(doc, *setup, lastOperation, context);
+    // Each operation as it is done, for the project tree (#251): the GUI takes the latest at once
+    // (a queued call, dropped if the panel is gone), while this run is still the one shown.
+    auto slot = std::make_shared<PartialSlot>();
+    options.operationDone = [this, slot, cancel](const document::SetupSimulation& sofar) {
+        auto copy = std::make_shared<const document::SetupSimulation>(sofar);
+        {
+            const std::scoped_lock lock(slot->mutex);
+            slot->latest = std::move(copy);
+        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, slot, cancel] {
+                if (cancel != simCancel_ || !simRunning_ || cancel->isCancelled()) {
+                    return; // superseded, or done
+                }
+                std::shared_ptr<const document::SetupSimulation> latest;
+                {
+                    const std::scoped_lock lock(slot->mutex);
+                    latest = slot->latest;
+                }
+                if (latest && latest != simSofar_) {
+                    simSofar_ = std::move(latest);
+                    emit stockProgressChanged();
+                }
+            },
+            Qt::QueuedConnection);
+    };
     // A whole setup's simulation is kept in the local cache for the next time.
     const std::filesystem::path cacheFile =
         lastOperation ? std::filesystem::path() : simulationCacheFile(key);
@@ -1006,6 +1039,7 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
                 remember({setupId, lastOperation, key, result->sim});
             }
             simRunning_ = false;
+            simSofar_.reset();
             progressTimer_->stop();
             updatePreviewBusy();
             wcsToProject_ = wcsToProject;
@@ -1100,6 +1134,137 @@ bool SimulationPanel::hasValidWhole(const document::Document& doc,
     });
 }
 
+std::map<Uuid, SimulationPanel::StockProgress> SimulationPanel::stockProgress() const {
+    std::map<Uuid, StockProgress> out;
+    auto doc = snapshot_ ? snapshot_() : nullptr;
+    if (!doc) {
+        return out;
+    }
+    const document::SimulationOptions options = baseOptions();
+    for (const document::Setup& setup : doc->project().setups) {
+        // The setup's steps as simulated (an operation at each instance of its patterns), and
+        // the keys of the stocks after them: a simulation has a step's stock while its entry
+        // there has the step's key (the keys cover every step before it too).
+        std::vector<document::MachiningStep> steps = document::machiningSteps(*doc, setup);
+        std::erase_if(steps, [&](const document::MachiningStep& s) {
+            return !setup.operations[s.operation].enabled;
+        });
+        if (steps.empty()) {
+            continue;
+        }
+        // How many steps (from the first) have their stock computed.
+        std::size_t done = 0;
+        // Operations not simulated (their entry has an error) among those: never ready.
+        std::set<Uuid> failed;
+        const auto addFailed = [&](const document::SetupSimulation& s, std::size_t count) {
+            for (std::size_t i = 0; i < std::min(count, s.operations.size()); ++i) {
+                if (!s.operations[i].error.empty()) {
+                    failed.insert(s.operations[i].operationId);
+                }
+            }
+        };
+        // Complete: a whole simulation kept here, or in the local cache.
+        const std::string whole = wholeKey(*doc, setup);
+        const auto completed = completed_.find(setup.id);
+        const auto recentWhole = std::find_if(recent_.begin(), recent_.end(), [&](const Recent& r) {
+            return r.setupId == setup.id && !r.lastOperation && r.key == whole;
+        });
+        const bool complete = (completed != completed_.end() && completed->second == whole) ||
+                              recentWhole != recent_.end();
+        // The stock keys are only compared while the setup is not complete. They come from the
+        // same inputs as its whole key: kept while that is unchanged.
+        const std::vector<std::string>* keysPtr = nullptr;
+        if (!complete) {
+            auto& cached = stockKeys_[setup.id];
+            if (cached.first != whole || cached.second.empty()) {
+                cached = {whole, document::stockInputKeys(*doc, setup, options)};
+            }
+            keysPtr = &cached.second;
+        }
+        if (complete) {
+            done = steps.size();
+            if (recentWhole != recent_.end()) {
+                addFailed(*recentWhole->sim, steps.size());
+            } else if (const auto f = completedFailed_.find(setup.id);
+                       f != completedFailed_.end()) {
+                failed = f->second;
+            }
+        } else if (keysPtr->size() == steps.size() + 1) {
+            const std::vector<std::string>& keys = *keysPtr;
+            const auto validSteps = [&](const document::SetupSimulation& s) {
+                if (s.setupId != setup.id || s.initialKey != keys.front()) {
+                    return std::size_t{0};
+                }
+                for (std::size_t n = std::min(s.operations.size(), steps.size()); n > 0; --n) {
+                    if (s.operations[n - 1].inputKey == keys[n]) {
+                        return n;
+                    }
+                }
+                return std::size_t{0};
+            };
+            // The simulation that has the most steps' stock gives which of them failed.
+            const document::SetupSimulation* best = nullptr;
+            const auto consider = [&](const document::SetupSimulation& s) {
+                if (const std::size_t n = validSteps(s); n > done) {
+                    done = n;
+                    best = &s;
+                }
+            };
+            for (const Recent& r : recent_) {
+                if (r.setupId == setup.id) {
+                    consider(*r.sim);
+                }
+            }
+            if (sim_ && !simForgotten_) {
+                consider(*sim_);
+            }
+            if (const auto it = partials_.find(setup.id); it != partials_.end() && it->second) {
+                consider(*it->second);
+            }
+            if (simRunning_ && simSofar_ && simSofar_->setupId == setup.id) {
+                consider(*simSofar_);
+            }
+            if (best) {
+                addFailed(*best, done);
+            }
+        }
+        // Being worked out now, or to be.
+        const bool running = (prepareRunning_ && prepareSetup_ == setup.id) ||
+                             (simRunning_ && simRunSetup_ == setup.id);
+        bool toDo = running || std::find(prepareQueue_.begin(), prepareQueue_.end(), setup.id) !=
+                                   prepareQueue_.end();
+        if (!toDo && !prepareWaiting_.empty()) {
+            const std::vector<const document::Setup*> sources =
+                document::stockSources(doc->project(), setup);
+            toDo = prepareWaiting_.contains(setup.id) ||
+                   std::any_of(sources.begin(), sources.end(), [&](const document::Setup* s) {
+                       return prepareWaiting_.contains(s->id);
+                   });
+        }
+        for (std::size_t k = 0; k < steps.size(); ++k) {
+            const Uuid& id = setup.operations[steps[k].operation].id;
+            // An operation's last step decides (it comes last in `steps`).
+            out[id] = k < done               ? StockProgress::Ready
+                      : running && k == done ? StockProgress::Computing
+                      : running || toDo      ? StockProgress::Waiting
+                                             : StockProgress::NotComputed;
+        }
+        // An operation is computing while any of its steps is (pattern instances).
+        if (running && done < steps.size()) {
+            out[setup.operations[steps[done].operation].id] = StockProgress::Computing;
+        }
+        // Not simulated: its stock is not ready, however far the steps after it have got.
+        for (const Uuid& id : failed) {
+            if (const auto it = out.find(id); it != out.end()) {
+                it->second = StockProgress::Failed;
+            }
+        }
+    }
+    // The keys of setups gone.
+    std::erase_if(stockKeys_, [&](const auto& k) { return !doc->project().findSetup(k.first); });
+    return out;
+}
+
 void SimulationPanel::queueSetups() {
     auto doc = snapshot_ ? snapshot_() : nullptr;
     if (!doc) {
@@ -1172,9 +1337,12 @@ void SimulationPanel::takePartial() {
     }
     kept = std::move(latest);
     updatePreviewStock(prepareSetup_);
+    emit stockProgressChanged();
 }
 
 void SimulationPanel::startNextPrepare() {
+    // Called after every computation and change of the queue: whatever it starts or not.
+    const auto changed = qScopeGuard([this] { emit stockProgressChanged(); });
     if (simRunning_ || prepareRunning_) {
         return;
     }
@@ -2870,11 +3038,13 @@ void SimulationPanel::forgetSimulations(const Uuid& setupId) {
     std::erase_if(partials_, [&](const auto& p) { return affected.contains(p.first); });
     if (simRunning_ && affected.contains(simRunSetup_)) {
         cancelSimulation();
+        simSofar_.reset(); // of the old toolpaths
     }
     if (prepareRunning_ && affected.contains(prepareSetup_) && prepareCancel_) {
         prepareCancel_->requestCancel();
     }
     std::erase_if(completed_, [&](const auto& c) { return affected.contains(c.first); });
+    std::erase_if(completedFailed_, [&](const auto& c) { return affected.contains(c.first); });
     if (sim_ && affected.contains(sim_->setupId)) {
         simKey_.clear(); // no longer valid: Simulate works it out again
         simForgotten_ = true;
@@ -2888,6 +3058,7 @@ void SimulationPanel::forgetSimulations(const Uuid& setupId) {
         }
         updatePreviewBusy();
     }
+    emit stockProgressChanged();
 }
 
 bool SimulationPanel::forgottenSince(const Uuid& setupId, std::uint64_t epoch) const {
@@ -3076,6 +3247,13 @@ void SimulationPanel::remember(Recent entry) {
     });
     if (!entry.lastOperation) {
         completed_[entry.setupId] = entry.key;
+        std::set<Uuid>& failed = completedFailed_[entry.setupId];
+        failed.clear();
+        for (const document::OperationSimulation& o : entry.sim->operations) {
+            if (!o.error.empty()) {
+                failed.insert(o.operationId);
+            }
+        }
     }
     recent_.push_front(std::move(entry));
     if (recent_.size() > kRecent) {
@@ -3142,7 +3320,10 @@ void SimulationPanel::closeDocument() {
     prepareTimer_->stop();
     partials_.clear();
     completed_.clear();
+    completedFailed_.clear();
+    stockKeys_.clear();
     closeSimulation();
+    emit stockProgressChanged();
 }
 
 void SimulationPanel::closeSimulation() {

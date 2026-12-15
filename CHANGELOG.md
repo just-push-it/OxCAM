@@ -18,6 +18,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   the two, the entry starts at it. A value above the retract height is lowered to it with a
   warning, as the feed height is; a bore lowers it to the R plane
 
+### UX Improvements
+
+- The **project tree** shows how far each operation's **in-process stock** has got: a filled
+  check when its stock is ready, an outlined check while it waits, and an outlined check with a
+  small turning ring while it is computed. The setup's line adds "· stock 5/14" until every
+  operation's stock is ready, and an operation's tooltip says "In-process stock: Ready",
+  "Computing…" or "Waiting (operation 6 of 14)". After an edit only the operations it changed go
+  back. Warnings and errors keep their icons (#251)
+
 ## 0.4.0
 
 ### Toolpath Changes
