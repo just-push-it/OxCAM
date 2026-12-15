@@ -2869,4 +2869,21 @@ TEST_CASE("a turning operation's spindle limit above the machine's spindle max i
     const auto path = generate();
     REQUIRE(path);
     CHECK_THAT(path->maxSpindle * 60.0, WithinAbs(highest, 1e-6));
+    // A toolpath kept from before is refused once the machine turns slower than its limit:
+    // the spindle's highest speed is among its inputs, so the window generates it anew.
+    const auto key = [&] {
+        const Setup* owner = nullptr;
+        const Operation* op = doc.project().findOperation(opId, &owner);
+        return toolpathInputKey(doc, *owner, *op);
+    };
+    const std::string before = key();
+    test::edit(doc).modify("Spindle max", [&](Project& p) {
+        machine::Machine slower = machineFor(p, *p.findSetup(setupId));
+        slower.maxSpindle = (highest - 100.0) / 60.0;
+        std::erase_if(p.machines, [&](const machine::Machine& m) { return m.id == slower.id; });
+        p.machines.push_back(slower);
+    });
+    CHECK(key() != before);
+    CHECK_THROWS_WITH(generate(),
+                      ContainsSubstring(fmt::format("turns at most {:.0f} rpm", highest - 100.0)));
 }

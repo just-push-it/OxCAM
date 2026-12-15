@@ -3076,20 +3076,38 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     }
 }
 
+/// The strategy of a turning operation that has a Spindle limit (#266), or null.
+const strategies::StrategyInfo* spindleLimited(const Operation& op) {
+    if (op.type.rfind("turn_", 0) != 0) {
+        return nullptr;
+    }
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    return info && info->find("max_rpm") ? info : nullptr;
+}
+
+/// Whether the part of `setup` turns in the sub-spindle of `machine`.
+bool turnsInSubSpindle(const machine::Machine& machine, const Setup& setup) {
+    return onSubSpindle(setup) && machine.lathe && machine.lathe->subSpindle;
+}
+
+/// The highest speed (rpm) of the spindle of `machine` that turns the part of `setup`; 0 when
+/// the machine states none.
+double highestSpindleRpm(const machine::Machine& machine, const Setup& setup) {
+    return (turnsInSubSpindle(machine, setup) ? machine.lathe->subSpindle->maxSpindle
+                                              : machine.maxSpindle) *
+           60.0;
+}
+
 /// A turning operation's Spindle limit above the highest speed of the spindle that turns the
 /// part (#266): refused, naming both, never lowered to the machine's (ADR-0004). A machine
 /// that states no highest speed limits nothing.
 void checkSpindleLimit(const machine::Machine& machine, const Setup& setup, const Operation& op) {
-    if (op.type.rfind("turn_", 0) != 0) {
+    const strategies::StrategyInfo* info = spindleLimited(op);
+    if (!info) {
         return;
     }
-    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
-    if (!info || !info->find("max_rpm")) {
-        return;
-    }
-    const bool sub = onSubSpindle(setup) && machine.lathe && machine.lathe->subSpindle;
-    const double highest =
-        (sub ? machine.lathe->subSpindle->maxSpindle : machine.maxSpindle) * 60.0;
+    const bool sub = turnsInSubSpindle(machine, setup);
+    const double highest = highestSpindleRpm(machine, setup);
     const int limit = strategies::ParamReader(*info, op.parameters).integer("max_rpm");
     // At the limit within a relative 1e-6, as the machine checks speeds (#267).
     if (highest <= 0.0 || limit <= highest * (1.0 + 1e-6)) {
@@ -5126,6 +5144,12 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // no other toolpath depends on it, so no other key changes with it.
     if (plansTravelOnTime(op)) {
         h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));
+    }
+    // The highest speed of the spindle a turning operation's Spindle limit is checked against
+    // (#266): a toolpath kept from before is refused once the machine turns slower than it.
+    if (spindleLimited(op)) {
+        h.update(
+            fmt::format("spindle {:.6f}|", onMachine ? highestSpindleRpm(*onMachine, setup) : 0.0));
     }
     // The warnings of 5-axis finishing and swarf give lengths in the display unit (DL-0106).
     // Fixture hits are kept in mm and said in it when shown, so no other key changes with it.
