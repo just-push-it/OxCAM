@@ -108,6 +108,20 @@ bool isTurningTool(ToolType type) noexcept {
            type == ToolType::ThreadingInsert || type == ToolType::PartingInsert;
 }
 
+bool liveIsChosen(ToolType type) noexcept {
+    return type == ToolType::Drill || type == ToolType::SpotDrill ||
+           type == ToolType::CenterDrill || type == ToolType::Reamer ||
+           type == ToolType::BoringBar || type == ToolType::Tap;
+}
+
+bool isLive(const Tool& tool) noexcept {
+    if (liveIsChosen(tool.type)) {
+        return tool.live;
+    }
+    return !isTurningTool(tool.type) && tool.type != ToolType::BarPuller &&
+           tool.type != ToolType::Probe;
+}
+
 const std::vector<ToolType>& allToolTypes() {
     static const std::vector<ToolType> types = [] {
         std::vector<ToolType> v;

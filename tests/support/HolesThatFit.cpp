@@ -84,7 +84,7 @@ void selectHolesThatFit(Document& doc) {
         for (const Operation& op : setup.operations) {
             const bool holes = op.type == "drill" || op.type == "tap" || op.type == "threadmill" ||
                                op.type == "bore";
-            if (!holes || !op.geometry.empty() || (onLathe && !liveDrive(op))) {
+            if (!holes || !op.geometry.empty() || (onLathe && !liveDrive(doc.project(), op))) {
                 continue;
             }
             std::vector<ShapeRef> refs = holesThatFit(doc, setup, op);
