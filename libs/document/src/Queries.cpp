@@ -724,6 +724,11 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
         }
         j["sketches"] = std::move(sketches);
     }
+    // What opening an older file changed (DL-0097), for a headless caller as for the window:
+    // said with every summary of the document, before it is saved or acted on.
+    if (!doc.openNotes().empty()) {
+        j["opened_notes"] = doc.openNotes();
+    }
     if (doc.path()) {
         const std::u8string path = doc.path()->u8string();
         j["path"] = std::string(path.begin(), path.end());

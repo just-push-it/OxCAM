@@ -4140,7 +4140,8 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         doc_->project().findOperation(op.id, &owner);
         const machine::Machine* onMachine =
             owner ? document::findMachineFor(doc_->project(), *owner) : nullptr;
-        const bool live = onMachine && onMachine->isLathe() && document::liveDrive(op);
+        const bool live =
+            onMachine && onMachine->isLathe() && document::liveDrive(doc_->project(), op);
         rpm->setToolTip(live
                             ? tr("The live tool's speed: the cutting speed at the tool's diameter. "
                                  "The part stands still at its C angle.")
@@ -6711,8 +6712,21 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
             // An operation of the setup uses it: it goes to another station, not out.
             box->setItemData(0, 0, Qt::UserRole - 1); // disabled
         }
+        // A block on the station takes the tools of its kind: live tools in a driven holder,
+        // static ones in a static holder (#278). The tool there stays, its problem said.
+        const auto blockHere =
+            std::find_if(setup.turretBlocks.begin(), setup.turretBlocks.end(),
+                         [&](const document::StationBlock& b) { return b.station == number; });
+        const document::LatheFitting* block = blockHere != setup.turretBlocks.end()
+                                                  ? doc_->project().findFitting(blockHere->block)
+                                                  : nullptr;
+        int otherKind = 0;
         for (const tooling::Tool& t : doc_->project().tools.tools) {
             const bool there = holds && here->tool == t.id;
+            if (block && !there && tooling::isLive(t) != block->driven) {
+                ++otherKind;
+                continue;
+            }
             box->addItem(there && !here->used
                              ? tr("T%1  %2 (not used here)").arg(t.number).arg(qs(t.name))
                              : QStringLiteral("T%1  %2").arg(t.number).arg(qs(t.name)),
@@ -6720,6 +6734,14 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
             if (there) {
                 box->setCurrentIndex(box->count() - 1);
             }
+        }
+        if (otherKind > 0) {
+            box->insertSeparator(box->count());
+            box->addItem(
+                block->driven
+                    ? tr("(%n static tools: the block is a driven holder)", nullptr, otherKind)
+                    : tr("(%n live tools: the block is a static holder)", nullptr, otherKind));
+            box->setItemData(box->count() - 1, 0, Qt::UserRole - 1); // disabled
         }
         const std::optional<Uuid> current = holds ? std::optional<Uuid>(here->tool) : std::nullopt;
         connect(box, &QComboBox::activated, this,
@@ -7258,7 +7280,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
         const Uuid opId = id;
         commit("Change tool", [&](Project& pr) {
             if (document::Operation* o = pr.findOperation(opId)) {
-                // The tool's first preset until another is chosen, and its Live tool.
+                // The tool's first preset until another is chosen.
                 if (const tooling::Tool* t = tid ? pr.tools.findTool(*tid) : nullptr) {
                     document::assignTool(*o, *t);
                 } else {
@@ -7314,7 +7336,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     // A lathe's spindle drills on its axis, with nothing to select; a live tool goes to holes.
     const machine::Machine* onMachine = document::findMachineFor(p, setup);
     const bool onLathe = onMachine && onMachine->isLathe();
-    const bool liveTool = onLathe && document::liveDrive(op);
+    const bool liveTool = onLathe && document::liveDrive(p, op);
     // A machining boundary's faces come under its kind, with the strategy's parameters below.
     const bool boundary = info && info->geometry == strategies::GeometryUse::Containment;
     if (info && !boundary && info->geometry != strategies::GeometryUse::None &&
@@ -7414,10 +7436,8 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             if (!info->applies(def, op.parameters)) {
                 continue;
             }
-            if ((def.key == strategies::kLiveToolKey || def.key == "live_axes" ||
-                 def.key == "live_c") &&
-                !onLathe) {
-                continue; // a mill's tool always turns, and it has its axes
+            if ((def.key == "live_axes" || def.key == "live_c") && !liveTool) {
+                continue; // a mill's tool always turns, and it has its axes; a static tool none
             }
             // A breakthrough goes past through holes' bottoms only while the Bottom height is
             // measured from them (document::applyHoleBottom).
