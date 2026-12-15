@@ -2873,6 +2873,33 @@ TEST_CASE("a jaw set's stock set in past its stop", "[document][workholding][jaw
         CHECK_THROWS_WITH(setupWorkholdingPose(f.doc, f.setup()),
                           StartsWith("the stock can't go 60.000 mm in past the jaws' stop"));
     }
+    SECTION("a solid body: its face on a slice's boundary stops the bar") {
+        // The body solid (R40, Z 0 to 60, no bore). The shaft's Ø32 bar 80 in has its held end
+        // at Z 30, inside it: only the body's face (Z 60, square to the axis, 30 up the bar, on
+        // the boundary of slice 300) is in its way, on its way in from 50 in.
+        const auto file = std::filesystem::temp_directory_path() / "oxcam_solid_body.step";
+        cad::revolvedAboutZ({{0.0, 0.0}, {0.0, 40.0}, {60.0, 40.0}, {60.0, 0.0}}).exportStep(file);
+        CancelToken cancel;
+        NullProgress progress;
+        const Uuid solid = ::ocam::test::edit(f.doc).importModel(file, cancel, progress);
+        std::filesystem::remove(file);
+        ::ocam::test::edit(f.doc).modify("Solid body", [&](Project& p) {
+            const std::string sha = p.findModel(solid)->sha256;
+            for (WorkholdingPart& part : p.workholdings.front().parts) {
+                if (part.name == "Body") {
+                    part.sha256 = sha;
+                }
+            }
+        });
+        f.choose([&](SetupWorkholding& w) { w.stopOffset = -50.0; });
+        CHECK_FALSE(pose().outOfReach); // the bar's end against the face
+        f.choose([&](SetupWorkholding& w) { w.stopOffset = -80.0; });
+        const auto shown = shownWorkholdingPose(f.doc, f.setup());
+        REQUIRE(shown);
+        REQUIRE(shown->outOfReach);
+        CHECK(shown->outOfReach->by == "Body");
+        CHECK(shown->outOfReach->to == Approx(50.0).margin(0.002));
+    }
     SECTION("a shoulder of the stock beside the body's face, in one 0.1 mm slice") {
         // A bar Ø36 from its held end (project Z -20), Ø50 from its shoulder 40.05 up it (Z
         // 20.05) to Z 82: through the body's Ø40 bore, its shoulder stops on the body's face (Z 60

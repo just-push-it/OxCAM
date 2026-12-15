@@ -3111,8 +3111,10 @@ std::optional<WorkholdingReach> stockInTheWay(const Document& doc, const Setup& 
             for (AxialPoint& p : tri) {
                 p.h -= shift;
             }
-            for (std::size_t k = profile.sliceOf(std::max(low, 0.0)); profile.bottom(k) < top;
-                 ++k) {
+            // Every slice it reaches, the one starting at its top too: a face square to the axis
+            // on a slice's boundary is in that slice (the bands take their ends in).
+            const std::size_t last = profile.sliceOf(top);
+            for (std::size_t k = profile.sliceOf(std::max(low, 0.0)); k <= last; ++k) {
                 if (inTheWay(tri, std::max(profile.bottom(k), kEnd), profile.bottom(k) + step,
                              passed)) {
                     return c.part;

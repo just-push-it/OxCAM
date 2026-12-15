@@ -208,7 +208,9 @@ carries a maker's catalogue.
   body named and marked; a bar Ø36 with a Ø50 shoulder 40.05 up it, the body's face 0.03 below the shoulder (one slice) clear,
   0.05 past it refused, going 90.05 in (to the shoulder); a Ø36 bar with a Ø50 collar at its held end refused 50.5 and 115 in
   (the collar past the body, nothing where it ends), going 50 in, and with a second Ø50 band that is in the bore 230 in, still 50
-  (the collar's contact, not the band's after a clear stretch); soft jaws refuse −1 (validation and pose).
+  (the collar's contact, not the band's after a clear stretch); a solid body (no bore) with the bar's held end inside it, only
+  its face in the way, square to the axis on a slice's boundary, refused, going 50 in; soft jaws refuse −1 (validation and
+  pose).
 - The vise, self-centring vise, dovetail, chuck and collet tests: stock beyond their reach refused with the short message; the
   vise posed as far as it goes, its moving jaw at the end of its travel and marked.
 - `SubShapeGeometryTest` and the strategies' count follow the rest.
