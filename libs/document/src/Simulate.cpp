@@ -672,11 +672,31 @@ void comparePart(const Document& doc, const Setup& setup, const SimulationOption
     progress.report(1.0, "Simulated");
 }
 
+/// An operation's share of the progress, under its name whatever its generation calls its own
+/// stages: the panel says which operation is being simulated (#281).
+class OperationProgress final : public ProgressSink {
+public:
+    OperationProgress(ProgressSink& parent, double begin, double end, const std::string& name)
+        : range_(parent, begin, end), stage_(fmt::format("Simulating '{}'", name)) {}
+    void report(double fraction, std::string_view /*stage*/) override {
+        range_.report(fraction, stage_);
+    }
+
+private:
+    ProgressRange range_;
+    std::string stage_;
+};
+
 /// Lathe setups: turning on the axisymmetric stock.
 SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
                                    const SimulationOptions& options, CancelToken& cancel,
-                                   ProgressSink& progress) {
+                                   ProgressSink& allProgress) {
     const Project& project = doc.project();
+    // The machine's motion is checked last: its share of the progress, so it does not sit at the
+    // end (simulateLatheMachine).
+    const machine::Machine& onMachine = machineFor(project, setup);
+    const double machineShare = onMachine.lathe ? 0.1 : 0.0;
+    ProgressRange progress(allProgress, 0.0, 1.0 - machineShare);
     SetupSimulation out;
     out.setupId = setup.id;
     const std::vector<std::string> keys = stockInputKeys(doc, setup, options);
@@ -732,7 +752,8 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
                            return liveMills(project, *op);
                        });
     if (mills) {
-        out.initialStock = sim::latheStockDexels(current, out.resolution, options.triDexel);
+        out.initialStock =
+            sim::latheStockDexels(current, out.resolution, options.triDexel, &cancel);
     }
     // An earlier simulation of the setup with the same initial stock, milled or not as this one
     // is: it goes on from the last of its leading operations whose stock is still the same.
@@ -750,7 +771,7 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
         out.initialStock =
             sim::resampleStock(source->lastStock(options.triDexel), fromToHere, out.initialStock);
         // What is left of the milled stock inside the profile: not what was parted off.
-        sim::clipToLathe(out.initialStock, current);
+        sim::clipToLathe(out.initialStock, current, &cancel);
         out.initialChamfered = moveChamfered(*source, fromToHere, out.initialStock.grid(2));
         milled = out.initialStock;
         out.milledFrom = 0;
@@ -764,12 +785,19 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
     }
     const auto dexelsNow = [&] {
         sim::Stock now = out.initialStock;
-        sim::clipToLathe(now, current);
+        sim::clipToLathe(now, current, &cancel);
         return now;
     };
+    ProgressSink* opProgress = nullptr; // the operation being simulated's
     const auto finished = [&](OperationSimulation&& os) {
         if (mills) {
+            if (opProgress) {
+                opProgress->report(0.8, {});
+            }
             os.stockAfter = milled ? *milled : dexelsNow();
+        }
+        if (opProgress) {
+            opProgress->report(1.0, {});
         }
         out.operations.push_back(std::move(os));
         if (options.operationDone) {
@@ -781,6 +809,7 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
     std::optional<sim::LatheStock> offBefore;
     for (std::size_t i = 0; i < ops.size(); ++i) {
         const Operation& op = *ops[i];
+        opProgress = nullptr;
         cancel.throwIfCancelled();
         if (lastPull && op.id == *lastPull) {
             offBefore = current;
@@ -810,7 +839,10 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
             progress.report(f1, "Simulating");
             continue;
         }
-        ProgressRange genRange(progress, f0, f0 + 0.5 * (f1 - f0));
+        OperationProgress thisOp(progress, f0, f1, op.name);
+        opProgress = &thisOp;
+        thisOp.report(0.0, {});
+        ProgressRange genRange(thisOp, 0.0, 0.5);
         OperationSimulation os;
         os.operationId = op.id;
         os.name = op.name;
@@ -818,6 +850,7 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
         os.latheAfter = std::make_shared<const sim::LatheStock>(current);
         try {
             os.toolpath = toolpathOf(doc, setup, op, options, cancel, genRange);
+            thisOp.report(0.5, {});
             if (op.type == "spindle_transfer") {
                 // The sub-spindle takes hold (ADR-0007): nothing is cut. Z2's moves are checked
                 // in the sub-spindle setup's simulation, where they lead.
@@ -892,9 +925,9 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
                 }
                 // Its rapids, shank and holder against the stock: a copy as dexels, threads and
                 // holes included, as a tool that does not sweep the lathe plane reaches any of it.
-                sim::Stock dexels =
-                    milled ? *milled
-                           : sim::latheStockDexels(current, out.resolution, options.triDexel);
+                sim::Stock dexels = milled ? *milled
+                                           : sim::latheStockDexels(current, out.resolution,
+                                                                   options.triDexel, &cancel);
                 // A tap has to find a hole, however it came: generating looks only where it can
                 // tell from the profile (DL-0072).
                 std::vector<sim::Collision> noHole;
@@ -947,7 +980,7 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
             current = std::move(next);
             os.latheAfter = std::make_shared<const sim::LatheStock>(current);
             if (milled) {
-                sim::clipToLathe(*milled, current);
+                sim::clipToLathe(*milled, current, &cancel);
             }
         } catch (const OperationCancelled&) {
             throw;
@@ -999,14 +1032,16 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
             addCutsToComparison(out, comesOff, *out.comparison);
         }
     }
-    if (const machine::Machine& onMachine = machineFor(project, setup); onMachine.lathe) {
+    if (onMachine.lathe) {
+        ProgressRange machineProgress(allProgress, 1.0 - machineShare, 1.0);
         try {
-            simulateLatheMachine(doc, setup, onMachine, out, cancel);
+            simulateLatheMachine(doc, setup, onMachine, out, cancel, machineProgress);
         } catch (const OperationCancelled&) {
             throw;
         } catch (const Error& e) {
             out.warnings.push_back(fmt::format("the machine is not simulated: {}", e.what()));
         }
+        allProgress.report(1.0, "Simulated");
     }
     return out;
 }

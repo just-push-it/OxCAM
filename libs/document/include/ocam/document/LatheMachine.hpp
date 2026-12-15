@@ -9,6 +9,7 @@
 #include "ocam/document/Document.hpp"
 #include "ocam/document/Simulate.hpp"
 
+#include <ocam/foundation/Progress.hpp>
 #include <ocam/sim/LatheMachine.hpp>
 
 #include <map>
@@ -167,8 +168,8 @@ std::string turretKey(const Document& doc, const Setup& setup);
 /// For a machine with a layout: places every operation of a simulated lathe setup on the machine
 /// (OperationSimulation::mount and latheMotion), fills SetupSimulation::turretTools and runs
 /// the machine check on each (OperationSimulation::machineCollisions). What it cannot do is a
-/// warning in `out`.
+/// warning in `out`. Reports which operation it checks to `progress`.
 void simulateLatheMachine(const Document& doc, const Setup& setup, const machine::Machine& machine,
-                          SetupSimulation& out, CancelToken& cancel);
+                          SetupSimulation& out, CancelToken& cancel, ProgressSink& progress);
 
 } // namespace ocam::document

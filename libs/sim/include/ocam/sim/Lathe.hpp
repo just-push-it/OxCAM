@@ -157,11 +157,14 @@ std::vector<Collision> checkTurningBody(const toolpath::Toolpath& path,
                                         CancelToken* cancel = nullptr);
 
 /// The stock as dexels, threads and holes included (from its mesh; without them, ray by ray from
-/// the profile). A thread finer than the resolution does not resolve.
-Stock latheStockDexels(const LatheStock& stock, double resolution, bool triDexel = true);
+/// the profile). A thread finer than the resolution does not resolve. Throws OperationCancelled
+/// when `cancel` is.
+Stock latheStockDexels(const LatheStock& stock, double resolution, bool triDexel = true,
+                       CancelToken* cancel = nullptr);
 
 /// Takes off `stock` whatever is not in the turned stock: what turning does to milled dexels.
-void clipToLathe(Stock& stock, const LatheStock& lathe);
+/// Throws OperationCancelled when `cancel` is (`stock` then part way).
+void clipToLathe(Stock& stock, const LatheStock& lathe, CancelToken* cancel = nullptr);
 
 /// True when a toolpath leaves the spindle's axis plane or its tool lies off the axis: it cuts
 /// holes rather than sweeping an area in the lathe plane. How far a bar-pull toolpath has moved the

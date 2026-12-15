@@ -33,6 +33,7 @@ ocam_add_test(document
         LatheMachineTest.cpp
         LiveMillTest.cpp
         LatheStockTest.cpp
+        LatheThreadMillTest.cpp
         SimulateTest.cpp
         SketchTest.cpp
         SwarfTest.cpp
@@ -54,3 +55,7 @@ target_include_directories(test_document PRIVATE ${PROJECT_SOURCE_DIR}/tests/fix
 target_compile_definitions(test_document PRIVATE OCAM_FIXTURE_DIR="${OCAM_FIXTURE_DIR}"
     OCAM_SOURCE_DIR="${PROJECT_SOURCE_DIR}" OCAM_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 add_dependencies(test_document fixtures)
+# The lathe simulation times (#281) measure time: alone, not next to the parallel tests.
+add_test(NAME document.lathe_thread_simulation_time COMMAND test_document "[simtime]")
+set_tests_properties(document.lathe_thread_simulation_time
+    PROPERTIES RUN_SERIAL TRUE LABELS "document;perf")
