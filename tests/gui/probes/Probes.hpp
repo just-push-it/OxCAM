@@ -291,6 +291,13 @@ public:
     /// it (2), as a drag ending there does: false where the tree takes no drop (it shows no
     /// drop indicator there), else the move is asked for (#140).
     bool dropAt(const QPoint& point, int where);
+    /// The in-process stock state an operation's line shows (ProjectTree::StockState as an int,
+    /// as its icon was last drawn), or -1 when the tree has no line for it (#251).
+    int stockState(const Uuid& operation) const;
+    /// The text and tooltip of an item's line (kind as Selection::Kind), empty when the tree has
+    /// no line for it.
+    QString itemText(int kind, const Uuid& id) const;
+    QString itemToolTip(int kind, const Uuid& id) const;
 
 private:
     ProjectTree& t_;
