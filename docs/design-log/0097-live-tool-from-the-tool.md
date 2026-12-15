@@ -36,6 +36,30 @@ version, as the other renamed parameters are adopted) `"live"` becomes `"live_to
 or no setting at all stays off. Every operation turns as it did, so the toolpaths are the same and `kToolpathRevision`
 does not change. The project format stays at version 2.
 
+## Amendment: the tool's setting only (#278, 2026-12-14)
+
+The maintainer's decision, as turret blocks said whether they drive their tool (DL-0068): *a tool that is in a live block
+can't be used for static operations*, and *a tool is live or static only in the library*. The operation's own Live tool
+is gone.
+
+- **What turns** is the tool's (`tooling::isLive`): a drill, spot or centre drill, reamer, boring bar or tap as its
+  **Live tool** says (`tooling::liveIsChosen`); a milling cutter always live; a turning tool, a bar puller or a probe
+  never. `liveDrive(op, tool)` follows it for drilling, tapping and boring; other milling is live, turning static.
+  `assignTool` copies nothing but the preset. The tool editor shows the box for every rotating tool, ticked and not to be
+  changed on a milling cutter (it always turns, ADR-0004: shown, not hidden), with a tooltip saying it decides every
+  operation that uses the tool.
+- **Milling on a lathe with a tool that is not live** is refused at generation, naming the tool and saying to tick Live
+  tool in its settings. A milling cutter cannot be static, so this is a drill or a tap in a milling operation.
+- **One holder check:** the tool's setting against the block's `driven`, in the turret window (which offers a driven
+  block's station live tools only), the turret's problems, and each operation's toolpath (generating and posting).
+- **Older files:** `"drive"` and `"live_tool"` go on load (`adoptLiveTool`, any version). On a lathe, an operation whose
+  saved choice (an absent one was the spindle) differs from its tool's is reported once as the file opens, naming the
+  operation, the tool and what it now does (`Document::openNotes`, shown by the main window); the tool decides and nothing
+  is switched silently. Where they agree, or off a lathe (where it meant nothing), it goes quietly. Such an operation
+  cuts otherwise from the same toolpath inputs, so `kToolpathRevision` is 48.
+
+The rest of this record, the operation's checkbox and its copy from the tool, describes what was before the amendment.
+
 ## Sources
 
 - DL-0063 (holes with a live tool); ADR-0004 (the output is what the user sees).
@@ -52,7 +76,13 @@ own choice stands; strategies without the setting get none); "older files' Tool 
 absent. `LatheHoleTest`: the refusals name the Live tool. GUI checks `gui.lathe_live_panel` (Live tool on Cutting, no
 Tool drive) and `gui.lathe_live_panel_spindle` (cleared on Cutting, refused).
 
+Since the amendment: `ProjectTest` "a hole operation is live as its tool is" and "older files' own Live tool goes, said
+where it changes what turns" (versions 1 to 3; agreeing and disagreeing saved values; none off a lathe); `EditsTest`
+refuses a `live_tool` parameter; `LatheMachineTest` "one rule, the tool's Live tool, for the turret and every
+operation" and "milling on a lathe needs a live tool"; `LatheHoleTest` with the tool's setting; the GUI's
+`gui.lathe_live_panel` (no Live tool on the operation's page) and `gui.lathe_machine_station_tools` (a driven block's
+station offers live tools only).
+
 ## Known limitations
 
-An operation whose type is changed to drilling, tapping or boring keeps its tool without taking the tool's Live tool;
-choosing the tool again sets it.
+None since the amendment: an operation has no Live tool of its own to fall behind its tool's.

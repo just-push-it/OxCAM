@@ -105,6 +105,7 @@ private:
     QComboBox* mountType_ = nullptr;
     QLabel* mountTypeLabel_ = nullptr;
     QComboBox* takes_ = nullptr;
+    QCheckBox* driven_ = nullptr; ///< A driven (live) tool holder.
     QCheckBox* shankStated_ = nullptr;
     QDoubleSpinBox* shank_ = nullptr;
     QWidget* shankRow_ = nullptr;

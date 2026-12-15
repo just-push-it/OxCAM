@@ -819,11 +819,11 @@ void ToolLibraryDialog::buildUi() {
     mounting->addRow(tr("Gauge length"), gauge_);
     live_ = new QCheckBox(tr("Live tool"));
     live_->setObjectName(QStringLiteral("toolLive"));
-    live_->setToolTip(tr("On a lathe: a driven tool in the turret, turning itself while the part "
-                         "stands still. Drilling, tapping and boring operations start with their "
-                         "Live tool checked when they take this tool; each operation can change "
-                         "it. Changing it here leaves operations that already have the tool as "
-                         "they are."));
+    live_->setToolTip(tr("Live or static, for every operation that uses this tool. On a lathe a "
+                         "live tool turns itself in a driven (live) holder while the part stands "
+                         "still; a static one stands still while the spindle turns the part, on "
+                         "its axis. A drill, reamer, boring bar or tap can be either. A milling "
+                         "cutter is always live, a turning tool always static."));
     mounting->addRow(QString(), live_);
 
     // What it is made of and where it comes from.
@@ -1272,7 +1272,7 @@ void ToolLibraryDialog::loadEditor() {
     locking_->setCurrentIndex(locking_->findData(static_cast<int>(in.locking)));
     refreshHolderCombo();
     stickout_->setValue(t->stickout / f);
-    live_->setChecked(t->live);
+    live_->setChecked(tooling::isLive(*t));
     loading_ = false;
 
     updateFieldVisibility();
@@ -1398,8 +1398,14 @@ void ToolLibraryDialog::updateFieldVisibility() {
     // Turning tools sit in their holder by their insert: no stickout or gauge length.
     setRowVisible(stickout_, !turning);
     setRowVisible(gauge_, !turning);
-    // Turning tools stand still; a probe or a bar puller cuts nothing.
+    // Turning tools stand still; a probe or a bar puller cuts nothing. A hole tool is live or
+    // static as the user chooses; a milling cutter is always live, shown so (DL-0097).
     setRowVisible(live_, !turning && !probe && !puller);
+    {
+        const QSignalBlocker quiet(live_);
+        live_->setEnabled(tooling::liveIsChosen(t->type));
+        live_->setChecked(tooling::isLive(*t));
+    }
     // What an ISO holder gives is shown, not edited here.
     const tooling::Holder* holder = t->holderId ? lib_.findHolder(*t->holderId) : nullptr;
     const bool byHolder = holder && holder->iso && t->type == ToolType::TurningInsert;
@@ -1480,7 +1486,11 @@ void ToolLibraryDialog::commitEditor() {
     t->insertPartNumber = ss(insertPartNumber_->text());
     t->insertUrl = ss(insertUrl_->text());
     t->comment = ss(comment_->text());
-    t->live = live_->isChecked() && !tooling::isTurningTool(t->type);
+    // Read from the box only while it is the user's to set: one showing another type's fixed
+    // value (the type just changed) leaves the tool's as it is.
+    if (tooling::liveIsChosen(t->type) && live_->isEnabled()) {
+        t->live = live_->isChecked();
+    }
     tooling::MillGeometry& g = t->mill;
     g.diameter = lengths_["diameter"]->value() * f;
     g.cornerRadius = lengths_["cornerRadius"]->value() * f;

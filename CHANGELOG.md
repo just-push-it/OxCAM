@@ -6,6 +6,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### UX Improvements
+
+- Built-in posts for **Centroid CNC12** controls: `centroid-cnc12-mill` (3-axis, and a 4th axis A
+  with inverse-time feeds) and `centroid-cnc12-lathe` (2-axis, diameter or radius X, C axis
+  M51/M50). `.cnc` files, `;` comments, one M code a line, dwells in seconds, G54 P1-P12, the
+  control's G73-G89 cycles (the others as moves; peck taps and oriented bores are refused) and
+  M115/M125 probing moves, all from Centroid's operator manuals (docs/posts/centroid-cnc12.md)
+  (#250)
+
+## 0.4.0
+
 ### Toolpath Changes
 
 - **Pattern folders** (DL-0121): a folder can machine its operations at every instance of a
@@ -121,6 +132,55 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- **A lathe part with a turned thread and live-tool milling simulates again** (#281): a lathe
+  setup that mills with a live tool keeps each operation's stock as dexels, and with a thread on
+  the part that copy was made through a surface mesh of the whole stock at its resolution. On a
+  large bar (the promo part's Ø60 × 220 mm) the first operation after the thread ran out of memory
+  and the simulation never finished. The thread now goes onto the stock's own rays: the promo
+  part simulates in under a minute. While a lathe setup simulates, the Simulation panel shows the
+  operation it is at (and the machine check after them), the progress moves through each
+  operation, and Cancel stops it within a moment
+- **Live tools in a radial turret block sit on its axis** (#278): a drill or an end mill in a
+  radial milling unit was placed half its flute length off the unit's axis (on the Wasino's
+  MXW20, a Ø6 drill 31 mm off and a Ø5 end mill 6.5 mm off), in the simulation, the machine
+  check and the turret preview. A round tool's tip is on its axis now, in a block or without
+  one; turning tools are unchanged. Toolpaths and programs did not use it, so they are unchanged
+- **Live or static is the tool's setting only** (#278): a drill, reamer, boring bar or tap is
+  live or static as its **Live tool** in the tool library says, for every operation that uses
+  it; drilling, tapping and boring have no Live tool of their own any more. A milling cutter is
+  always live (its box shown ticked), and milling on a lathe with a tool that is not live is
+  refused, saying to tick Live tool. A project whose operation chose otherwise than its tool
+  says so once as it opens, naming the operation: the tool decides now, so check it. Toolpaths
+  of such operations change (toolpath revision 48)
+- **Turret blocks say whether they are driven (live) tool holders** (#278): the block editor has
+  **Driven (live) tool holder**, and a live tool in a static holder, or a static tool in a driven
+  one, is reported in the turret's problems and on the operation's toolpath, so generating,
+  simulating and posting say it. The turret window offers a block's station only tools of its
+  kind. Blocks saved before load as driven when their mount type names a milling unit or a live
+  tool holder, and as static otherwise (fitting file version 3)
+- The block editor's **Takes** row is **Tool shank**: **Square**, **Round** or **Square or
+  round**. Its preview draws a round tool in a radial block that takes round shanks, its tip on
+  the axis, where it drew a square turning shank (#278)
+- A live tool whose only operation is wrapped on the cylinder (a rotary contour or pocket) lies
+  across the spindle: a radial block no longer says it lies along it (#278)
+- Stock left in an engraving on a side wall no longer colours the wall above it: the stock
+  display marks only the surface near each bit of stock left, where the whole wall from the
+  engraving up to the top edge showed in the cut colour instead of at size (#255)
+- Renaming a setup, operation, model, tool, holder or preset, or changing a comment, vendor,
+  part number, URL or a model's source path, keeps every toolpath and in-process stock: none
+  is generated or simulated again. A kept simulation shows the operations' and tools' new
+  names (#239)
+- A speed or feed set to exactly the machine's limit posts again: a live tool at the machine's
+  live tool max, the spindle at its max or min, or a feed at the max feed was refused for some
+  tool diameters ("live tool speed 3000 rpm is above the machine's live tool max 3000 rpm"), as
+  an rpm typed in a preset comes back a hair off after its conversion to a surface speed. A
+  value within a millionth of the limit is at it; anything more is still refused, never
+  clamped, and the message prints as many digits as it takes to show the difference (#267)
+- Posting no longer generates again the toolpaths of operations with a tool orientation of their
+  own in a setup placed on the machine by a point of its stock, part or workholding: it uses the
+  toolpaths the view shows, so such a post takes well under a second instead of generating every
+  one (100 s for one 4th-axis setup). The post's progress names what it does: generating an
+  operation (only when its toolpath is not generated yet), solving, posting and checking (#268)
 - With View > Stock **Show** and **In-Process** on, the stock box no longer shows in place of the
   in-process stock: not while it is computed (after opening a project, or after an edit), and
   not after leaving a simulation. An operation's in-process stock shows once it is fully
@@ -205,12 +265,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
-- Built-in posts for **Centroid CNC12** controls: `centroid-cnc12-mill` (3-axis, and a 4th axis A
-  with inverse-time feeds) and `centroid-cnc12-lathe` (2-axis, diameter or radius X, C axis
-  M51/M50). `.cnc` files, `;` comments, one M code a line, dwells in seconds, G54 P1-P12, the
-  control's G73-G89 cycles (the others as moves; peck taps and oriented bores are refused) and
-  M115/M125 probing moves, all from Centroid's operator manuals (docs/posts/centroid-cnc12.md)
-  (#250)
+- The simulation colours the stock by its state, the same for every operation: **uncut
+  stock**, **cut**, **cut by this operation** (the one at the playback position), **at size**
+  and **gouge**, in colours that stay apart under common colour blindness. The legend lists
+  only these, where it listed every operation in colours that repeated (#235)
 - **Holders from your libraries, and the Libraries menu** (#257). A project tool's **Holder** box
   ends with **From library…**, which lists the holders of your tool libraries that fit the tool;
   the one chosen is copied into the project (once) and the tool takes it, one undo step with the

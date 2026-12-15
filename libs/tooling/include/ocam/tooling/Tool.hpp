@@ -61,6 +61,11 @@ std::optional<ToolType> parseToolType(std::string_view text) noexcept;
 /// Human-readable name, e.g. "Flat end mill".
 std::string_view displayName(ToolType type) noexcept;
 bool isTurningTool(ToolType type) noexcept;
+/// Whether a tool of this type is live or static as the user chooses (`Tool::live`): a hole
+/// tool (a drill, spot or centre drill, reamer, boring bar or tap), which on a lathe can cut
+/// turning itself or standing still on the spindle's axis. Other tools are one or the other
+/// (isLive).
+bool liveIsChosen(ToolType type) noexcept;
 const std::vector<ToolType>& allToolTypes();
 
 /// Groups of tool types, for filtering tool lists: milling cutters, hole-making tools (drills,
@@ -321,8 +326,9 @@ struct Tool {
     /// Rotating tools: from the holder's face to the tool tip [mm]; 0 = the overall length.
     /// With the holder it gives the assembly's gauge length (gaugeLength()).
     double stickout = 0.0;
-    /// Lathes: a driven tool in the turret, turning itself while the part stands still. A hole
-    /// operation that takes this tool takes it as its Live tool (document::assignTool).
+    /// Lathes: a driven tool in the turret, turning itself while the part stands still, for every
+    /// operation that uses it (DL-0097). The user's choice for a hole tool only (liveIsChosen);
+    /// what counts is isLive.
     bool live = false;
     /// Unit the tool is described in (display and entry only; values are stored in mm).
     LengthUnit unit = LengthUnit::Millimeter;
@@ -473,5 +479,10 @@ Tool makeDefaultTool(ToolType type, int number, double diameter = 10.0);
 /// new tool is
 /// usable at once; check the values against the tool vendor's data.
 CuttingPreset defaultPreset(const Tool& tool);
+
+/// Whether `tool` is a live tool on a lathe, turning itself in its block: a hole tool as its
+/// Live tool setting says (liveIsChosen), a milling cutter always, a turning tool, a bar puller
+/// or a probe never.
+bool isLive(const Tool& tool) noexcept;
 
 } // namespace ocam::tooling

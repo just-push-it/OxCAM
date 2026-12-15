@@ -19,6 +19,8 @@ ocam_add_executable(oxcam-gui-test
         HolderEditorCheck.hpp
         InProcessStockCheck.cpp
         InProcessStockCheck.hpp
+        LatheBlockFieldsCheck.cpp
+        LatheBlockFieldsCheck.hpp
         LibrariesMenuCheck.cpp
         LibrariesMenuCheck.hpp
         LibraryHolderCheck.cpp
@@ -221,24 +223,19 @@ add_test(NAME gui.threadmill_external_panel
             --smoke-test ${OCAM_FIXTURE_DIR}/boss_thread_project.ocam --select-operation 1
             --screenshot-window ${PROJECT_BINARY_DIR}/threadmill_external_panel.png)
 set_tests_properties(gui.threadmill_external_part_way gui.threadmill_external_panel PROPERTIES LABELS gui TIMEOUT 300)
-# The operation's page: Live tool on Cutting, the live tool's speed; with it cleared (the spindle)
-# it is refused.
+# The operation's page with a live tool: the live tool's speed, and no Live tool of its own
+# (live or static is the tool's, DL-0097).
 add_test(NAME gui.lathe_live_panel
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/live_project.ocam --select-operation 2
-            --expect-params live_tool@cutting --expect-no-params drive
+            --expect-params cycle@cutting --expect-no-params live_tool,drive
             --screenshot-window ${PROJECT_BINARY_DIR}/lathe_live_panel.png)
-add_test(NAME gui.lathe_live_panel_spindle
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
-            --smoke-test ${OCAM_FIXTURE_DIR}/live_project.ocam --select-operation 3
-            --panel-tab cutting --set-flag live_tool=off
-            --screenshot-window ${PROJECT_BINARY_DIR}/lathe_live_panel_spindle.png)
 add_test(NAME gui.lathe_setup_turret
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/live_project.ocam --select-setup
             --screenshot-window ${PROJECT_BINARY_DIR}/lathe_setup_turret.png)
 set_tests_properties(gui.lathe_live_bolt_circle gui.lathe_live_cross_hole gui.lathe_live_panel
-    gui.lathe_live_panel_spindle gui.lathe_setup_turret
+    gui.lathe_setup_turret
     PROPERTIES LABELS gui TIMEOUT 300)
 # Collision detection (DL-0114) on the Heights tab, with the holder clearance; Disabled hides the
 # clearance.
@@ -972,6 +969,13 @@ add_test(NAME gui.fittings_centre_on_lathe
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --screenshot-fittings ${PROJECT_BINARY_DIR}/fittings_centre_on_lathe.png
             --fitting "Live centre (generic)" --fitting-on-lathe)
+# The block editor's Tool shank and driven holder fields, and a radial milling unit's round
+# example tool (#278): LatheBlockFieldsCheck.cpp.
+add_test(NAME gui.lathe_block_fields
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-lathe_block_fields
+            --quiet-windows --lathe-block-fields-test ${PROJECT_BINARY_DIR}/lathe_block_fields)
+set_tests_properties(gui.lathe_block_fields PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "lathe block fields check: all ok")
 set_tests_properties(gui.fittings_library gui.fittings_edit gui.lathe_machine_blocks
                      gui.fittings_block_on_lathe gui.fittings_bar_block
                      gui.fittings_centre_on_lathe

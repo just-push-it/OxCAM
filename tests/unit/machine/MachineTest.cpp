@@ -2,16 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Math.hpp>
 #include <ocam/machine/Machine.hpp>
 #include <ocam/machine/Model.hpp>
+#include <ocam/tooling/Tool.hpp>
 #include <ocam/toolpath/PathBuilder.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
 #include <filesystem>
+#include <string>
 
 using namespace ocam;
 using namespace ocam::machine;
@@ -146,6 +150,101 @@ TEST_CASE("solve accepts valid paths and refuses speeds and feeds beyond the lim
     toolpath::Toolpath tilted = simplePath(10, 1000, 8000);
     tilted.moves.back().axis = Vec3(0, 1, 1).normalized();
     CHECK_FALSE(solve(m, tilted).ok());
+}
+
+TEST_CASE("a speed set to a machine limit is at the limit (#267)", "[machine][solve]") {
+    // The limits as the machine library reads them: rpm / 60.
+    Machine m = genericMill3();
+    m.minSpindle = 100.0 / 60.0;
+    m.maxSpindle = 3000.0 / 60.0;
+    m.liveTooling = true;
+    m.liveMaxSpindle = 3000.0 / 60.0;
+    // A preset's speed typed in rpm is stored as a surface speed and divided by the diameter
+    // again (the cutting preset editor and feedsFor): for these diameters it comes back a few
+    // ulps off the rpm, above the max and below the min.
+    const auto fromPreset = [](double rpm, double diameter) {
+        tooling::CuttingPreset preset;
+        preset.surfaceSpeed = rpm / 60.0 * kPi * diameter;
+        return preset.spindleSpeed(diameter);
+    };
+    const double aboveMax = fromPreset(3000.0, 10.0);
+    const double belowMin = fromPreset(100.0, 13.0);
+    INFO(fmt::format("3000 rpm on Ø10: {:.17g} rev/s against {:.17g}", aboveMax, m.maxSpindle));
+    INFO(fmt::format("100 rpm on Ø13: {:.17g} rev/s against {:.17g}", belowMin, m.minSpindle));
+    REQUIRE(aboveMax > m.maxSpindle);
+    REQUIRE(belowMin < m.minSpindle);
+
+    const auto solveAt = [&](double revPerSec, bool live) {
+        toolpath::Toolpath path = simplePath(100, 1000, revPerSec * 60.0);
+        path.spindleSpeed = revPerSec;
+        path.live = live;
+        return solve(m, path);
+    };
+    const auto refusal = [](const SolveResult& r) {
+        return r.errors.empty() ? std::string() : r.errors.front();
+    };
+    SECTION("at the limit, derived from the preset or a fixed rpm, it passes") {
+        for (const bool live : {false, true}) {
+            INFO((live ? "live tool" : "spindle"));
+            for (const double speed : {aboveMax, 3000.0 / 60.0}) {
+                const SolveResult r = solveAt(speed, live);
+                INFO(refusal(r));
+                CHECK(r.ok());
+                // Nothing is clamped: the speed is the operation's, bit for bit.
+                CHECK(r.path.spindleSpeed == speed);
+            }
+        }
+        for (const double speed : {belowMin, 100.0 / 60.0}) {
+            const SolveResult r = solveAt(speed, false);
+            INFO(refusal(r));
+            CHECK(r.ok());
+            CHECK(r.path.spindleSpeed == speed);
+        }
+    }
+    SECTION("1 rpm beyond the limit is refused, and the message tells them apart") {
+        const SolveResult live = solveAt(3001.0 / 60.0, true);
+        REQUIRE(live.errors.size() == 1);
+        CHECK_THAT(live.errors[0], Catch::Matchers::ContainsSubstring(
+                                       "live tool speed 3001 rpm is above the machine's live tool "
+                                       "max 3000 rpm"));
+        const SolveResult fast = solveAt(3001.0 / 60.0, false);
+        REQUIRE(fast.errors.size() == 1);
+        CHECK_THAT(fast.errors[0], Catch::Matchers::ContainsSubstring(
+                                       "spindle speed 3001 rpm is above the machine's spindle max "
+                                       "3000 rpm"));
+        const SolveResult slow = solveAt(99.0 / 60.0, false);
+        REQUIRE(slow.errors.size() == 1);
+        CHECK_THAT(slow.errors[0], Catch::Matchers::ContainsSubstring(
+                                       "spindle speed 99 rpm is below the machine's spindle min "
+                                       "100 rpm"));
+        // Just beyond the tolerance, more digits show the difference.
+        const SolveResult hair = solveAt(3000.01 / 60.0, false);
+        REQUIRE(hair.errors.size() == 1);
+        CHECK_THAT(hair.errors[0], Catch::Matchers::ContainsSubstring(
+                                       "spindle speed 3000.01 rpm is above the machine's spindle "
+                                       "max 3000 rpm"));
+        const SolveResult closer = solveAt(3000.004 / 60.0, false);
+        REQUIRE(closer.errors.size() == 1);
+        CHECK_THAT(closer.errors[0], Catch::Matchers::ContainsSubstring(
+                                         "spindle speed 3000.004 rpm is above the machine's "
+                                         "spindle max 3000 rpm"));
+    }
+    SECTION("a feed at the max feed, derived from the preset, passes; 1 mm/min more does not") {
+        tooling::CuttingPreset preset;
+        preset.surfaceSpeed = 3000.0 / 60.0 * kPi * 10.0;
+        preset.feedPerTooth = 10000.0 / 3000.0 / 2.0;
+        const double feed = preset.feedRate(10.0, 2);
+        INFO(fmt::format("{:.17g} mm/s against {:.17g}", feed, m.maxFeed));
+        toolpath::Toolpath at = simplePath(100, feed * 60.0, 3000);
+        at.moves.back().feedRate = feed;
+        CHECK(solve(m, at).ok());
+        CHECK(solve(m, simplePath(100, 10000, 3000)).ok());
+        const SolveResult over = solve(m, simplePath(100, 10001, 3000));
+        REQUIRE(over.errors.size() == 1);
+        CHECK_THAT(over.errors[0], Catch::Matchers::ContainsSubstring(
+                                       "cutting feed 10001 mm/min is above the machine's max "
+                                       "feed 10000 mm/min"));
+    }
 }
 
 TEST_CASE("3+2 index angles on a trunnion machine", "[machine][index]") {
