@@ -259,6 +259,12 @@
 //                                   computed in the background without a click, operation by
 //                                   operation; selecting an operation does not restart it, and
 //                                   once complete the last one's stock shows at once (#240)
+//   --tree-stock-test               with --smoke-test of the sample project: the project tree
+//                                   shows how far each operation's in-process stock has got
+//                                   (ready, computing, waiting) and the setup's progress during
+//                                   a background run; after an edit only the operations it
+//                                   changed go back (#251). With --screenshot-window <png>, the
+//                                   window and the tree are saved next to it at each state
 //   --library-holder-test <dir>     with --smoke-test of the sample project: a project tool takes
 //                                   a holder from a tool library, "From library…" (#257)
 //                                   (LibraryHolderCheck)
@@ -408,6 +414,7 @@
 #include "ToolTips.hpp"
 #include "ToolpathDataDialog.hpp"
 #include "Translations.hpp"
+#include "TreeStockCheck.hpp"
 #include "TurningSpindleCheck.hpp"
 #include "TurretPreview.hpp"
 #include "TurretWindow.hpp"
@@ -2115,13 +2122,14 @@ void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
         if (!timed.match(item->text(0)).hasMatch()) {
             fail(QStringLiteral("the tree shows \"%1\", not the name and time").arg(item->text(0)));
         }
-        // The setup: its name and its operations' total time.
+        // The setup: its name and its operations' total time, then how far its in-process stock
+        // has got while it is computed in the background (#251: " · stock 1/3").
         const QTreeWidgetItem* setupItem = item->parent();
         const ocam::document::Setup* owner = nullptr;
         p.findOperation(op->id, &owner);
         const QRegularExpression total(
             QRegularExpression::escape(owner ? QString::fromStdString(owner->name) : QString()) +
-            QStringLiteral(R"( \(\d+:\d\d\)$)"));
+            QStringLiteral(R"( \(\d+:\d\d\)( · stock \d+/\d+)?$)"));
         if (!setupItem || !total.match(setupItem->text(0)).hasMatch()) {
             fail(QStringLiteral("the setup shows \"%1\", not the name and total time")
                      .arg(setupItem ? setupItem->text(0) : QString()));
@@ -7808,6 +7816,12 @@ int main(int argc, char** argv) {
                        "in the background without a click, operation by operation, and the last "
                        "operation's shows at once once complete (#240)."));
     parser.addOption(inProcessBackgroundTestOption);
+    const QCommandLineOption treeStockTestOption(
+        QStringLiteral("tree-stock-test"),
+        QStringLiteral("With --smoke-test of the sample project: the project tree shows how far "
+                       "each operation's in-process stock has got and the setup's progress "
+                       "(#251); with --screenshot-window, saves each state next to it."));
+    parser.addOption(treeStockTestOption);
     // #257: each check is in its own file.
     const QCommandLineOption libraryHolderTestOption(
         QStringLiteral("library-holder-test"),
@@ -10305,6 +10319,12 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(inProcessBackgroundTestOption)) {
                     QApplication::exit(ocam::gui::checkInProcessBackground(window));
+                    return;
+                }
+                if (parser.isSet(treeStockTestOption)) {
+                    QApplication::exit(ocam::gui::checkTreeStock(
+                        window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                               : QString()));
                     return;
                 }
                 if (parser.isSet(libraryHolderTestOption)) {

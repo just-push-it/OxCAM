@@ -111,6 +111,29 @@ void countOperations(const QTreeWidgetItem* item, int& count, int& off) {
     }
 }
 
+/// The in-process stock of the operations under an item (in folders too) that have one (#251):
+/// how many, how many are ready, and whether any is being computed or waits to be.
+void countStock(const QTreeWidgetItem* item, int stockRole, int& total, int& ready, bool& active) {
+    using StockState = ProjectTree::StockState;
+    for (int i = 0; i < item->childCount(); ++i) {
+        const QTreeWidgetItem* child = item->child(i);
+        if (kindOf(child) == Selection::Kind::Folder) {
+            countStock(child, stockRole, total, ready, active);
+            continue;
+        }
+        if (kindOf(child) != Selection::Kind::Operation) {
+            continue;
+        }
+        const auto stock = static_cast<StockState>(child->data(0, stockRole).toInt());
+        if (stock == StockState::Unknown) {
+            continue;
+        }
+        ++total;
+        ready += stock == StockState::Ready ? 1 : 0;
+        active = active || stock == StockState::Computing || stock == StockState::Waiting;
+    }
+}
+
 /// The setup line an item is in (itself for a setup), or nullptr.
 QTreeWidgetItem* setupOf(QTreeWidgetItem* item) {
     while (item && kindOf(item) != Selection::Kind::Setup) {
@@ -199,6 +222,10 @@ void ProjectTree::setOperationState(std::function<OperationState(const Uuid&)> s
     state_ = std::move(state);
 }
 
+void ProjectTree::setStockState(std::function<StockState(const Uuid&)> state) {
+    stock_ = std::move(state);
+}
+
 void ProjectTree::setOperationInfo(std::function<OperationInfo(const Uuid&)> info) {
     info_ = std::move(info);
 }
@@ -207,7 +234,7 @@ void ProjectTree::setSetupInfo(std::function<SetupInfo(const Uuid&)> info) {
     setupInfo_ = std::move(info);
 }
 
-QIcon ProjectTree::stateIcon(OperationState state) const {
+QIcon ProjectTree::stateIcon(OperationState state, StockState stock) const {
     constexpr int kSize = 16;
     QPixmap pixmap(kSize, kSize);
     pixmap.fill(Qt::transparent);
@@ -215,13 +242,38 @@ QIcon ProjectTree::stateIcon(OperationState state) const {
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF box(1.5, 1.5, kSize - 3.0, kSize - 3.0);
     switch (state) {
-    case OperationState::Ready:
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(60, 170, 90));
-        p.drawEllipse(box);
-        p.setPen(QPen(Qt::white, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawPolyline(QPolygonF({QPointF(4.5, 8.2), QPointF(7.0, 10.8), QPointF(11.5, 5.2)}));
+    case OperationState::Ready: {
+        const QColor green(60, 170, 90);
+        const QPolygonF check({QPointF(4.5, 8.2), QPointF(7.0, 10.8), QPointF(11.5, 5.2)});
+        if (stock == StockState::Unknown || stock == StockState::Ready) {
+            // Done: the toolpath, and its in-process stock when it has one.
+            p.setPen(Qt::NoPen);
+            p.setBrush(green);
+            p.drawEllipse(box);
+            p.setPen(QPen(Qt::white, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawPolyline(check);
+            break;
+        }
+        // The toolpath is ready, its in-process stock is not (#251): the check is not filled, so
+        // it differs by its fill, not its hue. Being computed, a short thick arc turns round a
+        // faint ring (not the blue spinner of generation, which has no check).
+        const QRectF ring = box.adjusted(0.6, 0.6, -0.6, -0.6);
+        p.setBrush(Qt::NoBrush);
+        if (stock == StockState::Computing) {
+            QColor faint = green;
+            faint.setAlphaF(0.4F);
+            p.setPen(QPen(faint, 1.2));
+            p.drawEllipse(ring);
+            p.setPen(QPen(green, 2.4, Qt::SolidLine, Qt::FlatCap));
+            p.drawArc(ring, -spinStep_ * 30 * 16, 110 * 16);
+        } else {
+            p.setPen(QPen(green, 1.3));
+            p.drawEllipse(ring);
+        }
+        p.setPen(QPen(green, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(check);
         break;
+    }
     case OperationState::Warning: {
         QPainterPath triangle;
         triangle.moveTo(8.0, 1.5);
@@ -280,7 +332,7 @@ void ProjectTree::refreshStates() {
 }
 
 void ProjectTree::updateStates(bool withInfo) {
-    bool generating = false;
+    bool spinning = false;
     for (QTreeWidgetItemIterator it(this); *it; ++it) {
         if (static_cast<Selection::Kind>((*it)->data(0, kKindRole).toInt()) !=
             Selection::Kind::Operation) {
@@ -288,8 +340,13 @@ void ProjectTree::updateStates(bool withInfo) {
         }
         const auto id = Uuid::parse((*it)->data(0, kIdRole).toString().toStdString());
         const OperationState state = state_ && id ? state_(*id) : OperationState::None;
-        generating = generating || state == OperationState::Generating;
-        (*it)->setIcon(0, stateIcon(state));
+        const StockState stock = stock_ && id ? stock_(*id) : StockState::Unknown;
+        // Turning: the generating spinner, and the arc of a stock being computed under a ready
+        // toolpath's check (the only icon that shows it).
+        spinning = spinning || state == OperationState::Generating ||
+                   (state == OperationState::Ready && stock == StockState::Computing);
+        (*it)->setData(0, kStockRole, static_cast<int>(stock));
+        (*it)->setIcon(0, stateIcon(state, stock));
         if (id && info_ && withInfo) {
             const OperationInfo info = info_(*id);
             const QString name = (*it)->data(0, kNameRole).toString();
@@ -341,8 +398,17 @@ void ProjectTree::updateStates(bool withInfo) {
             if (withChanges) {
                 total += changes;
             }
-            (*it)->setText(0,
-                           any ? QStringLiteral("%1 (%2)").arg(name, formatRunTime(total)) : name);
+            QString text = any ? QStringLiteral("%1 (%2)").arg(name, formatRunTime(total)) : name;
+            // How far its in-process stock has got while it is computed or waits (#251); nothing
+            // once complete.
+            int stockTotal = 0;
+            int stockReady = 0;
+            bool stockActive = false;
+            countStock(*it, kStockRole, stockTotal, stockReady, stockActive);
+            if (stockActive && stockReady < stockTotal) {
+                text += QStringLiteral(" · ") + tr("stock %1/%2").arg(stockReady).arg(stockTotal);
+            }
+            (*it)->setText(0, text);
             QString tip;
             if (any && withChanges) {
                 tip = tr("Estimated run time of the setup: %1").arg(formatRunTime(total)) +
@@ -355,12 +421,18 @@ void ProjectTree::updateStates(bool withInfo) {
                 tip = tr("Estimated run time of the setup's operations: %1")
                           .arg(formatRunTime(total));
             }
+            if (stockActive && stockReady < stockTotal) {
+                tip += (tip.isEmpty() ? QString() : QStringLiteral("\n")) +
+                       tr("In-process stock: %1 of %2 operations ready")
+                           .arg(stockReady)
+                           .arg(stockTotal);
+            }
             (*it)->setToolTip(0, tip);
         }
     }
-    if (generating && !spin_->isActive()) {
+    if (spinning && !spin_->isActive()) {
         spin_->start();
-    } else if (!generating) {
+    } else if (!spinning) {
         spin_->stop();
     }
 }
