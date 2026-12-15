@@ -1309,23 +1309,32 @@ TEST_CASE("flat area finishing with rest machining: an entry over rest stock abo
     const auto part = pocketBlock();
     Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
     h.heights.retract = 13.0;
-    FlatFinishParams p;
-    p.entry = EntryKind::Ramp;
-    // The stock stands at 11 over the block; the top height (9) is below it.
-    p.restMaterial = [](double z) {
-        return z < 11.0 - 0.01 ? geom2d::Regions{rect(-21, -21, 21, 21)} : geom2d::Regions{};
-    };
-    p.restTop = [](const Vec2& c, double radius, double z) {
-        const bool over = std::abs(c.x()) <= 21.0 + radius && std::abs(c.y()) <= 21.0 + radius;
-        return over && z < 11.0 - 0.01 ? 11.0 : -std::numeric_limits<double>::infinity();
-    };
-    // {gap, where the floor's entries start, whether it was lowered}
-    for (const auto& [gap, start, lowered] :
-         {std::tuple{3.0, 13.0, true}, std::tuple{2.0, 13.0, false}, std::tuple{1.0, 12.0, false},
-          std::tuple{0.0, 11.0, false}}) {
+    const std::string lowered = "entry gap 3.000 mm is above the retract height over material "
+                                "above the top height; lowered to 2.000 mm";
+    const std::string stillAbove =
+        "entry gap 3.000 mm is above the retract height over material within 1.000 mm of it; "
+        "lowered to 1.000 mm, which still starts the entry above the retract height: raise the "
+        "retract height";
+    // {rest top, gap, where the floor's entries start, the warning}. The top height (9) is below
+    // the rest stock; at 12.5 the stock is within feedClearance of the retract height, and the
+    // gap is not lowered below feedClearance.
+    for (const auto& [restTop, gap, start, warning] :
+         {std::tuple{11.0, 3.0, 13.0, lowered}, std::tuple{11.0, 2.0, 13.0, std::string()},
+          std::tuple{11.0, 1.0, 12.0, std::string()}, std::tuple{11.0, 0.0, 11.0, std::string()},
+          std::tuple{12.5, 3.0, 13.5, stillAbove}, std::tuple{12.5, 1.0, 13.5, std::string()},
+          std::tuple{12.5, 0.0, 12.5, std::string()}}) {
+        FlatFinishParams p;
+        p.entry = EntryKind::Ramp;
+        p.restMaterial = [t = restTop](double z) {
+            return z < t - 0.01 ? geom2d::Regions{rect(-21, -21, 21, 21)} : geom2d::Regions{};
+        };
+        p.restTop = [t = restTop](const Vec2& c, double radius, double z) {
+            const bool over = std::abs(c.x()) <= 21.0 + radius && std::abs(c.y()) <= 21.0 + radius;
+            return over && z < t - 0.01 ? t : -std::numeric_limits<double>::infinity();
+        };
         h.heights.entryClearance = gap;
         const auto tp = flatFinish(part, 9.0, 3.0, p, h.context());
-        CAPTURE(gap, tp.warnings);
+        CAPTURE(restTop, gap, tp.warnings);
         int floorEntries = 0;
         for (const Entry& e : entriesOf(tp)) {
             if (e.ramp && std::abs(e.end.z() - 4.0) < 1e-6) {
@@ -1335,10 +1344,43 @@ TEST_CASE("flat area finishing with rest machining: an entry over rest stock abo
             }
         }
         CHECK(floorEntries > 0);
-        const auto warned = std::ranges::count(
-            tp.warnings, std::string("entry gap 3.000 mm is above the retract height over the "
-                                     "rest stock; lowered to 2.000 mm"));
-        CHECK(warned == (lowered ? 1 : 0));
+        const auto gapWarnings = std::ranges::count_if(
+            tp.warnings, [](const std::string& w) { return w.starts_with("entry gap"); });
+        CHECK(gapWarnings == (warning.empty() ? 0 : 1));
+        if (!warning.empty()) {
+            CHECK(std::ranges::count(tp.warnings, warning) == 1);
+        }
+    }
+}
+
+TEST_CASE("flat area finishing: an entry over a flat's Z allowance above the top height is "
+          "lowered to the retract height (#263)",
+          "[strategies][surface][flat][entry_clearance]") {
+    const auto part = pocketBlock();
+    Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    h.heights.retract = 13.0;
+    FlatFinishParams p;
+    p.stockOutline = {rect(-27, -27, 27, 27)};
+    p.stockToLeaveZ = 2.0; // the rim at 10 is finished at 12, above the top height (10)
+    // The retract height there is 13: the rim's entries have 1 mm of room.
+    for (const double gap : {3.0, 1.0, 0.0}) {
+        h.heights.entryClearance = gap;
+        const auto tp = flatFinish(part, 10.0, 9.0, p, h.context());
+        CAPTURE(gap, tp.warnings);
+        int rimEntries = 0;
+        for (const Entry& e : entriesOf(tp)) {
+            if (std::abs(e.end.z() - 12.0) < 1e-6) {
+                INFO("entry from " << e.start.transpose());
+                CHECK(e.start.z() == Approx(12.0 + std::min(gap, 1.0)));
+                ++rimEntries;
+            }
+        }
+        // (A 0 gap starts at the rim's height: no move down to count.)
+        CHECK((rimEntries > 0 || gap <= 0.0));
+        CHECK(std::ranges::count(
+                  tp.warnings, std::string("entry gap 3.000 mm is above the retract height over "
+                                           "material above the top height; lowered to 1.000 mm")) ==
+              (gap > 1.0 ? 1 : 0));
     }
 }
 
