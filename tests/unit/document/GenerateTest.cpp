@@ -2882,3 +2882,171 @@ TEST_CASE("the trace fixture project simulates cleanly", "[document][simulate][t
     REQUIRE(sim.comparison);
     CHECK_FALSE(sim.comparison->hasGouges());
 }
+
+TEST_CASE("a turning operation's spindle limit above the machine's spindle max is refused",
+          "[document][lathe][turning]") {
+    // #266: never lowered to the machine's (ADR-0004); the message names both values and where
+    // each is set.
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft_project.ocam");
+    const Setup& setup = doc.project().setups.front();
+    REQUIRE(machineFor(doc.project(), setup).isLathe());
+    const std::string machineName = machineFor(doc.project(), setup).name;
+    const double highest = machineFor(doc.project(), setup).maxSpindle * 60.0;
+    REQUIRE(highest > 3000.0); // the operations' default limit is below it
+    const Uuid setupId = setup.id;
+    const Uuid opId = setup.operations.front().id;
+    REQUIRE(setup.operations.front().type == "turn_face");
+    const auto generate = [&] {
+        const Setup* owner = nullptr;
+        const Operation* op = doc.project().findOperation(opId, &owner);
+        return cachedToolpath(doc, *owner, *op, cancel, progress);
+    };
+    const auto setLimit = [&](int rpm) {
+        test::edit(doc).modify("Spindle limit", [&](Project& p) {
+            p.findOperation(opId)->parameters["max_rpm"] = rpm;
+        });
+    };
+    REQUIRE(generate()); // as saved
+    setLimit(static_cast<int>(highest) + 1);
+    CHECK_THROWS_WITH(
+        generate(),
+        ContainsSubstring(fmt::format("Spindle limit of {} rpm", static_cast<int>(highest) + 1)) &&
+            ContainsSubstring(fmt::format("turns at most {:.0f} rpm", highest)) &&
+            ContainsSubstring("Cutting tab") && ContainsSubstring("Spindle max") &&
+            ContainsSubstring(machineName));
+    // Generated without the toolpaths kept, too.
+    CHECK_THROWS(generateToolpath(doc, *doc.project().findSetup(setupId),
+                                  *doc.project().findOperation(opId), cancel, progress));
+    // At the machine's highest speed it generates, with that limit.
+    setLimit(static_cast<int>(highest));
+    const auto path = generate();
+    REQUIRE(path);
+    CHECK_THAT(path->maxSpindle * 60.0, WithinAbs(highest, 1e-6));
+    // A toolpath kept from before is refused once the machine turns slower than its limit:
+    // the spindle's highest speed is among its inputs, so the window generates it anew.
+    const auto key = [&] {
+        const Setup* owner = nullptr;
+        const Operation* op = doc.project().findOperation(opId, &owner);
+        return toolpathInputKey(doc, *owner, *op);
+    };
+    const std::string before = key();
+    test::edit(doc).modify("Spindle max", [&](Project& p) {
+        machine::Machine slower = machineFor(p, *p.findSetup(setupId));
+        slower.maxSpindle = (highest - 100.0) / 60.0;
+        std::erase_if(p.machines, [&](const machine::Machine& m) { return m.id == slower.id; });
+        p.machines.push_back(slower);
+    });
+    CHECK(key() != before);
+    CHECK_THROWS_WITH(generate(),
+                      ContainsSubstring(fmt::format("turns at most {:.0f} rpm", highest - 100.0)));
+    // So is one that works on the stock a turning operation cuts: a drill after the face, and a
+    // wrapped pocket, whose key leaves the face out but which works on the stock it leaves.
+    Document mt = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "millturn_project.ocam");
+    const Uuid mtSetup = mt.project().setups.front().id;
+    const auto& mtOps = mt.project().setups.front().operations;
+    REQUIRE(mtOps.front().type == "turn_face");
+    const auto idOf = [&](std::string_view type) {
+        const auto at = std::find_if(mtOps.begin(), mtOps.end(),
+                                     [&](const Operation& o) { return o.type == type; });
+        REQUIRE(at != mtOps.end());
+        return at->id;
+    };
+    const Uuid drillId = idOf("drill");
+    const Uuid pocketId = idOf("pocket2d");
+    const auto keyOf = [&](const Uuid& id) {
+        const Setup* owner = nullptr;
+        const Operation* op = mt.project().findOperation(id, &owner);
+        return toolpathInputKey(mt, *owner, *op);
+    };
+    const auto drillKey = [&] {
+        return keyOf(drillId);
+    };
+    const std::string drillBefore = drillKey();
+    const std::string pocketBefore = keyOf(pocketId);
+    test::edit(mt).modify("Spindle max", [&](Project& p) {
+        machine::Machine slower = machineFor(p, *p.findSetup(mtSetup));
+        slower.maxSpindle *= 0.5;
+        std::erase_if(p.machines, [&](const machine::Machine& m) { return m.id == slower.id; });
+        p.machines.push_back(slower);
+    });
+    CHECK(drillKey() != drillBefore);
+    CHECK(keyOf(pocketId) != pocketBefore);
+}
+
+TEST_CASE("turning at a constant rpm turns at the operation's Spindle speed, exactly",
+          "[document][lathe][turning]") {
+    // #266 follow-up: Constant surface speed off, the Spindle speed the user sets is the
+    // spindle's, with no cutting speed or limit in it (ADR-0004); 0 is refused, naming it.
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft_project.ocam");
+    const Setup& setup = doc.project().setups.front();
+    const double highest = machineFor(doc.project(), setup).maxSpindle * 60.0;
+    const Uuid opId = setup.operations.front().id;
+    REQUIRE(setup.operations.front().type == "turn_face");
+    const auto generate = [&] {
+        const Setup* owner = nullptr;
+        const Operation* op = doc.project().findOperation(opId, &owner);
+        return generateToolpath(doc, *owner, *op, cancel, progress);
+    };
+    const auto set = [&](const Json& values) {
+        test::edit(doc).modify(
+            "Spindle speed", [&](Project& p) { p.findOperation(opId)->parameters.update(values); });
+    };
+    set(Json{{"css", false}});
+    CHECK_THROWS_WITH(generate(), ContainsSubstring("Spindle speed (rpm) is 0") &&
+                                      ContainsSubstring("Cutting tab"));
+    set(Json{{"spindle_rpm", 1234}, {"max_rpm", 500}});
+    const toolpath::Toolpath tp = generate();
+    CHECK_THAT(tp.spindleSpeed * 60.0, WithinRel(1234.0, 1e-12));
+    CHECK(tp.surfaceSpeed == 0.0);
+    CHECK(tp.maxSpindle == 0.0); // the limit is not shown at a constant rpm: not in the output
+    // Above the machine's highest speed: refused, naming the Spindle speed.
+    set(Json{{"spindle_rpm", static_cast<int>(highest) + 1}});
+    CHECK_THROWS_WITH(generate(), ContainsSubstring(fmt::format("Spindle speed of {} rpm",
+                                                                static_cast<int>(highest) + 1)));
+    // Threading has no choice: its Spindle speed, set by the fixture as earlier versions turned.
+    const auto thread = std::find_if(setup.operations.begin(), setup.operations.end(),
+                                     [](const Operation& o) { return o.type == "turn_thread"; });
+    REQUIRE(thread != setup.operations.end());
+    REQUIRE(thread->parameters.contains("spindle_rpm"));
+    CHECK(thread->parameters.at("spindle_rpm").get<int>() > 0);
+    const toolpath::Toolpath threadPath = generateToolpath(doc, setup, *thread, cancel, progress);
+    CHECK_THAT(threadPath.spindleSpeed * 60.0,
+               WithinRel(thread->parameters.at("spindle_rpm").get<double>(), 1e-12));
+}
+
+TEST_CASE("an earlier project's constant rpm becomes the operation's Spindle speed",
+          "[document][lathe][turning]") {
+    // Files of earlier versions had no Spindle speed: a constant rpm came from the cutting speed
+    // on the stock's diameter, at most the Spindle limit. Saving writes the field, so only those
+    // files are without it.
+    CancelToken cancel;
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft_project.ocam");
+    const Setup& setup = doc.project().setups.front();
+    const auto thread = std::find_if(setup.operations.begin(), setup.operations.end(),
+                                     [](const Operation& o) { return o.type == "turn_thread"; });
+    REQUIRE(thread != setup.operations.end());
+    const Uuid threadId = thread->id;
+    const int fixture = thread->parameters.at("spindle_rpm").get<int>();
+    CHECK(earlierSpindleSpeeds(doc, cancel).empty()); // every one has it
+    test::edit(doc).modify("As an earlier version saved it", [&](Project& p) {
+        p.findOperation(threadId)->parameters.erase("spindle_rpm");
+    });
+    const std::vector<EarlierSpindleSpeed> speeds = earlierSpindleSpeeds(doc, cancel);
+    REQUIRE(speeds.size() == 1);
+    CHECK(speeds.front().operationId == threadId);
+    CHECK(speeds.front().rpm == fixture);
+    CHECK(speeds.front().diameter > 0.0);
+    // Written even while unset: the saved operation has its (default) Spindle speed.
+    const Json file = toJson(doc.project());
+    bool written = false;
+    for (const Json& op : file.at("setups").at(0).at("operations")) {
+        if (op.at("id").get<std::string>() == threadId.toString()) {
+            written = op.at("parameters").at("spindle_rpm") == Json(0);
+        }
+    }
+    CHECK(written);
+}

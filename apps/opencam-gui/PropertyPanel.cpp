@@ -36,6 +36,7 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/strategies/Common.hpp>
 #include <ocam/strategies/Probing.hpp>
+#include <ocam/strategies/Turning.hpp>
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -4126,6 +4127,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     vc->setToolTip(tr("Surface speed of the cutting edge (vc); the spindle speed follows from "
                       "it and the tool diameter"));
     formulaOf(vc, &document::PresetOverrides::surfaceSpeed, "surface_speed");
+    vc->setObjectName(QStringLiteral("cuttingSpeed")); // a turning op's spindle rows follow it
     form->addRow(tr("Cutting speed"), vc);
     if (!turning && d > 0.0) {
         auto* rpm = rpmSpin(effective.spindleSpeed(d) * 60.0, 1.0, 200000.0);
@@ -7365,6 +7367,22 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     }
     buildHeights(heights, op, setup);
 
+    // A turning operation's spindle settings go under the cutting speed (#266): Constant
+    // surface speed with its Spindle limit, or the Spindle speed it turns at; without a preset,
+    // at the end. At a constant rpm the cutting speed does not count, so it is not shown.
+    int spindleRow = -1;
+    for (int row = 0; row < cutting->rowCount(); ++row) {
+        const QLayoutItem* field = cutting->itemAt(row, QFormLayout::FieldRole);
+        if (field && field->widget() &&
+            field->widget()->objectName() == QLatin1String("cuttingSpeed")) {
+            spindleRow = row + 1;
+        }
+    }
+    if (spindleRow > 0 && info && info->find("spindle_rpm") &&
+        !strategies::constantSurfaceSpeed(op.type, op.parameters)) {
+        cutting->setRowVisible(spindleRow - 1, false);
+    }
+
     // Strategy parameters, generated from the strategy's parameter descriptors: those that
     // matter with the others' values (a ramp angle only for ramp entries, say), on the tab they
     // belong to (a hole cycle with the speeds and feeds, a breakthrough with the heights).
@@ -7400,7 +7418,12 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 },
                 selectedTool, formula ? &*formula : nullptr);
             editor->setObjectName(QStringLiteral("param_") + QString::fromStdString(key));
-            tab->addRow(trStrategy(def.label), editor);
+            if (tab == cutting && spindleRow >= 0 &&
+                (key == "css" || key == "max_rpm" || key == "spindle_rpm")) {
+                cutting->insertRow(spindleRow++, trStrategy(def.label), editor);
+            } else {
+                tab->addRow(trStrategy(def.label), editor);
+            }
             if (boundary && key == strategies::kBoundaryKey &&
                 strategies::selectsGeometry(*info, op.parameters)) {
                 buildGeometry(geometry, op, strategies::geometryUseOf(*info, op.parameters), setup);

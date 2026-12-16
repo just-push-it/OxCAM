@@ -602,8 +602,8 @@ TEST_CASE("threads inside, left hand, multi-start and tapered", "[document][lath
         return moves;
     };
     SECTION("inside: from the bore outwards, towards the chuck, at a constant spindle speed") {
-        const auto tp =
-            f.generate(f.add("turn_thread", 1, Json{{"side", "inside"}, {"length", 20.0}}));
+        const auto tp = f.generate(f.add(
+            "turn_thread", 1, Json{{"spindle_rpm", 800}, {"side", "inside"}, {"length", 20.0}}));
         CHECK(tp.tipQuadrant == 2);
         CHECK(tp.surfaceSpeed == 0.0);
         const auto cuts = threadMoves(tp);
@@ -622,12 +622,14 @@ TEST_CASE("threads inside, left hand, multi-start and tapered", "[document][lath
     }
     SECTION("inside on solid stock is refused") {
         LatheFixture solid("bushing.step", kLength, {insert}, 3.0);
-        CHECK_THROWS_WITH(solid.generate(solid.add("turn_thread", 0, Json{{"side", "inside"}})),
+        CHECK_THROWS_WITH(solid.generate(solid.add("turn_thread", 0,
+                                                   Json{{"spindle_rpm", 800}, {"side", "inside"}})),
                           ContainsSubstring("needs a bore"));
     }
     SECTION("left hand: away from the chuck") {
         const auto tp = f.generate(f.add("turn_thread", 1,
-                                         Json{{"major_diameter", kOuterDiameter},
+                                         Json{{"spindle_rpm", 800},
+                                              {"major_diameter", kOuterDiameter},
                                               {"length", 20.0},
                                               {"hand", "left"},
                                               {"start_offset", 5.0}}));
@@ -643,9 +645,11 @@ TEST_CASE("threads inside, left hand, multi-start and tapered", "[document][lath
         CHECK(back == Approx(-25.0 - 3.0 * 1.5));
     }
     SECTION("two starts: the lead is two pitches, the feed follows, the start moves by a pitch") {
-        const auto tp = f.generate(
-            f.add("turn_thread", 1,
-                  Json{{"major_diameter", kOuterDiameter}, {"length", 20.0}, {"starts", 2}}));
+        const auto tp = f.generate(f.add("turn_thread", 1,
+                                         Json{{"spindle_rpm", 800},
+                                              {"major_diameter", kOuterDiameter},
+                                              {"length", 20.0},
+                                              {"starts", 2}}));
         const auto cuts = threadMoves(tp);
         REQUIRE(cuts.size() == 14);
         CHECK(cuts.front().pitch == Approx(3.0));
@@ -662,9 +666,11 @@ TEST_CASE("threads inside, left hand, multi-start and tapered", "[document][lath
         CHECK(starts.back() == Approx(3.0 * 3.0 + 1.5));
     }
     SECTION("tapered: the radius changes along the cut, run-up included") {
-        const auto tp = f.generate(
-            f.add("turn_thread", 1,
-                  Json{{"major_diameter", kOuterDiameter}, {"length", 20.0}, {"taper", 1.0}}));
+        const auto tp = f.generate(f.add("turn_thread", 1,
+                                         Json{{"spindle_rpm", 800},
+                                              {"major_diameter", kOuterDiameter},
+                                              {"length", 20.0},
+                                              {"taper", 1.0}}));
         const auto cuts = threadMoves(tp);
         REQUIRE_FALSE(cuts.empty());
         Vec3 pos = tp.start;
@@ -677,9 +683,13 @@ TEST_CASE("threads inside, left hand, multi-start and tapered", "[document][lath
         }
     }
     SECTION("it posts, tapers included, and verifies") {
-        f.add("turn_thread", 1, Json{{"side", "inside"}, {"length", 20.0}, {"starts", 2}});
         f.add("turn_thread", 1,
-              Json{{"major_diameter", kOuterDiameter}, {"length", 20.0}, {"taper", 1.0}});
+              Json{{"spindle_rpm", 800}, {"side", "inside"}, {"length", 20.0}, {"starts", 2}});
+        f.add("turn_thread", 1,
+              Json{{"spindle_rpm", 800},
+                   {"major_diameter", kOuterDiameter},
+                   {"length", 20.0},
+                   {"taper", 1.0}});
         const machine::Machine& machine =
             machineFor(f.doc.project(), *f.doc.project().findSetup(f.setupId));
         const PostOutput out =
@@ -695,7 +705,7 @@ TEST_CASE("threads inside, left hand, multi-start and tapered", "[document][lath
                   .value_or("") == "");
     }
     SECTION("the simulation cuts it beside the profile, and the insert is drawn on its side") {
-        f.add("turn_thread", 1, Json{{"side", "inside"}, {"length", 20.0}});
+        f.add("turn_thread", 1, Json{{"spindle_rpm", 800}, {"side", "inside"}, {"length", 20.0}});
         SimulationOptions options;
         const SetupSimulation sim = simulateSetup(f.doc, f.setupId, options, f.cancel, f.progress);
         REQUIRE(sim.operations.size() == 2);
@@ -766,7 +776,7 @@ TEST_CASE("a thread goes on with the stock to the next setup", "[document][lathe
         op.type = "turn_thread";
         op.toolId = thread.id;
         op.presetId = thread.presets.front().id;
-        op.parameters = Json{{"length", 10.0}};
+        op.parameters = Json{{"length", 10.0}, {"spindle_rpm", 800}};
         p.setups.front().operations.push_back(op);
     });
     const Setup first = doc.project().setups.front();

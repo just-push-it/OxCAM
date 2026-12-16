@@ -8,6 +8,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Turning: a constant rpm is the Spindle speed you set** (#266 follow-up). With **Constant
+  surface speed** off, a turning operation's Cutting tab has a **Spindle speed (rpm)** in place
+  of the Spindle limit, and the spindle turns at exactly that (G97), the feeds per revolution at
+  it. The Cutting speed is not shown then: it no longer counts. Threading is always at a
+  constant rpm, so its page has the Spindle speed and neither Constant surface speed nor the
+  limit. With Constant surface speed on, the page shows Cutting speed, Constant surface speed
+  and Spindle limit, and the "Spindle speed" text under them is gone. A Spindle speed of 0 is
+  refused when generating, naming it, and one above the machine's Spindle max is refused like
+  the limit. Projects of earlier versions open with each such operation's Spindle speed set to
+  the speed they turned at (the cutting speed on the stock's diameter, at most the limit),
+  said in the "Check these operations" note
 - Wrapped contours cut a barrel cam's whole track (#274). A groove's faces or one of its rims is
   followed all the way round at every step down, where it was plunged at two spots: each
   selection is unrolled at the radius it is drawn at and the passes keep their angles down to
@@ -62,6 +73,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   post with no handler for an insert refuses to post rather than leave it out. NC program
   version 10 adds the `stop` and `raw` instructions. Agents: `snippet.add`, `snippet.set` and
   `snippet.remove`, and `operation.add` with type `nc_insert` (#247)
+- **Turning: the spindle limit is on the Cutting tab** (#266). Every turning operation's
+  **Constant surface speed** and **Spindle limit (rpm)** moved from the Settings tab to the
+  Cutting tab, under the cutting speed, with a **Spindle speed** row saying what they come to:
+  with constant surface speed (G96) the rpm rises towards the axis, capped at the limit below the
+  diameter it shows; without it (G97, and always for threading) the cutting speed at the stock's
+  diameter, capped at the limit. Saved values, toolpaths and programs are unchanged. A Spindle
+  limit above the machine's **Spindle max** (or a sub-spindle setup's highest speed) is now
+  refused when generating, naming both values, instead of being posted as set; the row says so
+  first
 - On a rotary operation's Heights tab, the **Front** and **Back** rings are labelled like the
   heights: white text on a box in the ring's colour, with the limit's position ("Front 12.500"),
   so they read over the model and the dashed lines (#272)

@@ -1232,39 +1232,63 @@ BarPullParams barPullParams(const Json& values, const tooling::Tool& tool) {
 
 // -- Parameters -------------------------------------------------------------------------------
 
-Feeds turningFeeds(const Json& values, const tooling::CuttingPreset* preset,
-                   double referenceDiameter, bool needsFeed) {
-    // Speeds and feeds are never guessed: they come from the insert's cutting preset.
+bool constantSurfaceSpeed(std::string_view operationType, const Json& values) {
+    const StrategyInfo* info = findStrategy(operationType);
+    if (!info || !info->find("css")) {
+        return false;
+    }
+    const Json object = values.is_object() ? values : Json::object();
+    return ParamReader(*info, object).flag("css");
+}
+
+Feeds turningFeeds(std::string_view operationType, const Json& values,
+                   const tooling::CuttingPreset* preset, double referenceDiameter, bool needsFeed) {
+    // Speeds and feeds are never guessed: they come from the insert's cutting preset and the
+    // operation's spindle settings, as the user sees them (ADR-0004).
     if (!preset) {
         throw Error(ErrorCode::InvalidArgument, "choose a cutting preset for the insert");
-    }
-    if (preset->surfaceSpeed <= 0.0) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "the cutting preset '" + preset->name + "' has no surface speed");
     }
     if (needsFeed && preset->feedPerTooth <= 0.0) {
         throw Error(ErrorCode::InvalidArgument,
                     "the cutting preset '" + preset->name + "' has no feed per revolution");
     }
-    const double vc = preset->surfaceSpeed;
-    const double f = preset->feedPerTooth;
-    // The spindle limit every turning operation shows (its default included): read through the
-    // parameter definition, never a second copy of the default.
-    const double maxRpm =
-        ParamReader(*findStrategy("turn_face"), values.is_object() ? values : Json::object())
-            .integer("max_rpm");
-    if (referenceDiameter <= 1e-6) {
-        throw Error(ErrorCode::InvalidArgument, "the stock has no diameter to set the speed at");
+    const StrategyInfo* info = findStrategy(operationType);
+    if (!info || !info->find("spindle_rpm")) {
+        throw Error(ErrorCode::Internal,
+                    fmt::format("'{}' is not a turning operation", operationType));
     }
-    const double d = referenceDiameter;
+    // The reader keeps a reference: the values live as long as it.
+    const Json object = values.is_object() ? values : Json::object();
+    const ParamReader r(*info, object);
     Feeds feeds;
-    feeds.spindle = std::min(vc / (kPi * d), maxRpm / 60.0);
+    if (constantSurfaceSpeed(operationType, values)) {
+        // The spindle starts at the cutting speed on the stock's diameter, below the limit.
+        if (preset->surfaceSpeed <= 0.0) {
+            throw Error(ErrorCode::InvalidArgument,
+                        "the cutting preset '" + preset->name + "' has no surface speed");
+        }
+        if (referenceDiameter <= 1e-6) {
+            throw Error(ErrorCode::InvalidArgument,
+                        "the stock has no diameter to set the speed at");
+        }
+        feeds.spindle =
+            std::min(preset->surfaceSpeed / (kPi * referenceDiameter), r.integer("max_rpm") / 60.0);
+    } else {
+        // Constant rpm (G97, and always threading): the Spindle speed exactly as set.
+        const int rpm = r.integer("spindle_rpm");
+        if (rpm <= 0) {
+            throw Error(ErrorCode::InvalidArgument,
+                        "the Spindle speed (rpm) is 0: set it on the operation's Cutting tab");
+        }
+        feeds.spindle = rpm / 60.0;
+    }
+    const double f = preset->feedPerTooth;
     feeds.cut = f * feeds.spindle;
     feeds.lead = preset->leadFeedPerRev * feeds.spindle;
     feeds.partOffEnd = preset->partOffEndFeed * feeds.spindle;
     feeds.ramp = preset->rampFeed;
     feeds.plunge = preset->plungeFeed;
-    feeds.coolant = preset ? preset->coolant : tooling::Coolant::Flood;
+    feeds.coolant = preset->coolant;
     return feeds;
 }
 
@@ -1273,14 +1297,16 @@ namespace {
 TurnCommon commonFrom(const ParamReader& r, const tooling::CuttingPreset* preset) {
     TurnCommon c;
     c.clearance = r.number("clearance");
-    if (r.flag("css")) {
+    // The limit counts only with constant surface speed: at a constant rpm it is not shown,
+    // so nothing in the output comes from it (ADR-0004).
+    if (r.info().find("css") && r.flag("css")) {
         if (!preset || preset->surfaceSpeed <= 0.0) {
             throw Error(ErrorCode::InvalidArgument,
                         "constant surface speed needs a cutting preset with a surface speed");
         }
         c.surfaceSpeed = preset->surfaceSpeed;
+        c.maxSpindle = r.integer("max_rpm") / 60.0;
     }
-    c.maxSpindle = r.integer("max_rpm") / 60.0;
     return c;
 }
 

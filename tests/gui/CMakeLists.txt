@@ -37,6 +37,8 @@ ocam_add_executable(oxcam-gui-test
         ToolFoldersCheck.hpp
         TreeStockCheck.cpp
         TreeStockCheck.hpp
+        TurningSpindleCheck.cpp
+        TurningSpindleCheck.hpp
         UnitFieldsCheck.cpp
         UnitFieldsCheck.hpp
         WrappedPickCheck.cpp
@@ -1300,6 +1302,19 @@ add_test(NAME gui.in_process_no_box
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --in-process-no-box-test)
 set_tests_properties(gui.in_process_no_box PROPERTIES LABELS gui TIMEOUT 900)
+# A turning operation's spindle settings on its Cutting tab (#266): what the check does is in
+# TurningSpindleCheck.cpp. The shaft has every kind of turning operation but grooving and
+# boring soft jaws; the mill-turn part has live-tool milling, which shows neither field.
+add_test(NAME gui.turning_spindle
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/shaft_project.ocam
+            --turning-spindle-test)
+add_test(NAME gui.turning_spindle_live
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/millturn_project.ocam
+            --turning-spindle-test)
+set_tests_properties(gui.turning_spindle gui.turning_spindle_live PROPERTIES LABELS gui
+                     TIMEOUT 300)
 # Holders and the Libraries menu (#257): what the checks do is in LibraryHolderCheck.cpp,
 # CopyHoldersCheck.cpp and LibrariesMenuCheck.cpp.
 add_test(NAME gui.library_holder
