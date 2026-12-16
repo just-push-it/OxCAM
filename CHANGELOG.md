@@ -40,6 +40,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Lathe simulation: a thread turned before a live tool mills no longer shows as gouged from that
+  operation on, and no longer counts in the final comparison's gouge volume. A real gouge the
+  milling makes still shows (#292).
 - A lathe chuck's hard jaw set can hold the stock deeper than the step's stop: the field, now
   **Offset from stop face** (soft jaws: **Offset from bore floor**), takes negative values, the
   stock that far in past the stop, into the jaws, the chuck and its bore. How deep it can go is
