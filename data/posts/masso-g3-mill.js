@@ -420,10 +420,12 @@ export default class MassoMill extends FanucMill {
   /// [G: G41, plane and axes].
   inPlane(i) {
     if (!this.compensating) return;
-    const zMoves = i.z != null && Math.abs(i.z - this.position.z) > 1e-6;
+    // As written: a difference that rounds away moves nothing, one that rounds up does.
+    const zMoves = i.z != null && this.length(i.z) !== this.length(this.position.z);
+    const angle = (v) => this.formats.rotary.format(v);
     const rotary = [i.a, i.b, i.c];
     const turns = i.axes && this.rotaryAt &&
-                  rotary.some((v, k) => v != null && Math.abs(v - (this.rotaryAt[k] ?? v)) > 1e-6);
+                  rotary.some((v, k) => v != null && angle(v) !== angle(this.rotaryAt[k] ?? v));
     if (zMoves || turns) {
       const axis = zMoves ? "Z" : "a rotary axis";
       error(`${this.operationName ?? "an operation"}: with cutter compensation in the control ` +
@@ -462,10 +464,7 @@ export default class MassoMill extends FanucMill {
     if (i.feed_class !== "lead_out") {
       this.noLeadOut("a cutting move");
     }
-    // Measured between the coordinates as written: rounding can make the line shorter.
-    const written = (mm) => Number.parseFloat(this.length(mm));
-    const length = Math.hypot(written(i.x ?? this.position.x) - written(this.position.x),
-                              written(i.y ?? this.position.y) - written(this.position.y));
+    const length = this.writtenLength(i);
     if (!(length > this.toUnit(this.cutterRadius))) {
       this.noLeadOut(`a line of ${this.formats.linear.format(length)} ${this.units}`);
     }
@@ -473,6 +472,14 @@ export default class MassoMill extends FanucMill {
     this.compensating = false;
     this.leadOutWritten = true;
     this.forceXY = true; // afterCompensation states X and Y
+  }
+
+  /// The XY length of a line from where the tool is, in the output unit, between the coordinates
+  /// as written: rounding can make the line shorter.
+  writtenLength(i) {
+    const written = (mm) => Number.parseFloat(this.length(mm));
+    return Math.hypot(written(i.x ?? this.position.x) - written(this.position.x),
+                      written(i.y ?? this.position.y) - written(this.position.y));
   }
 
   noLeadOut(what) {
@@ -511,6 +518,19 @@ export default class MassoMill extends FanucMill {
       error(`${this.operationName ?? "an operation"}: cutter compensation in the control (G41/G42) ` +
             "needs the cutter's diameter, to check the lead-out against MASSO's, and the tool has " +
             "none: set the tool's diameter, or compute the compensation in OxCAM");
+    }
+    // MASSO turns compensation on along a straight lead-in in X and Y longer than the cutter's
+    // radius [G: G41, lead-in/lead-out]: G41/G42 goes in the next move's block.
+    const next = this.program.peek();
+    const lead = next?.op === "linear" ? this.writtenLength(next) : null;
+    if (lead === null || !(lead > this.toUnit(this.cutterRadius))) {
+      const what = lead === null ? "an arc" : `a line of ${this.formats.linear.format(lead)} ` +
+                                              this.units;
+      error(`${this.operationName ?? "an operation"}: MASSO turns cutter compensation on (G41/G42) ` +
+            "along a straight lead-in in X and Y longer than the cutter's radius " +
+            `(${this.length(this.cutterRadius)} ${this.units}), and the compensated cut starts ` +
+            `with ${what}: set the operation's "Lead line length" longer than the cutter's ` +
+            "radius, or compute the compensation in OxCAM");
     }
     super.compensationOn(i);
     this.compensating = true;

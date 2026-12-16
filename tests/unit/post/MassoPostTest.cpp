@@ -489,6 +489,21 @@ TEST_CASE("MASSO mill: what cutter compensation cannot do", "[post][builtin][mas
         PostJob z = compensatedSquare(5.0);
         z.path.moves[4].end.z() = -0.5; // the second side climbs
         CHECK_THROWS_WITH(postMill({z}, on), ContainsSubstring("and a move changes Z"));
+        // As written: 0.0006 mm up is Z-0.999, a move; 0.0000004 mm rounds away.
+        z.path.moves[4].end.z() = -0.9994;
+        CHECK_THROWS_WITH(postMill({z}, on), ContainsSubstring("and a move changes Z"));
+        z.path.moves[4].end.z() = -1.0000004;
+        CHECK_NOTHROW(postMill({z}, on));
+    }
+    // G41/G42 goes on a straight lead-in longer than the cutter's radius too: 2 mm is refused.
+    {
+        PostJob in = compensatedSquare(5.0);
+        in.path.start.x() = -2.0;
+        in.path.moves[0].end.x() = -2.0;
+        in.path.moves[1].end.x() = -2.0;
+        CHECK_THROWS_WITH(postMill({in}, on),
+                          ContainsSubstring("the compensated cut starts with a line of 2 mm: set "
+                                            "the operation's \"Lead line length\""));
     }
     // An arc out of the XY plane is refused, even one that starts and ends at the same Z.
     {
@@ -702,4 +717,18 @@ TEST_CASE("MASSO posts: the coolant after a stop and after raw code", "[post][bu
         const std::size_t dry = findIn(text, "(DRY)", raw);
         CHECK(findIn(text, "M09", raw) < findIn(text, "G1 ", dry));
     }
+}
+
+TEST_CASE("MASSO lathe: a stopped spindle feeds per minute after raw code too",
+          "[post][builtin][masso]") {
+    // A move with the spindle stopped (a bar pull) selects G94; raw code's safe start is G95, so
+    // the next one selects G94 again.
+    PostJob pull = shortCut("PULL", true, tooling::Coolant::Off);
+    pull.path.spindleSpeed = 0.0;
+    PostJob again = pull;
+    again.name = "PULL AGAIN";
+    const std::string text = postJobs({pull, insertJob("Raw", NcOp::Raw, "M31", false), again},
+                                      builtinPost("masso-g3-lathe"), "P", 1000);
+    const std::size_t first = findIn(text, "(PULL AGAIN)", findIn(text, "M31\n"));
+    CHECK(findIn(text, "G94\n", first) < findIn(text, "G1 ", first));
 }

@@ -281,6 +281,9 @@ export default class MassoLathe extends FanucLathe {
     this.coolantState = [];
     this.spindleStopped = false;
     this.cssReference = 0;
+    // The safe start's G95: a move with the spindle stopped selects G94 again.
+    this.feedPerRev = true;
+    this.stoppedFeeds = false;
   }
 
   linear(i) {
