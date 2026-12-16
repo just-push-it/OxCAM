@@ -237,6 +237,19 @@ TEST_CASE("wrapped contour: beside a wall", "[strategies][multiaxis][wrap]") {
         REQUIRE(cuts.size() >= 2);
         CHECK(cuts.back().x() < cuts.front().x());
     }
+    SECTION("a relieved neck at the wall's top: still the cutter's whole radius away") {
+        // 4 mm of flutes, a D4 neck to 20 mm; the wall 10 mm high, its top at the neck.
+        f.h.tool.mill.fluteLength = 4.0;
+        f.h.tool.mill.neckDiameter = 4.0;
+        f.h.tool.mill.neckLength = 20.0;
+        f.p.side = WrapSide::Left;
+        f.p.depth = 10.0;
+        const auto cuts = cutsAt(f.run({lineAlongX(10.0, 40.0, 0.0, kR)}), kR - 10.0);
+        REQUIRE(cuts.size() >= 2);
+        for (const Vec3& q : cuts) {
+            CHECK_THAT(angleOf(q), WithinAbs((kD / 2.0) / kR, 1e-6));
+        }
+    }
 }
 
 TEST_CASE("wrapped contour: a helical groove", "[strategies][multiaxis][wrap]") {
@@ -514,6 +527,23 @@ TEST_CASE("wrapped contour between Front and Back limits (DL-0108)",
         CHECK_THAT(lo, WithinAbs(10.0 + r, 0.02));
         CHECK_THAT(hi, WithinAbs(30.0 - r, 0.02));
     }
+    SECTION("a ball's groove at a stop: the ball's whole radius inside it") {
+        // Walls as high as the groove is deep: offset by the ball's width at the rim, less than
+        // its radius, but at the stop by its radius.
+        f.h.tool = tooling::makeBallEndMill(1, kD, 15.0, 50.0);
+        const double depth = 2.0;
+        const double w = std::sqrt(depth * (kD - depth));
+        WrappedSlot groove;
+        groove.faces = {{box(10.0, 40.0, t0 - w / kR, t0 + w / kR, kR)}};
+        groove.floorRadius = kR - depth;
+        f.p.xMax = 30.0;
+        f.p.stopAtXMax = true;
+        const toolpath::Toolpath tp = f.run({}, {groove});
+        edgeInside(tp, -1e9, 30.0);
+        const auto [lo, hi] = span(cutsAt(tp, kR - depth));
+        CHECK_THAT(hi, WithinAbs(30.0 - r, 0.02));
+        CHECK(lo < 10.0 + r); // the closed end: the ball's narrower width at the rim
+    }
     SECTION("a slot runs out past an open limit, as at the part's end") {
         f.p.xMax = 30.0;
         const auto [lo, hi] = span(cutsAt(f.run({}, {slot}), floor));
@@ -537,6 +567,149 @@ TEST_CASE("wrapped contour between Front and Back limits (DL-0108)",
         REQUIRE(plain.moves.size() == same.moves.size());
         for (std::size_t k = 0; k < plain.moves.size(); ++k) {
             CHECK(plain.moves[k].end == same.moves[k].end);
+        }
+    }
+}
+
+namespace {
+
+/// A barrel cam's endless track (#274): its middle at x = 25 + 8 sin 2t at angle t, `width`
+/// across (in the plane unrolled at `radius`). One rim of it, the one at the lower x (`side`
+/// -1) or the other, once around with the angle, at `radius`.
+constexpr double kCamX = 25.0, kCamAmplitude = 8.0;
+double camMiddle(double angle) {
+    return kCamX + kCamAmplitude * std::sin(2.0 * angle);
+}
+WrappedCurve camRim(double width, double side, double radius) {
+    WrappedCurve c;
+    c.closed = true;
+    const int n = 1440;
+    for (int k = 0; k < n; ++k) {
+        const double t = 2.0 * kPi * k / n - 0.3; // not from the angle the unrolling starts at
+        // The middle's direction in (x, arc length): its left, towards the lower x.
+        const Vec2 along(2.0 * kCamAmplitude * std::cos(2.0 * t) / radius, 1.0);
+        const Vec2 left = Vec2(-along.y(), along.x()).normalized();
+        const Vec2 q = Vec2(camMiddle(t), radius * t) - side * 0.5 * width * left;
+        c.points.push_back(onCylinder(q.x(), q.y() / radius, radius));
+    }
+    return c;
+}
+/// The groove's own face (walls and floor in one), its rims at `radius`, `depth` deep.
+WrappedSlot camGroove(double width, double radius, double depth) {
+    WrappedSlot s;
+    s.faces = {{camRim(width, -1.0, radius), camRim(width, 1.0, radius)}};
+    s.floorRadius = radius - depth;
+    return s;
+}
+
+/// How far the cutting moves at a radius go around, and how far they keep from the track's
+/// middle along X.
+struct AroundTrack {
+    double turned = 0.0;
+    double worst = 0.0;
+};
+AroundTrack aroundTrack(const toolpath::Toolpath& tp, double radius) {
+    AroundTrack out;
+    double unwrapped = 0.0, lo = 0.0, hi = 0.0;
+    const std::vector<Vec3> cuts = cutsAt(tp, radius);
+    for (std::size_t k = 0; k < cuts.size(); ++k) {
+        out.worst = std::max(out.worst, std::abs(cuts[k].x() - camMiddle(angleOf(cuts[k]))));
+        if (k > 0) {
+            unwrapped += std::remainder(angleOf(cuts[k]) - angleOf(cuts[k - 1]), 2.0 * kPi);
+            lo = std::min(lo, unwrapped);
+            hi = std::max(hi, unwrapped);
+        }
+    }
+    out.turned = hi - lo;
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("wrapped contour: a barrel cam's track (#274)", "[strategies][multiaxis][wrap]") {
+    Fixture f;
+    f.p.entry = EntryKind::Ramp;
+    f.p.rampAngle = 3.0 * kPi / 180.0;
+    const auto checkRamps = [&](const toolpath::Toolpath& tp) {
+        Vec3 from = tp.start;
+        int ramps = 0;
+        for (const toolpath::Move& m : tp.moves) {
+            CHECK(m.feedClass != FeedClass::Plunge);
+            if (m.feedClass == FeedClass::Ramp) {
+                ++ramps;
+                const double down = radiusOf(from) - radiusOf(m.end);
+                // Along the arc at the lower end, the shorter: the slope is at most this.
+                const double along = std::hypot(
+                    m.end.x() - from.x(),
+                    radiusOf(m.end) * std::remainder(angleOf(m.end) - angleOf(from), 2.0 * kPi));
+                CHECK(down <= along * std::tan(f.p.rampAngle) + 1e-6);
+                CHECK(m.feedRate == f.h.feeds.ramp);
+            }
+            from = m.end;
+        }
+        CHECK(ramps > 0);
+    };
+    // Every level once around the part, on the track's middle, the step down apart; the last at
+    // the floor.
+    const auto checkTrack = [&](const toolpath::Toolpath& tp, double floor) {
+        checkRadial(tp, floor);
+        std::vector<double> levels;
+        for (const toolpath::Move& m : tp.moves) {
+            const double radius = radiusOf(m.end);
+            if (m.feedClass == FeedClass::Cut &&
+                std::none_of(levels.begin(), levels.end(),
+                             [&](double l) { return std::abs(l - radius) < 1e-6; })) {
+                levels.push_back(radius);
+            }
+        }
+        std::sort(levels.begin(), levels.end());
+        CHECK(levels.size() ==
+              static_cast<std::size_t>(std::ceil((kR - floor) / f.p.stepDown - 1e-9)));
+        REQUIRE(!levels.empty());
+        CHECK_THAT(levels.front(), WithinAbs(floor, 1e-6));
+        for (const double radius : levels) {
+            const AroundTrack at = aroundTrack(tp, radius);
+            CHECK_THAT(at.turned, WithinAbs(2.0 * kPi, 0.01));
+            CHECK(at.worst < 0.01);
+        }
+        checkRamps(tp);
+        CHECK(tp.warnings.empty());
+    };
+    SECTION("its face, as wide as a flat end mill: the middle, the whole way round, each level") {
+        const toolpath::Toolpath tp = f.run({}, {camGroove(kD, kR, 3.0)});
+        checkTrack(tp, kR - 3.0);
+    }
+    SECTION("its face cut by a ball: as wide as the ball at the rim, cut on its middle") {
+        f.h.tool = tooling::makeBallEndMill(1, kD, 15.0, 50.0);
+        // A ball 2 mm in cuts sqrt(2 (6 - 2)) each side of its middle at the rim.
+        const double depth = 2.0;
+        const toolpath::Toolpath tp =
+            f.run({}, {camGroove(2.0 * std::sqrt(depth * (kD - depth)), kR, depth)});
+        checkTrack(tp, kR - depth);
+    }
+    SECTION("one rim, picked as a closed loop: the tool right of it, on the middle") {
+        f.p.side = WrapSide::Right;
+        f.p.depth = 3.0;
+        const toolpath::Toolpath tp = f.run({camRim(kD, -1.0, kR)});
+        checkTrack(tp, kR - 3.0);
+    }
+    SECTION("one rim and a ball: beside it by the ball's width at the rim") {
+        f.h.tool = tooling::makeBallEndMill(1, kD, 15.0, 50.0);
+        f.p.side = WrapSide::Left;
+        f.p.depth = 2.0;
+        const toolpath::Toolpath tp = f.run({camRim(2.0 * std::sqrt(2.0 * (kD - 2.0)), 1.0, kR)});
+        checkTrack(tp, kR - 2.0);
+    }
+    SECTION("the runs shown while picking: one closed loop beside the rim, at the rim's radius") {
+        f.p.side = WrapSide::Right;
+        f.p.depth = 3.0;
+        const std::vector<WrappedRun> runs =
+            rotaryContourRuns({camRim(kD, -1.0, kR)}, {}, 0.0, 50.0, f.p, f.h.tool, 0.002);
+        REQUIRE(runs.size() == 1);
+        CHECK(runs.front().closed);
+        for (const Vec3& q : runs.front().path) {
+            CHECK_THAT(radiusOf(q), WithinAbs(kR, 1e-9));
+            CHECK(std::abs(q.x() - camMiddle(angleOf(q))) < 0.01);
         }
     }
 }

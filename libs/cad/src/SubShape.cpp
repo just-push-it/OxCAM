@@ -337,6 +337,103 @@ std::vector<int> edgeLoopOf(const Model& model, int edgeIndex, const Vec3& axis)
     return {edgeIndex};
 }
 
+std::vector<int> edgeLoopAround(const Model& model, int edgeIndex, const Vec3& axisPoint,
+                                const Vec3& axisDirection, double tolerance) {
+    const ShapeIndexMap edges = mapOf(model, SubShapeType::Edge);
+    if (edgeIndex < 1 || edgeIndex > edges.Extent() || axisDirection.isZero()) {
+        return {};
+    }
+    const TopoDS_Shape& target = edges(edgeIndex);
+    const Vec3 a = axisDirection.normalized();
+    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>,
+                               TopTools_ShapeMapHasher>
+        around;
+    TopExp::MapShapesAndAncestors(model.impl().shape, TopAbs_EDGE, TopAbs_FACE, around);
+    const int at = around.FindIndex(target);
+    if (at == 0) {
+        return {};
+    }
+    for (const TopoDS_Shape& f : around(at)) {
+        const TopoDS_Face& face = TopoDS::Face(f);
+        BRepAdaptor_Surface surf(face, true);
+        if (surf.GetType() != GeomAbs_Cylinder) {
+            continue;
+        }
+        const gp_Ax1 ax = surf.Cylinder().Axis();
+        const Vec3 loc(ax.Location().X(), ax.Location().Y(), ax.Location().Z());
+        const Vec3 off = loc - axisPoint;
+        if (!directionsMatch(toVec(ax.Direction()), a, 1e-6) ||
+            (off - off.dot(a) * a).norm() > tolerance) {
+            continue;
+        }
+        for (TopExp_Explorer wx(face, TopAbs_WIRE); wx.More(); wx.Next()) {
+            // The wire's edges in order, without its seam (on the face twice) and poles.
+            std::vector<TopoDS_Edge> wire;
+            const auto add = [&](const TopoDS_Edge& e) {
+                if (BRep_Tool::Degenerated(e) || BRep_Tool::IsClosed(e, face)) {
+                    return;
+                }
+                if (std::none_of(wire.begin(), wire.end(),
+                                 [&](const TopoDS_Edge& w) { return w.IsSame(e); })) {
+                    wire.push_back(e);
+                }
+            };
+            for (BRepTools_WireExplorer ex(TopoDS::Wire(wx.Current()), face); ex.More();
+                 ex.Next()) {
+                add(ex.Current());
+            }
+            for (TopExp_Explorer ex(wx.Current(), TopAbs_EDGE); ex.More(); ex.Next()) {
+                add(TopoDS::Edge(ex.Current()));
+            }
+            const auto self = std::find_if(wire.begin(), wire.end(),
+                                           [&](const TopoDS_Edge& w) { return w.IsSame(target); });
+            if (self == wire.end()) {
+                continue;
+            }
+            // Without the seam a wire may fall apart (a face cut all round by an endless groove
+            // holds the end of the part and the groove's rim): the edges joined to the one
+            // clicked, end to end.
+            const std::size_t n = wire.size();
+            std::vector<std::pair<TopoDS_Vertex, TopoDS_Vertex>> ends(n);
+            for (std::size_t k = 0; k < n; ++k) {
+                TopExp::Vertices(wire[k], ends[k].first, ends[k].second);
+            }
+            const auto meet = [&](std::size_t i, std::size_t j) {
+                for (const TopoDS_Vertex* u : {&ends[i].first, &ends[i].second}) {
+                    for (const TopoDS_Vertex* v : {&ends[j].first, &ends[j].second}) {
+                        if (!u->IsNull() && !v->IsNull() && u->IsSame(*v)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            };
+            std::vector<char> joined(n, 0);
+            joined[static_cast<std::size_t>(self - wire.begin())] = 1;
+            for (bool grew = true; grew;) {
+                grew = false;
+                for (std::size_t i = 0; i < n; ++i) {
+                    for (std::size_t j = 0; j < n && !joined[i]; ++j) {
+                        if (joined[j] && meet(i, j)) {
+                            joined[i] = 1;
+                            grew = true;
+                        }
+                    }
+                }
+            }
+            std::vector<int> loop;
+            for (std::size_t k = 0; k < n; ++k) {
+                const int index = edges.FindIndex(wire[k]);
+                if (joined[k] && index > 0) {
+                    loop.push_back(index);
+                }
+            }
+            return loop;
+        }
+    }
+    return {};
+}
+
 std::vector<std::vector<int>> faceEdgeLoops(const Model& model, int faceIndex) {
     const ShapeIndexMap faces = mapOf(model, SubShapeType::Face);
     if (faceIndex < 1 || faceIndex > faces.Extent()) {

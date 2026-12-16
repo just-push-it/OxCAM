@@ -78,6 +78,16 @@ matchSubShapes(const Model& model, SubShapeType type,
 /// gives all of it. Just {edgeIndex} when no such face has the edge.
 std::vector<int> edgeLoopOf(const Model& model, int edgeIndex, const Vec3& axis);
 
+/// The edges (1-based) of the outline containing edge `edgeIndex` on a cylindrical face about
+/// the axis through `axisPoint` along `axisDirection` (model coordinates; the axis within
+/// `tolerance` of the cylinder's): one click on a groove or a pad wrapped around a part gives
+/// all of it, the short edges that close it and the edges across the cylinder's seam included.
+/// The seam itself is no part of an outline: an outline going around the part (an endless
+/// groove's rim) is its edges once round. In the order they run; empty when no such face has
+/// the edge.
+std::vector<int> edgeLoopAround(const Model& model, int edgeIndex, const Vec3& axisPoint,
+                                const Vec3& axisDirection, double tolerance = 0.01);
+
 /// The edges (1-based) bounding a face (1-based), loop by loop: each of the face's wires in its
 /// order (edge after edge), its outer one first, an edge once in each (a seam is one edge),
 /// degenerate edges (poles) left out. Throws
