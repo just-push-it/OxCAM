@@ -235,13 +235,21 @@ export default class MassoLathe extends FanucLathe {
       }
       return `${on ? "M64" : "M65"} P${output}`;
     };
-    const on = this.coolantState;
-    if (want.length === on.length && want.every((c) => on.includes(c))) {
+    // After a stop or raw code (the base's coolantsUnsure): the coolants that may still be on,
+    // null for any. None is surely on: the wanted ones are turned on again.
+    const unsure = this.coolantsUnsure;
+    this.coolantsUnsure = undefined;
+    const known = () => {
+      const air = Number(this.opt("airOutput") ?? 0);
+      return Number.isInteger(air) && air >= 1 && air <= 16 ? ["flood", "air"] : ["flood"];
+    };
+    const on = unsure === undefined ? this.coolantState : (unsure ?? known());
+    if (unsure === undefined && want.length === on.length && want.every((c) => on.includes(c))) {
       return;
     }
     const codes = want.map((c) => code(c, true));
     this.flushPending();
-    let left = on.filter((c) => want.includes(c));
+    let left = unsure === undefined ? on.filter((c) => want.includes(c)) : [];
     const offCodes = [];
     for (const c of on) {
       if (!want.includes(c) && !offCodes.includes(code(c, false))) offCodes.push(code(c, false));
@@ -256,6 +264,23 @@ export default class MassoLathe extends FanucLathe {
     });
     for (const c of onCodes) out.block(c);
     this.coolantState = want;
+  }
+
+  /// After M00 or M01 the coolants on may have stopped: the next coolant instruction turns on
+  /// those it wants, and off those that may still be on.
+  coolantStopped() {
+    if (this.coolantsUnsure === undefined) {
+      this.coolantsUnsure = this.coolantState;
+    }
+    this.coolantState = [];
+  }
+
+  /// After raw G-code: the base's safe start, and nothing known of this post's own state.
+  forgetModes() {
+    super.forgetModes();
+    this.coolantState = [];
+    this.spindleStopped = false;
+    this.cssReference = 0;
   }
 
   linear(i) {

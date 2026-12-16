@@ -627,3 +627,79 @@ TEST_CASE("MASSO mill: a bore's centre sets a work offset with G38.7",
     job.path = cycle(pocket);
     CHECK_THROWS_WITH(postMill({job}), ContainsSubstring("it cannot probe a pocket"));
 }
+
+namespace {
+
+/// A short cut with tool 1 at 2000 rev/min: down and along at 600 mm/min, then up. On a lathe X
+/// is the radius.
+PostJob shortCut(const std::string& name, bool lathe, tooling::CoolantSet coolant) {
+    toolpath::Toolpath tp;
+    tp.strategy = lathe ? "turn_finish" : "contour2d";
+    tp.toolNumber = 1;
+    tp.spindleSpeed = 2000.0 / 60.0;
+    tp.coolant = coolant;
+    tp.start = lathe ? Vec3(20.0, 0.0, 5.0) : Vec3(0.0, 0.0, 10.0);
+    toolpath::Move down;
+    down.kind = toolpath::MoveKind::Linear;
+    down.feedClass = toolpath::FeedClass::Plunge;
+    down.end = lathe ? Vec3(15.0, 0.0, 2.0) : Vec3(0.0, 0.0, -1.0);
+    down.feedRate = 10.0;
+    toolpath::Move along = down;
+    along.feedClass = toolpath::FeedClass::Cut;
+    along.end = lathe ? Vec3(15.0, 0.0, -20.0) : Vec3(30.0, 0.0, -1.0);
+    toolpath::Move up;
+    up.kind = toolpath::MoveKind::Rapid;
+    up.feedClass = toolpath::FeedClass::Rapid;
+    up.end = lathe ? Vec3(25.0, 0.0, -20.0) : Vec3(30.0, 0.0, 10.0);
+    tp.moves = {down, along, up};
+    PostJob job;
+    job.name = name;
+    job.path = tp;
+    job.toolName = "T1";
+    job.workOffset = 1;
+    return job;
+}
+
+PostJob insertJob(const std::string& name, NcOp op, const std::string& text, bool optional) {
+    PostJob job;
+    job.name = name;
+    NcInstr i;
+    i.op = op;
+    i.text = text;
+    i.optionalStop = optional;
+    job.insert = i;
+    return job;
+}
+
+std::size_t findIn(const std::string& text, const std::string& what, std::size_t from = 0) {
+    const std::size_t found = text.find(what, from);
+    INFO("looking for '" << what << "' from " << from << " in\n" << text);
+    REQUIRE(found != std::string::npos);
+    return found;
+}
+
+} // namespace
+
+TEST_CASE("MASSO posts: the coolant after a stop and after raw code", "[post][builtin][masso]") {
+    using tooling::Coolant;
+    for (const bool lathe : {false, true}) {
+        const char* id = lathe ? "masso-g3-lathe" : "masso-g3-mill";
+        INFO(id);
+        const std::string text = postJobs(
+            {shortCut("WET", lathe, Coolant::Flood), insertJob("Check", NcOp::Stop, "CHECK", true),
+             shortCut("WET AGAIN", lathe, Coolant::Flood),
+             insertJob("Raw", NcOp::Raw, "M07", false), shortCut("DRY", lathe, Coolant::Off)},
+            builtinPost(id), "P", 1000);
+        // M01 may have stopped the flood: on again before the next cut, though it was on before.
+        const std::size_t stop = findIn(text, "M01", findIn(text, "(CHECK)"));
+        const std::size_t again = findIn(text, "(WET AGAIN)", stop);
+        CHECK(findIn(text, "M08", again) < findIn(text, "G1 ", again));
+        // Raw code may have turned any coolant on: off before the dry cut.
+        const std::size_t raw = findIn(text, "M07\n", again);
+        if (!lathe) {
+            findIn(text, "G17 G21 G80 G90 G94", raw);
+        }
+        const std::size_t dry = findIn(text, "(DRY)", raw);
+        CHECK(findIn(text, "M09", raw) < findIn(text, "G1 ", dry));
+    }
+}

@@ -140,15 +140,20 @@ function massoCoolant(post, i) {
     }
     return `${on ? "M64" : "M65"} P${s}`;
   };
+  // After a stop or raw code (the base's coolantsUnsure): the coolants that may still be on,
+  // null for any. None is surely on: the wanted ones are turned on again.
+  const unsure = post.coolantsUnsure;
+  post.coolantsUnsure = undefined;
   const on = post.coolantState ?? [];
-  if (want.length === on.length && want.every((c) => on.includes(c))) {
+  if (unsure === undefined && want.length === on.length && want.every((c) => on.includes(c))) {
     return;
   }
   const unique = (list) => list.filter((s, k) => list.indexOf(s) === k);
   const wanted = unique(want.map(switchOf)); // refuses a coolant with no code first
-  const lit = unique(on.map(switchOf));
+  const lit = unsure === null ? everySwitch(post)
+                              : unique((unsure === undefined ? on : unsure).map(switchOf));
   post.flushPending();
-  let left = lit.filter((s) => wanted.includes(s));
+  let left = unsure === undefined ? lit.filter((s) => wanted.includes(s)) : [];
   const offCodes = unique(lit.filter((s) => !wanted.includes(s)).map((s) => code(s, false)));
   // M09 turns off mist and flood both: one still wanted goes on again below.
   if (offCodes.includes("M09")) {
@@ -159,6 +164,14 @@ function massoCoolant(post, i) {
     if (!left.includes(s)) out.block(code(s, true));
   }
   post.coolantState = want;
+}
+
+/// Every coolant switch the options give: flood and mist (M09), and the auxiliary outputs.
+function everySwitch(post) {
+  const outputs = Object.values(AUX_COOLANTS)
+                    .map((id) => Number(optionOf(post.options, id) ?? 0))
+                    .filter((n) => Number.isInteger(n) && n >= 1 && n <= MAX_AUX_OUTPUT);
+  return ["flood", ...outputs.filter((n, k) => outputs.indexOf(n) === k)];
 }
 
 /// The program's end as the part loop says: M30, M30 L0 (again until stopped) or M30 L<count>
@@ -360,6 +373,27 @@ export default class MassoMill extends FanucMill {
 
   coolant(i) {
     massoCoolant(this, i);
+  }
+
+  /// After M00 or M01 the coolants on may have stopped: the next coolant instruction turns on
+  /// those it wants, and off those that may still be on.
+  coolantStopped() {
+    if (this.coolantsUnsure === undefined) {
+      this.coolantsUnsure = this.coolantState;
+    }
+    this.coolantState = [];
+  }
+
+  /// After raw G-code: the base's safe start, and nothing known of this post's own state.
+  forgetModes() {
+    super.forgetModes();
+    this.coolantState = [];
+    this.spindleStopped = false;
+    this.cycleSignature = null;
+    this.compensating = false;
+    this.leadOutWritten = false;
+    this.forceXY = false;
+    this.rotaryAt = null;
   }
 
   // -- Motion -------------------------------------------------------------------------------

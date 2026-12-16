@@ -82,7 +82,8 @@ M30
 | Canned cycles | `G81`, `G82` (P in milliseconds), `G83` (Q), with `G99`; `G80` before each new cycle, as MASSO requires. Other cycles: see below | G80-G83, G98, G99 |
 | Cutter compensation | `G41`/`G42` without D (MASSO uses the tool table's diameter), `G40` on the operation's lead-out line, as MASSO's lead-out after G40, with X and Y both; the retract follows. Refused: a compensated cut that does not end with a lead-out line longer than the cutter's radius, measured between the coordinates as written (set the operation's *Lead line length*), a compensated cut whose tool has no diameter, and, while compensation is on, a move that changes Z, A or B (a ramp, a tab, a helix) or an arc out of the XY plane. Only with the `cutterCompensation` option, since it is part of MASSO's optional Advanced portfolio | G40, G41, G42 |
 | Reference returns | Before the table turns without a tool change: `G91 G28 Z0` / `G90`, or `G53 G00 Z0`. At the end: see `endPosition` | G28, G53, G30 |
-| Stops | `M01` before each tool change after the first | M01 |
+| Stops | `M01` before each tool change after the first. A G-code stop insert writes `M00` or `M01` with its message; the next cut turns its coolants on again, and off those it does not want | M00, M01 |
+| Raw G-code inserts | Written as typed, then the safe start again; the next cut's coolants: off first, then on | |
 
 ### Canned cycles
 
@@ -238,9 +239,3 @@ only), no bar feeder and no sub-spindle. The lathe post refuses operations that 
 these, naming what is missing: live tools, polar and cylindrical interpolation, tapping, tool
 nose radius compensation in the control, probing, bar feeding and sub-spindle work. These need
 MASSO to document them first.
-
-## Not yet in these posts
-
-The `stop` and `raw` NC instructions of the G-code operations (#247) are not in these posts yet.
-That work adds them to every built-in post, these included: `stop` as M00/M01, which MASSO has,
-and `raw` as the user's text.
