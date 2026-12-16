@@ -12,8 +12,10 @@
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QSettings>
+#include <QTemporaryDir>
 #include <QThread>
 #include <cstdio>
+#include <memory>
 
 namespace ocam::gui::test::posts {
 
@@ -30,13 +32,22 @@ int Check::finish() const {
 }
 
 void useEmptyLibraries(const QString& dir) {
-    // A folder of the check's own in `dir`: only that is emptied, never what else is there.
-    const QString own = dir + QStringLiteral("/oxcam-posts-check");
-    QDir(own).removeRecursively();
-    QDir().mkpath(own + QStringLiteral("/posts"));
-    QDir().mkpath(own + QStringLiteral("/machines"));
-    setLibraryFolder(QStringLiteral("postLibraryFolder"), own + QStringLiteral("/posts"));
-    setLibraryFolder(QStringLiteral("machineLibraryFolder"), own + QStringLiteral("/machines"));
+    // A new folder of the check's own in `dir`, kept for the whole run and removed after it (or
+    // when the next check makes its own): nothing that was there before is touched.
+    static std::unique_ptr<QTemporaryDir> own;
+    QDir().mkpath(dir);
+    own = std::make_unique<QTemporaryDir>(dir + QStringLiteral("/oxcam-posts-check-XXXXXX"));
+    if (!own->isValid()) {
+        std::printf("cannot make a folder in %s: %s\n", dir.toUtf8().constData(),
+                    own->errorString().toUtf8().constData());
+        std::fflush(stdout);
+        return;
+    }
+    const QString path = own->path();
+    QDir().mkpath(path + QStringLiteral("/posts"));
+    QDir().mkpath(path + QStringLiteral("/machines"));
+    setLibraryFolder(QStringLiteral("postLibraryFolder"), path + QStringLiteral("/posts"));
+    setLibraryFolder(QStringLiteral("machineLibraryFolder"), path + QStringLiteral("/machines"));
 }
 
 std::filesystem::path postsFolder() {
