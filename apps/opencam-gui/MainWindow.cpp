@@ -2416,7 +2416,10 @@ PostsDialog::ProjectHooks MainWindow::postsHooks() {
     };
     hooks.change = [this](const std::string& label,
                           const std::function<void(document::Project&)>& change) {
-        return changeProject(label, change);
+        return !simulationMode_ && changeProject(label, change);
+    };
+    hooks.locked = [this] {
+        return simulationMode_;
     };
     return hooks;
 }

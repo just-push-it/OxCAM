@@ -30,11 +30,13 @@ int Check::finish() const {
 }
 
 void useEmptyLibraries(const QString& dir) {
-    QDir(dir).removeRecursively();
-    QDir().mkpath(dir + QStringLiteral("/posts"));
-    QDir().mkpath(dir + QStringLiteral("/machines"));
-    setLibraryFolder(QStringLiteral("postLibraryFolder"), dir + QStringLiteral("/posts"));
-    setLibraryFolder(QStringLiteral("machineLibraryFolder"), dir + QStringLiteral("/machines"));
+    // A folder of the check's own in `dir`: only that is emptied, never what else is there.
+    const QString own = dir + QStringLiteral("/oxcam-posts-check");
+    QDir(own).removeRecursively();
+    QDir().mkpath(own + QStringLiteral("/posts"));
+    QDir().mkpath(own + QStringLiteral("/machines"));
+    setLibraryFolder(QStringLiteral("postLibraryFolder"), own + QStringLiteral("/posts"));
+    setLibraryFolder(QStringLiteral("machineLibraryFolder"), own + QStringLiteral("/machines"));
 }
 
 std::filesystem::path postsFolder() {

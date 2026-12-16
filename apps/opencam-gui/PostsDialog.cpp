@@ -156,8 +156,11 @@ askIdAndName(QWidget* parent, const QString& title, const QString& intro, const 
             idEdit->setText(slug.remove(QRegularExpression(QStringLiteral("^[-._]+|-+$"))));
         }
     });
+    // Checked as the user types against one reading of the folder (reading it runs every post);
+    // the action checks again against the folder as it is then.
+    const std::vector<PostLibrary::File> files = PostLibrary::scan();
     auto validate = [&] {
-        QString why = PostLibrary::idProblem(ss(idEdit->text().trimmed()), except);
+        QString why = PostLibrary::idProblem(ss(idEdit->text().trimmed()), except, files);
         if (why.isEmpty() && nameEdit->text().trimmed().isEmpty()) {
             why = QObject::tr("Give the post a name.");
         }
@@ -248,8 +251,8 @@ PostsDialog::PostsDialog(ProjectHooks project, QWidget* parent)
                       "read-only)"),
                    &PostsDialog::editSelected);
     external_ = button(tr("Open in External Editor"),
-                       tr("Open the file in the editor set in Preferences > General, or the "
-                          "system's application for .js files"),
+                       tr("Open the file in the editor set in Preferences > General > Post "
+                          "editor"),
                        &PostsDialog::openExternal);
     copy_ = button(tr("Copy to My Posts..."),
                    tr("Copy the post into My posts with an id and name of its own, to customize "
@@ -488,6 +491,9 @@ void PostsDialog::fillList() {
             break;
         }
     }
+    // The selection may be filtered out, with the list's signals blocked.
+    showDetails();
+    updateButtons();
 }
 
 const PostsDialog::Row* PostsDialog::find(const QString& key) const {
@@ -535,8 +541,13 @@ void PostsDialog::updateButtons() {
     delete_->setEnabled(mine);
     export_->setEnabled(row != nullptr);
     const Row* library = inProject && row->post ? mineWithId(row->id) : nullptr;
+    const bool locked = project_.locked && project_.locked();
     update_->setVisible(inProject);
-    update_->setEnabled(library && library->source != row->source);
+    update_->setEnabled(library && library->source != row->source && !locked);
+    update_->setToolTip(locked ? tr("The program is locked while the simulation is open: close "
+                                    "the simulation first")
+                               : tr("Replace the project's copy with the post of the same id in "
+                                    "My posts"));
     saveToMine_->setVisible(inProject);
     saveToMine_->setEnabled(inProject && row->post && !library);
 }
@@ -706,33 +717,58 @@ bool PostsDialog::renameMine(const Row& row, const std::string& id, const std::s
     const std::string oldId = row.id;
     const std::filesystem::path oldFile = row.file;
     const std::filesystem::path newFile = PostLibrary::fileFor(id);
+    // The post's editor settles its unsaved edits first, so that what is renamed is the post as
+    // the user left it.
+    if (!closeEditor(oldFile, why)) {
+        return false;
+    }
     try {
-        const std::string source = post::withIdAndName(row.source, id, name);
+        const std::string source = post::withIdAndName(readFileBytes(oldFile), id, name);
         PostLibrary::write(newFile, source);
-        std::error_code ec;
-        if (!std::filesystem::equivalent(oldFile, newFile, ec)) {
-            std::filesystem::remove(oldFile, ec);
-        }
-        if (updateMachines && id != oldId) {
+    } catch (const Error& e) {
+        *why = qs(e.what());
+        return false;
+    }
+    // The machines next; the old file goes last, so that every machine names a post that is
+    // there, whatever fails.
+    if (updateMachines && id != oldId) {
+        try {
             for (auto& entry : MachineLibrary::load()) {
                 if (entry.machine.post == oldId) {
                     entry.machine.post = id;
                     (void)MachineLibrary::save(entry.machine);
                 }
             }
+        } catch (const Error& e) {
+            *why = tr("%1 was written, but a machine could not be changed to it (%2). %3 stays "
+                      "for the machines that still name '%4'.")
+                       .arg(qs(fileName(newFile)), qs(e.what()), qs(fileName(oldFile)), qs(oldId));
+            reload(QStringLiteral("mine:") + pathText(newFile));
+            return false;
         }
-    } catch (const Error& e) {
-        *why = qs(e.what());
+    }
+    std::error_code ec;
+    if (!std::filesystem::equivalent(oldFile, newFile, ec) &&
+        !std::filesystem::remove(oldFile, ec)) {
+        *why = tr("%1 was written, but %2 could not be removed (%3): remove it yourself.")
+                   .arg(qs(fileName(newFile)), qs(fileName(oldFile)), qs(ec.message()));
+        reload(QStringLiteral("mine:") + pathText(newFile));
         return false;
     }
-    // An editor of the old file now edits the new one.
-    if (auto it = editors_.find(oldFile); it != editors_.end() && oldFile != newFile) {
-        if (it->second) {
-            it->second->close();
-        }
-        editors_.erase(it);
-    }
     reload(QStringLiteral("mine:") + pathText(newFile));
+    return true;
+}
+
+bool PostsDialog::closeEditor(const std::filesystem::path& file, QString* why) {
+    auto it = editors_.find(file);
+    if (it == editors_.end()) {
+        return true;
+    }
+    if (it->second && !it->second->close()) {
+        why->clear(); // kept open by the user: nothing to report
+        return false;
+    }
+    editors_.erase(it);
     return true;
 }
 
@@ -741,13 +777,13 @@ bool PostsDialog::deleteMine(const Row& row, QString* why) {
         *why = tr("Only posts of My posts can be deleted.");
         return false;
     }
-    if (auto it = editors_.find(row.file); it != editors_.end()) {
-        if (it->second) {
-            it->second->close();
-        }
-        editors_.erase(it);
+    if (!closeEditor(row.file, why)) {
+        return false;
     }
     if (!PostLibrary::moveToTrash(row.file, why)) {
+        if (why->isEmpty()) {
+            *why = tr("the system gave no reason");
+        }
         return false;
     }
     reload();
@@ -804,14 +840,23 @@ bool PostsDialog::exportPost(const Row& row, const std::filesystem::path& to, QS
 }
 
 bool PostsDialog::updateFromLibrary(const Row& row, QString* why) {
+    if (project_.locked && project_.locked()) {
+        *why = tr("The program is locked while the simulation is open: close the simulation "
+                  "first.");
+        return false;
+    }
     const Row* library = row.group == Group::Project ? mineWithId(row.id) : nullptr;
-    if (!library) {
+    const document::Project* project = project_.project ? project_.project() : nullptr;
+    if (!library || !project || row.projectIndex < 0 ||
+        row.projectIndex >= static_cast<int>(project->posts.size())) {
         *why = tr("My posts has no post with the id '%1'.").arg(qs(row.id));
         return false;
     }
-    const document::ProjectPost copy =
+    document::ProjectPost copy =
         projectCopy(PostLibrary::Entry{*library->post, library->source, library->file});
-    const QString key = QStringLiteral("project:") + qs(copy.file);
+    // The project's copy keeps its file name, so it is replaced where it is.
+    copy.file = project->posts[static_cast<std::size_t>(row.projectIndex)].file;
+    const QString key = row.key;
     const bool changed =
         project_.change && project_.change("Update post " + row.id,
                                            [&](document::Project& p) { addProjectPost(p, copy); });
@@ -871,16 +916,17 @@ PostEditor* PostsDialog::openEditor(const Row& row) {
             if (!source) {
                 return;
             }
+            // A copy: the folder may change, and the rows with it, while the user answers.
+            const Row copySource = *source;
             const auto name = askIdAndName(
                 editor, tr("Edit a Copy"),
                 tr("The copy goes into My posts with a name and id of its own; only those change."),
-                tr("%1 (my copy)").arg(qs(source->name)), qs(PostLibrary::copyId(source->id)),
+                tr("%1 (my copy)").arg(qs(copySource.name)), qs(PostLibrary::copyId(copySource.id)),
                 nullptr);
             if (!name) {
                 return;
             }
             QString why;
-            const Row copySource = *source;
             if (!copyToMine(copySource, name->first, name->second, &why)) {
                 QMessageBox::warning(editor, tr("Edit a Copy"), why);
                 return;
@@ -945,7 +991,9 @@ void PostsDialog::renameSelected() {
     }
     QString why;
     if (!renameMine(source, answer->first, answer->second, updateMachines, &why)) {
-        QMessageBox::warning(this, tr("Rename Post"), why);
+        if (!why.isEmpty()) { // empty: its editor was kept open
+            QMessageBox::warning(this, tr("Rename Post"), why);
+        }
         return;
     }
     if (!users.isEmpty() && !updateMachines && answer->first != source.id) {
@@ -975,8 +1023,8 @@ void PostsDialog::deleteSelected() {
         return;
     }
     QString why;
-    if (deleteMine(source, &why)) {
-        return;
+    if (deleteMine(source, &why) || why.isEmpty()) {
+        return; // deleted, or its editor was kept open
     }
     // No trash for it: deleting for good is asked separately.
     if (QMessageBox::warning(this, tr("Delete Post"),

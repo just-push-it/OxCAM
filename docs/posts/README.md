@@ -153,8 +153,9 @@ What the buttons do:
   marked. A post that does not load is still saved (you may be halfway through a change); the
   list marks it until it loads. Built-in and project posts open read-only, with **Edit a Copy**.
 - **Open in External Editor** opens the file in the program set in *Preferences > General >
-  Post editor* (for example `code --wait`; the file is added last), or else the system's
-  application for `.js` files. OxCAM watches My posts' folder: a file changed, added or removed
+  Post editor* (for example `code --wait`; the file is added last), or else Notepad on
+  Windows and the default text editor on macOS (on Linux, set one). Never the application
+  `.js` files open with: on Windows that is the script host, which would run the post. OxCAM watches My posts' folder: a file changed, added or removed
   outside OxCAM shows in the list at once, and an open post editor offers to reload it.
 
 For a post **in this project**, the details say whether it is the same as the post with its id

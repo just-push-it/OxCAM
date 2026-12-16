@@ -58,6 +58,9 @@ public:
     /// ([a-z0-9][a-z0-9._-]*), a built-in post's, or the id or file name of another post in the
     /// folder than `except`. Empty when it can.
     static QString idProblem(const std::string& id, const std::filesystem::path& except = {});
+    /// The same against `files`, a scan() made before (checking as the user types runs no post).
+    static QString idProblem(const std::string& id, const std::filesystem::path& except,
+                             const std::vector<File>& files);
     /// A free id for a copy of `id`: "<id>-copy", else "<id>-copy-2", "-copy-3", ...
     static std::string copyId(const std::string& id);
     /// The source of a new post with `id` and `name`: a class extending the Fanuc-style mill
@@ -65,7 +68,8 @@ public:
     static std::string templateSource(const std::string& id, const std::string& name, bool lathe);
 
     /// The editor set in Preferences for post files (a command; the file is added as its last
-    /// argument). Empty: the system's default application for .js files.
+    /// argument). Empty: a text editor of the system (Notepad on Windows, the default text
+    /// editor on macOS); never the application .js files open with, which on Windows runs them.
     static QString externalEditor();
     static void setExternalEditor(const QString& command);
     /// Opens a post file in the external editor; false, with why in `why`, when it cannot.

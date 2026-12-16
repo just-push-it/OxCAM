@@ -64,6 +64,8 @@ public:
         std::function<bool(const std::string& label,
                            const std::function<void(document::Project&)>& change)>
             change;
+        /// True while the project may not change (the simulation is open); none: never.
+        std::function<bool()> locked;
     };
     explicit PostsDialog(ProjectHooks project, QWidget* parent = nullptr);
     ~PostsDialog() override;
@@ -111,6 +113,9 @@ private:
     bool renameMine(const Row& row, const std::string& id, const std::string& name,
                     bool updateMachines, QString* why);
     bool deleteMine(const Row& row, QString* why);
+    /// Closes the editor of `file`, if one is open (it asks about unsaved edits). False, with
+    /// `why` empty, when the user keeps it open.
+    bool closeEditor(const std::filesystem::path& file, QString* why);
     std::optional<std::filesystem::path> createPost(const std::string& id, const std::string& name,
                                                     bool lathe, QString* why);
     /// Imports a .js file that loads into My posts, under an id of its own (its id, else

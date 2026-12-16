@@ -118,6 +118,7 @@ private:
     QWidget* replaceRow_ = nullptr;
     QPushButton* save_ = nullptr;
     QFileSystemWatcher* watcher_ = nullptr;
+    bool settled_ = false; ///< closing after the unsaved edits were settled
 };
 
 } // namespace ocam::gui

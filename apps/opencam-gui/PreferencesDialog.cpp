@@ -206,11 +206,17 @@ QWidget* PreferencesDialog::buildGeneral() {
     form->addRow(tr("AI agents"), agents_);
     postEditor_ = new QLineEdit(PostLibrary::externalEditor());
     postEditor_->setObjectName(QStringLiteral("preferencesPostEditor"));
-    postEditor_->setPlaceholderText(tr("The system's application for .js files"));
+#if defined(Q_OS_WIN)
+    postEditor_->setPlaceholderText(tr("Notepad"));
+#elif defined(Q_OS_MACOS)
+    postEditor_->setPlaceholderText(tr("The default text editor"));
+#else
+    postEditor_->setPlaceholderText(tr("None set"));
+#endif
     postEditor_->setToolTip(
         tr("The program Libraries > Posts opens post files with (Open in External Editor), "
-           "with its arguments; the file is added last. For example: code --wait. Empty: the "
-           "application the system opens .js files with."));
+           "with its arguments; the file is added last. For example: code --wait. Empty: "
+           "Notepad on Windows, the default text editor on macOS; on Linux, set one."));
     form->addRow(tr("Post editor"), postEditor_);
     // The defaults page shows lengths in this unit.
     connect(unit_, &QComboBox::currentIndexChanged, this, [this] { rebuildDefaultsPage(); });

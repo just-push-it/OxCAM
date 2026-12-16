@@ -11,6 +11,7 @@
 #include <ocam/post/Engine.hpp>
 
 #include <QStringList>
+#include <filesystem>
 
 namespace ocam::gui {
 
@@ -111,6 +112,17 @@ int checkPostEdit(MainWindow& window, const QString& directory) {
     edit.reload();
     check.expect(edit.text().toStdString() == outside && !edit.reloadOffered(),
                  QStringLiteral("Reload shows the new text"));
+
+    // Removed outside OxCAM, and written again a moment later: the editor still follows it.
+    std::filesystem::remove(file);
+    (void)waitFor([] { return false; }, 600); // the removal is seen and handled first
+    const std::string again = post::withIdAndName(good.toStdString(), "edit-me", "Written again");
+    writeText(file, again);
+    check.expect(waitFor([&] { return edit.reloadOffered(); }),
+                 QStringLiteral("a file removed and written again is still followed"));
+    edit.reload();
+    check.expect(edit.text().toStdString() == again,
+                 QStringLiteral("Reload shows what was written again"));
 
     editor->close();
     dialog.close();

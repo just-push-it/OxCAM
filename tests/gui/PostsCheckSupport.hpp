@@ -30,7 +30,8 @@ private:
     int failed_ = 0;
 };
 
-/// Points the post and machine libraries at empty folders `<dir>/posts` and `<dir>/machines`.
+/// Points the post and machine libraries at empty folders in `<dir>/oxcam-posts-check` (made
+/// again each time; nothing else in `<dir>` is touched).
 void useEmptyLibraries(const QString& dir);
 std::filesystem::path postsFolder();
 

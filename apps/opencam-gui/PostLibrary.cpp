@@ -8,14 +8,12 @@
 
 #include <fmt/format.h>
 
-#include <QDesktopServices>
 #include <QFile>
 #include <QObject>
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStringList>
-#include <QUrl>
 #include <algorithm>
 #include <cctype>
 
@@ -128,6 +126,11 @@ bool samePath(const std::filesystem::path& a, const std::filesystem::path& b) {
 } // namespace
 
 QString PostLibrary::idProblem(const std::string& id, const std::filesystem::path& except) {
+    return idProblem(id, except, scan());
+}
+
+QString PostLibrary::idProblem(const std::string& id, const std::filesystem::path& except,
+                               const std::vector<File>& files) {
     if (!isPostId(id)) {
         return QObject::tr("An id is lower-case letters, digits, '.', '_' and '-', starting with "
                            "a letter or a digit.");
@@ -142,7 +145,7 @@ QString PostLibrary::idProblem(const std::string& id, const std::filesystem::pat
         return QObject::tr("My posts already has a file %1.")
             .arg(QString::fromStdU16String(own.filename().u16string()));
     }
-    for (const File& file : scan()) {
+    for (const File& file : files) {
         if (file.post && file.error.empty() && file.post->manifest().id == id &&
             !samePath(file.file, except)) {
             return QObject::tr("The post in %1 has the id '%2'.")
@@ -154,9 +157,10 @@ QString PostLibrary::idProblem(const std::string& id, const std::filesystem::pat
 }
 
 std::string PostLibrary::copyId(const std::string& id) {
+    const std::vector<File> files = scan();
     for (int n = 1;; ++n) {
         std::string candidate = id + (n == 1 ? std::string("-copy") : fmt::format("-copy-{}", n));
-        if (idProblem(candidate).isEmpty()) {
+        if (idProblem(candidate, {}, files).isEmpty()) {
             return candidate;
         }
     }
@@ -217,16 +221,21 @@ void PostLibrary::setExternalEditor(const QString& command) {
 
 bool PostLibrary::openInExternalEditor(const std::filesystem::path& file, QString* why) {
     const QString path = QString::fromStdU16String(file.u16string());
-    const QString command = externalEditor();
+    QString command = externalEditor();
     if (command.isEmpty()) {
-        if (QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
-            return true;
-        }
+        // Never the application .js files open with: on Windows that is the script host, which
+        // would run the post.
+#if defined(Q_OS_WIN)
+        command = QStringLiteral("notepad.exe");
+#elif defined(Q_OS_MACOS)
+        command = QStringLiteral("open -t");
+#else
         if (why) {
-            *why = QObject::tr("The system has no application for .js files. Set an editor in "
-                               "Preferences > General > Post editor.");
+            *why = QObject::tr("Set the editor to open posts with in Preferences > General > Post "
+                               "editor (for example: gedit, or code --wait).");
         }
         return false;
+#endif
     }
     QStringList arguments = QProcess::splitCommand(command);
     if (arguments.isEmpty()) {

@@ -27,10 +27,10 @@ using namespace test::posts;
 
 namespace {
 
-/// The source of the project's post with `id`, or empty.
-std::string projectSource(MainWindow& window, const std::string& id) {
+/// The source of the project's post in `file`, or empty.
+std::string projectSource(MainWindow& window, const std::string& file) {
     for (const document::ProjectPost& p : MainWindowProbe(window).document()->project().posts) {
-        if (p.file == id + ".js") {
+        if (p.file == file) {
             return p.source;
         }
     }
@@ -58,9 +58,11 @@ int checkPostsList(MainWindow& window, const QString& directory) {
     writeText(folder / "clash.js",
               post::withIdAndName(post::builtinPost("fanuc-generic-mill").source(),
                                   "fanuc-generic-mill", "My generic mill"));
-    // The project carries the shop post.
+    // The project carries the shop post, under a file name of its own, and another after it.
     MainWindowProbe(window).modify("Add post", [&](document::Project& p) {
-        addProjectPost(p, document::ProjectPost{"shop-mill.js", shop});
+        addProjectPost(p, document::ProjectPost{"project-shop.js", shop});
+        addProjectPost(p, document::ProjectPost{"other.js", PostLibrary::templateSource(
+                                                                "other-mill", "Other", false)});
     });
 
     // The menu opens the manager.
@@ -122,7 +124,7 @@ int checkPostsList(MainWindow& window, const QString& directory) {
         QStringLiteral("Rename gives it an id of its own, and it loads %1").arg(renameWhy));
 
     const QStringList project = probe.rows(QStringLiteral("In this project"));
-    check.expect(project.size() == 1 && hasRow(project, QStringLiteral("shop-mill")),
+    check.expect(project.size() == 2 && hasRow(project, QStringLiteral("shop-mill")),
                  QStringLiteral("In this project lists the project's post: %1")
                      .arg(project.join(QStringLiteral(", "))));
     selected = probe.select(QStringLiteral("In this project"), "shop-mill");
@@ -169,10 +171,12 @@ int checkPostsList(MainWindow& window, const QString& directory) {
                  QStringLiteral("the project's copy differs; Update from Library is offered"));
     QString why;
     check.expect(probe.updateSelectedFromLibrary(&why) &&
-                     projectSource(window, "shop-mill") == changed,
-                 QStringLiteral("Update from Library replaces the copy %1").arg(why));
+                     projectSource(window, "project-shop.js") == changed &&
+                     MainWindowProbe(window).document()->project().posts.front().file ==
+                         "project-shop.js",
+                 QStringLiteral("Update from Library replaces the copy where it is %1").arg(why));
     MainWindowProbe(window).undo();
-    check.expect(projectSource(window, "shop-mill") == shop,
+    check.expect(projectSource(window, "project-shop.js") == shop,
                  QStringLiteral("one Undo puts the old copy back"));
 
     dialog.close();

@@ -1147,47 +1147,109 @@ bool isIdentifierChar(char c) {
     return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$';
 }
 
+/// When `i` starts a comment, a string or a template literal: the index of its last character
+/// (npos when it does not end). Otherwise nothing.
+std::optional<std::size_t> skippedEnd(std::string_view text, std::size_t i) {
+    const std::size_t n = text.size();
+    const char c = text[i];
+    if (c == '/' && i + 1 < n && text[i + 1] == '/') {
+        const std::size_t eol = text.find('\n', i);
+        return eol == std::string_view::npos ? n - 1 : eol;
+    }
+    if (c == '/' && i + 1 < n && text[i + 1] == '*') {
+        const std::size_t close = text.find("*/", i + 2);
+        return close == std::string_view::npos ? std::string_view::npos : close + 1;
+    }
+    if (c == '"' || c == '\'' || c == '`') {
+        for (std::size_t j = i + 1; j < n; ++j) {
+            if (text[j] == '\\') {
+                ++j;
+            } else if (text[j] == c) {
+                return j;
+            } else if (text[j] == '\n' && c != '`') {
+                return std::string_view::npos;
+            }
+        }
+        return std::string_view::npos;
+    }
+    return std::nullopt;
+}
+
+/// The first character at or after `i` that is not white space or in a comment (n at the end).
+std::size_t nextCode(std::string_view text, std::size_t i) {
+    const std::size_t n = text.size();
+    while (i < n) {
+        if (std::isspace(static_cast<unsigned char>(text[i])) != 0) {
+            ++i;
+        } else if (text[i] == '/' && i + 1 < n && (text[i + 1] == '/' || text[i + 1] == '*')) {
+            const std::size_t end = *skippedEnd(text, i);
+            if (end == std::string_view::npos) {
+                return n;
+            }
+            i = end + 1;
+        } else {
+            break;
+        }
+    }
+    return i;
+}
+
+/// Where the object literal of `export const manifest = {` starts (its '{'), in the code itself
+/// (not in a comment or a string), or npos.
+std::size_t manifestObject(std::string_view text) {
+    const std::size_t n = text.size();
+    /// The end of `word` when it starts at `k` as a whole word, or npos.
+    auto word = [&](std::size_t k, std::string_view w) {
+        if (k >= n || text.substr(k, w.size()) != w ||
+            (k + w.size() < n && isIdentifierChar(text[k + w.size()]))) {
+            return std::string_view::npos;
+        }
+        return k + w.size();
+    };
+    for (std::size_t i = 0; i < n; ++i) {
+        if (const auto end = skippedEnd(text, i)) {
+            if (*end == std::string_view::npos) {
+                return std::string_view::npos;
+            }
+            i = *end;
+            continue;
+        }
+        if (i > 0 && isIdentifierChar(text[i - 1])) {
+            continue;
+        }
+        std::size_t k = word(i, "export");
+        if (k != std::string_view::npos) {
+            k = word(nextCode(text, k), "const");
+        }
+        if (k != std::string_view::npos) {
+            k = word(nextCode(text, k), "manifest");
+        }
+        if (k != std::string_view::npos && (k = nextCode(text, k)) < n && text[k] == '=') {
+            if (k = nextCode(text, k + 1); k < n && text[k] == '{') {
+                return k;
+            }
+        }
+    }
+    return std::string_view::npos;
+}
+
 /// The string values of the properties `id` and `name` of the object literal that starts at
 /// `begin` ('{'), at its own level only (not those of nested objects such as work offsets).
-/// Strings, template literals and comments are skipped as such.
+/// Strings, template literals and comments are skipped as such. A value that is more than one
+/// quoted string ("a" + "b", a template, a name) is not a string here.
 std::pair<std::optional<QuotedValue>, std::optional<QuotedValue>>
 manifestIdAndName(std::string_view text, std::size_t begin) {
     std::optional<QuotedValue> id;
     std::optional<QuotedValue> name;
     int depth = 0;
     const std::size_t n = text.size();
-    /// The end of the string starting at quote `i` (its closing quote), or npos.
-    auto stringEnd = [&](std::size_t i) {
-        const char q = text[i];
-        for (std::size_t j = i + 1; j < n; ++j) {
-            if (text[j] == '\\') {
-                ++j;
-            } else if (text[j] == q) {
-                return j;
-            } else if (text[j] == '\n' && q != '`') {
-                return std::string_view::npos;
-            }
-        }
-        return std::string_view::npos;
-    };
     for (std::size_t i = begin; i < n; ++i) {
         const char c = text[i];
-        if (c == '/' && i + 1 < n && text[i + 1] == '/') {
-            i = text.find('\n', i);
-            if (i == std::string_view::npos) {
+        if (const auto skipped = skippedEnd(text, i)) {
+            if (*skipped == std::string_view::npos) {
                 break;
             }
-        } else if (c == '/' && i + 1 < n && text[i + 1] == '*') {
-            i = text.find("*/", i + 2);
-            if (i == std::string_view::npos) {
-                break;
-            }
-            ++i;
-        } else if (c == '"' || c == '\'' || c == '`') {
-            i = stringEnd(i);
-            if (i == std::string_view::npos) {
-                break;
-            }
+            i = *skipped;
         } else if (c == '{' || c == '[' || c == '(') {
             ++depth;
         } else if (c == '}' || c == ']' || c == ')') {
@@ -1200,19 +1262,18 @@ manifestIdAndName(std::string_view text, std::size_t begin) {
                 ++end;
             }
             const std::string_view key = text.substr(i, end - i);
-            std::size_t k = end;
-            while (k < n && std::isspace(static_cast<unsigned char>(text[k]))) {
-                ++k;
-            }
+            std::size_t k = nextCode(text, end);
             if ((key == "id" || key == "name") && k < n && text[k] == ':') {
-                ++k;
-                while (k < n && std::isspace(static_cast<unsigned char>(text[k]))) {
-                    ++k;
-                }
+                k = nextCode(text, k + 1);
                 std::optional<QuotedValue> value;
                 if (k < n && (text[k] == '"' || text[k] == '\'')) {
-                    if (const std::size_t close = stringEnd(k); close != std::string_view::npos) {
-                        value = QuotedValue{k, close};
+                    const std::size_t close = *skippedEnd(text, k);
+                    // The whole value: the property ends right after the string.
+                    if (close != std::string_view::npos) {
+                        if (const std::size_t after = nextCode(text, close + 1);
+                            after < n && (text[after] == ',' || text[after] == '}')) {
+                            value = QuotedValue{k, close};
+                        }
                     }
                 }
                 std::optional<QuotedValue>& slot = key == "id" ? id : name;
@@ -1247,9 +1308,7 @@ std::string quoted(std::string_view value, char quote) {
 } // namespace
 
 std::string withIdAndName(std::string_view source, std::string_view id, std::string_view name) {
-    const std::size_t declaration = source.find("export const manifest");
-    const std::size_t begin = declaration == std::string_view::npos ? std::string_view::npos
-                                                                    : source.find('{', declaration);
+    const std::size_t begin = manifestObject(source);
     if (begin == std::string_view::npos) {
         throw Error(ErrorCode::InvalidArgument,
                     "the post has no 'export const manifest = {...}' whose id and name OxCAM "

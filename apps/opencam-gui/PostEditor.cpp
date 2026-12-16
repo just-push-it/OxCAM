@@ -388,6 +388,16 @@ PostEditor::PostEditor(const std::filesystem::path& file, const QString& title, 
         watcher_ = new QFileSystemWatcher(this);
         watcher_->addPath(pathText(file_));
         connect(watcher_, &QFileSystemWatcher::fileChanged, this, &PostEditor::fileChanged);
+        // A file removed and then written again leaves the watch list: its folder says when it
+        // is back.
+        if (const std::filesystem::path folder = file_.parent_path(); !folder.empty()) {
+            watcher_->addPath(pathText(folder));
+        }
+        connect(watcher_, &QFileSystemWatcher::directoryChanged, this, [this] {
+            if (!watcher_->files().contains(pathText(file_)) && std::filesystem::exists(file_)) {
+                fileChanged();
+            }
+        });
         try {
             onDisk_ = readFileBytes(file_);
         } catch (const Error& e) {
@@ -528,7 +538,9 @@ bool PostEditor::find(bool backwards) {
 
 void PostEditor::replaceOne() {
     QTextCursor cursor = text_->textCursor();
-    if (cursor.hasSelection() && cursor.selectedText() == findText_->text()) {
+    // Find matches without regard to case: so does this.
+    if (cursor.hasSelection() &&
+        cursor.selectedText().compare(findText_->text(), Qt::CaseInsensitive) == 0) {
         cursor.insertText(replaceText_->text());
     }
     (void)find(false);
@@ -569,15 +581,19 @@ bool PostEditor::settle() {
 }
 
 void PostEditor::reject() {
-    if (settle()) {
+    if (settled_ || settle()) {
         QDialog::reject();
     }
 }
 
 void PostEditor::closeEvent(QCloseEvent* event) {
     if (settle()) {
+        // QDialog::closeEvent calls reject(), which must not ask again (after Discard the text
+        // still differs from the file).
+        settled_ = true;
         event->accept();
         QDialog::closeEvent(event);
+        settled_ = false;
     } else {
         event->ignore();
     }

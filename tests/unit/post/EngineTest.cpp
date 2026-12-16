@@ -523,4 +523,31 @@ export default class extends FanucMill {}
                       ContainsSubstring("no id:"));
     CHECK_THROWS_WITH(withIdAndName("export const manifest = { id: \"x\" };", "a", "b"),
                       ContainsSubstring("no name:"));
+    // A value that only starts with a string is not one OxCAM can change.
+    CHECK_THROWS_WITH(
+        withIdAndName("export const manifest = { id: \"x\" + \"-y\", name: \"n\" };", "a", "b"),
+        ContainsSubstring("no id:"));
+    CHECK_THROWS_WITH(
+        withIdAndName("export const manifest = { id: \"x\", name: \"n\".trim() };", "a", "b"),
+        ContainsSubstring("no name:"));
+    // A string followed by a comment is still the whole value.
+    CHECK(withIdAndName("export const manifest = { id: \"x\" /* id */, name: \"n\" // name\n};",
+                        "a", "b") ==
+          "export const manifest = { id: \"a\" /* id */, name: \"b\" // name\n};");
+
+    // The declaration in a comment or a string is not the manifest.
+    const std::string commented =
+        R"js(// export const manifest = { id: "example", name: "Example" };
+/* export const manifest = { id: "block", name: "Block" }; */
+const text = "export const manifest = { id: 'quoted', name: 'Quoted' }";
+export   const manifest =
+  { id: "real", name: "Real" };
+)js";
+    std::string commentedExpected = commented;
+    commentedExpected.replace(commentedExpected.find("\"real\""), 6, "\"new\"");
+    commentedExpected.replace(commentedExpected.find("\"Real\""), 6, "\"New\"");
+    CHECK(withIdAndName(commented, "new", "New") == commentedExpected);
+    CHECK_THROWS_WITH(
+        withIdAndName("// export const manifest = { id: \"x\", name: \"n\" };\n", "a", "b"),
+        ContainsSubstring("export const manifest"));
 }
