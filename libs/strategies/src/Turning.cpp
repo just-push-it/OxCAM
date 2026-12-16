@@ -1001,6 +1001,53 @@ toolpath::Toolpath turnGroove(const TurnGeometry& g, const TurnGrooveParams& p,
     return tp;
 }
 
+namespace {
+
+/// A thread's radial depth: as set, or 0.6134 x pitch outside and 0.5413 x pitch inside.
+double threadDepth(const TurnThreadParams& p, double pitch) {
+    return p.depth > 0.0 ? p.depth : (p.side == TurningSide::Outside ? 0.6134 : 0.5413) * pitch;
+}
+
+/// Where the thread's cut starts on `part`: the major radius outside, the minor inside. Throws
+/// when the part has no diameter there and the Major diameter is 0.
+double threadCrest(const Regions& part, const TurnThreadParams& p, double depth) {
+    const bool od = p.side == TurningSide::Outside;
+    const double zFront = boundsOf(part).max.x() - p.startOffset;
+    const LoopSet loops = loopsOf(part);
+    const double crest = [&] {
+        const double z = zFront - 1e-6;
+        if (od) {
+            return p.majorDiameter > 0.0 ? p.majorDiameter / 2.0 : outerAt(loops, z);
+        }
+        return p.majorDiameter > 0.0 ? p.majorDiameter / 2.0 - depth : innerAt(loops, z);
+    }();
+    if (!(crest > 0.0) || !std::isfinite(crest)) {
+        throw Error(ErrorCode::InvalidArgument,
+                    od ? "no part diameter at the thread start; set the major diameter"
+                       : "no bore at the thread start; set the major diameter");
+    }
+    return crest;
+}
+
+} // namespace
+
+double threadMajorDiameter(const Regions& part, const TurnThreadParams& p, double insertPitch) {
+    if (p.majorDiameter > 0.0) {
+        return p.majorDiameter;
+    }
+    if (part.empty()) {
+        throw Error(ErrorCode::InvalidArgument, "threading needs the part");
+    }
+    const double pitch = p.pitch > 0.0 ? p.pitch : insertPitch;
+    const bool od = p.side == TurningSide::Outside;
+    if (!od && p.depth <= 0.0 && pitch <= 0.0) {
+        throw Error(ErrorCode::InvalidArgument, "set the thread pitch (operation or insert)");
+    }
+    const double depth = threadDepth(p, pitch);
+    const double crest = threadCrest(part, p, depth);
+    return 2.0 * (od ? crest : crest + depth);
+}
+
 toolpath::Toolpath turnThread(const TurnGeometry& g, const TurnThreadParams& p,
                               const Context& ctx) {
     requireInsert(ctx.tool, {tooling::ToolType::ThreadingInsert}, "threading");
@@ -1024,19 +1071,8 @@ toolpath::Toolpath turnThread(const TurnGeometry& g, const TurnThreadParams& p,
     const double zFront = pb.max.x() - p.startOffset; // the thread's end nearest the front
     const double zBack = zFront - p.length;
     // Crest: where the cut starts, the major outside and the minor inside. Depth: towards the part.
-    const double depth = p.depth > 0.0 ? p.depth : (od ? 0.6134 : 0.5413) * pitch;
-    const double crest = [&] {
-        const double z = zFront - 1e-6;
-        if (od) {
-            return p.majorDiameter > 0.0 ? p.majorDiameter / 2.0 : outerAt(loops, z);
-        }
-        return p.majorDiameter > 0.0 ? p.majorDiameter / 2.0 - depth : innerAt(loops, z);
-    }();
-    if (!(crest > 0.0) || !std::isfinite(crest)) {
-        throw Error(ErrorCode::InvalidArgument,
-                    od ? "no part diameter at the thread start; set the major diameter"
-                       : "no bore at the thread start; set the major diameter");
-    }
+    const double depth = threadDepth(p, pitch);
+    const double crest = threadCrest(g.part, p, depth);
     if (!od && !g.stock.empty()) {
         const double bore = innerAt(loopsOf(g.stock), boundsOf(g.stock).max.x() - 1e-6);
         if (!(bore > p.common.clearance) || bore == kInf) {

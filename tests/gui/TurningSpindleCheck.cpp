@@ -8,12 +8,21 @@
 #include "probes/Probes.hpp"
 
 #include <ocam/document/Document.hpp>
+#include <ocam/document/Generate.hpp>
+#include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Project.hpp>
+#include <ocam/foundation/Cancel.hpp>
+#include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Progress.hpp>
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QRegularExpression>
+#include <QSpinBox>
 #include <QStringList>
 #include <QWidget>
+#include <cmath>
 #include <cstdio>
 #include <optional>
 #include <string>
@@ -46,6 +55,8 @@ const QString kVc = QStringLiteral("Cutting speed=cuttingSpeed");
 const QString kCss = QStringLiteral("Constant surface speed=param_css");
 const QString kLimit = QStringLiteral("Spindle limit (rpm)=param_max_rpm");
 const QString kRpm = QStringLiteral("Spindle speed (rpm)=param_spindle_rpm");
+const QString kVcAtRpm = QStringLiteral("Cutting speed=turningCuttingSpeed");
+constexpr double kPi = 3.14159265358979323846;
 
 /// Whether the tab `key` of the page holds a parameter's field.
 bool onTab(PropertyPanel& panel, const char* key, const char* param) {
@@ -65,6 +76,16 @@ bool inOrder(const QStringList& rows, const QStringList& run) {
         }
     }
     return true;
+}
+
+/// Sets the field to `value` as typed: a spin box's value, the page drawn again after it.
+void typeInto(QWidget* field, double value) {
+    if (auto* d = qobject_cast<QDoubleSpinBox*>(field)) {
+        d->setValue(value);
+    } else if (auto* i = qobject_cast<QSpinBox*>(field)) {
+        i->setValue(static_cast<int>(value));
+    }
+    settle();
 }
 
 } // namespace
@@ -88,6 +109,7 @@ int checkTurningSpindle(MainWindow& window) {
     }
     const QString kFeed = QStringLiteral("Feed per revolution");
     std::optional<Uuid> firstTurning;
+    std::optional<Uuid> thread;
     for (const auto& [id, type] : operations) {
         probe.selectOperationById(id);
         settle();
@@ -106,16 +128,21 @@ int checkTurningSpindle(MainWindow& window) {
         check.expect(!rows.contains(QStringLiteral("Spindle speed=turningSpindleSpeed")),
                      name + QStringLiteral(": no Spindle speed text"));
         if (type == "turn_thread") {
-            // Always a constant rpm: the Spindle speed, without the cutting speed or a choice.
+            // Always a constant rpm: the Spindle speed with the cutting speed it gives (#291),
+            // not the preset's cutting speed, and no choice.
+            thread = thread ? thread : std::optional(id);
             check.expect(!rows.contains(kVc) && !rows.contains(kCss) && !rows.contains(kLimit) &&
-                             rows.contains(kRpm) && !onTab(*panel, "settings", "spindle_rpm"),
-                         name + QStringLiteral(": Spindle speed, no cutting speed, constant "
-                                               "surface speed or limit"));
+                             inOrder(rows, {kVcAtRpm, kRpm}) &&
+                             !onTab(*panel, "settings", "spindle_rpm"),
+                         name + QStringLiteral(": Cutting speed at the rpm, Spindle speed; no "
+                                               "preset cutting speed, constant surface speed or "
+                                               "limit"));
             continue;
         }
         firstTurning = firstTurning ? firstTurning : std::optional(id);
         check.expect(inOrder(rows, {kVc, kCss, kLimit, kFeed}) && !rows.contains(kRpm) &&
-                         !onTab(*panel, "settings", "max_rpm") && !onTab(*panel, "settings", "css"),
+                         !rows.contains(kVcAtRpm) && !onTab(*panel, "settings", "max_rpm") &&
+                         !onTab(*panel, "settings", "css"),
                      name + QStringLiteral(": Cutting speed, Constant surface speed, Spindle "
                                            "limit, Feed per revolution; no Spindle speed"));
     }
@@ -138,10 +165,91 @@ int checkTurningSpindle(MainWindow& window) {
     check.expect(saved("css") == Json(false), QStringLiteral("unticked, css is saved off"));
     const QStringList off = PropertyPanelProbe(*panel).cuttingRows();
     std::printf("css off: %s\n", qPrintable(off.join(QStringLiteral(" | "))));
-    check.expect(inOrder(off, {kCss, kRpm, kFeed}) && !off.contains(kVc) && !off.contains(kLimit),
-                 QStringLiteral("off: Constant surface speed, Spindle speed, Feed per revolution; "
-                                "no cutting speed or limit"));
+    check.expect(inOrder(off, {kCss, kVcAtRpm, kRpm, kFeed}) && !off.contains(kVc) &&
+                     !off.contains(kLimit),
+                 QStringLiteral("off: Constant surface speed, Cutting speed at the rpm, Spindle "
+                                "speed, Feed per revolution; no preset cutting speed or limit"));
+    // The cutting speed and the Spindle speed are one value at the diameter shown (#291), both
+    // ways: a cutting speed typed sets the whole rpm it comes to and shows that rpm's back; an
+    // rpm typed shows its cutting speed. Only the rpm is saved, and the post turns at it.
+    const auto linked = [&](const Uuid& id, double vcTyped, int rpmTyped) {
+        probe.selectOperationById(id);
+        settle();
+        const document::Document& d = *probe.document();
+        const document::Setup* owner = nullptr;
+        const document::Operation* op = d.project().findOperation(id, &owner);
+        const QString name = op ? QString::fromStdString(op->type) : QStringLiteral("?");
+        double diameter = 0.0;
+        try {
+            CancelToken cancel;
+            diameter = document::constantRpmDiameter(d, *owner, *op, cancel);
+        } catch (const Error& e) {
+            std::printf("%s: no diameter: %s\n", qPrintable(name), e.what());
+        }
+        const auto savedRpm = [&] {
+            const document::Operation* o = probe.document()->project().findOperation(id);
+            return o && o->parameters.contains("spindle_rpm")
+                       ? o->parameters.at("spindle_rpm").get<int>()
+                       : -1;
+        };
+        // m/min at the diameter for an rpm (the fixtures are in mm).
+        const auto vcAt = [&](int rpm) {
+            return rpm * kPi * diameter / 1000.0;
+        };
+        const QString caption = PropertyPanelProbe(*panel).turningCuttingSpeedDiameter();
+        const double shownDiameter =
+            caption.section(QChar(0x00D8), 1).section(QLatin1Char(' '), 0, 0).toDouble();
+        std::printf("%s: cutting speed %s, diameter %.4f mm\n", qPrintable(name),
+                    qPrintable(caption), diameter);
+        check.expect(diameter > 0.0 && caption.startsWith(QStringLiteral("at ") + QChar(0x00D8)) &&
+                         std::abs(shownDiameter - diameter) < 0.001,
+                     name + QStringLiteral(": the diameter is shown next to the cutting speed"));
+        QDoubleSpinBox* vc = PropertyPanelProbe(*panel).turningCuttingSpeed();
+        check.expect(vc && vc->isEnabled() && std::abs(vc->value() - vcAt(savedRpm())) < 0.051,
+                     name + QStringLiteral(": the cutting speed is the Spindle speed's"));
+        if (!vc || diameter <= 0.0) {
+            return;
+        }
+        typeInto(vc, vcTyped);
+        const int expected = static_cast<int>(std::lround(vcTyped * 1000.0 / (kPi * diameter)));
+        vc = PropertyPanelProbe(*panel).turningCuttingSpeed();
+        std::printf("%s: typed %.1f m/min: %d rpm saved, %.2f m/min shown\n", qPrintable(name),
+                    vcTyped, savedRpm(), vc ? vc->value() : -1.0);
+        check.expect(savedRpm() == expected && vc && std::abs(vc->value() - vcAt(expected)) < 0.051,
+                     name + QStringLiteral(": a cutting speed typed sets the whole rpm and shows "
+                                           "its cutting speed"));
+        typeInto(panel->findChild<QWidget*>(QStringLiteral("param_spindle_rpm")), rpmTyped);
+        vc = PropertyPanelProbe(*panel).turningCuttingSpeed();
+        std::printf("%s: typed %d rpm: %d rpm saved, %.2f m/min shown\n", qPrintable(name),
+                    rpmTyped, savedRpm(), vc ? vc->value() : -1.0);
+        check.expect(savedRpm() == rpmTyped && vc && std::abs(vc->value() - vcAt(rpmTyped)) < 0.051,
+                     name + QStringLiteral(": an rpm typed shows its cutting speed"));
+    };
+    // What the setup's post turns at, G97 S, for each rpm.
+    const auto posted = [&](const Uuid& id, int rpm) {
+        const document::Document& d = *probe.document();
+        const document::Setup* owner = nullptr;
+        d.project().findOperation(id, &owner);
+        CancelToken cancel;
+        NullProgress progress;
+        const document::PostOutput out = document::postSetup(
+            d, owner->id, document::machineFor(d.project(), *owner), cancel, progress);
+        if (!out.ok()) {
+            std::printf("not posted: %s\n", out.errors.front().c_str());
+            return false;
+        }
+        const QRegularExpression g97(QStringLiteral("G97\\b[^\\n]*\\bS%1\\b").arg(rpm));
+        return g97.match(QString::fromStdString(out.gcode)).hasMatch();
+    };
+    linked(*firstTurning, 150.0, 1111);
+    if (thread) {
+        linked(*thread, 60.0, 777);
+    }
+    check.expect(posted(*firstTurning, 1111) && (!thread || posted(*thread, 777)),
+                 QStringLiteral("the posted G97 S is the Spindle speed shown"));
     // Ticked again: back as it was.
+    probe.selectOperationById(*firstTurning);
+    settle();
     css = panel->findChild<QCheckBox*>(QStringLiteral("param_css"));
     if (css && !css->isChecked()) {
         css->click();

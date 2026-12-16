@@ -255,9 +255,10 @@
 //   --turning-spindle-test          with --smoke-test of a lathe project: each turning
 //                                   operation's Cutting tab has Constant surface speed and the
 //                                   Spindle limit under the cutting speed, or with it off the
-//                                   Spindle speed and no cutting speed; threading the Spindle
-//                                   speed only; no other operation shows them (#266,
-//                                   TurningSpindleCheck)
+//                                   Spindle speed with the cutting speed it gives, linked both
+//                                   ways at the diameter shown and posted as G97 S; threading
+//                                   the same without the choice; no other operation shows them
+//                                   (#266, #291, TurningSpindleCheck)
 //   --in-process-no-box-test        with --smoke-test of the sample project: Show Stock and
 //                                   In-Process on, the box is never drawn and an operation's
 //                                   in-process stock shows only once it is fully computed:
@@ -7794,8 +7795,8 @@ int main(int argc, char** argv) {
         QStringLiteral("turning-spindle-test"),
         QStringLiteral("With --smoke-test of a lathe project: each turning operation's Cutting "
                        "tab has Constant surface speed and the Spindle limit, or with it off the "
-                       "Spindle speed, under the cutting speed; no other operation shows them "
-                       "(#266)."));
+                       "Spindle speed linked to the cutting speed it gives, under the cutting "
+                       "speed; no other operation shows them (#266, #291)."));
     parser.addOption(turningSpindleTestOption);
     const QCommandLineOption inProcessBackgroundTestOption(
         QStringLiteral("in-process-background-test"),
