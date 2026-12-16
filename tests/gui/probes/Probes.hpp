@@ -90,6 +90,8 @@ class MachineLibraryDialog;
 class MachinePartsImportDialog;
 class MainWindow;
 class OcctView;
+class PostEditor;
+class PostsDialog;
 class LatheFittingsDialog;
 class ProjectTree;
 class PropertyPanel;
@@ -258,6 +260,9 @@ public:
     /// Edit > Undo and Edit > Redo.
     void undo();
     void redo();
+    /// Libraries > Posts as the menu opens it, but shown without waiting (not modal); deleted
+    /// with the window or when closed.
+    PostsDialog* openPosts();
     /// Setup > New Sketch: the sketch mode's editor, or nullptr when none opened.
     SketchEditor* newSketch();
 
@@ -798,6 +803,68 @@ public:
 
 private:
     UnitSpinBox& b_;
+};
+
+/// Libraries > Posts (#262): its list, details and what its buttons do, without their prompts.
+class PostsDialogProbe {
+public:
+    explicit PostsDialogProbe(PostsDialog& dialog) : d_(dialog) {}
+
+    /// The list's groups as shown ("Built in (5)", "My posts (2)", "In this project (1)").
+    QStringList groups() const;
+    /// The rows of the group whose title starts with `group`, each "<id>|<name column>", the
+    /// name column with its marks ("(does not load)", "(same id as a built-in post)").
+    QStringList rows(const QString& group) const;
+    /// Selects the row of `group` with the id `id`; false when there is none.
+    bool select(const QString& group, const std::string& id);
+    /// The details pane's text.
+    QString details() const;
+    /// The selected row's file (My posts); empty for others.
+    std::filesystem::path selectedFile() const;
+    /// The library machines that name `id` as their default post.
+    QStringList machinesUsing(const std::string& id) const;
+    /// Copy to My Posts / Duplicate, Rename, Delete, Update from Library and Edit on the
+    /// selected row, as their buttons do once the user answered; `why` says why not.
+    bool copySelected(const std::string& id, const std::string& name, QString* why);
+    bool renameSelected(const std::string& id, const std::string& name, bool updateMachines,
+                        QString* why);
+    bool deleteSelected(QString* why);
+    bool updateSelectedFromLibrary(QString* why);
+    PostEditor* editSelected();
+    /// New Post once the user gave its id, name and base.
+    bool createPost(const std::string& id, const std::string& name, bool lathe, QString* why);
+    /// Reads the posts and the library machines again.
+    void reload();
+    /// Whether Update from Library and Save to My Posts are offered for the selected row.
+    bool updateOffered() const;
+    bool saveToMineOffered() const;
+
+private:
+    PostsDialog& d_;
+};
+
+/// The post editor (#262).
+class PostEditorProbe {
+public:
+    explicit PostEditorProbe(PostEditor& editor) : e_(editor) {}
+
+    QString text() const;
+    /// Replaces the text as typing would (the editor is then modified).
+    void setText(const QString& text);
+    bool save();
+    bool readOnly() const;
+    /// The line under the text: whether the post loads, or its error.
+    QString status() const;
+    /// The line marked as the error's (0: none).
+    int errorLine() const;
+    /// Whether it offers to reload its file, which changed on disk; Reload.
+    bool reloadOffered() const;
+    void reload();
+    /// Whether it offers "Edit a Copy".
+    bool offersCopy() const;
+
+private:
+    PostEditor& e_;
 };
 
 } // namespace test

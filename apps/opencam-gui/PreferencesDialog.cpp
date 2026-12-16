@@ -7,6 +7,7 @@
 #include "Appearance.hpp"
 #include "OperationDefaults.hpp"
 #include "ParamEditors.hpp"
+#include "PostLibrary.hpp"
 #include "SimulationPanel.hpp"
 #include "StartHub.hpp"
 #include "ToolLibraries.hpp"
@@ -203,6 +204,14 @@ QWidget* PreferencesDialog::buildGeneral() {
            "project's folder; anywhere else OxCAM asks you first. Only your user account can "
            "connect; nothing is open to the network."));
     form->addRow(tr("AI agents"), agents_);
+    postEditor_ = new QLineEdit(PostLibrary::externalEditor());
+    postEditor_->setObjectName(QStringLiteral("preferencesPostEditor"));
+    postEditor_->setPlaceholderText(tr("The system's application for .js files"));
+    postEditor_->setToolTip(
+        tr("The program Libraries > Posts opens post files with (Open in External Editor), "
+           "with its arguments; the file is added last. For example: code --wait. Empty: the "
+           "application the system opens .js files with."));
+    form->addRow(tr("Post editor"), postEditor_);
     // The defaults page shows lengths in this unit.
     connect(unit_, &QComboBox::currentIndexChanged, this, [this] { rebuildDefaultsPage(); });
     return page;
@@ -770,6 +779,7 @@ void PreferencesDialog::accept() {
     UpdateCheck::setEnabledAtStartup(updates_->isChecked());
     AgentLink::setAllowedInSettings(agents_->isChecked());
     setOrientViewToToolpath(orientView_->isChecked());
+    PostLibrary::setExternalEditor(postEditor_->text());
     setChosenLanguage(language_->currentData().toString());
     const auto theme = static_cast<ColorSchemeChoice>(theme_->currentData().toInt());
     if (theme != chosenColorScheme()) {

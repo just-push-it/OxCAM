@@ -13,6 +13,8 @@
         "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
         "name": { "type": "string", "minLength": 1 },
         "version": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)*([-+][0-9A-Za-z.-]+)?$" },
+        "description": { "description": "What the post is for, shown in Libraries > Posts.", "type": "string" },
+        "control": { "description": "The control or controls it writes for, shown in Libraries > Posts (\"Fanuc-style\").", "type": "string" },
         "engine": { "type": "integer", "minimum": 1 },
         "machines": {
           "type": "array",

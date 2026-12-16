@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Commands.hpp"
+#include "PostsDialog.hpp"
 #include "ProjectTree.hpp"
 #include "UpdateCheck.hpp"
 
@@ -89,6 +90,8 @@ public:
     void showWorkholdingLibrary();
     void showFittingsLibrary();
     void showSnippetLibrary();
+    /// Libraries > Posts (#262).
+    void showPostsLibrary();
     /// Places a setup's work on its machine (the current setup when unset), in this window: the
     /// placement panel takes the properties' place and the view shows the machine until Done
     /// (the change committed) or Cancel.
@@ -240,6 +243,8 @@ private:
     /// (commands::applyChange); a refusal is shown and changes nothing (false).
     bool changeProject(const std::string& label,
                        const std::function<void(document::Project&)>& change);
+    /// What Libraries > Posts reads and changes of the project.
+    PostsDialog::ProjectHooks postsHooks();
     void showContextMenu(const Selection& selection, const QString& group, const QPoint& pos);
     /// The project tree's menu for an item or a group; false when there is none.
     bool fillContextMenu(QMenu& menu, const Selection& selection, const QString& group);

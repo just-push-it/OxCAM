@@ -465,3 +465,62 @@ export default class {
     CHECK_THAT(errorOf([&] { (void)runText(script); }),
                ContainsSubstring("out.line: the text has a line break"));
 }
+
+TEST_CASE("a manifest's description and control are read, and the source is kept",
+          "[post][manifest]") {
+    const std::string source = R"js(
+export const manifest = {
+  id: "described", name: "Described", version: "1.0.0", engine: 1, machines: ["mill3"],
+  description: "For the shop's VMC", control: "Fanuc-style",
+};
+export const options = [];
+export default class {}
+)js";
+    const PostScript post = load(source);
+    CHECK(post.manifest().description == "For the shop's VMC");
+    CHECK(post.manifest().control == "Fanuc-style");
+    CHECK(post.source() == source);
+    CHECK(load(postSource("export default class {}")).manifest().description.empty());
+}
+
+TEST_CASE("withIdAndName changes only the manifest's id and name", "[post][manifest]") {
+    const std::string source = R"js(// id: "comment-id", name: "comment"
+import { FanucMill } from "oxcam:fanuc";
+const other = { id: "not-this", name: "Nor this" };
+export const manifest = {
+  // name: "a comment"
+  workOffsets: [{ from: 1, to: 6, code: "G{}", start: 54, name: "Standard" }],
+  id: 'old-id',
+  version: "1.0.0", engine: 1, machines: ["mill3"],
+  name:
+    "Old \"name\"",
+};
+export const options = [{ id: "keep", label: "Keep", type: "bool", default: true }];
+export default class extends FanucMill {}
+)js";
+    const std::string renamed = withIdAndName(source, "new-id", "New \"one\" \\ here");
+    std::string expected = source;
+    expected.replace(expected.find("'old-id'"), 8, "'new-id'");
+    const std::string oldName = R"("Old \"name\"")";
+    expected.replace(expected.find(oldName), oldName.size(), R"("New \"one\" \\ here")");
+    CHECK(renamed == expected);
+    const PostScript post = load(renamed);
+    CHECK(post.manifest().id == "new-id");
+    CHECK(post.manifest().name == "New \"one\" \\ here");
+    CHECK(post.options().at(0).id == "keep");
+
+    // Every built-in post can be copied this way.
+    for (const std::string& id : builtinPostIds()) {
+        const PostScript copy =
+            load(withIdAndName(builtinPost(id).source(), id + "-copy", "My copy"));
+        CHECK(copy.manifest().id == id + "-copy");
+        CHECK(copy.manifest().name == "My copy");
+    }
+
+    CHECK_THROWS_WITH(withIdAndName("export default class {}", "a", "b"),
+                      ContainsSubstring("export const manifest"));
+    CHECK_THROWS_WITH(withIdAndName("export const manifest = { id: ID, name: \"x\" };", "a", "b"),
+                      ContainsSubstring("no id:"));
+    CHECK_THROWS_WITH(withIdAndName("export const manifest = { id: \"x\" };", "a", "b"),
+                      ContainsSubstring("no name:"));
+}

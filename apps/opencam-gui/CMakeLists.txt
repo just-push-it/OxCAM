@@ -53,12 +53,16 @@ add_library(oxcam_gui_lib STATIC
     PostChoices.hpp
     PostDialog.cpp
     PostDialog.hpp
+    PostEditor.cpp
+    PostEditor.hpp
     PostLibrary.cpp
     PostLibrary.hpp
     PostOptionsForm.cpp
     PostOptionsForm.hpp
     PostProcessDialog.cpp
     PostProcessDialog.hpp
+    PostsDialog.cpp
+    PostsDialog.hpp
     PreferencesDialog.cpp
     PreferencesDialog.hpp
     ProjectTree.cpp

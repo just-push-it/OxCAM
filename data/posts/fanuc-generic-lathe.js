@@ -13,6 +13,9 @@ export const manifest = {
   id: "fanuc-generic-lathe",
   name: "Generic Fanuc-style lathe (2-axis, diameter programming)",
   version: "1.0.0",
+  control: "Fanuc-style",
+  description:
+    "Two-axis lathes: diameters, constant surface speed with a spindle limit, feed per revolution, threads and tapping; a sub-spindle with your machine's codes as options.",
   engine: 1,
   machines: ["lathe2"],
   extension: "nc",

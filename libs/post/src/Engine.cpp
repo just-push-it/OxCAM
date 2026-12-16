@@ -720,6 +720,8 @@ PostManifest manifestFromJson(const Json& j, const std::string& name) {
     m.id = j.at("id").get<std::string>();
     m.name = j.at("name").get<std::string>();
     m.version = j.at("version").get<std::string>();
+    m.description = j.value("description", std::string());
+    m.control = j.value("control", std::string());
     m.engine = j.at("engine").get<int>();
     if (m.engine > kPostEngineVersion) {
         throw Error(ErrorCode::Unsupported,
@@ -1131,6 +1133,150 @@ LowerOptions lowerOptionsFor(const PostManifest& manifest) {
     options.maxArcSweep = manifest.maxArcSweep;
     options.tolerance = manifest.tolerance;
     return options;
+}
+
+namespace {
+
+/// A quoted string in the text: where its opening quote is, where its closing quote is.
+struct QuotedValue {
+    std::size_t open = 0;
+    std::size_t close = 0;
+};
+
+bool isIdentifierChar(char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$';
+}
+
+/// The string values of the properties `id` and `name` of the object literal that starts at
+/// `begin` ('{'), at its own level only (not those of nested objects such as work offsets).
+/// Strings, template literals and comments are skipped as such.
+std::pair<std::optional<QuotedValue>, std::optional<QuotedValue>>
+manifestIdAndName(std::string_view text, std::size_t begin) {
+    std::optional<QuotedValue> id;
+    std::optional<QuotedValue> name;
+    int depth = 0;
+    const std::size_t n = text.size();
+    /// The end of the string starting at quote `i` (its closing quote), or npos.
+    auto stringEnd = [&](std::size_t i) {
+        const char q = text[i];
+        for (std::size_t j = i + 1; j < n; ++j) {
+            if (text[j] == '\\') {
+                ++j;
+            } else if (text[j] == q) {
+                return j;
+            } else if (text[j] == '\n' && q != '`') {
+                return std::string_view::npos;
+            }
+        }
+        return std::string_view::npos;
+    };
+    for (std::size_t i = begin; i < n; ++i) {
+        const char c = text[i];
+        if (c == '/' && i + 1 < n && text[i + 1] == '/') {
+            i = text.find('\n', i);
+            if (i == std::string_view::npos) {
+                break;
+            }
+        } else if (c == '/' && i + 1 < n && text[i + 1] == '*') {
+            i = text.find("*/", i + 2);
+            if (i == std::string_view::npos) {
+                break;
+            }
+            ++i;
+        } else if (c == '"' || c == '\'' || c == '`') {
+            i = stringEnd(i);
+            if (i == std::string_view::npos) {
+                break;
+            }
+        } else if (c == '{' || c == '[' || c == '(') {
+            ++depth;
+        } else if (c == '}' || c == ']' || c == ')') {
+            if (--depth == 0) {
+                break;
+            }
+        } else if (depth == 1 && isIdentifierChar(c) && !isIdentifierChar(text[i - 1])) {
+            std::size_t end = i;
+            while (end < n && isIdentifierChar(text[end])) {
+                ++end;
+            }
+            const std::string_view key = text.substr(i, end - i);
+            std::size_t k = end;
+            while (k < n && std::isspace(static_cast<unsigned char>(text[k]))) {
+                ++k;
+            }
+            if ((key == "id" || key == "name") && k < n && text[k] == ':') {
+                ++k;
+                while (k < n && std::isspace(static_cast<unsigned char>(text[k]))) {
+                    ++k;
+                }
+                std::optional<QuotedValue> value;
+                if (k < n && (text[k] == '"' || text[k] == '\'')) {
+                    if (const std::size_t close = stringEnd(k); close != std::string_view::npos) {
+                        value = QuotedValue{k, close};
+                    }
+                }
+                std::optional<QuotedValue>& slot = key == "id" ? id : name;
+                if (!slot) {
+                    slot = value ? value : QuotedValue{}; // open == close: not a string
+                }
+            }
+            i = end - 1;
+        }
+    }
+    return {id, name};
+}
+
+/// `value` as the text of a JavaScript string between `quote`s.
+std::string quoted(std::string_view value, char quote) {
+    std::string out;
+    for (const char c : value) {
+        if (c == '\\' || c == quote) {
+            out += '\\';
+            out += c;
+        } else if (c == '\n') {
+            out += "\\n";
+        } else if (c == '\r') {
+            out += "\\r";
+        } else {
+            out += c;
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+std::string withIdAndName(std::string_view source, std::string_view id, std::string_view name) {
+    const std::size_t declaration = source.find("export const manifest");
+    const std::size_t begin = declaration == std::string_view::npos ? std::string_view::npos
+                                                                    : source.find('{', declaration);
+    if (begin == std::string_view::npos) {
+        throw Error(ErrorCode::InvalidArgument,
+                    "the post has no 'export const manifest = {...}' whose id and name OxCAM "
+                    "can change");
+    }
+    auto [idValue, nameValue] = manifestIdAndName(source, begin);
+    for (const auto& [value, key] : {std::pair{idValue, "id"}, std::pair{nameValue, "name"}}) {
+        if (!value || value->open == value->close) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the post's manifest has no {0}: \"...\" that OxCAM can "
+                                    "change: write its {0} as a quoted string",
+                                    key));
+        }
+    }
+    // The later one first, so the earlier one's offsets stay right.
+    std::string out(source);
+    auto replace = [&](const QuotedValue& v, std::string_view text) {
+        out.replace(v.open + 1, v.close - v.open - 1, quoted(text, out[v.open]));
+    };
+    if (idValue->open > nameValue->open) {
+        replace(*idValue, id);
+        replace(*nameValue, name);
+    } else {
+        replace(*nameValue, name);
+        replace(*idValue, id);
+    }
+    return out;
 }
 
 namespace {

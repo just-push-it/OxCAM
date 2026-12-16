@@ -63,6 +63,9 @@ export const manifest = {
   id: "haas-classic-mill",
   name: "Haas-style mill, classic control (3-, 4- and 5-axis, no tool centre point control)",
   version: "1.0.0",
+  control: "Haas-style, classic control",
+  description:
+    "Three-, four- and five-axis trunnion mills without tool centre point control: G93 machine positions, G154 work offsets, G187, rotary brakes.",
   engine: 1,
   machines: ["mill3", "mill4_a", "mill5_table_ac", "mill5_table_bc"],
   extension: "nc",

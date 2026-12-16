@@ -39,6 +39,21 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Libraries > Posts** (#262): the post processors in one window, grouped as **Built in**,
+  **My posts** and **In this project**, with a search and a machine kind filter. A post file
+  that does not load is listed with its error; one with a built-in post's id is marked. The
+  details show a post's manifest, options, file and the library machines that use it as their
+  default. **Copy to My Posts** (or **Duplicate**) is how a built-in post is customized: the
+  copy gets an id and name of its own, and nothing else in it changes. Posts of My posts can be
+  renamed (offering to update the machines that name them), deleted to the trash, imported,
+  exported and created from a Fanuc-style mill or lathe template; **Open Folder** shows the
+  folder. The **post editor** has line numbers, JavaScript colours, find and replace and Ctrl+S;
+  saving checks the post and shows an error with its line. Built-in and project posts open
+  read-only, with **Edit a Copy**. **Open in External Editor** uses the editor set in
+  Preferences, and changes made outside OxCAM show at once. For the project's posts it says
+  whether they differ from My posts, with **Update from Library** (one undo step) and **Save to
+  My Posts**. Post manifests may now say what a post is for (`description`) and the control it
+  writes for (`control`)
 - **G-code inserts** (DL-0122): a new **G-code** group puts something into the program between
   two operations: an **optional stop** (M01) or **program stop** (M00) with a message for the
   operator, a **dwell**, a **comment**, **raw G-code** written exactly as typed, or a **snippet**

@@ -6,9 +6,18 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 
+#include <fmt/format.h>
+
+#include <QDesktopServices>
+#include <QFile>
+#include <QObject>
+#include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStringList>
+#include <QUrl>
 #include <algorithm>
+#include <cctype>
 
 namespace ocam::gui {
 
@@ -25,30 +34,205 @@ std::filesystem::path PostLibrary::folder() {
     return path;
 }
 
-std::vector<PostLibrary::Entry> PostLibrary::load(std::vector<std::string>* problems) {
-    std::vector<Entry> out;
+std::vector<PostLibrary::File> PostLibrary::scan() {
+    std::vector<File> out;
     std::error_code ec;
     for (const auto& item : std::filesystem::directory_iterator(folder(), ec)) {
         if (!item.is_regular_file() || item.path().extension() != ".js") {
             continue;
         }
+        File file;
+        file.file = item.path();
         try {
             const std::u8string name = item.path().filename().u8string();
-            std::string source = readFileBytes(item.path());
+            file.source = readFileBytes(item.path());
             CancelToken cancel;
-            post::PostScript post =
-                post::PostScript::load(source, std::string(name.begin(), name.end()), cancel);
-            out.push_back({std::move(post), std::move(source), item.path()});
+            file.post =
+                post::PostScript::load(file.source, std::string(name.begin(), name.end()), cancel);
         } catch (const Error& e) {
-            if (problems) {
-                problems->push_back(e.what());
-            }
+            file.error = e.what();
+        }
+        out.push_back(std::move(file));
+    }
+    std::sort(out.begin(), out.end(),
+              [](const File& a, const File& b) { return a.file.filename() < b.file.filename(); });
+    return out;
+}
+
+std::vector<PostLibrary::Entry> PostLibrary::load(std::vector<std::string>* problems) {
+    std::vector<Entry> out;
+    for (File& file : scan()) {
+        if (file.post) {
+            out.push_back({std::move(*file.post), std::move(file.source), file.file});
+        } else if (problems) {
+            problems->push_back(file.error);
         }
     }
     std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) {
         return a.post.manifest().name < b.post.manifest().name;
     });
     return out;
+}
+
+std::filesystem::path PostLibrary::fileFor(const std::string& id) {
+    return folder() / std::filesystem::path(std::u8string(id.begin(), id.end()) + u8".js");
+}
+
+void PostLibrary::write(const std::filesystem::path& file, const std::string& source) {
+    writeFileAtomic(file, source);
+}
+
+bool PostLibrary::moveToTrash(const std::filesystem::path& file, QString* why) {
+    QFile f(QString::fromStdU16String(file.u16string()));
+    if (!f.exists()) {
+        if (why) {
+            *why = QObject::tr("The file is not there any more.");
+        }
+        return false;
+    }
+    if (!f.moveToTrash()) {
+        if (why) {
+            *why = f.errorString();
+        }
+        return false;
+    }
+    return true;
+}
+
+namespace {
+
+bool isPostId(const std::string& id) {
+    if (id.empty() || !(std::islower(static_cast<unsigned char>(id[0])) ||
+                        std::isdigit(static_cast<unsigned char>(id[0])))) {
+        return false;
+    }
+    return std::ranges::all_of(id, [](char c) {
+        return std::islower(static_cast<unsigned char>(c)) ||
+               std::isdigit(static_cast<unsigned char>(c)) || c == '.' || c == '_' || c == '-';
+    });
+}
+
+bool samePath(const std::filesystem::path& a, const std::filesystem::path& b) {
+    std::error_code ec;
+    return !a.empty() && !b.empty() && std::filesystem::equivalent(a, b, ec);
+}
+
+} // namespace
+
+QString PostLibrary::idProblem(const std::string& id, const std::filesystem::path& except) {
+    if (!isPostId(id)) {
+        return QObject::tr("An id is lower-case letters, digits, '.', '_' and '-', starting with "
+                           "a letter or a digit.");
+    }
+    const std::vector<std::string> builtins = post::builtinPostIds();
+    if (std::ranges::find(builtins, id) != builtins.end()) {
+        return QObject::tr("'%1' is the id of a built-in post.").arg(QString::fromStdString(id));
+    }
+    const std::filesystem::path own = fileFor(id);
+    std::error_code ec;
+    if (std::filesystem::exists(own, ec) && !samePath(own, except)) {
+        return QObject::tr("My posts already has a file %1.")
+            .arg(QString::fromStdU16String(own.filename().u16string()));
+    }
+    for (const File& file : scan()) {
+        if (file.post && file.post->manifest().id == id && !samePath(file.file, except)) {
+            return QObject::tr("The post in %1 has the id '%2'.")
+                .arg(QString::fromStdU16String(file.file.filename().u16string()),
+                     QString::fromStdString(id));
+        }
+    }
+    return QString();
+}
+
+std::string PostLibrary::copyId(const std::string& id) {
+    for (int n = 1;; ++n) {
+        std::string candidate = id + (n == 1 ? std::string("-copy") : fmt::format("-copy-{}", n));
+        if (idProblem(candidate).isEmpty()) {
+            return candidate;
+        }
+    }
+}
+
+std::string PostLibrary::templateSource(const std::string& id, const std::string& name,
+                                        bool lathe) {
+    // The manifest as the base posts declare theirs; the class changes nothing yet.
+    const std::string base = lathe ? "FanucLathe" : "FanucMill";
+    const std::string machines = lathe ? R"(["lathe2"])" : R"(["mill3"])";
+    const std::string cycles = lathe ? R"(["tap", "tap_left"])"
+                                     : R"(["drill", "dwell", "peck", "chip_break", "tap", )"
+                                       R"("tap_left", "bore"])";
+    const std::string verify = lathe ? "fanuc-lathe" : "fanuc-mill";
+    return fmt::format(
+        R"js(// {name}: a post of my own, on OxCAM's Fanuc-style {kind} base (docs/posts/fanuc-base.md).
+// Change what your control does differently by overriding the base's settings and handlers,
+// and dry-run the post on the machine before cutting.
+
+import {{ {base} }} from "oxcam:fanuc";
+
+export const manifest = {{
+  id: {idText},
+  name: {nameText},
+  version: "1.0.0",
+  engine: 1,
+  machines: {machines},
+  extension: "nc",
+  arcs: {{ maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true }},
+  cycles: {cycles},
+  verify: "{verify}",
+}};
+
+export const options = [];
+
+export default class extends {base} {{
+  constructor(context) {{
+    super(context);
+  }}
+}}
+)js",
+        fmt::arg("name", name), fmt::arg("kind", lathe ? "lathe" : "mill"), fmt::arg("base", base),
+        fmt::arg("idText", Json(id).dump()), fmt::arg("nameText", Json(name).dump()),
+        fmt::arg("machines", machines), fmt::arg("cycles", cycles), fmt::arg("verify", verify));
+}
+
+QString PostLibrary::externalEditor() {
+    return QSettings().value(QStringLiteral("postEditorCommand")).toString().trimmed();
+}
+
+void PostLibrary::setExternalEditor(const QString& command) {
+    if (command.trimmed().isEmpty()) {
+        QSettings().remove(QStringLiteral("postEditorCommand"));
+    } else {
+        QSettings().setValue(QStringLiteral("postEditorCommand"), command.trimmed());
+    }
+}
+
+bool PostLibrary::openInExternalEditor(const std::filesystem::path& file, QString* why) {
+    const QString path = QString::fromStdU16String(file.u16string());
+    const QString command = externalEditor();
+    if (command.isEmpty()) {
+        if (QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
+            return true;
+        }
+        if (why) {
+            *why = QObject::tr("The system has no application for .js files. Set an editor in "
+                               "Preferences > General > Post editor.");
+        }
+        return false;
+    }
+    QStringList arguments = QProcess::splitCommand(command);
+    if (arguments.isEmpty()) {
+        return false;
+    }
+    const QString program = arguments.takeFirst();
+    arguments << path;
+    if (QProcess::startDetached(program, arguments)) {
+        return true;
+    }
+    if (why) {
+        *why = QObject::tr("'%1' did not start. Check the post editor in Preferences > General.")
+                   .arg(program);
+    }
+    return false;
 }
 
 namespace {

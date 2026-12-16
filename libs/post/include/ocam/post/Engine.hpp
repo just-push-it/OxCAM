@@ -49,6 +49,10 @@ struct PostManifest {
     std::string id;
     std::string name;
     std::string version;
+    /// What the post is for, in a sentence or two (shown in Libraries > Posts); may be empty.
+    std::string description;
+    /// The control or controls it writes for ("Fanuc-style", "Haas classic"); may be empty.
+    std::string control;
     int engine = kPostEngineVersion;
     std::vector<std::string> machines; ///< Machine kinematics ids (machine::toString(Kinematics)).
     std::string extension;
@@ -120,6 +124,8 @@ public:
                            const EngineLimits& limits = {});
 
     const std::string& name() const noexcept { return name_; }
+    /// The JavaScript module it was loaded from.
+    const std::string& source() const noexcept { return source_; }
     const PostManifest& manifest() const noexcept { return manifest_; }
     const std::vector<PostOption>& options() const noexcept { return options_; }
 
@@ -156,6 +162,12 @@ std::optional<std::string> workOffsetCode(const PostManifest& manifest, int n);
 int lastWorkOffset(const PostManifest& manifest);
 /// The post's work offsets in words: "G54-G59 (1-6), G54.1 P1-P48 (7-54)".
 std::string describeWorkOffsets(const PostManifest& manifest);
+
+/// `source` with the string values of its manifest's `id` and `name` replaced: the first
+/// `id: "..."` and `name: "..."` properties after `export const manifest`, each changed in place,
+/// and nothing else in the text (copying and renaming a post, #262). Throws
+/// Error(InvalidArgument) when either is not written as a quoted string there.
+std::string withIdAndName(std::string_view source, std::string_view id, std::string_view name);
 
 /// The built-in posts (data/posts/*.js, embedded), loaded on first use. Throws
 /// Error(InvalidArgument) for an unknown id.

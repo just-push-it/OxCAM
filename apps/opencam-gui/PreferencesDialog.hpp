@@ -69,6 +69,7 @@ private:
     QCheckBox* updates_ = nullptr;
     QCheckBox* agents_ = nullptr;
     QCheckBox* orientView_ = nullptr;
+    QLineEdit* postEditor_ = nullptr;
 
     // Keyboard shortcuts: the bindings as edited (nullopt: the command's defaults).
     std::map<QString, std::optional<QKeySequence>> bindings_;

@@ -10,7 +10,9 @@
 #include <ocam/foundation/Json.hpp>
 #include <ocam/post/Engine.hpp>
 
+#include <QString>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +32,41 @@ public:
     /// Every post file in the folder that loads, by name. Files that do not load are reported in
     /// `problems` (one sentence each) and skipped.
     static std::vector<Entry> load(std::vector<std::string>* problems = nullptr);
+
+    /// One post file of the folder, whether it loads or not (Libraries > Posts lists both).
+    struct File {
+        std::filesystem::path file;
+        std::string source;
+        std::optional<post::PostScript> post; ///< None when it does not load.
+        std::string error;                    ///< Why it does not load.
+    };
+    /// Every .js file in the folder, by file name.
+    static std::vector<File> scan();
+
+    /// <folder>/<id>.js: the file of a new post.
+    static std::filesystem::path fileFor(const std::string& id);
+    /// Writes a post file (the text as it is). Throws ocam::Error when it cannot be written.
+    static void write(const std::filesystem::path& file, const std::string& source);
+    /// Moves a post file to the system's trash or recycle bin; false, with why in `why`, when it
+    /// cannot (the file stays).
+    static bool moveToTrash(const std::filesystem::path& file, QString* why = nullptr);
+
+    /// Why `id` cannot be the id of a new or renamed post: not a post id
+    /// ([a-z0-9][a-z0-9._-]*), a built-in post's, or the id or file name of another post in the
+    /// folder than `except`. Empty when it can.
+    static QString idProblem(const std::string& id, const std::filesystem::path& except = {});
+    /// A free id for a copy of `id`: "<id>-copy", else "<id>-copy-2", "-copy-3", ...
+    static std::string copyId(const std::string& id);
+    /// The source of a new post with `id` and `name`: a class extending the Fanuc-style mill
+    /// or lathe base of oxcam:fanuc, with nothing changed yet.
+    static std::string templateSource(const std::string& id, const std::string& name, bool lathe);
+
+    /// The editor set in Preferences for post files (a command; the file is added as its last
+    /// argument). Empty: the system's default application for .js files.
+    static QString externalEditor();
+    static void setExternalEditor(const QString& command);
+    /// Opens a post file in the external editor; false, with why in `why`, when it cannot.
+    static bool openInExternalEditor(const std::filesystem::path& file, QString* why = nullptr);
 
     /// The user's own defaults for a post's program options ({id: value}), saved in the settings
     /// under "postDefaults/<post id>": the Post Process dialog starts from them, below the
