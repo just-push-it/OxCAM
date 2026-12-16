@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ocam::post {
@@ -72,6 +73,14 @@ enum class NcOp {
     /// The spindles synchronised (polarOn), at the angle `syncAngle` when it has one, or no longer
     /// (NC program version 7, ADR-0007).
     SpindleSync,
+    /// An NC insert's stop (NC program version 10, DL-0122): M01 when `optionalStop`, else M00,
+    /// with `text` as its message (may be empty). The spindle and coolant are stated again
+    /// before the next cut.
+    Stop,
+    /// An NC insert's raw G-code (NC program version 10, DL-0122): `text`, written as it is, one
+    /// block per line. After it nothing of the machine's state is known: the next operation
+    /// states all it needs again and approaches as after a tool change.
+    Raw,
 };
 
 /// One move of a probing cycle (NC program version 6).
@@ -125,7 +134,10 @@ struct NcInstr {
     std::string axes;
     /// Linear without tool centre point control: inverse-time feed (G93), 1 / move time [1/min].
     double inverseTime = 0.0;
-    bool tcp = false; ///< ToolLength: start tool centre point control.
+    bool tcp = false;          ///< ToolLength: start tool centre point control.
+    bool optionalStop = false; ///< Stop: M01, else M00.
+    /// Stop, Raw, and the Comment and Dwell of an NC insert: the insert's name, for messages.
+    std::string insert;
     /// OperationBegin / OperationEnd, Probe: index into NcProgram::operations.
     int operation = -1;
     /// Linear / Arc: what the move is for (cut, plunge, ramp, lead-in, lead-out, link).
@@ -220,9 +232,10 @@ std::optional<NcOp> parseNcOp(std::string_view text) noexcept;
 /// cycle (shift_x, shift_y, orient); version 6 the `probe` instruction (DL-0090); version 7
 /// chuck, bar_feeder, sub_axis, spindle_sync and the spindle a speed is for (DL-0091, ADR-0007);
 /// version 8 a cycle's peck_reduction, min_peck and cumulative_depth (DL-0115); version 9 the
-/// coolants of DL-0116 and `coolants`, an operation's and a coolant instruction's set of them.
-/// Version 1 documents are still read.
-inline constexpr int kNcProgramJsonVersion = 9;
+/// coolants of DL-0116 and `coolants`, an operation's and a coolant instruction's set of them;
+/// version 10 the NC inserts of DL-0122: `stop`, `raw`, and `insert` on them and on the comments
+/// and dwells inserts make. Version 1 documents are still read.
+inline constexpr int kNcProgramJsonVersion = 10;
 Json toJson(const NcProgram& program);
 /// Throws Error(Parse) for malformed documents.
 NcProgram ncProgramFromJson(const Json& doc);
@@ -244,6 +257,10 @@ struct PostJob {
     std::optional<NcTool> tool;
     /// The work is on the sub-spindle (ADR-0007): its spindle instructions are the sub-spindle's.
     bool subSpindle = false;
+    /// An NC insert (DL-0122), with no toolpath: its instruction (Stop, Raw, Comment or Dwell,
+    /// with `insert` set to `name`) goes into the program between the operations before and
+    /// after it.
+    std::optional<NcInstr> insert;
 };
 
 /// How a program is reshaped for a post (its manifest's declarations, DL-0039;
@@ -296,6 +313,9 @@ struct BackplotOptions {
     /// this machine's kinematics. Inverse-time feeds (G93) become feeds along the programmed
     /// X Y Z positions.
     const machine::Machine* machine = nullptr;
+    /// Byte ranges [first, second) of the text not read: the user's own G-code that G-code
+    /// inserts wrote (PostResult::rawText, DL-0122), which may be anything the control takes.
+    std::vector<std::pair<std::size_t, std::size_t>> skip;
 };
 BackplotResult backplot(std::string_view gcode, const BackplotOptions& options = {});
 

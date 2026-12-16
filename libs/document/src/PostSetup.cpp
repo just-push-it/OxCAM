@@ -7,6 +7,7 @@
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/LatheMachine.hpp"
 #include "ocam/document/Patterns.hpp"
+#include "ocam/document/Snippets.hpp"
 #include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -24,6 +25,7 @@
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -85,6 +87,41 @@ std::string utcNow() {
     return fmt::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", static_cast<int>(date.year()),
                        static_cast<unsigned>(date.month()), static_cast<unsigned>(date.day()),
                        time.hours().count(), time.minutes().count(), time.seconds().count());
+}
+
+/// The job of an NC insert (DL-0122): no toolpath, its instruction.
+post::PostJob insertJob(const Project& project, const Setup& setup, const Operation& op,
+                        const std::string& name) {
+    const ResolvedInsert insert = resolveInsert(project, op);
+    post::PostJob job;
+    job.name = name;
+    job.comment = op.comment;
+    job.operationId = op.id.toString();
+    job.workOffset = setup.workOffset;
+    post::NcInstr i;
+    switch (insert.kind) {
+    case InsertKind::OptionalStop:
+    case InsertKind::Stop:
+        i.op = post::NcOp::Stop;
+        i.optionalStop = insert.kind == InsertKind::OptionalStop;
+        i.text = insert.message;
+        break;
+    case InsertKind::Dwell:
+        i.op = post::NcOp::Dwell;
+        i.dwell = insert.seconds;
+        break;
+    case InsertKind::Comment:
+        i.op = post::NcOp::Comment;
+        i.text = insert.message;
+        break;
+    case InsertKind::Raw:
+    case InsertKind::Snippet:
+        i.op = post::NcOp::Raw;
+        i.text = insert.text;
+        break;
+    }
+    job.insert = std::move(i);
+    return job;
 }
 
 /// Table rotary axes that do not carry the setup's work must stay at 0.
@@ -617,6 +654,19 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
     }
     const Setup* const programSetup = setup;
     std::vector<post::PostJob> jobs;
+    // Where the last toolpath left the tool, for a dwell insert's place (the program's origin
+    // before the first one). The verification finds a dwell insert as the program's next dwell,
+    // wherever the tool is (post::compareBackplot), so raw code before it does not matter.
+    Vec3 lastEnd = Vec3::Zero();
+    // Each step of every setup in the program (operation, copy or insert) has an equal share of
+    // the progress below lowering's, so the progress always rises.
+    std::size_t stepsInProgram = 0;
+    for (const Setup* inSetup : inProgram) {
+        stepsInProgram += machiningSteps(doc, *inSetup).size();
+    }
+    const double count = static_cast<double>(std::max<std::size_t>(1, stepsInProgram));
+    constexpr double kStepsEnd = 0.97; // "Lowering the program" is at 0.98
+    std::size_t stepsBefore = 0;       // in the setups before this one
     for (const Setup* inSetup : inProgram) {
         Setup placed;
         try {
@@ -631,9 +681,11 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
         std::map<int, std::pair<machine::WorkOrigin, std::string>> ownOffsets;
         // Every operation at every instance of its pattern folders, in their order (DL-0121).
         const std::vector<MachiningStep> steps = machiningSteps(doc, *setup);
-        const auto count = static_cast<double>(std::max<std::size_t>(1, steps.size()));
+        const std::size_t first = stepsBefore;
+        stepsBefore += steps.size();
         for (std::size_t i = 0; i < steps.size(); ++i) {
             const MachiningStep& step = steps[i];
+            const double at = kStepsEnd * static_cast<double>(first + i) / count;
             const Operation& op = setup->operations[step.operation];
             if (!op.enabled || !chosen(op)) {
                 continue;
@@ -643,7 +695,26 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                 label.empty() ? op.name : fmt::format("{}, {}", op.name, label);
             cancel.throwIfCancelled();
             try {
-                ProgressRange range(progress, i / count, (i + 1) / count);
+                if (isNcInsert(op.type)) {
+                    // An NC insert (DL-0122): its instruction between the operations around it.
+                    progress.report(at, fmt::format("Insert {}", name));
+                    jobs.push_back(insertJob(project, *setup, op, name));
+                    const post::NcInstr& insert = *jobs.back().insert;
+                    if (insert.op == post::NcOp::Dwell) {
+                        // Verified as a dwell with its seconds; it comes before the next
+                        // operation's link.
+                        toolpath::Toolpath dwell;
+                        dwell.start = lastEnd;
+                        toolpath::Move pause;
+                        pause.kind = toolpath::MoveKind::Dwell;
+                        pause.end = lastEnd;
+                        pause.dwell = insert.dwell;
+                        dwell.moves.push_back(pause);
+                        out.toolpaths.push_back(std::move(dwell));
+                    }
+                    continue;
+                }
+                ProgressRange range(progress, at, at + kStepsEnd / count);
                 range.report(0.0, fmt::format("Toolpath of {}", name));
                 // The toolpath shown for the operation, when its inputs are unchanged. With a tool
                 // orientation of its own it is posted from its own frame (3+2: arcs and cycles
@@ -776,6 +847,12 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                     job.tool = ncTool(*tool, holder);
                 }
                 jobs.push_back(std::move(job));
+                lastEnd = solved.path.start;
+                for (const toolpath::Move& m : solved.path.moves) {
+                    if (m.kind != toolpath::MoveKind::Dwell) {
+                        lastEnd = m.end;
+                    }
+                }
                 out.toolpaths.push_back(std::move(solved.path));
             } catch (const OperationCancelled&) {
                 throw;
@@ -884,6 +961,7 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
         progress.report(0.9, fmt::format("Posting with {}", post.manifest().name));
         post::PostResult result = post.run(lowered.program, post.optionValues(program), cancel);
         out.gcode = std::move(result.text);
+        out.rawText = std::move(result.rawText);
         out.warnings.insert(out.warnings.end(), std::make_move_iterator(result.warnings.begin()),
                             std::make_move_iterator(result.warnings.end()));
     } catch (const OperationCancelled&) {

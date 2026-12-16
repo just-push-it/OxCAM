@@ -143,7 +143,8 @@ int checkLibrariesMenu(MainWindow& window, const QString& directory) {
     }
     const QStringList wanted{QStringLiteral("&Tool Libraries"), QStringLiteral("&Machine Library"),
                              QStringLiteral("&Workholding Library"),
-                             QStringLiteral("Turret &Blocks and Tailstock Centres")};
+                             QStringLiteral("Turret &Blocks and Tailstock Centres"),
+                             QStringLiteral("&Snippet Library")};
     check.expect(entries == wanted,
                  QStringLiteral("Libraries lists [%1]").arg(entries.join(QStringLiteral(" | "))));
     check.expect(ownMnemonics(entries), QStringLiteral("each entry has a mnemonic of its own"));

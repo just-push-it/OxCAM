@@ -44,6 +44,41 @@ levels keep the strategy's clearance. Before this change, the feed height set th
 for every level. With the feed at the retract height, each step down would then have fed about
 5 mm of air.
 
+**Entry gap (#263).** The small clearance is a parameter of the operations that come down
+into the material level by level, on their Heights tab: **Entry gap**, 1 mm by default
+(`kEntryClearanceKey`, read into `strategies::Heights::entryClearance`). It is how far above
+the material each entry starts: a ramp or helix, a plunge, or a contour's feed down to its
+lead-in. The material is the operation's top on the first level, the level above on the others
+(a 3D roughing column's top), and the in-process stock's top where 3D flat finishing machines
+rest. The tool also hops between entries in a level at that height. A feed height above it
+still feeds the way down from there; where the entry gap is higher, the entry starts at
+it, already at a feed: the higher of the two wins. 0 starts the entry at the material.
+
+| Operation | What the entry gap sets |
+|---|---|
+| 2D pocket, wrapped pocket | start of each level's helix, ramp or plunge above the level above, and the hops between them |
+| 3D roughing | the same above each column's top (the level above) |
+| 3D flat area finishing | above the flat, or above the in-process stock over it with rest machining, or the top height |
+| 2D trace | start of each level's ramp or plunge above the level above |
+| 2D contour, chamfer | where the feed down on to each level's start (its vertical lead-in) begins |
+| Wrapped contour | start of each level's plunge or ramp, radially |
+| Bore (helical) | start of the helix above each hole's top, after the feed down from the R plane |
+
+Thread milling has none: its helix starts at the thread's end inside the hole or past the boss,
+reached by a feed down from the R plane (the feed height), not from above the material. The
+cycles of drilling, tapping, reaming and boring bars start at the R plane. Facing, plunge
+roughing and the 3D finishing strategies keep the fixed 1 mm, as do the links just off a cut
+floor, the margin rapids keep from the part and the lowest retract height
+(`Heights::feedClearance`).
+
+An entry gap that puts the first level's entry above the retract height (or above the top
+plus 1 mm where the retract height is lower, which the strategies already lift it to) is lowered
+to it with a warning, as the feed height is. A bore lowers it to each hole's R plane the same
+way. Flat finishing does the same where its entries start above the top height: over a flat
+raised by its Z allowance, or with rest machining over in-process stock. It never lowers the gap
+below 1 mm (`feedClearance`); where that still starts an entry above the retract height, the
+warning says so and asks for a higher retract height. At the default nothing is lowered, so toolpaths of existing projects do not change.
+
 **Holes.** The strategies' "R plane above hole" parameter is now the feed height, measured
 from each hole's top (`HeightRef::HoleTop`). A feed height measured from anything else puts one
 R plane over all the holes, as before. An earlier version's `retract_clearance` parameter
@@ -58,6 +93,10 @@ becomes the default offset.
 - the earlier versions' R plane parameter;
 - that a pocket's feed-height plunges go into the top level only;
 - that clearance and retract measured from each other fail.
+- the entry gap: where the entry starts, above a lower feed height, and lowered to the
+  retract height with a warning (#263). The strategy tests check each level's entry for 2D
+  pocket, 2D contour, 3D roughing, flat finishing over rest stock and a flat's Z
+  allowance (lowered where they are above the top height) and boring.
 
 Drilling checks that the default R plane is 2 mm above the hole's top. `kToolpathRevision` is
 2, so cached toolpaths are generated again.
