@@ -260,6 +260,14 @@ struct EarlierSpindleSpeed {
 /// out: its Spindle speed stays 0, and generating it is refused, naming the field.
 std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, CancelToken& cancel);
 
+/// The diameter a turning operation at a constant rpm (Constant surface speed off, or threading)
+/// shows its cutting speed at, next to its Spindle speed (#291): a thread's major diameter
+/// (strategies::threadMajorDiameter), otherwise the stock's diameter, as earlierSpindleSpeeds
+/// takes it [mm]. Only shown: the output turns at the Spindle speed (ADR-0004). Throws
+/// ocam::Error saying why when there is none (no model, no stock, a thread without a diameter).
+double constantRpmDiameter(const Document& doc, const Setup& setup, const Operation& op,
+                           CancelToken& cancel);
+
 /// Whether the operation's toolpath depends on the in-process stock its setup's earlier
 /// operations leave (DL-0119), so it is generated after them, on their toolpaths: its strategy
 /// uses that stock (strategies::usesStockBefore: rest machining on), or the setup is on a lathe,
