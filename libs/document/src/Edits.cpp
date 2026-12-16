@@ -933,10 +933,9 @@ std::vector<ShapeRef> edgeLoop(const Document& doc, const Setup& setup, const Op
                                args.at("loop_face").get<std::string>()));
         }
     } else {
-        // The tool axis in the model's own coordinates, as the GUI's pick has it.
-        const Vec3 axis = edge.model->placement.toParent().linear().transpose() *
-                          operationSetup(setup, op).wcs.zAxis.normalized();
-        loop = cad::edgeLoopOf(*model, edge.index, axis);
+        // As the GUI's pick has it: around the rotary axis for a wrapped operation, else across
+        // the tool axis.
+        loop = outlineEdges(doc, setup, op, edge.model->id, edge.index);
     }
     std::vector<ShapeRef> refs;
     for (const int index : loop) {
