@@ -34,6 +34,10 @@ namespace ocam::gui {
 /// preference "Orient the view to the selected toolpath", on unless turned off.
 bool orientViewToToolpath();
 void setOrientViewToToolpath(bool on);
+/// Left drag in the 3D view orbits as a turntable (#254): about the view's up, which stays up.
+/// The preference "Orbit", Turntable unless set to Free (OCCT's trackball, which can roll).
+bool turntableOrbit();
+void setTurntableOrbit(bool on);
 
 class PreferencesDialog : public QDialog {
     Q_OBJECT
@@ -70,6 +74,7 @@ private:
     QCheckBox* agents_ = nullptr;
     QCheckBox* orientView_ = nullptr;
     QLineEdit* postEditor_ = nullptr;
+    QComboBox* orbit_ = nullptr;
 
     // Keyboard shortcuts: the bindings as edited (nullopt: the command's defaults).
     std::map<QString, std::optional<QKeySequence>> bindings_;

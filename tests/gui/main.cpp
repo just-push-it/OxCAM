@@ -179,6 +179,11 @@
 //   --ring-labels-test              with --smoke-test of the rotary project: the Front and Back
 //                                   rings' labels look like the heights', with their positions
 //                                   (#272); --screenshot-window saves the Heights tab
+//   --orbit-test                    with --smoke-test of the rotary project and --select-setup:
+//                                   left drags orbit as a turntable about the point under the
+//                                   cursor and never roll the view, in a mill, a turned WCS, a
+//                                   lathe and the simulation (#254); --screenshot-window saves a
+//                                   drag with the centre's marker
 //   --setup-double-click-test       with --smoke-test of the rotary project and --select-setup:
 //                                   double-click setups in the project tree (3-axis, turned WCS,
 //                                   lathe, 4th axis), check each view is Alt+7's for it (#79)
@@ -431,6 +436,7 @@
 #include "OcctView.hpp"
 #include "OpenCamSettings.hpp"
 #include "OperationDefaults.hpp"
+#include "OrbitCheck.hpp"
 #include "PickExitCheck.hpp"
 #include "PostCopyCheck.hpp"
 #include "PostDeleteCheck.hpp"
@@ -7734,6 +7740,13 @@ int main(int argc, char** argv) {
                        "look like the heights' and show their positions (#272); "
                        "--screenshot-window saves the Heights tab."));
     parser.addOption(ringLabelsTestOption);
+    const QCommandLineOption orbitTestOption(
+        QStringLiteral("orbit-test"),
+        QStringLiteral("With --smoke-test of the rotary project and --select-setup: left drags "
+                       "orbit as a turntable about the point under the cursor and never roll the "
+                       "view, in a mill, a turned WCS, a lathe and the simulation (#254); "
+                       "--screenshot-window saves a drag with the centre's marker."));
+    parser.addOption(orbitTestOption);
     const QCommandLineOption operationOrientationTestOption(
         QStringLiteral("operation-orientation-test"),
         QStringLiteral("With --smoke-test of the 3+2 plate project: Z ⟂ face on the front face "
@@ -11047,6 +11060,11 @@ int main(int argc, char** argv) {
                     if (parser.isSet(ringLabelsTestOption)) {
                         QApplication::exit(
                             ocam::gui::checkRingLabels(window, parser.value(screenshotWindow)));
+                        return;
+                    }
+                    if (parser.isSet(orbitTestOption)) {
+                        QApplication::exit(
+                            ocam::gui::checkOrbit(window, parser.value(screenshotWindow)));
                         return;
                     }
                     if (parser.isSet(treeOrganizeTestOption)) {
