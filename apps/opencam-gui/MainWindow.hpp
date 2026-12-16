@@ -12,7 +12,9 @@
 #include <ocam/document/ProjectLock.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
+#include <QEvent>
 #include <QMainWindow>
+#include <QPointF>
 #include <QPointer>
 #include <array>
 #include <deque>
@@ -110,8 +112,28 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    /// Watches the application's mouse clicks for clickOutsideView.
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    /// A click in this window or one of its dialogs, menus or docks outside the 3D view (#275):
+    /// pressing outside the view and the property panel ends picking an operation's geometry as
+    /// Done does, and once the click is handled (what it does may use the view's selection) the
+    /// view's selection is cleared. Clicks in the view, or in a menu it opens, change nothing;
+    /// nor does opening a menu, only choosing one of its actions. `at` is the global position.
+    void clickOutsideView(QWidget* target, bool press, const QPointF& at);
+    bool viewClearPosted_ = false; ///< A clear of the view's selection is queued.
+    /// A click as clickOutsideView's filter saw it: a copy passed on to a parent has the same.
+    struct ClickSeen {
+        QEvent::Type type = QEvent::None;
+        QPointF at;
+        quint64 time = 0;
+    };
+    /// The last click seen and the widget clicked, to tell a click passed on to the widget's
+    /// parents from a new one.
+    ClickSeen lastClick_;
+    QPointer<QWidget> lastClickTarget_;
+    QString selectionText_; ///< The status bar's description of the view's selection.
     /// Starts placeOnMachine and returns its panel (nullptr when the setup cannot be placed).
     SetupPlacementPanel* startPlacement(std::optional<Uuid> setupId);
     /// Ends placeOnMachine: `apply` commits the placement; the properties and the view come back.

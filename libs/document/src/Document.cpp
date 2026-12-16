@@ -209,6 +209,22 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
     keepStockAxes(doc.project_);
     // Formula values as they are now (issue #191): the same as saved unless an input changed.
     (void)applyFormulas(doc.project_);
+    // Files of earlier versions: a turning operation at a constant rpm gets the Spindle speed
+    // it turned at, in its field and said here; none is made up where it cannot be told.
+    for (const EarlierSpindleSpeed& e : earlierSpindleSpeeds(doc, cancel)) {
+        Setup* setup = nullptr;
+        Operation* op = doc.project_.findOperation(e.operationId, &setup);
+        if (!op || !setup) {
+            continue;
+        }
+        op->parameters["spindle_rpm"] = e.rpm;
+        doc.openNotes_.push_back(fmt::format(
+            "Operation '{}' (setup '{}') turns at a constant speed, which earlier versions took "
+            "from its cutting speed on the stock's diameter (Ø{:.3f} mm){}. It now has its own "
+            "Spindle speed, on the operation's Cutting tab, set to that speed: {} rpm. Check it.",
+            op->name, setup->name, e.diameter, e.atLimit ? ", at most its Spindle limit" : "",
+            e.rpm));
+    }
     doc.path_ = path;
     doc.stampFile(bytes);
     progress.report(1.0, "Done");

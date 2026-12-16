@@ -252,6 +252,12 @@
 //                                   (#247) added from the G-code menu and from a snippet of a
 //                                   new library, shown in the tree and on their page, posted,
 //                                   and updated from the library (InsertCheck)
+//   --turning-spindle-test          with --smoke-test of a lathe project: each turning
+//                                   operation's Cutting tab has Constant surface speed and the
+//                                   Spindle limit under the cutting speed, or with it off the
+//                                   Spindle speed and no cutting speed; threading the Spindle
+//                                   speed only; no other operation shows them (#266,
+//                                   TurningSpindleCheck)
 //   --in-process-no-box-test        with --smoke-test of the sample project: Show Stock and
 //                                   In-Process on, the box is never drawn and an operation's
 //                                   in-process stock shows only once it is fully computed:
@@ -262,6 +268,11 @@
 //                                   computed in the background without a click, operation by
 //                                   operation; selecting an operation does not restart it, and
 //                                   once complete the last one's stock shows at once (#240)
+//   --pick-exit-test                with --smoke-test of the sample project: leaving the Geometry
+//                                   tab or clicking the tree ends geometry picking as Done does;
+//                                   a click outside the view clears its selection (#275)
+//                                   (PickExitCheck). With --screenshot-window <png>, saves the
+//                                   window at each state next to it instead of checking
 //   --tree-stock-test               with --smoke-test of the sample project: the project tree
 //                                   shows how far each operation's in-process stock has got
 //                                   (ready, computing, waiting) and the setup's progress during
@@ -420,6 +431,7 @@
 #include "OcctView.hpp"
 #include "OpenCamSettings.hpp"
 #include "OperationDefaults.hpp"
+#include "PickExitCheck.hpp"
 #include "PostCopyCheck.hpp"
 #include "PostDeleteCheck.hpp"
 #include "PostDialog.hpp"
@@ -444,6 +456,7 @@
 #include "ToolpathDataDialog.hpp"
 #include "Translations.hpp"
 #include "TreeStockCheck.hpp"
+#include "TurningSpindleCheck.hpp"
 #include "TurretPreview.hpp"
 #include "TurretWindow.hpp"
 #include "UnitFieldsCheck.hpp"
@@ -7799,12 +7812,25 @@ int main(int argc, char** argv) {
                        "is never drawn, and an operation's in-process stock shows only once it "
                        "is fully computed (#238)."));
     parser.addOption(inProcessNoBoxTestOption);
+    const QCommandLineOption turningSpindleTestOption(
+        QStringLiteral("turning-spindle-test"),
+        QStringLiteral("With --smoke-test of a lathe project: each turning operation's Cutting "
+                       "tab has Constant surface speed and the Spindle limit, or with it off the "
+                       "Spindle speed, under the cutting speed; no other operation shows them "
+                       "(#266)."));
+    parser.addOption(turningSpindleTestOption);
     const QCommandLineOption inProcessBackgroundTestOption(
         QStringLiteral("in-process-background-test"),
         QStringLiteral("With --smoke-test of the sample project: the in-process stock is computed "
                        "in the background without a click, operation by operation, and the last "
                        "operation's shows at once once complete (#240)."));
     parser.addOption(inProcessBackgroundTestOption);
+    const QCommandLineOption pickExitTestOption(
+        QStringLiteral("pick-exit-test"),
+        QStringLiteral("With --smoke-test of the sample project: leaving the Geometry tab or "
+                       "clicking outside the view ends geometry picking, and the view's selection "
+                       "is cleared (#275)."));
+    parser.addOption(pickExitTestOption);
     const QCommandLineOption treeStockTestOption(
         QStringLiteral("tree-stock-test"),
         QStringLiteral("With --smoke-test of the sample project: the project tree shows how far "
@@ -10348,6 +10374,10 @@ int main(int argc, char** argv) {
                         pickHidesAllStockTest(window, parser.value(pickHidesAllStockTestOption)));
                     return;
                 }
+                if (parser.isSet(turningSpindleTestOption)) {
+                    QApplication::exit(ocam::gui::checkTurningSpindle(window));
+                    return;
+                }
                 if (parser.isSet(insertTestOption)) {
                     QApplication::exit(ocam::gui::checkInserts(window));
                     return;
@@ -10358,6 +10388,12 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(inProcessBackgroundTestOption)) {
                     QApplication::exit(ocam::gui::checkInProcessBackground(window));
+                    return;
+                }
+                if (parser.isSet(pickExitTestOption)) {
+                    QApplication::exit(ocam::gui::checkPickExit(
+                        window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                               : QString()));
                     return;
                 }
                 if (parser.isSet(treeStockTestOption)) {
