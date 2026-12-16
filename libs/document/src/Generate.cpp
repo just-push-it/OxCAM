@@ -3078,6 +3078,56 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     }
 }
 
+/// The strategy of a turning operation, whose spindle turns up to its Spindle limit or at its
+/// Spindle speed (#266), or null.
+const strategies::StrategyInfo* spindleLimited(const Operation& op) {
+    if (op.type.rfind("turn_", 0) != 0) {
+        return nullptr;
+    }
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    return info && info->find("spindle_rpm") ? info : nullptr;
+}
+
+/// Whether the part of `setup` turns in the sub-spindle of `machine`.
+bool turnsInSubSpindle(const machine::Machine& machine, const Setup& setup) {
+    return onSubSpindle(setup) && machine.lathe && machine.lathe->subSpindle;
+}
+
+/// The highest speed (rpm) of the spindle of `machine` that turns the part of `setup`; 0 when
+/// the machine states none.
+double highestSpindleRpm(const machine::Machine& machine, const Setup& setup) {
+    return (turnsInSubSpindle(machine, setup) ? machine.lathe->subSpindle->maxSpindle
+                                              : machine.maxSpindle) *
+           60.0;
+}
+
+/// A turning operation's Spindle limit (constant surface speed) or Spindle speed (constant
+/// rpm) above the highest speed of the spindle that turns the part (#266): refused, naming
+/// both, never lowered to the machine's (ADR-0004). A machine that states no highest speed
+/// limits nothing.
+void checkSpindleLimit(const machine::Machine& machine, const Setup& setup, const Operation& op) {
+    const strategies::StrategyInfo* info = spindleLimited(op);
+    if (!info) {
+        return;
+    }
+    const bool css = strategies::constantSurfaceSpeed(op.type, op.parameters);
+    const bool sub = turnsInSubSpindle(machine, setup);
+    const double highest = highestSpindleRpm(machine, setup);
+    const int rpm =
+        strategies::ParamReader(*info, op.parameters).integer(css ? "max_rpm" : "spindle_rpm");
+    // At the limit within a relative 1e-6, as the machine checks speeds (#267).
+    if (highest <= 0.0 || rpm <= highest * (1.0 + 1e-6)) {
+        return;
+    }
+    const char* field = css ? "Spindle limit" : "Spindle speed";
+    throw userError(fmt::format(
+        "operation '{}' has a {} of {} rpm, but the {} of machine '{}' turns at most {:.0f} rpm: "
+        "lower the {} on the operation's Cutting tab, or raise the machine's {} in the machine "
+        "library",
+        op.name, field, rpm, sub ? "sub-spindle" : "spindle", machine.name, highest, field,
+        sub ? "Sub-spindle highest speed" : "Spindle max"));
+}
+
 /// An NC insert's toolpath (DL-0122): no tool and no motion; a dwell's time as a Dwell move, so
 /// time estimates and the simulation's timeline count it. Throws the insert's problems
 /// (resolveInsert), so the tree shows them as it shows an operation's.
@@ -3149,7 +3199,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     if (op.type == "bar_pull") {
         return barPullToolpath(doc, owner, setup, op, *tool, *preset, cancel, progress);
     }
-    if (preset->surfaceSpeed <= 0.0) {
+    // Turning reads the cutting speed only at constant surface speed (turningFeeds).
+    if (preset->surfaceSpeed <= 0.0 && op.type.rfind("turn_", 0) != 0) {
         throw userError(fmt::format("the cutting preset '{}' of T{} has no cutting speed",
                                     preset->name, tool->number));
     }
@@ -3328,14 +3379,15 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         if (!tooling::isTurningTool(tool->type)) {
             throw userError("turning operations need a turning insert");
         }
+        checkSpindleLimit(machineFor(project, setup), owner, op);
         const LatheGeometry lg = latheGeometry(doc, setup, cancel);
         geom2d::Aabb2 sb;
         for (const auto& r : lg.stock) {
             sb.extend(r.bounds());
         }
         const Context tctx{*tool,
-                           strategies::turningFeeds(op.parameters, preset, 2.0 * sb.max.y(),
-                                                    op.type != "turn_thread"),
+                           strategies::turningFeeds(op.type, op.parameters, preset,
+                                                    2.0 * sb.max.y(), op.type != "turn_thread"),
                            heights,
                            ctx.chordTolerance,
                            cancel,
@@ -5102,6 +5154,52 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
 
 } // namespace
 
+std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, CancelToken& cancel) {
+    std::vector<EarlierSpindleSpeed> out;
+    const Project& p = doc.project();
+    const std::string rpmKey = "spindle_rpm";
+    for (const Setup& setup : p.setups) {
+        for (const Operation& op : setup.operations) {
+            const strategies::StrategyInfo* info = spindleLimited(op);
+            if (!info || (op.parameters.is_object() && op.parameters.contains(rpmKey)) ||
+                strategies::constantSurfaceSpeed(op.type, op.parameters)) {
+                continue;
+            }
+            // As earlier versions turned it: its cutting speed on the stock's diameter, at most
+            // its Spindle limit (read through turn_face's, threading has none now). Without
+            // what that needs the speed stays unset, and generating says so.
+            try {
+                const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+                const tooling::CuttingPreset* preset =
+                    tool && op.presetId ? tool->findPreset(*op.presetId) : nullptr;
+                if (!preset) {
+                    continue;
+                }
+                const double vc = op.presetOverrides.appliedTo(*preset).surfaceSpeed;
+                const LatheGeometry lg = latheGeometry(doc, operationSetup(setup, op), cancel);
+                geom2d::Aabb2 sb;
+                for (const auto& r : lg.stock) {
+                    sb.extend(r.bounds());
+                }
+                const double diameter = 2.0 * sb.max.y();
+                if (vc <= 0.0 || diameter <= 1e-6) {
+                    continue;
+                }
+                const int limit =
+                    strategies::ParamReader(*strategies::findStrategy("turn_face"), op.parameters)
+                        .integer("max_rpm");
+                const double rpm = std::min(vc * 60.0 / (kPi * diameter), double(limit));
+                out.push_back({op.id, std::max(1, static_cast<int>(std::lround(rpm))), diameter,
+                               rpm >= limit});
+            } catch (const OperationCancelled&) {
+                throw;
+            } catch (const Error&) {
+            }
+        }
+    }
+    return out;
+}
+
 bool dependsOnStockBefore(const Document& doc, const Setup& setup, const Operation& op) {
     if (restRequested(op)) {
         return true;
@@ -5251,6 +5349,30 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     if (plansTravelOnTime(op)) {
         h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));
     }
+    // The highest speed of the spindle a turning operation's Spindle limit is checked against
+    // (#266): a toolpath kept from before is refused once the machine turns slower than it, and
+    // so are those that work on the stock it cuts (its cut is then left out of that stock).
+    // On a lathe every operation works on the stock the earlier ones of its setup left, those the
+    // key leaves out included (a wrapped operation's): their limits count with its own.
+    const auto limited = [](auto first, auto last) {
+        return std::any_of(first, last,
+                           [](const Operation& o) { return spindleLimited(o) != nullptr; });
+    };
+    const auto ownEnd = std::find_if(setup.operations.begin(), setup.operations.end(),
+                                     [&](const Operation& o) { return o.id == op.id; });
+    for (const Setup& in : subset.setups) {
+        const bool cutBefore =
+            lathe && in.id == setup.id && limited(setup.operations.begin(), ownEnd);
+        if (!cutBefore && !limited(in.operations.begin(), in.operations.end())) {
+            continue;
+        }
+        // Its own placement (the key's copy may have none): it says which spindle turns it.
+        const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
+        const Setup& turned = own ? *own : in;
+        const machine::Machine* m = findMachineFor(p, turned);
+        h.update(fmt::format("spindle {} {:.6f}|", in.id.toString(),
+                             m ? highestSpindleRpm(*m, turned) : 0.0));
+    }
     // The warnings of 5-axis finishing and swarf give lengths in the display unit (DL-0106), and
     // so does an entry gap's that is lowered (#263): only one the operation sets can be (the
     // default never is), so the keys of the others stay. Fixture hits are kept in mm and said in
@@ -5303,7 +5425,8 @@ cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& 
     // A toolpath kept from before is refused as well: without a machine, or with a coolant it
     // does not have (the machine is not part of the key).
     const machine::Machine& onMachine = machineFor(doc.project(), setup);
-    checkFormulas(doc.project(), op); // and one whose formulas cannot be evaluated
+    checkFormulas(doc.project(), op);        // and one whose formulas cannot be evaluated
+    checkSpindleLimit(onMachine, setup, op); // and one turning faster than the machine can
     const std::string key = toolpathInputKey(doc, setup, op);
     ToolpathCache& cache = doc.toolpathCache();
     // Generated once: another thread generating the same toolpath is waited for.
