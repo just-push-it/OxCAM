@@ -62,6 +62,22 @@ The header of [tests/gui/main.cpp](tests/gui/main.cpp) lists every option, `--he
 them, and [tests/gui/CMakeLists.txt](tests/gui/CMakeLists.txt) has working command lines.
 `--quiet-windows` keeps the windows off the screen and out of the focus.
 
+## UI changes: before and after screenshots in the PR
+
+A pull request that changes anything the user sees (a window, a dialog, a panel, a menu, the 3D
+view) shows **before and after screenshots** of each change in its description.
+
+- Take them with `oxcam-gui-test` on the Debian VM (see above), never on the maintainer's
+  desktop: "before" from `origin/main`, "after" from the PR's branch, of the same project and the
+  same state. Crop to the part that changed.
+- Commit them on the PR's branch under `docs/images/pr/` and embed them by that commit's SHA, so
+  the link keeps working after they are removed:
+  `![after](https://raw.githubusercontent.com/just-push-it/OxCAM/<sha>/docs/images/pr/<name>.png)`.
+  Say in a line under them what changed.
+- Remove `docs/images/pr/` in a later commit before the PR is merged: the images never reach
+  main.
+- When review changes the UI again, add new "after" screenshots and update the description.
+
 ## The output is exactly what the user sees (ADR-0004)
 
 OxCAM's output drives machine tools. **Every speed and feed in a toolpath or G-code program
