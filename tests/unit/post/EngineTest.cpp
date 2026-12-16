@@ -135,7 +135,10 @@ export default class {}
     CHECK_THAT(m.tolerance, WithinAbs(0.01, 1e-12));
     CHECK(m.cycles == std::vector<std::string>{"drill"});
     CHECK_FALSE(m.tcp);
-    CHECK(m.verify == "fanuc-lathe");
+    // The name of oxcam:fanuc's lathe dialect, from before posts declared their own.
+    REQUIRE(m.verify);
+    CHECK(m.verify->diameter);
+    CHECK(*m.verify == *builtinPost("fanuc-generic-lathe").manifest().verify);
 }
 
 TEST_CASE("a post runs its handlers over the program in order") {

@@ -39,6 +39,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Posts say how their programs are read back to check them against the toolpaths (#261): the
+  manifest's `verify` is a table of the G codes the control takes and what each means
+  (`oxcam:fanuc`'s `millVerify` and `latheVerify`, changed with `verifyDialect`), so a post for a
+  control with other codes verifies without a change to OxCAM. The Haas posts declare their own
+  codes; `"fanuc-mill"` and `"fanuc-lathe"` still work. `oxcam-cli backplot` and Python's
+  `oxcam.backplot` take `--post` / `post=` for the post whose codes to read with
+- The built-in posts, machines, fittings and G-code snippets are read from the installed data
+  folder (`share/oxcam`, next to `bin`) instead of being compiled in (#261): adding a `.js` file
+  to its `posts` folder adds a built-in post. A missing folder or file is an error naming the
+  path. A post in your library with a built-in post's id is not loaded, and the library says so:
+  give your copy its own id
 - **G-code inserts** (DL-0122): a new **G-code** group puts something into the program between
   two operations: an **optional stop** (M01) or **program stop** (M00) with a message for the
   operator, a **dwell**, a **comment**, **raw G-code** written exactly as typed, or a **snippet**

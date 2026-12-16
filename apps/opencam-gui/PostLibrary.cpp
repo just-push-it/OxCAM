@@ -5,6 +5,7 @@
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
+#include <ocam/post/PostFolder.hpp>
 
 #include <QSettings>
 #include <QStandardPaths>
@@ -26,24 +27,21 @@ std::filesystem::path PostLibrary::folder() {
 }
 
 std::vector<PostLibrary::Entry> PostLibrary::load(std::vector<std::string>* problems) {
+    std::vector<std::string> found;
+    std::vector<post::PostFile> files;
+    try {
+        files = post::loadPostFolder(folder(), &found);
+        // Built-in ids are reserved: a library post never replaces a built-in one (#261).
+        post::dropBuiltinIds(files, &found);
+    } catch (const Error& e) {
+        found.push_back(e.what());
+    }
+    if (problems) {
+        problems->insert(problems->end(), found.begin(), found.end());
+    }
     std::vector<Entry> out;
-    std::error_code ec;
-    for (const auto& item : std::filesystem::directory_iterator(folder(), ec)) {
-        if (!item.is_regular_file() || item.path().extension() != ".js") {
-            continue;
-        }
-        try {
-            const std::u8string name = item.path().filename().u8string();
-            std::string source = readFileBytes(item.path());
-            CancelToken cancel;
-            post::PostScript post =
-                post::PostScript::load(source, std::string(name.begin(), name.end()), cancel);
-            out.push_back({std::move(post), std::move(source), item.path()});
-        } catch (const Error& e) {
-            if (problems) {
-                problems->push_back(e.what());
-            }
-        }
+    for (post::PostFile& f : files) {
+        out.push_back({std::move(f.post), std::move(f.source), std::move(f.file)});
     }
     std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) {
         return a.post.manifest().name < b.post.manifest().name;

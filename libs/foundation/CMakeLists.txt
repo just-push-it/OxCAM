@@ -12,6 +12,7 @@ configure_file(src/Version.hpp.in ${OCAM_GENERATED_INCLUDE_DIR}/ocam/foundation/
 ocam_add_library(foundation
     SOURCES
         src/Cancel.cpp
+        src/DataDirectory.cpp
         src/Error.cpp
         src/Formula.cpp
         src/Json.cpp
@@ -29,3 +30,5 @@ ocam_add_library(foundation
         nlohmann_json_schema_validator::validator)
 
 target_include_directories(ocam_foundation PUBLIC $<BUILD_INTERFACE:${OCAM_GENERATED_INCLUDE_DIR}>)
+# dladdr: the data folder is found next to the binary that holds the code (DataDirectory.cpp).
+target_link_libraries(ocam_foundation PRIVATE ${CMAKE_DL_LIBS})

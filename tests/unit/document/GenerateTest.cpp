@@ -1012,7 +1012,7 @@ TEST_CASE("3+2 setup posts with table indexing", "[document][generate][index]") 
     CHECK_THAT(out.gcode, ContainsSubstring("G55"));
     // WCS Z = -Y: the table tilts A by -90 degrees (the smallest tilt, then the smallest C).
     CHECK_THAT(out.gcode, ContainsSubstring("A-90. C0."));
-    const auto plotted = post::backplot(out.gcode);
+    const auto plotted = post::backplot(out.gcode, out.backplot.value());
     CHECK(post::compareBackplot(out.toolpaths, plotted.path, 2e-3).value_or("") == "");
 }
 
@@ -2283,7 +2283,7 @@ TEST_CASE("operations with tool orientations of their own in one setup",
         CHECK(homes == 3);
         CHECK(out.gcode.find("G55") == std::string::npos);
         // The program back-plotted through the machine: positions and tool axes match.
-        post::BackplotOptions options;
+        post::BackplotOptions options = out.backplot.value();
         options.machine = &m;
         const auto plotted = post::backplot(out.gcode, options);
         CHECK(post::compareBackplot(out.toolpaths, plotted.path, 2e-3).value_or("") == "");
@@ -2446,7 +2446,7 @@ TEST_CASE("a turned-over operation on a 4th axis posts the work turned by A, on 
             CHECK((posted.moves[k].end - expected).norm() < 1e-6);
         }
         // The program back-plotted through the machine: positions and tool axes match.
-        post::BackplotOptions options;
+        post::BackplotOptions options = out.backplot.value();
         options.machine = &m;
         const auto plotted = post::backplot(out.gcode, options);
         CHECK(post::compareBackplot(out.toolpaths, plotted.path, 2e-3).value_or("") == "");

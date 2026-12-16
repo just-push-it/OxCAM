@@ -3,7 +3,9 @@
 
 #include "ocam/document/Snippets.hpp"
 
+#include <ocam/foundation/DataDirectory.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Json.hpp>
 #include <ocam/strategies/Common.hpp>
 
 #include <fmt/format.h>
@@ -12,12 +14,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
-
-namespace ocam::embedded {
-extern const std::string_view snippetOptionalStopCheck;
-extern const std::string_view snippetChipConveyorOn;
-extern const std::string_view snippetChipConveyorOff;
-} // namespace ocam::embedded
+#include <filesystem>
 
 namespace ocam::document {
 namespace {
@@ -553,9 +550,22 @@ void removeSnippetFile(const std::filesystem::path& folder, std::string_view id)
 }
 
 std::vector<Snippet> exampleSnippets() {
-    return {exampleFrom(embedded::snippetOptionalStopCheck, "optional-stop-check"),
-            exampleFrom(embedded::snippetChipConveyorOn, "chip-conveyor-on"),
-            exampleFrom(embedded::snippetChipConveyorOff, "chip-conveyor-off")};
+    // The *.json files of <data>/snippets (#261), by id: their file names.
+    const std::filesystem::path folder = dataPath("snippets");
+    std::vector<std::filesystem::path> files;
+    std::error_code ec;
+    for (const auto& item : std::filesystem::directory_iterator(folder, ec)) {
+        if (item.is_regular_file(ec) && item.path().extension() == ".json") {
+            files.push_back(item.path());
+        }
+    }
+    std::sort(files.begin(), files.end());
+    std::vector<Snippet> out;
+    for (const std::filesystem::path& file : files) {
+        const std::u8string stem = file.stem().u8string();
+        out.push_back(exampleFrom(readFileBytes(file), std::string(stem.begin(), stem.end())));
+    }
+    return out;
 }
 
 std::string snippetIdFor(std::string_view name, const std::vector<Snippet>& taken) {

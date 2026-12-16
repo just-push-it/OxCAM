@@ -5,7 +5,7 @@
 // inverse-time feeds (G93) on moves that turn it.
 // Sources: ISO 6983-1; Fanuc-style controller programming manuals (syntax facts only); DL-0023.
 
-import { FanucMill } from "oxcam:fanuc";
+import { FanucMill, millVerify } from "oxcam:fanuc";
 
 export const manifest = {
   id: "fanuc-generic-mill-4axis",
@@ -19,7 +19,7 @@ export const manifest = {
   cycles: ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "tap_peck", "tap_left_peck",
            "bore", "bore_dwell", "bore_stop"],
   multiAxis: "machine",
-  verify: "fanuc-mill",
+  verify: millVerify,
 };
 
 export const options = [];

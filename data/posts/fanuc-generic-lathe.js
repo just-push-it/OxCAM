@@ -7,7 +7,7 @@
 // machine builder, so they are options here, and are empty until you set them for your machine. A post for your control can give them.
 // Sources: ISO 6983-1; Fanuc-style lathe programming manuals (syntax facts only); DL-0022.
 
-import { FanucLathe } from "oxcam:fanuc";
+import { FanucLathe, latheVerify } from "oxcam:fanuc";
 
 export const manifest = {
   id: "fanuc-generic-lathe",
@@ -19,7 +19,7 @@ export const manifest = {
   arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
   cycles: ["tap", "tap_left"],
   multiAxis: "tcp",
-  verify: "fanuc-lathe",
+  verify: latheVerify,
   workOffsets: [{ from: 1, to: 6, code: "G{}", start: 54, name: "Standard" }],
   subSpindle: true,
 };

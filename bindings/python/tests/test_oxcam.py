@@ -84,9 +84,11 @@ def main(fixtures, data):
     gcode = doc.post()
     check(gcode.startswith("%") and "M30" in gcode, "built-in post produces a program")
     check(doc.post(post="fanuc-generic-mill") == gcode, "the mill post by id gives the same")
-    check(set(oxcam.builtin_posts()) == {"fanuc-generic-mill", "fanuc-generic-mill-4axis",
+    check(set(oxcam.builtin_posts()) >= {"fanuc-generic-mill", "fanuc-generic-mill-4axis",
                                          "fanuc-generic-lathe", "haas-lathe", "haas-classic-mill"},
-          "built-in posts are listed")
+          "each built-in post is listed")
+    check(os.path.isfile(os.path.join(oxcam.data_directory(), "posts", "fanuc-generic-mill.js")),
+          "the module finds the data folder the built-in posts are read from")
     haas = doc.post(post="haas-classic-mill")
     check(haas.startswith("%\nO0") and "M30" in haas, "the Haas-style post by id")
 

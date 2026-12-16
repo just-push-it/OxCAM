@@ -296,7 +296,7 @@ TEST_CASE("a program with inserts back-plots as its toolpaths", "[inserts]") {
     const PostOutput out = f.post();
     REQUIRE(out.errors.empty());
     INFO(out.gcode);
-    post::BackplotOptions options;
+    post::BackplotOptions options = out.backplot.value();
     options.machine = &machineFor(f.doc.project(), f.setup());
     options.skip = out.rawText;     // "#{var}=1" is the user's
     CHECK(out.rawText.size() == 2); // the conveyor's M31 and the pallet change
@@ -365,7 +365,7 @@ TEST_CASE("a dwell insert is verified after raw code and before the first toolpa
     const toolpath::Toolpath& a = out.toolpaths[1];
     CHECK((out.toolpaths[3].start - a.moves.back().end).norm() < 1e-9);
 
-    post::BackplotOptions options;
+    post::BackplotOptions options = out.backplot.value();
     options.machine = &machineFor(doc.project(), setup);
     options.skip = out.rawText;
     const auto compare = [&](const std::string& gcode) {

@@ -98,9 +98,9 @@ std::set<std::string> comparePosts(const char* file, const post::PostScript* wit
             continue; // setups that cannot be posted
         }
         REQUIRE(script.manifest().verify);
-        const bool lathe = *script.manifest().verify == "fanuc-lathe";
-        post::BackplotOptions options;
-        options.lathe = lathe;
+        REQUIRE(out.backplot);
+        const bool lathe = machine.isLathe();
+        post::BackplotOptions options = *out.backplot;
         options.machine = &machine;
         const post::BackplotResult plotted = post::backplot(out.gcode, options);
         // 3 decimals: end points and arc centres within one and a half units.

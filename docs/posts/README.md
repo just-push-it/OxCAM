@@ -140,13 +140,14 @@ program = doc.nc_program()                              # what a post receives
 
 ## Checking the output
 
-OxCAM can read G-code back into motion (`post::backplot`, a Fanuc-style subset) and compare it
-with the toolpaths it came from. A post declares in its manifest (`verify`) which dialect, if
-any, reads its output:
+OxCAM can read G-code back into motion (`post::backplot`) and compare it with the toolpaths it
+came from. A post declares in its manifest (`verify`) how its output is read: what each G code its
+control takes means ([writing-posts.md](writing-posts.md#reading-the-program-back-verify)):
 
 - `oxcam-cli project post ... --verify` reads the program back and compares it within
   `--tolerance` mm;
-- `oxcam.backplot(text)` in Python returns the motion and its statistics.
+- `oxcam.backplot(text, post="haas-lathe")` in Python, and `oxcam-cli backplot file.nc --post
+  haas-lathe`, return the motion and its statistics, read as that post reads its programs.
 
 A post declaring `verify: null` cannot be checked this way. **Always dry-run a new post on the
 machine** (single block, feed override low, raised Z) before cutting, and record controller dry

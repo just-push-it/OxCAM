@@ -962,6 +962,13 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
         post::PostResult result = post.run(lowered.program, post.optionValues(program), cancel);
         out.gcode = std::move(result.text);
         out.rawText = std::move(result.rawText);
+        // How to read it back: the post's dialect, a lathe's or not, and without the user's own
+        // G-code. The machine is the caller's to give (BackplotOptions::machine).
+        out.backplot = post::backplotOptionsFor(post.manifest(), nullptr);
+        if (out.backplot) {
+            out.backplot->lathe = machine.isLathe();
+            out.backplot->skip = out.rawText;
+        }
         out.warnings.insert(out.warnings.end(), std::make_move_iterator(result.warnings.begin()),
                             std::make_move_iterator(result.warnings.end()));
     } catch (const OperationCancelled&) {

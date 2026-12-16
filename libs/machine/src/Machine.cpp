@@ -6,6 +6,7 @@
 #include "SolveDetail.hpp"
 #include "ocam/machine/Model.hpp"
 
+#include <ocam/foundation/DataDirectory.hpp>
 #include <ocam/foundation/Error.hpp>
 
 #include <fmt/format.h>
@@ -13,21 +14,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <utility>
 
 namespace ocam::embedded {
 extern const std::string_view machineSchemaV19;
-extern const std::string_view genericMill3Machine;
-extern const std::string_view genericMill5TableACMachine;
-extern const std::string_view genericLathe2Machine;
-extern const std::string_view genericLatheLiveMachine;
-extern const std::string_view genericLatheLiveYMachine;
-extern const std::string_view genericLatheTurretMachine;
-extern const std::string_view genericLatheSubMachine;
-extern const std::string_view genericMill4AMachine;
-extern const std::string_view genericMill5HeadTableBCMachine;
 } // namespace ocam::embedded
 
 namespace ocam::machine {
@@ -831,86 +824,105 @@ Machine loadMachine(const std::filesystem::path& path) {
     return m;
 }
 
-const Machine& genericMill3() {
-    static const Machine machine =
-        machineFromJson(parseJson(embedded::genericMill3Machine, "generic-3axis-vmc.json"),
-                        "generic-3axis-vmc.json");
-    return machine;
+namespace {
+
+/// The built-in machines: the *.json files of <data>/machines (#261), mills first, then by id.
+/// Loaded once; a missing folder or a machine that does not load is an error each time.
+const std::vector<Machine>& loadedBuiltins() {
+    static const std::vector<Machine> machines = [] {
+        const std::filesystem::path folder = dataPath("machines");
+        std::vector<std::filesystem::path> files;
+        std::error_code ec;
+        for (const auto& item : std::filesystem::directory_iterator(folder, ec)) {
+            if (item.is_regular_file(ec) && item.path().extension() == ".json") {
+                files.push_back(item.path());
+            }
+        }
+        std::sort(files.begin(), files.end());
+        std::vector<Machine> out;
+        for (const std::filesystem::path& file : files) {
+            try {
+                out.push_back(loadMachine(file));
+            } catch (const Error& e) {
+                const std::u8string text = file.u8string();
+                throw Error(ErrorCode::Io,
+                            fmt::format("the built-in machine {} does not load: {}",
+                                        std::string(text.begin(), text.end()), e.what()));
+            }
+        }
+        std::stable_sort(out.begin(), out.end(), [](const Machine& a, const Machine& b) {
+            return std::pair(a.isLathe(), a.id) < std::pair(b.isLathe(), b.id);
+        });
+        return out;
+    }();
+    return machines;
 }
 
-const Machine& genericMill5TableAC() {
-    static const Machine machine = machineFromJson(
-        parseJson(embedded::genericMill5TableACMachine, "generic-5axis-trunnion-ac.json"),
-        "generic-5axis-trunnion-ac.json");
-    return machine;
-}
-
-const Machine& genericLathe2() {
-    static const Machine machine =
-        machineFromJson(parseJson(embedded::genericLathe2Machine, "generic-2axis-lathe.json"),
-                        "generic-2axis-lathe.json");
-    return machine;
-}
-
-const Machine& genericLatheLive() {
-    static const Machine machine =
-        machineFromJson(parseJson(embedded::genericLatheLiveMachine, "generic-lathe-live.json"),
-                        "generic-lathe-live.json");
-    return machine;
-}
-
-const Machine& genericLatheLiveY() {
-    static const Machine machine =
-        machineFromJson(parseJson(embedded::genericLatheLiveYMachine, "generic-lathe-live-y.json"),
-                        "generic-lathe-live-y.json");
-    return machine;
-}
-
-const Machine& genericLatheTurret() {
-    static const Machine machine =
-        machineFromJson(parseJson(embedded::genericLatheTurretMachine, "generic-lathe-turret.json"),
-                        "generic-lathe-turret.json");
-    return machine;
-}
-
-const Machine& genericLatheSub() {
-    static const Machine machine =
-        machineFromJson(parseJson(embedded::genericLatheSubMachine, "generic-lathe-sub.json"),
-                        "generic-lathe-sub.json");
-    return machine;
-}
-
-const Machine& genericMill4A() {
-    static const Machine machine =
-        machineFromJson(parseJson(embedded::genericMill4AMachine, "generic-4axis-vmc.json"),
-                        "generic-4axis-vmc.json");
-    return machine;
-}
-
-const Machine& genericMill5HeadTableBC() {
-    static const Machine machine = machineFromJson(
-        parseJson(embedded::genericMill5HeadTableBCMachine, "generic-5axis-headtable-bc.json"),
-        "generic-5axis-headtable-bc.json");
-    return machine;
-}
+} // namespace
 
 std::vector<const Machine*> builtinMachines() {
-    return {
-        &genericMill3(),   &genericMill4A(),    &genericMill5TableAC(), &genericMill5HeadTableBC(),
-        &genericLathe2(),  &genericLatheLive(), &genericLatheLiveY(),   &genericLatheTurret(),
-        &genericLatheSub()};
+    std::vector<const Machine*> out;
+    for (const Machine& m : loadedBuiltins()) {
+        out.push_back(&m);
+    }
+    return out;
 }
 
 const Machine* builtinMachine(std::string_view id) {
     if (id.empty() || id == "generic-3axis") {
-        return &genericMill3();
+        id = "generic-3axis-vmc";
     }
-    for (const Machine* m : builtinMachines()) {
-        if (m->id == id) {
-            return m;
+    for (const Machine& m : loadedBuiltins()) {
+        if (m.id == id) {
+            return &m;
         }
     }
     return nullptr;
+}
+
+const Machine& requireBuiltinMachine(std::string_view id) {
+    if (const Machine* m = builtinMachine(id)) {
+        return *m;
+    }
+    const std::u8string text = (dataDirectory() / "machines").u8string();
+    throw Error(ErrorCode::Io, fmt::format("the built-in machine '{}' is not in {}", id,
+                                           std::string(text.begin(), text.end())));
+}
+
+const Machine& genericMill3() {
+    return requireBuiltinMachine("generic-3axis-vmc");
+}
+
+const Machine& genericMill5TableAC() {
+    return requireBuiltinMachine("generic-5axis-trunnion-ac");
+}
+
+const Machine& genericLathe2() {
+    return requireBuiltinMachine("generic-2axis-lathe");
+}
+
+const Machine& genericLatheLive() {
+    return requireBuiltinMachine("generic-lathe-live");
+}
+
+const Machine& genericLatheLiveY() {
+    return requireBuiltinMachine("generic-lathe-live-y");
+}
+
+const Machine& genericLatheTurret() {
+    return requireBuiltinMachine("generic-lathe-turret");
+}
+
+const Machine& genericLatheSub() {
+    return requireBuiltinMachine("generic-lathe-sub");
+}
+
+const Machine& genericMill4A() {
+    return requireBuiltinMachine("generic-4axis-vmc");
+}
+
+const Machine& genericMill5HeadTableBC() {
+    return requireBuiltinMachine("generic-5axis-headtable-bc");
 }
 
 std::string_view toString(AxisSense a) noexcept {

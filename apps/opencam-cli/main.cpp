@@ -12,7 +12,7 @@
 //                                        [--tolerance T] [--ir program.json]
 //   oxcam-cli project simulate <file.ocam> [--setup S] [--resolution R] [--tolerance T]
 //                                            [--max-excess E] [--json report.json]
-//   oxcam-cli backplot <file.nc>
+//   oxcam-cli backplot <file.nc> [--post ID|post.js]
 //   oxcam-cli commands
 //   oxcam-cli query <file.ocam> <query> [<args-json>]
 //   oxcam-cli edit <file.ocam> <command> [<args-json>] [-o out.ocam] [--ignore-lock]
@@ -372,6 +372,10 @@ int main(int argc, char** argv) {
     std::string backplotPath;
     auto* backplotCmd = app.add_subcommand("backplot", "Parse a G-code file and report its motion");
     backplotCmd->add_option("file", backplotPath, "G-code file")->required();
+    std::string backplotPost = "fanuc-generic-mill";
+    backplotCmd->add_option("--post", backplotPost,
+                            "The post that wrote it, whose dialect reads it: a built-in post's id "
+                            "or a post file (*.js); default fanuc-generic-mill");
 
     auto* commandsCmd = app.add_subcommand("commands", "List the commands and their arguments");
 
@@ -490,7 +494,7 @@ int main(int argc, char** argv) {
             return finish(cli::projectSimulate(doc, simArgs));
         }
         if (backplotCmd->parsed()) {
-            return finish(cli::backplotFile(backplotPath));
+            return finish(cli::backplotFile(backplotPath, backplotPost));
         }
         if (toolpathsCmd->parsed()) {
             const ocam::document::Document doc =

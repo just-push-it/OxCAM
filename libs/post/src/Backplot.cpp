@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// G-code -> Toolpath (Fanuc-style subset), and comparison against CL toolpaths.
+// G-code -> Toolpath, read with the codes of the post's dialect (BackplotDialect), and comparison
+// against CL toolpaths. Nothing here knows a control's codes: the post declares them.
 
 #include "ocam/post/Post.hpp"
 
@@ -109,7 +110,220 @@ double moveLength(const Vec3& from, const Move& m) {
     return (m.end - from).norm();
 }
 
+struct MeaningName {
+    GMeaning meaning;
+    std::string_view name;
+};
+
+constexpr MeaningName kMeaningNames[] = {
+    {GMeaning::Ignore, "ignore"},
+    {GMeaning::Rapid, "rapid"},
+    {GMeaning::Linear, "linear"},
+    {GMeaning::ArcCw, "arc_cw"},
+    {GMeaning::ArcCcw, "arc_ccw"},
+    {GMeaning::Dwell, "dwell"},
+    {GMeaning::Thread, "thread"},
+    {GMeaning::PlaneXY, "plane_xy"},
+    {GMeaning::PlaneZX, "plane_zx"},
+    {GMeaning::PlaneYZ, "plane_yz"},
+    {GMeaning::Inch, "inch"},
+    {GMeaning::Millimetre, "mm"},
+    {GMeaning::MachinePosition, "machine_position"},
+    {GMeaning::CompOff, "comp_off"},
+    {GMeaning::CompLeft, "comp_left"},
+    {GMeaning::CompRight, "comp_right"},
+    {GMeaning::Absolute, "absolute"},
+    {GMeaning::Incremental, "incremental"},
+    {GMeaning::InverseTime, "inverse_time"},
+    {GMeaning::InverseTimeOff, "inverse_time_off"},
+    {GMeaning::FeedPerMinute, "feed_per_minute"},
+    {GMeaning::FeedPerRev, "feed_per_rev"},
+    {GMeaning::SurfaceSpeed, "surface_speed"},
+    {GMeaning::SpindleLimit, "spindle_limit"},
+    {GMeaning::CycleCancel, "cycle_cancel"},
+    {GMeaning::ReturnInitial, "return_initial"},
+    {GMeaning::ReturnR, "return_r"},
+    {GMeaning::Drill, "drill"},
+    {GMeaning::DrillDwell, "drill_dwell"},
+    {GMeaning::Peck, "peck"},
+    {GMeaning::ChipBreak, "chip_break"},
+    {GMeaning::Tap, "tap"},
+    {GMeaning::TapLeft, "tap_left"},
+    {GMeaning::Bore, "bore"},
+    {GMeaning::BoreStop, "bore_stop"},
+    {GMeaning::BoreDwell, "bore_dwell"},
+    {GMeaning::FineBore, "fine_bore"},
+    {GMeaning::TapRadial, "tap_radial"},
+    {GMeaning::Polar, "polar"},
+    {GMeaning::PolarCIsY, "polar_c_is_y"},
+    {GMeaning::PolarXRadius, "polar_x_radius"},
+    {GMeaning::PolarOff, "polar_off"},
+    {GMeaning::Cylindrical, "cylindrical"},
+    {GMeaning::CylindricalY, "cylindrical_y"},
+};
+
+/// The canned cycle a meaning starts (as the motion: 73, 74, 76, 81-86, 89), 0 for none.
+int cycleMotion(GMeaning m) {
+    switch (m) {
+    case GMeaning::Drill:
+        return 81;
+    case GMeaning::DrillDwell:
+        return 82;
+    case GMeaning::Peck:
+        return 83;
+    case GMeaning::ChipBreak:
+        return 73;
+    case GMeaning::Tap:
+        return 84;
+    case GMeaning::TapLeft:
+        return 74;
+    case GMeaning::Bore:
+        return 85;
+    case GMeaning::BoreStop:
+        return 86;
+    case GMeaning::BoreDwell:
+        return 89;
+    case GMeaning::FineBore:
+        return 76;
+    default:
+        return 0;
+    }
+}
+
+/// "12.1" -> 121; nullopt for anything but a code of at most one decimal.
+std::optional<int> parseCodeKey(const std::string& key) {
+    double value = 0.0;
+    std::string text = key;
+    if (!text.empty() && (text.front() == 'G' || text.front() == 'g')) {
+        text.erase(0, 1);
+    }
+    if (text.empty() || !parseFiniteDouble(text, value) || value < 0.0) {
+        return std::nullopt;
+    }
+    const double tenths = value * 10.0;
+    if (std::abs(tenths - std::round(tenths)) > 1e-6) {
+        return std::nullopt;
+    }
+    return static_cast<int>(std::lround(tenths));
+}
+
+std::string codeName(int code) {
+    return code % 10 == 0 ? fmt::format("{}", code / 10)
+                          : fmt::format("{}.{}", code / 10, code % 10);
+}
+
+std::vector<GMeaning> meaningsFromJson(const Json& j, const std::string& where) {
+    std::vector<GMeaning> out;
+    auto one = [&](const Json& item) {
+        if (!item.is_string()) {
+            throw Error(ErrorCode::Parse, fmt::format("{}: expected a meaning's name", where));
+        }
+        const auto m = parseGMeaning(item.get<std::string>());
+        if (!m) {
+            throw Error(ErrorCode::Parse,
+                        fmt::format("{}: unknown meaning '{}'", where, item.get<std::string>()));
+        }
+        out.push_back(*m);
+    };
+    if (j.is_array()) {
+        for (const Json& item : j) {
+            one(item);
+        }
+    } else {
+        one(j);
+    }
+    return out;
+}
+
+Json meaningsToJson(const std::vector<GMeaning>& meanings) {
+    if (meanings.size() == 1) {
+        return std::string(toString(meanings.front()));
+    }
+    Json out = Json::array();
+    for (const GMeaning m : meanings) {
+        out.push_back(std::string(toString(m)));
+    }
+    return out;
+}
 } // namespace
+
+std::optional<GMeaning> parseGMeaning(std::string_view name) {
+    for (const MeaningName& n : kMeaningNames) {
+        if (n.name == name) {
+            return n.meaning;
+        }
+    }
+    return std::nullopt;
+}
+
+std::string_view toString(GMeaning meaning) noexcept {
+    for (const MeaningName& n : kMeaningNames) {
+        if (n.meaning == meaning) {
+            return n.name;
+        }
+    }
+    return "ignore";
+}
+
+BackplotDialect backplotDialectFromJson(const Json& j, const std::string& name) {
+    if (!j.is_object()) {
+        throw Error(ErrorCode::Parse, fmt::format("{}: verify: expected an object", name));
+    }
+    BackplotDialect d;
+    d.diameter = j.value("diameter", false);
+    d.toolWord = j.value("toolWord", false);
+    const Json codes = j.value("codes", Json::object());
+    if (!codes.is_object()) {
+        throw Error(ErrorCode::Parse, fmt::format("{}: verify.codes: expected an object", name));
+    }
+    for (const auto& [key, value] : codes.items()) {
+        const std::string where = fmt::format("{}: verify.codes[\"{}\"]", name, key);
+        const auto code = parseCodeKey(key);
+        if (!code) {
+            throw Error(ErrorCode::Parse, fmt::format("{}: not a G code number", where));
+        }
+        if (value.is_null()) {
+            continue; // taken out of a base dialect
+        }
+        GCodeRule rule;
+        if (value.is_object()) {
+            const std::string word = value.value("with", std::string());
+            if (word.size() != 1 || !std::isalpha(static_cast<unsigned char>(word[0]))) {
+                throw Error(ErrorCode::Parse,
+                            fmt::format("{}: 'with' must be one letter, the word", where));
+            }
+            if (!value.contains("then")) {
+                throw Error(ErrorCode::Parse, fmt::format("{}: 'with' needs 'then'", where));
+            }
+            rule.withWord = static_cast<char>(std::toupper(static_cast<unsigned char>(word[0])));
+            rule.meanings = meaningsFromJson(value.at("then"), where);
+            if (value.contains("else") && !value.at("else").is_null()) {
+                rule.otherwise = meaningsFromJson(value.at("else"), where);
+            }
+        } else {
+            rule.meanings = meaningsFromJson(value, where);
+        }
+        d.codes[*code] = std::move(rule);
+    }
+    return d;
+}
+
+Json toJson(const BackplotDialect& dialect) {
+    Json codes = Json::object();
+    for (const auto& [code, rule] : dialect.codes) {
+        if (rule.withWord != 0) {
+            Json r = {{"with", std::string(1, rule.withWord)},
+                      {"then", meaningsToJson(rule.meanings)}};
+            if (!rule.otherwise.empty()) {
+                r["else"] = meaningsToJson(rule.otherwise);
+            }
+            codes[codeName(code)] = std::move(r);
+        } else {
+            codes[codeName(code)] = meaningsToJson(rule.meanings);
+        }
+    }
+    return {{"diameter", dialect.diameter}, {"toolWord", dialect.toolWord}, {"codes", codes}};
+}
 
 BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) {
     BackplotResult result;
@@ -118,23 +332,23 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
 
     LengthUnit unit = LengthUnit::Millimeter;
     bool absolute = true;
-    int motion = -1; // 0-3, or 73/76/81..86/89 for canned cycles
+    int motion = -1; // 0-3, 32 a thread, or 73/74/76/81..86/89 for canned cycles
     double feed = 0.0;
     bool returnToR = true;
     Vec3 pos = Vec3::Zero();
     double cycleZ = 0.0, cycleR = 0.0, cycleQ = 0.0, cycleP = 0.0;
-    double cycleI = 0.0, cycleJ = 0.0, cycleK = 0.0; // G73/G83 pecks (Haas-style)
+    double cycleI = 0.0, cycleJ = 0.0, cycleK = 0.0; // peck cycles' first peck, reduction, minimum
     bool polar = false;       // polar interpolation on: X and Y in the part's frame
-    bool polarRadial = false; // Haas's G112: X is a radius there
-    bool polarC = false;      // Fanuc's G12.1: C is the Y
-    double wrapYRadius = 0.0; // Haas's G107: Y is a length on a cylinder of this radius
+    bool polarRadial = false; // X is a radius there
+    bool polarC = false;      // C is the Y there
+    double wrapYRadius = 0.0; // Y is a length on a cylinder of this radius
     bool warnedFeed = false;
     bool perRev = false;
-    toolpath::ArcPlane plane = toolpath::ArcPlane::XY; // G17 / G18 / G19
+    toolpath::ArcPlane plane = toolpath::ArcPlane::XY; // plane_xy / plane_zx / plane_yz
     double rpm = 0.0;
     double pitch = 0.0;
     bool inverseTime = false;
-    double inverseF = 0.0;       // G93 F [1/min]
+    double inverseF = 0.0;       // inverse-time F [1/min]
     machine::IndexAngles rotary; // A B C [rad]
     Vec3 axis = Vec3::UnitZ();   // tool axis from the rotary positions
 
@@ -166,8 +380,7 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
         std::map<char, double> w;
         std::vector<double> gs;
         std::vector<int> ms;
-        // A dwell P with a decimal point is in seconds ("G04 P1.5"), without one in milliseconds
-        // (Haas-style controls; Fanuc-style posts write whole milliseconds).
+        // A dwell P with a decimal point is in seconds ("P1.5"), without one in milliseconds.
         double dwellP = 0.0;
         for (const Word& word : words) {
             if (word.letter == 'G') {
@@ -190,176 +403,144 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
         bool newCycle = false;
         bool radialTap = false;
         bool wrapBlock = false;
+        bool surfaceSpeed = false;
+        bool spindleLimit = false;
+        const BackplotDialect& dialect = options.dialect;
         for (double g : gs) {
-            const int code = static_cast<int>(std::lround(g * 10.0)); // G54.1 -> 541
-            switch (code) {
-            case 0:
-                motion = 0;
-                break;
-            case 10:
-                motion = 1;
-                break;
-            case 20:
-                motion = 2;
-                break;
-            case 30:
-                motion = 3;
-                break;
-            case 40:
-                dwell = true;
-                break;
-            case 170:
-                plane = toolpath::ArcPlane::XY;
-                break;
-            case 180:
-                plane = toolpath::ArcPlane::ZX;
-                break;
-            case 190:
-                plane = toolpath::ArcPlane::YZ;
-                break;
-            case 320:
-                motion = 32; // thread cut
-                break;
-            case 500:
-            case 960:
-            case 970:
-                break; // spindle limit, constant surface speed / rpm
-            case 950:
-                // Haas's live tool tap along Z, where a lathe's block has a Z; otherwise feed per
-                // revolution (G-code system B).
-                if (options.lathe && has('Z')) {
-                    motion = 84;
-                    newCycle = true;
-                } else {
-                    perRev = true;
-                }
-                break;
-            case 1860: // Haas's live tool tap along Z, the other way
-            case 1840: // Haas's left-hand tap on the spindle's axis
-                motion = 84;
-                newCycle = true;
-                break;
-            case 740: // A mill's left-hand tap; on a lathe, G74 is another cycle altogether.
-                if (!options.lathe) {
-                    motion = 74;
-                    newCycle = true;
-                }
-                break;
-            case 71: // Fanuc's cylindrical interpolation: C the radius, 0 for off; C in degrees
-                wrapBlock = true;
-                break;
-            case 1070: // Haas's: R or Q the cylinder, neither for off; Y a length on it
-                wrapYRadius = has('R')   ? toMm(w['R'], unit)
-                              : has('Q') ? toMm(w['Q'], unit) / 2.0
-                                         : 0.0;
-                wrapBlock = true;
-                break;
-            case 121:  // Fanuc's polar interpolation
-            case 1120: // Haas's
-                polar = true;
-                polarRadial = code == 1120;
-                polarC = code == 121;
-                plane = toolpath::ArcPlane::XY;
-                pos = Vec3(pos.x() * std::cos(rotary.c), pos.x() * std::sin(rotary.c), pos.z());
-                break;
-            case 131:
-            case 1130:
-                polar = false;
-                if (code == 131) {
-                    plane = toolpath::ArcPlane::ZX;
-                }
-                if (pos.head<2>().norm() > 1e-9) {
-                    rotary.c = std::atan2(pos.y(), pos.x());
-                    axis = Vec3(std::cos(rotary.c), std::sin(rotary.c), 0.0);
-                }
-                pos = Vec3(pos.head<2>().norm(), 0.0, pos.z());
-                break;
-            case 880:  // Fanuc's tap across the part
-            case 1950: // Haas's live tool taps across the part
-            case 1960:
-                radialTap = true;
-                break;
-            case 200:
-                unit = LengthUnit::Inch;
-                break;
-            case 210:
-                unit = LengthUnit::Millimeter;
-                break;
-            case 280:
-            case 530: // machine coordinates for the block (G53 G49 Z0.): not modelled
-                home = true;
-                break;
-            case 400:
-                path.compensation = toolpath::Compensation::None;
-                break;
-            case 410:
-                path.compensation = toolpath::Compensation::Left;
-                break;
-            case 420:
-                path.compensation = toolpath::Compensation::Right;
-                break;
-            case 430:
-            case 434: // tool centre point control
-            case 490:
-            case 541:
-                break;
-            case 930:
-                inverseTime = true;
-                break;
-            case 940:
-                inverseTime = false;
-                break;
-            case 540:
-            case 550:
-            case 560:
-            case 570:
-            case 580:
-            case 590:
-            case 1540: // G154 P: extended work offsets (Haas-style)
-            case 1870: // G187: smoothness / corner rounding (Haas-style)
-                break;
-            case 730:
-            case 810:
-            case 820:
-            case 830:
-            case 840:
-            case 850:
-            case 860:
-            case 890:
-                motion = code / 10;
-                newCycle = true;
-                break;
-            case 760: // a mill's fine boring; on a lathe, G76 threads
-                if (!options.lathe) {
-                    motion = 76;
-                    newCycle = true;
-                }
-                break;
-            case 800:
-                motion = -1;
-                break;
-            case 900:
-                absolute = true;
-                break;
-            case 910:
-                absolute = false;
-                break;
-            case 980:
-                if (options.lathe) {
-                    perRev = false; // feed per minute
-                } else {
-                    returnToR = false;
-                }
-                break;
-            case 990:
-                if (options.lathe) {
-                    perRev = true; // feed per revolution
-                } else {
-                    returnToR = true;
-                }
-                break;
-            default:
+            const int code = static_cast<int>(std::lround(g * 10.0)); // 54.1 -> 541
+            const auto rule = dialect.codes.find(code);
+            if (rule == dialect.codes.end()) {
                 result.warnings.push_back(fmt::format("line {}: G{} ignored", lineNo, g));
+                continue;
+            }
+            const std::vector<GMeaning>& meanings =
+                rule->second.withWord == 0 || has(rule->second.withWord) ? rule->second.meanings
+                                                                         : rule->second.otherwise;
+            for (const GMeaning meaning : meanings) {
+                if (const int cycle = cycleMotion(meaning); cycle != 0) {
+                    motion = cycle;
+                    newCycle = true;
+                    continue;
+                }
+                switch (meaning) {
+                case GMeaning::Ignore:
+                    break;
+                case GMeaning::Rapid:
+                    motion = 0;
+                    break;
+                case GMeaning::Linear:
+                    motion = 1;
+                    break;
+                case GMeaning::ArcCw:
+                    motion = 2;
+                    break;
+                case GMeaning::ArcCcw:
+                    motion = 3;
+                    break;
+                case GMeaning::Dwell:
+                    dwell = true;
+                    break;
+                case GMeaning::Thread:
+                    motion = 32;
+                    break;
+                case GMeaning::PlaneXY:
+                    plane = toolpath::ArcPlane::XY;
+                    break;
+                case GMeaning::PlaneZX:
+                    plane = toolpath::ArcPlane::ZX;
+                    break;
+                case GMeaning::PlaneYZ:
+                    plane = toolpath::ArcPlane::YZ;
+                    break;
+                case GMeaning::Inch:
+                    unit = LengthUnit::Inch;
+                    break;
+                case GMeaning::Millimetre:
+                    unit = LengthUnit::Millimeter;
+                    break;
+                case GMeaning::MachinePosition:
+                    home = true;
+                    break;
+                case GMeaning::CompOff:
+                    path.compensation = toolpath::Compensation::None;
+                    break;
+                case GMeaning::CompLeft:
+                    path.compensation = toolpath::Compensation::Left;
+                    break;
+                case GMeaning::CompRight:
+                    path.compensation = toolpath::Compensation::Right;
+                    break;
+                case GMeaning::Absolute:
+                    absolute = true;
+                    break;
+                case GMeaning::Incremental:
+                    absolute = false;
+                    break;
+                case GMeaning::InverseTime:
+                    inverseTime = true;
+                    break;
+                case GMeaning::InverseTimeOff:
+                    inverseTime = false;
+                    break;
+                case GMeaning::FeedPerMinute:
+                    inverseTime = false;
+                    perRev = false;
+                    break;
+                case GMeaning::FeedPerRev:
+                    inverseTime = false;
+                    perRev = true;
+                    break;
+                case GMeaning::SurfaceSpeed:
+                    surfaceSpeed = true;
+                    break;
+                case GMeaning::SpindleLimit:
+                    spindleLimit = true;
+                    break;
+                case GMeaning::CycleCancel:
+                    motion = -1;
+                    break;
+                case GMeaning::ReturnInitial:
+                    returnToR = false;
+                    break;
+                case GMeaning::ReturnR:
+                    returnToR = true;
+                    break;
+                case GMeaning::TapRadial:
+                    radialTap = true;
+                    break;
+                case GMeaning::Polar:
+                    polar = true;
+                    polarRadial = false;
+                    polarC = false;
+                    plane = toolpath::ArcPlane::XY;
+                    pos = Vec3(pos.x() * std::cos(rotary.c), pos.x() * std::sin(rotary.c), pos.z());
+                    break;
+                case GMeaning::PolarCIsY:
+                    polarC = true;
+                    break;
+                case GMeaning::PolarXRadius:
+                    polarRadial = true;
+                    break;
+                case GMeaning::PolarOff:
+                    polar = false;
+                    if (pos.head<2>().norm() > 1e-9) {
+                        rotary.c = std::atan2(pos.y(), pos.x());
+                        axis = Vec3(std::cos(rotary.c), std::sin(rotary.c), 0.0);
+                    }
+                    pos = Vec3(pos.head<2>().norm(), 0.0, pos.z());
+                    break;
+                case GMeaning::Cylindrical: // C the radius, 0 for off; C in degrees
+                    wrapBlock = true;
+                    break;
+                case GMeaning::CylindricalY: // R or Q the cylinder, neither for off
+                    wrapYRadius = has('R')   ? toMm(w['R'], unit)
+                                  : has('Q') ? toMm(w['Q'], unit) / 2.0
+                                             : 0.0;
+                    wrapBlock = true;
+                    break;
+                default:
+                    break; // the cycles, above
+                }
             }
         }
         if (wrapBlock) {
@@ -384,18 +565,14 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
                 result.toolChanges.push_back(path.toolNumber);
             }
         }
-        if (options.lathe && has('T') && std::find(ms.begin(), ms.end(), 6) == ms.end()) {
+        if (options.dialect.toolWord && has('T') &&
+            std::find(ms.begin(), ms.end(), 6) == ms.end()) {
             // T0101: tool 01, offset 01.
             const int t = static_cast<int>(std::lround(w['T']));
             path.toolNumber = t >= 100 ? t / 100 : t;
             result.toolChanges.push_back(path.toolNumber);
         }
-        const bool g96 = std::find_if(gs.begin(), gs.end(), [](double g) {
-                             return std::lround(g * 10.0) == 960;
-                         }) != gs.end();
-        if (has('S') && !g96 && std::find_if(gs.begin(), gs.end(), [](double g) {
-                                    return std::lround(g * 10.0) == 500;
-                                }) == gs.end()) {
+        if (has('S') && !surfaceSpeed && !spindleLimit) {
             path.spindleSpeed = w['S'] / 60.0;
             rpm = w['S'];
         }
@@ -427,7 +604,8 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
             if (!has(letter)) {
                 return current;
             }
-            const double v = toMm(w[letter], unit) * (options.lathe && letter == 'X' ? 0.5 : 1.0);
+            const double v =
+                toMm(w[letter], unit) * (options.dialect.diameter && letter == 'X' ? 0.5 : 1.0);
             return absolute ? v : current + v;
         };
         bool hasRotary = false;
@@ -477,7 +655,7 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
             if (has('Q')) {
                 cycleQ = toMm(w['Q'], unit);
             } else if (newCycle) {
-                cycleQ = 0.0; // a cycle without one pecks not (a G84 after a G83)
+                cycleQ = 0.0; // a cycle without one pecks not (a tap after a peck drill)
             }
             if (has('P')) {
                 cycleP = dwellP;
@@ -521,14 +699,14 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
                 c.type = toolpath::CycleType::BoreDwell;
                 break;
             case 76:
-                // The shift by I and J (Haas-style); with Q, its direction is the control's
-                // setting, and the spindle's angle always is.
+                // The shift by I and J; with Q, its direction is the control's setting, and the
+                // spindle's angle always is.
                 c.type = toolpath::CycleType::FineBore;
                 c.shift = Vec2(cycleI, cycleJ);
                 if (has('Q')) {
-                    result.warnings.push_back(fmt::format(
-                        "line {}: G76's shift direction is the control's setting; not drawn",
-                        lineNo));
+                    result.warnings.push_back(fmt::format("line {}: a fine bore's shift direction "
+                                                          "is the control's setting; not drawn",
+                                                          lineNo));
                 }
                 break;
             default:
@@ -595,7 +773,7 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
                             fmt::format("line {}: inverse-time move without F", lineNo));
             }
             m.feedRate = (target - pos).norm() * inverseF / 60.0;
-            inverseF = 0.0; // F is not modal in G93
+            inverseF = 0.0; // F is not modal in inverse time
         } else {
             if (feed <= 0.0 && motion != 32 && !warnedFeed) {
                 result.warnings.push_back(
@@ -613,7 +791,7 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
             } else {
                 m.kind = motion == 2 ? MoveKind::ArcCW : MoveKind::ArcCCW;
                 m.plane = plane;
-                // The centre's offset words of the plane: I/J (G17), I/K (G18), J/K (G19).
+                // The centre's offset words of the plane: I/J (XY), I/K (ZX), J/K (YZ).
                 const bool useI = plane != toolpath::ArcPlane::YZ;
                 const bool useJ = plane != toolpath::ArcPlane::ZX;
                 const bool useK = plane != toolpath::ArcPlane::XY;
@@ -729,8 +907,8 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                 return fmt::format("toolpath {}, move {} ({}): {} differs by {:.6f} mm", k + 1,
                                    mi + 1, toolpath::toString(em.kind), what, dev);
             };
-            // A post may write a rapid as a feed move (Haas-style 5-axis: no rapids in G93
-            // motion); the end point is still compared, not the feed. Not the other way round.
+            // A post may write a rapid as a feed move (no rapids in inverse-time motion on some
+            // controls); the end point is still compared, not the feed. Not the other way round.
             const bool rapidAsFeed =
                 em.kind == MoveKind::Rapid && plotted.moves[pi].kind == MoveKind::Linear;
             if (plotted.moves[pi].kind != em.kind && !rapidAsFeed) {

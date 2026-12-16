@@ -50,7 +50,41 @@
           "items": { "enum": ["peck_reduction", "cumulative_peck", "cumulative_reducing_peck", "peck_dwell", "chip_break_retract"] }
         },
         "multiAxis": { "enum": ["tcp", "machine"] },
-        "verify": { "enum": ["fanuc-mill", "fanuc-lathe", null] },
+        "verify": {
+          "description": "How the post's programs are read back to verify them against their toolpaths (docs/posts/writing-posts.md): an object, usually oxcam:fanuc's millVerify or latheVerify changed by verifyDialect; \"fanuc-mill\" and \"fanuc-lathe\" are those two unchanged; null or none: the output is not verified.",
+          "oneOf": [
+            { "enum": ["fanuc-mill", "fanuc-lathe", null] },
+            {
+              "type": "object",
+              "properties": {
+                "diameter": { "description": "X words are diameters.", "type": "boolean" },
+                "toolWord": { "description": "A T word alone changes the tool (T0101: tool 1, offset 1).", "type": "boolean" },
+                "codes": {
+                  "description": "Each G code the control takes (\"1\", \"12.1\") and what it means: a meaning, a list of them in order, { with: a word, then: ..., else: ... } for a code whose meaning depends on a word of its block, or null to take it out of a base dialect.",
+                  "type": "object",
+                  "propertyNames": { "pattern": "^[Gg]?[0-9]+(\\.[0-9])?$" },
+                  "additionalProperties": {
+                    "oneOf": [
+                      { "type": "null" },
+                      { "$ref": "#/definitions/meanings" },
+                      {
+                        "type": "object",
+                        "required": ["with", "then"],
+                        "properties": {
+                          "with": { "type": "string", "pattern": "^[A-Za-z]$" },
+                          "then": { "$ref": "#/definitions/meanings" },
+                          "else": { "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/meanings" }] }
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
         "encoding": { "enum": ["ascii"] },
         "subSpindle": {
           "description": "The post writes a sub-spindle's work and the transfer to it (ADR-0007): the NC program's sub_axis and spindle_sync, and chuck and spindle for the sub-spindle.",
@@ -101,5 +135,14 @@
       }
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "definitions": {
+    "meaning": { "enum": ["ignore", "rapid", "linear", "arc_cw", "arc_ccw", "dwell", "thread", "plane_xy", "plane_zx", "plane_yz", "inch", "mm", "machine_position", "comp_off", "comp_left", "comp_right", "absolute", "incremental", "inverse_time", "inverse_time_off", "feed_per_minute", "feed_per_rev", "surface_speed", "spindle_limit", "cycle_cancel", "return_initial", "return_r", "drill", "drill_dwell", "peck", "chip_break", "tap", "tap_left", "bore", "bore_stop", "bore_dwell", "fine_bore", "tap_radial", "polar", "polar_c_is_y", "polar_x_radius", "polar_off", "cylindrical", "cylindrical_y"] },
+    "meanings": {
+      "oneOf": [
+        { "$ref": "#/definitions/meaning" },
+        { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/meaning" } }
+      ]
+    }
+  }
 }
