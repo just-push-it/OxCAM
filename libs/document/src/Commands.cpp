@@ -153,7 +153,8 @@ std::vector<Arg> geometryArgs() {
         arg("same_z", ArgType::Boolean, false, "With same_size_as: only holes at its height."),
         arg("loop_of", ArgType::String, false,
             "An edge id: add the outline it is on, as a click on it in the GUI does (the loop of "
-            "the flat face across the tool axis that has it)."),
+            "the flat face across the tool axis that has it; for a wrapped operation, first its "
+            "loop on a cylinder about the rotary axis)."),
         arg("loop_face", ArgType::String, false,
             "With loop_of: take the loop of this face (a face id) that has the edge instead."),
         arg("side", ArgType::String, false,

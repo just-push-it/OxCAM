@@ -20,9 +20,11 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -291,5 +293,150 @@ TEST_CASE("a wrapped contour on a 4th axis", "[document][mill][wrap]") {
         ::ocam::test::edit(f.doc).modify(
             "m", [&](Project& p) { p.setups.front().machine = "generic-3axis-vmc"; });
         CHECK_THROWS_WITH(f.generate(), ContainsSubstring("no rotary axis"));
+    }
+}
+
+TEST_CASE("a barrel cam's track on a 4th axis (#274)", "[document][mill][wrap]") {
+    using namespace fixtures::barrel_cam;
+    Wrapping f("barrel_cam_project.ocam", 0);
+    const cad::Model& model = f.model();
+    const auto ref = [&](cad::SubShapeType type, int i) {
+        return ShapeRef{*f.setup().modelId, type, i, cad::signatureOf(model, type, i)};
+    };
+    const auto select = [&](std::vector<ShapeRef> geometry, double depth) {
+        ::ocam::test::edit(f.doc).modify("Cam groove", [&](Project& p) {
+            Operation& o = p.setups.front().operations.front();
+            o.geometry = std::move(geometry);
+            o.parameters["depth"] = depth;
+        });
+    };
+    // Every level cut once round the part on the track's middle (x = 50 + 10 sin 2t), the last
+    // at the bottom of the track; ramped in; no warnings.
+    const auto cutsTheTrack = [&](const toolpath::Toolpath& tp) {
+        CHECK(tp.warnings.empty());
+        REQUIRE_FALSE(tp.moves.empty());
+        std::vector<std::pair<double, std::vector<double>>> levels; // radius, angles cut
+        double worst = 0.0, deepest = 1e9;
+        bool ramps = false;
+        for (const toolpath::Move& m : tp.moves) {
+            const double rho = std::hypot(m.end.y(), m.end.z());
+            const double t = std::atan2(m.end.y(), m.end.z());
+            deepest = std::min(deepest, rho);
+            ramps = ramps || m.feedClass == toolpath::FeedClass::Ramp;
+            CHECK(m.feedClass != toolpath::FeedClass::Plunge);
+            if (m.kind != toolpath::MoveKind::Linear || m.feedClass != toolpath::FeedClass::Cut) {
+                continue;
+            }
+            worst = std::max(worst, std::abs(m.end.x() - (kTrackX + kAmplitude * std::sin(2 * t))));
+            auto at = std::find_if(levels.begin(), levels.end(),
+                                   [&](const auto& l) { return std::abs(l.first - rho) < 1e-6; });
+            if (at == levels.end()) {
+                levels.push_back({rho, {}});
+                at = std::prev(levels.end());
+            }
+            at->second.push_back(t);
+        }
+        CHECK(ramps);
+        CHECK(worst < 0.02);
+        CHECK(deepest == Catch::Approx(kRadius - kBallRadius).margin(1e-6));
+        // 5 mm deep at the preset's 2 mm a level.
+        CHECK(levels.size() == 3);
+        for (auto& [rho, angles] : levels) {
+            INFO("level at " << rho);
+            // Round the whole way: no gap of more than a few degrees between the angles cut.
+            std::sort(angles.begin(), angles.end());
+            double gap = angles.front() + 2.0 * kPi - angles.back();
+            for (std::size_t k = 1; k < angles.size(); ++k) {
+                gap = std::max(gap, angles[k] - angles[k - 1]);
+            }
+            CHECK(gap < 5.0 * kPi / 180.0);
+        }
+    };
+
+    SECTION("the track's face: cut on its middle the whole way round") {
+        std::vector<ShapeRef> faces;
+        for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Face); ++i) {
+            if (cad::subShapeGeometry(model, cad::SubShapeType::Face, i).kind ==
+                cad::SubShapeGeometry::Kind::Surface) {
+                faces.push_back(ref(cad::SubShapeType::Face, i));
+            }
+        }
+        REQUIRE_FALSE(faces.empty());
+        select(faces, 0.0); // to its bottom
+        cutsTheTrack(f.generate());
+    }
+
+    SECTION("one click on the short edge of a rim, closed: the whole rim, the tool beside it") {
+        // The rim at the lower X: right of it, going round, is the track.
+        std::optional<int> shortest;
+        for (int e = 1; e <= cad::subShapeCount(model, cad::SubShapeType::Edge); ++e) {
+            const cad::ShapeSignature s = cad::signatureOf(model, cad::SubShapeType::Edge, e);
+            const auto faces = cad::facesAround(model, cad::SubShapeType::Edge, e);
+            const bool onShaft = std::any_of(faces.begin(), faces.end(), [&](int i) {
+                const auto g = cad::subShapeGeometry(model, cad::SubShapeType::Face, i);
+                return g.kind == cad::SubShapeGeometry::Kind::Cylinder;
+            });
+            const bool onTrack = std::any_of(faces.begin(), faces.end(), [&](int i) {
+                return cad::subShapeGeometry(model, cad::SubShapeType::Face, i).kind ==
+                       cad::SubShapeGeometry::Kind::Surface;
+            });
+            if (onShaft && onTrack && s.centroid.x() < kTrackX &&
+                (!shortest ||
+                 s.measure < cad::signatureOf(model, cad::SubShapeType::Edge, *shortest).measure)) {
+                shortest = e;
+            }
+        }
+        REQUIRE(shortest);
+        const Operation& op = f.setup().operations.front();
+        {
+            // A machine the project does not know: no rotary axis to pick round, and picking
+            // (hover, click) must not throw.
+            Setup unknown = f.setup();
+            unknown.machine = "no such machine";
+            std::vector<int> picked;
+            CHECK_NOTHROW(picked = outlineEdges(f.doc, unknown, op, *unknown.modelId, *shortest));
+            CHECK_FALSE(picked.empty());
+        }
+        const std::vector<int> loop =
+            outlineEdges(f.doc, f.setup(), op, *f.setup().modelId, *shortest);
+        CHECK(loop.size() >= 2);
+        std::vector<ShapeRef> rim;
+        for (const int e : loop) {
+            rim.push_back(ref(cad::SubShapeType::Edge, e));
+            rim.back().contour = 1;
+        }
+        select(rim, kBallRadius);
+        cutsTheTrack(f.generate());
+        // Shown as it is picked: one closed run beside the rim, along the track's middle.
+        const std::vector<ContourRun> runs =
+            contourRuns(f.doc, f.setup(), f.setup().operations.front());
+        REQUIRE(runs.size() == 1);
+        CHECK(runs.front().closed);
+        for (const Vec3& q : runs.front().path) {
+            const double t = std::atan2(q.y(), q.z());
+            CHECK(std::abs(q.x() - (kTrackX + kAmplitude * std::sin(2 * t))) < 0.02);
+            CHECK(std::hypot(q.y(), q.z()) == Catch::Approx(kRadius).margin(1e-3));
+        }
+        // A Front stop across the track: the preview stops where the cut does, the tool's
+        // edge on the stop.
+        ::ocam::test::edit(f.doc).modify("Stop", [&](Project& p) {
+            p.setups.front().operations.front().limits.front = {LimitRef::PartFront, 50.0,
+                                                                std::nullopt, LimitEnd::Stop};
+        });
+        const toolpath::Toolpath stopped = f.generate();
+        REQUIRE_FALSE(stopped.moves.empty());
+        double cutTo = -1e9;
+        for (const toolpath::Move& m : stopped.moves) {
+            CHECK(m.end.x() + kBallRadius <= kTrackX + 0.02);
+            cutTo = std::max(cutTo, m.end.x());
+        }
+        double shownTo = -1e9;
+        for (const ContourRun& run : contourRuns(f.doc, f.setup(), f.setup().operations.front())) {
+            for (const Vec3& q : run.path) {
+                shownTo = std::max(shownTo, q.x());
+            }
+        }
+        CHECK(shownTo == Catch::Approx(kTrackX - kBallRadius).margin(0.02));
+        CHECK(cutTo == Catch::Approx(kTrackX - kBallRadius).margin(0.02));
     }
 }
