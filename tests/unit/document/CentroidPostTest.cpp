@@ -7,6 +7,7 @@
 
 #include "DocumentProbe.hpp"
 
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Document.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/post/Engine.hpp>
@@ -24,6 +25,7 @@
 
 using namespace ocam;
 using namespace ocam::document;
+namespace cmd = ocam::document::commands;
 using Catch::Matchers::ContainsSubstring;
 
 namespace {
@@ -124,17 +126,17 @@ std::set<std::string> codesOf(const std::string& program) {
 /// The codes the CNC12 mill operator's manual documents that the mill post may write (1.9, 12,
 /// 13).
 const std::set<std::string> kMillCodes{
-    "G0",  "G1",  "G2",  "G3",  "G4",  "G17", "G18", "G19", "G20",  "G21", "G28", "G40", "G41",
-    "G42", "G43", "G49", "G54", "G55", "G56", "G57", "G58", "G59",  "G73", "G74", "G80", "G81",
-    "G82", "G83", "G84", "G85", "G89", "G90", "G91", "G93", "G94",  "G99", "M1",  "M3",  "M4",
-    "M5",  "M6",  "M7",  "M8",  "M9",  "M10", "M11", "M30", "M115", "M125"};
+    "G0",  "G1",  "G2",  "G3",  "G4",  "G17", "G18", "G19", "G20",  "G21",  "G28", "G40", "G41",
+    "G42", "G43", "G49", "G54", "G55", "G56", "G57", "G58", "G59",  "G73",  "G74", "G80", "G81",
+    "G82", "G83", "G84", "G85", "G89", "G90", "G91", "G93", "G94",  "G99",  "M1",  "M3",  "M4",
+    "M5",  "M6",  "M7",  "M8",  "M9",  "M10", "M11", "M30", "M115", "M125", "M0"};
 
 /// The codes the CNC12 lathe operator's manual documents that the lathe post may write (9, 10).
 const std::set<std::string> kLatheCodes{
     "G0",  "G1",  "G2",  "G3",  "G4",  "G17", "G18", "G19", "G20", "G21", "G28",
     "G32", "G40", "G41", "G42", "G50", "G54", "G55", "G56", "G57", "G58", "G59",
     "G80", "G83", "G84", "G96", "G97", "G98", "G99", "M1",  "M3",  "M4",  "M5",
-    "M7",  "M8",  "M9",  "M10", "M11", "M29", "M30", "M50", "M51"};
+    "M7",  "M8",  "M9",  "M10", "M11", "M29", "M30", "M50", "M51", "M0"};
 
 void checkDocumented(const std::string& program, const std::set<std::string>& documented) {
     for (const std::string& code : codesOf(program)) {
@@ -160,6 +162,38 @@ Document withOperation(const char* file, const char* name,
         REQUIRE(found);
     });
     return doc;
+}
+
+/// `file` with a stop and raw G-code `raw` between its first setup's first two operations.
+Document withInserts(const char* file, const char* raw) {
+    Document doc = openFixture(file);
+    const Setup& setup = doc.project().setups.front();
+    REQUIRE(setup.operations.size() >= 2);
+    const std::string setupName = setup.name;
+    const auto add = [&](const char* name, const Json& parameters, int index) {
+        (void)cmd::run(doc, "operation.add",
+                       Json{{"setup", setupName},
+                            {"type", "nc_insert"},
+                            {"name", name},
+                            {"parameters", parameters}});
+        (void)cmd::run(doc, "operation.move", Json{{"operation", name}, {"index", index}});
+    };
+    add("Check", Json{{"kind", "stop"}, {"message", "Check the part"}}, 1);
+    add("Macro", Json{{"kind", "raw"}, {"text", raw}}, 2);
+    return doc;
+}
+
+/// The first setup of `doc` posted (not back-plotted: the raw code is the user's).
+std::string postFirst(const Document& doc, const post::PostScript& script,
+                      const Json& options = Json::object()) {
+    const Setup& setup = doc.project().setups.front();
+    CancelToken cancel;
+    NullProgress progress;
+    const PostOutput out = postSetup(doc, setup.id, machineFor(doc.project(), setup), script,
+                                     cancel, progress, options);
+    INFO((out.errors.empty() ? std::string() : out.errors.front()));
+    REQUIRE(out.ok());
+    return out.gcode;
 }
 
 } // namespace
@@ -409,4 +443,23 @@ TEST_CASE("Centroid CNC12 lathe: a bore that orients the spindle is refused",
         postSetup(doc, setup.id, machineFor(doc.project(), setup), lathePost(), cancel, progress);
     REQUIRE_FALSE(out.ok());
     CHECK_THAT(out.errors.front(), ContainsSubstring("oriented stop"));
+}
+
+TEST_CASE("Centroid CNC12 mill: a stop and raw G-code between operations",
+          "[document][post][centroid]") {
+    // M00 with its message [MM 13.3]; after the raw code the full safe start, even with the
+    // option for the top of the program off.
+    const Document doc = withInserts("holes_project.ocam", "G65 P9001");
+    const std::string text = postFirst(doc, millPost(), Json{{"program", {{"safeStart", false}}}});
+    CHECK_THAT(text, ContainsSubstring("\n; CHECK THE PART\nM00\n"));
+    CHECK_THAT(text, ContainsSubstring("\nG65 P9001\nG17 G21 G40 G49 G80 G90 G94\n"));
+}
+
+TEST_CASE("Centroid CNC12 lathe: a stop and raw G-code between operations",
+          "[document][post][centroid]") {
+    // M00 with its message [LM 10.3]; after the raw code the post's safe start.
+    const Document doc = withInserts("bored_project.ocam", "M31");
+    const std::string text = postFirst(doc, lathePost());
+    CHECK_THAT(text, ContainsSubstring("M00\n"));
+    CHECK_THAT(text, ContainsSubstring("\nM31\nG18 G21 G40 G80 G99\n"));
 }

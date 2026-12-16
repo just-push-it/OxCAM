@@ -102,7 +102,8 @@ export default class CentroidCnc12Mill extends FanucMill {
     this.commentStyle = "semicolon";
     this.header = [];
     const unitCode = inch ? "G20" : "G21";
-    this.safeStart = opt("safeStart") ? `G17 ${unitCode} G40 G49 G80 G90 G94` : unitCode;
+    this.fullSafeStart = `G17 ${unitCode} G40 G49 G80 G90 G94`;
+    this.safeStart = opt("safeStart") ? this.fullSafeStart : unitCode;
     this.toolChangeBlocks = ["T{tool} M6"];
     this.toolLengthOffset = "G43 H{tool}";
     this.cutterCompOffset = "D{tool}";
@@ -245,6 +246,17 @@ export default class CentroidCnc12Mill extends FanucMill {
       out.block("M10");
       this.clamped = true;
     }
+  }
+
+  /// After raw G-code nothing of the control's modes is known: the full safe start, whatever the
+  /// option says for the top of the program, and the rotary clamp taken as on, so that the next
+  /// rotary move releases it (M11) first.
+  forgetModes() {
+    const top = this.safeStart;
+    this.safeStart = this.fullSafeStart;
+    super.forgetModes();
+    this.safeStart = top;
+    this.clamped = true;
   }
 
   /// G81-G89 with the dwell in seconds, and with rigid tapping the lead on every tapped hole.

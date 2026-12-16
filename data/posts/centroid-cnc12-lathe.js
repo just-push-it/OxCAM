@@ -225,6 +225,13 @@ export default class CentroidCnc12Lathe extends FanucLathe {
     this.position.x = target.x;
   }
 
+  /// After raw G-code: no driven tool is known to be on, so a tap is the main spindle's G84 until
+  /// the next live tool instruction says otherwise.
+  forgetModes() {
+    super.forgetModes();
+    this.liveTapRpm = 0;
+  }
+
   /// The user's live-tap blocks take X as the program does: the base writes {x} (and a radial
   /// tap's {r}) as a diameter, so radius mode halves them [LM 9.3.2].
   liveTap(i) {

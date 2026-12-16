@@ -194,7 +194,15 @@ Both posts declare `verify`, so `oxcam-cli project post ... --verify` reads thei
 reader assumes diameters: verify lathe programs in diameter mode. As always, dry-run a new post
 on the machine before cutting.
 
-## G-code operations (#247)
+## G-code inserts
 
-The `stop` and `raw` NC instructions of #247 had not merged when these posts were written; that
-change adds them to the posts.
+An NC insert's stop is `M00`, an optional stop `M01` (the optional stop switch decides), each
+with its message as a `;` comment before it (MM 13.3, 13.4; LM 10.3, 10.4). The control stops
+the spindle and coolant there, and the program turns them on again before the next cut.
+
+Raw G-code is written as typed, one block a line. After it the post knows nothing of the
+control's modes and writes its safe start again: on the mill always the full
+`G17 G21 G40 G49 G80 G90 G94` (`G20` in inches), even with the *safe start* option off for the
+top of the program, and the rotary clamp is taken as on, so the next rotary move releases it
+(`M11`) first. On the lathe it is `G18 G21 G40 G80 G99`, and a tap uses the main spindle's
+`G84` until the next live tool instruction.
