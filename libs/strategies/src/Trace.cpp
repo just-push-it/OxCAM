@@ -347,6 +347,7 @@ toolpath::Toolpath trace(const std::vector<TraceChain>& chains, const TraceParam
     }
     const double tol = ctx.chordTolerance;
     const double fc = ctx.heights.feedClearance;
+    const double ec = ctx.heights.entry(); // where each level's entry starts above it
 
     // Depths below the top, one per level.
     std::vector<double> depths;
@@ -461,9 +462,9 @@ toolpath::Toolpath trace(const std::vector<TraceChain>& chains, const TraceParam
                 const Vec2 s0 = s.pts.front();
                 const bool inPlace = stays && li > 0;
                 if (!inPlace) {
-                    b.rapidAbove(s0, retract, s.top.front() - above + fc);
+                    b.rapidAbove(s0, retract, s.top.front() - above + ec);
                 }
-                const double from = inPlace ? above : above - fc;
+                const double from = inPlace ? above : above - ec;
                 if (p.entry == EntryKind::Ramp) {
                     ramp(b, s, from, depth, p.rampAngle, ctx.feeds);
                 } else {

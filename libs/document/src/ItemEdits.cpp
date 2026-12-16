@@ -19,6 +19,7 @@
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Sketch.hpp"
+#include "ocam/document/Snippets.hpp"
 #include "ocam/document/Workholding.hpp"
 
 #include <ocam/cad/Features.hpp>
@@ -434,6 +435,43 @@ const Items<ProjectPost>& posts() {
     return kind;
 }
 
+// -- Snippets -----------------------------------------------------------------------------------
+
+const Items<Snippet>& snippets() {
+    static const Items<Snippet> kind{
+        "snippet",
+        "id",
+        false,
+        [](Project& p) -> std::vector<Snippet>& { return p.snippets; },
+        [](const Snippet& s) { return toJson(s); },
+        [](const Json& json) {
+            Snippet s = snippetFromJson(json, "snippet");
+            if (!json.is_object() || !json.contains("id")) {
+                throw Error(ErrorCode::InvalidArgument,
+                            "a snippet has an id: its file name in the snippet library");
+            }
+            return s;
+        },
+        [](const Snippet& s) { return s.id; },
+        [](const Snippet& s) { return s.name; },
+        [](const Document&, Snippet& s) {
+            if (const std::string problem = snippetProblem(s); !problem.empty()) {
+                throw Error(ErrorCode::InvalidArgument, problem);
+            }
+        },
+        [](const Project& p, const Snippet& s) {
+            // The G-code inserts from it (DL-0122).
+            return setupsUsing(p, [&](const Setup& setup) {
+                return std::any_of(setup.operations.begin(), setup.operations.end(),
+                                   [&](const Operation& op) {
+                                       return isNcInsert(op.type) && op.parameters.is_object() &&
+                                              op.parameters.value("snippet", std::string()) == s.id;
+                                   });
+            });
+        }};
+    return kind;
+}
+
 // -- Workholding templates ----------------------------------------------------------------------
 
 const Items<WorkholdingTemplate>& workholdings() {
@@ -573,6 +611,16 @@ Json postSet(Document& doc, const Json& args) {
 }
 Json postRemove(Document& doc, const Json& args) {
     return removeItem(posts(), doc, args);
+}
+
+Json snippetAdd(Document& doc, const Json& args) {
+    return addItem(snippets(), doc, args, std::optional<Snippet>());
+}
+Json snippetSet(Document& doc, const Json& args) {
+    return setItem(snippets(), doc, args);
+}
+Json snippetRemove(Document& doc, const Json& args) {
+    return removeItem(snippets(), doc, args);
 }
 
 Json workholdingAdd(Document& doc, const Json& args) {

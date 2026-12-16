@@ -90,6 +90,7 @@ public:
     /// The workholding library; with a current setup, offers to use a vise for it.
     void showWorkholdingLibrary();
     void showFittingsLibrary();
+    void showSnippetLibrary();
     /// Places a setup's work on its machine (the current setup when unset), in this window: the
     /// placement panel takes the properties' place and the view shows the machine until Done
     /// (the change committed) or Cancel.
@@ -169,7 +170,13 @@ private:
     bool maybeSave();
 
     void addSetup();
-    void addOperation(const QString& type, const QString& name);
+    /// `kind`: a G-code insert's (its "kind" parameter); "snippet" chooses one from the library.
+    void addOperation(const QString& type, const QString& name, const QString& kind = {});
+    /// Adds a G-code insert from a snippet chosen in the library (issue #247).
+    void insertFromSnippet();
+    /// Adds a G-code insert of `snippet` to the current setup, copying the snippet into the
+    /// project if it has none of that id.
+    void insertSnippet(const document::Snippet& snippet);
     /// The add-operation submenus; `toolTips` shows what each operation is for (not in
     /// right-click menus).
     void populateOperationMenu(QMenu* menu, bool toolTips = false);

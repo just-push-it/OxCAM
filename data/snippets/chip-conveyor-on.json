@@ -1,0 +1,9 @@
+{
+  "format": "oxcam-snippet",
+  "version": 1,
+  "name": "Chip conveyor on (Haas-style M31)",
+  "description": "Runs the chip conveyor forward. M31 is the code on Haas mills; other machines use other codes: check your manual before using it.",
+  "text": "M31",
+  "machine_specific": true,
+  "modified": "2026-12-14T00:00:00Z"
+}

@@ -15,6 +15,7 @@
 #include "ocam/document/Probing.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Simulate.hpp"
+#include "ocam/document/Snippets.hpp"
 #include "ocam/document/ToolpathCache.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -1625,7 +1626,7 @@ namespace {
 /// tool (an end mill for milling, a drill for drilling, and so on).
 bool toolSuitsType(std::string_view type, tooling::ToolType t) {
     using tooling::ToolType;
-    if (type == "spindle_transfer") { // a transfer has no tool (ADR-0007)
+    if (type == "spindle_transfer" || isNcInsert(type)) { // no tool (ADR-0007, DL-0122)
         return false;
     }
     // Probing operations take probes, and nothing else does (DL-0090).
@@ -1703,7 +1704,8 @@ bool toolSuitsType(std::string_view type, tooling::ToolType t) {
 const tooling::Tool* defaultToolFor(const Project& project, std::string_view type) {
     const auto& tools = project.tools.tools;
     const tooling::Tool* tool = nullptr;
-    if (!tools.empty() && type != "spindle_transfer") { // a transfer has no tool (ADR-0007)
+    // A transfer has no tool (ADR-0007), nor has an NC insert (DL-0122).
+    if (!tools.empty() && type != "spindle_transfer" && !isNcInsert(type)) {
         using tooling::ToolType;
         const bool probing = type.rfind("probe_", 0) == 0;
         // The first tool that suits the type, else the first of the right kind (turning or
@@ -3076,6 +3078,25 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     }
 }
 
+/// An NC insert's toolpath (DL-0122): no tool and no motion; a dwell's time as a Dwell move, so
+/// time estimates and the simulation's timeline count it. Throws the insert's problems
+/// (resolveInsert), so the tree shows them as it shows an operation's.
+toolpath::Toolpath insertToolpath(const Project& project, const Operation& op) {
+    const ResolvedInsert insert = resolveInsert(project, op);
+    toolpath::Toolpath tp;
+    tp.operationId = op.id;
+    tp.strategy = std::string(kNcInsertType);
+    tp.coolant = tooling::Coolant::Off;
+    if (insert.kind == InsertKind::Dwell) {
+        toolpath::Move dwell;
+        dwell.kind = toolpath::MoveKind::Dwell;
+        dwell.feedClass = toolpath::FeedClass::Rapid;
+        dwell.dwell = insert.seconds;
+        tp.moves.push_back(dwell);
+    }
+    return tp;
+}
+
 /// The toolpath of `op` in its own frame. `setup` is the setup as the operation sees it
 /// (operationSetup); `owner` the setup itself, whose earlier operations rest machining
 /// simulates.
@@ -3154,8 +3175,29 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     strategies::Heights heights;
     heights.retract = hv.retract;
     heights.clearance = hv.clearance;
-    // The strategies enter each level just above the material (feedClearance); the feed height
-    // applies where the tool comes down into the operation's top (feedFromFeedHeight below).
+    // The strategies enter each level just above the material: the operation's Entry gap
+    // where it has one (#263), else feedClearance. The feed height applies where the tool comes
+    // down into the operation's top (feedFromFeedHeight below); an entry clearance above it
+    // starts the entry higher, already at a feed. Above the retract height (at least the top plus
+    // feedClearance in the strategies, so never at the default) it is lowered, with a warning, as
+    // the feed height is.
+    std::vector<std::string> entryWarnings;
+    if (const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+        info && info->find(strategies::kEntryClearanceKey)) {
+        const double wanted =
+            strategies::ParamReader(*info, op.parameters).number(strategies::kEntryClearanceKey);
+        const double top = hv.top.value_or(stock.top);
+        const double room = std::max(hv.retract, top + heights.feedClearance) - top;
+        heights.entryClearance = wanted;
+        // (The wrapped strategies measure theirs radially, and lower it themselves; a bore lowers
+        // it to each hole's R plane, from each hole's top.)
+        if (wanted > room + 1e-9 && !isWrapped(op.type) && op.type != "bore") {
+            entryWarnings.push_back(fmt::format(
+                "entry gap {} is above the retract height; lowered to {}",
+                lengthText(wanted, project.displayUnit), lengthText(room, project.displayUnit)));
+            heights.entryClearance = room;
+        }
+    }
     // (With the machine's rapid rate, for the strategies that weigh a lift against a way at
     // depth on time; toolpathInputKey has it for those.)
     const Context ctx{*tool,
@@ -3985,6 +4027,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                     "cutting speed",
                                     tool->number));
     }
+    tp.warnings.insert(tp.warnings.begin(), entryWarnings.begin(), entryWarnings.end());
     tp.warnings.insert(tp.warnings.begin(), hv.warnings.begin(), hv.warnings.end());
     tp.operationId = op.id;
     return tp;
@@ -4306,6 +4349,9 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
 toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& setup,
                                            const Operation& op, CancelToken& cancel,
                                            ProgressSink& progress) {
+    if (isNcInsert(op.type)) {
+        return insertToolpath(doc.project(), op);
+    }
     // A field whose formula cannot be evaluated has no value to cut with (ADR-0004, #191).
     checkFormulas(doc.project(), op);
     if (!op.orientation) {
@@ -5013,6 +5059,14 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         subset.setups.front().operations = std::move(ops);
     }
     for (const Operation& o : subset.setups.front().operations) {
+        // An insert from a snippet: the snippet's text (DL-0122).
+        if (isNcInsert(o.type) && o.parameters.contains("snippet") &&
+            o.parameters.at("snippet").is_string()) {
+            if (const Snippet* sn = p.findSnippet(o.parameters.at("snippet").get<std::string>());
+                sn && !subset.findSnippet(sn->id)) {
+                subset.snippets.push_back(*sn);
+            }
+        }
         if (o.boundarySketch) {
             if (const Sketch* sk = p.findSketch(*o.boundarySketch);
                 sk && !subset.findSketch(sk->id)) {
@@ -5099,9 +5153,12 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     if (plansTravelOnTime(op)) {
         h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));
     }
-    // The warnings of 5-axis finishing and swarf give lengths in the display unit (DL-0106).
-    // Fixture hits are kept in mm and said in it when shown, so no other key changes with it.
-    if (op.type == "multiaxis_finish" || op.type == "swarf5x") {
+    // The warnings of 5-axis finishing and swarf give lengths in the display unit (DL-0106), and
+    // so does an entry gap's that is lowered (#263): only one the operation sets can be (the
+    // default never is), so the keys of the others stay. Fixture hits are kept in mm and said in
+    // it when shown, so no other key changes with it.
+    if (op.type == "multiaxis_finish" || op.type == "swarf5x" ||
+        op.parameters.contains(std::string(strategies::kEntryClearanceKey))) {
         h.update(fmt::format("unit {}|", toString(p.displayUnit)));
     }
     // Toolpath patterns (DL-0121): the copies are checked with the toolpath, so the patterns of

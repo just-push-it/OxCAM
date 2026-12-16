@@ -5,7 +5,9 @@
 
 #include "ToolpathCompare.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace ocam::strategies::testing {
 
@@ -51,6 +53,34 @@ std::vector<std::vector<Vec2>> cutPathsAt(const toolpath::Toolpath& tp, double z
         paths.push_back(std::move(current));
     }
     return paths;
+}
+
+std::map<double, double> highestEntryStarts(const toolpath::Toolpath& tp) {
+    std::map<double, double> out;
+    std::optional<double> start; // of the entry under way
+    bool afterRapid = false;
+    Vec3 from = tp.start;
+    for (const toolpath::Move& m : tp.moves) {
+        if (m.kind == toolpath::MoveKind::Rapid) {
+            afterRapid = true;
+            start.reset();
+        } else {
+            if (afterRapid && m.end.z() < from.z() - 1e-9) {
+                start = from.z();
+            }
+            afterRapid = false;
+            if (start && m.feedClass == toolpath::FeedClass::Cut) {
+                const double level = std::round(m.end.z() * 1e3) / 1e3;
+                const auto [it, fresh] = out.emplace(level, *start);
+                if (!fresh) {
+                    it->second = std::max(it->second, *start);
+                }
+                start.reset();
+            }
+        }
+        from = m.end;
+    }
+    return out;
 }
 
 std::vector<Vec3> feedPoints(const toolpath::Toolpath& tp, double tol) {
