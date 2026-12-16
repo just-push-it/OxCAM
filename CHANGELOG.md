@@ -61,6 +61,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   to its `posts` folder adds a built-in post. A missing folder or file is an error naming the
   path. A post in your library with a built-in post's id is not loaded, and the library says so:
   give your copy its own id
+- **Geometry picking ends where you leave it** (#275). On any operation that picks geometry
+  (2D contour, pocket, chamfer, wrapped contour, drilling…), leaving the **Geometry** tab ends
+  picking as **Done** does: what was picked is kept, an open contour being picked is finished
+  (dropped when it has no edges) and the prompt goes; coming back to the tab does not start it
+  again. A click outside the 3D view (the project tree, a menu, a dialog…) does the same, and
+  clears the view's selection, so no faces or edges stay highlighted there. A click in the
+  property panel clears the selection but leaves picking on; clicks in the view change neither.
 - **G-code inserts** (DL-0122): a new **G-code** group puts something into the program between
   two operations: an **optional stop** (M01) or **program stop** (M00) with a message for the
   operator, a **dwell**, a **comment**, **raw G-code** written exactly as typed, or a **snippet**

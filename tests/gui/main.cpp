@@ -268,6 +268,11 @@
 //                                   computed in the background without a click, operation by
 //                                   operation; selecting an operation does not restart it, and
 //                                   once complete the last one's stock shows at once (#240)
+//   --pick-exit-test                with --smoke-test of the sample project: leaving the Geometry
+//                                   tab or clicking the tree ends geometry picking as Done does;
+//                                   a click outside the view clears its selection (#275)
+//                                   (PickExitCheck). With --screenshot-window <png>, saves the
+//                                   window at each state next to it instead of checking
 //   --tree-stock-test               with --smoke-test of the sample project: the project tree
 //                                   shows how far each operation's in-process stock has got
 //                                   (ready, computing, waiting) and the setup's progress during
@@ -416,6 +421,7 @@
 #include "OcctView.hpp"
 #include "OpenCamSettings.hpp"
 #include "OperationDefaults.hpp"
+#include "PickExitCheck.hpp"
 #include "PostDialog.hpp"
 #include "PostProcessDialog.hpp"
 #include "PreferencesDialog.hpp"
@@ -7803,6 +7809,12 @@ int main(int argc, char** argv) {
                        "in the background without a click, operation by operation, and the last "
                        "operation's shows at once once complete (#240)."));
     parser.addOption(inProcessBackgroundTestOption);
+    const QCommandLineOption pickExitTestOption(
+        QStringLiteral("pick-exit-test"),
+        QStringLiteral("With --smoke-test of the sample project: leaving the Geometry tab or "
+                       "clicking outside the view ends geometry picking, and the view's selection "
+                       "is cleared (#275)."));
+    parser.addOption(pickExitTestOption);
     const QCommandLineOption treeStockTestOption(
         QStringLiteral("tree-stock-test"),
         QStringLiteral("With --smoke-test of the sample project: the project tree shows how far "
@@ -10322,6 +10334,12 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(inProcessBackgroundTestOption)) {
                     QApplication::exit(ocam::gui::checkInProcessBackground(window));
+                    return;
+                }
+                if (parser.isSet(pickExitTestOption)) {
+                    QApplication::exit(ocam::gui::checkPickExit(
+                        window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                               : QString()));
                     return;
                 }
                 if (parser.isSet(treeStockTestOption)) {
