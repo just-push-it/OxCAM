@@ -43,6 +43,8 @@ ocam_add_executable(oxcam-gui-test
         PostsCheckSupport.hpp
         PostsListCheck.cpp
         PostsListCheck.hpp
+        PostsScreenshots.cpp
+        PostsScreenshots.hpp
         RingLabelsCheck.cpp
         RingLabelsCheck.hpp
         ToolFoldersCheck.cpp

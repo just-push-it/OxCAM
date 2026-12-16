@@ -292,6 +292,8 @@
 //                                   rotary axis (#274) (WrappedPickCheck)
 //   --menu-screenshot <png>         with --smoke-test and --menu-title <title> ("&Libraries"):
 //                                   saves that menu, opened (MenuScreenshot)
+//   --posts-screenshots <dir>       with --smoke-test of the sample project: pictures of
+//                                   Libraries > Posts (#262) (PostsScreenshots)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -425,6 +427,7 @@
 #include "PostProcessDialog.hpp"
 #include "PostRenameCheck.hpp"
 #include "PostsListCheck.hpp"
+#include "PostsScreenshots.hpp"
 #include "PreferencesDialog.hpp"
 #include "ProjectTree.hpp"
 #include "PropertyPanel.hpp"
@@ -7870,6 +7873,12 @@ int main(int argc, char** argv) {
                                              QStringLiteral("The menu --menu-screenshot saves."),
                                              QStringLiteral("title"));
     parser.addOption(menuTitleOption);
+    const QCommandLineOption postsScreenshotsOption(
+        QStringLiteral("posts-screenshots"),
+        QStringLiteral("With --smoke-test of the sample project: pictures of Libraries > Posts "
+                       "(#262), saved to <dir>."),
+        QStringLiteral("dir"));
+    parser.addOption(postsScreenshotsOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -10381,6 +10390,11 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(wrappedPickTestOption)) {
                     QApplication::exit(ocam::gui::checkWrappedPick(window));
+                    return;
+                }
+                if (parser.isSet(postsScreenshotsOption)) {
+                    QApplication::exit(ocam::gui::savePostsScreenshots(
+                        window, parser.value(postsScreenshotsOption)));
                     return;
                 }
                 if (parser.isSet(menuScreenshotOption)) {
