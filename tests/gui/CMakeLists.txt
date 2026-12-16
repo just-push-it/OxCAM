@@ -19,6 +19,8 @@ ocam_add_executable(oxcam-gui-test
         HolderEditorCheck.hpp
         InProcessStockCheck.cpp
         InProcessStockCheck.hpp
+        InsertCheck.cpp
+        InsertCheck.hpp
         JawOffsetCheck.cpp
         JawOffsetCheck.hpp
         JawSets.cpp
@@ -1285,6 +1287,12 @@ set_tests_properties(gui.pick_hides_all_stock PROPERTIES LABELS gui TIMEOUT 600)
 # With Show Stock and In-Process on (#238): the stock box is never drawn, and an operation's
 # in-process stock shows only once it is fully computed: opening, an earlier operation changed
 # (the unchanged ones show meanwhile), leaving a simulation paused part way.
+# G-code inserts (#247): added from the G-code menu and from a snippet of a new library, shown
+# in the tree and on their page, posted, and updated from the library (InsertCheck.cpp).
+add_test(NAME gui.nc_inserts
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/nc-inserts-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --insert-test)
+set_tests_properties(gui.nc_inserts PROPERTIES LABELS gui TIMEOUT 300)
 add_test(NAME gui.in_process_no_box
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/in-process-box-settings
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam

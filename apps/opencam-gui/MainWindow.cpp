@@ -16,6 +16,7 @@
 #include "SetupPlacementPanel.hpp"
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
+#include "SnippetLibraryDialog.hpp"
 #include "StartHub.hpp"
 #include "ToolLibraries.hpp"
 #include "ToolLibrariesDialog.hpp"
@@ -41,6 +42,7 @@
 #include <ocam/document/Patterns.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectIo.hpp>
+#include <ocam/document/Snippets.hpp>
 #include <ocam/document/ToolpathCache.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -839,6 +841,9 @@ void MainWindow::createActions() {
     command("tools.fittingsLibrary", librariesCategory, tr("Turret Blocks and Tailstock Centres"),
             libraries->addAction(tr("Turret &Blocks and Tailstock Centres"), this,
                                  &MainWindow::showFittingsLibrary));
+    libraries->addSeparator();
+    command("tools.snippetLibrary", librariesCategory, tr("Snippet Library"),
+            libraries->addAction(tr("&Snippet Library"), this, &MainWindow::showSnippetLibrary));
 
     const QString viewCategory = tr("View");
     QMenu* viewMenu = menuBar()->addMenu(tr("&View"));
@@ -1019,6 +1024,9 @@ void MainWindow::createActions() {
                                            "them, copy tools and holders into the project and "
                                            "choose the default library")},
         {"tools.projectTools", QT_TR_NOOP("Edit the tools this project uses")},
+        {"tools.snippetLibrary",
+         QT_TR_NOOP("Your G-code templates for G-code inserts: new, edit, delete, duplicate, "
+                    "import and export")},
         {"tools.machineLibrary", QT_TR_NOOP("Your machine definitions: kinematics, travel, "
                                             "spindle, feeds and collision parts")},
         {"tools.workholdingLibrary", QT_TR_NOOP("Your vises: bodies from STEP files, the moving "
@@ -1041,6 +1049,8 @@ struct OperationEntry {
     const char* type;
     const char* label; ///< In menus.
     const char* name;  ///< Of the new operation.
+    /// A G-code insert's kind (issue #247): its "kind" parameter, and its own command.
+    const char* kind = nullptr;
 };
 struct OperationGroup {
     const char* title;
@@ -1157,6 +1167,23 @@ const std::vector<OperationGroup>& operationGroups() {
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Probe corner")},
           {"probe_check", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Feature check"),
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Feature check")}}},
+        // G-code put into the program between operations (issue #247, DL-0122).
+        {QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "G-code"),
+         QT_TRANSLATE_NOOP("ocam::gui::MainWindow",
+                           "Put something into the program between two operations: a stop, a "
+                           "dwell, a message, your own G-code, or a snippet from your library"),
+         {{"nc_insert", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Optional stop (M01)"),
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Optional stop"), "optional_stop"},
+          {"nc_insert", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Program stop (M00)"),
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Program stop"), "stop"},
+          {"nc_insert", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Dwell"),
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Dwell"), "dwell"},
+          {"nc_insert", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Comment or message"),
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Message"), "comment"},
+          {"nc_insert", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Raw G-code"),
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "G-code"), "raw"},
+          {"nc_insert", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "From snippet…"),
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Snippet"), "snippet"}}},
     };
     return groups;
 }
@@ -1171,14 +1198,17 @@ void MainWindow::createOperationActions() {
         for (const OperationEntry& e : group.entries) {
             const QString type = QString::fromLatin1(e.type);
             const QString name = tr(e.name);
+            const QString kind = e.kind ? QString::fromLatin1(e.kind) : QString();
             auto* a = new QAction(tr(e.label), this);
             a->setIconText(name); // on a pinned toolbar button
             // What the operation is for: in the menus, on a pinned button.
             const strategies::StrategyInfo* info = strategies::findStrategy(e.type);
             a->setToolTip(
                 formatToolTip(info ? trStrategy(info->description) : QString(), tr(e.label)));
-            connect(a, &QAction::triggered, this, [this, type, name] { addOperation(type, name); });
-            commands_.add(QStringLiteral("operation.") + type,
+            connect(a, &QAction::triggered, this,
+                    [this, type, name, kind] { addOperation(type, name, kind); });
+            commands_.add(QStringLiteral("operation.") + type +
+                              (kind.isEmpty() ? QString() : QLatin1Char('.') + kind),
                           tr("Add Operation: %1").arg(tr(group.title)), tr(e.label), a);
             actions.push_back(a);
             editActions_.push_back(a); // locked while simulating
@@ -2171,6 +2201,7 @@ void MainWindow::openProject(const QString& path) {
 }
 
 bool MainWindow::save() {
+    panel_->commitTyping(); // Ctrl+S with the focus in a field: what is typed is saved too
     if (!doc_->path()) {
         return saveAs();
     }
@@ -2187,6 +2218,7 @@ bool MainWindow::save() {
 }
 
 bool MainWindow::saveAs() {
+    panel_->commitTyping();
     QString path = QFileDialog::getSaveFileName(this, tr("Save project"),
                                                 QString::fromStdString(doc_->project().name) +
                                                     QStringLiteral(".ocam"),
@@ -2210,6 +2242,9 @@ bool MainWindow::saveAs() {
 }
 
 bool MainWindow::maybeSave() {
+    if (doc_ && panel_) {
+        panel_->commitTyping();
+    }
     if (!doc_ || !doc_->isModified()) {
         return true;
     }
@@ -2291,7 +2326,11 @@ void MainWindow::addSetup() {
     tree_->select({Selection::Kind::Setup, *Uuid::parse(added.at("id").get<std::string>())});
 }
 
-void MainWindow::addOperation(const QString& type, const QString& name) {
+void MainWindow::addOperation(const QString& type, const QString& name, const QString& kind) {
+    if (kind == QStringLiteral("snippet")) {
+        insertFromSnippet(); // the snippet chosen names it
+        return;
+    }
     std::optional<Uuid> setupId = currentSetupId();
     if (!setupId) {
         addSetup();
@@ -2300,17 +2339,69 @@ void MainWindow::addOperation(const QString& type, const QString& name) {
             return;
         }
     }
-    // The user's own starting values for this type (Edit > Preferences > Operation Defaults).
+    // The user's own starting values for this type (Edit > Preferences > Operation Defaults); an
+    // insert's kind.
+    Json parameters = operationDefaults(type.toStdString());
+    if (!kind.isEmpty()) {
+        parameters["kind"] = kind.toStdString();
+    }
     const Json added = runCommand("Add " + name.toStdString(), "operation.add",
                                   Json{{"setup", setupId->toString()},
                                        {"type", type.toStdString()},
                                        {"name", name.toStdString()},
-                                       {"parameters", operationDefaults(type.toStdString())}});
+                                       {"parameters", parameters}});
     if (added.is_null()) {
         return;
     }
     tree_->rebuild(doc_->project());
     tree_->select({Selection::Kind::Operation, *Uuid::parse(added.at("id").get<std::string>())});
+}
+
+void MainWindow::insertFromSnippet() {
+    SnippetLibraryDialog dialog(SnippetLibraryDialog::Mode::Choose, this);
+    if (dialog.exec() != QDialog::Accepted || !dialog.chosen()) {
+        return;
+    }
+    insertSnippet(*dialog.chosen());
+}
+
+void MainWindow::insertSnippet(const document::Snippet& snippet) {
+    std::optional<Uuid> setupId = currentSetupId();
+    if (!setupId) {
+        addSetup();
+        setupId = currentSetupId();
+        if (!setupId) {
+            return;
+        }
+    }
+    // The project keeps its own copy (DL-0122): added the first time, and left as it is after,
+    // when the project's copy is another version (its insert's page offers the library's).
+    Json commands = Json::array();
+    if (!doc_->project().findSnippet(snippet.id)) {
+        commands.push_back(Json{{"command", "snippet.add"},
+                                {"args", Json{{"fields", document::toJson(snippet)}}}});
+    }
+    commands.push_back(Json{{"command", "operation.add"},
+                            {"args", Json{{"setup", setupId->toString()},
+                                          {"type", std::string(document::kNcInsertType)},
+                                          {"name", snippet.name},
+                                          {"parameters", Json{{"kind", "snippet"},
+                                                              {"snippet", snippet.id},
+                                                              {"values", Json::object()}}}}}});
+    const Json done = runBatch("Add " + snippet.name, commands);
+    if (!done.is_object() || !done.contains("results") || done.at("results").empty() ||
+        !done.at("results").back().contains("id")) {
+        return;
+    }
+    tree_->rebuild(doc_->project());
+    tree_->select({Selection::Kind::Operation,
+                   *Uuid::parse(done.at("results").back().at("id").get<std::string>())});
+}
+
+void MainWindow::showSnippetLibrary() {
+    SnippetLibraryDialog dialog(SnippetLibraryDialog::Mode::Edit, this);
+    dialog.exec();
+    panel_->showSelection(tree_->selection()); // an insert's page offers a newer library copy
 }
 
 void MainWindow::deleteSelected() {

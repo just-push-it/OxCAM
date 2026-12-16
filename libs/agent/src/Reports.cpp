@@ -610,6 +610,7 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
         post::BackplotOptions plotOptions;
         plotOptions.lathe = lathe;
         plotOptions.machine = &machine; // rotary words give the tool axis
+        plotOptions.skip = out.rawText; // G-code inserts' own code: the user's (DL-0122)
         const auto plotted = post::backplot(out.gcode, plotOptions);
         double deviation = 0.0;
         // Lathe feeds per revolution at constant surface speed have no rpm to compare against.

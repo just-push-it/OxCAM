@@ -58,16 +58,18 @@ std::vector<LinkStep> operationLink(const LinkFrom& from, const LinkTo& to,
     std::vector<LinkStep> steps;
     const bool toolChange = to.tool != from.tool;
     if (toolChange) {
-        if (rules.indexAtHome && from.tool >= 0) {
-            steps.push_back({Kind::HomeZ}); // a turret clear of it all (DL-0067)
+        // A turret clear of it all (DL-0067); after raw G-code, from wherever it left the tool.
+        if ((rules.indexAtHome && from.tool >= 0) || from.unknown) {
+            steps.push_back({Kind::HomeZ});
         }
         steps.push_back({Kind::ToolChange});
     }
     const std::optional<IndexAngles> current = to.live ? std::nullopt : from.index;
     const bool reindex = to.index && to.index != current;
-    const bool homed = reindex && from.positioned && !toolChange && !to.live;
+    // Clear the part before turning it; after raw G-code, from wherever it left the tool.
+    const bool homed = !toolChange && ((reindex && from.positioned && !to.live) || from.unknown);
     if (homed) {
-        steps.push_back({Kind::HomeZ}); // clear the part before turning it
+        steps.push_back({Kind::HomeZ});
     }
     // The work offset is the caller's to compare: it is set on every tool change and whenever it
     // changes, so the step is always listed after a tool change, here.
@@ -80,7 +82,7 @@ std::vector<LinkStep> operationLink(const LinkFrom& from, const LinkTo& to,
 
     const Vec3 xy(to.start.x(), to.start.y(), kUnset);
     const Vec3 z(kUnset, kUnset, to.start.z());
-    const Kind last = toolChange || to.toolLength ? Kind::ToolLength : Kind::Rapid;
+    const Kind last = toolChange || to.toolLength || from.unknown ? Kind::ToolLength : Kind::Rapid;
     if (rules.latheApproach) {
         // Along Z first, unless that would go through the part (DL-0067).
         const bool homeFirst = toolChange && rules.indexAtHome;

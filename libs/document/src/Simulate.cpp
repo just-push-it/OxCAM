@@ -851,6 +851,12 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
         try {
             os.toolpath = toolpathOf(doc, setup, op, options, cancel, genRange);
             thisOp.report(0.5, {});
+            if (isNcInsert(op.type)) {
+                // An NC insert (DL-0122): nothing moves or cuts, and raw G-code is not
+                // simulated. A dwell's time is in its toolpath, for the timeline.
+                finished(std::move(os));
+                continue;
+            }
             if (op.type == "spindle_transfer") {
                 // The sub-spindle takes hold (ADR-0007): nothing is cut. Z2's moves are checked
                 // in the sub-spindle setup's simulation, where they lead.
@@ -1092,8 +1098,8 @@ void carryEarlierSetups(const Document& doc, const Setup& setup, sim::Stock& sto
         // Every copy of its pattern folders too (DL-0121).
         for (const MachiningStep& step : machiningSteps(doc, *source)) {
             const Operation& op = source->operations[step.operation];
-            if (!op.enabled) {
-                continue;
+            if (!op.enabled || isNcInsert(op.type)) {
+                continue; // an NC insert cuts nothing (DL-0122)
             }
             cancel.throwIfCancelled();
             try {
@@ -1675,6 +1681,22 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
         os.instance = step.transform;
         os.inputKey = keys[i + 1];
         os.stockAfter = current;
+        if (isNcInsert(op.type)) {
+            // An NC insert (DL-0122): nothing moves or cuts, and raw G-code is not simulated
+            // (nor checked for collisions). A dwell's time is in its toolpath, for the timeline.
+            try {
+                os.toolpath = toolpathOf(doc, *setup, op, options, cancel, genRange);
+            } catch (const OperationCancelled&) {
+                throw;
+            } catch (const Error& e) {
+                os.error = e.what();
+            }
+            out.operations.push_back(std::move(os));
+            if (options.operationDone) {
+                options.operationDone(out);
+            }
+            continue;
+        }
         try {
             os.toolpath = toolpath::expandCycles(
                 stepToolpath(toolpathOf(doc, *setup, op, options, cancel, genRange), step));
@@ -1831,6 +1853,10 @@ StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const 
         ProgressRange range(
             progress, static_cast<double>(i - from) / static_cast<double>(earlier.size() - from),
             static_cast<double>(i + 1 - from) / static_cast<double>(earlier.size() - from));
+        if (isNcInsert(op.type)) {
+            keep(i + 1, out); // an NC insert cuts nothing (DL-0122)
+            continue;
+        }
         try {
             auto tp = std::make_shared<const toolpath::Toolpath>(
                 stepToolpath(*cachedToolpath(doc, setup, op, cancel, range), earlier[i]));

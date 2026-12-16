@@ -31,6 +31,37 @@
         "additionalProperties": false
       }
     },
+    "snippets": {
+      "description": "Snippets the G-code inserts use (DL-0122): copies from the user's snippet library.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "text"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "text": { "type": "string" },
+          "machine_specific": { "type": "boolean" },
+          "modified": { "type": "string" },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["key"],
+              "properties": {
+                "key": { "type": "string" },
+                "label": { "type": "string" },
+                "type": { "enum": ["text", "number"] },
+                "default": { "type": "string" }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "setups": { "type": "array", "items": { "$ref": "#/definitions/setup" } },
     "sketches": {
       "description": "Boundary sketches (DL-0105): 2D sketches on a plane whose closed profiles are machining boundaries.",

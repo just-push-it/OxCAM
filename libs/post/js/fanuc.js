@@ -326,7 +326,12 @@ export class FanucMill {
             `another coolant for the operation`);
     }
     let on = this.coolantsOn ?? [];
-    if (want.length === 0 || on.some((c) => !want.includes(c))) {
+    // After a stop or raw code, what may still be on (null: anything): off first unless it is
+    // all wanted.
+    const unsure = this.coolantsUnsure;
+    this.coolantsUnsure = undefined;
+    const mayBeOn = unsure === undefined ? on : unsure;
+    if (want.length === 0 || mayBeOn === null || mayBeOn.some((c) => !want.includes(c))) {
       out.block(this.coolantCodes.off);
       on = [];
     }
@@ -453,6 +458,71 @@ export class FanucMill {
     out.block("G4", this.dwellInMilliseconds
                       ? `P${this.formats.whole.format(i.seconds * 1000)}`
                       : "X" + this.formats.dwell.format(i.seconds));
+  }
+
+  // -- G-code inserts (DL-0122) ---------------------------------------------------------------
+
+  /// A program stop (M00) or optional stop (M01), its message as a comment before it. Most
+  /// controls stop the spindle and the coolant at M00, and at M01 with the optional stop switch
+  /// on: the NC program turns them on again before the next cut. The coolants that were on may
+  /// be on or off after it (the switch off): the next coolant instruction turns off those it does
+  /// not want and turns on those it wants.
+  stop(i) {
+    this.flushPending();
+    if (i.message) {
+      out.comment(i.message);
+    }
+    out.block(i.optional ? "M01" : "M00");
+    this.coolantStopped();
+  }
+
+  /// The coolants on may have stopped (M00, M01): `coolantsUnsure` are those that may still be on.
+  coolantStopped() {
+    if (this.coolantsUnsure === undefined) {
+      this.coolantsUnsure = this.coolantsOn ?? [];
+    }
+    this.coolantsOn = [];
+  }
+
+  /// Raw G-code: each line a block of its own, as typed, numbered as the post's own blocks (a line
+  /// starting with "/" as a block to skip). After it nothing is known of the control's modes:
+  /// the engine calls forgetModes() next, which is not left out of the verification as this is.
+  raw(i) {
+    this.flushPending();
+    for (const line of i.text.split("\n")) {
+      const text = line.trim();
+      if (text === "") {
+        continue;
+      }
+      if (text.startsWith("/")) {
+        out.skippable(text.substring(1).trim());
+      } else {
+        out.block(text);
+      }
+    }
+  }
+
+  /// After code the post did not write (the engine calls it after `raw`): the safe start block
+  /// again (plane, units, compensation and cycles off, absolute, feed per minute), and every
+  /// modal word written again. The NC program states the work offset, tool, tool length, spindle
+  /// and coolant before the next cut; any coolant may be on (coolantsUnsure null), so the next
+  /// coolant instruction turns them off first.
+  forgetModes() {
+    out.block(this.safeStart);
+    for (const [code, plane] of [["G17", "XY"], ["G18", "ZX"], ["G19", "YZ"]]) {
+      if (this.safeStart.split(" ").includes(code)) {
+        this.plane = plane;
+      }
+    }
+    this.motion = null;
+    this.axisWords.forEach((w) => w.reset());
+    Object.values(this.rotaryWords).forEach((w) => w.reset());
+    this.lastFeed = null;
+    this.inverseTimeMode = false;
+    this.activeCycle = null;
+    this.coolantsOn = [];
+    this.coolantsUnsure = null;
+    this.rpm = 0;
   }
 
   cycle(i) {
@@ -1008,6 +1078,20 @@ export class FanucLathe extends FanucMill {
     this.motion = null;
     this.axisWords.forEach((w) => w.reset());
     this.rotaryWords.C.reset();
+  }
+
+  /// After raw G-code: polar and cylindrical interpolation off, with the post's own blocks for
+  /// them, before the safe start. The raw code may have left either on, and in them X and Y mean
+  /// something else (in Haas's G112 X is a radius); a home move in G112 is an alarm on a Haas.
+  forgetModes() {
+    for (const off of [this.polarOff, this.wrapOff]) {
+      if (off) {
+        for (const block of off.split("|")) out.block(block.trim());
+      }
+    }
+    this.polarMode = false;
+    this.wrapRadius = 0;
+    super.forgetModes();
   }
 
   /// A driven tool on: feed per minute (the part stands still, so per revolution means nothing),

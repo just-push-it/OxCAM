@@ -525,6 +525,10 @@ void MainWindowProbe::selectOperationById(const Uuid& id) {
     w_.tree_->select({Selection::Kind::Operation, id});
 }
 
+void MainWindowProbe::insertSnippet(const document::Snippet& snippet) {
+    w_.insertSnippet(snippet);
+}
+
 PropertyPanel* MainWindowProbe::propertyPanel() const {
     return w_.panel_;
 }
