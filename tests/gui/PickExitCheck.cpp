@@ -15,8 +15,10 @@
 #include <QAction>
 #include <QApplication>
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFileInfo>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMouseEvent>
@@ -28,6 +30,7 @@
 #include <cstdio>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ocam::gui {
@@ -91,7 +94,8 @@ void click(QWidget* widget, const QPoint& at) {
 
 class PickExit {
 public:
-    explicit PickExit(MainWindow& window) : w_(window), probe_(window) {}
+    PickExit(MainWindow& window, QString screenshots)
+        : w_(window), probe_(window), screenshots_(std::move(screenshots)) {}
 
     int run() {
         view_ = probe_.view();
@@ -103,6 +107,9 @@ public:
         }
         view_->snapView(V3d_Zpos, false);
         wait(200);
+        if (!screenshots_.isEmpty()) {
+            return shots();
+        }
         openContourThenTab();
         outlineThenHeights();
         panelClickKeepsPicking();
@@ -368,8 +375,47 @@ private:
                   QStringLiteral("pocket: the view's selection is empty"));
     }
 
+    /// Saves the window (the view drawn in) next to the --screenshot-window file, as
+    /// <name>_<state>.png.
+    void save(const QString& state) {
+        wait(500);
+        const QFileInfo base(screenshots_);
+        const QString file =
+            base.dir().filePath(base.completeBaseName() + QLatin1Char('_') + state + ".png");
+        c_.expect(test::grabWithView(w_, *view_).save(file), QStringLiteral("saved ") + file);
+    }
+
+    /// The states for the pull request's before and after pictures, the same steps on any
+    /// build: no check of what picking does.
+    int shots() {
+        // An open contour of two edges being picked, then the Heights tab and back.
+        if (!add("contour2d") || !showTab(QStringLiteral("geometry")) || !pressSelect() ||
+            !openMode()) {
+            std::printf("FAIL: Select and Open on a new 2D contour\n");
+            return 2;
+        }
+        clickView(front_);
+        clickView(right_);
+        save(QStringLiteral("1_picking"));
+        showTab(QStringLiteral("heights"));
+        save(QStringLiteral("2_heights"));
+        showTab(QStringLiteral("geometry"));
+        save(QStringLiteral("3_geometry_again"));
+        // Not picking: a face selected in the view, then a click on the project tree.
+        panel_->stopGeometryPick();
+        wait(300);
+        clickView(top_);
+        save(QStringLiteral("4_face_selected"));
+        clickTree();
+        save(QStringLiteral("5_tree_clicked"));
+        std::printf("pick exit screenshots: %d failed\n", c_.failed());
+        std::fflush(stdout);
+        return c_.failed() == 0 ? 0 : 8;
+    }
+
     MainWindow& w_;
     MainWindowProbe probe_;
+    QString screenshots_; ///< --screenshot-window: save the states instead of checking.
     OcctView* view_ = nullptr;
     PropertyPanel* panel_ = nullptr;
     std::optional<Uuid> outline_; ///< The contour of outlineThenHeights.
@@ -378,8 +424,8 @@ private:
 
 } // namespace
 
-int checkPickExit(MainWindow& window) {
-    return PickExit(window).run();
+int checkPickExit(MainWindow& window, const QString& screenshots) {
+    return PickExit(window, screenshots).run();
 }
 
 } // namespace ocam::gui

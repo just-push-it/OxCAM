@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <QString>
+
 namespace ocam::gui {
 
 class MainWindow;
@@ -23,7 +25,10 @@ class MainWindow;
 ///   selection is empty;
 /// - a pocket: a face picked, then the Heights tab, then a face picked and the tree clicked: the
 ///   faces are kept and picking is off.
+/// With `screenshots` (--screenshot-window <png>) it checks nothing: it takes an open contour
+/// through the Heights tab and back, then a selected face through a click on the tree, and saves
+/// the window at each state next to that file, for before and after pictures.
 /// Returns the exit code: 0 when every check passed; each check is printed.
-int checkPickExit(MainWindow& window);
+int checkPickExit(MainWindow& window, const QString& screenshots);
 
 } // namespace ocam::gui

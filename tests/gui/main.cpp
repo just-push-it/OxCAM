@@ -269,7 +269,8 @@
 //   --pick-exit-test                with --smoke-test of the sample project: leaving the Geometry
 //                                   tab or clicking the tree ends geometry picking as Done does;
 //                                   a click outside the view clears its selection (#275)
-//                                   (PickExitCheck)
+//                                   (PickExitCheck). With --screenshot-window <png>, saves the
+//                                   window at each state next to it instead of checking
 //   --tree-stock-test               with --smoke-test of the sample project: the project tree
 //                                   shows how far each operation's in-process stock has got
 //                                   (ready, computing, waiting) and the setup's progress during
@@ -10333,7 +10334,9 @@ int main(int argc, char** argv) {
                     return;
                 }
                 if (parser.isSet(pickExitTestOption)) {
-                    QApplication::exit(ocam::gui::checkPickExit(window));
+                    QApplication::exit(ocam::gui::checkPickExit(
+                        window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                               : QString()));
                     return;
                 }
                 if (parser.isSet(treeStockTestOption)) {
