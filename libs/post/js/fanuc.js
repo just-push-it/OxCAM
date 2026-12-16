@@ -1092,6 +1092,14 @@ export class FanucLathe extends FanucMill {
     this.polarMode = false;
     this.wrapRadius = 0;
     super.forgetModes();
+    // The safe start's feed mode: a move with the spindle stopped selects per minute again.
+    const words = this.safeStart.split(" ");
+    if (words.includes(this.feedPerRevolution)) {
+      this.feedPerRev = true;
+    } else if (words.includes(this.feedPerMinute)) {
+      this.feedPerRev = false;
+    }
+    this.stoppedFeeds = false;
   }
 
   /// A driven tool on: feed per minute (the part stands still, so per revolution means nothing),
