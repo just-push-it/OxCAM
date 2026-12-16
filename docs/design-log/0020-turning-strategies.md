@@ -87,10 +87,17 @@ preset, or whose preset lacks the speed or (except for threading, which feeds by
 feed, fails to generate with a message naming the tool. New tools get a starting preset,
 "Default (check before use)", that the user checks against the insert vendor's data.
 
-- spindle = min(vc / (π · d_stock), limit);
+- with constant surface speed (G96 with a G50 limit, on by default): spindle =
+  min(vc / (π · d_stock), limit) to start, the rpm rising towards the axis up to the limit;
+- at a constant rpm (G97: constant surface speed off, and always for threads): spindle = the
+  operation's Spindle speed, exactly as set. The cutting speed and the limit are not used, and
+  the editor does not show them. A Spindle speed of 0 refuses to generate, naming it (ADR-0004);
 - cut feed = f · spindle.
 
-Constant surface speed (G96 with a G50 limit) is on by default. Threads always use constant rpm.
+Earlier versions turned a constant rpm at min(vc / (π · d_stock), limit). A project from one opens
+with each such operation's Spindle speed set to that value, rounded to a whole rpm, and says so;
+an operation without what that needs keeps 0 and is refused until it is set. Projects saved now
+always carry the field, so only those files are filled in.
 
 ## Sources
 

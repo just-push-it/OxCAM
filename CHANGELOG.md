@@ -8,6 +8,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Turning: a constant rpm is the Spindle speed you set** (#266 follow-up). With **Constant
+  surface speed** off, a turning operation's Cutting tab has a **Spindle speed (rpm)** in place
+  of the Spindle limit, and the spindle turns at exactly that (G97), the feeds per revolution at
+  it. The Cutting speed is not shown then: it no longer counts. Threading is always at a
+  constant rpm, so its page has the Spindle speed and neither Constant surface speed nor the
+  limit. With Constant surface speed on, the page shows Cutting speed, Constant surface speed
+  and Spindle limit, and the "Spindle speed" text under them is gone. A Spindle speed of 0 is
+  refused when generating, naming it, and one above the machine's Spindle max is refused like
+  the limit. Projects of earlier versions open with each such operation's Spindle speed set to
+  the speed they turned at (the cutting speed on the stock's diameter, at most the limit),
+  said in the "Check these operations" note
 - Wrapped contours cut a barrel cam's whole track (#274). A groove's faces or one of its rims is
   followed all the way round at every step down, where it was plunged at two spots: each
   selection is unrolled at the radius it is drawn at and the passes keep their angles down to
@@ -46,6 +57,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   tooling); options for optional stops, the end position, repeating the program (M30 L), cutter
   compensation (MASSO's Advanced portfolio) and coolants on auxiliary outputs. See
   docs/posts/masso-g3.md
+- **Geometry picking ends where you leave it** (#275). On any operation that picks geometry
+  (2D contour, pocket, chamfer, wrapped contour, drilling…), leaving the **Geometry** tab ends
+  picking as **Done** does: what was picked is kept, an open contour being picked is finished
+  (dropped when it has no edges) and the prompt goes; coming back to the tab does not start it
+  again. A click outside the 3D view (the project tree, a menu, a dialog…) does the same, and
+  clears the view's selection, so no faces or edges stay highlighted there. A click in the
+  property panel clears the selection but leaves picking on; clicks in the view change neither.
 - **G-code inserts** (DL-0122): a new **G-code** group puts something into the program between
   two operations: an **optional stop** (M01) or **program stop** (M00) with a message for the
   operator, a **dwell**, a **comment**, **raw G-code** written exactly as typed, or a **snippet**
@@ -58,6 +76,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   post with no handler for an insert refuses to post rather than leave it out. NC program
   version 10 adds the `stop` and `raw` instructions. Agents: `snippet.add`, `snippet.set` and
   `snippet.remove`, and `operation.add` with type `nc_insert` (#247)
+- **Turning: the spindle limit is on the Cutting tab** (#266). Every turning operation's
+  **Constant surface speed** and **Spindle limit (rpm)** moved from the Settings tab to the
+  Cutting tab, under the cutting speed, with a **Spindle speed** row saying what they come to:
+  with constant surface speed (G96) the rpm rises towards the axis, capped at the limit below the
+  diameter it shows; without it (G97, and always for threading) the cutting speed at the stock's
+  diameter, capped at the limit. Saved values, toolpaths and programs are unchanged. A Spindle
+  limit above the machine's **Spindle max** (or a sub-spindle setup's highest speed) is now
+  refused when generating, naming both values, instead of being posted as set; the row says so
+  first
 - On a rotary operation's Heights tab, the **Front** and **Back** rings are labelled like the
   heights: white text on a box in the ring's colour, with the limit's position ("Front 12.500"),
   so they read over the model and the dashed lines (#272)
