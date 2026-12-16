@@ -190,7 +190,10 @@ int cycleMotion(GMeaning m) {
     }
 }
 
-/// "12.1" -> 121; nullopt for anything but a code of at most one decimal.
+/// The largest G code a dialect can name, in tenths (G9999.9): every code fits an int.
+constexpr int kMaxCodeTenths = 99999;
+
+/// "12.1" -> 121; nullopt for anything but a code of at most one decimal, up to G9999.9.
 std::optional<int> parseCodeKey(const std::string& key) {
     double value = 0.0;
     std::string text = key;
@@ -201,7 +204,7 @@ std::optional<int> parseCodeKey(const std::string& key) {
         return std::nullopt;
     }
     const double tenths = value * 10.0;
-    if (std::abs(tenths - std::round(tenths)) > 1e-6) {
+    if (tenths > kMaxCodeTenths || std::abs(tenths - std::round(tenths)) > 1e-6) {
         return std::nullopt;
     }
     return static_cast<int>(std::lround(tenths));
@@ -397,6 +400,10 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
         auto has = [&](char c) {
             return w.contains(c);
         };
+        // A word anywhere in the block, G and M included: what a code's `with` asks for.
+        auto inBlock = [&](char c) {
+            return std::ranges::any_of(words, [c](const Word& word) { return word.letter == c; });
+        };
 
         bool home = false;
         bool dwell = false;
@@ -407,15 +414,18 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
         bool spindleLimit = false;
         const BackplotDialect& dialect = options.dialect;
         for (double g : gs) {
-            const int code = static_cast<int>(std::lround(g * 10.0)); // 54.1 -> 541
-            const auto rule = dialect.codes.find(code);
+            const double tenths = g * 10.0; // 54.1 -> 541
+            const auto rule = std::abs(tenths) <= kMaxCodeTenths
+                                  ? dialect.codes.find(static_cast<int>(std::lround(tenths)))
+                                  : dialect.codes.end();
             if (rule == dialect.codes.end()) {
                 result.warnings.push_back(fmt::format("line {}: G{} ignored", lineNo, g));
                 continue;
             }
             const std::vector<GMeaning>& meanings =
-                rule->second.withWord == 0 || has(rule->second.withWord) ? rule->second.meanings
-                                                                         : rule->second.otherwise;
+                rule->second.withWord == 0 || inBlock(rule->second.withWord)
+                    ? rule->second.meanings
+                    : rule->second.otherwise;
             for (const GMeaning meaning : meanings) {
                 if (const int cycle = cycleMotion(meaning); cycle != 0) {
                     motion = cycle;
@@ -555,9 +565,6 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
                 w['Y'] = w['C'];
                 w.erase('C');
             }
-            if (polarRadial && has('X')) {
-                w['X'] *= 2.0; // read as a lathe's X below
-            }
         }
         for (int m : ms) {
             if (m == 6 && has('T')) {
@@ -604,8 +611,11 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
             if (!has(letter)) {
                 return current;
             }
-            const double v =
-                toMm(w[letter], unit) * (options.dialect.diameter && letter == 'X' ? 0.5 : 1.0);
+            // X is a diameter where the dialect says so, but a radius in polar interpolation
+            // that reads it as one.
+            const bool xDiameter =
+                options.dialect.diameter && letter == 'X' && !(polar && polarRadial);
+            const double v = toMm(w[letter], unit) * (xDiameter ? 0.5 : 1.0);
             return absolute ? v : current + v;
         };
         bool hasRotary = false;

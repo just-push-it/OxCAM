@@ -125,8 +125,10 @@ Raw code of [G-code inserts](nc-program.md#g-code-inserts) is not read: it is th
 
 The built-in posts are the `*.js` files of the `posts` folder of OxCAM's data folder: an installed
 OxCAM's `share/oxcam` (next to its `bin`), or a build tree's `share/oxcam`, which the build copies
-from the source [data/](../../data). Nothing about them is compiled in: adding a file there adds a
-built-in post, deleting one takes it away. A post's id is its manifest's `id` (the built-in files
+from the source [data/](../../data). Nothing about them is compiled in: in an installed OxCAM,
+adding a file to `share/oxcam/posts` adds a built-in post and deleting one takes it away. In a
+build tree, add or remove the file in the source `data/posts` and build again: the build makes
+its `share/oxcam` the same as `data/`, so a file changed or added only there is lost. A post's id is its manifest's `id` (the built-in files
 are named `<id>.js`), and the posts are listed by id. A post that does not load, or a missing data
 folder, is an error naming the file or the places looked in.
 

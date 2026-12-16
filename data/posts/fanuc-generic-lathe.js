@@ -7,7 +7,7 @@
 // machine builder, so they are options here, and are empty until you set them for your machine. A post for your control can give them.
 // Sources: ISO 6983-1; Fanuc-style lathe programming manuals (syntax facts only); DL-0022.
 
-import { FanucLathe, latheVerify } from "oxcam:fanuc";
+import { FanucLathe, latheVerify, verifyDialect } from "oxcam:fanuc";
 
 export const manifest = {
   id: "fanuc-generic-lathe",
@@ -19,7 +19,20 @@ export const manifest = {
   arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
   cycles: ["tap", "tap_left"],
   multiAxis: "tcp",
-  verify: latheVerify,
+  // Read back as a Fanuc-style lathe, plus the codes the live tap, left-hand tap, polar and
+  // cylindrical options are often set to, which code set A leaves free: G95 with a Z a live tap
+  // along Z (feed per revolution without one), G186 and G184 taps along Z, G195/G196 live taps
+  // across the part, G107 cylindrical interpolation (Y a length on a cylinder of radius R) and
+  // G112/G113 polar interpolation (X a radius). The table is fixed: codes or letters set
+  // otherwise need a post of your own that declares them (docs/posts/writing-posts.md).
+  verify: verifyDialect(latheVerify, {
+    codes: {
+      "95": { with: "Z", then: "tap", else: "feed_per_rev" },
+      "186": "tap", "184": "tap", "195": "tap_radial", "196": "tap_radial",
+      "107": "cylindrical_y",
+      "112": ["polar", "polar_x_radius"], "113": "polar_off",
+    },
+  }),
   workOffsets: [{ from: 1, to: 6, code: "G{}", start: 54, name: "Standard" }],
   subSpindle: true,
 };

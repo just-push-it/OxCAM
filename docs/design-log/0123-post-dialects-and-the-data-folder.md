@@ -84,7 +84,10 @@ None.
 ## Known limitations
 
 - The dialect is the manifest's, fixed when the post loads. A post whose options change the codes
-  it writes (the generic lathe's polar and live tap codes) is read back with its declared codes;
-  a user who sets other codes there makes a post of their own that declares them.
+  it writes (the generic lathe's polar and live tap codes) is read back with its declared codes:
+  the generic lathe declares Fanuc's and the codes those options are often set to (G95 with a Z,
+  G184/G186, G195/G196, G107, G112/G113, as the reader knew them before), which code set A leaves
+  free. A user who sets other codes, or other letters for polar Y and the cylinder, makes a post
+  of their own that declares them.
 - The fittings' seats, mounts and sizes are still in C++: a fitting file format with them would
   let a built-in fitting be added as a file too.

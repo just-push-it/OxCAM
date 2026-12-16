@@ -833,10 +833,18 @@ const std::vector<Machine>& loadedBuiltins() {
         const std::filesystem::path folder = dataPath("machines");
         std::vector<std::filesystem::path> files;
         std::error_code ec;
-        for (const auto& item : std::filesystem::directory_iterator(folder, ec)) {
-            if (item.is_regular_file(ec) && item.path().extension() == ".json") {
-                files.push_back(item.path());
+        for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end;
+             it.increment(ec)) {
+            std::error_code entry; // a file that cannot be looked at is not a machine
+            if (it->is_regular_file(entry) && it->path().extension() == ".json") {
+                files.push_back(it->path());
             }
+        }
+        if (ec) {
+            const std::u8string text = folder.u8string();
+            throw Error(ErrorCode::Io,
+                        fmt::format("cannot read the built-in machines in {}: {}",
+                                    std::string(text.begin(), text.end()), ec.message()));
         }
         std::sort(files.begin(), files.end());
         std::vector<Machine> out;

@@ -34,9 +34,16 @@ std::vector<PostFile> loadPostFolder(const std::filesystem::path& folder,
         throw Error(ErrorCode::Io, fmt::format("the post folder {} is missing", text(folder)));
     }
     std::vector<std::filesystem::path> files;
-    for (const auto& item : std::filesystem::directory_iterator(folder, ec)) {
-        if (item.is_regular_file(ec) && item.path().extension() == ".js") {
-            files.push_back(item.path());
+    for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end;
+         it.increment(ec)) {
+        if (it->path().extension() != ".js") {
+            continue;
+        }
+        std::error_code entry; // one file's, apart from the folder's
+        if (it->is_regular_file(entry)) {
+            files.push_back(it->path());
+        } else if (entry) {
+            problem(fmt::format("{}: cannot read it: {}", text(it->path()), entry.message()));
         }
     }
     if (ec) {

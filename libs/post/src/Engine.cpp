@@ -1152,7 +1152,14 @@ std::optional<BackplotOptions> backplotOptionsFor(const PostManifest& manifest,
     BackplotOptions options;
     options.dialect = *manifest.verify;
     options.machine = machine;
-    options.lathe = machine ? machine->isLathe() : manifest.verify->diameter;
+    // Without a machine, the post's: a lathe when every kinematics it declares is a lathe's. A
+    // post for mills and lathes alike reads as a mill; give it the machine to read it as a lathe.
+    options.lathe =
+        machine ? machine->isLathe()
+                : !manifest.machines.empty() &&
+                      std::ranges::all_of(manifest.machines, [](const std::string& id) {
+                          return id == ocam::machine::toString(ocam::machine::Kinematics::Lathe2);
+                      });
     return options;
 }
 

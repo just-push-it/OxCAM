@@ -67,10 +67,21 @@ export const latheVerify = {
   },
 };
 
+// One spelling of each code, so "G1", "1" and "01" change the same rule: the number as JavaScript
+// writes it ("12.1"), or the key as it is when it is not a number (the reader reports it).
+function codeKeys(codes = {}) {
+  const out = {};
+  for (const [key, value] of Object.entries(codes)) {
+    const number = String(key).replace(/^[Gg]/, "");
+    out[/^\d+(\.\d+)?$/.test(number) ? String(Number(number)) : key] = value;
+  }
+  return out;
+}
+
 /// `base` with `changes`: `diameter` and `toolWord` as `changes` gives them, and its `codes` over
-/// the base's (a code set to null is taken out).
+/// the base's (a code set to null is taken out). "G1", "1" and "01" are the same code.
 export function verifyDialect(base, changes = {}) {
-  return { ...base, ...changes, codes: { ...base.codes, ...(changes.codes ?? {}) } };
+  return { ...base, ...changes, codes: { ...codeKeys(base.codes), ...codeKeys(changes.codes) } };
 }
 
 const CYCLE_CODES = {

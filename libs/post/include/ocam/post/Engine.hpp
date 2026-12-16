@@ -161,7 +161,8 @@ int lastWorkOffset(const PostManifest& manifest);
 std::string describeWorkOffsets(const PostManifest& manifest);
 
 /// How to read a program the post wrote back, to verify it (backplot()): its dialect, and the
-/// machine's geometry. nullopt when the post declares no dialect.
+/// machine's geometry. Without a machine, a lathe's when every machine the post declares is a
+/// lathe. nullopt when the post declares no dialect.
 std::optional<BackplotOptions> backplotOptionsFor(const PostManifest& manifest,
                                                   const machine::Machine* machine);
 

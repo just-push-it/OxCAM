@@ -138,7 +138,17 @@ export default class {}
     // The name of oxcam:fanuc's lathe dialect, from before posts declared their own.
     REQUIRE(m.verify);
     CHECK(m.verify->diameter);
-    CHECK(*m.verify == *builtinPost("fanuc-generic-lathe").manifest().verify);
+    // The generic lathe reads that and the codes its options are often set to (G112, polar).
+    const BackplotDialect& generic = *builtinPost("fanuc-generic-lathe").manifest().verify;
+    CHECK(generic.diameter == m.verify->diameter);
+    CHECK(generic.toolWord == m.verify->toolWord);
+    for (const auto& [code, rule] : m.verify->codes) {
+        CAPTURE(code);
+        REQUIRE(generic.codes.contains(code));
+        CHECK(generic.codes.at(code) == rule);
+    }
+    CHECK(generic.codes.contains(1120));
+    CHECK_FALSE(m.verify->codes.contains(1120));
 }
 
 TEST_CASE("a post runs its handlers over the program in order") {
