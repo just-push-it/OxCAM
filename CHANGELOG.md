@@ -40,6 +40,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Lathe simulation: a thread turned before a live tool mills no longer shows as gouged from that
+  operation on, and no longer counts in the final comparison's gouge volume. A real gouge the
+  milling makes still shows (#292).
 - A lathe chuck's hard jaw set can hold the stock deeper than the step's stop: the field, now
   **Offset from stop face** (soft jaws: **Offset from bore floor**), takes negative values, the
   stock that far in past the stop, into the jaws, the chuck and its bore. How deep it can go is
@@ -61,6 +64,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   linked as on the milling pages: typing a cutting speed sets the Spindle speed to the whole rpm
   it comes to, and typing an rpm shows its cutting speed. Only the Spindle speed is saved, and
   G97 S is exactly it
+- Built-in posts for the **MASSO G3** controller (#248): `masso-g3-mill` for 3-axis mills and
+  routers, a 4th axis and 5-axis trunnions (A and B, machine positions with G93), and
+  `masso-g3-lathe` for MASSO's lathe mode (X and Z, G96 with its RPM limit, G95, G32 threads).
+  They write only the codes MASSO documents and refuse what it has none for (tapping, live
+  tooling); options for optional stops, the end position, repeating the program (M30 L), cutter
+  compensation (MASSO's Advanced portfolio) and coolants on auxiliary outputs. See
+  docs/posts/masso-g3.md
 - **Geometry picking ends where you leave it** (#275). On any operation that picks geometry
   (2D contour, pocket, chamfer, wrapped contour, drilling…), leaving the **Geometry** tab ends
   picking as **Done** does: what was picked is kept, an open contour being picked is finished
@@ -98,6 +108,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   operation's stock is ready, and an operation's tooltip says "In-process stock: Ready",
   "Computing…" or "Waiting (operation 6 of 14)". After an edit only the operations it changed go
   back. Warnings and errors keep their icons (#251)
+- **Orbiting the 3D view** is a turntable (#254): a left drag turns about the point under the
+  cursor, marked while you drag, and the view no longer tips over. Across turns about the view's
+  up, and up or down tilts, stopping at straight down or straight up. The up is the one the
+  standard views use: the setup's WCS Z on a mill, the machine's vertical on a lathe and in the
+  simulation, the tool axis after selecting an operation turned the view to it. Starting over
+  empty space turns about the middle of the view. **Preferences > General > Orbit: Free** gives
+  the old trackball
 
 ## 0.4.0
 
