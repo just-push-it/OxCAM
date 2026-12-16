@@ -33,6 +33,7 @@
 #include <AIS_Point.hxx>
 #include <AIS_TextLabel.hxx>
 #include <AIS_ViewCube.hxx>
+#include <Bnd_Box.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <NCollection_List.hxx>
 #include <Prs3d_Drawer.hxx>
@@ -451,6 +452,27 @@ std::optional<Vec3> OcctViewProbe::surfacePoint(const QPoint& position) {
         return Vec3(at.X(), at.Y(), at.Z());
     }
     return std::nullopt;
+}
+
+std::optional<std::pair<Vec3, Vec3>> OcctViewProbe::shownBox() const {
+    if (!v_.view_) {
+        return std::nullopt;
+    }
+    const Bnd_Box box = v_.view_->View()->MinMaxValues(false);
+    if (box.IsVoid()) {
+        return std::nullopt;
+    }
+    double x0 = 0.0, y0 = 0.0, z0 = 0.0, x1 = 0.0, y1 = 0.0, z1 = 0.0;
+    box.Get(x0, y0, z0, x1, y1, z1);
+    return std::pair(Vec3(x0, y0, z0), Vec3(x1, y1, z1));
+}
+
+std::pair<Vec3, Vec3> OcctViewProbe::sightLine(const QPoint& position) {
+    v_.ensureViewer();
+    const NCollection_Vec2<int> p = v_.devicePoint(QPointF(position));
+    double x = 0.0, y = 0.0, z = 0.0, dx = 0.0, dy = 0.0, dz = 0.0;
+    v_.view_->ConvertWithProj(p.x(), p.y(), x, y, z, dx, dy, dz);
+    return {Vec3(x, y, z), Vec3(dx, dy, dz).normalized()};
 }
 
 bool OcctViewProbe::simulationShown() const {

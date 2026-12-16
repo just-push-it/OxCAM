@@ -87,7 +87,11 @@ int checkOrbit(MainWindow& window, const QString& screenshot) {
     bool saved = false;
     // Drags in the view as it shows now: `name` says where. `wantUp`: the up the orbit must keep
     // there, besides the view cube's top.
-    const auto orbit = [&](const QString& name, std::optional<Vec3> wantUp) {
+    // `pickable`: a model shows near the middle (not in the simulation, whose stock cannot be
+    // picked).
+    int fromInside = 0;
+    int fromOutside = 0;
+    const auto orbit = [&](const QString& name, std::optional<Vec3> wantUp, bool pickable) {
         const Vec3 up = v.cubeAxesInView().col(2).normalized();
         expect((v.orbitUp() - up).norm() < 1e-6,
                name + QStringLiteral(": the orbit keeps %1 up, the view cube's top %2")
@@ -125,7 +129,9 @@ int checkOrbit(MainWindow& window, const QString& screenshot) {
                 }
             }
         }
-        if (on) {
+        if (pickable) {
+            expect(on.has_value(), name + QStringLiteral(": a model shows near the middle"));
+        } else if (on) {
             std::printf("%s: a model or machine part shows near the middle\n",
                         name.toUtf8().constData());
         } else {
@@ -187,8 +193,36 @@ int checkOrbit(MainWindow& window, const QString& screenshot) {
                name + QStringLiteral(": its marker shows at the centre while dragging"));
         expect(!v.orbitMarker(), name + QStringLiteral(": and is gone when let go"));
 
-        // A long drag down stops at straight down, and turns back as soon as the mouse does.
+        // A drag straight across turns about the up, half a turn per view's shorter side, and
+        // keeps the tilt.
         const int side = std::min(size.width(), size.height());
+        {
+            const Vec3 from = v.viewDirection();
+            worstRoll = 0.0;
+            lowestUp = 1.0;
+            v.pressLeft(start);
+            QPoint across = start;
+            for (int i = 1; i <= 20; ++i) {
+                across = start + QPoint(side / 2 * i / 20, 0);
+                v.moveLeft(across);
+                look();
+            }
+            v.releaseLeft(across);
+            // The camera turns by -angle about the up (to the right: the view's right comes
+            // towards the eye).
+            const double angle = (side / 2) * std::numbers::pi / side;
+            const Vec3 k = up;
+            const Vec3 want = from * std::cos(-angle) + k.cross(from) * std::sin(-angle) +
+                              k * k.dot(from) * (1.0 - std::cos(-angle));
+            expect((v.viewDirection() - want).norm() < 0.02 && worstRoll < 1e-6,
+                   name + QStringLiteral(": a drag across turns %1° about the up only: looks "
+                                         "along %2 (want %3, roll %4)")
+                              .arg(angle * 180.0 / std::numbers::pi, 0, 'f', 1)
+                              .arg(vec(v.viewDirection()), vec(want))
+                              .arg(worstRoll, 0, 'g', 3));
+        }
+
+        // A long drag down stops at straight down, and turns back as soon as the mouse does.
         worstRoll = 0.0;
         lowestUp = 1.0;
         v.pressLeft(start);
@@ -222,24 +256,80 @@ int checkOrbit(MainWindow& window, const QString& screenshot) {
                           .arg(worstRoll, 0, 'g', 3)
                           .arg(lowestUp, 0, 'f', 3));
 
-        // Over empty space: the middle of the view, or a point on the line of sight.
+        // Off the models: where the cursor's line of sight crosses what is shown, the middle of
+        // that stretch (under the cursor); where it misses everything, the middle of the view.
         isometric->action->trigger();
         waitMs(800);
-        const QPoint empty(size.width() - 12, 12);
-        if (v.surfacePoint(empty)) {
-            std::printf("%s: the corner shows a model, not checked from empty space\n",
-                        name.toUtf8().constData());
+        const auto box = v.shownBox();
+        expect(box.has_value(), name + QStringLiteral(": the view shows something"));
+        if (!box) {
             return;
         }
-        v.pressLeft(empty);
-        v.moveLeft(empty + QPoint(20, 10));
-        const QPoint shown = v.widgetPoint(v.orbitCentre());
-        v.releaseLeft(empty + QPoint(20, 10));
-        expect((shown - middle).manhattanLength() <= 3 || (shown - empty).manhattanLength() <= 3,
-               name + QStringLiteral(": from empty space it turns about the middle of the view "
-                                     "or the point under the cursor (shows at %1, %2)")
-                          .arg(shown.x())
-                          .arg(shown.y()));
+        // The middle of the stretch of the line of sight through `at` inside the box, if any.
+        const auto crossing = [&](const QPoint& at) -> std::optional<Vec3> {
+            const auto [from, along] = v.sightLine(at);
+            double tMin = -1e300;
+            double tMax = 1e300;
+            for (int a = 0; a < 3; ++a) {
+                if (std::abs(along[a]) < 1e-12) {
+                    if (from[a] < box->first[a] || from[a] > box->second[a]) {
+                        return std::nullopt;
+                    }
+                    continue;
+                }
+                const double t0 = (box->first[a] - from[a]) / along[a];
+                const double t1 = (box->second[a] - from[a]) / along[a];
+                tMin = std::max(tMin, std::min(t0, t1));
+                tMax = std::min(tMax, std::max(t0, t1));
+            }
+            if (tMin > tMax) {
+                return std::nullopt;
+            }
+            return from + along * (0.5 * (tMin + tMax));
+        };
+        std::optional<QPoint> inside;
+        std::optional<Vec3> insideCentre;
+        std::optional<QPoint> outside;
+        for (int y = 16; y < size.height() - 16 && !(inside && outside); y += 12) {
+            for (int x = 16; x < size.width() - 16 && !(inside && outside); x += 12) {
+                const QPoint at(x, y);
+                const auto c = crossing(at);
+                if (!c && !outside) {
+                    outside = at;
+                } else if (c && !inside && !v.surfacePoint(at)) {
+                    inside = at;
+                    insideCentre = c;
+                }
+            }
+        }
+        const auto dragFrom = [&](const QPoint& at) {
+            v.pressLeft(at);
+            v.moveLeft(at + QPoint(20, 10));
+            const Vec3 centre = v.orbitCentre();
+            v.releaseLeft(at + QPoint(20, 10));
+            return centre;
+        };
+        if (inside) {
+            ++fromInside;
+            const Vec3 centre = dragFrom(*inside);
+            const double size3 = (box->second - box->first).norm();
+            expect((centre - *insideCentre).norm() < 1e-6 * size3 &&
+                       (v.widgetPoint(centre) - *inside).manhattanLength() <= 3,
+                   name + QStringLiteral(": off the models, it turns about the middle of what "
+                                         "the line of sight crosses %1, under the cursor "
+                                         "(centre %2)")
+                              .arg(vec(*insideCentre), vec(centre)));
+        }
+        if (outside) {
+            ++fromOutside;
+            const Vec3 centre = dragFrom(*outside);
+            const QPoint shown = v.widgetPoint(centre);
+            expect((shown - middle).manhattanLength() <= 3,
+                   name + QStringLiteral(": off everything shown, it turns about the middle of "
+                                         "the view (shows at %1, %2)")
+                              .arg(shown.x())
+                              .arg(shown.y()));
+        }
     };
 
     struct Place {
@@ -255,7 +345,7 @@ int checkOrbit(MainWindow& window, const QString& screenshot) {
         waitMs(800);
         isometric->action->trigger(); // Alt+7
         waitMs(1000);
-        orbit(place.name, place.up);
+        orbit(place.name, place.up, true);
     }
 
     // The simulation with the machine fixed: about the machine's up.
@@ -284,9 +374,14 @@ int checkOrbit(MainWindow& window, const QString& screenshot) {
     expect(test::SimulationPanelProbe(*sim).hasSimulation(), QStringLiteral("simulated"));
     isometric->action->trigger();
     waitMs(1000);
-    orbit(QStringLiteral("simulation, machine fixed"), std::nullopt);
+    orbit(QStringLiteral("simulation, machine fixed"), std::nullopt, false);
     sim->closeSimulation();
     waitMs(500);
+
+    expect(fromInside > 0 && fromOutside > 0,
+           QStringLiteral("drags started off the models (%1) and off everything shown (%2)")
+               .arg(fromInside)
+               .arg(fromOutside));
 
     std::printf("orbit test: %s\n", failed == 0 ? "all ok" : "FAILED");
     return failed == 0 ? 0 : 1;

@@ -877,10 +877,12 @@ void OcctView::handleOrbitRotation(const occ::handle<V3d_View>& view, const gp_P
     // The camera where the drag started, tilted about its level side and turned about the up.
     const gp_Vec keepUp(orbit_.keepUp);
     const gp_Vec startDirection(orbit_.eye, orbit_.target);
-    gp_Vec side = startDirection.Crossed(gp_Vec(orbit_.up));
-    side -= keepUp * side.Dot(keepUp);
-    if (side.Magnitude() < 1e-9) {
-        side = startDirection.Crossed(keepUp);
+    // The level side from the kept up, not the camera's up: a view rolled over (by a free orbit)
+    // must tilt the same way. Looking straight along the up, the camera's own up, made level.
+    gp_Vec side = startDirection.Crossed(keepUp);
+    if (side.Magnitude() < 1e-9 * startDirection.Magnitude()) {
+        side = startDirection.Crossed(gp_Vec(orbit_.up));
+        side -= keepUp * side.Dot(keepUp);
     }
     gp_Trsf move;
     move.SetRotation(gp_Ax1(orbit_.centre, orbit_.keepUp), orbit_.turn);

@@ -195,6 +195,10 @@ public:
     /// The point of a model or machine part's surface under a widget position, as a click picks
     /// it; nullopt over nothing that can be picked.
     std::optional<Vec3> surfacePoint(const QPoint& position);
+    /// The box round what the view shows (its lowest and highest corner), if it shows anything.
+    std::optional<std::pair<Vec3, Vec3>> shownBox() const;
+    /// The line of sight through a widget position: a point on it and its direction.
+    std::pair<Vec3, Vec3> sightLine(const QPoint& position);
 
 private:
     OcctView& v_;
