@@ -57,6 +57,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Built-in posts for the **MASSO G3** controller (#248): `masso-g3-mill` for 3-axis mills and
+  routers, a 4th axis and 5-axis trunnions (A and B, machine positions with G93), and
+  `masso-g3-lathe` for MASSO's lathe mode (X and Z, G96 with its RPM limit, G95, G32 threads).
+  They write only the codes MASSO documents and refuse what it has none for (tapping, live
+  tooling); options for optional stops, the end position, repeating the program (M30 L), cutter
+  compensation (MASSO's Advanced portfolio) and coolants on auxiliary outputs. See
+  docs/posts/masso-g3.md
 - **Geometry picking ends where you leave it** (#275). On any operation that picks geometry
   (2D contour, pocket, chamfer, wrapped contour, drilling…), leaving the **Geometry** tab ends
   picking as **Done** does: what was picked is kept, an open contour being picked is finished

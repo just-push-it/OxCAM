@@ -87,7 +87,8 @@ std::vector<PostJob> goldenJobs(bool compensated) {
 TEST_CASE("the built-in posts are listed and declare their machines", "[post][builtin]") {
     CHECK(builtinPostIds() ==
           std::vector<std::string>{"fanuc-generic-mill", "fanuc-generic-mill-4axis",
-                                   "fanuc-generic-lathe", "haas-lathe", "haas-classic-mill"});
+                                   "fanuc-generic-lathe", "haas-lathe", "haas-classic-mill",
+                                   "masso-g3-mill", "masso-g3-lathe"});
     const PostManifest& m = builtinPost("fanuc-generic-mill").manifest();
     CHECK(m.tcp);
     CHECK(m.verify == "fanuc-mill");
