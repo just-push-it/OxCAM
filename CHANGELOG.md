@@ -47,6 +47,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   bigger one stops on its body, and past that the setup is refused, naming the part in the way
   and showing it in red. Soft jaws still stop the stock on their bore's floor. Existing projects
   keep their stock where it was (#265)
+- The Fanuc and Haas lathe posts write G98 for a move with the spindle stopped (a bar pull)
+  after raw G-code too. The safe start after raw code selects G99, but the post still took feeds
+  to be per minute, so the next such move left out its G98 and its per-minute feed ran as a feed
+  per revolution
 
 ### UX Improvements
 
