@@ -47,6 +47,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   bigger one stops on its body, and past that the setup is refused, naming the part in the way
   and showing it in red. Soft jaws still stop the stock on their bore's floor. Existing projects
   keep their stock where it was (#265)
+- The Fanuc and Haas lathe posts write G98 for a move with the spindle stopped (a bar pull)
+  after raw G-code too. The safe start after raw code selects G99, but the post still took feeds
+  to be per minute, so the next such move left out its G98 and its per-minute feed ran as a feed
+  per revolution
 
 ### UX Improvements
 
@@ -57,6 +61,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   linked as on the milling pages: typing a cutting speed sets the Spindle speed to the whole rpm
   it comes to, and typing an rpm shows its cutting speed. Only the Spindle speed is saved, and
   G97 S is exactly it
+- **Geometry picking ends where you leave it** (#275). On any operation that picks geometry
+  (2D contour, pocket, chamfer, wrapped contour, drilling…), leaving the **Geometry** tab ends
+  picking as **Done** does: what was picked is kept, an open contour being picked is finished
+  (dropped when it has no edges) and the prompt goes; coming back to the tab does not start it
+  again. A click outside the 3D view (the project tree, a menu, a dialog…) does the same, and
+  clears the view's selection, so no faces or edges stay highlighted there. A click in the
+  property panel clears the selection but leaves picking on; clicks in the view change neither.
 - **G-code inserts** (DL-0122): a new **G-code** group puts something into the program between
   two operations: an **optional stop** (M01) or **program stop** (M00) with a message for the
   operator, a **dwell**, a **comment**, **raw G-code** written exactly as typed, or a **snippet**

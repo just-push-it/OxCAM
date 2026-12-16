@@ -1178,6 +1178,11 @@ QFormLayout* PropertyPanel::newForm(const QString& title) {
     layout->addLayout(form);
     layout->addStretch();
     pageLayout_ = layout;
+    // The previous page's tabs say nothing more as they go (a tab change would end a pick).
+    if (tabs_) {
+        disconnect(tabs_, nullptr, this, nullptr);
+        tabs_ = nullptr;
+    }
     setWidget(page); // deletes the previous page
     return form;
 }
@@ -1296,8 +1301,14 @@ QFormLayout* PropertyPanel::finishTabs() {
     }
     const QString key = tabsKey_;
     connect(tabs, &QTabWidget::currentChanged, this, [this, key, tabs](int index) {
-        if (QWidget* tab = tabs->widget(index)) {
+        QWidget* tab = tabs->widget(index);
+        if (tab) {
             tabChosen_[key] = tab->objectName().mid(4); // after "tab_"
+        }
+        // Leaving the Geometry tab ends picking its geometry, as Done does (#275); coming back
+        // does not start it again.
+        if (geometryPick_ && !(tab && tab->objectName() == QStringLiteral("tab_geometry"))) {
+            stopGeometryPick();
         }
     });
     // Each tab scrolls back to where it was once its rows are laid out (a hidden tab's when it
