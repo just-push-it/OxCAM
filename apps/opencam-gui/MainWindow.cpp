@@ -52,6 +52,7 @@
 
 #include <fmt/format.h>
 
+#include <QAction>
 #include <QActionGroup>
 #include <QApplication>
 #include <QBuffer>
@@ -68,6 +69,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QProgressDialog>
 #include <QPushButton>
@@ -346,6 +348,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     resize(1400, 860);
 
     view_ = new OcctView(this);
+    // Clicks outside the view end geometry picking and clear the view's selection (#275).
+    qApp->installEventFilter(this);
     centre_ = new QStackedWidget(this);
     centre_->addWidget(view_);
     setCentralWidget(centre_);
@@ -568,6 +572,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     connect(panel_, &PropertyPanel::postSettingsRequested, this,
             [this](const Uuid& setupId) { configurePost(setupId); });
     connect(view_, &OcctView::selectionChanged, this, [this](const QString& text) {
+        selectionText_ = text;
         statusBar()->showMessage(text);
         // May finish a "pick then apply" action; Shift picks single edges.
         panel_->viewSelectionChanged(view_->lastClickWithShift(), view_->lastClickWasDouble());
@@ -2306,6 +2311,75 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     } else {
         event->ignore();
     }
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    const QEvent::Type type = event->type();
+    if ((type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick ||
+         type == QEvent::MouseButtonRelease) &&
+        watched->isWidgetType()) {
+        auto* target = static_cast<QWidget*>(watched);
+        const auto* mouse = static_cast<const QMouseEvent*>(event);
+        // A click a widget ignores goes on to its parents as a copy of the event (same type,
+        // place and time): only the widget clicked says where the click is.
+        const ClickSeen seen{type, mouse->globalPosition(), mouse->timestamp()};
+        const bool passedOn = lastClickTarget_ && seen.type == lastClick_.type &&
+                              seen.at == lastClick_.at && seen.time == lastClick_.time &&
+                              target->isAncestorOf(lastClickTarget_);
+        if (!passedOn) {
+            lastClick_ = seen;
+            lastClickTarget_ = target;
+            clickOutsideView(target, type != QEvent::MouseButtonRelease, seen.at);
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::clickOutsideView(QWidget* target, bool press, const QPointF& at) {
+    if (!view_ || !panel_) {
+        return;
+    }
+    // In `area`, or in a menu, popup or dialog opened from it (parents across windows).
+    const auto within = [target](const QWidget* area) {
+        for (const QWidget* w = target; w; w = w->parentWidget()) {
+            if (w == area) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!within(this) || within(view_)) {
+        return; // another window's, or the view's own (orbit, pan, pick, its menu)
+    }
+    if (press) {
+        // The property panel's own clicks (Done, Finish, the pick modes) leave picking on.
+        if (!within(panel_)) {
+            panel_->stopGeometryPick();
+        }
+        return;
+    }
+    // Opening a menu is no choice yet: a menu's action may use the selection. The release of
+    // the click that opens a menu goes to that menu, over none of its actions.
+    if (qobject_cast<QMenuBar*>(target) || viewClearPosted_) {
+        return;
+    }
+    if (auto* menu = qobject_cast<QMenu*>(target)) {
+        const QAction* action = menu->actionAt(menu->mapFromGlobal(at.toPoint()));
+        if (!action || action->menu() || action->isSeparator() || !action->isEnabled()) {
+            return;
+        }
+    }
+    viewClearPosted_ = true;
+    QTimer::singleShot(0, this, [this] {
+        viewClearPosted_ = false;
+        if (!view_->selectedShapes().empty()) {
+            view_->selectShapes({});
+            // Its description goes too; a prompt or what the click said stays.
+            if (statusBar()->currentMessage() == selectionText_) {
+                statusBar()->clearMessage();
+            }
+        }
+    });
 }
 
 void MainWindow::addSetup() {

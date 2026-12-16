@@ -2210,6 +2210,32 @@ QString PropertyPanelProbe::tappingFeed() const {
     return label ? label->text() : QString();
 }
 
+QStringList PropertyPanelProbe::cuttingRows() const {
+    QStringList rows;
+    const auto* tab = d_.findChild<QWidget*>(QStringLiteral("tab_cutting"));
+    const auto* form = tab ? tab->findChild<QFormLayout*>(QStringLiteral("tabForm")) : nullptr;
+    if (!form) {
+        return rows;
+    }
+    for (int row = 0; row < form->rowCount(); ++row) {
+        if (!form->isRowVisible(row)) {
+            continue; // what the page does not show
+        }
+        const QLayoutItem* label = form->itemAt(row, QFormLayout::LabelRole);
+        const QLayoutItem* field = form->itemAt(row, QFormLayout::FieldRole);
+        if (!field) {
+            field = form->itemAt(row, QFormLayout::SpanningRole);
+        }
+        const auto* text = label ? qobject_cast<const QLabel*>(label->widget()) : nullptr;
+        QString entry = text ? text->text() : QString();
+        if (field && field->widget() && !field->widget()->objectName().isEmpty()) {
+            entry += QLatin1Char('=') + field->widget()->objectName();
+        }
+        rows << entry;
+    }
+    return rows;
+}
+
 QComboBox* PropertyPanelProbe::coolant() const {
     return d_.findChild<QComboBox*>(QStringLiteral("operationCoolant"));
 }

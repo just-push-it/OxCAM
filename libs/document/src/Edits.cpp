@@ -1078,6 +1078,18 @@ Operation patchedOperation(const Operation& op, const Json& patch, std::string_v
         next.parameters.value(boundary, Json()) == Json("none")) {
         next.parameters.erase(boundary);
     }
+    // And a turning operation's Spindle speed, written as its default while unset.
+    const std::string spindleRpm = "spindle_rpm";
+    const bool rpmPatched = patch.contains("parameters") && patch.at("parameters").is_object() &&
+                            patch.at("parameters").contains(spindleRpm);
+    if (!rpmPatched && !op.parameters.contains(spindleRpm) && next.parameters.is_object() &&
+        next.parameters.contains(spindleRpm)) {
+        const strategies::StrategyInfo* info = strategies::findStrategy(next.type);
+        const strategies::ParamDef* def = info ? info->find(spindleRpm) : nullptr;
+        if (def && next.parameters.at(spindleRpm) == Json(static_cast<int>(def->defaultValue))) {
+            next.parameters.erase(spindleRpm);
+        }
+    }
     Json changed = Json::object();
     if (next.parameters.is_object()) {
         for (const auto& [key, value] : next.parameters.items()) {
