@@ -4137,6 +4137,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     vc->setToolTip(tr("Surface speed of the cutting edge (vc); the spindle speed follows from "
                       "it and the tool diameter"));
     formulaOf(vc, &document::PresetOverrides::surfaceSpeed, "surface_speed");
+    vc->setObjectName(QStringLiteral("cuttingSpeed")); // a turning op's spindle rows follow it
     form->addRow(tr("Cutting speed"), vc);
     if (!turning && d > 0.0) {
         auto* rpm = rpmSpin(effective.spindleSpeed(d) * 60.0, 1.0, 200000.0);
@@ -7376,6 +7377,89 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     }
     buildHeights(heights, op, setup);
 
+    // A turning operation's Constant surface speed and Spindle limit go under the cutting speed
+    // they hold, with the spindle speed they come to (#266); without a preset, at the end.
+    int spindleRow = -1;
+    for (int row = 0; row < cutting->rowCount(); ++row) {
+        const QLayoutItem* field = cutting->itemAt(row, QFormLayout::FieldRole);
+        if (field && field->widget() &&
+            field->widget()->objectName() == QLatin1String("cuttingSpeed")) {
+            spindleRow = row + 1;
+        }
+    }
+    const auto turningSpindleSpeed = [&]() -> QLabel* {
+        const tooling::CuttingPreset* toolPreset =
+            selectedTool && op.presetId ? selectedTool->findPreset(*op.presetId) : nullptr;
+        if (!info || !toolPreset) {
+            return nullptr;
+        }
+        const double vc = op.presetOverrides.appliedTo(*toolPreset).surfaceSpeed; // mm/s
+        // A value out of its range (a file can hold one) is said here: the page still builds.
+        int limit = 0;
+        bool css = false;
+        QString text;
+        try {
+            const strategies::ParamReader r(*info, op.parameters);
+            limit = r.integer("max_rpm");
+            css = r.flag("css");
+        } catch (const Error& e) {
+            text = QString::fromUtf8(e.what());
+        }
+        if (!text.isEmpty()) {
+            // The reader's message names the value and its range.
+        } else if (vc <= 0.0) {
+            text = tr("None: no cutting speed. Set the Cutting speed here or in the preset.");
+        } else {
+            // Where the cutting speed comes to the limit: n = vc / (pi D).
+            const QString below = formatLength(vc / (kPi * limit / 60.0), unit_);
+            if (op.type == "turn_thread") {
+                text = tr("Constant (G97) for threading: the cutting speed at the stock's "
+                          "diameter, capped at %1 rpm, the spindle limit, on stock of Ø%2 or "
+                          "less")
+                           .arg(limit)
+                           .arg(below);
+            } else if (css) {
+                text = tr("Constant surface speed (G96): the rpm rises as the tool nears the "
+                          "axis, capped at %1 rpm, the spindle limit, at Ø%2 and below")
+                           .arg(limit)
+                           .arg(below);
+            } else {
+                text = tr("Constant (G97): the cutting speed at the stock's diameter, capped at "
+                          "%1 rpm, the spindle limit, on stock of Ø%2 or less")
+                           .arg(limit)
+                           .arg(below);
+            }
+        }
+        // What generation refuses (checkSpindleLimit), said where the limit is set.
+        if (onMachine && limit > 0) {
+            const bool sub =
+                document::onSubSpindle(setup) && onMachine->lathe && onMachine->lathe->subSpindle;
+            const double highest =
+                (sub ? onMachine->lathe->subSpindle->maxSpindle : onMachine->maxSpindle) * 60.0;
+            if (highest > 0.0 && limit > highest * (1.0 + 1e-6)) {
+                text += QLatin1Char('\n') +
+                        tr("The limit is above the %1 rpm the %2 of machine '%3' turns at: lower "
+                           "it, or toolpaths are not generated")
+                            .arg(highest, 0, 'f', 0)
+                            .arg(sub ? tr("sub-spindle") : tr("spindle"), qs(onMachine->name));
+            }
+        }
+        auto* label = new QLabel(text);
+        label->setObjectName(QStringLiteral("turningSpindleSpeed"));
+        label->setWordWrap(true);
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        // As generation turns: G96 at the diameter cut, G97 (and threads) one speed from the
+        // stock's diameter for the whole operation.
+        label->setToolTip(
+            css && op.type != "turn_thread"
+                ? tr("The spindle speed is the cutting speed at the diameter cut: "
+                     "rpm = cutting speed / (π × diameter), never above the spindle limit")
+                : tr("The spindle speed is the cutting speed at the stock's diameter, held for "
+                     "the whole operation: rpm = cutting speed / (π × stock diameter), never "
+                     "above the spindle limit"));
+        return label;
+    };
+
     // Strategy parameters, generated from the strategy's parameter descriptors: those that
     // matter with the others' values (a ramp angle only for ramp entries, say), on the tab they
     // belong to (a hole cycle with the speeds and feeds, a breakthrough with the heights).
@@ -7411,7 +7495,16 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 },
                 selectedTool, formula ? &*formula : nullptr);
             editor->setObjectName(QStringLiteral("param_") + QString::fromStdString(key));
-            tab->addRow(trStrategy(def.label), editor);
+            if (tab == cutting && spindleRow >= 0 && (key == "css" || key == "max_rpm")) {
+                cutting->insertRow(spindleRow++, trStrategy(def.label), editor);
+                if (key == "max_rpm") {
+                    if (QLabel* speed = turningSpindleSpeed()) {
+                        cutting->insertRow(spindleRow++, tr("Spindle speed"), speed);
+                    }
+                }
+            } else {
+                tab->addRow(trStrategy(def.label), editor);
+            }
             if (boundary && key == strategies::kBoundaryKey &&
                 strategies::selectsGeometry(*info, op.parameters)) {
                 buildGeometry(geometry, op, strategies::geometryUseOf(*info, op.parameters), setup);

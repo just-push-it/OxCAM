@@ -58,6 +58,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   post with no handler for an insert refuses to post rather than leave it out. NC program
   version 10 adds the `stop` and `raw` instructions. Agents: `snippet.add`, `snippet.set` and
   `snippet.remove`, and `operation.add` with type `nc_insert` (#247)
+- **Turning: the spindle limit is on the Cutting tab** (#266). Every turning operation's
+  **Constant surface speed** and **Spindle limit (rpm)** moved from the Settings tab to the
+  Cutting tab, under the cutting speed, with a **Spindle speed** row saying what they come to:
+  with constant surface speed (G96) the rpm rises towards the axis, capped at the limit below the
+  diameter it shows; without it (G97, and always for threading) the cutting speed at the stock's
+  diameter, capped at the limit. Saved values, toolpaths and programs are unchanged. A Spindle
+  limit above the machine's **Spindle max** (or a sub-spindle setup's highest speed) is now
+  refused when generating, naming both values, instead of being posted as set; the row says so
+  first
 - On a rotary operation's Heights tab, the **Front** and **Back** rings are labelled like the
   heights: white text on a box in the ring's colour, with the limit's position ("Front 12.500"),
   so they read over the model and the dashed lines (#272)
