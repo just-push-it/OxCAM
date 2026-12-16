@@ -7453,8 +7453,9 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
         auto* layout = new QHBoxLayout(row);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(kFieldSpacing);
+        // The field takes the room; a diameter only what it needs, a reason more.
         layout->addWidget(speed, 1);
-        layout->addWidget(where, 1);
+        layout->addWidget(where, problem.isEmpty() ? 0 : 1);
         return row;
     };
 
