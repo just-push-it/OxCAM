@@ -5172,16 +5172,12 @@ std::vector<int> PropertyPanel::hoverOutline(const Uuid& model, int edgeIndex) {
 std::vector<int> PropertyPanel::outlineOf(const Uuid& model, int edgeIndex) const {
     const Setup* owner = nullptr;
     const Uuid opId = geometryPick_ ? *geometryPick_ : selection_.id;
-    const cad::Model* m = doc_ ? doc_->model(model) : nullptr;
-    const document::ModelEntry* entry = doc_ ? doc_->project().findModel(model) : nullptr;
     const document::Operation* op = doc_ ? doc_->project().findOperation(opId, &owner) : nullptr;
-    if (!m || !entry || !op || !owner) {
+    if (!op || !owner) {
         return {edgeIndex};
     }
-    // The tool axis (the operation's Z) in the model's own coordinates.
-    const Vec3 axis = entry->placement.toParent().linear().transpose() *
-                      document::operationSetup(*owner, *op).wcs.zAxis.normalized();
-    return cad::edgeLoopOf(*m, edgeIndex, axis);
+    // Across the tool axis, or for a wrapped contour around the rotary axis (#274).
+    return document::outlineEdges(*doc_, *owner, *op, model, edgeIndex);
 }
 
 std::vector<document::ShapeRef> PropertyPanel::clickedItem(const document::Operation& op,
@@ -5192,15 +5188,12 @@ std::vector<document::ShapeRef> PropertyPanel::clickedItem(const document::Opera
         return {ref};
     }
     const cad::Model* model = doc_->model(ref.modelId);
-    const document::ModelEntry* entry = doc_->project().findModel(ref.modelId);
-    if (!model || !entry) {
+    if (!model) {
         return {ref};
     }
-    // The tool axis (the operation's Z) in the model's own coordinates.
-    const Vec3 axis = entry->placement.toParent().linear().transpose() *
-                      document::operationSetup(setup, op).wcs.zAxis.normalized();
+    // Across the tool axis, or for a wrapped contour around the rotary axis (#274).
     std::vector<document::ShapeRef> loop;
-    for (const int index : cad::edgeLoopOf(*model, ref.index, axis)) {
+    for (const int index : document::outlineEdges(*doc_, setup, op, ref.modelId, ref.index)) {
         loop.push_back({ref.modelId, cad::SubShapeType::Edge, index,
                         cad::signatureOf(*model, cad::SubShapeType::Edge, index)});
     }

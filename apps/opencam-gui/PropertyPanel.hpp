@@ -98,7 +98,8 @@ public:
     /// `edgeIndex` 0: nothing hovered (a refusal shown goes).
     std::vector<int> hoverOutline(const Uuid& model, int edgeIndex);
     /// The edge indices of the closed outline edge `edgeIndex` belongs to, across the tool axis
-    /// of the operation being edited ({edgeIndex} when there is none).
+    /// of the operation being edited, or around the rotary axis for a wrapped contour
+    /// (document::outlineEdges; {edgeIndex} when there is none).
     std::vector<int> outlineOf(const Uuid& model, int edgeIndex) const;
     /// The 3D view's selection changed: finishes an action waiting for a pick.
     /// `individual`: Shift was held (pick one edge, not its whole outline: an open contour of its
@@ -476,7 +477,8 @@ private:
     /// are cut (contourRunsShown); none for anything else.
     void showGeometryMarks();
     /// What one click on `ref` takes for `op`: a contour's or chamfer's edge its whole outline
-    /// across the tool axis (unless `individual`, Shift), anything else itself.
+    /// across the tool axis or, wrapped, around the rotary axis (unless `individual`, Shift),
+    /// anything else itself.
     std::vector<document::ShapeRef> clickedItem(const document::Operation& op,
                                                 const document::Setup& setup,
                                                 const document::ShapeRef& ref,

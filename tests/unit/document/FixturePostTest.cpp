@@ -67,8 +67,10 @@ const char* const kProjects[] = {
 
 /// Fixture projects that are not posted on purpose: problems_project.ocam has a machine the
 /// project does not have (the CLI's problem reports); dovetail_project.ocam has no operations
-/// (stock prepared for a dovetail fixture, for the GUI checks).
+/// (stock prepared for a dovetail fixture, for the GUI checks); barrel_cam_project.ocam's wrapped
+/// contour has no geometry yet (gui.wrapped_pick picks it, #274).
 const char* const kNotPosted[] = {
+    "barrel_cam_project.ocam",
     "dovetail_project.ocam",
     "problems_project.ocam",
 };

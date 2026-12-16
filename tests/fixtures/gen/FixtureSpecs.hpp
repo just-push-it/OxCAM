@@ -216,6 +216,17 @@ inline constexpr double kGrooveAngle = 120.0 * std::numbers::pi / 180.0;
 inline constexpr double kRingX0 = 8, kRingX1 = 16, kRingDepth = 2;
 } // namespace rotary
 
+// A barrel cam (barrel_cam.step, barrel_cam_project.ocam, #274): a shaft of radius 30 along X
+// from x = 0 to 100 with an endless track cut by a 10 mm ball, its centre on the surface: the
+// track's middle at x = 50 + 10 sin 2t at angle t (from +Z towards +Y). The shaft's seam is at
+// t = 0, the track's swept face starts at t = 20 degrees, so each rim of the track is a long edge
+// and a short one between the two seams.
+namespace barrel_cam {
+inline constexpr double kRadius = 30, kLength = 100;
+inline constexpr double kTrackX = 50, kAmplitude = 10, kBallRadius = 5;
+inline constexpr double kTrackStart = 20.0 * std::numbers::pi / 180.0;
+} // namespace barrel_cam
+
 /// vise_jaws.step: two vise jaws gripping block_pocket's stock (1 mm side offset) along its long
 /// sides, shorter than the block so its ends stand free (fixture_project.ocam).
 namespace vise_jaws {
