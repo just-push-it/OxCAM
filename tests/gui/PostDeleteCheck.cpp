@@ -19,7 +19,11 @@ using namespace test::posts;
 
 int checkPostDelete(MainWindow& window, const QString& directory) {
     Check check("post delete");
-    useEmptyLibraries(directory);
+    const EmptyLibraries libraries(directory);
+    check.expect(libraries.ok(), QStringLiteral("empty libraries of the check's own"));
+    if (!libraries.ok()) {
+        return check.finish();
+    }
     PostsDialog& dialog = openPosts(window);
     PostsDialogProbe probe(dialog);
     QString why;

@@ -7,6 +7,8 @@
 #pragma once
 
 #include <QString>
+#include <QTemporaryDir>
+#include <QVariant>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -30,10 +32,26 @@ private:
     int failed_ = 0;
 };
 
-/// Points the post and machine libraries at empty folders in a new temporary folder
-/// `<dir>/oxcam-posts-check-XXXXXX`, removed at exit or at the next call; nothing that was in
-/// `<dir>` is touched.
-void useEmptyLibraries(const QString& dir);
+/// While it lives, the post and machine libraries are empty folders in a new temporary folder
+/// `<dir>/oxcam-posts-check-XXXXXX` of its own; nothing that was in `<dir>` is touched. Its end
+/// sets both library settings back as they were (removed when they were not set) and removes the
+/// folder. When the folder cannot be made, ok() is false and the settings are left alone: the
+/// check must stop, or it would write into the user's libraries.
+class EmptyLibraries {
+public:
+    explicit EmptyLibraries(const QString& dir);
+    ~EmptyLibraries();
+    EmptyLibraries(const EmptyLibraries&) = delete;
+    EmptyLibraries& operator=(const EmptyLibraries&) = delete;
+
+    bool ok() const { return ok_; }
+
+private:
+    QTemporaryDir folder_;
+    bool ok_ = false;
+    QVariant postsBefore_;    ///< invalid: not set
+    QVariant machinesBefore_; ///< invalid: not set
+};
 std::filesystem::path postsFolder();
 
 void writeText(const std::filesystem::path& file, const std::string& text);

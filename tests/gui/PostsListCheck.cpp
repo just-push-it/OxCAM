@@ -50,7 +50,11 @@ bool hasRow(const QStringList& rows, const QString& id, const QString& mark = QS
 
 int checkPostsList(MainWindow& window, const QString& directory) {
     Check check("posts list");
-    useEmptyLibraries(directory);
+    const EmptyLibraries libraries(directory);
+    check.expect(libraries.ok(), QStringLiteral("empty libraries of the check's own"));
+    if (!libraries.ok()) {
+        return check.finish();
+    }
     const std::filesystem::path folder = postsFolder();
     const std::string shop = PostLibrary::templateSource("shop-mill", "Shop mill", false);
     writeText(folder / "shop-mill.js", shop);

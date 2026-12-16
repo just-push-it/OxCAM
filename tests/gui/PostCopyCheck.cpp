@@ -38,7 +38,11 @@ std::vector<std::string> linesOf(const std::string& text) {
 
 int checkPostCopy(MainWindow& window, const QString& directory) {
     Check check("post copy");
-    useEmptyLibraries(directory);
+    const EmptyLibraries libraries(directory);
+    check.expect(libraries.ok(), QStringLiteral("empty libraries of the check's own"));
+    if (!libraries.ok()) {
+        return check.finish();
+    }
     PostsDialog& dialog = openPosts(window);
     PostsDialogProbe probe(dialog);
     const std::string builtinId = "haas-classic-mill";

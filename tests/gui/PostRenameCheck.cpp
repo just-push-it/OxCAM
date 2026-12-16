@@ -4,10 +4,12 @@
 #include "PostRenameCheck.hpp"
 
 #include "MachineLibrary.hpp"
+#include "PostLibrary.hpp"
 #include "PostsCheckSupport.hpp"
 #include "PostsDialog.hpp"
 #include "probes/Probes.hpp"
 
+#include <ocam/document/PostSetup.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/machine/Machine.hpp>
@@ -36,7 +38,11 @@ std::string machinePost(const std::string& id) {
 
 int checkPostRename(MainWindow& window, const QString& directory) {
     Check check("post rename");
-    useEmptyLibraries(directory);
+    const EmptyLibraries libraries(directory);
+    check.expect(libraries.ok(), QStringLiteral("empty libraries of the check's own"));
+    if (!libraries.ok()) {
+        return check.finish();
+    }
     PostsDialog& dialog = openPosts(window);
     PostsDialogProbe probe(dialog);
     QString why;
@@ -98,6 +104,45 @@ int checkPostRename(MainWindow& window, const QString& directory) {
                      probe.machinesUsing("shop-b") ==
                          QStringList{QStringLiteral("Posts check machine")},
                  QStringLiteral("the machine still names shop-b, which the manager reports"));
+
+    // A machine that names no post posts with its kinematics' built-in one: that post's
+    // details name it too.
+    machine::Machine byKinematics = *machine::builtinMachines().front();
+    byKinematics.id = "posts-check-default";
+    byKinematics.name = "Posts check default";
+    byKinematics.post.clear();
+    try {
+        (void)MachineLibrary::save(byKinematics);
+    } catch (const Error& e) {
+        check.expect(false, QStringLiteral("the second machine is saved: %1").arg(e.what()));
+        return check.finish();
+    }
+    probe.reload();
+    const std::string defaultId = document::defaultPostFor(byKinematics).manifest().id;
+    const QStringList users = probe.machinesUsing(defaultId);
+    check.expect(users.contains(QStringLiteral("Posts check default (built-in for its "
+                                               "kinematics)")),
+                 QStringLiteral("%1 is the default post of the machine that names none: %2")
+                     .arg(QString::fromStdString(defaultId), users.join(QStringLiteral(", "))));
+
+    // A new post's name goes into a // comment: a line break in it must not end the comment.
+    const std::string withBreak = "Shop\xE2\x80\xA8"
+                                  "A";
+    check.expect(PostLibrary::nameHasLineBreak(withBreak) &&
+                     PostLibrary::nameHasLineBreak("Shop\nA") &&
+                     !PostLibrary::nameHasLineBreak("Shop A"),
+                 QStringLiteral("names with line breaks are refused"));
+    try {
+        CancelToken cancel;
+        const post::PostScript loaded = post::PostScript::load(
+            PostLibrary::templateSource("shop-break", withBreak, false), "shop-break.js", cancel);
+        check.expect(loaded.manifest().name == withBreak,
+                     QStringLiteral("a template whose name has a U+2028 loads with that name"));
+    } catch (const Error& e) {
+        check.expect(
+            false,
+            QStringLiteral("a template whose name has a line break loads: %1").arg(e.what()));
+    }
 
     dialog.close();
     return check.finish();

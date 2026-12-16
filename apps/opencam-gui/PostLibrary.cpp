@@ -16,6 +16,7 @@
 #include <QStringList>
 #include <algorithm>
 #include <cctype>
+#include <string_view>
 
 namespace ocam::gui {
 
@@ -166,8 +167,47 @@ std::string PostLibrary::copyId(const std::string& id) {
     }
 }
 
+namespace {
+
+constexpr std::string_view kLineSeparator = "\xE2\x80\xA8";      // U+2028
+constexpr std::string_view kParagraphSeparator = "\xE2\x80\xA9"; // U+2029
+
+} // namespace
+
+std::string PostLibrary::withIdAndName(const std::string& source, const std::string& id,
+                                       const std::string& name) {
+    std::string out = post::withIdAndName(source, id, name);
+    // What the text says is what the post declares only if nothing else sets them (code that
+    // builds the manifest, a regular expression the scan took for code): load it and see.
+    CancelToken cancel;
+    const post::PostScript loaded = post::PostScript::load(out, id + ".js", cancel);
+    if (loaded.manifest().id != id || loaded.manifest().name != name) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("OxCAM could not change the post's id and name: after the change "
+                                "its manifest says id '{}', name '{}'. Change them in the file "
+                                "instead",
+                                loaded.manifest().id, loaded.manifest().name));
+    }
+    return out;
+}
+
+bool PostLibrary::nameHasLineBreak(const std::string& name) {
+    return name.find_first_of("\n\r") != std::string::npos ||
+           name.find(kLineSeparator) != std::string::npos ||
+           name.find(kParagraphSeparator) != std::string::npos;
+}
+
 std::string PostLibrary::templateSource(const std::string& id, const std::string& name,
                                         bool lathe) {
+    // The name ends a // comment wherever it has a line break: those become spaces there.
+    std::string commentName = name;
+    for (const std::string_view breakText :
+         {kLineSeparator, kParagraphSeparator, std::string_view("\r"), std::string_view("\n")}) {
+        for (size_t at = commentName.find(breakText); at != std::string::npos;
+             at = commentName.find(breakText, at + 1)) {
+            commentName.replace(at, breakText.size(), " ");
+        }
+    }
     // The manifest as the base posts declare theirs; the class changes nothing yet.
     const std::string base = lathe ? "FanucLathe" : "FanucMill";
     const std::string machines = lathe ? R"(["lathe2"])" : R"(["mill3"])";
@@ -202,9 +242,10 @@ export default class extends {base} {{
   }}
 }}
 )js",
-        fmt::arg("name", name), fmt::arg("kind", lathe ? "lathe" : "mill"), fmt::arg("base", base),
-        fmt::arg("idText", Json(id).dump()), fmt::arg("nameText", Json(name).dump()),
-        fmt::arg("machines", machines), fmt::arg("cycles", cycles), fmt::arg("verify", verify));
+        fmt::arg("name", commentName), fmt::arg("kind", lathe ? "lathe" : "mill"),
+        fmt::arg("base", base), fmt::arg("idText", Json(id).dump()),
+        fmt::arg("nameText", Json(name).dump()), fmt::arg("machines", machines),
+        fmt::arg("cycles", cycles), fmt::arg("verify", verify));
 }
 
 QString PostLibrary::externalEditor() {

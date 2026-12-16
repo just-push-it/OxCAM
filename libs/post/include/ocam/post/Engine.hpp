@@ -166,7 +166,8 @@ std::string describeWorkOffsets(const PostManifest& manifest);
 /// `source` with the string values of its manifest's `id` and `name` replaced: the first
 /// `id: "..."` and `name: "..."` properties after `export const manifest`, each changed in place,
 /// and nothing else in the text (copying and renaming a post, #262). Throws
-/// Error(InvalidArgument) when either is not written as a quoted string there.
+/// Error(InvalidArgument) when either is not written as a quoted string there, is set more than
+/// once, or may be set by a spread (`...other`) in the manifest.
 std::string withIdAndName(std::string_view source, std::string_view id, std::string_view name);
 
 /// The built-in posts (data/posts/*.js, embedded), loaded on first use. Throws

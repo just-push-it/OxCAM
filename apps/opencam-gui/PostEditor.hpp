@@ -96,6 +96,9 @@ private:
     void reload();
     /// The file changed on disk: offers to reload it unless it holds what was saved last.
     void fileChanged();
+    /// The text as typed, character for character (toPlainText() turns no-break spaces into
+    /// spaces); lines end with LF.
+    std::string sourceText() const;
     void showFind(bool replace);
     bool find(bool backwards);
     void replaceOne();
@@ -118,7 +121,8 @@ private:
     QWidget* replaceRow_ = nullptr;
     QPushButton* save_ = nullptr;
     QFileSystemWatcher* watcher_ = nullptr;
-    bool settled_ = false; ///< closing after the unsaved edits were settled
+    bool settled_ = false;  ///< closing after the unsaved edits were settled
+    bool fileGone_ = false; ///< the status says the file was removed or renamed
 };
 
 } // namespace ocam::gui

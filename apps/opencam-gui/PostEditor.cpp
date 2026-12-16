@@ -380,6 +380,12 @@ PostEditor::PostEditor(const std::filesystem::path& file, const QString& title, 
     connect(new QShortcut(QKeySequence::FindPrevious, this), &QShortcut::activated, this,
             [this] { (void)find(true); });
     save_->setVisible(!readOnly_);
+    // Return in the find and replace fields runs the search only: no button of the window takes
+    // it (Save would write unsaved edits).
+    for (QPushButton* button : findChildren<QPushButton*>()) {
+        button->setAutoDefault(false);
+        button->setDefault(false);
+    }
 
     if (file_.empty()) {
         onDisk_ = source;
@@ -415,7 +421,18 @@ PostEditor::PostEditor(const std::filesystem::path& file, const QString& title, 
 }
 
 bool PostEditor::modified() const {
-    return !readOnly_ && text_->toPlainText().toStdString() != onDisk_;
+    return !readOnly_ && sourceText() != onDisk_;
+}
+
+std::string PostEditor::sourceText() const {
+    QString text;
+    for (QTextBlock block = text_->document()->begin(); block.isValid(); block = block.next()) {
+        if (block != text_->document()->begin()) {
+            text += QLatin1Char('\n');
+        }
+        text += block.text();
+    }
+    return text.toStdString();
 }
 
 void PostEditor::updateTitle() {
@@ -452,7 +469,7 @@ bool PostEditor::save() {
     if (readOnly_ || file_.empty()) {
         return false;
     }
-    const std::string text = text_->toPlainText().toStdString();
+    const std::string text = sourceText();
     try {
         PostLibrary::write(file_, text);
     } catch (const Error& e) {
@@ -460,6 +477,7 @@ bool PostEditor::save() {
         return false;
     }
     onDisk_ = text;
+    fileGone_ = false;
     text_->document()->setModified(false);
     reloadBar_->hide();
     // An atomic write replaces the file: watch the new one.
@@ -482,7 +500,10 @@ void PostEditor::reload() {
     text_->setPlainText(qs(onDisk_));
     text_->document()->setModified(false);
     reloadBar_->hide();
-    if (!readOnly_) {
+    fileGone_ = false;
+    if (readOnly_) {
+        status_->clear();
+    } else {
         check(onDisk_);
     }
     updateTitle();
@@ -500,7 +521,17 @@ void PostEditor::fileChanged() {
     } catch (const Error&) {
         status_->setStyleSheet(QStringLiteral("color: #c0392b;"));
         status_->setText(tr("The file was removed or renamed outside OxCAM."));
+        fileGone_ = true;
         return;
+    }
+    if (fileGone_) {
+        // Back again: the status says what the post on disk does now.
+        fileGone_ = false;
+        if (readOnly_) {
+            status_->clear();
+        } else {
+            check(now);
+        }
     }
     if (now == onDisk_) {
         return; // what was saved here

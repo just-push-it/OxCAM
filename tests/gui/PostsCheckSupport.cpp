@@ -12,10 +12,8 @@
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QSettings>
-#include <QTemporaryDir>
 #include <QThread>
 #include <cstdio>
-#include <memory>
 
 namespace ocam::gui::test::posts {
 
@@ -31,23 +29,58 @@ int Check::finish() const {
     return failed_ == 0 ? 0 : 1;
 }
 
-void useEmptyLibraries(const QString& dir) {
-    // A new folder of the check's own in `dir`, kept for the whole run and removed after it (or
-    // when the next check makes its own): nothing that was there before is touched.
-    static std::unique_ptr<QTemporaryDir> own;
+namespace {
+
+const QString kPostsKey = QStringLiteral("postLibraryFolder");
+const QString kMachinesKey = QStringLiteral("machineLibraryFolder");
+
+QString makePath(const QString& dir) {
     QDir().mkpath(dir);
-    own = std::make_unique<QTemporaryDir>(dir + QStringLiteral("/oxcam-posts-check-XXXXXX"));
-    if (!own->isValid()) {
+    return dir + QStringLiteral("/oxcam-posts-check-XXXXXX");
+}
+
+QVariant settingNow(const QString& key) {
+    const QSettings settings;
+    return settings.contains(key) ? settings.value(key) : QVariant();
+}
+
+void restoreSetting(const QString& key, const QVariant& value) {
+    QSettings settings;
+    if (value.isValid()) {
+        settings.setValue(key, value);
+    } else {
+        settings.remove(key);
+    }
+}
+
+} // namespace
+
+EmptyLibraries::EmptyLibraries(const QString& dir) : folder_(makePath(dir)) {
+    if (!folder_.isValid()) {
         std::printf("cannot make a folder in %s: %s\n", dir.toUtf8().constData(),
-                    own->errorString().toUtf8().constData());
+                    folder_.errorString().toUtf8().constData());
         std::fflush(stdout);
         return;
     }
-    const QString path = own->path();
-    QDir().mkpath(path + QStringLiteral("/posts"));
-    QDir().mkpath(path + QStringLiteral("/machines"));
-    setLibraryFolder(QStringLiteral("postLibraryFolder"), path + QStringLiteral("/posts"));
-    setLibraryFolder(QStringLiteral("machineLibraryFolder"), path + QStringLiteral("/machines"));
+    const QString path = folder_.path();
+    if (!QDir().mkpath(path + QStringLiteral("/posts")) ||
+        !QDir().mkpath(path + QStringLiteral("/machines"))) {
+        std::printf("cannot make the library folders in %s\n", path.toUtf8().constData());
+        std::fflush(stdout);
+        return;
+    }
+    postsBefore_ = settingNow(kPostsKey);
+    machinesBefore_ = settingNow(kMachinesKey);
+    setLibraryFolder(kPostsKey, path + QStringLiteral("/posts"));
+    setLibraryFolder(kMachinesKey, path + QStringLiteral("/machines"));
+    ok_ = true;
+}
+
+EmptyLibraries::~EmptyLibraries() {
+    if (ok_) {
+        restoreSetting(kPostsKey, postsBefore_);
+        restoreSetting(kMachinesKey, machinesBefore_);
+    }
 }
 
 std::filesystem::path postsFolder() {

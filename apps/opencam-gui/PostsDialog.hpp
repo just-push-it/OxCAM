@@ -145,8 +145,14 @@ private:
 
     ProjectHooks project_;
     std::vector<Row> rows_;
-    /// Library machines (name, default post id), read with the rows.
-    std::vector<std::pair<std::string, std::string>> machines_;
+    /// A library machine and the post it posts with when a setup names none.
+    struct MachineUse {
+        std::string name;
+        std::string post;  ///< the machine's post, or the built-in one for its kinematics
+        bool byKinematics; ///< the machine names no post: `post` is its kinematics' default
+    };
+    /// The library's machines, read with the rows.
+    std::vector<MachineUse> machines_;
     std::map<std::filesystem::path, QPointer<PostEditor>> editors_;
 
     QLineEdit* search_ = nullptr;

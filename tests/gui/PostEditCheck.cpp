@@ -46,7 +46,11 @@ bool listedAs(const PostsDialogProbe& probe, const QString& id, const QString& m
 
 int checkPostEdit(MainWindow& window, const QString& directory) {
     Check check("post edit");
-    useEmptyLibraries(directory);
+    const EmptyLibraries libraries(directory);
+    check.expect(libraries.ok(), QStringLiteral("empty libraries of the check's own"));
+    if (!libraries.ok()) {
+        return check.finish();
+    }
     PostsDialog& dialog = openPosts(window);
     PostsDialogProbe probe(dialog);
     QString why;
@@ -123,6 +127,32 @@ int checkPostEdit(MainWindow& window, const QString& directory) {
     edit.reload();
     check.expect(edit.text().toStdString() == again,
                  QStringLiteral("Reload shows what was written again"));
+
+    // Removed, and written again with the same bytes: the status stops saying it was removed.
+    std::filesystem::remove(file);
+    check.expect(waitFor([&] { return edit.status().contains(QStringLiteral("removed")); }),
+                 QStringLiteral("the editor says the file was removed"));
+    writeText(file, again);
+    const bool cleared = waitFor([&] { return edit.status().contains(QStringLiteral("loads")); });
+    check.expect(cleared && !edit.reloadOffered(),
+                 QStringLiteral("the same file back clears that, with nothing to reload: %1")
+                     .arg(edit.status()));
+
+    // Return in the find field searches; it saves nothing.
+    QString unsaved = QString::fromStdString(again);
+    unsaved.replace(QStringLiteral("Written again"), QStringLiteral("Not saved"));
+    edit.setText(unsaved);
+    edit.returnInFind(QStringLiteral("manifest"));
+    check.expect(readText(file) == again,
+                 QStringLiteral("Return in the find field leaves the file as it was"));
+
+    // Saved as typed: a no-break space stays one.
+    QString noBreak = QString::fromStdString(again);
+    noBreak.replace(QStringLiteral("Written again"),
+                    QStringLiteral("Written") + QChar(0x00A0) + QStringLiteral("again"));
+    edit.setText(noBreak);
+    check.expect(edit.save() && readText(file) == noBreak.toStdString(),
+                 QStringLiteral("a no-break space is saved as one"));
 
     editor->close();
     dialog.close();

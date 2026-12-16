@@ -550,4 +550,33 @@ export   const manifest =
     CHECK_THROWS_WITH(
         withIdAndName("// export const manifest = { id: \"x\", name: \"n\" };\n", "a", "b"),
         ContainsSubstring("export const manifest"));
+
+    // Nor is one in a regular expression; a division is still one.
+    const std::string regex =
+        R"js(const pattern = /export const manifest = { id: "decoy", name: "Decoy" }/g;
+const half = 4 / 2, quarter = half / 2;
+const inClass = /[/]export const manifest = { id: "class", name: "Class" }/;
+export const manifest = { id: "real", name: "Real", match: /id: "x"/ };
+)js";
+    std::string regexExpected = regex;
+    regexExpected.replace(regexExpected.find("\"real\""), 6, "\"new\"");
+    regexExpected.replace(regexExpected.find("\"Real\""), 6, "\"New\"");
+    CHECK(withIdAndName(regex, "new", "New") == regexExpected);
+
+    // An id or name set more than once, or that a spread may set, is not changed.
+    CHECK_THROWS_WITH(withIdAndName("export const manifest = { id: \"first\", name: \"n\", "
+                                    "id: \"actual\" };",
+                                    "a", "b"),
+                      ContainsSubstring("sets its id more than once"));
+    CHECK_THROWS_WITH(withIdAndName("export const manifest = { id: \"x\", name: \"n\", "
+                                    "\"name\": \"actual\" };",
+                                    "a", "b"),
+                      ContainsSubstring("sets its name more than once"));
+    CHECK_THROWS_WITH(withIdAndName("export const manifest = { id: \"x\", name: \"n\", "
+                                    "...base };",
+                                    "a", "b"),
+                      ContainsSubstring("spread"));
+    // A spread inside a property's value is no spread of the manifest's.
+    CHECK(withIdAndName("export const manifest = { id: \"x\", name: \"n\", m: [...a] };", "a",
+                        "b") == "export const manifest = { id: \"a\", name: \"b\", m: [...a] };");
 }

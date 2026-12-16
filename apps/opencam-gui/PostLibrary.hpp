@@ -64,8 +64,17 @@ public:
     /// A free id for a copy of `id`: "<id>-copy", else "<id>-copy-2", "-copy-3", ...
     static std::string copyId(const std::string& id);
     /// The source of a new post with `id` and `name`: a class extending the Fanuc-style mill
-    /// or lathe base of oxcam:fanuc, with nothing changed yet.
+    /// or lathe base of oxcam:fanuc, with nothing changed yet. The name's line breaks become
+    /// spaces in the file's first-line comment.
     static std::string templateSource(const std::string& id, const std::string& name, bool lathe);
+    /// `source` with its manifest's id and name changed (post::withIdAndName), checked: the
+    /// result must load as a post with that id and name, or this throws Error and nothing is
+    /// to be written.
+    static std::string withIdAndName(const std::string& source, const std::string& id,
+                                     const std::string& name);
+    /// Whether `name` (UTF-8) has a character that ends a line in JavaScript: LF, CR, U+2028 or
+    /// U+2029.
+    static bool nameHasLineBreak(const std::string& name);
 
     /// The editor set in Preferences for post files (a command; the file is added as its last
     /// argument). Empty: a text editor of the system (Notepad on Windows, the default text

@@ -52,6 +52,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -2519,6 +2520,16 @@ void PostEditorProbe::reload() {
 
 bool PostEditorProbe::offersCopy() const {
     return e_.findChild<QPushButton*>(QStringLiteral("postEditorEditCopy")) != nullptr;
+}
+
+void PostEditorProbe::returnInFind(const QString& text) {
+    e_.showFind(false);
+    e_.findText_->setText(text);
+    // Sent to the field as a key press is: what it does not take goes on to the window.
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    QCoreApplication::sendEvent(e_.findText_, &press);
+    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+    QCoreApplication::sendEvent(e_.findText_, &release);
 }
 
 } // namespace ocam::gui::test

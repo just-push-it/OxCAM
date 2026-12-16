@@ -885,6 +885,8 @@ public:
     void reload();
     /// Whether it offers "Edit a Copy".
     bool offersCopy() const;
+    /// Opens the find bar, types `text` in it and presses Return there.
+    void returnInFind(const QString& text);
 
 private:
     PostEditor& e_;

@@ -8,6 +8,7 @@
 #include "PostEditor.hpp"
 #include "PostLibrary.hpp"
 
+#include <ocam/document/PostSetup.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Units.hpp>
@@ -163,6 +164,10 @@ askIdAndName(QWidget* parent, const QString& title, const QString& intro, const 
         QString why = PostLibrary::idProblem(ss(idEdit->text().trimmed()), except, files);
         if (why.isEmpty() && nameEdit->text().trimmed().isEmpty()) {
             why = QObject::tr("Give the post a name.");
+        }
+        // The name goes into a // comment of a new post: a line break there would end it.
+        if (why.isEmpty() && PostLibrary::nameHasLineBreak(ss(nameEdit->text()))) {
+            why = QObject::tr("The name cannot have a line break in it.");
         }
         problem->setText(why);
         buttons->button(QDialogButtonBox::Ok)->setEnabled(why.isEmpty());
@@ -387,7 +392,12 @@ void PostsDialog::reload(const QString& key) {
 
     machines_.clear();
     for (const auto& entry : MachineLibrary::load()) {
-        machines_.emplace_back(entry.machine.name, entry.machine.post);
+        // "Built-in for its kinematics" is no post named: say which post that is.
+        const bool byKinematics = entry.machine.post.empty();
+        machines_.push_back({entry.machine.name,
+                             byKinematics ? document::defaultPostFor(entry.machine).manifest().id
+                                          : entry.machine.post,
+                             byKinematics});
     }
 
     watchFolder();
@@ -521,9 +531,10 @@ const PostsDialog::Row* PostsDialog::mineWithId(const std::string& id) const {
 
 QStringList PostsDialog::machinesUsing(const std::string& id) const {
     QStringList names;
-    for (const auto& [name, post] : machines_) {
-        if (post == id) {
-            names << qs(name);
+    for (const MachineUse& m : machines_) {
+        if (m.post == id) {
+            names << (m.byKinematics ? tr("%1 (built-in for its kinematics)").arg(qs(m.name))
+                                     : qs(m.name));
         }
     }
     return names;
@@ -693,7 +704,7 @@ std::optional<std::filesystem::path> PostsDialog::copyToMine(const Row& row, con
         return std::nullopt;
     }
     try {
-        const std::string source = post::withIdAndName(row.source, id, name);
+        const std::string source = PostLibrary::withIdAndName(row.source, id, name);
         const std::filesystem::path file = PostLibrary::fileFor(id);
         PostLibrary::write(file, source);
         reload(QStringLiteral("mine:") + pathText(file));
@@ -723,7 +734,7 @@ bool PostsDialog::renameMine(const Row& row, const std::string& id, const std::s
         return false;
     }
     try {
-        const std::string source = post::withIdAndName(readFileBytes(oldFile), id, name);
+        const std::string source = PostLibrary::withIdAndName(readFileBytes(oldFile), id, name);
         PostLibrary::write(newFile, source);
     } catch (const Error& e) {
         *why = qs(e.what());
@@ -817,7 +828,7 @@ std::optional<std::filesystem::path> PostsDialog::importPost(const std::filesyst
         if (!PostLibrary::idProblem(id).isEmpty()) {
             // Taken by a built-in post or one of My posts: imported under an id of its own.
             id = PostLibrary::copyId(id);
-            source = post::withIdAndName(source, id, loaded.manifest().name);
+            source = PostLibrary::withIdAndName(source, id, loaded.manifest().name);
         }
         const std::filesystem::path file = PostLibrary::fileFor(id);
         PostLibrary::write(file, source);

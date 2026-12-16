@@ -42,7 +42,10 @@ bool save(QWidget& widget, const QString& file) {
 
 int savePostsScreenshots(MainWindow& window, const QString& directory) {
     QDir().mkpath(directory);
-    useEmptyLibraries(directory + QStringLiteral("/libraries"));
+    const EmptyLibraries libraries(directory + QStringLiteral("/libraries"));
+    if (!libraries.ok()) {
+        return 1;
+    }
     const std::filesystem::path folder = postsFolder();
     const std::string shop = PostLibrary::templateSource("shop-vmc", "Shop VMC", false);
     writeText(folder / "shop-vmc.js", shop);
