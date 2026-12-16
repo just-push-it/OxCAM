@@ -31,6 +31,9 @@ struct PostOutput {
     /// The program the post received (NC program JSON, with each operation's option values);
     /// empty when it got none.
     post::NcProgram program;
+    /// Byte ranges of `gcode` the user's own G-code of G-code inserts takes, for
+    /// post::BackplotOptions::skip.
+    std::vector<std::pair<std::size_t, std::size_t>> rawText;
 
     bool ok() const noexcept { return errors.empty(); }
 };

@@ -517,6 +517,13 @@ public:
         JS_FreeAtom(ctx(), handler);
     }
 
+    /// Whether `self[handler]` is a function.
+    bool hasFunction(const Value& self, JSAtom handler) {
+        const Value function =
+            check(JS_GetProperty(ctx(), self.get(), handler), ErrorCode::InvalidArgument);
+        return JS_IsFunction(ctx(), function.get());
+    }
+
     /// Calls `self[handler](arg)`; `method` names it in messages.
     void callAtom(const Value& self, JSAtom handler, std::string_view method, const Value& arg) {
         const Value function =
@@ -1004,7 +1011,7 @@ PostResult PostScript::run(const NcProgram& program, const Json& optionValues,
         std::string name;
         JSAtom atom = JS_ATOM_NULL;
     };
-    std::vector<Handler> handlers(static_cast<std::size_t>(NcOp::SpindleSync) + 1); // the last op
+    std::vector<Handler> handlers(static_cast<std::size_t>(NcOp::Raw) + 1); // the last op
     for (std::size_t op = 0; op < handlers.size(); ++op) {
         handlers[op].name = handlerName(toString(static_cast<NcOp>(op)));
     }
@@ -1012,6 +1019,7 @@ PostResult PostScript::run(const NcProgram& program, const Json& optionValues,
         handler.atom = box.atom(handler.name.c_str()); // the names outlive the run
     }
 
+    std::vector<std::pair<std::size_t, std::size_t>> rawText;
     box.call(post, "programBegin", programInfo);
     for (std::size_t index = 0; index < program.instrs.size(); ++index) {
         cancel.throwIfCancelled();
@@ -1026,7 +1034,31 @@ PostResult PostScript::run(const NcProgram& program, const Json& optionValues,
                       : box.instructionValue(instruction),
             kFailed);
         const Handler& handler = handlers[static_cast<std::size_t>(instruction.op)];
+        if (!instruction.insert.empty() && !box.hasFunction(post, handler.atom)) {
+            // An NC insert is never dropped (DL-0122): the post refuses, naming it.
+            const char* what = instruction.op == NcOp::Stop
+                                   ? (instruction.optionalStop ? "optional stop" : "program stop")
+                               : instruction.op == NcOp::Raw   ? "raw G-code"
+                               : instruction.op == NcOp::Dwell ? "dwell"
+                                                               : "comment";
+            throw Error(kFailed,
+                        fmt::format("{}: the post has no handler '{}' for the {} of the "
+                                    "G-code insert '{}': add a '{}' method to the post, "
+                                    "or turn the insert off",
+                                    name_, handler.name, what, instruction.insert, handler.name));
+        }
+        const std::size_t before = box.output.text.size();
         box.callAtom(post, handler.atom, handler.name, arg);
+        if (instruction.op == NcOp::Raw) {
+            // Only the user's code is left out of the verification: the post's own blocks after
+            // it (forgetModes: the safe start again) are its modes from then on.
+            if (box.output.text.size() > before) {
+                rawText.emplace_back(before, box.output.text.size());
+            }
+            if (const JSAtom forget = box.atom("forgetModes"); box.hasFunction(post, forget)) {
+                box.callAtom(post, forget, "forgetModes", arg);
+            }
+        }
     }
     box.program = nullptr;
     box.call(post, "programEnd", programInfo);
@@ -1035,7 +1067,8 @@ PostResult PostScript::run(const NcProgram& program, const Json& optionValues,
             throw Error(kFailed, fmt::format("{}: {}", name_, *problem));
         }
     }
-    return PostResult{std::move(box.output.text), std::move(box.output.warnings)};
+    return PostResult{std::move(box.output.text), std::move(box.output.warnings),
+                      std::move(rawText)};
 }
 
 std::optional<std::string> workOffsetCode(const PostManifest& manifest, int n) {

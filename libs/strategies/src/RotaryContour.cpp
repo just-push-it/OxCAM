@@ -1053,7 +1053,7 @@ toolpath::Toolpath cutGroup(const Group& g, const std::vector<double>& levels, d
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
         const double z = levels[li];
-        const double approachZ = (li == 0 ? topZ : levels[li - 1]) + ctx.heights.feedClearance;
+        const double approachZ = (li == 0 ? topZ : levels[li - 1]) + ctx.heights.entry();
         for (const Pass& pass : g.passes) {
             // A whole turn on is the same place: start the nearest way round.
             std::vector<Vec2> pts = pass.pts;
@@ -1134,6 +1134,15 @@ toolpath::Toolpath rotaryContour(const std::vector<WrappedCurve>& curves,
     toolpath::Toolpath tp = beginToolpath(ctx, "rotary_contour", Vec2::Zero());
     const double clearR = std::max(ctx.heights.clearance, stockRadius + 2.0);
     const double retractR = std::max(ctx.heights.retract, stockRadius + 1.0);
+    const Context entryCtx{
+        ctx.tool,
+        ctx.feeds,
+        detail::entryWithin(ctx.heights, retractR - stockRadius, ctx.unit, tp.warnings),
+        ctx.chordTolerance,
+        ctx.cancel,
+        ctx.progress,
+        ctx.rapidRate,
+        ctx.unit};
 
     std::vector<Group> groups;
     for (std::size_t k = 0; k < curves.size(); ++k) {
@@ -1181,7 +1190,7 @@ toolpath::Toolpath rotaryContour(const std::vector<WrappedCurve>& curves,
                 g.name, nearer));
         }
         const toolpath::Toolpath flat = cutGroup(g, levels, top - g.radius, clearR - g.radius,
-                                                 retractR - g.radius, r, p, ctx, tp.warnings);
+                                                 retractR - g.radius, r, p, entryCtx, tp.warnings);
         appendWrapped(tp, wrapToolpath(flat, g.radius, tol), clearR, tol, started);
         ctx.progress.report(static_cast<double>(gi + 1) / static_cast<double>(groups.size()),
                             "Wrapped contour");

@@ -3,7 +3,7 @@
 
 ocam_add_test(post
     SOURCES BackBorePostTest.cpp BuiltinPostTest.cpp EngineTest.cpp MultiAxisPostTest.cpp
-            NcProgramTest.cpp
+            InsertPostTest.cpp NcProgramTest.cpp
             OutputLibraryTest.cpp PostTest.cpp ProbingPostTest.cpp
     DEPS ocam::strategies)
 target_compile_definitions(test_post PRIVATE
