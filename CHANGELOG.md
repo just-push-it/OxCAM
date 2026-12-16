@@ -6,6 +6,18 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Toolpath Changes
+
+- **Entry gap** (#263): the operations that ramp, helix or plunge into the material level
+  by level have it on their Heights tab: 2D pocket, 2D contour, chamfer, 2D trace, bore
+  (helical), 3D roughing, 3D flat area finishing, wrapped pocket and wrapped contour. It is how
+  far above the material each entry starts (the top, the level above, or the in-process stock's
+  top with rest machining), where it always was 1 mm. 1 mm is the default, so existing projects
+  cut as before. 0 starts the entry at the material. Unlike the Feed height (one height above
+  the top where the tool starts to feed), it applies at every level; where it is the higher of
+  the two, the entry starts at it. A value above the retract height is lowered to it with a
+  warning, as the feed height is; a bore lowers it to the R plane
+
 ### Fixes
 
 - A lathe chuck's hard jaw set can hold the stock deeper than the step's stop: the field, now
@@ -25,6 +37,18 @@ the GitHub release takes its notes from it, so every release needs its section b
   tooling); options for optional stops, the end position, repeating the program (M30 L), cutter
   compensation (MASSO's Advanced portfolio) and coolants on auxiliary outputs. See
   docs/posts/masso-g3.md
+- **G-code inserts** (DL-0122): a new **G-code** group puts something into the program between
+  two operations: an **optional stop** (M01) or **program stop** (M00) with a message for the
+  operator, a **dwell**, a **comment**, **raw G-code** written exactly as typed, or a **snippet**
+  from your library with its values filled in. Inserts move, copy and turn off like operations,
+  show what they write in the tree, and count in the cycle time (a dwell its seconds, a stop
+  0 s). After a stop the spindle and coolant are turned on again; after raw code the program also
+  goes to the Z reference and states the work offset and tool length again. **Libraries >
+  Snippet Library** keeps your G-code templates (new, edit, delete, duplicate, import, export); a
+  project keeps a copy of each snippet it uses, and **Update From Library** takes a newer one. A
+  post with no handler for an insert refuses to post rather than leave it out. NC program
+  version 10 adds the `stop` and `raw` instructions. Agents: `snippet.add`, `snippet.set` and
+  `snippet.remove`, and `operation.add` with type `nc_insert` (#247)
 - On a rotary operation's Heights tab, the **Front** and **Back** rings are labelled like the
   heights: white text on a box in the ring's colour, with the limit's position ("Front 12.500"),
   so they read over the model and the dashed lines (#272)

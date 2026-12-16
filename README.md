@@ -86,6 +86,8 @@ links below point to them.
   [DL-0039](docs/design-log/0039-javascript-post-engine.md)). Built-in posts in
   [data/posts](data/posts): generic Fanuc-style mill, 4-axis mill and lathe, and Haas-style mill
   and lathe. See [docs/posts](docs/posts/README.md) to write your own.
+- G-code inserts between operations: stops, dwells, messages, raw G-code and snippets from a
+  library of your own templates ([DL-0122](docs/design-log/0122-g-code-inserts-and-snippets.md)).
 
 **Applications**
 

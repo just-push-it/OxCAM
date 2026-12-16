@@ -1,0 +1,11 @@
+{
+  "format": "oxcam-snippet",
+  "version": 1,
+  "name": "Optional stop: check",
+  "description": "An optional stop (M01) with a message for the operator. M01 stops only when the control's optional stop switch is on.",
+  "text": "({message})\nM01",
+  "parameters": [
+    { "key": "message", "label": "Message", "type": "text", "default": "CHECK THE PART" }
+  ],
+  "modified": "2026-12-14T00:00:00Z"
+}

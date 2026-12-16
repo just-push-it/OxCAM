@@ -745,7 +745,7 @@ toolpath::Toolpath pocket(const Regions& pocketArea, double topZ, double bottomZ
     bool cutAnything = false;
     for (std::size_t li = 0; li < levels.size(); ++li) {
         const double z = levels[li];
-        const double approachZ = (li == 0 ? topZ : levels[li - 1]) + ctx.heights.feedClearance;
+        const double approachZ = (li == 0 ? topZ : levels[li - 1]) + ctx.heights.entry();
         const std::size_t levelFirstMove = tp.moves.size();
         const Vec3 levelStart = b.position();
 
@@ -1300,7 +1300,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         const Item& item = items[n];
         const Plan& plan = plans[item.plan];
         const double z = plan.z;
-        const double approachZ = plan.columnTop + ctx.heights.feedClearance;
+        const double approachZ = plan.columnTop + ctx.heights.entry();
         const Regions& material = plan.material;
         // Where the tool is clear of every material at or above this level it may plunge and
         // start from; in rest roughing hops must also miss material above the level.
@@ -1665,6 +1665,37 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
     toolpath::PathBuilder b(tp);
     const double retract =
         std::max(ctx.heights.retract, std::max(topZ, bounds.max.z()) + ctx.heights.feedClearance);
+    // Entries start over the flat (with its Z allowance), over the in-process stock with rest
+    // machining, or over the top height; the first two can stand above the top height, where
+    // document generation's limit does not reach. Over each, the entry gap is lowered to the
+    // retract height with a warning, but never below feedClearance (so never at the default),
+    // and the warning says so where that still starts the entry above the retract height.
+    bool entryLowered = false;
+    bool entryStillAbove = false;
+    const auto entryOver = [&](double base) {
+        const double gap = ctx.heights.entry();
+        const double toRetract = retract - base;
+        const double room = std::max(toRetract, ctx.heights.feedClearance);
+        if (gap <= room + 1e-9) {
+            return base + gap;
+        }
+        if (toRetract >= ctx.heights.feedClearance - 1e-9 && !entryLowered) {
+            entryLowered = true;
+            tp.warnings.push_back(
+                fmt::format("entry gap {} is above the retract height over material above the "
+                            "top height; lowered to {}",
+                            lengthText(gap, ctx.unit), lengthText(room, ctx.unit)));
+        } else if (toRetract < ctx.heights.feedClearance - 1e-9 && !entryStillAbove) {
+            entryStillAbove = true;
+            tp.warnings.push_back(fmt::format(
+                "entry gap {} is above the retract height over material within {} of it; lowered "
+                "to {}, which still starts the entry above the retract height: raise the retract "
+                "height",
+                lengthText(gap, ctx.unit), lengthText(ctx.heights.feedClearance, ctx.unit),
+                lengthText(room, ctx.unit)));
+        }
+        return base + room;
+    };
     int unreachable = 0;
     bool cutAnything = false;
     // Rest machining: whether any flat had stock left on it, and how far tool centres go from
@@ -1773,18 +1804,18 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         if (tree.order.empty()) {
             continue;
         }
-        const double approachZ = z + ctx.heights.feedClearance;
+        const double approachZ = entryOver(z);
         // Material may stand above the flat: entries from above start over it, at the top of the
         // in-process stock with rest machining, otherwise at the top height (nothing is known of
         // what earlier operations removed), and ramp down the whole depth.
         std::function<double(const Vec2&)> entryHeight;
         if (fp.restMaterial && fp.restTop) {
             entryHeight = [&, z](const Vec2& c) {
-                return fp.restTop(c, r, z) + ctx.heights.feedClearance;
+                return entryOver(fp.restTop(c, r, z));
             };
         } else if (topZ > z + zTolerance) {
             entryHeight = [&](const Vec2&) {
-                return topZ + ctx.heights.feedClearance;
+                return entryOver(topZ);
             };
         }
         const std::size_t levelFirstMove = tp.moves.size();
