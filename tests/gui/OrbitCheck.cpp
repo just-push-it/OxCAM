@@ -265,9 +265,9 @@ int checkOrbit(MainWindow& window, const QString& screenshot) {
         if (!box) {
             return;
         }
-        // The middle of the stretch of the line of sight through `at` inside the box, if any.
-        const auto crossing = [&](const QPoint& at) -> std::optional<Vec3> {
-            const auto [from, along] = v.sightLine(at);
+        // The middle of the stretch of the line of sight through `cursor` inside the box, if any.
+        const auto crossing = [&](const QPoint& cursor) -> std::optional<Vec3> {
+            const auto [from, along] = v.sightLine(cursor);
             double tMin = -1e300;
             double tMax = 1e300;
             for (int a = 0; a < 3; ++a) {
@@ -292,38 +292,38 @@ int checkOrbit(MainWindow& window, const QString& screenshot) {
         std::optional<QPoint> outside;
         for (int y = 16; y < size.height() - 16 && !(inside && outside); y += 12) {
             for (int x = 16; x < size.width() - 16 && !(inside && outside); x += 12) {
-                const QPoint at(x, y);
-                const auto c = crossing(at);
+                const QPoint pixel(x, y);
+                const auto c = crossing(pixel);
                 if (!c && !outside) {
-                    outside = at;
-                } else if (c && !inside && !v.surfacePoint(at)) {
-                    inside = at;
+                    outside = pixel;
+                } else if (c && !inside && !v.surfacePoint(pixel)) {
+                    inside = pixel;
                     insideCentre = c;
                 }
             }
         }
-        const auto dragFrom = [&](const QPoint& at) {
-            v.pressLeft(at);
-            v.moveLeft(at + QPoint(20, 10));
-            const Vec3 centre = v.orbitCentre();
-            v.releaseLeft(at + QPoint(20, 10));
-            return centre;
+        const auto dragFrom = [&](const QPoint& cursor) {
+            v.pressLeft(cursor);
+            v.moveLeft(cursor + QPoint(20, 10));
+            const Vec3 about = v.orbitCentre();
+            v.releaseLeft(cursor + QPoint(20, 10));
+            return about;
         };
         if (inside) {
             ++fromInside;
-            const Vec3 centre = dragFrom(*inside);
+            const Vec3 insideTurn = dragFrom(*inside);
             const double size3 = (box->second - box->first).norm();
-            expect((centre - *insideCentre).norm() < 1e-6 * size3 &&
-                       (v.widgetPoint(centre) - *inside).manhattanLength() <= 3,
+            expect((insideTurn - *insideCentre).norm() < 1e-6 * size3 &&
+                       (v.widgetPoint(insideTurn) - *inside).manhattanLength() <= 3,
                    name + QStringLiteral(": off the models, it turns about the middle of what "
                                          "the line of sight crosses %1, under the cursor "
                                          "(centre %2)")
-                              .arg(vec(*insideCentre), vec(centre)));
+                              .arg(vec(*insideCentre), vec(insideTurn)));
         }
         if (outside) {
             ++fromOutside;
-            const Vec3 centre = dragFrom(*outside);
-            const QPoint shown = v.widgetPoint(centre);
+            const Vec3 outsideTurn = dragFrom(*outside);
+            const QPoint shown = v.widgetPoint(outsideTurn);
             expect((shown - middle).manhattanLength() <= 3,
                    name + QStringLiteral(": off everything shown, it turns about the middle of "
                                          "the view (shows at %1, %2)")
