@@ -181,6 +181,21 @@ public:
     /// How many toolpaths the view draws now (each with its marks), hidden ones not counted.
     int toolpathsDrawn() const;
 
+    /// The orbit (#254). The up a left drag keeps (view frame).
+    Vec3 orbitUp() const;
+    /// The left button pressed at, the mouse moved to and the button let go at a widget position,
+    /// as the mouse does, each drawn before it returns.
+    void pressLeft(const QPoint& position);
+    void moveLeft(const QPoint& position);
+    void releaseLeft(const QPoint& position);
+    /// The centre of the last orbit (view frame).
+    Vec3 orbitCentre() const;
+    /// Where the marker of the orbit's centre shows, if it shows.
+    std::optional<Vec3> orbitMarker() const;
+    /// The point of a model or machine part's surface under a widget position, as a click picks
+    /// it; nullopt over nothing that can be picked.
+    std::optional<Vec3> surfacePoint(const QPoint& position);
+
 private:
     OcctView& v_;
 };

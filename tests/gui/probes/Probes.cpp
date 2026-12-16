@@ -30,6 +30,7 @@
 
 #include <AIS_DisplayMode.hxx>
 #include <AIS_ManipulatorOwner.hxx>
+#include <AIS_Point.hxx>
 #include <AIS_TextLabel.hxx>
 #include <AIS_ViewCube.hxx>
 #include <Graphic3d_Camera.hxx>
@@ -70,6 +71,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
+#include <StdSelect_ViewerSelector3d.hxx>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -395,6 +397,60 @@ bool OcctViewProbe::dragHandleWithMouse(const QPoint& centre, bool turn, int ste
     flush();
     QCoreApplication::processEvents();
     return true;
+}
+
+Vec3 OcctViewProbe::orbitUp() const {
+    return v_.orbitUp();
+}
+
+void OcctViewProbe::pressLeft(const QPoint& position) {
+    v_.ensureViewer();
+    v_.UpdateMouseButtons(v_.devicePoint(QPointF(position)), Aspect_VKeyMouse_LeftButton,
+                          Aspect_VKeyFlags_NONE, false);
+    v_.FlushViewEvents(v_.context_, v_.view_, true);
+}
+
+void OcctViewProbe::moveLeft(const QPoint& position) {
+    v_.UpdateMousePosition(v_.devicePoint(QPointF(position)), Aspect_VKeyMouse_LeftButton,
+                           Aspect_VKeyFlags_NONE, false);
+    v_.FlushViewEvents(v_.context_, v_.view_, true);
+}
+
+void OcctViewProbe::releaseLeft(const QPoint& position) {
+    v_.UpdateMouseButtons(v_.devicePoint(QPointF(position)), Aspect_VKeyMouse_NONE,
+                          Aspect_VKeyFlags_NONE, false);
+    v_.FlushViewEvents(v_.context_, v_.view_, true);
+}
+
+Vec3 OcctViewProbe::orbitCentre() const {
+    const gp_Pnt& c = v_.orbit_.centre;
+    return Vec3(c.X(), c.Y(), c.Z());
+}
+
+std::optional<Vec3> OcctViewProbe::orbitMarker() const {
+    if (!v_.myAnchorPointPrs1 || !v_.myAnchorPointPrs1->HasInteractiveContext()) {
+        return std::nullopt;
+    }
+    const gp_XYZ at = v_.myAnchorPointPrs1->LocalTransformation().TranslationPart();
+    return Vec3(at.X(), at.Y(), at.Z());
+}
+
+std::optional<Vec3> OcctViewProbe::surfacePoint(const QPoint& position) {
+    v_.ensureViewer();
+    const NCollection_Vec2<int> p = v_.devicePoint(QPointF(position));
+    const occ::handle<StdSelect_ViewerSelector3d>& selector = v_.context_->MainSelector();
+    selector->Pick(p.x(), p.y(), v_.view_);
+    v_.ResetPreviousMoveTo();
+    for (int i = 1; i <= selector->NbPicked(); ++i) {
+        const occ::handle<SelectMgr_EntityOwner> owner = selector->Picked(i);
+        if (owner.IsNull() || !owner->HasSelectable() ||
+            !owner->Selectable()->TransformPersistence().IsNull()) {
+            continue; // the view cube
+        }
+        const gp_Pnt at = selector->PickedPoint(i);
+        return Vec3(at.X(), at.Y(), at.Z());
+    }
+    return std::nullopt;
 }
 
 bool OcctViewProbe::simulationShown() const {

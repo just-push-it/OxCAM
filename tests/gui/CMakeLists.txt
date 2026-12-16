@@ -31,6 +31,8 @@ ocam_add_executable(oxcam-gui-test
         LibrariesMenuCheck.hpp
         LibraryHolderCheck.cpp
         LibraryHolderCheck.hpp
+        OrbitCheck.cpp
+        OrbitCheck.hpp
         RingLabelsCheck.cpp
         RingLabelsCheck.hpp
         ToolFoldersCheck.cpp
@@ -662,6 +664,14 @@ add_test(NAME gui.ring_labels
             --ring-labels-test --screenshot-window ${PROJECT_BINARY_DIR}/ring_labels.png)
 set_tests_properties(gui.ring_labels PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "ring labels test: all ok")
+# Orbiting the view is a turntable about the point under the cursor, in a mill, a turned WCS, a
+# lathe and the simulation: drags in circles never roll the view (#254).
+add_test(NAME gui.orbit
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-orbit
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --select-setup
+            --orbit-test --screenshot-window ${PROJECT_BINARY_DIR}/orbit.png)
+set_tests_properties(gui.orbit PROPERTIES LABELS gui TIMEOUT 600
+    PASS_REGULAR_EXPRESSION "orbit test: all ok")
 # A wrapped pocket into the chuck on the 4th axis (DL-0106): generated with its places on the
 # chuck kept, shown as an error with links, and a link shows the simulation there.
 add_test(NAME gui.fixture_hits
