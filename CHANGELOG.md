@@ -91,6 +91,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   operation's stock is ready, and an operation's tooltip says "In-process stock: Ready",
   "Computing…" or "Waiting (operation 6 of 14)". After an edit only the operations it changed go
   back. Warnings and errors keep their icons (#251)
+- **Orbiting the 3D view** is a turntable (#254): a left drag turns about the point under the
+  cursor, marked while you drag, and the view no longer tips over. Across turns about the view's
+  up, and up or down tilts, stopping at straight down or straight up. The up is the one the
+  standard views use: the setup's WCS Z on a mill, the machine's vertical on a lathe and in the
+  simulation, the tool axis after selecting an operation turned the view to it. Starting over
+  empty space turns about the middle of the view. **Preferences > General > Orbit: Free** gives
+  the old trackball
 
 ## 0.4.0
 

@@ -180,6 +180,17 @@ QWidget* PreferencesDialog::buildGeneral() {
            "tool's side. It turns when you select another operation or change the selected "
            "one's orientation, not while you edit it. Off: selecting never moves the view."));
     form->addRow(tr("3D view"), orientView_);
+    orbit_ = new QComboBox;
+    orbit_->setObjectName(QStringLiteral("preferencesOrbit"));
+    orbit_->addItem(tr("Turntable"), true);
+    orbit_->addItem(tr("Free"), false);
+    orbit_->setCurrentIndex(turntableOrbit() ? 0 : 1);
+    orbit_->setToolTip(
+        tr("How a left drag turns the 3D view. Turntable: about the point under the cursor, "
+           "across turns about the view's up and up or down tilts, no further than looking "
+           "straight down or up; the up stays up. Free: a trackball about that point, which can "
+           "tip the view over."));
+    form->addRow(tr("Orbit"), orbit_);
     hub_ = new QCheckBox(tr("Show the start hub when OxCAM starts"));
     hub_->setChecked(StartHub::showAtStartup());
     hub_->setToolTip(tr("The start hub offers new and recent projects, STEP import, tips and "
@@ -762,6 +773,14 @@ void setOrientViewToToolpath(bool on) {
     QSettings().setValue(QStringLiteral("orientViewToToolpath"), on);
 }
 
+bool turntableOrbit() {
+    return QSettings().value(QStringLiteral("turntableOrbit"), true).toBool();
+}
+
+void setTurntableOrbit(bool on) {
+    QSettings().setValue(QStringLiteral("turntableOrbit"), on);
+}
+
 // -- Saving ----------------------------------------------------------------------------------
 
 void PreferencesDialog::accept() {
@@ -770,6 +789,7 @@ void PreferencesDialog::accept() {
     UpdateCheck::setEnabledAtStartup(updates_->isChecked());
     AgentLink::setAllowedInSettings(agents_->isChecked());
     setOrientViewToToolpath(orientView_->isChecked());
+    setTurntableOrbit(orbit_->currentData().toBool());
     setChosenLanguage(language_->currentData().toString());
     const auto theme = static_cast<ColorSchemeChoice>(theme_->currentData().toInt());
     if (theme != chosenColorScheme()) {

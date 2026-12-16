@@ -3,9 +3,12 @@
 //
 // 3D viewport: a native-window QWidget that OpenCASCADE renders into directly. It shows the scene
 // libs/view builds (view::Scene) and keeps the input, the selection and the window. Mouse input
-// is forwarded to AIS_ViewController (left drag: rotate, middle drag: pan, wheel: zoom, click:
-// select). A view cube in the lower left corner shows the orientation of the reference frame
-// (the current setup's WCS); clicking its faces, edges and corners turns the view to them.
+// is forwarded to AIS_ViewController (left drag: orbit, middle drag: pan, wheel: zoom, click:
+// select). The orbit is a turntable (#254): about the point under the cursor where the drag
+// starts, turning about the view's up and tilting no further than straight down or up, so the
+// view never rolls (Preferences > Orbit: Free gives OCCT's trackball instead). A view cube in
+// the lower left corner shows the orientation of the reference frame (the current setup's WCS);
+// clicking its faces, edges and corners turns the view to them.
 
 #pragma once
 
@@ -207,6 +210,12 @@ protected:
                          const occ::handle<V3d_View>& view, AIS_DragAction action) override;
     void OnSelectionChanged(const occ::handle<AIS_InteractiveContext>& context,
                             const occ::handle<V3d_View>& view) override;
+    /// The orbit's centre: the point under the cursor where the drag starts (orbitCentre).
+    gp_Pnt GravityPoint(const occ::handle<AIS_InteractiveContext>& context,
+                        const occ::handle<V3d_View>& view) override;
+    /// The turntable orbit (#254), or OCCT's trackball when Preferences say Free.
+    void handleOrbitRotation(const occ::handle<V3d_View>& view, const gp_Pnt& centre,
+                             bool lockZUp) override;
 
 private:
     void ensureViewer();
@@ -271,6 +280,30 @@ private:
     Mat3 referenceAxes() const { return machineAxes_.value_or(reference_); }
     /// Stands the view cube in referenceAxes() and standing_.
     void placeCube();
+    /// The up the orbit keeps (#254): the up of the last orientation the view was given (a
+    /// standard view, an operation's isometric view, lookFrom), else the machine's up as it
+    /// stands in referenceAxes() (the setup's WCS Z on a mill standing upright). View frame.
+    Vec3 orbitUp() const;
+    std::optional<Vec3> orbitUp_;
+    /// Where an orbit started at `cursor` (device pixels) turns about: the nearest model or
+    /// machine part under the cursor; else, where the cursor's line of sight crosses what is
+    /// shown, the middle of that stretch; else the middle of the view at the depth of what is
+    /// shown.
+    gp_Pnt orbitCentre(const NCollection_Vec2<int>& cursor) const;
+    /// The orbit under way: the camera where it started, its centre, the up it keeps, the
+    /// cursor so far and how far it turned (about the up) and tilts (down from level, radians).
+    struct Orbit {
+        gp_Pnt centre;
+        gp_Pnt eye;
+        gp_Pnt target;
+        gp_Dir up;
+        gp_Dir keepUp;
+        NCollection_Vec2<double> last;
+        double turn = 0.0;
+        double startTilt = 0.0;
+        double tilt = 0.0;
+        bool turntable = true;
+    } orbit_;
     /// Turns to a direction in the world (from the target towards the eye) and fits all.
     void snapWorld(const Vec3& worldEye, bool animate);
     /// Looks from `worldEye` in `world` (as view::lookFromWorld), fits all, animated or not.
