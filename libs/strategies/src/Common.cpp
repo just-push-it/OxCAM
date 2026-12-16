@@ -877,26 +877,29 @@ std::vector<StrategyInfo> buildStrategies() {
 
     // Turning (phase 8): common cutting data, then each operation's own parameters.
     auto turning = [&](const char* id, const char* label, std::vector<ParamDef> own) {
-        // Surface speed and feed per revolution come from the insert's cutting preset.
-        own.push_back({"max_rpm",
-                       "Spindle limit (rpm)",
-                       ParamKind::Integer,
-                       3000,
-                       1,
-                       100000,
-                       {},
-                       {},
-                       "Highest spindle speed: with constant surface speed, the rpm rises as the "
-                       "tool nears the axis up to this limit"});
-        own.push_back({"css",
-                       "Constant surface speed",
-                       ParamKind::Boolean,
-                       1.0,
-                       0.0,
-                       1.0,
-                       {},
-                       {},
-                       "G96 with the spindle limit; off: constant rpm (G97)"});
+        // Surface speed and feed per revolution come from the insert's cutting preset; how the
+        // spindle holds them is on the Cutting tab with them (#266), under the cutting speed.
+        own.push_back(
+            on(ParamPlace::Cutting, {"css",
+                                     "Constant surface speed",
+                                     ParamKind::Boolean,
+                                     1.0,
+                                     0.0,
+                                     1.0,
+                                     {},
+                                     {},
+                                     "G96 with the spindle limit; off: constant rpm (G97)"}));
+        own.push_back(on(ParamPlace::Cutting,
+                         {"max_rpm",
+                          "Spindle limit (rpm)",
+                          ParamKind::Integer,
+                          3000,
+                          1,
+                          100000,
+                          {},
+                          {},
+                          "Highest spindle speed: with constant surface speed, the rpm rises as "
+                          "the tool nears the axis up to this limit"}));
         own.push_back(length("clearance", "Clearance", 1.0, 0.1, 50.0,
                              "Air gap kept for approaches and retracts"));
         all.push_back({id, label, std::move(own)});
