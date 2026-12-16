@@ -126,10 +126,11 @@ struct SetupSimulation {
     /// Warnings about the initial stock (also in `warnings`): operations of the setup it comes
     /// from that failed.
     std::vector<std::string> stockWarnings;
-    /// Material chamfers removed where they are meant to cut (chamferZones), per Z ray of the
-    /// stock grid (j * nu + i; empty when there is none): the comparison does not count the part
-    /// material in it as a gouge. `initialChamfered` comes with the stock from earlier setups,
-    /// `chamfered` adds this setup's chamfers.
+    /// Material chamfers and threads removed where they are meant to cut (chamferZones, and on a
+    /// lathe the area each threading pass sweeps, #292), per Z ray of the stock grid (j * nu + i;
+    /// empty when there is none): the comparison does not count the part material in it as a
+    /// gouge. `initialChamfered` comes with the stock from earlier setups, `chamfered` adds this
+    /// setup's chamfers and threads.
     std::vector<sim::IntervalList> initialChamfered;
     std::vector<sim::IntervalList> chamfered;
     /// The setup's machine (copied; its model's meshes are shared).

@@ -55,6 +55,8 @@ the program to fit before the post sees it, so the post never has to undo what O
 | `haas-classic-mill` | 3-axis, 4-axis (A) and 5-axis trunnion mills | Haas-style controls without tool centre point control: G93 machine positions, G154 offsets, G187, rotary brakes ([details](haas-classic-mill.md)) |
 | `centroid-cnc12-mill` | 3-axis and 4-axis (A) mills | Centroid CNC12: `;` comments, `.cnc` files, dwells in seconds, G93 machine positions on A, G54 P1-P12, M115/M125 probing moves ([details](centroid-cnc12.md)) |
 | `centroid-cnc12-lathe` | 2-axis lathes, C axis | Centroid CNC12: T0101, diameter or radius X, G83 pecks and G84 taps (M29 P1 left-hand), C axis M51/M50; driven tool codes are your machine's ([details](centroid-cnc12.md)) |
+| `masso-g3-mill` | 3-axis, 4-axis (A) and 5-axis trunnion mills | MASSO G3: no G43 (the length applies at M06), G54.1 offsets, G81-G83, G93 machine positions with the axes as A and B, G38.7 bore centring ([details](masso-g3.md)) |
+| `masso-g3-lathe` | 2-axis lathes | MASSO G3 lathe mode: diameters, G96 with D, G95, G32 straight threads, holes as moves; no live tooling, tapping or sub-spindle ([details](masso-g3.md)) |
 
 They are written in JavaScript like any other post ([data/posts](../../data/posts)) on the
 `oxcam:fanuc` base, and built into OxCAM.

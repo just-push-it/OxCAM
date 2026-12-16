@@ -308,6 +308,9 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
                 break;
             case 940:
                 inverseTime = false;
+                if (options.lathe) {
+                    perRev = false; // feed per minute (G-code system B)
+                }
                 break;
             case 540:
             case 550:

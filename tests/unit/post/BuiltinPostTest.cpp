@@ -97,6 +97,8 @@ TEST_CASE("the built-in posts are listed and declare their machines", "[post][bu
              "haas-classic-mill",
              "centroid-cnc12-mill",
              "centroid-cnc12-lathe",
+             "masso-g3-mill",
+             "masso-g3-lathe",
          }) {
         CAPTURE(id);
         CHECK(std::ranges::find(ids, id) != ids.end());

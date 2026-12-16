@@ -146,8 +146,10 @@ std::vector<sim::IntervalList> moveChamfered(const SetupSimulation& source,
 
 /// The setup's chamfered material (SetupSimulation::chamfered): the stock's from earlier setups
 /// and what each chamfer operation removed near its edges (within its width, a ray spacing
-/// and the tolerance, down to its depth), and each thread mill in its thread's cylinder (#243).
-/// What a chamfer or a thread mill cuts anywhere else is not in it.
+/// and the tolerance, down to its depth), each thread mill in its thread's cylinder (#243), and
+/// on a lathe each threading pass in the area its insert sweeps, revolved (#292): the part has
+/// no thread, and a turned thread's grooves are not gouges. What a chamfer or a thread cuts
+/// anywhere else is not in it.
 std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setup& setup,
                                                  const SimulationOptions& options,
                                                  const SetupSimulation& sim) {
@@ -168,7 +170,29 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
             // A pattern's copy (DL-0121): the zones where the copy is.
             z.frame = os.instance * z.frame;
         }
-        if (zones.empty()) {
+        // A threading operation on a lathe: the area each of its passes swept in the lathe plane
+        // (u = Z, v = radius; the insert from the pass's start to as far as it got).
+        geom2d::Regions threaded;
+        if (const auto latheBefore = sim.latheBefore(k); latheBefore && os.latheAfter) {
+            for (const sim::LatheThreadCut& c : os.latheAfter->threads()) {
+                const auto& had = latheBefore->threads();
+                if (std::find(had.begin(), had.end(), c) != had.end()) {
+                    continue;
+                }
+                std::vector<Vec2> pts;
+                for (const Vec2& q : c.insert.discretize(1e-3)) {
+                    pts.push_back(q + c.from);
+                    pts.push_back(q + c.from + c.done * (c.to - c.from));
+                }
+                threaded = geom2d::unite(
+                    threaded,
+                    {{geom2d::Polyline::fromPoints(sim::convexHull(std::move(pts)), true), {}}});
+            }
+            if (!threaded.empty()) {
+                threaded = geom2d::offset(threaded, margin);
+            }
+        }
+        if (zones.empty() && threaded.empty()) {
             continue;
         }
         const sim::DexelGrid& before = sim.stockBefore(k).grid(2);
@@ -187,8 +211,15 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
             std::vector<std::vector<Vec3>> lines;
             double reach = 0.0;
             geom3d::Aabb3 near; ///< The lines' box grown by the reach.
+            /// A lathe's threading: the area in the lathe plane, about the setup's Z axis.
+            geom2d::Regions revolved;
             bool contains(const Vec3& p) const {
                 const Vec3 q = toZone * p;
+                if (!revolved.empty()) {
+                    const Vec2 uv(q.z(), q.head<2>().norm());
+                    return std::any_of(revolved.begin(), revolved.end(),
+                                       [&](const geom2d::Region& r) { return r.contains(uv); });
+                }
                 if (!lines.empty()) {
                     return near.contains(q) &&
                            std::any_of(lines.begin(), lines.end(),
@@ -240,6 +271,11 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
                 b.area = geom2d::subtract(geom2d::offset(z.outline, reach),
                                           geom2d::offset(z.outline, -reach));
             }
+            bands.push_back(std::move(b));
+        }
+        if (!threaded.empty()) {
+            Band b{{}, 0.0, 0.0, Transform3::Identity(), false};
+            b.revolved = std::move(threaded);
             bands.push_back(std::move(b));
         }
         // Along a ray across a turned zone: samples a fraction of a spacing apart.
