@@ -30,7 +30,7 @@ constexpr int kIdRole = Qt::UserRole + 1;
 constexpr int kGroupRole = Qt::UserRole + 2;
 constexpr int kNameRole = Qt::UserRole + 3; ///< An operation's or setup's name, without its time.
 constexpr int kSecondsRole = Qt::UserRole + 4; ///< An operation's estimated time [s], when known.
-constexpr int kInsertRole = Qt::UserRole + 5;  ///< True for a G-code insert (issue #247).
+// ProjectTree::kInsertRole and kStockRole (in the header) come after these.
 
 QString qs(const std::string& s) {
     return QString::fromStdString(s);
@@ -353,6 +353,7 @@ void ProjectTree::refreshStates() {
 }
 
 void ProjectTree::updateStates(bool withInfo) {
+    static_assert(kStockRole != kInsertRole && kInsertRole > kSecondsRole);
     bool spinning = false;
     for (QTreeWidgetItemIterator it(this); *it; ++it) {
         if (static_cast<Selection::Kind>((*it)->data(0, kKindRole).toInt()) !=

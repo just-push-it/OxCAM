@@ -1345,7 +1345,8 @@ add_test(NAME gui.in_process_background
 set_tests_properties(gui.in_process_background PROPERTIES LABELS gui TIMEOUT 900)
 # The project tree shows how far each operation's in-process stock has got (#251): ready,
 # computing and waiting operations and the setup's progress during a background run, with
-# In-Process off; after an edit only the operations it changed go back.
+# In-Process off; after an edit only the operations it changed go back. Once the stock is ready no
+# operation is taken for a G-code insert (its stock state once overwrote the insert flag).
 add_test(NAME gui.tree_stock
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/tree-stock-settings
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam

@@ -2249,6 +2249,11 @@ int ProjectTreeProbe::stockState(const Uuid& operation) const {
     return item ? item->data(0, ProjectTree::kStockRole).toInt() : -1;
 }
 
+bool ProjectTreeProbe::readsAsInsert(const Uuid& operation) const {
+    const QTreeWidgetItem* item = t_.findItem({Selection::Kind::Operation, operation, {}});
+    return item && item->data(0, ProjectTree::kInsertRole).toBool();
+}
+
 QString ProjectTreeProbe::itemText(int kind, const Uuid& id) const {
     const QTreeWidgetItem* item = t_.findItem({static_cast<Selection::Kind>(kind), id, {}});
     return item ? item->text(0) : QString();

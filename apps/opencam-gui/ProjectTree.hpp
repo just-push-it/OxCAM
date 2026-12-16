@@ -155,8 +155,12 @@ private:
     /// The line of a selection, or nullptr.
     QTreeWidgetItem* findItem(const Selection& selection) const;
     QIcon stateIcon(OperationState state, StockState stock) const;
-    /// An operation's line keeps the stock state its icon shows (StockState as an int).
-    static constexpr int kStockRole = Qt::UserRole + 5;
+    /// An operation's line: true for a G-code insert (#247). The other roles are in
+    /// ProjectTree.cpp, below this one.
+    static constexpr int kInsertRole = Qt::UserRole + 5;
+    /// An operation's line keeps the stock state its icon shows (StockState as an int). It once
+    /// shared kInsertRole's value: every operation with a computed stock then read as an insert.
+    static constexpr int kStockRole = Qt::UserRole + 6;
     /// The icons; with `withInfo` the times and tooltips too (not on every turn of the
     /// "generating" icons).
     void updateStates(bool withInfo);
