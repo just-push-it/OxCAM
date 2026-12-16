@@ -12,10 +12,9 @@
 // For the project's posts it says whether they differ from My posts, and updates a project copy
 // from the library (one undo step) or saves it to My posts.
 //
-// Ids: a post of My posts may have the id of a built-in post (made outside OxCAM). Both are
-// listed, the one of My posts marked: a setup chooses either one, and a machine's default post
-// names the built-in one. The manager makes no new clash: copies, new posts, renames and imports
-// get ids of their own.
+// Ids: built-in post ids are reserved (#261). A file of My posts with one (made outside OxCAM) is
+// not loaded: it is listed, marked, with the reason, and Rename gives it an id of its own. The
+// manager makes no such file: copies, new posts, renames and imports get ids of their own.
 
 #pragma once
 
@@ -82,6 +81,7 @@ private:
         std::optional<post::PostScript> post; ///< None when it does not load.
         std::string source;
         std::string error;          ///< Why it does not load.
+        bool builtinId = false;     ///< My posts: not loaded for its built-in post's id.
         std::filesystem::path file; ///< My posts: its file.
         int projectIndex = -1;      ///< In this project: its index in Project::posts.
         QString modified;           ///< My posts: the file's date.

@@ -29,16 +29,19 @@ public:
         std::string source; ///< The file's text, as a project copies it.
         std::filesystem::path file;
     };
-    /// Every post file in the folder that loads, by name. Files that do not load are reported in
-    /// `problems` (one sentence each) and skipped.
+    /// Every post file in the folder that loads, by name. Files that do not load, and files
+    /// with a built-in post's id, are reported in `problems` (one sentence each) and skipped.
     static std::vector<Entry> load(std::vector<std::string>* problems = nullptr);
 
     /// One post file of the folder, whether it loads or not (Libraries > Posts lists both).
+    /// Built-in post ids are reserved (#261): a file whose manifest has one is not loaded, its
+    /// `error` says so, and `post` is still read (its id and name).
     struct File {
         std::filesystem::path file;
         std::string source;
-        std::optional<post::PostScript> post; ///< None when it does not load.
-        std::string error;                    ///< Why it does not load.
+        std::optional<post::PostScript> post; ///< None when it does not compile.
+        std::string error;                    ///< Why it is not loaded; empty when it is.
+        bool builtinId = false;               ///< Not loaded: it has a built-in post's id.
     };
     /// Every .js file in the folder, by file name.
     static std::vector<File> scan();

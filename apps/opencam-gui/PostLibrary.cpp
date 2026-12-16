@@ -49,6 +49,14 @@ std::vector<PostLibrary::File> PostLibrary::scan() {
             CancelToken cancel;
             file.post =
                 post::PostScript::load(file.source, std::string(name.begin(), name.end()), cancel);
+            const std::string& id = file.post->manifest().id;
+            const std::vector<std::string> builtins = post::builtinPostIds();
+            if (std::ranges::find(builtins, id) != builtins.end()) {
+                file.builtinId = true;
+                file.error = fmt::format("{}: its id '{}' is a built-in post's: give the post "
+                                         "another id in its manifest",
+                                         std::string(name.begin(), name.end()), id);
+            }
         } catch (const Error& e) {
             file.error = e.what();
         }
@@ -62,7 +70,7 @@ std::vector<PostLibrary::File> PostLibrary::scan() {
 std::vector<PostLibrary::Entry> PostLibrary::load(std::vector<std::string>* problems) {
     std::vector<Entry> out;
     for (File& file : scan()) {
-        if (file.post) {
+        if (file.post && file.error.empty()) {
             out.push_back({std::move(*file.post), std::move(file.source), file.file});
         } else if (problems) {
             problems->push_back(file.error);
@@ -135,7 +143,8 @@ QString PostLibrary::idProblem(const std::string& id, const std::filesystem::pat
             .arg(QString::fromStdU16String(own.filename().u16string()));
     }
     for (const File& file : scan()) {
-        if (file.post && file.post->manifest().id == id && !samePath(file.file, except)) {
+        if (file.post && file.error.empty() && file.post->manifest().id == id &&
+            !samePath(file.file, except)) {
             return QObject::tr("The post in %1 has the id '%2'.")
                 .arg(QString::fromStdU16String(file.file.filename().u16string()),
                      QString::fromStdString(id));

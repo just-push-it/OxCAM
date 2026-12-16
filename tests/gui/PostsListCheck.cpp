@@ -106,8 +106,20 @@ int checkPostsList(MainWindow& window, const QString& directory) {
                      details.contains(QStringLiteral("broken.js")),
                  QStringLiteral("its details say why: %1").arg(details.simplified().left(200)));
     check.expect(hasRow(mine, QStringLiteral("fanuc-generic-mill"),
-                        QStringLiteral("same id as a built-in post")),
-                 QStringLiteral("a post with a built-in post's id is marked"));
+                        QStringLiteral("not loaded: a built-in post's id")),
+                 QStringLiteral("a post with a built-in post's id is not loaded, marked"));
+    selected = probe.select(QStringLiteral("My posts"), "fanuc-generic-mill");
+    details = probe.details();
+    check.expect(selected && details.contains(QStringLiteral("ids are reserved")) &&
+                     PostLibrary::load().size() == 1,
+                 QStringLiteral("its details say why, and the library offers only the post that "
+                                "loads: %1")
+                     .arg(details.simplified().left(160)));
+    QString renameWhy;
+    check.expect(
+        probe.renameSelected("my-generic-mill", "My generic mill", false, &renameWhy) &&
+            PostLibrary::load().size() == 2,
+        QStringLiteral("Rename gives it an id of its own, and it loads %1").arg(renameWhy));
 
     const QStringList project = probe.rows(QStringLiteral("In this project"));
     check.expect(project.size() == 1 && hasRow(project, QStringLiteral("shop-mill")),

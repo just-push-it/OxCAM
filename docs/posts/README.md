@@ -163,11 +163,11 @@ one step that Undo takes back; the programs posted with it may change, so post t
 use it again and check them. A project post that My posts lacks can be put there with **Save to
 My Posts**.
 
-**Ids.** Each post of My posts needs an id of its own. Copies, new posts, renames and imports
-get ids no other post has. A file made outside OxCAM may still have a built-in post's id: it is
-listed, marked *same id as a built-in post*. Both stay available: a setup chooses either one
-(the built-in one, or yours, which it copies into the project), while a machine's default post
-with that id is the built-in one.
+**Ids.** Each post of My posts needs an id of its own, and built-in post ids are reserved.
+Copies, new posts, renames and imports get ids no other post has. A file made outside OxCAM
+with a built-in post's id is not loaded (the built-in post is used): the list shows it marked
+*not loaded: a built-in post's id*, and **Rename** gives it an id of its own. To change a
+built-in post, copy it.
 
 ## Running a post
 

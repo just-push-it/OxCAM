@@ -41,7 +41,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 - **Libraries > Posts** (#262): the post processors in one window, grouped as **Built in**,
   **My posts** and **In this project**, with a search and a machine kind filter. A post file
-  that does not load is listed with its error; one with a built-in post's id is marked. The
+  that does not load is listed with its error; built-in post ids are reserved, so a post of
+  yours with one is listed as not loaded, to be renamed. The
   details show a post's manifest, options, file and the library machines that use it as their
   default. **Copy to My Posts** (or **Duplicate**) is how a built-in post is customized: the
   copy gets an id and name of its own, and nothing else in it changes. Posts of My posts can be

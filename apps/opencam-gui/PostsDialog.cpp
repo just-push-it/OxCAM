@@ -342,10 +342,13 @@ void PostsDialog::reload(const QString& key) {
         row.file = f.file;
         row.source = std::move(f.source);
         row.error = std::move(f.error);
+        row.builtinId = f.builtinId;
         if (f.post) {
             row.id = f.post->manifest().id;
             row.name = f.post->manifest().name;
-            row.post = std::move(f.post);
+            if (row.error.empty()) {
+                row.post = std::move(f.post);
+            }
         } else {
             row.id = fileStem(f.file);
             row.name = fileName(f.file);
@@ -454,14 +457,10 @@ void PostsDialog::fillList() {
             auto* item = new QTreeWidgetItem(top);
             QString name = qs(row.name);
             if (!row.post) {
-                name += tr("  (does not load)");
+                name += row.builtinId ? tr("  (not loaded: a built-in post's id)")
+                                      : tr("  (does not load)");
                 item->setForeground(0, QColor(0xc0, 0x39, 0x2b));
                 item->setToolTip(0, qs(row.error));
-            } else if (row.group == Group::Mine &&
-                       std::ranges::find(builtins, row.id) != builtins.end()) {
-                name += tr("  (same id as a built-in post)");
-                item->setToolTip(0, tr("Setups can choose either one; a machine's default post "
-                                       "with this id is the built-in one."));
             }
             item->setText(0, name);
             item->setText(1, qs(row.id));
@@ -532,7 +531,7 @@ void PostsDialog::updateButtons() {
     external_->setEnabled(mine);
     copy_->setEnabled(row && row->post);
     copy_->setText(mine ? tr("Duplicate...") : tr("Copy to My Posts..."));
-    rename_->setEnabled(mine && row->post);
+    rename_->setEnabled(mine && (row->post || row->builtinId));
     delete_->setEnabled(mine);
     export_->setEnabled(row != nullptr);
     const Row* library = inProject && row->post ? mineWithId(row->id) : nullptr;
@@ -544,18 +543,17 @@ void PostsDialog::updateButtons() {
 
 QString PostsDialog::detailsHtml(const Row& row) const {
     QString html = QStringLiteral("<h3>%1</h3>").arg(escaped(row.name));
-    if (!row.post) {
+    if (row.builtinId) {
+        html += QStringLiteral("<p style='color:#c0392b'><b>%1</b><br>%2</p>")
+                    .arg(tr("This post is not loaded: built-in post ids are reserved. Rename it "
+                            "to give it an id of its own."),
+                         escaped(row.error));
+    } else if (!row.post) {
         html += QStringLiteral("<p style='color:#c0392b'><b>%1</b><br>%2</p>")
                     .arg(tr("This post does not load:"), escaped(row.error));
     }
     const std::vector<std::string> builtins = post::builtinPostIds();
     const bool builtinId = std::ranges::find(builtins, row.id) != builtins.end();
-    if (row.group == Group::Mine && row.post && builtinId) {
-        html += QStringLiteral("<p><b>%1</b></p>")
-                    .arg(tr("A built-in post has the same id. Setups can choose either one (the "
-                            "built-in one, or this one copied into the project); a machine's "
-                            "default post with this id is the built-in one."));
-    }
     if (row.group == Group::Project && row.post) {
         const Row* library = mineWithId(row.id);
         QString status;
@@ -697,7 +695,7 @@ std::optional<std::filesystem::path> PostsDialog::copyToMine(const Row& row, con
 
 bool PostsDialog::renameMine(const Row& row, const std::string& id, const std::string& name,
                              bool updateMachines, QString* why) {
-    if (row.group != Group::Mine || !row.post) {
+    if (row.group != Group::Mine || (!row.post && !row.builtinId)) {
         *why = tr("Only posts of My posts that load can be renamed.");
         return false;
     }
@@ -922,7 +920,7 @@ void PostsDialog::copySelected() {
 
 void PostsDialog::renameSelected() {
     const Row* row = selected();
-    if (!row || row->group != Group::Mine || !row->post) {
+    if (!row || row->group != Group::Mine || (!row->post && !row->builtinId)) {
         return;
     }
     const Row source = *row;
