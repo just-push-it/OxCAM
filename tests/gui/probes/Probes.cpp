@@ -2210,6 +2210,15 @@ QString PropertyPanelProbe::tappingFeed() const {
     return label ? label->text() : QString();
 }
 
+QDoubleSpinBox* PropertyPanelProbe::turningCuttingSpeed() const {
+    return d_.findChild<QDoubleSpinBox*>(QStringLiteral("turningCuttingSpeedValue"));
+}
+
+QString PropertyPanelProbe::turningCuttingSpeedDiameter() const {
+    const auto* label = d_.findChild<QLabel*>(QStringLiteral("turningCuttingSpeedDiameter"));
+    return label ? label->text() : QString();
+}
+
 QStringList PropertyPanelProbe::cuttingRows() const {
     QStringList rows;
     const auto* tab = d_.findChild<QWidget*>(QStringLiteral("tab_cutting"));

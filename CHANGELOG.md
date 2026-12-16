@@ -63,6 +63,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   control's G73-G89 cycles (the others as moves; peck taps and oriented bores are refused),
   M115/M125 probing moves, and M00/M01 for the stops of G-code inserts, all from Centroid's
   operator manuals (docs/posts/centroid-cnc12.md) (#250)
+- **Turning: Cutting speed next to the Spindle speed at a constant rpm** (#291). A threading
+  operation's Cutting tab, and a turning operation's with **Constant surface speed** off, show the
+  **Cutting speed** the **Spindle speed (rpm)** gives, at the diameter written next to it ("at
+  Ø24 mm"): the thread's major diameter, or the stock's for the other operations. The two are
+  linked as on the milling pages: typing a cutting speed sets the Spindle speed to the whole rpm
+  it comes to, and typing an rpm shows its cutting speed. Only the Spindle speed is saved, and
+  G97 S is exactly it
 - Built-in posts for the **MASSO G3** controller (#248): `masso-g3-mill` for 3-axis mills and
   routers, a 4th axis and 5-axis trunnions (A and B, machine positions with G93), and
   `masso-g3-lathe` for MASSO's lathe mode (X and Z, G96 with its RPM limit, G95, G32 threads).

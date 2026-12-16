@@ -114,6 +114,12 @@ toolpath::Toolpath turnGroove(const TurnGeometry& geometry, const TurnGroovePara
                               const Context& ctx);
 toolpath::Toolpath turnThread(const TurnGeometry& geometry, const TurnThreadParams& params,
                               const Context& ctx);
+/// The major diameter of the thread `params` cuts on `part` (#291), as turnThread cuts it: its
+/// Major diameter, or with 0 the part's diameter at the thread's start (outside) or the bore's
+/// there plus twice the thread depth (inside). `insertPitch` stands for an operation pitch of
+/// 0. Throws Error(InvalidArgument) where turnThread would find no diameter.
+double threadMajorDiameter(const geom2d::Regions& part, const TurnThreadParams& params,
+                           double insertPitch);
 toolpath::Toolpath turnPartOff(const TurnGeometry& geometry, const TurnPartOffParams& params,
                                const Context& ctx);
 

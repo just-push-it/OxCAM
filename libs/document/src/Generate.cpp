@@ -5200,6 +5200,26 @@ std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, Cance
     return out;
 }
 
+double constantRpmDiameter(const Document& doc, const Setup& setup, const Operation& op,
+                           CancelToken& cancel) {
+    const LatheGeometry lg = latheGeometry(doc, operationSetup(setup, op), cancel);
+    if (op.type == "turn_thread") {
+        const tooling::Tool* tool = op.toolId ? doc.project().tools.findTool(*op.toolId) : nullptr;
+        return strategies::threadMajorDiameter(lg.part,
+                                               strategies::turnThreadParams(op.parameters, nullptr),
+                                               tool ? tool->insert.threadPitch : 0.0);
+    }
+    geom2d::Aabb2 sb;
+    for (const auto& r : lg.stock) {
+        sb.extend(r.bounds());
+    }
+    const double diameter = 2.0 * sb.max.y();
+    if (lg.stock.empty() || !(diameter > 1e-6)) {
+        throw userError("the stock has no diameter");
+    }
+    return diameter;
+}
+
 bool dependsOnStockBefore(const Document& doc, const Setup& setup, const Operation& op) {
     if (restRequested(op)) {
         return true;
