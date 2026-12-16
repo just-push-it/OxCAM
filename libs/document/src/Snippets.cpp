@@ -571,7 +571,14 @@ std::vector<Snippet> exampleSnippets() {
     std::vector<Snippet> out;
     for (const std::filesystem::path& file : files) {
         const std::u8string stem = file.stem().u8string();
-        out.push_back(exampleFrom(readFileBytes(file), std::string(stem.begin(), stem.end())));
+        Snippet example = exampleFrom(readFileBytes(file), std::string(stem.begin(), stem.end()));
+        // One that could not be saved to a library is a broken data folder, not a lost example.
+        if (const std::string problem = snippetProblem(example); !problem.empty()) {
+            const std::u8string text = file.u8string();
+            throw Error(ErrorCode::Io, fmt::format("the example snippet {} is not valid: {}",
+                                                   std::string(text.begin(), text.end()), problem));
+        }
+        out.push_back(std::move(example));
     }
     return out;
 }

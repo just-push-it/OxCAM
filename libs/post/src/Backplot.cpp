@@ -415,9 +415,11 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
         const BackplotDialect& dialect = options.dialect;
         for (double g : gs) {
             const double tenths = g * 10.0; // 54.1 -> 541
-            const auto rule = std::abs(tenths) <= kMaxCodeTenths
-                                  ? dialect.codes.find(static_cast<int>(std::lround(tenths)))
-                                  : dialect.codes.end();
+            // Only a code a dialect could name: G1 and G01.0 are one, G1.01 none.
+            const bool named =
+                std::abs(tenths) <= kMaxCodeTenths && std::abs(tenths - std::round(tenths)) <= 1e-6;
+            const auto rule = named ? dialect.codes.find(static_cast<int>(std::lround(tenths)))
+                                    : dialect.codes.end();
             if (rule == dialect.codes.end()) {
                 result.warnings.push_back(fmt::format("line {}: G{} ignored", lineNo, g));
                 continue;

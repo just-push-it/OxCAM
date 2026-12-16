@@ -893,10 +893,11 @@ PostScript PostScript::load(std::string source, std::string name, CancelToken& c
         }
         exportsSchema().validate(doc, script.name_);
         if (Json& verify = doc["manifest"]["verify"]; verify.is_string()) {
-            // The names of oxcam:fanuc's two dialects, from before posts declared their own.
+            // The names of oxcam:fanuc's dialects, from before posts declared their own: a lathe's
+            // with the live tooling codes the reader knew then.
             const Value fanuc =
-                box.evaluate("import { millVerify, latheVerify } from \"oxcam:fanuc\";\n"
-                             "export const mill = millVerify, lathe = latheVerify;\n",
+                box.evaluate("import { millVerify, latheLiveVerify } from \"oxcam:fanuc\";\n"
+                             "export const mill = millVerify, lathe = latheLiveVerify;\n",
                              "oxcam:verify-names");
             const Value dialect =
                 box.property(fanuc, verify.get<std::string>() == "fanuc-lathe" ? "lathe" : "mill",

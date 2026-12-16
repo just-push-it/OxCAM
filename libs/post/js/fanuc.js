@@ -84,6 +84,20 @@ export function verifyDialect(base, changes = {}) {
   return { ...base, ...changes, codes: { ...codeKeys(base.codes), ...codeKeys(changes.codes) } };
 }
 
+/// The Fanuc-style lathe with the codes live tooling options are often set to, which code set A
+/// leaves free: G95 with a Z a live tap along Z (feed per revolution without one), G186 and G184
+/// taps along Z, G195/G196 live taps across the part, G107 cylindrical interpolation (Y a length
+/// on a cylinder of radius R) and G112/G113 polar interpolation (X a radius). The generic lathe's,
+/// and what "fanuc-lathe" means in an older manifest.
+export const latheLiveVerify = verifyDialect(latheVerify, {
+  codes: {
+    "95": { with: "Z", then: "tap", else: "feed_per_rev" },
+    "186": "tap", "184": "tap", "195": "tap_radial", "196": "tap_radial",
+    "107": "cylindrical_y",
+    "112": ["polar", "polar_x_radius"], "113": "polar_off",
+  },
+});
+
 const CYCLE_CODES = {
   drill: "G81", dwell: "G82", peck: "G83", chip_break: "G73", tap: "G84", tap_left: "G74",
   tap_peck: "G84", tap_left_peck: "G74",

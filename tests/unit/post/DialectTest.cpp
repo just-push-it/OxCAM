@@ -15,11 +15,13 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 
 using namespace ocam;
@@ -77,12 +79,26 @@ export default class extends FanucMill {
                             "swapped-feeds.js", cancel);
 }
 
-std::filesystem::path tempFolder(const char* name) {
-    const std::filesystem::path dir = std::filesystem::temp_directory_path() / name;
-    std::filesystem::remove_all(dir);
-    std::filesystem::create_directories(dir);
-    return dir;
-}
+/// A new, empty folder of this test run's own, removed when the test ends however it ends.
+struct TempFolder {
+    std::filesystem::path path;
+    explicit TempFolder(const char* name) {
+        std::random_device random;
+        for (;;) {
+            path = std::filesystem::temp_directory_path() /
+                   fmt::format("{}-{:08x}{:08x}", name, random(), random());
+            if (std::filesystem::create_directory(path)) {
+                return; // made here, so no other run has it
+            }
+        }
+    }
+    ~TempFolder() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+    TempFolder(const TempFolder&) = delete;
+    TempFolder& operator=(const TempFolder&) = delete;
+};
 
 void write(const std::filesystem::path& file, const std::string& text) {
     std::ofstream out(file, std::ios::binary);
@@ -187,6 +203,13 @@ TEST_CASE("a dialect's rules: words anywhere in the block, codes in range, polar
     REQUIRE(big.warnings.size() == 1);
     CHECK_THAT(big.warnings[0], ContainsSubstring("ignored"));
     CHECK(big.path.moves.back().kind == toolpath::MoveKind::Rapid);
+    // Nor is a code of more than one decimal: G1.01 is not G1, while G01.0 is.
+    const BackplotResult fine = backplot("G90 G0 X0 Y0\nG1.01 X5 F60\nG01.0 X6\n", options);
+    REQUIRE(fine.warnings.size() == 1);
+    CHECK_THAT(fine.warnings[0], ContainsSubstring("G1.01 ignored"));
+    REQUIRE(fine.path.moves.size() == 3);
+    CHECK(fine.path.moves[1].kind == toolpath::MoveKind::Rapid);
+    CHECK(fine.path.moves[2].kind == toolpath::MoveKind::Linear);
 
     // In polar interpolation that reads X as a radius, X5 is 5 from the centre, whether the
     // dialect's X is otherwise a diameter or not.
@@ -242,7 +265,8 @@ TEST_CASE("the built-in posts are the files of the data folder", "[post][builtin
 
 TEST_CASE("a post folder lists every post in it, with no change to the program",
           "[post][builtin][data]") {
-    const std::filesystem::path dir = tempFolder("oxcam-test-post-folder");
+    const TempFolder temp("oxcam-test-post-folder");
+    const std::filesystem::path& dir = temp.path;
     // The built-in posts, and a throwaway one.
     for (const auto& item : std::filesystem::directory_iterator(dataDirectory() / "posts")) {
         std::filesystem::copy_file(item.path(), dir / item.path().filename());
@@ -306,5 +330,4 @@ export default class {}
     SECTION("a missing folder is an error naming it") {
         CHECK_THROWS_WITH(loadPostFolder(dir / "nowhere"), ContainsSubstring("nowhere"));
     }
-    std::filesystem::remove_all(dir);
 }

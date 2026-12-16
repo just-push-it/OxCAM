@@ -58,7 +58,7 @@ declaration cannot silently do nothing.
 | `cycles` | all seven | Canned cycle types the control takes: `drill`, `dwell`, `peck`, `chip_break`, `tap`, `tap_left`, `bore`, and when declared `tap_peck`, `tap_left_peck` (peck tapping), `bore_dwell` (feed in, dwell, feed out), `bore_stop` (feed in, spindle stop, rapid out), `fine_bore` (oriented stop and shift before the rapid out) and `back_bore`. Others become moves (`[]`: none); a tapping cycle the post does not take is refused, since moves cannot reverse the spindle. |
 | `cycleFeatures` | none | What the post writes in its cycles beyond the plain cycle: `peck_reduction` (pecks getting shallower down to a minimum: `peck_reduction`, `min_peck`), `cumulative_peck` (a chip break's full retract after `cumulative_depth`), `cumulative_reducing_peck` (both at once), `peck_dwell` (a `dwell` at the bottom of a peck or chip break) and `chip_break_retract` (a chip break retract other than 0.5 mm, which a post's chip break cycle is otherwise taken to make with the control's own setting). A cycle that uses a feature the post does not declare is expanded into moves. |
 | `multiAxis` | `"tcp"` | `"tcp"`: tool tip positions with tool centre point control; `"machine"`: machine positions with inverse-time feeds on rotary moves. |
-| `verify` | `null` | How the output is read back to check it against its toolpaths: a dialect ([below](#reading-the-program-back-verify)), or `null`: not checked. `"fanuc-mill"` and `"fanuc-lathe"` are `oxcam:fanuc`'s `millVerify` and `latheVerify`. |
+| `verify` | `null` | How the output is read back to check it against its toolpaths: a dialect ([below](#reading-the-program-back-verify)), or `null`: not checked. `"fanuc-mill"` and `"fanuc-lathe"` are `oxcam:fanuc`'s `millVerify` and `latheLiveVerify`. |
 | `subSpindle` | `false` | `true`: it writes a sub-spindle's work and the transfer to it (`sub_axis`, `spindle_sync`, and `chuck` and operations on the sub-spindle; ADR-0007). Without it such a program is refused. |
 | `encoding` | `"ascii"` | The output may hold only printable ASCII and tabs. |
 | `workOffsets` | G54-G59, G54.1 P1-P48 | The work offsets the control has and how they are written: a list of `{ from, to, code, start, name }`. Setup work offsets `from` to `to` are written as `code` with `{}` replaced by `start + (n - from)`: `[{ from: 1, to: 6, code: "G{}", start: 54 }, { from: 7, to: 105, code: "G154 P{}", start: 1 }]` is G54-G59, then G154 P1-P99. `name` is how the user picks the range (unnamed: "Standard" for the first, "Extended" for the next). The setup page offers the ranges by name and the number in the code ("G154 P" 2), as far as the post declares and the machine has (machine library: *Work offsets*); posting refuses others. The Fanuc base writes them (`workOffsetCode(n)`). |
@@ -84,7 +84,9 @@ export const manifest = {
 };
 ```
 
-`oxcam:fanuc` exports the two base dialects, `millVerify` and `latheVerify`, and
+`oxcam:fanuc` exports the two base dialects, `millVerify` and `latheVerify`;
+`latheLiveVerify`, the lathe's with the codes live tooling options are often set to (G95 with a Z
+a live tap, G184/G186, G195/G196, G107, G112/G113), which the generic lathe declares; and
 `verifyDialect(base, changes)`, which gives `base` with `changes`: `diameter` and `toolWord` as
 `changes` has them, and `changes.codes` over the base's codes. Start from the base your post
 subclasses and change only what your control does differently.

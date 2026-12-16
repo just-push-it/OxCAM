@@ -30,9 +30,12 @@ with a warning, as an unknown code was before. `Backplot.cpp` names no control a
 
 `oxcam:fanuc`, which stays embedded as part of the engine (the API the posts build on, so the
 engine and its base always match), exports `millVerify` and `latheVerify`, the codes its two base
-posts write, and `verifyDialect(base, changes)`. The Haas posts add Haas's codes over them. The
-manifest strings `"fanuc-mill"` and `"fanuc-lathe"` of older posts are resolved to those two
-exports when the post loads, so a user's post written before this keeps verifying.
+posts write, `latheLiveVerify` (the lathe's with the live tooling codes the reader knew before:
+G95 with a Z, G184/G186, G195/G196, G107, G112/G113, which code set A leaves free) and
+`verifyDialect(base, changes)`. The Haas posts add Haas's codes over them. The manifest strings
+`"fanuc-mill"` and `"fanuc-lathe"` of older posts are resolved to `millVerify` and
+`latheLiveVerify` when the post loads, so a user's post written before this keeps verifying as
+it did.
 
 `BackplotOptions` carries the dialect, and `lathe` keeps only what is the machine's: a C word
 turning a live tool's axis, and a lathe's cycle without R starting where the tool stands.
@@ -85,9 +88,8 @@ None.
 
 - The dialect is the manifest's, fixed when the post loads. A post whose options change the codes
   it writes (the generic lathe's polar and live tap codes) is read back with its declared codes:
-  the generic lathe declares Fanuc's and the codes those options are often set to (G95 with a Z,
-  G184/G186, G195/G196, G107, G112/G113, as the reader knew them before), which code set A leaves
-  free. A user who sets other codes, or other letters for polar Y and the cylinder, makes a post
+  the generic lathe declares `latheLiveVerify`, Fanuc's and the codes those options are often
+  set to. A user who sets other codes, or other letters for polar Y and the cylinder, makes a post
   of their own that declares them.
 - The fittings' seats, mounts and sizes are still in C++: a fitting file format with them would
   let a built-in fitting be added as a file too.

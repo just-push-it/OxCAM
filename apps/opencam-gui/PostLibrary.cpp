@@ -34,7 +34,10 @@ std::vector<PostLibrary::Entry> PostLibrary::load(std::vector<std::string>* prob
         // Built-in ids are reserved: a library post never replaces a built-in one (#261).
         post::dropBuiltinIds(files, &found);
     } catch (const Error& e) {
+        // Nothing unchecked: a post whose id could not be checked against the built-in ones
+        // might take a built-in's place.
         found.push_back(e.what());
+        files.clear();
     }
     if (problems) {
         problems->insert(problems->end(), found.begin(), found.end());
