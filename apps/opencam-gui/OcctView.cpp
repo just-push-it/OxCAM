@@ -848,8 +848,12 @@ void OcctView::handleOrbitRotation(const occ::handle<V3d_View>& view, const gp_P
         orbit_.centre = centre;
         orbit_.eye = camera->Eye();
         orbit_.target = camera->Center();
-        orbit_.up = camera->Up();
         orbit_.keepUp = gp_Dir(up.x(), up.y(), up.z());
+        // The up carried round to the poles: the kept up as it shows, so a view a free orbit
+        // rolled over does not roll at a pole; the camera's own up when starting at one.
+        const gp_Vec sight(camera->Direction());
+        const gp_Vec level = gp_Vec(orbit_.keepUp) - sight * sight.Dot(gp_Vec(orbit_.keepUp));
+        orbit_.up = level.Magnitude() > 1e-6 ? gp_Dir(level) : camera->Up();
         orbit_.last = myGL.OrbitRotation.PointStart;
         orbit_.turn = 0.0;
         // How far the view looks down (negative: up) from level, about the up it keeps.

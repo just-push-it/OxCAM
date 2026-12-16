@@ -322,13 +322,20 @@ int checkOrbit(MainWindow& window, const QString& screenshot) {
         }
         if (outside) {
             ++fromOutside;
+            const Vec3 sight = v.viewDirection(); // as the drag starts
             const Vec3 outsideTurn = dragFrom(*outside);
             const QPoint shown = v.widgetPoint(outsideTurn);
-            expect((shown - middle).manhattanLength() <= 3,
+            // At the depth of the middle of what is shown.
+            const Vec3 boxMiddle = 0.5 * (box->first + box->second);
+            const double depth = (outsideTurn - boxMiddle).dot(sight);
+            expect((shown - middle).manhattanLength() <= 3 &&
+                       std::abs(depth) < 1e-6 * (box->second - box->first).norm(),
                    name + QStringLiteral(": off everything shown, it turns about the middle of "
-                                         "the view (shows at %1, %2)")
+                                         "the view at the depth of what is shown (shows at %1, "
+                                         "%2, %3 from that depth)")
                               .arg(shown.x())
-                              .arg(shown.y()));
+                              .arg(shown.y())
+                              .arg(depth, 0, 'g', 3));
         }
     };
 
