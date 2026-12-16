@@ -217,7 +217,7 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
         if (!op || !setup) {
             continue;
         }
-        op->parameters["rpm"] = e.rpm;
+        op->parameters["spindle_rpm"] = e.rpm;
         doc.openNotes_.push_back(fmt::format(
             "Operation '{}' (setup '{}') turns at a constant speed, which earlier versions took "
             "from its cutting speed on the stock's diameter (Ø{:.3f} mm){}. It now has its own "

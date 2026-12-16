@@ -55,7 +55,7 @@ void saveFixture(document::Document& doc, const std::filesystem::path& file) {
     if (!speeds.empty()) {
         ::ocam::test::edit(doc).modify("Spindle speed", [&](document::Project& p) {
             for (const document::EarlierSpindleSpeed& e : speeds) {
-                p.findOperation(e.operationId)->parameters["rpm"] = e.rpm;
+                p.findOperation(e.operationId)->parameters["spindle_rpm"] = e.rpm;
             }
         });
     }

@@ -2998,24 +2998,24 @@ TEST_CASE("turning at a constant rpm turns at the operation's Spindle speed, exa
     set(Json{{"css", false}});
     CHECK_THROWS_WITH(generate(), ContainsSubstring("Spindle speed (rpm) is 0") &&
                                       ContainsSubstring("Cutting tab"));
-    set(Json{{"rpm", 1234}, {"max_rpm", 500}});
+    set(Json{{"spindle_rpm", 1234}, {"max_rpm", 500}});
     const toolpath::Toolpath tp = generate();
     CHECK_THAT(tp.spindleSpeed * 60.0, WithinRel(1234.0, 1e-12));
     CHECK(tp.surfaceSpeed == 0.0);
     CHECK(tp.maxSpindle == 0.0); // the limit is not shown at a constant rpm: not in the output
     // Above the machine's highest speed: refused, naming the Spindle speed.
-    set(Json{{"rpm", static_cast<int>(highest) + 1}});
+    set(Json{{"spindle_rpm", static_cast<int>(highest) + 1}});
     CHECK_THROWS_WITH(generate(), ContainsSubstring(fmt::format("Spindle speed of {} rpm",
                                                                 static_cast<int>(highest) + 1)));
     // Threading has no choice: its Spindle speed, set by the fixture as earlier versions turned.
     const auto thread = std::find_if(setup.operations.begin(), setup.operations.end(),
                                      [](const Operation& o) { return o.type == "turn_thread"; });
     REQUIRE(thread != setup.operations.end());
-    REQUIRE(thread->parameters.contains("rpm"));
-    CHECK(thread->parameters.at("rpm").get<int>() > 0);
+    REQUIRE(thread->parameters.contains("spindle_rpm"));
+    CHECK(thread->parameters.at("spindle_rpm").get<int>() > 0);
     const toolpath::Toolpath threadPath = generateToolpath(doc, setup, *thread, cancel, progress);
     CHECK_THAT(threadPath.spindleSpeed * 60.0,
-               WithinRel(thread->parameters.at("rpm").get<double>(), 1e-12));
+               WithinRel(thread->parameters.at("spindle_rpm").get<double>(), 1e-12));
 }
 
 TEST_CASE("an earlier project's constant rpm becomes the operation's Spindle speed",
@@ -3030,10 +3030,11 @@ TEST_CASE("an earlier project's constant rpm becomes the operation's Spindle spe
                                      [](const Operation& o) { return o.type == "turn_thread"; });
     REQUIRE(thread != setup.operations.end());
     const Uuid threadId = thread->id;
-    const int fixture = thread->parameters.at("rpm").get<int>();
+    const int fixture = thread->parameters.at("spindle_rpm").get<int>();
     CHECK(earlierSpindleSpeeds(doc, cancel).empty()); // every one has it
-    test::edit(doc).modify("As an earlier version saved it",
-                           [&](Project& p) { p.findOperation(threadId)->parameters.erase("rpm"); });
+    test::edit(doc).modify("As an earlier version saved it", [&](Project& p) {
+        p.findOperation(threadId)->parameters.erase("spindle_rpm");
+    });
     const std::vector<EarlierSpindleSpeed> speeds = earlierSpindleSpeeds(doc, cancel);
     REQUIRE(speeds.size() == 1);
     CHECK(speeds.front().operationId == threadId);
@@ -3044,7 +3045,7 @@ TEST_CASE("an earlier project's constant rpm becomes the operation's Spindle spe
     bool written = false;
     for (const Json& op : file.at("setups").at(0).at("operations")) {
         if (op.at("id").get<std::string>() == threadId.toString()) {
-            written = op.at("parameters").at("rpm") == Json(0);
+            written = op.at("parameters").at("spindle_rpm") == Json(0);
         }
     }
     CHECK(written);

@@ -255,7 +255,7 @@ struct EarlierSpindleSpeed {
 };
 
 /// The speeds earlier versions turned the operations at that turn at a constant rpm and have
-/// no Spindle speed ("rpm") saved: what Document::open sets, and says it set. An operation
+/// no Spindle speed ("spindle_rpm") saved: what Document::open sets, and says it set. An operation
 /// without what that needs (a preset with a cutting speed, the setup's lathe geometry) is left
 /// out: its Spindle speed stays 0, and generating it is refused, naming the field.
 std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, CancelToken& cancel);

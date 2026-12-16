@@ -883,7 +883,7 @@ std::vector<StrategyInfo> buildStrategies() {
         // Threading always turns at that constant speed: it has no choice.
         const bool threading = std::string_view(id) == "turn_thread";
         ParamDef rpm = on(ParamPlace::Cutting,
-                          {"rpm",
+                          {"spindle_rpm",
                            "Spindle speed (rpm)",
                            ParamKind::Integer,
                            0,

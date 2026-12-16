@@ -1253,7 +1253,7 @@ Feeds turningFeeds(std::string_view operationType, const Json& values,
                     "the cutting preset '" + preset->name + "' has no feed per revolution");
     }
     const StrategyInfo* info = findStrategy(operationType);
-    if (!info || !info->find("rpm")) {
+    if (!info || !info->find("spindle_rpm")) {
         throw Error(ErrorCode::Internal,
                     fmt::format("'{}' is not a turning operation", operationType));
     }
@@ -1275,7 +1275,7 @@ Feeds turningFeeds(std::string_view operationType, const Json& values,
             std::min(preset->surfaceSpeed / (kPi * referenceDiameter), r.integer("max_rpm") / 60.0);
     } else {
         // Constant rpm (G97, and always threading): the Spindle speed exactly as set.
-        const int rpm = r.integer("rpm");
+        const int rpm = r.integer("spindle_rpm");
         if (rpm <= 0) {
             throw Error(ErrorCode::InvalidArgument,
                         "the Spindle speed (rpm) is 0: set it on the operation's Cutting tab");

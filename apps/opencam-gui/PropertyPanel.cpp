@@ -7378,7 +7378,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             spindleRow = row + 1;
         }
     }
-    if (spindleRow > 0 && info && info->find("rpm") &&
+    if (spindleRow > 0 && info && info->find("spindle_rpm") &&
         !strategies::constantSurfaceSpeed(op.type, op.parameters)) {
         cutting->setRowVisible(spindleRow - 1, false);
     }
@@ -7419,7 +7419,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 selectedTool, formula ? &*formula : nullptr);
             editor->setObjectName(QStringLiteral("param_") + QString::fromStdString(key));
             if (tab == cutting && spindleRow >= 0 &&
-                (key == "css" || key == "max_rpm" || key == "rpm")) {
+                (key == "css" || key == "max_rpm" || key == "spindle_rpm")) {
                 cutting->insertRow(spindleRow++, trStrategy(def.label), editor);
             } else {
                 tab->addRow(trStrategy(def.label), editor);

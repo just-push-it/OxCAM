@@ -3085,7 +3085,7 @@ const strategies::StrategyInfo* spindleLimited(const Operation& op) {
         return nullptr;
     }
     const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
-    return info && info->find("rpm") ? info : nullptr;
+    return info && info->find("spindle_rpm") ? info : nullptr;
 }
 
 /// Whether the part of `setup` turns in the sub-spindle of `machine`.
@@ -3113,7 +3113,8 @@ void checkSpindleLimit(const machine::Machine& machine, const Setup& setup, cons
     const bool css = strategies::constantSurfaceSpeed(op.type, op.parameters);
     const bool sub = turnsInSubSpindle(machine, setup);
     const double highest = highestSpindleRpm(machine, setup);
-    const int rpm = strategies::ParamReader(*info, op.parameters).integer(css ? "max_rpm" : "rpm");
+    const int rpm =
+        strategies::ParamReader(*info, op.parameters).integer(css ? "max_rpm" : "spindle_rpm");
     // At the limit within a relative 1e-6, as the machine checks speeds (#267).
     if (highest <= 0.0 || rpm <= highest * (1.0 + 1e-6)) {
         return;
@@ -5156,7 +5157,7 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
 std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, CancelToken& cancel) {
     std::vector<EarlierSpindleSpeed> out;
     const Project& p = doc.project();
-    const std::string rpmKey = "rpm";
+    const std::string rpmKey = "spindle_rpm";
     for (const Setup& setup : p.setups) {
         for (const Operation& op : setup.operations) {
             const strategies::StrategyInfo* info = spindleLimited(op);

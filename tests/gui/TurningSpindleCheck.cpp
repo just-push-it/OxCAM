@@ -45,7 +45,7 @@ void settle() {
 const QString kVc = QStringLiteral("Cutting speed=cuttingSpeed");
 const QString kCss = QStringLiteral("Constant surface speed=param_css");
 const QString kLimit = QStringLiteral("Spindle limit (rpm)=param_max_rpm");
-const QString kRpm = QStringLiteral("Spindle speed (rpm)=param_rpm");
+const QString kRpm = QStringLiteral("Spindle speed (rpm)=param_spindle_rpm");
 
 /// Whether the tab `key` of the page holds a parameter's field.
 bool onTab(PropertyPanel& panel, const char* key, const char* param) {
@@ -96,7 +96,8 @@ int checkTurningSpindle(MainWindow& window) {
         if (type.rfind("turn_", 0) != 0) {
             check.expect(!rows.contains(kCss) && !rows.contains(kLimit) && !rows.contains(kRpm) &&
                              !onTab(*panel, "settings", "max_rpm") &&
-                             !onTab(*panel, "settings", "css") && !onTab(*panel, "settings", "rpm"),
+                             !onTab(*panel, "settings", "css") &&
+                             !onTab(*panel, "settings", "spindle_rpm"),
                          name + QStringLiteral(": no spindle settings of turning"));
             continue;
         }
@@ -107,7 +108,7 @@ int checkTurningSpindle(MainWindow& window) {
         if (type == "turn_thread") {
             // Always a constant rpm: the Spindle speed, without the cutting speed or a choice.
             check.expect(!rows.contains(kVc) && !rows.contains(kCss) && !rows.contains(kLimit) &&
-                             rows.contains(kRpm) && !onTab(*panel, "settings", "rpm"),
+                             rows.contains(kRpm) && !onTab(*panel, "settings", "spindle_rpm"),
                          name + QStringLiteral(": Spindle speed, no cutting speed, constant "
                                                "surface speed or limit"));
             continue;
