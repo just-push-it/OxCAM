@@ -2140,6 +2140,9 @@ QStringList PropertyPanelProbe::cuttingRows() const {
         return rows;
     }
     for (int row = 0; row < form->rowCount(); ++row) {
+        if (!form->isRowVisible(row)) {
+            continue; // what the page does not show
+        }
         const QLayoutItem* label = form->itemAt(row, QFormLayout::LabelRole);
         const QLayoutItem* field = form->itemAt(row, QFormLayout::FieldRole);
         if (!field) {
@@ -2153,11 +2156,6 @@ QStringList PropertyPanelProbe::cuttingRows() const {
         rows << entry;
     }
     return rows;
-}
-
-QString PropertyPanelProbe::turningSpindleSpeed() const {
-    const auto* label = d_.findChild<QLabel*>(QStringLiteral("turningSpindleSpeed"));
-    return label ? label->text() : QString();
 }
 
 QComboBox* PropertyPanelProbe::coolant() const {

@@ -11,6 +11,7 @@
 #include <ocam/cad/Revolve.hpp>
 #include <ocam/cad/occt/ShapeAccess.hpp>
 #include <ocam/document/Document.hpp>
+#include <ocam/document/Generate.hpp>
 #include <ocam/document/LatheFitting.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/foundation/Cancel.hpp>
@@ -46,6 +47,18 @@ void saveFixture(document::Document& doc, const std::filesystem::path& file) {
             }
         }
     });
+    // Turning at a constant rpm: the Spindle speed earlier versions turned at (the cutting
+    // speed on the stock's diameter), so the fixtures cut as they did.
+    CancelToken cancel;
+    const std::vector<document::EarlierSpindleSpeed> speeds =
+        document::earlierSpindleSpeeds(doc, cancel);
+    if (!speeds.empty()) {
+        ::ocam::test::edit(doc).modify("Spindle speed", [&](document::Project& p) {
+            for (const document::EarlierSpindleSpeed& e : speeds) {
+                p.findOperation(e.operationId)->parameters["rpm"] = e.rpm;
+            }
+        });
+    }
     doc.save(file);
 }
 

@@ -878,28 +878,48 @@ std::vector<StrategyInfo> buildStrategies() {
     // Turning (phase 8): common cutting data, then each operation's own parameters.
     auto turning = [&](const char* id, const char* label, std::vector<ParamDef> own) {
         // Surface speed and feed per revolution come from the insert's cutting preset; how the
-        // spindle holds them is on the Cutting tab with them (#266), under the cutting speed.
-        own.push_back(
-            on(ParamPlace::Cutting, {"css",
-                                     "Constant surface speed",
-                                     ParamKind::Boolean,
-                                     1.0,
-                                     0.0,
-                                     1.0,
-                                     {},
-                                     {},
-                                     "G96 with the spindle limit; off: constant rpm (G97)"}));
-        own.push_back(on(ParamPlace::Cutting,
-                         {"max_rpm",
-                          "Spindle limit (rpm)",
-                          ParamKind::Integer,
-                          3000,
-                          1,
-                          100000,
-                          {},
-                          {},
-                          "Highest spindle speed: with constant surface speed, the rpm rises as "
-                          "the tool nears the axis up to this limit"}));
+        // spindle holds them is on the Cutting tab with them (#266), under the cutting speed:
+        // constant surface speed up to the spindle limit, or the spindle speed the user sets.
+        // Threading always turns at that constant speed: it has no choice.
+        const bool threading = std::string_view(id) == "turn_thread";
+        ParamDef rpm = on(ParamPlace::Cutting,
+                          {"rpm",
+                           "Spindle speed (rpm)",
+                           ParamKind::Integer,
+                           0,
+                           0,
+                           100000,
+                           {},
+                           {},
+                           "Constant spindle speed (G97), exactly as set; 0: not set, the "
+                           "operation is not generated"});
+        if (threading) {
+            own.push_back(std::move(rpm));
+        } else {
+            own.push_back(on(ParamPlace::Cutting,
+                             {"css",
+                              "Constant surface speed",
+                              ParamKind::Boolean,
+                              1.0,
+                              0.0,
+                              1.0,
+                              {},
+                              {},
+                              "G96 with the spindle limit; off: the spindle speed you set (G97)"}));
+            own.push_back(when(on(ParamPlace::Cutting,
+                                  {"max_rpm",
+                                   "Spindle limit (rpm)",
+                                   ParamKind::Integer,
+                                   3000,
+                                   1,
+                                   100000,
+                                   {},
+                                   {},
+                                   "Highest spindle speed: with constant surface speed, the rpm "
+                                   "rises as the tool nears the axis up to this limit"}),
+                               "css", {"on"}));
+            own.push_back(when(std::move(rpm), "css", {"off"}));
+        }
         own.push_back(length("clearance", "Clearance", 1.0, 0.1, 50.0,
                              "Air gap kept for approaches and retracts"));
         all.push_back({id, label, std::move(own)});

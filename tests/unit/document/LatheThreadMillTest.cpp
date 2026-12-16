@@ -87,6 +87,7 @@ struct ThreadThenMill {
             // After the roughing, before the pocket: the stock is still turned.
             s.operations.insert(s.operations.begin() + 2, {op("Thread", "turn_thread", thread,
                                                               Json{{"side", "outside"},
+                                                                   {"rpm", 800},
                                                                    {"major_diameter", kDiameter},
                                                                    {"length", 20.0},
                                                                    {"pitch", 1.5},

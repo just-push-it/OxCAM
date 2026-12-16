@@ -232,13 +232,33 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // drawn at (a curve's nearest point, a slot's rims) and keeps the angles down to the floor, a
 // wall's offset is the tool's widest radius up to the wall's top (a ball groove is cut on its
 // middle), a slot within 0.02 mm of the tool's width is cut on its middle line whole, and the arc
-// offset warning is gone; at a Stop a slot keeps the tool's whole radius inside it (#274)
-inline constexpr int kToolpathRevision = 49;
+// offset warning is gone; at a Stop a slot keeps the tool's whole radius inside it (#274); 50:
+// turning at a constant rpm (Constant surface speed off, and threading) turns at the
+// operation's Spindle speed exactly, its feeds per revolution at it (was the cutting speed on
+// the stock's diameter, at most the Spindle limit), and the Spindle limit is in the toolpath
+// only with constant surface speed (#266 follow-up)
+inline constexpr int kToolpathRevision = 50;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
 /// toolpaths.
 std::string toolpathInputKey(const Document& doc, const Setup& setup, const Operation& op);
+
+/// A turning operation at a constant rpm (Constant surface speed off, or threading) in a
+/// project of an earlier version, which had no Spindle speed: it turned at the cutting speed
+/// on the stock's diameter, at most its Spindle limit (#266 follow-up).
+struct EarlierSpindleSpeed {
+    Uuid operationId;
+    int rpm = 0;           ///< That speed, rounded to a whole rpm.
+    double diameter = 0.0; ///< The stock's diameter it was taken on [mm].
+    bool atLimit = false;  ///< The Spindle limit capped it.
+};
+
+/// The speeds earlier versions turned the operations at that turn at a constant rpm and have
+/// no Spindle speed ("rpm") saved: what Document::open sets, and says it set. An operation
+/// without what that needs (a preset with a cutting speed, the setup's lathe geometry) is left
+/// out: its Spindle speed stays 0, and generating it is refused, naming the field.
+std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, CancelToken& cancel);
 
 /// Whether the operation's toolpath depends on the in-process stock its setup's earlier
 /// operations leave (DL-0119), so it is generated after them, on their toolpaths: its strategy

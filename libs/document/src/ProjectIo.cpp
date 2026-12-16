@@ -379,6 +379,15 @@ Json operationJson(const Operation& op) {
     if (hadFacesBoundary(op.type) && parameters.is_object() && !parameters.contains(boundary)) {
         parameters[boundary] = "none";
     }
+    // Written even while unset (its ParamDef's default): a turning file without it is older,
+    // where a constant rpm came from the cutting speed (earlierSpindleSpeeds, at open).
+    if (op.type.rfind("turn_", 0) == 0 && parameters.is_object() && !parameters.contains("rpm")) {
+        if (const strategies::StrategyInfo* info = strategies::findStrategy(op.type)) {
+            if (const strategies::ParamDef* rpm = info->find("rpm")) {
+                parameters["rpm"] = static_cast<int>(rpm->defaultValue);
+            }
+        }
+    }
     Json j{{"id", op.id.toString()},
            {"name", op.name},
            {"type", op.type},

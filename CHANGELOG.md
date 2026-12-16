@@ -8,6 +8,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Turning: a constant rpm is the Spindle speed you set** (#266 follow-up). With **Constant
+  surface speed** off, a turning operation's Cutting tab has a **Spindle speed (rpm)** in place
+  of the Spindle limit, and the spindle turns at exactly that (G97), the feeds per revolution at
+  it. The Cutting speed is not shown then: it no longer counts. Threading is always at a
+  constant rpm, so its page has the Spindle speed and neither Constant surface speed nor the
+  limit. With Constant surface speed on, the page shows Cutting speed, Constant surface speed
+  and Spindle limit, and the "Spindle speed" text under them is gone. A Spindle speed of 0 is
+  refused when generating, naming it, and one above the machine's Spindle max is refused like
+  the limit. Projects of earlier versions open with each such operation's Spindle speed set to
+  the speed they turned at (the cutting speed on the stock's diameter, at most the limit),
+  said in the "Check these operations" note
 - Wrapped contours cut a barrel cam's whole track (#274). A groove's faces or one of its rims is
   followed all the way round at every step down, where it was plunged at two spots: each
   selection is unrolled at the radius it is drawn at and the passes keep their angles down to

@@ -170,12 +170,19 @@ TurnGrooveParams turnGrooveParams(const Json& values, const tooling::CuttingPres
 TurnThreadParams turnThreadParams(const Json& values, const tooling::CuttingPreset* preset);
 TurnPartOffParams turnPartOffParams(const Json& values, const tooling::CuttingPreset* preset);
 
-/// Turning feeds for a reference diameter: spindle = vc / (pi d) (capped by "max_rpm"), cut
-/// feed = feed per revolution x spindle. vc and f come only from the insert's cutting preset
-/// (surface speed, and feed per tooth read as feed per revolution); there are no defaults.
-/// Throws Error(InvalidArgument) without a preset, or when it lacks the surface speed or (with
-/// `needsFeed`, everything but threading, whose feed is the pitch) the feed.
-Feeds turningFeeds(const Json& values, const tooling::CuttingPreset* preset,
-                   double referenceDiameter, bool needsFeed = true);
+/// Whether a turning operation turns at constant surface speed (G96): its "css" flag, which
+/// threading does not have (always a constant rpm).
+bool constantSurfaceSpeed(std::string_view operationType, const Json& values);
+
+/// Turning feeds. At constant surface speed the spindle starts at vc / (pi d) on the reference
+/// diameter, capped by "max_rpm"; otherwise it is the operation's "rpm" exactly. Cut feed =
+/// feed per revolution x spindle. vc and f come only from the insert's cutting preset (surface
+/// speed, and feed per tooth read as feed per revolution); there are no defaults. Throws
+/// Error(InvalidArgument) without a preset, when it lacks the surface speed (constant surface
+/// speed only) or (with `needsFeed`, everything but threading, whose feed is the pitch) the
+/// feed, and for an "rpm" of 0 at a constant rpm, naming it.
+Feeds turningFeeds(std::string_view operationType, const Json& values,
+                   const tooling::CuttingPreset* preset, double referenceDiameter,
+                   bool needsFeed = true);
 
 } // namespace ocam::strategies

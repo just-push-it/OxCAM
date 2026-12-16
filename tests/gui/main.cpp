@@ -253,9 +253,11 @@
 //                                   new library, shown in the tree and on their page, posted,
 //                                   and updated from the library (InsertCheck)
 //   --turning-spindle-test          with --smoke-test of a lathe project: each turning
-//                                   operation's Cutting tab has Constant surface speed, Spindle
-//                                   limit and the spindle speed under the cutting speed; no
-//                                   other operation shows them (#266, TurningSpindleCheck)
+//                                   operation's Cutting tab has Constant surface speed and the
+//                                   Spindle limit under the cutting speed, or with it off the
+//                                   Spindle speed and no cutting speed; threading the Spindle
+//                                   speed only; no other operation shows them (#266,
+//                                   TurningSpindleCheck)
 //   --in-process-no-box-test        with --smoke-test of the sample project: Show Stock and
 //                                   In-Process on, the box is never drawn and an operation's
 //                                   in-process stock shows only once it is fully computed:
@@ -7791,8 +7793,9 @@ int main(int argc, char** argv) {
     const QCommandLineOption turningSpindleTestOption(
         QStringLiteral("turning-spindle-test"),
         QStringLiteral("With --smoke-test of a lathe project: each turning operation's Cutting "
-                       "tab has Constant surface speed, Spindle limit and the spindle speed under "
-                       "the cutting speed, and no other operation shows them (#266)."));
+                       "tab has Constant surface speed and the Spindle limit, or with it off the "
+                       "Spindle speed, under the cutting speed; no other operation shows them "
+                       "(#266)."));
     parser.addOption(turningSpindleTestOption);
     const QCommandLineOption inProcessBackgroundTestOption(
         QStringLiteral("in-process-background-test"),
