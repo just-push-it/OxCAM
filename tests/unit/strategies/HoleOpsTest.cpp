@@ -10,6 +10,9 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <limits>
+#include <optional>
+#include <utility>
 
 using namespace ocam;
 using namespace ocam::strategies;
@@ -526,6 +529,43 @@ TEST_CASE("boring: helical for end mills, cycle for boring bars", "[strategies][
     const auto cycle = bore({holes[0]}, p, boring.context());
     REQUIRE(cycle.cycles.size() == 1);
     CHECK(cycle.cycles[0].type == toolpath::CycleType::Bore);
+}
+
+TEST_CASE("boring: the helix starts the entry clearance above the hole, at most at the R plane "
+          "(#263)",
+          "[strategies][bore][entry_clearance]") {
+    Harness h(tooling::makeFlatEndMill(1, 6.0, 20.0, 50.0));
+    const std::vector<HoleTarget> holes{{{20, 10}, 3.0, 8.0, true, 16.0}};
+    BoreParams p;
+    p.helixPitch = 1.0;
+    p.retractClearance = 2.0; // the R plane, 2 mm above the hole
+    // The first helix arc starts where the feed down from the R plane ends.
+    const auto helixStart = [&](const toolpath::Toolpath& tp) {
+        Vec3 at = tp.start;
+        for (const toolpath::Move& m : tp.moves) {
+            if (m.isArc()) {
+                return at.z();
+            }
+            at = m.end;
+        }
+        return std::numeric_limits<double>::quiet_NaN();
+    };
+    for (const auto& [clearance, expected] :
+         {std::pair{std::optional<double>{}, 4.0}, std::pair{std::optional(1.5), 4.5},
+          std::pair{std::optional(0.0), 3.0}}) {
+        h.heights.entryClearance = clearance;
+        const auto tp = bore(holes, p, h.context());
+        CAPTURE(clearance.value_or(-1.0), tp.warnings);
+        CHECK(tp.warnings.empty());
+        CHECK_THAT(helixStart(tp), WithinAbs(expected, 1e-9));
+    }
+    h.heights.entryClearance = 3.0; // above the R plane: lowered to it
+    const auto tp = bore(holes, p, h.context());
+    CHECK_THAT(helixStart(tp), WithinAbs(5.0, 1e-9));
+    REQUIRE(tp.warnings.size() == 1);
+    CHECK_THAT(tp.warnings.front(),
+               ContainsSubstring("entry gap 3.000 mm is above the R plane; lowered to "
+                                 "2.000 mm"));
 }
 
 TEST_CASE("a single-point thread mill cuts the operation's pitch, within its range",

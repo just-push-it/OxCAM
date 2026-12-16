@@ -6,6 +6,18 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Toolpath Changes
+
+- **Entry gap** (#263): the operations that ramp, helix or plunge into the material level
+  by level have it on their Heights tab: 2D pocket, 2D contour, chamfer, 2D trace, bore
+  (helical), 3D roughing, 3D flat area finishing, wrapped pocket and wrapped contour. It is how
+  far above the material each entry starts (the top, the level above, or the in-process stock's
+  top with rest machining), where it always was 1 mm. 1 mm is the default, so existing projects
+  cut as before. 0 starts the entry at the material. Unlike the Feed height (one height above
+  the top where the tool starts to feed), it applies at every level; where it is the higher of
+  the two, the entry starts at it. A value above the retract height is lowered to it with a
+  warning, as the feed height is; a bore lowers it to the R plane
+
 ### Fixes
 
 - A lathe chuck's hard jaw set can hold the stock deeper than the step's stop: the field, now

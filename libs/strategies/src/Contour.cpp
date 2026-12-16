@@ -681,7 +681,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                 };
                 const auto approach = [&](double vertical) {
                     return (li == 0 ? topZ : std::min(topZ, levels[li - 1] + vertical)) +
-                           ctx.heights.feedClearance;
+                           ctx.heights.entry();
                 };
                 for (const Polyline& run : *runs) {
                     const LeadsLost lost = cutRun(b, run, z, runLeads, airSide, clear, gouge,
@@ -750,7 +750,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
             // what the level above cut, down to the top of its vertical lead-in.
             const double approachZ =
                 (li == 0 ? topZ : std::min(topZ, levels[li - 1] + in.vertical)) +
-                ctx.heights.feedClearance;
+                ctx.heights.entry();
             detail::enterByLead(b, at, in, retract, approachZ, ctx.feeds, tol);
             if (overTabs) {
                 followOverTabs(b, loop.path, measure(loop.path), loop.tabSpans, z, floorZ, tabTop,
@@ -853,7 +853,7 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
         // the level above cut, down to the top of its vertical lead-in.
         const auto approach = [&](double vertical) {
             return (li == 0 ? topZ : std::min(topZ, levels[li - 1] + vertical)) +
-                   ctx.heights.feedClearance;
+                   ctx.heights.entry();
         };
         for (const Pass& pass : passes) {
             if (pass.spring && li + 1 != levels.size()) {

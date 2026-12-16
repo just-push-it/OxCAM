@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <optional>
 
 using namespace ocam;
 using namespace ocam::strategies;
@@ -1645,4 +1647,47 @@ TEST_CASE("pocket: a high-feed mill steps down by its flute length, its corner r
         lowest = std::min(lowest, q.z());
     }
     CHECK_THAT(lowest, WithinAbs(-3.0, 1e-9));
+}
+
+TEST_CASE("pocket and contour: each level's entry starts the entry clearance above it (#263)",
+          "[strategies][pocket][contour][entry_clearance]") {
+    Harness h(tooling::makeFlatEndMill(1, 6, 25, 60));
+    // Each level's top: the top on the first level, the level above on the others.
+    const auto check = [](const std::map<double, double>& starts, double topZ,
+                          const std::vector<double>& levels, double clearance) {
+        CAPTURE(clearance);
+        REQUIRE(starts.size() == levels.size());
+        double above = topZ;
+        for (const double z : levels) {
+            CAPTURE(z);
+            REQUIRE(starts.count(z) == 1);
+            CHECK_THAT(starts.at(z), WithinAbs(above + clearance, 1e-9));
+            above = z;
+        }
+    };
+    for (const std::optional<double> clearance :
+         {std::optional<double>{}, std::optional(3.0), std::optional(0.0)}) {
+        h.heights.entryClearance = clearance;
+        // Not set: the fixed 1 mm (feedClearance), as before the parameter.
+        const double expected = clearance.value_or(1.0);
+        { // pocket
+            for (EntryKind entry : {EntryKind::Helix, EntryKind::Ramp, EntryKind::Plunge}) {
+                PocketParams p;
+                p.entry = entry;
+                p.stepDown = 3.0;
+                const auto tp = pocket({rect(0, 0, 30, 30)}, 0.0, -9.0, p, h.context());
+                CAPTURE(static_cast<int>(entry), tp.warnings);
+                check(highestEntryStarts(tp), 0.0, {-3.0, -6.0, -9.0}, expected);
+            }
+        }
+        { // contour
+            ContourParams p;
+            p.stepDown = 5.0;
+            p.verticalLeadIn = 0.0; // straight down on to the level, from the clearance
+            p.verticalLeadOut = 0.0;
+            const auto tp = contour({rect(0, 0, 50, 30)}, 0.0, -10.0, p, h.context());
+            CAPTURE(tp.warnings);
+            check(highestEntryStarts(tp), 0.0, {-5.0, -10.0}, expected);
+        }
+    }
 }
