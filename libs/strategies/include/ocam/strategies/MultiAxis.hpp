@@ -145,6 +145,19 @@ toolpath::Toolpath rotaryContour(const std::vector<WrappedCurve>& curves,
                                  double partXMin, double partXMax,
                                  const RotaryContourParams& params, const Context& ctx);
 
+/// How rotaryContour follows a selection, to show while it is picked (#274): the tool centre's
+/// last pass along each curve or slot (beside a curve, by a slot's walls or on its middle), the
+/// way it is cut, at the radius the selection is drawn at rather than its floor's, so that it
+/// lies beside what was picked. About the WCS X axis.
+struct WrappedRun {
+    std::vector<Vec3> path; ///< It starts at the first point.
+    bool closed = false;    ///< Back to its start: a closed outline, or once around the part.
+};
+std::vector<WrappedRun> rotaryContourRuns(const std::vector<WrappedCurve>& curves,
+                                          const std::vector<WrappedSlot>& slots, double partXMin,
+                                          double partXMax, const RotaryContourParams& params,
+                                          const tooling::Tool& tool, double chordTolerance);
+
 // -- Simultaneous 5-axis --------------------------------------------------------------------------
 
 enum class ToolAxisMode {
