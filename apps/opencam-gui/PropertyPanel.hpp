@@ -76,6 +76,10 @@ public:
     using DialogAreaFn = std::function<DialogArea()>;
     void setDialogAreaProvider(DialogAreaFn fn) { dialogArea_ = std::move(fn); }
 
+    /// Keeps what is typed in the field being edited, which is otherwise kept when the field is
+    /// left: before a save, which a shortcut (Ctrl+S) starts with the focus still in the field.
+    void commitTyping();
+
     /// Stops picking an operation's geometry (an open contour being picked is finished).
     void stopGeometryPick();
     /// After a tool is chosen for the operation shown (#182): a hole operation (its Geometry tab
@@ -333,6 +337,10 @@ private:
                               const tooling::CuttingPreset& preset, const tooling::Tool& tool);
     /// A 2D operation's step down, under its "Multiple step downs" when that is on: the preset's
     /// axial depth (ap), changed for this operation.
+    /// A G-code insert's page (issue #247): its kind, message, time, G-code or snippet.
+    void buildInsert(QFormLayout* form, const document::Operation& op);
+    /// Keeps the G-code typed on the insert's page shown (commitTyping); nothing when none is.
+    std::function<void()> commitInsertText_;
     void buildStepDown(QFormLayout* form, const document::Operation& op, const tooling::Tool* tool);
     /// The operation's heights (clearance, retract, feed, top, bottom): reference and offset,
     /// and under a height measured from a picked face or edge a chip naming it (#195).

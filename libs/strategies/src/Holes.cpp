@@ -7,6 +7,7 @@
 #include "Internal.hpp"
 #include "ocam/strategies/Strategies.hpp"
 
+#include <ocam/foundation/Units.hpp>
 #include <ocam/geom2d/Ordering.hpp>
 
 #include <algorithm>
@@ -275,6 +276,7 @@ toolpath::Toolpath bore(const std::vector<HoleTarget>& holes, const BoreParams& 
     const bool clockwise = p.direction == CutDirection::Conventional; // climb: CCW inside a hole
     double previousTop = holes[order.front()].topZ;
     bool warnedFlute = false;
+    bool warnedEntry = false;
     for (std::size_t idx : order) {
         ctx.cancel.throwIfCancelled();
         const HoleTarget& h = holes[idx];
@@ -295,8 +297,21 @@ toolpath::Toolpath bore(const std::vector<HoleTarget>& holes, const BoreParams& 
         const double rPlane =
             p.rPlaneZ ? std::max(*p.rPlaneZ, h.topZ) : h.topZ + p.retractClearance;
         approachHole(b, ctx, start, rPlane, previousTop, h.topZ);
-        b.feed(Vec3(start.x(), start.y(), h.topZ + ctx.heights.feedClearance), FeedClass::Plunge,
-               ctx.feeds.plunge);
+        // The helix starts the entry clearance above the hole's top, at most at the R plane
+        // (or the fixed feed clearance where the R plane is lower than that).
+        double helixTop = h.topZ + ctx.heights.entry();
+        const double highest = std::max(rPlane, h.topZ + ctx.heights.feedClearance);
+        if (helixTop > highest + 1e-9) {
+            if (!warnedEntry) {
+                tp.warnings.push_back(
+                    fmt::format("entry gap {} is above the R plane; lowered to {}",
+                                lengthText(ctx.heights.entry(), ctx.unit),
+                                lengthText(highest - h.topZ, ctx.unit)));
+                warnedEntry = true;
+            }
+            helixTop = highest;
+        }
+        b.feed(Vec3(start.x(), start.y(), helixTop), FeedClass::Plunge, ctx.feeds.plunge);
         // Helical descent, then a full circle at the bottom (PathBuilder::helix).
         b.helix(c, rh, bottom, p.helixPitch, clockwise, ctx.feeds.cut);
         b.feed(Vec3(c.x(), c.y(), bottom), FeedClass::Link, ctx.feeds.cut);

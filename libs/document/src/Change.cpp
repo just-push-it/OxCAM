@@ -10,6 +10,7 @@
 #include "ocam/document/Formulas.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/Snippets.hpp"
 #include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -251,6 +252,9 @@ void applyChange(Document& doc, const std::string& label,
                 before.posts, after.posts, "post", [](const ProjectPost& p) { return p.file; },
                 [](const ProjectPost& p) { return Json{{"file", p.file}, {"source", p.source}}; },
                 exec, &removes);
+            diffItems(
+                before.snippets, after.snippets, "snippet", [](const Snippet& s) { return s.id; },
+                [](const Snippet& s) { return toJson(s); }, exec, &removes);
             diffItems(
                 before.fittings, after.fittings, "fitting", uuidKey<LatheFitting>,
                 [](const LatheFitting& f) { return toJson(f); }, exec, &removes);

@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <optional>
 
 using namespace ocam;
 using namespace ocam::strategies;
@@ -74,8 +76,9 @@ TEST_CASE("parameter reader: defaults, ranges and conversions", "[strategies][pa
     CHECK(findStrategy("nope") == nullptr);
     // With trace2d (DL-0088), pencil3d and steep_shallow3d (DL-0082), backbore and edgebreak3d
     // (DL-0083), rotary_contour (DL-0084), swarf5x (DL-0085), the five probing cycles (DL-0090),
-    // bar_pull (DL-0091), spindle_transfer (DL-0092) and backbore_interpolated (#185).
-    CHECK(ocam::strategies::strategies().size() == 38);
+    // bar_pull (DL-0091), spindle_transfer (DL-0092), backbore_interpolated (#185) and nc_insert
+    // (DL-0122).
+    CHECK(ocam::strategies::strategies().size() == 39);
 
     // The step down and stepover are the preset's axial and radial depth (a "step_down"
     // parameter is not one); the ramp angle is the preset's where unset. A 2D operation steps
@@ -1644,4 +1647,47 @@ TEST_CASE("pocket: a high-feed mill steps down by its flute length, its corner r
         lowest = std::min(lowest, q.z());
     }
     CHECK_THAT(lowest, WithinAbs(-3.0, 1e-9));
+}
+
+TEST_CASE("pocket and contour: each level's entry starts the entry clearance above it (#263)",
+          "[strategies][pocket][contour][entry_clearance]") {
+    Harness h(tooling::makeFlatEndMill(1, 6, 25, 60));
+    // Each level's top: the top on the first level, the level above on the others.
+    const auto check = [](const std::map<double, double>& starts, double topZ,
+                          const std::vector<double>& levels, double clearance) {
+        CAPTURE(clearance);
+        REQUIRE(starts.size() == levels.size());
+        double above = topZ;
+        for (const double z : levels) {
+            CAPTURE(z);
+            REQUIRE(starts.count(z) == 1);
+            CHECK_THAT(starts.at(z), WithinAbs(above + clearance, 1e-9));
+            above = z;
+        }
+    };
+    for (const std::optional<double> clearance :
+         {std::optional<double>{}, std::optional(3.0), std::optional(0.0)}) {
+        h.heights.entryClearance = clearance;
+        // Not set: the fixed 1 mm (feedClearance), as before the parameter.
+        const double expected = clearance.value_or(1.0);
+        { // pocket
+            for (EntryKind entry : {EntryKind::Helix, EntryKind::Ramp, EntryKind::Plunge}) {
+                PocketParams p;
+                p.entry = entry;
+                p.stepDown = 3.0;
+                const auto tp = pocket({rect(0, 0, 30, 30)}, 0.0, -9.0, p, h.context());
+                CAPTURE(static_cast<int>(entry), tp.warnings);
+                check(highestEntryStarts(tp), 0.0, {-3.0, -6.0, -9.0}, expected);
+            }
+        }
+        { // contour
+            ContourParams p;
+            p.stepDown = 5.0;
+            p.verticalLeadIn = 0.0; // straight down on to the level, from the clearance
+            p.verticalLeadOut = 0.0;
+            const auto tp = contour({rect(0, 0, 50, 30)}, 0.0, -10.0, p, h.context());
+            CAPTURE(tp.warnings);
+            check(highestEntryStarts(tp), 0.0, {-5.0, -10.0}, expected);
+        }
+    }
 }

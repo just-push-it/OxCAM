@@ -248,6 +248,10 @@
 //                                   it waits; Done and Esc show what was shown before; with
 //                                   View > Stock Outline While Picking on, the box shows as its
 //                                   outline while a pick waits (#225)
+//   --insert-test                   with --smoke-test of the sample project: G-code inserts
+//                                   (#247) added from the G-code menu and from a snippet of a
+//                                   new library, shown in the tree and on their page, posted,
+//                                   and updated from the library (InsertCheck)
 //   --in-process-no-box-test        with --smoke-test of the sample project: Show Stock and
 //                                   In-Process on, the box is never drawn and an operation's
 //                                   in-process stock shows only once it is fully computed:
@@ -392,6 +396,7 @@
 #include "HolderImportDialog.hpp"
 #include "ImportReportDialog.hpp"
 #include "InProcessStockCheck.hpp"
+#include "InsertCheck.hpp"
 #include "JawOffsetCheck.hpp"
 #include "JawSets.hpp"
 #include "LatheBlockFieldsCheck.hpp"
@@ -7767,6 +7772,11 @@ int main(int argc, char** argv) {
                        "comes back after (#225); <step> is the stock model."),
         QStringLiteral("step"));
     parser.addOption(pickHidesAllStockTestOption);
+    const QCommandLineOption insertTestOption(
+        QStringLiteral("insert-test"),
+        QStringLiteral("With --smoke-test of the sample project: G-code inserts added from the "
+                       "G-code menu and from a snippet, shown, posted and updated (#247)."));
+    parser.addOption(insertTestOption);
     const QCommandLineOption inProcessNoBoxTestOption(
         QStringLiteral("in-process-no-box-test"),
         QStringLiteral("With --smoke-test of the sample project: with In-Process on the stock box "
@@ -10282,6 +10292,10 @@ int main(int argc, char** argv) {
                 if (parser.isSet(pickHidesAllStockTestOption)) {
                     QApplication::exit(
                         pickHidesAllStockTest(window, parser.value(pickHidesAllStockTestOption)));
+                    return;
+                }
+                if (parser.isSet(insertTestOption)) {
+                    QApplication::exit(ocam::gui::checkInserts(window));
                     return;
                 }
                 if (parser.isSet(inProcessNoBoxTestOption)) {

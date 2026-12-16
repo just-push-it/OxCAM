@@ -829,3 +829,42 @@ TEST_CASE("Z-level roughing keeps to its machining boundary", "[strategies][clea
     CHECK(below > 100);
     CHECK(leftmost < -25.0); // it cut out to the boundary
 }
+
+TEST_CASE("Z-level roughing: each level's entry starts the entry clearance above it (#263)",
+          "[strategies][clearing][zlevel][entry_clearance]") {
+    // A closed pocket (20 square, floor at 0) in a block (top at 9) the stock's size, roughed in
+    // levels 3 apart: every level is entered through material (an open area is entered from the
+    // air beside it, which is no entry into material).
+    Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    const auto block = heightMesh(
+        [](double x, double y) { return std::max(std::abs(x), std::abs(y)) <= 10.0 ? 0.0 : 9.0; },
+        -25, 25, -25, 25, 250, -1);
+    const geom2d::Regions stock = box(-25, -25, 25, 25);
+    // (A plunge leaves the pocket to a tool that cannot plunge into material: the 2D pocket's
+    // test has plunge entries.)
+    for (const EntryKind entry : {EntryKind::Helix, EntryKind::Ramp}) {
+        for (const std::optional<double> clearance :
+             {std::optional<double>{}, std::optional(3.0), std::optional(0.0)}) {
+            h.heights.entryClearance = clearance;
+            ZLevelRoughParams p;
+            p.entry = entry;
+            p.stepDown = 3.0;
+            p.stockToLeaveXY = 0.5;
+            p.stockToLeaveZ = 0.0;
+            p.flatAreaLevels = false;
+            const auto tp = zLevelRough(block, stock, 9.0, 0.0, p, h.context());
+            CAPTURE(static_cast<int>(entry), clearance.value_or(-1.0), tp.warnings);
+            // Each level's material stands from the level above (the top on the first): its
+            // entries start the clearance above that (not set: the fixed 1 mm).
+            const auto starts = highestEntryStarts(tp);
+            REQUIRE(starts.size() == 3);
+            double above = 9.0;
+            for (auto it = starts.rbegin(); it != starts.rend(); ++it) {
+                CAPTURE(it->first);
+                CHECK(it->first == Approx(above - 3.0).margin(1e-9));
+                CHECK(it->second == Approx(above + clearance.value_or(1.0)).margin(1e-9));
+                above = it->first;
+            }
+        }
+    }
+}

@@ -29,6 +29,10 @@ struct LinkFrom {
     /// The machine has positioned a tool since the program's start (a Z return before the table
     /// turns needs one).
     bool positioned = false;
+    /// Raw G-code ran since (an NC insert, DL-0122): nothing is known of where the machine is or
+    /// what it has set. Z goes home first, before a tool change too, and the approach applies the
+    /// tool length again. (The caller also forgets the tool: the next operation loads its own.)
+    bool unknown = false;
 };
 
 /// The operation that comes next.
@@ -75,6 +79,8 @@ std::string_view toString(LinkStep::Kind kind) noexcept;
 /// The steps from where the last operation left the machine to the next one's start:
 /// - a tool change (a lathe's turret home first, when it indexes at home), then the work offset;
 /// - a new index without a tool change: Z home first, then the table turns;
+/// - after raw G-code (LinkFrom::unknown): Z home first (before the tool change, if any), and the
+///   approach applies the tool length;
 /// - the approach, over the start and then down to it. With the same tool and index the tool
 ///   goes over from where the last toolpath ended; when the start is higher it goes up to the
 ///   start's height first, so it never crosses lower than either toolpath's rapid level. A lathe

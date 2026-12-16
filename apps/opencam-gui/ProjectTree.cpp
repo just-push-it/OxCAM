@@ -6,6 +6,7 @@
 #include <ocam/document/Folders.hpp>
 #include <ocam/document/Patterns.hpp>
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/document/Snippets.hpp>
 #include <ocam/tooling/Tool.hpp>
 
 #include <QDropEvent>
@@ -29,9 +30,29 @@ constexpr int kIdRole = Qt::UserRole + 1;
 constexpr int kGroupRole = Qt::UserRole + 2;
 constexpr int kNameRole = Qt::UserRole + 3; ///< An operation's or setup's name, without its time.
 constexpr int kSecondsRole = Qt::UserRole + 4; ///< An operation's estimated time [s], when known.
+constexpr int kInsertRole = Qt::UserRole + 5;  ///< True for a G-code insert (issue #247).
 
 QString qs(const std::string& s) {
     return QString::fromStdString(s);
+}
+
+/// A G-code insert's icon (issue #247), while it has no problem: a sheet of program lines.
+QIcon insertIcon() {
+    constexpr int kSize = 16;
+    QPixmap pixmap(kSize, kSize);
+    pixmap.fill(Qt::transparent);
+    QPainter p(&pixmap);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QColor colour(110, 120, 200);
+    p.setPen(QPen(colour, 1.2));
+    p.setBrush(QColor(110, 120, 200, 40));
+    p.drawRoundedRect(QRectF(2.5, 1.5, 11.0, 13.0), 1.5, 1.5);
+    p.setPen(QPen(colour, 1.4, Qt::SolidLine, Qt::RoundCap));
+    for (int i = 0; i < 3; ++i) {
+        const double y = 5.0 + i * 3.0;
+        p.drawLine(QPointF(5.0, y), QPointF(i == 1 ? 9.0 : 11.0, y));
+    }
+    return QIcon(pixmap);
 }
 
 /// A pattern folder's icon (#220): a grid of squares for a linear pattern, dots round a circle
@@ -341,12 +362,17 @@ void ProjectTree::updateStates(bool withInfo) {
         const auto id = Uuid::parse((*it)->data(0, kIdRole).toString().toStdString());
         const OperationState state = state_ && id ? state_(*id) : OperationState::None;
         const StockState stock = stock_ && id ? stock_(*id) : StockState::Unknown;
+        // An insert shows what it is, until it has a problem to show.
+        const bool plainInsert = (*it)->data(0, kInsertRole).toBool() &&
+                                 (state == OperationState::Ready || state == OperationState::None ||
+                                  state == OperationState::WaitingForStock);
         // Turning: the generating spinner, and the arc of a stock being computed under a ready
         // toolpath's check (the only icon that shows it).
-        spinning = spinning || state == OperationState::Generating ||
-                   (state == OperationState::Ready && stock == StockState::Computing);
+        spinning =
+            spinning || state == OperationState::Generating ||
+            (!plainInsert && state == OperationState::Ready && stock == StockState::Computing);
         (*it)->setData(0, kStockRole, static_cast<int>(stock));
-        (*it)->setIcon(0, stateIcon(state, stock));
+        (*it)->setIcon(0, plainInsert ? insertIcon() : stateIcon(state, stock));
         if (id && info_ && withInfo) {
             const OperationInfo info = info_(*id);
             const QString name = (*it)->data(0, kNameRole).toString();
@@ -580,7 +606,10 @@ void ProjectTree::rebuild(const document::Project& project) {
                         continue;
                     }
                     QString detail;
-                    if (op->toolId) {
+                    if (document::isNcInsert(op->type)) {
+                        // What it puts into the program, in one line (DL-0122).
+                        detail = qs(document::insertSummary(project, *op));
+                    } else if (op->toolId) {
                         if (const auto* tool = project.tools.findTool(*op->toolId)) {
                             detail = QStringLiteral("T%1").arg(tool->number);
                         }
@@ -588,6 +617,7 @@ void ProjectTree::rebuild(const document::Project& project) {
                     auto* opItem =
                         addItem(parent, qs(op->name), Selection::Kind::Operation, op->id, detail);
                     opItem->setData(0, kNameRole, qs(op->name));
+                    opItem->setData(0, kInsertRole, document::isNcInsert(op->type));
                     if (!op->enabled) {
                         QFont f = opItem->font(0);
                         f.setStrikeOut(true);

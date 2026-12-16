@@ -138,7 +138,16 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
     machine::IndexAngles rotary; // A B C [rad]
     Vec3 axis = Vec3::UnitZ();   // tool axis from the rotary positions
 
-    std::istringstream stream{std::string(gcode)};
+    std::string text(gcode);
+    // The user's own G-code (G-code inserts): blanked, its lines kept for the line numbers.
+    for (const auto& [from, to] : options.skip) {
+        for (std::size_t k = from; k < std::min(to, text.size()); ++k) {
+            if (text[k] != '\n') {
+                text[k] = ' ';
+            }
+        }
+    }
+    std::istringstream stream{std::move(text)};
     std::string rawLine;
     int lineNo = 0;
     while (std::getline(stream, rawLine)) {
@@ -669,10 +678,30 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
     for (std::size_t k = 0; k < expected.size(); ++k) {
         const toolpath::Toolpath e = toolpath::expandCycles(expected[k]);
         const bool multiAxis = toolpath::isMultiAxis(e);
-        while (pi < plotted.moves.size() && (ppos - e.start).norm() > tol) {
+        // A toolpath of dwells only (a dwell insert, DL-0122) does not move the tool: it is found
+        // as the program's next dwell wherever the tool is, also after raw code the back-plot
+        // skips and before the first toolpath.
+        const bool dwellsOnly =
+            !e.moves.empty() && std::all_of(e.moves.begin(), e.moves.end(), [](const Move& m) {
+                return m.kind == MoveKind::Dwell && m.function == toolpath::MachineFunction::None;
+            });
+        if (dwellsOnly) {
+            // Only rapids and moves that go nowhere come before it: a feed move there is not in
+            // the toolpaths.
+            while (pi < plotted.moves.size() && plotted.moves[pi].kind != MoveKind::Dwell) {
+                const Move& m = plotted.moves[pi];
+                if (m.kind != MoveKind::Rapid && moveLength(ppos, m) >= tol) {
+                    return finish(fmt::format("toolpath {}: the program has a {} move before its "
+                                              "dwell",
+                                              k + 1, toolpath::toString(m.kind)));
+                }
+                advance();
+            }
+        }
+        while (!dwellsOnly && pi < plotted.moves.size() && (ppos - e.start).norm() > tol) {
             advance();
         }
-        if ((ppos - e.start).norm() > tol) {
+        if (!dwellsOnly && (ppos - e.start).norm() > tol) {
             return finish(
                 fmt::format("toolpath {}: the program never reaches its start position", k + 1));
         }
@@ -730,7 +759,7 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                 }
             }
             const Move& pm = plotted.moves[pi];
-            const double dev = (pm.end - em.end).norm();
+            const double dev = dwellsOnly ? 0.0 : (pm.end - em.end).norm();
             maxDev = std::max(maxDev, dev);
             if (dev > tol) {
                 return finish(describe("end point", dev));

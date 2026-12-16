@@ -267,6 +267,23 @@ void checkParameters(const std::string& type, const std::string& opName, const J
             continue; // removing a parameter, one the type has or not, changes nothing wrong
         }
         const std::string at = path + "/" + key;
+        // An NC insert's texts (DL-0122, Snippets.hpp): not ParamDefs, for they are not numbers.
+        if (isNcInsert(type) && (key == "message" || key == "text" || key == "snippet")) {
+            if (!value.is_string()) {
+                refuse(command, at, fmt::format("{} of {}: must be text", key, opName));
+            }
+            continue;
+        }
+        if (isNcInsert(type) && key == "values") {
+            const bool ok =
+                value.is_object() && std::all_of(value.begin(), value.end(),
+                                                 [](const Json& v) { return v.is_string(); });
+            if (!ok) {
+                refuse(command, at,
+                       fmt::format("values of {}: must be {{placeholder: text}}", opName));
+            }
+            continue;
+        }
         const strategies::ParamDef* d = info->find(key);
         if (!d) {
             std::string known;

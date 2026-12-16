@@ -412,6 +412,10 @@ void addEdits(std::vector<Entry>& r) {
     items("post", "file", "{\"file\": its file name, \"source\": its JavaScript}",
           {arg("path", ArgType::String, false, "A post file (.js) to copy into the project.")},
           e::postAdd, e::postSet, e::postRemove);
+    items("snippet", "id",
+          "a snippet library file's (DL-0122; with its \"id\", the library file's name without "
+          "\".json\")",
+          {}, e::snippetAdd, e::snippetSet, e::snippetRemove);
     items("workholding", "id", "a workholding file's template",
           {arg("library", ArgType::String, false,
                "A workholding library file to add (with its bodies).")},
