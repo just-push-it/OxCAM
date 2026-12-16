@@ -290,6 +290,8 @@
 //   --wrapped-pick-test             with --smoke-test of the barrel cam project: Closed picking
 //                                   on a cylinder takes a groove rim's whole outline around the
 //                                   rotary axis (#274) (WrappedPickCheck)
+//   --menu-screenshot <png>         with --smoke-test and --menu-title <title> ("&Libraries"):
+//                                   saves that menu, opened (MenuScreenshot)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -412,6 +414,7 @@
 #include "MachineLibraryDialog.hpp"
 #include "MachinePartsImportDialog.hpp"
 #include "MainWindow.hpp"
+#include "MenuScreenshot.hpp"
 #include "OcctView.hpp"
 #include "OpenCamSettings.hpp"
 #include "OperationDefaults.hpp"
@@ -7857,6 +7860,16 @@ int main(int argc, char** argv) {
         QStringLiteral("With --smoke-test of the barrel cam project: a click on a groove's rim in "
                        "Closed takes its whole outline around the rotary axis (#274)."));
     parser.addOption(wrappedPickTestOption);
+    const QCommandLineOption menuScreenshotOption(
+        QStringLiteral("menu-screenshot"),
+        QStringLiteral("With --smoke-test and --menu-title: saves that menu of the menu bar, "
+                       "opened, to <png>."),
+        QStringLiteral("png"));
+    parser.addOption(menuScreenshotOption);
+    const QCommandLineOption menuTitleOption(QStringLiteral("menu-title"),
+                                             QStringLiteral("The menu --menu-screenshot saves."),
+                                             QStringLiteral("title"));
+    parser.addOption(menuTitleOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -10368,6 +10381,11 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(wrappedPickTestOption)) {
                     QApplication::exit(ocam::gui::checkWrappedPick(window));
+                    return;
+                }
+                if (parser.isSet(menuScreenshotOption)) {
+                    QApplication::exit(ocam::gui::saveMenuScreenshot(
+                        window, parser.value(menuTitleOption), parser.value(menuScreenshotOption)));
                     return;
                 }
                 if (parser.isSet(showStockTestOption)) {

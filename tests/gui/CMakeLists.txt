@@ -51,6 +51,8 @@ ocam_add_executable(oxcam-gui-test
         TreeStockCheck.hpp
         UnitFieldsCheck.cpp
         UnitFieldsCheck.hpp
+        MenuScreenshot.cpp
+        MenuScreenshot.hpp
         WrappedPickCheck.cpp
         WrappedPickCheck.hpp
         probes/Probes.cpp
