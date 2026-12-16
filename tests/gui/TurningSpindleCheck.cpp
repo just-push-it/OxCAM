@@ -42,13 +42,29 @@ void settle() {
     }
 }
 
+const QString kVc = QStringLiteral("Cutting speed=cuttingSpeed");
 const QString kCss = QStringLiteral("Constant surface speed=param_css");
 const QString kLimit = QStringLiteral("Spindle limit (rpm)=param_max_rpm");
+const QString kRpm = QStringLiteral("Spindle speed (rpm)=param_spindle_rpm");
 
 /// Whether the tab `key` of the page holds a parameter's field.
 bool onTab(PropertyPanel& panel, const char* key, const char* param) {
     const auto* tab = panel.findChild<QWidget*>(QStringLiteral("tab_") + QLatin1String(key));
     return tab && tab->findChild<QWidget*>(QStringLiteral("param_") + QLatin1String(param));
+}
+
+/// Whether `rows` has `run` one after the other.
+bool inOrder(const QStringList& rows, const QStringList& run) {
+    const qsizetype at = rows.indexOf(run.front());
+    if (at < 0 || at + run.size() > rows.size()) {
+        return false;
+    }
+    for (qsizetype k = 1; k < run.size(); ++k) {
+        if (!rows.at(at + k).startsWith(run.at(k))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -70,6 +86,7 @@ int checkTurningSpindle(MainWindow& window) {
             operations.emplace_back(o.id, o.type);
         }
     }
+    const QString kFeed = QStringLiteral("Feed per revolution");
     std::optional<Uuid> firstTurning;
     for (const auto& [id, type] : operations) {
         probe.selectOperationById(id);
@@ -77,38 +94,36 @@ int checkTurningSpindle(MainWindow& window) {
         const QStringList rows = PropertyPanelProbe(*panel).cuttingRows();
         const QString name = QString::fromStdString(type);
         if (type.rfind("turn_", 0) != 0) {
-            check.expect(!rows.contains(kCss) && !rows.contains(kLimit) &&
+            check.expect(!rows.contains(kCss) && !rows.contains(kLimit) && !rows.contains(kRpm) &&
                              !onTab(*panel, "settings", "max_rpm") &&
-                             !onTab(*panel, "settings", "css"),
-                         name + QStringLiteral(": no spindle limit or constant surface speed"));
+                             !onTab(*panel, "settings", "css") &&
+                             !onTab(*panel, "settings", "spindle_rpm"),
+                         name + QStringLiteral(": no spindle settings of turning"));
+            continue;
+        }
+        std::printf("%s rows: %s\n", qPrintable(name),
+                    qPrintable(rows.join(QStringLiteral(" | "))));
+        check.expect(!rows.contains(QStringLiteral("Spindle speed=turningSpindleSpeed")),
+                     name + QStringLiteral(": no Spindle speed text"));
+        if (type == "turn_thread") {
+            // Always a constant rpm: the Spindle speed, without the cutting speed or a choice.
+            check.expect(!rows.contains(kVc) && !rows.contains(kCss) && !rows.contains(kLimit) &&
+                             rows.contains(kRpm) && !onTab(*panel, "settings", "spindle_rpm"),
+                         name + QStringLiteral(": Spindle speed, no cutting speed, constant "
+                                               "surface speed or limit"));
             continue;
         }
         firstTurning = firstTurning ? firstTurning : std::optional(id);
-        std::printf("%s rows: %s\n", qPrintable(name),
-                    qPrintable(rows.join(QStringLiteral(" | "))));
-        const qsizetype speed = rows.indexOf(QStringLiteral("Cutting speed=cuttingSpeed"));
-        const bool inOrder =
-            speed >= 0 && speed + 4 < rows.size() && rows.at(speed + 1) == kCss &&
-            rows.at(speed + 2) == kLimit &&
-            rows.at(speed + 3) == QStringLiteral("Spindle speed=turningSpindleSpeed") &&
-            rows.at(speed + 4).startsWith(QStringLiteral("Feed per revolution"));
-        check.expect(inOrder, name + QStringLiteral(": Cutting speed, Constant surface speed, "
-                                                    "Spindle limit, Spindle speed, Feed per "
-                                                    "revolution on the Cutting tab"));
-        check.expect(onTab(*panel, "cutting", "max_rpm") && onTab(*panel, "cutting", "css") &&
+        check.expect(inOrder(rows, {kVc, kCss, kLimit, kFeed}) && !rows.contains(kRpm) &&
                          !onTab(*panel, "settings", "max_rpm") && !onTab(*panel, "settings", "css"),
-                     name + QStringLiteral(": neither field on the Settings tab"));
-        const QString text = PropertyPanelProbe(*panel).turningSpindleSpeed();
-        std::printf("%s spindle speed: %s\n", qPrintable(name), qPrintable(text));
-        check.expect(text.contains(QStringLiteral("capped at 3000 rpm, the spindle limit")) &&
-                         text.contains(QStringLiteral("Ø")),
-                     name + QStringLiteral(": the spindle speed shows the limit and where"));
+                     name + QStringLiteral(": Cutting speed, Constant surface speed, Spindle "
+                                           "limit, Feed per revolution; no Spindle speed"));
     }
     if (!firstTurning) {
         check.expect(false, QStringLiteral("the project has a turning operation"));
         return 1;
     }
-    // The box sets the saved value, and the spindle speed follows it.
+    // Unticked, the operation turns at the Spindle speed it sets: no limit, no cutting speed.
     probe.selectOperationById(*firstTurning);
     settle();
     auto* css = panel->findChild<QCheckBox*>(QStringLiteral("param_css"));
@@ -121,36 +136,31 @@ int checkTurningSpindle(MainWindow& window) {
         settle();
     }
     check.expect(saved("css") == Json(false), QStringLiteral("unticked, css is saved off"));
-    const QString constant = PropertyPanelProbe(*panel).turningSpindleSpeed();
-    std::printf("css off: %s\n", qPrintable(constant));
-    check.expect(constant.startsWith(QStringLiteral("Constant (G97)")),
-                 QStringLiteral("off, the spindle speed is constant (G97)"));
-    // Above the machine's spindle max: said where the limit is set.
-    probe.modify("Spindle limit above the machine's", [&](document::Project& p) {
-        if (document::Operation* o = p.findOperation(*firstTurning)) {
-            o->parameters["max_rpm"] = 100000;
-        }
-    });
-    settle();
-    const QString above = PropertyPanelProbe(*panel).turningSpindleSpeed();
-    std::printf("above the machine: %s\n", qPrintable(above));
-    check.expect(above.contains(QStringLiteral("capped at 100000 rpm")) &&
-                     above.contains(QStringLiteral("toolpaths are not generated")),
-                 QStringLiteral("a limit above the machine's says toolpaths are not generated"));
-    // Out of its range, as a file can hold it: the page is built, and the row says why.
+    const QStringList off = PropertyPanelProbe(*panel).cuttingRows();
+    std::printf("css off: %s\n", qPrintable(off.join(QStringLiteral(" | "))));
+    check.expect(inOrder(off, {kCss, kRpm, kFeed}) && !off.contains(kVc) && !off.contains(kLimit),
+                 QStringLiteral("off: Constant surface speed, Spindle speed, Feed per revolution; "
+                                "no cutting speed or limit"));
+    // Ticked again: back as it was.
+    css = panel->findChild<QCheckBox*>(QStringLiteral("param_css"));
+    if (css && !css->isChecked()) {
+        css->click();
+        settle();
+    }
+    const QStringList on = PropertyPanelProbe(*panel).cuttingRows();
+    check.expect(saved("css") == Json(true) && inOrder(on, {kVc, kCss, kLimit, kFeed}) &&
+                     !on.contains(kRpm),
+                 QStringLiteral("ticked again: the cutting speed and the limit, no Spindle speed"));
+    // Out of its range, as a file can hold it: the page is still built.
     probe.modify("Spindle limit out of range", [&](document::Project& p) {
         if (document::Operation* o = p.findOperation(*firstTurning)) {
             o->parameters["max_rpm"] = 0;
         }
     });
     settle();
-    const QString outOfRange = PropertyPanelProbe(*panel).turningSpindleSpeed();
-    std::printf("out of range: %s\n", qPrintable(outOfRange));
     const QStringList built = PropertyPanelProbe(*panel).cuttingRows();
-    check.expect(outOfRange.contains(QStringLiteral("max_rpm")) &&
-                     outOfRange.contains(QStringLiteral("outside")) &&
-                     built.contains(QStringLiteral("Coolant=operationCoolant")),
-                 QStringLiteral("a limit of 0 is said in the row, and the page is built"));
+    check.expect(built.contains(QStringLiteral("Coolant=operationCoolant")),
+                 QStringLiteral("with a limit of 0 the page is built"));
     return check.failed() == 0 ? 0 : 1;
 }
 
