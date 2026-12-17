@@ -799,9 +799,6 @@ public:
     /// one.
     QDoubleSpinBox* turningCuttingSpeed() const;
     QString turningCuttingSpeedProblem() const;
-    /// The texts of the labels in that Cutting speed row other than the reason there is none:
-    /// nothing else is written next to the field.
-    QStringList turningCuttingSpeedTexts() const;
     /// The Coolant list of an operation's Cutting tab (DL-0116); nullptr when the page has none.
     QComboBox* coolant() const;
     /// Why generation refuses the operation's coolant, under the list (none when it does not).
