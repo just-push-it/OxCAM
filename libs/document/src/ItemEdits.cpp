@@ -14,6 +14,7 @@
 #include "Resolve.hpp"
 #include "ocam/document/Commands.hpp"
 #include "ocam/document/GeometryIds.hpp"
+#include "ocam/document/Inspection.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/MachineImport.hpp"
 #include "ocam/document/PostSetup.hpp"
@@ -472,6 +473,97 @@ const Items<Snippet>& snippets() {
     return kind;
 }
 
+// -- Inspections (DL-0124) ----------------------------------------------------------------------
+
+const Items<Characteristic>& characteristics() {
+    static const Items<Characteristic> kind{
+        "characteristic",
+        "id",
+        true,
+        [](Project& p) -> std::vector<Characteristic>& { return p.inspection.characteristics; },
+        [](const Characteristic& c) { return toJson(c); },
+        [](const Json& json) { return characteristicFromJson(json); },
+        [](const Characteristic& c) { return c.id.toString(); },
+        [](const Characteristic& c) { return std::to_string(c.number); },
+        [](const Document& doc, Characteristic& c) {
+            for (const ShapeRef& f : c.features) {
+                if (!doc.project().findModel(f.modelId)) {
+                    throw Error(ErrorCode::InvalidArgument,
+                                "a feature is on a model the project does not have");
+                }
+            }
+        },
+        [](const Project&, const Characteristic&) {
+            return std::string();
+        }};
+    return kind;
+}
+
+const Items<InspectedPart>& inspectedParts() {
+    static const Items<InspectedPart> kind{
+        "inspected_part",
+        "id",
+        true,
+        [](Project& p) -> std::vector<InspectedPart>& { return p.inspection.parts; },
+        [](const InspectedPart& part) { return toJson(part); },
+        [](const Json& json) { return inspectedPartFromJson(json); },
+        [](const InspectedPart& part) { return part.id.toString(); },
+        [](const InspectedPart& part) { return part.serial; },
+        [](const Document& doc, InspectedPart& part) {
+            if (const std::string problem = partProblem(doc.project().inspection, part);
+                !problem.empty()) {
+                throw Error(ErrorCode::InvalidArgument, problem);
+            }
+        },
+        [](const Project&, const InspectedPart&) {
+            return std::string();
+        }};
+    return kind;
+}
+
+/// A characteristic's fields as characteristic.add or .set makes them from its arguments: the
+/// features given by id in their file form, and the nominal from the model when the type or the
+/// features change without one (DL-0124). `was` is the characteristic before a set.
+Json characteristicFields(const Document& doc, const Json& args, const Characteristic* was,
+                          std::string_view command) {
+    Json fields = args.value("fields", Json::object());
+    if (!fields.is_object()) {
+        refuse(command, "/fields", "fields is an object");
+    }
+    const Json before = was ? toJson(*was) : Json::object();
+    if (args.contains("features")) {
+        if (fields.contains("features")) {
+            refuse(command, "/fields/features",
+                   "give the features by id (features) or in fields, not both");
+        }
+        Json features = Json::array();
+        for (const ShapeRef& ref : geometryRefs(doc, args.at("features"), command, "/features",
+                                                was ? was->features : std::vector<ShapeRef>{})) {
+            features.push_back(shapeRefToJson(ref));
+        }
+        fields["features"] = std::move(features);
+    } else if (fields.contains("features")) {
+        refuseNewShapes(before.value("features", Json::array()), fields.at("features"), command,
+                        "/fields/features");
+    }
+    if (!fields.contains("nominal") && (fields.contains("features") || fields.contains("type"))) {
+        Json merged = before;
+        merged.merge_patch(fields);
+        if (!merged.contains("id")) {
+            merged["id"] = Uuid::generate().toString();
+        }
+        try {
+            const Characteristic c = characteristicFromJson(merged);
+            if (const auto nominal = modelNominal(doc, c.type, c.features)) {
+                fields["nominal"] = *nominal;
+            }
+        } catch (const Error& e) {
+            refuse(command, "/fields", e.what());
+        }
+    }
+    return fields;
+}
+
 // -- Workholding templates ----------------------------------------------------------------------
 
 const Items<WorkholdingTemplate>& workholdings() {
@@ -687,6 +779,50 @@ Json fittingSet(Document& doc, const Json& args) {
 }
 Json fittingRemove(Document& doc, const Json& args) {
     return removeItem(fittings(), doc, args);
+}
+
+Json characteristicAdd(Document& doc, const Json& args) {
+    Json fields = characteristicFields(doc, args, nullptr, "characteristic.add");
+    if (!fields.contains("number")) {
+        fields["number"] = nextCharacteristicNumber(doc.project().inspection);
+    }
+    return addItem(characteristics(), doc, Json{{"fields", std::move(fields)}},
+                   std::optional<Characteristic>());
+}
+Json characteristicSet(Document& doc, const Json& args) {
+    constexpr std::string_view command = "characteristic.set";
+    const Characteristic& was =
+        findItem(characteristics(), doc.project(), args.at("characteristic"), command);
+    const std::string key = was.id.toString();
+    const Json fields = characteristicFields(doc, args, &was, command);
+    return setItem(characteristics(), doc, Json{{"characteristic", key}, {"fields", fields}});
+}
+Json characteristicRemove(Document& doc, const Json& args) {
+    constexpr std::string_view command = "characteristic.remove";
+    const Characteristic& c =
+        findItem(characteristics(), doc.project(), args.at("characteristic"), command);
+    const Uuid id = c.id;
+    const std::string name = std::to_string(c.number);
+    // Its values go with it: a part keeps no value for a characteristic the plan does not have.
+    DocumentEditor::modify(doc, "Delete characteristic " + name, [&](Project& p) {
+        std::erase_if(p.inspection.characteristics,
+                      [&](const Characteristic& other) { return other.id == id; });
+        for (InspectedPart& part : p.inspection.parts) {
+            std::erase_if(part.values,
+                          [&](const MeasuredValue& v) { return v.characteristic == id; });
+        }
+    });
+    return Json{{"removed", name}};
+}
+
+Json inspectedPartAdd(Document& doc, const Json& args) {
+    return addItem(inspectedParts(), doc, args, std::optional<InspectedPart>());
+}
+Json inspectedPartSet(Document& doc, const Json& args) {
+    return setItem(inspectedParts(), doc, args);
+}
+Json inspectedPartRemove(Document& doc, const Json& args) {
+    return removeItem(inspectedParts(), doc, args);
 }
 
 Json sketchAdd(Document& doc, const Json& args) {

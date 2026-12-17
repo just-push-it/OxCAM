@@ -1193,6 +1193,69 @@ struct Setup {
     bool operator==(const Setup&) const = default;
 };
 
+/// What a characteristic of an inspection plan measures (DL-0124).
+enum class MeasurementType { Diameter, Radius, Distance, Depth, Angle, Position, Flatness, Note };
+
+/// How a characteristic's tolerance is given (DL-0124).
+enum class ToleranceForm {
+    Symmetric,  ///< nominal ± plus.
+    Deviations, ///< nominal + upper and nominal + lower (signed deviations).
+    Limits,     ///< lower and upper are the limits themselves.
+};
+
+struct CharacteristicTolerance {
+    ToleranceForm form = ToleranceForm::Symmetric;
+    double plus = 0.0;  ///< Symmetric: the deviation either way.
+    double upper = 0.0; ///< Deviations: the upper deviation; Limits: the upper limit.
+    double lower = 0.0; ///< Deviations: the lower deviation; Limits: the lower limit.
+
+    bool operator==(const CharacteristicTolerance&) const = default;
+};
+
+/// One line of an inspection plan (DL-0124): a size or check on features of the model.
+struct Characteristic {
+    Uuid id = Uuid::generate();
+    int number = 1; ///< Its balloon number (from 1); several may share one.
+    MeasurementType type = MeasurementType::Diameter;
+    std::vector<ShapeRef> features; ///< At most two (DL-0005 references).
+    /// [mm], degrees for an angle: from the model when the features are picked, then as typed.
+    double nominal = 0.0;
+    CharacteristicTolerance tolerance;
+    std::string method; ///< How it is measured: a gauge, what to look at.
+
+    bool operator==(const Characteristic&) const = default;
+};
+
+/// A part's value for one characteristic: a number, or for a note accepted or not.
+struct MeasuredValue {
+    Uuid characteristic;
+    std::optional<double> value; ///< [mm], degrees for an angle.
+    std::optional<bool> accepted;
+
+    bool operator==(const MeasuredValue&) const = default;
+};
+
+/// A part measured against the plan (DL-0124).
+struct InspectedPart {
+    Uuid id = Uuid::generate();
+    std::string serial;    ///< The part or serial number.
+    std::string date;      ///< yyyy-mm-dd
+    std::string inspector; ///< Who measured it.
+    std::vector<MeasuredValue> values;
+
+    bool operator==(const InspectedPart&) const = default;
+};
+
+/// The project's inspection plan and the parts measured against it (DL-0124).
+struct Inspection {
+    std::vector<Characteristic> characteristics;
+    std::vector<InspectedPart> parts;
+
+    bool empty() const noexcept { return characteristics.empty() && parts.empty(); }
+    const Characteristic* findCharacteristic(const Uuid& id) const;
+    bool operator==(const Inspection&) const = default;
+};
+
 struct Project {
     Uuid id = Uuid::generate();
     std::string name = "Untitled";
@@ -1213,6 +1276,8 @@ struct Project {
     std::vector<Setup> setups;
     /// Boundary sketches (DL-0105), in the project frame.
     std::vector<Sketch> sketches;
+    /// The inspection plan and the parts measured (DL-0124).
+    Inspection inspection;
 
     const ModelEntry* findModel(const Uuid& id) const;
     const Sketch* findSketch(const Uuid& id) const;

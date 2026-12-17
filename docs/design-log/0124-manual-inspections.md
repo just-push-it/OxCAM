@@ -220,7 +220,7 @@ inspector reports them; no datum reference frame is modelled.
   diameter, two parallel faces' distance, a hole's depth, a face angle); the file round trip; the
   commands (add with geometry ids, set by number, the nominal from the model, remove cascading to
   the parts' values, refusals); undo; `applyChange` making the GUI's change; the CSV text.
-- `tests/gui` (`oxcam-gui-test --inspection-check`): the Inspection item, adding a characteristic,
+- `tests/gui` (`oxcam-gui-test --inspection-test`): the Inspection item, adding a characteristic,
   picking its feature, recording a part and the PDF written.
 
 ## Known limitations

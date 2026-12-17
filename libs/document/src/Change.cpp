@@ -8,6 +8,7 @@
 #include "ocam/document/Commands.hpp"
 #include "ocam/document/Folders.hpp"
 #include "ocam/document/Formulas.hpp"
+#include "ocam/document/Inspection.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Snippets.hpp"
@@ -262,6 +263,26 @@ void applyChange(Document& doc, const std::string& label,
                 before.workholdings, after.workholdings, "workholding",
                 uuidKey<WorkholdingTemplate>,
                 [](const WorkholdingTemplate& w) { return toJson(w); }, exec, &removes);
+            // The inspection plan, then the parts (their values name its characteristics); a
+            // characteristic removed goes last, with what is left of its values (DL-0124).
+            std::vector<std::pair<std::string, Json>> characteristicRemoves;
+            diffItems(
+                before.inspection.characteristics, after.inspection.characteristics,
+                "characteristic", uuidKey<Characteristic>,
+                [](const Characteristic& c) { return toJson(c); }, exec, &characteristicRemoves);
+            diffItems(
+                before.inspection.parts, after.inspection.parts, "inspected_part",
+                uuidKey<InspectedPart>, [](const InspectedPart& part) { return toJson(part); },
+                exec, &removes);
+            removes.insert(removes.end(), characteristicRemoves.begin(),
+                           characteristicRemoves.end());
+            // As the file's form gives them back: a tolerance keeps only its form's values.
+            for (Characteristic& c : expected.inspection.characteristics) {
+                c = characteristicFromJson(toJson(c));
+            }
+            for (InspectedPart& part : expected.inspection.parts) {
+                part = inspectedPartFromJson(toJson(part));
+            }
             if (after.name != before.name || after.displayUnit != before.displayUnit ||
                 after.notes != before.notes) {
                 Json args = Json::object();

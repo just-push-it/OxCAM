@@ -3103,4 +3103,16 @@ std::string checkedName(const Json& value, std::string_view command, std::string
     return nameArg(value, command, path);
 }
 
+// -- For the other edits' files ----------------------------------------------------------------
+
+std::vector<ShapeRef> geometryRefs(const Document& doc, const Json& ids, std::string_view command,
+                                   const std::string& path, const std::vector<ShapeRef>& kept) {
+    return shapeRefsFromIds(doc, ids, command, path, kept);
+}
+
+void refuseNewShapes(const Json& before, const Json& after, std::string_view command,
+                     std::string_view path) {
+    refuseNewShapeRefs(before, after, command, path);
+}
+
 } // namespace ocam::document::commands::edits

@@ -19,6 +19,7 @@ Json patternJson(const Document& doc, const OperationPattern& pattern);
 Json projectCheck(const Document& doc, const Json& args);
 Json setupGet(const Document& doc, const Json& args);
 Json sketchGet(const Document& doc, const Json& args);
+Json inspectionGet(const Document& doc, const Json& args);
 Json operationGet(const Document& doc, const Json& args);
 Json modelFaces(const Document& doc, const Json& args);
 Json modelEdges(const Document& doc, const Json& args);

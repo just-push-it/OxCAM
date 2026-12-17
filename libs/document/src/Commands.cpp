@@ -426,6 +426,54 @@ void addEdits(std::vector<Entry>& r) {
            arg("library", ArgType::String, false, "A folder of lathe fittings.")},
           e::fittingAdd, e::fittingSet, e::fittingRemove);
     {
+        // The inspection plan and the parts measured against it (DL-0124).
+        const std::string form =
+            "{number (from 1; a new one takes the highest + 1), type (diameter, radius, distance, "
+            "depth, angle, position, flatness or note), nominal (mm, degrees for an angle), "
+            "tolerance: {form: symmetric|deviations|limits, plus (symmetric), upper and lower "
+            "(signed deviations, or the limits)}, method}";
+        const Arg features =
+            arg("features", ArgType::StringList, false,
+                "The features measured, as geometry ids (faces, edges or vertices; a hole by its "
+                "wall): one, or two for a distance, a depth or an angle. With features or type "
+                "changed and no nominal in fields, the nominal is taken from the model where the "
+                "type gives one.");
+        addEdit(r, "characteristic.add", "Add characteristic",
+                "Adds a characteristic to the project's inspection plan. Its fields: " + form + ".",
+                {arg("fields", ArgType::Object, false, "Its fields."), features},
+                e::characteristicAdd);
+        addEdit(r, "characteristic.set", "Edit characteristic",
+                "Sets fields of a characteristic of the inspection plan, merged in (RFC 7386): " +
+                    form + ".",
+                {arg("characteristic", ArgType::String, true,
+                     "The characteristic (id or unique number)."),
+                 arg("fields", ArgType::Object, false, "Fields to merge in."), features},
+                e::characteristicSet);
+        addEdit(r, "characteristic.remove", "Delete characteristic",
+                "Deletes a characteristic of the inspection plan, and the parts' values for it.",
+                {arg("characteristic", ArgType::String, true,
+                     "The characteristic (id or unique number).")},
+                e::characteristicRemove);
+        const std::string partForm =
+            "{serial, date (yyyy-mm-dd), inspector, values: [{characteristic: its id, value "
+            "(mm, degrees for an angle)} or {characteristic, accepted: true|false} for a note]}";
+        addEdit(
+            r, "inspected_part.add", "Add inspected part",
+            "Records a part measured against the inspection plan. Its fields: " + partForm + ".",
+            {arg("fields", ArgType::Object, true, "Its fields (an id is made when it has none).")},
+            e::inspectedPartAdd);
+        addEdit(r, "inspected_part.set", "Edit inspected part",
+                "Sets fields of a recorded part, merged in (RFC 7386; values is replaced as a "
+                "whole): " +
+                    partForm + ".",
+                {arg("inspected_part", ArgType::String, true, "The part (id or unique serial)."),
+                 arg("fields", ArgType::Object, false, "Fields to merge in.")},
+                e::inspectedPartSet);
+        addEdit(r, "inspected_part.remove", "Delete inspected part", "Deletes a recorded part.",
+                {arg("inspected_part", ArgType::String, true, "The part (id or unique serial).")},
+                e::inspectedPartRemove);
+    }
+    {
         const std::string what = "the project file's sketches";
         const Arg face = arg("face", ArgType::String, false,
                              "A planar face (a face id) to put the sketch's plane on; the plane "
@@ -724,6 +772,15 @@ std::vector<Entry> makeRegistry() {
                   {arg("sketch", ArgType::String, true, "The sketch's id or unique name.")},
                   {}},
                  queries::sketchGet});
+    r.push_back({{"inspection.get",
+                  "Inspection",
+                  "The inspection plan (DL-0124) in its file form, each characteristic with its "
+                  "lower and upper limits, and the recorded parts with each value's result and the "
+                  "part's (pass, fail, or null while values are missing).",
+                  Kind::Query,
+                  {},
+                  {}},
+                 queries::inspectionGet});
     r.push_back({{"setup.get",
                   "Setup",
                   "A setup: machine, work offset, WCS, stock, part, fixtures, workholding and "

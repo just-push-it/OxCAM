@@ -82,6 +82,12 @@ Json workholdingRemove(Document& doc, const Json& args);
 Json fittingAdd(Document& doc, const Json& args);
 Json fittingSet(Document& doc, const Json& args);
 Json fittingRemove(Document& doc, const Json& args);
+Json characteristicAdd(Document& doc, const Json& args);
+Json characteristicSet(Document& doc, const Json& args);
+Json characteristicRemove(Document& doc, const Json& args);
+Json inspectedPartAdd(Document& doc, const Json& args);
+Json inspectedPartSet(Document& doc, const Json& args);
+Json inspectedPartRemove(Document& doc, const Json& args);
 Json sketchAdd(Document& doc, const Json& args);
 Json sketchSet(Document& doc, const Json& args);
 Json sketchRemove(Document& doc, const Json& args);
@@ -105,6 +111,14 @@ Json folderDuplicate(Document& doc, const Json& args);
 /// `path`) when the result is not a valid tool.
 tooling::Tool patchTool(const tooling::Tool& tool, const Json& patch, std::string_view command,
                         std::string_view path);
+/// Geometry ids (an array of strings at `path`) as the references they name, checked against the
+/// models' files now (stale ids refused); one of `kept` on the same sub-shape is taken as it is.
+std::vector<ShapeRef> geometryRefs(const Document& doc, const Json& ids, std::string_view command,
+                                   const std::string& path, const std::vector<ShapeRef>& kept = {});
+/// Refuses faces, edges and vertices in `after` (a project-file form) that `before` does not have,
+/// unless the property panel's edits run (PanelEditScope): an agent names them by id.
+void refuseNewShapes(const Json& before, const Json& after, std::string_view command,
+                     std::string_view path);
 /// A name argument; refused when it is blank.
 std::string checkedName(const Json& value, std::string_view command, std::string_view path);
 

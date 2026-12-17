@@ -567,6 +567,10 @@ void Document::removeModel(const Uuid& modelId) {
                 }
             }
         }
+        // An inspection's features on it go; the nominals stay as they are (DL-0124).
+        for (Characteristic& c : p.inspection.characteristics) {
+            std::erase_if(c.features, [&](const ShapeRef& r) { return r.modelId == modelId; });
+        }
     });
 }
 
@@ -599,6 +603,11 @@ void forEachShapeRef(Project& project, const std::function<void(ShapeRef&)>& vis
             }
             optional(op.limits.front.shape);
             optional(op.limits.back.shape);
+        }
+    }
+    for (Characteristic& c : project.inspection.characteristics) {
+        for (ShapeRef& r : c.features) {
+            visit(r);
         }
     }
 }

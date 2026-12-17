@@ -10,6 +10,7 @@
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
+#include "ocam/document/Inspection.hpp"
 #include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
@@ -735,6 +736,29 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
     }
     if (!p.notes.empty()) {
         j["notes"] = p.notes;
+    }
+    return j;
+}
+
+Json inspectionGet(const Document& doc, const Json& /*args*/) {
+    const Inspection& inspection = doc.project().inspection;
+    const auto verdict = [](Verdict v) {
+        return v == Verdict::Pass ? Json("pass") : v == Verdict::Fail ? Json("fail") : Json();
+    };
+    Json j = toJson(inspection);
+    for (std::size_t i = 0; i < inspection.characteristics.size(); ++i) {
+        const ToleranceLimits limits = toleranceLimits(inspection.characteristics[i]);
+        j["characteristics"][i]["lower_limit"] = limits.lower;
+        j["characteristics"][i]["upper_limit"] = limits.upper;
+    }
+    for (std::size_t i = 0; i < inspection.parts.size(); ++i) {
+        const InspectedPart& part = inspection.parts[i];
+        Json& values = j["parts"][i]["values"];
+        for (std::size_t k = 0; k < part.values.size(); ++k) {
+            const Characteristic* c = inspection.findCharacteristic(part.values[k].characteristic);
+            values[k]["result"] = c ? verdict(judge(*c, &part.values[k])) : Json();
+        }
+        j["parts"][i]["result"] = verdict(judgePart(inspection, part));
     }
     return j;
 }
