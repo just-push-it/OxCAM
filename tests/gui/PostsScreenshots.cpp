@@ -3,6 +3,7 @@
 
 #include "PostsScreenshots.hpp"
 
+#include "MachineLibrary.hpp"
 #include "MainWindow.hpp"
 #include "PostChoices.hpp"
 #include "PostEditor.hpp"
@@ -11,12 +12,16 @@
 #include "PostsDialog.hpp"
 #include "probes/Probes.hpp"
 
+#include <ocam/document/PostSetup.hpp>
+#include <ocam/foundation/Error.hpp>
+#include <ocam/machine/Machine.hpp>
 #include <ocam/post/Engine.hpp>
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QPixmap>
 #include <QWidget>
+#include <algorithm>
 #include <cstdio>
 
 namespace ocam::gui {
@@ -59,6 +64,23 @@ int savePostsScreenshots(MainWindow& window, const QString& directory) {
         addProjectPost(p, document::ProjectPost{"shop-vmc.js", shop});
     });
 
+    // A library machine that names no post: it uses the built-in post for its kinematics.
+    const auto& machines = machine::builtinMachines();
+    const auto mill = std::ranges::find_if(machines, [](const auto& m) { return !m->isLathe(); });
+    if (mill == machines.end()) {
+        return 1;
+    }
+    machine::Machine vmc = **mill;
+    vmc.id = "vmc-1";
+    vmc.name = "VMC 1";
+    vmc.post.clear();
+    try {
+        (void)MachineLibrary::save(vmc);
+    } catch (const Error& e) {
+        std::printf("the machine is not saved: %s\n", e.what());
+        return 1;
+    }
+
     PostsDialog& dialog = openPosts(window);
     dialog.resize(1280, 720);
     PostsDialogProbe probe(dialog);
@@ -67,6 +89,8 @@ int savePostsScreenshots(MainWindow& window, const QString& directory) {
     ok = save(dialog, directory + QStringLiteral("/posts_manager.png")) && ok;
     probe.select(QStringLiteral("Built in"), "haas-classic-mill");
     ok = save(dialog, directory + QStringLiteral("/posts_details.png")) && ok;
+    probe.select(QStringLiteral("Built in"), document::defaultPostFor(vmc).manifest().id);
+    ok = save(dialog, directory + QStringLiteral("/posts_default_of.png")) && ok;
 
     probe.select(QStringLiteral("My posts"), "shop-vmc");
     if (PostEditor* editor = probe.editSelected()) {
