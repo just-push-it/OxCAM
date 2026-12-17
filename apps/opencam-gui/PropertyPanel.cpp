@@ -91,6 +91,7 @@
 #include <set>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace ocam::gui {
 namespace {
@@ -1152,6 +1153,10 @@ std::optional<FieldFormula> PropertyPanel::operationFormula(const document::Oper
     f.create = [this, id, key, siblings](const std::string& formula,
                                          const FieldFormula::NewVariables& variables) {
         commit("Set formula of " + key, [&](Project& pr) {
+            document::Operation* o = pr.findOperation(id);
+            if (!o) {
+                return; // gone since the field asked: nothing made for it
+            }
             for (const auto& [name, value] : variables) {
                 const std::string checked = document::checkProjectVariableName(pr, name);
                 if (!document::projectVariableValue(value, pr.displayUnit)) {
@@ -1159,12 +1164,10 @@ std::optional<FieldFormula> PropertyPanel::operationFormula(const document::Oper
                 }
                 pr.variables.push_back({checked, value});
             }
-            if (document::Operation* o = pr.findOperation(id)) {
-                for (const std::string& other : siblings) {
-                    o->formulas.erase(other); // one value, one formula
-                }
-                o->formulas[key] = formula;
+            for (const std::string& other : siblings) {
+                o->formulas.erase(other); // one value, one formula
             }
+            o->formulas[key] = formula;
         });
     };
     f.canCreate = [this](const std::string& name) {
@@ -1960,46 +1963,64 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
         table->setItem(row, 1, new QTableWidgetItem(qs(p.variables[i].value)));
     }
     const std::size_t count = p.variables.size();
-    connect(table, &QTableWidget::itemChanged, this, [this, table, count](QTableWidgetItem* item) {
-        const auto row = static_cast<std::size_t>(item->row());
-        const auto text = [table, row](int column) {
-            const QTableWidgetItem* cell = table->item(static_cast<int>(row), column);
-            QString t = cell ? cell->text().trimmed() : QString();
-            if (column == 0 && t.startsWith(u'#')) {
-                t.remove(0, 1);
+    // The variable a row shows, by its name: the project may have changed since (an agent).
+    std::vector<std::string> shown;
+    for (const document::ProjectVariable& v : p.variables) {
+        shown.push_back(v.name);
+    }
+    const auto shownAt = [shown](auto& pr, std::size_t row) {
+        auto& vars = pr.variables;
+        const auto it = std::find_if(vars.begin(), vars.end(), [&](const auto& v) {
+            return row < shown.size() && v.name == shown[row];
+        });
+        using Found = decltype(&*it);
+        return it == vars.end() ? Found{} : &*it;
+    };
+    connect(
+        table, &QTableWidget::itemChanged, this,
+        [this, table, count, shownAt](QTableWidgetItem* item) {
+            const auto row = static_cast<std::size_t>(item->row());
+            const auto text = [table, row](int column) {
+                const QTableWidgetItem* cell = table->item(static_cast<int>(row), column);
+                QString t = cell ? cell->text().trimmed() : QString();
+                if (column == 0 && t.startsWith(u'#')) {
+                    t.remove(0, 1);
+                }
+                return ss(t);
+            };
+            const auto checkedValue = [](const Project& pr, const std::string& value) {
+                if (!document::projectVariableValue(value, pr.displayUnit)) {
+                    throw Error(ErrorCode::InvalidArgument, "'" + value + "' is not a number");
+                }
+                return value;
+            };
+            if (row >= count) {
+                const std::string name = text(0);
+                const std::string value = text(1);
+                if (name.empty() || value.empty()) {
+                    return; // made once it has both
+                }
+                commit("Add variable #" + name, [&](Project& pr) {
+                    pr.variables.push_back(
+                        {document::checkProjectVariableName(pr, name), checkedValue(pr, value)});
+                });
+                return;
             }
-            return ss(t);
-        };
-        const auto checkedValue = [](const Project& pr, const std::string& value) {
-            if (!document::projectVariableValue(value, pr.displayUnit)) {
-                throw Error(ErrorCode::InvalidArgument, "'" + value + "' is not a number");
+            if (!shownAt(doc_->project(), row)) {
+                return; // gone since the list was shown; showing the page again lists what is there
             }
-            return value;
-        };
-        if (row >= count) {
-            const std::string name = text(0);
-            const std::string value = text(1);
-            if (name.empty() || value.empty()) {
-                return; // made once it has both
+            const std::string was = shownAt(doc_->project(), row)->name;
+            if (item->column() == 0) {
+                const std::string name = text(0);
+                commit("Rename variable #" + was, [&](Project& pr) {
+                    shownAt(pr, row)->name = document::checkProjectVariableName(pr, name, was);
+                });
+            } else {
+                const std::string value = text(1);
+                commit("Edit variable #" + was,
+                       [&](Project& pr) { shownAt(pr, row)->value = checkedValue(pr, value); });
             }
-            commit("Add variable #" + name, [&](Project& pr) {
-                pr.variables.push_back(
-                    {document::checkProjectVariableName(pr, name), checkedValue(pr, value)});
-            });
-            return;
-        }
-        const std::string was = doc_->project().variables.at(row).name;
-        if (item->column() == 0) {
-            const std::string name = text(0);
-            commit("Rename variable #" + was, [&](Project& pr) {
-                pr.variables.at(row).name = document::checkProjectVariableName(pr, name, was);
-            });
-        } else {
-            const std::string value = text(1);
-            commit("Edit variable #" + was,
-                   [&](Project& pr) { pr.variables.at(row).value = checkedValue(pr, value); });
-        }
-    });
+        });
     form->addRow(tr("Variables"), table);
 
     auto* add = new QPushButton(tr("Add"));
@@ -2018,7 +2039,7 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
     });
     auto* remove = new QPushButton(tr("Delete"));
     remove->setObjectName(QStringLiteral("deleteVariable"));
-    connect(remove, &QPushButton::clicked, this, [this, table, count] {
+    connect(remove, &QPushButton::clicked, this, [this, table, count, shownAt] {
         const int row = table->currentRow();
         if (row < 0) {
             return;
@@ -2027,9 +2048,15 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
             table->removeRow(row); // not made yet
             return;
         }
-        const std::string name = doc_->project().variables.at(static_cast<std::size_t>(row)).name;
-        commit("Delete variable #" + name,
-               [&](Project& pr) { pr.variables.erase(pr.variables.begin() + row); });
+        const document::ProjectVariable* gone =
+            shownAt(doc_->project(), static_cast<std::size_t>(row));
+        if (!gone) {
+            return; // deleted already
+        }
+        const std::string name = gone->name;
+        commit("Delete variable #" + name, [&](Project& pr) {
+            std::erase_if(pr.variables, [&](const auto& v) { return v.name == name; });
+        });
     });
     // Under the list, apart from it.
     auto* buttonsBox = new QWidget;

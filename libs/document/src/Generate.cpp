@@ -5342,32 +5342,6 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             }
         }
     }
-    // The project variables the formulas use (#302), the earlier setups' too: one added, changed
-    // or removed changes the value, or makes the formula one that cannot be evaluated.
-    for (const Setup& in : subset.setups) {
-        for (const Operation& o : in.operations) {
-            for (const auto& [key, text] : o.formulas) {
-                std::vector<std::string> names;
-                try {
-                    names = Formula(text).variables();
-                } catch (const FormulaError&) {
-                    continue; // generating refuses it whatever the variables
-                }
-                for (std::string& name : names) {
-                    std::ranges::transform(name, name.begin(), [](unsigned char c) {
-                        return static_cast<char>(std::tolower(c));
-                    });
-                    const auto has = [&](const ProjectVariable& v) {
-                        return v.name == name;
-                    };
-                    const auto it = std::ranges::find_if(p.variables, has);
-                    if (it != p.variables.end() && std::ranges::none_of(subset.variables, has)) {
-                        subset.variables.push_back(*it);
-                    }
-                }
-            }
-        }
-    }
     // Tool orientations are checked against the machine's rotary axes (built-in machines change
     // only with the program version) with the work where it sits on the machine; other
     // toolpaths do not depend on the placement.
@@ -5389,6 +5363,46 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         }
         if (const machine::Machine* m = findMachineFor(p, setup)) {
             subset.machines.push_back(*m);
+        }
+    }
+    // The project variables the formulas use (#302): one added, changed or removed changes the
+    // value, or makes the formula one that cannot be evaluated (and its cut is then left out of
+    // the stock). Those of every operation in the key, and on a lathe of every earlier operation
+    // of the setup, those the key leaves out included: each cuts the stock this one works on.
+    std::vector<const Operation*> scanned;
+    for (const Setup& in : subset.setups) {
+        for (const Operation& o : in.operations) {
+            scanned.push_back(&o);
+        }
+    }
+    if (lathe) {
+        for (const Operation& o : setup.operations) {
+            if (o.id == op.id) {
+                break;
+            }
+            scanned.push_back(&o);
+        }
+    }
+    for (const Operation* o : scanned) {
+        for (const auto& [key, text] : o->formulas) {
+            std::vector<std::string> names;
+            try {
+                names = Formula(text).variables();
+            } catch (const FormulaError&) {
+                continue; // generating refuses it whatever the variables
+            }
+            for (std::string& name : names) {
+                std::ranges::transform(name, name.begin(), [](unsigned char c) {
+                    return static_cast<char>(std::tolower(c));
+                });
+                const auto has = [&](const ProjectVariable& v) {
+                    return v.name == name;
+                };
+                const auto it = std::ranges::find_if(p.variables, has);
+                if (it != p.variables.end() && std::ranges::none_of(subset.variables, has)) {
+                    subset.variables.push_back(*it);
+                }
+            }
         }
     }
     h.update(fmt::format("opencam {} toolpaths r{}|", kVersionString, kToolpathRevision));

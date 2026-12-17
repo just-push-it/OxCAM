@@ -279,3 +279,26 @@ TEST_CASE("the variables a formula uses are inputs of its toolpath",
     p.variables.push_back({"other", "1"});
     CHECK(keys(p) == zero);
 }
+
+TEST_CASE("on a lathe the variables of every earlier operation are inputs of a toolpath",
+          "[document][formula][variables]") {
+    // The face's toolpath key leaves the earlier one out, but it cuts the stock the face works
+    // on, and a formula of it that cannot be evaluated leaves its cut out of that stock.
+    Project p = drillProject().project();
+    Setup& setup = p.setups.front();
+    setup.machine = "generic-2axis-lathe";
+    Operation earlier;
+    earlier.type = "turn_face";
+    earlier.formulas["dwell"] = "#wall";
+    Operation face;
+    face.type = "turn_face";
+    setup.operations = {earlier, face};
+    const auto key = [](const Project& project) {
+        const Document doc(project);
+        const Setup& s = doc.project().setups.front();
+        return toolpathInputKey(doc, s, s.operations.back());
+    };
+    const std::string missing = key(p);
+    p.variables.push_back({"wall", "0"});
+    CHECK(key(p) != missing);
+}
