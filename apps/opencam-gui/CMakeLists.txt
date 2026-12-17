@@ -126,6 +126,10 @@ target_link_libraries(oxcam_gui_lib PUBLIC
     ${OCAM_OCCT_MODELING_LIBS}
     TKService TKV3d TKOpenGl)
 set_target_properties(oxcam_gui_lib PROPERTIES AUTOMOC ON)
+# PropertyPanel.cpp: past the 65,536 sections of an MSVC object file (C1128).
+if(MSVC)
+    set_source_files_properties(PropertyPanel.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
+endif()
 ocam_set_warnings(oxcam_gui_lib)
 ocam_enable_sanitizers(oxcam_gui_lib)
 
