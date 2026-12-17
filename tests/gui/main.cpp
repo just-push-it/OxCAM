@@ -179,6 +179,11 @@
 //   --ring-labels-test              with --smoke-test of the rotary project: the Front and Back
 //                                   rings' labels look like the heights', with their positions
 //                                   (#272); --screenshot-window saves the Heights tab
+//   --orbit-test                    with --smoke-test of the rotary project and --select-setup:
+//                                   left drags orbit as a turntable about the point under the
+//                                   cursor and never roll the view, in a mill, a turned WCS, a
+//                                   lathe and the simulation (#254); --screenshot-window saves a
+//                                   drag with the centre's marker
 //   --setup-double-click-test       with --smoke-test of the rotary project and --select-setup:
 //                                   double-click setups in the project tree (3-axis, turned WCS,
 //                                   lathe, 4th axis), check each view is Alt+7's for it (#79)
@@ -255,9 +260,10 @@
 //   --turning-spindle-test          with --smoke-test of a lathe project: each turning
 //                                   operation's Cutting tab has Constant surface speed and the
 //                                   Spindle limit under the cutting speed, or with it off the
-//                                   Spindle speed and no cutting speed; threading the Spindle
-//                                   speed only; no other operation shows them (#266,
-//                                   TurningSpindleCheck)
+//                                   Spindle speed with the cutting speed it gives, linked both
+//                                   ways at the diameter shown and posted as G97 S; threading
+//                                   the same without the choice; no other operation shows them
+//                                   (#266, #291, TurningSpindleCheck)
 //   --in-process-no-box-test        with --smoke-test of the sample project: Show Stock and
 //                                   In-Process on, the box is never drawn and an operation's
 //                                   in-process stock shows only once it is fully computed:
@@ -421,6 +427,7 @@
 #include "OcctView.hpp"
 #include "OpenCamSettings.hpp"
 #include "OperationDefaults.hpp"
+#include "OrbitCheck.hpp"
 #include "PickExitCheck.hpp"
 #include "PostDialog.hpp"
 #include "PostProcessDialog.hpp"
@@ -7718,6 +7725,13 @@ int main(int argc, char** argv) {
                        "look like the heights' and show their positions (#272); "
                        "--screenshot-window saves the Heights tab."));
     parser.addOption(ringLabelsTestOption);
+    const QCommandLineOption orbitTestOption(
+        QStringLiteral("orbit-test"),
+        QStringLiteral("With --smoke-test of the rotary project and --select-setup: left drags "
+                       "orbit as a turntable about the point under the cursor and never roll the "
+                       "view, in a mill, a turned WCS, a lathe and the simulation (#254); "
+                       "--screenshot-window saves a drag with the centre's marker."));
+    parser.addOption(orbitTestOption);
     const QCommandLineOption operationOrientationTestOption(
         QStringLiteral("operation-orientation-test"),
         QStringLiteral("With --smoke-test of the 3+2 plate project: Z ⟂ face on the front face "
@@ -7800,8 +7814,8 @@ int main(int argc, char** argv) {
         QStringLiteral("turning-spindle-test"),
         QStringLiteral("With --smoke-test of a lathe project: each turning operation's Cutting "
                        "tab has Constant surface speed and the Spindle limit, or with it off the "
-                       "Spindle speed, under the cutting speed; no other operation shows them "
-                       "(#266)."));
+                       "Spindle speed linked to the cutting speed it gives, under the cutting "
+                       "speed; no other operation shows them (#266, #291)."));
     parser.addOption(turningSpindleTestOption);
     const QCommandLineOption inProcessBackgroundTestOption(
         QStringLiteral("in-process-background-test"),
@@ -10976,6 +10990,11 @@ int main(int argc, char** argv) {
                     if (parser.isSet(ringLabelsTestOption)) {
                         QApplication::exit(
                             ocam::gui::checkRingLabels(window, parser.value(screenshotWindow)));
+                        return;
+                    }
+                    if (parser.isSet(orbitTestOption)) {
+                        QApplication::exit(
+                            ocam::gui::checkOrbit(window, parser.value(screenshotWindow)));
                         return;
                     }
                     if (parser.isSet(treeOrganizeTestOption)) {

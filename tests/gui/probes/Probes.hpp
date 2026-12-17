@@ -34,6 +34,7 @@
 
 class QComboBox;
 class QDialog;
+class QDoubleSpinBox;
 class QMenu;
 class QMessageBox;
 class QPushButton;
@@ -181,6 +182,25 @@ public:
     /// How many toolpaths the view draws now (each with its marks), hidden ones not counted.
     int toolpathsDrawn() const;
 
+    /// The orbit (#254). The up a left drag keeps (view frame).
+    Vec3 orbitUp() const;
+    /// The left button pressed at, the mouse moved to and the button let go at a widget position,
+    /// as the mouse does, each drawn before it returns.
+    void pressLeft(const QPoint& position);
+    void moveLeft(const QPoint& position);
+    void releaseLeft(const QPoint& position);
+    /// The centre of the last orbit (view frame).
+    Vec3 orbitCentre() const;
+    /// Where the marker of the orbit's centre shows, if it shows.
+    std::optional<Vec3> orbitMarker() const;
+    /// The point of a model or machine part's surface under a widget position, as a click picks
+    /// it; nullopt over nothing that can be picked.
+    std::optional<Vec3> surfacePoint(const QPoint& position);
+    /// The box round what the view shows (its lowest and highest corner), if it shows anything.
+    std::optional<std::pair<Vec3, Vec3>> shownBox() const;
+    /// The line of sight through a widget position: a point on it and its direction.
+    std::pair<Vec3, Vec3> sightLine(const QPoint& position);
+
 private:
     OcctView& v_;
 };
@@ -318,6 +338,9 @@ public:
     /// The in-process stock state an operation's line shows (ProjectTree::StockState as an int,
     /// as its icon was last drawn), or -1 when the tree has no line for it (#251).
     int stockState(const Uuid& operation) const;
+    /// Whether an operation's line is taken for a G-code insert (it then shows the insert's icon
+    /// while it has no problem).
+    bool readsAsInsert(const Uuid& operation) const;
     /// The text and tooltip of an item's line (kind as Selection::Kind), empty when the tree has
     /// no line for it.
     QString itemText(int kind, const Uuid& id) const;
@@ -771,6 +794,11 @@ public:
     /// a field its object name after '=' ("Spindle limit (rpm)=param_max_rpm"). Empty without
     /// the tab.
     QStringList cuttingRows() const;
+    /// A turning operation's Cutting speed at a constant rpm, next to its Spindle speed (#291):
+    /// the field, and the diameter it is at ("at Ø24.000 mm") or why there is none. nullptr and
+    /// empty without one.
+    QDoubleSpinBox* turningCuttingSpeed() const;
+    QString turningCuttingSpeedDiameter() const;
     /// The Coolant list of an operation's Cutting tab (DL-0116); nullptr when the page has none.
     QComboBox* coolant() const;
     /// Why generation refuses the operation's coolant, under the list (none when it does not).

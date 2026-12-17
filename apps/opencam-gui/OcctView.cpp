@@ -3,6 +3,7 @@
 
 #include "OcctView.hpp"
 
+#include "PreferencesDialog.hpp"
 #include "Units.hpp"
 
 #include <ocam/cad/occt/ShapeAccess.hpp>
@@ -16,6 +17,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepGProp.hxx>
+#include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <Graphic3d_TransformPers.hxx>
@@ -39,6 +41,7 @@
 #include <TopoDS_Face.hxx>
 #include <V3d.hxx>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <functional>
 #include <type_traits>
@@ -352,7 +355,11 @@ void OcctView::setSimulation(const std::optional<SimulationScene>& scene) {
     const Transform3 viewFromProject = fixed ? scene->viewFromProject : Transform3::Identity();
     if (fixed != machineFixed_) {
         AbortViewAnimation();
-        view_->Camera()->Transform(view::toTrsf(viewFromProject * simViewFromProject_.inverse()));
+        const Transform3 carry = viewFromProject * simViewFromProject_.inverse();
+        view_->Camera()->Transform(view::toTrsf(carry));
+        if (orbitUp_) {
+            orbitUp_ = Vec3(carry.linear() * *orbitUp_); // the orbit's up goes with it
+        }
         machineFixed_ = fixed;
     }
     simViewFromProject_ = viewFromProject;
@@ -370,6 +377,7 @@ void OcctView::lookFrom(const Vec3& eye, const Vec3& up) {
     ensureViewer();
     view_->SetProj(eye.x(), eye.y(), eye.z());
     view_->SetUp(up.x(), up.y(), up.z());
+    orbitUp_ = up.normalized();
 }
 
 void OcctView::setMachine(const std::optional<MachineScene>& scene) {
@@ -685,6 +693,7 @@ void OcctView::placeCube() {
     rotation.linear() = referenceAxes() * standing_;
     viewCube_->SetLocalTransformation(view::toTrsf(rotation));
     context_->Redisplay(viewCube_, false);
+    orbitUp_.reset(); // the machine's up as it stands in the new frame
     requestRedraw();
 }
 
@@ -735,6 +744,7 @@ void OcctView::snapCamera(const Mat3& world, const Vec3& worldEye, bool animate)
     const occ::handle<Graphic3d_Camera> start = new Graphic3d_Camera(view_->Camera());
     // As render() turns its camera (libs/view).
     view::lookFromWorld(*view_->Camera(), world, worldEye);
+    orbitUp_ = Vec3(world.col(2));
     view_->FitAll(0.05, false);
     const occ::handle<Graphic3d_Camera> end = new Graphic3d_Camera(view_->Camera());
     if (animate) {
@@ -747,6 +757,155 @@ void OcctView::snapCamera(const Mat3& world, const Vec3& worldEye, bool animate)
         ViewAnimation()->StartTimer(0.0, 1.0, true, false);
     }
     requestRedraw();
+}
+
+Vec3 OcctView::orbitUp() const {
+    return orbitUp_.value_or(Vec3((referenceAxes() * standing_).col(2)));
+}
+
+gp_Pnt OcctView::orbitCentre(const NCollection_Vec2<int>& cursor) const {
+    // The nearest model or machine part under the cursor (the view cube and other objects
+    // drawn at a fixed place on the screen are not in the scene).
+    const occ::handle<StdSelect_ViewerSelector3d>& selector = context_->MainSelector();
+    selector->Pick(cursor.x(), cursor.y(), view_);
+    const auto finite = [](const gp_Pnt& p) {
+        return !Precision::IsInfinite(p.X()) && !Precision::IsInfinite(p.Y()) &&
+               !Precision::IsInfinite(p.Z());
+    };
+    for (int i = 1; i <= selector->NbPicked(); ++i) {
+        const occ::handle<SelectMgr_EntityOwner> owner = selector->Picked(i);
+        if (owner.IsNull() || !owner->HasSelectable() ||
+            !owner->Selectable()->TransformPersistence().IsNull()) {
+            continue;
+        }
+        const SelectMgr_SortCriterion& picked = selector->PickedData(i);
+        const gp_Pnt at = Precision::IsInfinite(picked.Depth)
+                              ? picked.Point
+                              : selector->GetManager().DetectedPoint(picked.Depth);
+        if (finite(at)) {
+            return at;
+        }
+    }
+    // Nothing to pick there (a toolpath, the stock, the simulated stock): the middle of what the
+    // cursor's line of sight crosses of what is shown.
+    const occ::handle<Graphic3d_Camera>& camera = view_->Camera();
+    const Bnd_Box box = view_->View()->MinMaxValues(false);
+    if (box.IsVoid()) {
+        return camera->Center();
+    }
+    double lo[3], hi[3];
+    box.Get(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+    double x = 0.0, y = 0.0, z = 0.0, dx = 0.0, dy = 0.0, dz = 0.0;
+    view_->ConvertWithProj(cursor.x(), cursor.y(), x, y, z, dx, dy, dz);
+    const double from[3] = {x, y, z};
+    const double along[3] = {dx, dy, dz};
+    double tMin = -Precision::Infinite();
+    double tMax = Precision::Infinite();
+    for (int a = 0; a < 3 && tMin <= tMax; ++a) {
+        if (std::abs(along[a]) < 1e-12) {
+            if (from[a] < lo[a] || from[a] > hi[a]) {
+                tMax = tMin - 1.0; // parallel to this slab and outside it
+            }
+            continue;
+        }
+        const double t0 = (lo[a] - from[a]) / along[a];
+        const double t1 = (hi[a] - from[a]) / along[a];
+        tMin = std::max(tMin, std::min(t0, t1));
+        tMax = std::min(tMax, std::max(t0, t1));
+    }
+    if (tMin <= tMax) {
+        const double t = 0.5 * (tMin + tMax);
+        return gp_Pnt(x + t * dx, y + t * dy, z + t * dz);
+    }
+    // Off everything shown: the middle of the view, at the depth of the middle of what is shown.
+    const gp_Pnt middle((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0);
+    const gp_Vec direction(camera->Direction());
+    return camera->Center().Translated(direction * gp_Vec(camera->Center(), middle).Dot(direction));
+}
+
+gp_Pnt OcctView::GravityPoint(const occ::handle<AIS_InteractiveContext>& /*context*/,
+                              const occ::handle<V3d_View>& /*view*/) {
+    ResetPreviousMoveTo(); // the pick below replaced what the cursor had detected
+    return orbitCentre(NCollection_Vec2<int>(static_cast<int>(myGL.OrbitRotation.PointStart.x()),
+                                             static_cast<int>(myGL.OrbitRotation.PointStart.y())));
+}
+
+void OcctView::handleOrbitRotation(const occ::handle<V3d_View>& view, const gp_Pnt& centre,
+                                   bool lockZUp) {
+    if (myGL.OrbitRotation.ToStart) {
+        orbit_.turntable = turntableOrbit();
+    }
+    if (!orbit_.turntable) {
+        AIS_ViewController::handleOrbitRotation(view, centre, lockZUp);
+        return;
+    }
+    if (!ToAllowRotation()) {
+        return;
+    }
+    const occ::handle<Graphic3d_Camera>& camera = view->Camera();
+    if (myGL.OrbitRotation.ToStart) {
+        const Vec3 up = orbitUp();
+        orbit_.centre = centre;
+        orbit_.eye = camera->Eye();
+        orbit_.target = camera->Center();
+        orbit_.keepUp = gp_Dir(up.x(), up.y(), up.z());
+        // The up carried round to the poles: the kept up as it shows, so a view a free orbit
+        // rolled over does not roll at a pole; the camera's own up when starting at one.
+        const gp_Vec sight(camera->Direction());
+        const gp_Vec level = gp_Vec(orbit_.keepUp) - sight * sight.Dot(gp_Vec(orbit_.keepUp));
+        orbit_.up = level.Magnitude() > 1e-6 ? gp_Dir(level) : camera->Up();
+        orbit_.last = myGL.OrbitRotation.PointStart;
+        orbit_.turn = 0.0;
+        // How far the view looks down (negative: up) from level, about the up it keeps.
+        orbit_.startTilt =
+            std::asin(std::clamp(-camera->Direction().Dot(orbit_.keepUp), -1.0, 1.0));
+        orbit_.tilt = orbit_.startTilt;
+        view->Invalidate();
+    }
+    if (!myGL.OrbitRotation.ToRotate) {
+        return;
+    }
+    AbortViewAnimation();
+    // Half a turn across the view's shorter side. Across: turn about the up; down: look further
+    // down, no further than straight down or straight up (one step at a time, so a drag past a
+    // pole turns back as soon as the cursor does).
+    int width = 0, height = 0;
+    view->Window()->Size(width, height);
+    const double perPixel = kPi / std::max(1, std::min(width, height));
+    const NCollection_Vec2<double> to = myGL.OrbitRotation.PointTo;
+    orbit_.turn -= (to.x() - orbit_.last.x()) * perPixel;
+    orbit_.tilt =
+        std::clamp(orbit_.tilt + (to.y() - orbit_.last.y()) * perPixel, -kPi / 2.0, kPi / 2.0);
+    orbit_.last = to;
+
+    // The camera where the drag started, tilted about its level side and turned about the up.
+    const gp_Vec keepUp(orbit_.keepUp);
+    const gp_Vec startDirection(orbit_.eye, orbit_.target);
+    // The level side from the kept up, not the camera's up: a view rolled over (by a free orbit)
+    // must tilt the same way. Looking straight along the up, the camera's own up, made level.
+    gp_Vec side = startDirection.Crossed(keepUp);
+    if (side.Magnitude() < 1e-9 * startDirection.Magnitude()) {
+        side = startDirection.Crossed(gp_Vec(orbit_.up));
+        side -= keepUp * side.Dot(keepUp);
+    }
+    gp_Trsf move;
+    move.SetRotation(gp_Ax1(orbit_.centre, orbit_.keepUp), orbit_.turn);
+    if (side.Magnitude() > 1e-9) {
+        gp_Trsf tilt;
+        tilt.SetRotation(gp_Ax1(orbit_.centre, gp_Dir(side)), orbit_.startTilt - orbit_.tilt);
+        move.Multiply(tilt); // tilted first, then turned
+    }
+    const gp_Pnt eye = orbit_.eye.Transformed(move);
+    const gp_Pnt target = orbit_.target.Transformed(move);
+    // Up the view: the kept up as it shows (no roll); looking straight down or up, the camera's
+    // own up carried round.
+    const gp_Vec direction = gp_Vec(eye, target).Normalized();
+    const gp_Vec level = keepUp - direction * keepUp.Dot(direction);
+    const gp_Dir up = level.Magnitude() > 1e-6 ? gp_Dir(level) : orbit_.up.Transformed(move);
+    camera->SetUp(up);
+    camera->SetEyeAndCenter(eye, target);
+    camera->OrthogonalizeUp();
+    view->Invalidate();
 }
 
 void OcctView::setBusyText(const QString& text) {

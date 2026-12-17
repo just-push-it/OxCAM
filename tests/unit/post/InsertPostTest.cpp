@@ -306,6 +306,24 @@ TEST_CASE("polar and cylindrical interpolation are off after raw code on a lathe
     }
 }
 
+TEST_CASE("a stopped spindle feeds per minute after raw code on a lathe", "[post][inserts]") {
+    // A move with the spindle stopped (a bar pull) selects G98; raw code's safe start is G99, so
+    // the next one selects G98 again, or it would feed per revolution with the spindle stopped.
+    for (const char* id : {"fanuc-generic-lathe", "haas-lathe"}) {
+        INFO(id);
+        PostJob pull = cut("PULL", 1, true);
+        pull.path.spindleSpeed = 0.0;
+        pull.path.coolant = tooling::Coolant::Off;
+        PostJob again = pull;
+        again.name = "PULL AGAIN";
+        const std::string text =
+            postJobs({pull, insert("Raw", NcOp::Raw, "M31"), again}, builtinPost(id), "P", 1000);
+        CHECK(at(text, "G98\n", at(text, "(PULL)")) < at(text, "G1 ", at(text, "(PULL)")));
+        const std::size_t second = at(text, "(PULL AGAIN)", at(text, "G99\n", at(text, "M31\n")));
+        CHECK(at(text, "G98\n", second) < at(text, "G1 ", second));
+    }
+}
+
 TEST_CASE("a coolant left on by a stop or raw code is turned off when not wanted",
           "[post][inserts]") {
     PostJob dry = cut("DRY", 1, false);

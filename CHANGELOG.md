@@ -40,6 +40,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Lathe simulation: a thread turned before a live tool mills no longer shows as gouged from that
+  operation on, and no longer counts in the final comparison's gouge volume. A real gouge the
+  milling makes still shows (#292).
 - A lathe chuck's hard jaw set can hold the stock deeper than the step's stop: the field, now
   **Offset from stop face** (soft jaws: **Offset from bore floor**), takes negative values, the
   stock that far in past the stop, into the jaws, the chuck and its bore. How deep it can go is
@@ -47,20 +50,45 @@ the GitHub release takes its notes from it, so every release needs its section b
   bigger one stops on its body, and past that the setup is refused, naming the part in the way
   and showing it in red. Soft jaws still stop the stock on their bore's floor. Existing projects
   keep their stock where it was (#265)
+- The Fanuc and Haas lathe posts write G98 for a move with the spindle stopped (a bar pull)
+  after raw G-code too. The safe start after raw code selects G99, but the post still took feeds
+  to be per minute, so the next such move left out its G98 and its per-minute feed ran as a feed
+  per revolution
 
 ### UX Improvements
 
 - Posts say how their programs are read back to check them against the toolpaths (#261): the
   manifest's `verify` is a table of the G codes the control takes and what each means
   (`oxcam:fanuc`'s `millVerify` and `latheVerify`, changed with `verifyDialect`), so a post for a
-  control with other codes verifies without a change to OxCAM. The Haas posts declare their own
-  codes; `"fanuc-mill"` and `"fanuc-lathe"` still work. `oxcam-cli backplot` and Python's
-  `oxcam.backplot` take `--post` / `post=` for the post whose codes to read with
+  control with other codes verifies without a change to OxCAM. The Haas, Centroid and MASSO
+  posts declare their own codes; `"fanuc-mill"` and `"fanuc-lathe"` still work. `oxcam-cli
+  backplot` and Python's `oxcam.backplot` take `--post` / `post=` for the post whose codes to read
+  with
 - The built-in posts, machines, fittings and G-code snippets are read from the installed data
   folder (`share/oxcam`, next to `bin`) instead of being compiled in (#261): adding a `.js` file
   to its `posts` folder adds a built-in post. A missing folder or file is an error naming the
   path. A post in your library with a built-in post's id is not loaded, and the library says so:
   give your copy its own id
+- Built-in posts for **Centroid CNC12** controls: `centroid-cnc12-mill` (3-axis, and a 4th axis A
+  with inverse-time feeds) and `centroid-cnc12-lathe` (2-axis, diameter or radius X, C axis
+  M51/M50). `.cnc` files, `;` comments, one M code a line, dwells in seconds, G54 P1-P12, the
+  control's G73-G89 cycles (the others as moves; peck taps and oriented bores are refused),
+  M115/M125 probing moves, and M00/M01 for the stops of G-code inserts, all from Centroid's
+  operator manuals (docs/posts/centroid-cnc12.md) (#250)
+- **Turning: Cutting speed next to the Spindle speed at a constant rpm** (#291). A threading
+  operation's Cutting tab, and a turning operation's with **Constant surface speed** off, show the
+  **Cutting speed** the **Spindle speed (rpm)** gives, at the diameter written next to it ("at
+  Ø24 mm"): the thread's major diameter, or the stock's for the other operations. The two are
+  linked as on the milling pages: typing a cutting speed sets the Spindle speed to the whole rpm
+  it comes to, and typing an rpm shows its cutting speed. Only the Spindle speed is saved, and
+  G97 S is exactly it
+- Built-in posts for the **MASSO G3** controller (#248): `masso-g3-mill` for 3-axis mills and
+  routers, a 4th axis and 5-axis trunnions (A and B, machine positions with G93), and
+  `masso-g3-lathe` for MASSO's lathe mode (X and Z, G96 with its RPM limit, G95, G32 threads).
+  They write only the codes MASSO documents and refuse what it has none for (tapping, live
+  tooling); options for optional stops, the end position, repeating the program (M30 L), cutter
+  compensation (MASSO's Advanced portfolio) and coolants on auxiliary outputs. See
+  docs/posts/masso-g3.md
 - **Geometry picking ends where you leave it** (#275). On any operation that picks geometry
   (2D contour, pocket, chamfer, wrapped contour, drilling…), leaving the **Geometry** tab ends
   picking as **Done** does: what was picked is kept, an open contour being picked is finished
@@ -98,6 +126,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   operation's stock is ready, and an operation's tooltip says "In-process stock: Ready",
   "Computing…" or "Waiting (operation 6 of 14)". After an edit only the operations it changed go
   back. Warnings and errors keep their icons (#251)
+- **Orbiting the 3D view** is a turntable (#254): a left drag turns about the point under the
+  cursor, marked while you drag, and the view no longer tips over. Across turns about the view's
+  up, and up or down tilts, stopping at straight down or straight up. The up is the one the
+  standard views use: the setup's WCS Z on a mill, the machine's vertical on a lathe and in the
+  simulation, the tool axis after selecting an operation turned the view to it. Starting over
+  empty space turns about the middle of the view. **Preferences > General > Orbit: Free** gives
+  the old trackball
 
 ## 0.4.0
 

@@ -31,6 +31,8 @@ ocam_add_executable(oxcam-gui-test
         LibrariesMenuCheck.hpp
         LibraryHolderCheck.cpp
         LibraryHolderCheck.hpp
+        OrbitCheck.cpp
+        OrbitCheck.hpp
         PickExitCheck.cpp
         PickExitCheck.hpp
         RingLabelsCheck.cpp
@@ -666,6 +668,14 @@ add_test(NAME gui.ring_labels
             --ring-labels-test --screenshot-window ${PROJECT_BINARY_DIR}/ring_labels.png)
 set_tests_properties(gui.ring_labels PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "ring labels test: all ok")
+# Orbiting the view is a turntable about the point under the cursor, in a mill, a turned WCS, a
+# lathe and the simulation: drags in circles never roll the view (#254).
+add_test(NAME gui.orbit
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-orbit
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --select-setup
+            --orbit-test --screenshot-window ${PROJECT_BINARY_DIR}/orbit.png)
+set_tests_properties(gui.orbit PROPERTIES LABELS gui TIMEOUT 600
+    PASS_REGULAR_EXPRESSION "orbit test: all ok")
 # A wrapped pocket into the chuck on the 4th axis (DL-0106): generated with its places on the
 # chuck kept, shown as an error with links, and a link shows the simulation there.
 add_test(NAME gui.fixture_hits
@@ -1347,7 +1357,8 @@ add_test(NAME gui.in_process_background
 set_tests_properties(gui.in_process_background PROPERTIES LABELS gui TIMEOUT 900)
 # The project tree shows how far each operation's in-process stock has got (#251): ready,
 # computing and waiting operations and the setup's progress during a background run, with
-# In-Process off; after an edit only the operations it changed go back.
+# In-Process off; after an edit only the operations it changed go back. Once the stock is ready no
+# operation is taken for a G-code insert (its stock state once overwrote the insert flag).
 add_test(NAME gui.tree_stock
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/tree-stock-settings
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
