@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 find_package(miniz CONFIG REQUIRED)
+find_package(TBB CONFIG REQUIRED)
 
 ocam_add_library(document
     SOURCES
@@ -55,7 +56,8 @@ ocam_add_library(document
         ocam::sim
     PRIVATE_DEPS
         ocam::strategies
-        miniz::miniz)
+        miniz::miniz
+        TBB::tbb)
 
 ocam_embed_text(ocam_document snippetOptionalStopCheck
                 ${PROJECT_SOURCE_DIR}/data/snippets/optional-stop-check.json)
