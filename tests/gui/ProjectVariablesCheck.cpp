@@ -331,23 +331,32 @@ int checkProjectVariables(MainWindow& window, const QString& screenshots) {
     settle();
     check.expect(table->rowCount() == 2, QStringLiteral("one row not made yet at a time"));
 
-    // A value being typed in the list is kept when the project is saved (Ctrl+S).
-    table->setCurrentCell(0, 1);
-    table->editItem(table->item(0, 1));
-    settle();
-    QLineEdit* editor = nullptr; // the cell's editor (the name's, closed, may linger)
-    for (QLineEdit* e : table->viewport()->findChildren<QLineEdit*>()) {
-        editor = e->isVisible() ? e : editor;
-    }
-    const bool focused = editor && test::takeFocus(editor, Qt::OtherFocusReason);
-    if (editor) {
-        editor->setText(QStringLiteral("3"));
-    }
-    panel->commitTyping();
-    settle();
+    // A name or value being typed in the list is kept when the project is saved: Save (Ctrl+S)
+    // runs commitTyping before it writes the project.
+    const auto typeInCell = [&](int column, const QString& text) {
+        table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+        table->setCurrentCell(0, column);
+        table->editItem(table->item(0, column));
+        settle();
+        QLineEdit* editor = nullptr; // the cell's editor (one closed before may linger)
+        for (QLineEdit* e : table->viewport()->findChildren<QLineEdit*>()) {
+            editor = e->isVisible() ? e : editor;
+        }
+        const bool focused = editor && test::takeFocus(editor, Qt::OtherFocusReason);
+        if (editor) {
+            editor->setText(text);
+        }
+        panel->commitTyping();
+        settle();
+        return focused;
+    };
+    bool focused = typeInCell(1, QStringLiteral("3"));
     check.expect(
         focused && variables() == std::vector<std::string>{"wall=3"} && value() == 6.0,
         QStringLiteral("a value being typed is kept on save (%1)").arg(value().value_or(-1)));
+    focused = typeInCell(0, QStringLiteral("thick"));
+    check.expect(focused && variables() == std::vector<std::string>{"thick=3"} && broken(),
+                 QStringLiteral("a name being typed is kept on save"));
 
     std::printf("project variables check: %s\n", check.failed() == 0 ? "all ok" : "FAILED");
     return check.failed();
