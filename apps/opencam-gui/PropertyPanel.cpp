@@ -1451,6 +1451,9 @@ void PropertyPanel::showSelection(const Selection& selection) {
             }
         }
         break;
+    case Selection::Kind::Inspection:
+        buildInspection();
+        return;
     default:
         break;
     }

@@ -21,6 +21,8 @@ ocam_add_executable(oxcam-gui-test
         InProcessStockCheck.hpp
         InsertCheck.cpp
         InsertCheck.hpp
+        InspectionCheck.cpp
+        InspectionCheck.hpp
         JawOffsetCheck.cpp
         JawOffsetCheck.hpp
         JawSets.cpp
@@ -1314,6 +1316,13 @@ add_test(NAME gui.nc_inserts
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/nc-inserts-settings
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --insert-test)
 set_tests_properties(gui.nc_inserts PROPERTIES LABELS gui TIMEOUT 300)
+# Manual inspections (#307): the Inspection page, a characteristic on a picked hole, a part
+# recorded and judged, undo, and the PDF and CSV exports (InspectionCheck.cpp).
+add_test(NAME gui.inspections
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/hole_plate.step --inspection-test
+            --screenshot-window ${PROJECT_BINARY_DIR}/inspection.png)
+set_tests_properties(gui.inspections PROPERTIES LABELS gui TIMEOUT 300)
 add_test(NAME gui.in_process_no_box
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/in-process-box-settings
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam

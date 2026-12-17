@@ -24,8 +24,9 @@ class ProjectTreeProbe;
 /// What is selected in the project tree: the current item, and with several operations selected
 /// (#140) all of them.
 struct Selection {
-    /// A Folder is one of a setup's folders of operations (#194).
-    enum class Kind { None, Project, Model, Tool, Setup, Operation, Sketch, Folder };
+    /// A Folder is one of a setup's folders of operations (#194). Inspection: the project's
+    /// inspection plan (DL-0124), with a nil id.
+    enum class Kind { None, Project, Model, Tool, Setup, Operation, Sketch, Folder, Inspection };
 
     Selection() = default;
     Selection(Kind k, const Uuid& current, std::vector<Uuid> all = {})
@@ -49,7 +50,8 @@ struct Selection {
     bool operator==(const Selection&) const = default;
 };
 
-/// Project outline: models, tools, setups with their operations in folders (#194), and sketches.
+/// Project outline: models, tools, setups with their operations in folders (#194), the
+/// inspection plan, and sketches.
 /// Rebuilt from the Project value after every change; selection and expansion survive rebuilds.
 class ProjectTree : public QTreeWidget {
     Q_OBJECT

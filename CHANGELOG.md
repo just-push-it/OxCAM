@@ -57,6 +57,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Manual inspections** (#307): an **Inspection** item in the project tree holds an inspection
+  plan of numbered characteristics (diameter, radius, distance, depth, angle, position,
+  flatness or a note) on faces and edges picked on the model, each with its nominal (read from
+  the model, editable), a ±, +/− or limits tolerance and a method. **Record Part** records a
+  part's measured values with its serial, date and inspector, each shown pass or fail as it is
+  typed; every part stays in the project. **Export PDF** and **Export CSV** write the plan and
+  the results. Agents use `characteristic.*`, `inspected_part.*` and `inspection.get`
 - **Libraries > Posts** (#262): the post processors in one window, grouped as **Built in**,
   **My posts** and **In this project**, with a search and a machine kind filter. A post file
   that does not load is listed with its error; built-in post ids are reserved, so a post of
