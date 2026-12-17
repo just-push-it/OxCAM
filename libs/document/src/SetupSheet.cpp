@@ -314,13 +314,13 @@ void cuttingJson(Json& out, const Json& op, const Shown& shown) {
     if (const auto v = number(effective, "surface_speed_m_min")) {
         out["surface_speed"] = shown.surfaceSpeed(*v);
     }
-    if (const auto v = number(derived, "feed_per_rev_mm")) {
+    if (const auto drilling = number(derived, "feed_per_rev_mm")) {
         // Drilling: the editor shows the feed per revolution (per tooth times flutes).
-        out["feed_per_rev"] = shown.perTurn(*v);
+        out["feed_per_rev"] = shown.perTurn(*drilling);
     } else if (const auto turning = number(effective, "feed_per_rev_mm")) {
         out["feed_per_rev"] = shown.perTurn(*turning);
-    } else if (const auto v = number(effective, "feed_per_tooth_mm")) {
-        out["feed_per_tooth"] = shown.perTurn(*v);
+    } else if (const auto perTooth = number(effective, "feed_per_tooth_mm")) {
+        out["feed_per_tooth"] = shown.perTurn(*perTooth);
     }
     Json feeds = Json::object();
     const auto feed = [&](const char* name, const char* key) {

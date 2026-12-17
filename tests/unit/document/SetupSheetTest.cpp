@@ -115,7 +115,7 @@ TEST_CASE("setup sheet: speeds and feeds are the toolpath's", "[document][setup-
     Sheet s;
     const Uuid facing = s.addOperation("facing");
     const Json d = s.data();
-    const Json& op = opNamed(d.at("setups")[0], "facing");
+    const Json op = opNamed(d.at("setups")[0], "facing");
 
     const Setup& setup = s.doc.project().setups.front();
     const auto tp =
@@ -149,11 +149,10 @@ TEST_CASE("setup sheet: inch projects in inches", "[document][setup-sheet]") {
     CHECK(in.at("units").at("length") == "in");
     CHECK(in.at("units").at("feed") == "in/min");
     CHECK(in.at("units").at("surface_speed") == "ft/min");
-    const Json& mmTool = mm.at("setups")[0].at("tools")[0];
     const Json& inTool = in.at("setups")[0].at("tools")[0];
     CHECK_THAT(inTool.at("diameter").get<double>(), WithinAbs(6.0 / 25.4, 1e-6));
-    const Json& mmOp = opNamed(mm.at("setups")[0], "facing");
-    const Json& inOp = opNamed(in.at("setups")[0], "facing");
+    const Json mmOp = opNamed(mm.at("setups")[0], "facing");
+    const Json inOp = opNamed(in.at("setups")[0], "facing");
     CHECK(inOp.at("spindle") == mmOp.at("spindle"));
     const double mmFeed = mmOp.at("feeds").at("cut").at("value").get<double>();
     CHECK_THAT(inOp.at("feeds").at("cut").at("value").get<double>(),
@@ -205,7 +204,7 @@ TEST_CASE("setup sheet: the built-in generator runs", "[document][setup-sheet]")
     CHECK_THAT(r.html, ContainsSubstring("Block"));
     CHECK_THAT(r.html, ContainsSubstring("6061-T6"));
     CHECK_THAT(r.html, ContainsSubstring("6 mm flat"));
-    const Json& op = opNamed(d.at("setups")[0], "facing");
+    const Json op = opNamed(d.at("setups")[0], "facing");
     CHECK_THAT(r.html, ContainsSubstring(op.at("spindle").at("text").get<std::string>()));
     CHECK_THAT(r.html, ContainsSubstring(op.at("feeds").at("cut").at("text").get<std::string>()));
     CHECK(r.pictures.size() == 2);
