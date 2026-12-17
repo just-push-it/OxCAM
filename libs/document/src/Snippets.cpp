@@ -556,8 +556,18 @@ std::vector<Snippet> exampleSnippets() {
     std::error_code ec;
     for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end;
          it.increment(ec)) {
-        std::error_code entry; // a file that cannot be looked at is not an example
-        if (it->is_regular_file(entry) && it->path().extension() == ".json") {
+        if (it->path().extension() != ".json") {
+            continue;
+        }
+        std::error_code entry;
+        const bool regular = it->is_regular_file(entry);
+        if (entry) {
+            const std::u8string text = it->path().u8string();
+            throw Error(ErrorCode::Io,
+                        fmt::format("cannot read the example snippet {}: {}",
+                                    std::string(text.begin(), text.end()), entry.message()));
+        }
+        if (regular) {
             files.push_back(it->path());
         }
     }

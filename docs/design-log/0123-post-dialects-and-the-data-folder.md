@@ -34,7 +34,8 @@ posts write, `latheLiveVerify` (the lathe's with the live tooling codes the read
 G95 with a Z, G184/G186, G195/G196, G107, G112/G113, which code set A leaves free) and
 `verifyDialect(base, changes)`. The Haas posts add Haas's codes over them. The manifest strings
 `"fanuc-mill"` and `"fanuc-lathe"` of older posts are resolved to `millVerify` and
-`latheLiveVerify` when the post loads, so a user's post written before this keeps verifying as
+`latheLiveVerify` (with G94 feed per minute, as the reader took it on any lathe, for posts in
+G-code system B) when the post loads, so a user's post written before this keeps verifying as
 it did.
 
 `BackplotOptions` carries the dialect, and `lathe` keeps only what is the machine's: a C word

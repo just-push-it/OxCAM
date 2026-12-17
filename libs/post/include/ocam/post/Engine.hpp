@@ -62,7 +62,7 @@ struct PostManifest {
     bool tcp = true; ///< Multi-axis: tool centre point control, else machine positions.
     /// How its programs are read back to verify them (BackplotOptions::dialect); none: they are
     /// not. The manifest's "fanuc-mill" and "fanuc-lathe" are oxcam:fanuc's millVerify and
-    /// latheVerify.
+    /// latheLiveVerify, with G94 feed per minute.
     std::optional<BackplotDialect> verify;
     std::string encoding;
     /// It writes a sub-spindle's work and the transfer to it (ADR-0007).

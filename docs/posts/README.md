@@ -150,8 +150,9 @@ control takes means ([writing-posts.md](writing-posts.md#reading-the-program-bac
 
 - `oxcam-cli project post ... --verify` reads the program back and compares it within
   `--tolerance` mm;
-- `oxcam.backplot(text, post="haas-lathe")` in Python, and `oxcam-cli backplot file.nc --post
-  haas-lathe`, return the motion and its statistics, read as that post reads its programs.
+- `oxcam.backplot(text, post="haas-lathe")` in Python returns the motion and its statistics, and
+  `oxcam-cli backplot file.nc --post haas-lathe` the statistics and bounds (not the motion), read
+  as that post reads its programs.
 
 A post declaring `verify: null` cannot be checked this way. **Always dry-run a new post on the
 machine** (single block, feed override low, raised Z) before cutting, and record controller dry

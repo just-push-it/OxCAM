@@ -51,7 +51,7 @@
         },
         "multiAxis": { "enum": ["tcp", "machine"] },
         "verify": {
-          "description": "How the post's programs are read back to verify them against their toolpaths (docs/posts/writing-posts.md): an object, usually oxcam:fanuc's millVerify or latheVerify changed by verifyDialect; \"fanuc-mill\" and \"fanuc-lathe\" are millVerify and latheLiveVerify; null or none: the output is not verified.",
+          "description": "How the post's programs are read back to verify them against their toolpaths (docs/posts/writing-posts.md): an object, usually oxcam:fanuc's millVerify or latheVerify changed by verifyDialect; \"fanuc-mill\" and \"fanuc-lathe\" are millVerify and latheLiveVerify with G94 feed per minute; null or none: the output is not verified.",
           "oneOf": [
             { "enum": ["fanuc-mill", "fanuc-lathe", null] },
             {

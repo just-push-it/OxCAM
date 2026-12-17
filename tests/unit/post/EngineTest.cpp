@@ -138,8 +138,11 @@ export default class {}
     // The name of oxcam:fanuc's lathe dialect, from before posts declared their own.
     REQUIRE(m.verify);
     CHECK(m.verify->diameter);
-    // The generic lathe's, with the live tooling codes the reader knew before (G95 with a Z).
-    CHECK(*m.verify == *builtinPost("fanuc-generic-lathe").manifest().verify);
+    // The generic lathe's, with the live tooling codes the reader knew before (G95 with a Z),
+    // and G94 feed per minute as the reader took it on a lathe (G-code system B).
+    BackplotDialect generic = *builtinPost("fanuc-generic-lathe").manifest().verify;
+    generic.codes[940] = GCodeRule{{GMeaning::FeedPerMinute}, 0, {}};
+    CHECK(*m.verify == generic);
     CHECK(m.verify->codes.at(950).withWord == 'Z');
 }
 
