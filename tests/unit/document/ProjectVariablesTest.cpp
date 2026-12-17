@@ -302,3 +302,26 @@ TEST_CASE("on a lathe the variables of every earlier operation are inputs of a t
     p.variables.push_back({"wall", "0"});
     CHECK(key(p) != missing);
 }
+
+TEST_CASE("the variables of the operations after a spindle transfer are inputs of it",
+          "[document][formula][variables]") {
+    // A transfer's key holds its whole setup (a part-off must follow it): the operation after it
+    // is there only through that.
+    Project p = drillProject().project();
+    Setup& setup = p.setups.front();
+    setup.machine = "generic-2axis-lathe";
+    Operation transfer;
+    transfer.type = "spindle_transfer";
+    Operation after;
+    after.type = "turn_face";
+    after.formulas["dwell"] = "#wall";
+    setup.operations = {transfer, after};
+    const auto key = [](const Project& project) {
+        const Document doc(project);
+        const Setup& s = doc.project().setups.front();
+        return toolpathInputKey(doc, s, s.operations.front());
+    };
+    const std::string missing = key(p);
+    p.variables.push_back({"wall", "0"});
+    CHECK(key(p) != missing);
+}
