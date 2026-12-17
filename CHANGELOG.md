@@ -57,6 +57,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Built-in posts for **Centroid CNC12** controls: `centroid-cnc12-mill` (3-axis, and a 4th axis A
+  with inverse-time feeds) and `centroid-cnc12-lathe` (2-axis, diameter or radius X, C axis
+  M51/M50). `.cnc` files, `;` comments, one M code a line, dwells in seconds, G54 P1-P12, the
+  control's G73-G89 cycles (the others as moves; peck taps and oriented bores are refused),
+  M115/M125 probing moves, and M00/M01 for the stops of G-code inserts, all from Centroid's
+  operator manuals (docs/posts/centroid-cnc12.md) (#250)
 - **Turning: Cutting speed next to the Spindle speed at a constant rpm** (#291). A threading
   operation's Cutting tab, and a turning operation's with **Constant surface speed** off, show the
   **Cutting speed** the **Spindle speed (rpm)** gives, at the diameter written next to it ("at
