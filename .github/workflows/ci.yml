@@ -44,8 +44,13 @@ jobs:
       matrix:
         include:
           # Linux clang is built by ci-linux-clang-asan (Apple clang by the macOS jobs).
+          # A gui job builds everything its headless twin builds plus the GUI, but tests only
+          # what the twin cannot (the test presets in CMakePresets.json): the "gui-build"
+          # label (tests of GUI-build targets) and, on Linux under xvfb, the "gui" checks and
+          # what needs a display ("display", and Python, whose render must draw there). The
+          # Python bindings are tested once per platform: in ci-msvc-headless and ci-linux-gcc-gui.
           - { os: windows-2022, preset: ci-msvc-headless, python: true }
-          - { os: ubuntu-24.04, preset: ci-linux-gcc-headless, python: true }
+          - { os: ubuntu-24.04, preset: ci-linux-gcc-headless }
           # Render draws here too (under xvfb): ASan sees the whole of a render, OpenGL included.
           - { os: ubuntu-24.04, preset: ci-linux-clang-asan, test-wrapper: xvfb-run -a, require-render: true }
           - { os: macos-15, preset: ci-macos-clang-headless }
