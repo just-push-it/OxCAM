@@ -318,7 +318,8 @@ TEST_CASE("characteristics and parts by command, undone exactly", "[document][in
 
     // inspection.get gives the limits and the results.
     const Json got = cmd::query(doc, "inspection.get", Json::object());
-    CHECK(got.at("characteristics").at(0).at("lower_limit").get<double>() == Approx(4.99));
+    CHECK(got.at("characteristics").at(0).at("lower_limit").get<double>() ==
+          Approx(hp::kThroughDiameter / 2 - 0.02));
     CHECK(got.at("parts").at(0).at("result") == "pass");
 
     // A characteristic removed takes its values with it.
