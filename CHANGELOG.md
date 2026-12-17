@@ -65,8 +65,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   operator manuals (docs/posts/centroid-cnc12.md) (#250)
 - **Turning: Cutting speed next to the Spindle speed at a constant rpm** (#291). A threading
   operation's Cutting tab, and a turning operation's with **Constant surface speed** off, show the
-  **Cutting speed** the **Spindle speed (rpm)** gives, at the diameter written next to it ("at
-  Ø24 mm"): the thread's major diameter, or the stock's for the other operations. The two are
+  **Cutting speed** the **Spindle speed (rpm)** gives, at the thread's major diameter, or the
+  stock's for the other operations. The two are
   linked as on the milling pages: typing a cutting speed sets the Spindle speed to the whole rpm
   it comes to, and typing an rpm shows its cutting speed. Only the Spindle speed is saved, and
   G97 S is exactly it

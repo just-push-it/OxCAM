@@ -7413,9 +7413,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
         speed->setObjectName(QStringLiteral("turningCuttingSpeedValue"));
         speed->setDecimals(1);
         speed->setKeyboardTracking(false);
-        auto* where = mutedCaption(QString());
-        where->setObjectName(QStringLiteral("turningCuttingSpeedDiameter"));
-        where->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        QLabel* why = nullptr;
         if (problem.isEmpty()) {
             // mm/s at the diameter for an rpm, and back.
             const auto atRpm = [diameter](double n) {
@@ -7423,7 +7421,6 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             };
             speed->setRange(0.0, surfaceSpeedIn(atRpm(rpmDef.max), unit_));
             speed->setValue(surfaceSpeedIn(atRpm(rpm), unit_));
-            where->setText(tr("at Ø%1").arg(formatLength(diameter, unit_)));
             const int lowest = static_cast<int>(rpmDef.min);
             const int highest = static_cast<int>(rpmDef.max);
             const QPointer<UnitSpinBox> box(speed);
@@ -7449,8 +7446,10 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             speed->setEnabled(false);
             speed->setSpecialValueText(tr("None"));
             speed->setValue(speed->minimum());
-            where->setText(problem);
-            where->setWordWrap(true);
+            why = mutedCaption(problem);
+            why->setObjectName(QStringLiteral("turningCuttingSpeedProblem"));
+            why->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            why->setWordWrap(true);
         }
         speed->setToolTip(op.type == "turn_thread"
                               ? tr("The cutting speed at the thread's major diameter at the "
@@ -7464,9 +7463,10 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
         auto* layout = new QHBoxLayout(row);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(kFieldSpacing);
-        // The field takes the room; a diameter only what it needs, a reason more.
         layout->addWidget(speed, 1);
-        layout->addWidget(where, problem.isEmpty() ? 0 : 1);
+        if (why) {
+            layout->addWidget(why, 1); // why there is no cutting speed
+        }
         return row;
     };
 

@@ -196,14 +196,7 @@ int checkTurningSpindle(MainWindow& window) {
         const auto vcAt = [&](int rpm) {
             return rpm * kPi * diameter / 1000.0;
         };
-        const QString caption = PropertyPanelProbe(*panel).turningCuttingSpeedDiameter();
-        const double shownDiameter =
-            caption.section(QChar(0x00D8), 1).section(QLatin1Char(' '), 0, 0).toDouble();
-        std::printf("%s: cutting speed %s, diameter %.4f mm\n", qPrintable(name),
-                    qPrintable(caption), diameter);
-        check.expect(diameter > 0.0 && caption.startsWith(QStringLiteral("at ") + QChar(0x00D8)) &&
-                         std::abs(shownDiameter - diameter) < 0.001,
-                     name + QStringLiteral(": the diameter is shown next to the cutting speed"));
+        std::printf("%s: diameter %.4f mm\n", qPrintable(name), diameter);
         QDoubleSpinBox* vc = PropertyPanelProbe(*panel).turningCuttingSpeed();
         check.expect(vc && vc->isEnabled() && std::abs(vc->value() - vcAt(savedRpm())) < 0.051,
                      name + QStringLiteral(": the cutting speed is the Spindle speed's"));
