@@ -53,6 +53,8 @@ ocam_add_executable(oxcam-gui-test
         PostsScreenshots.hpp
         ToolFoldersCheck.cpp
         ToolFoldersCheck.hpp
+        ProjectVariablesCheck.cpp
+        ProjectVariablesCheck.hpp
         TreeStockCheck.cpp
         TreeStockCheck.hpp
         TurningSpindleCheck.cpp
@@ -1341,6 +1343,14 @@ add_test(NAME gui.turning_spindle_live
             --turning-spindle-test)
 set_tests_properties(gui.turning_spindle gui.turning_spindle_live PROPERTIES LABELS gui
                      TIMEOUT 300)
+# Project variables (#302): what the check does is in ProjectVariablesCheck.cpp.
+add_test(NAME gui.project_variables
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-project_variables
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --project-variables-test ${PROJECT_BINARY_DIR}/project_variables)
+set_tests_properties(gui.project_variables PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "project variables check: all ok")
+file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/project_variables)
 # Holders and the Libraries menu (#257): what the checks do is in LibraryHolderCheck.cpp,
 # CopyHoldersCheck.cpp and LibrariesMenuCheck.cpp.
 add_test(NAME gui.library_holder

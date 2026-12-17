@@ -54,6 +54,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   after raw G-code too. The safe start after raw code selects G99, but the post still took feeds
   to be per minute, so the next such move left out its G98 and its per-minute feed ran as a feed
   per revolution
+- A wrapped pocket or contour on a lathe generates anew when an earlier operation of its setup
+  changes: it kept the toolpath it had cut from the stock as it was (#305)
 
 ### UX Improvements
 
@@ -64,6 +66,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   part's measured values with its serial, date and inspector, each shown pass or fail as it is
   typed; every part stays in the project. **Export PDF** and **Export CSV** write the plan and
   the results. Agents use `characteristic.*`, `inspected_part.*` and `inspection.get`
+- **Project variables for formulas** (#302). A project keeps its own variables, a name and a
+  value each, that its operations' formulas use like the built-in ones (`#wall * 2`), listed by
+  `#` with their values. Press Enter on a formula with a variable the project does not have, and
+  it asks for its value: Submit makes it and the field takes the formula's value, as one undo
+  step; Cancel leaves the field in its error. The project's page lists them to add, rename,
+  change and delete; a value changed recomputes every field that uses it, and a variable
+  renamed or deleted leaves its formulas unchanged, in their error. A value is a number in the
+  display unit, or a length with its unit (`0.2mm`). Agents and the CLI have `variable.list`,
+  `variable.add`, `variable.set` and `variable.remove`
 - **Libraries > Posts** (#262): the post processors in one window, grouped as **Built in**,
   **My posts** and **In this project**, with a search and a machine kind filter. A post file
   that does not load is listed with its error; built-in post ids are reserved, so a post of

@@ -15,6 +15,8 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/strategies/Common.hpp>
 
+#include <QAbstractItemDelegate>
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
 #include <QEvent>
@@ -64,6 +66,18 @@ private:
 } // namespace
 
 void PropertyPanel::commitTyping() {
+    // A cell being typed in a list (the project's variables) keeps its text as leaving it does:
+    // its editor is on the list's viewport.
+    QWidget* focus = QApplication::focusWidget();
+    QWidget* viewport = focus ? focus->parentWidget() : nullptr;
+    if (auto* view =
+            qobject_cast<QAbstractItemView*>(viewport ? viewport->parentWidget() : nullptr);
+        view && view->viewport() == viewport && isAncestorOf(view)) {
+        if (QAbstractItemDelegate* d = view->itemDelegateForIndex(view->currentIndex())) {
+            emit d->commitData(focus);
+        }
+        return;
+    }
     // A line edit keeps its text at editingFinished: Return, or leaving it.
     if (auto* line = qobject_cast<QLineEdit*>(QApplication::focusWidget());
         line && isAncestorOf(line) && line->isModified()) {

@@ -3,22 +3,29 @@
 
 #include "Units.hpp"
 
+#include <ocam/foundation/Formula.hpp>
+
 #include <QAbstractItemView>
 #include <QAction>
 #include <QCompleter>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFocusEvent>
+#include <QFormLayout>
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QLocale>
 #include <QPainter>
 #include <QPixmap>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStandardItemModel>
 #include <QTimer>
 #include <QToolTip>
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -347,6 +354,96 @@ bool UnitSpinBox::finishFormula() {
     return true;
 }
 
+bool UnitSpinBox::askForVariables() {
+    if (!formulas_ || asking_ || !formula_.create || !formula_.variables) {
+        return false;
+    }
+    const QString text = lineEdit()->text().trimmed();
+    if (text.isEmpty() || read(text).state == TypedState::Acceptable) {
+        return false;
+    }
+    std::vector<std::string> unknown;
+    try {
+        const Formula formula(text.toStdString());
+        const std::vector<tooling::FormulaVariable> known = formula_.variables();
+        for (const std::string& name : formula.variables()) {
+            if (std::none_of(known.begin(), known.end(),
+                             [&](const tooling::FormulaVariable& v) { return v.name == name; })) {
+                unknown.push_back(name);
+            }
+        }
+    } catch (const Error&) {
+        return false; // not a formula: the field's error
+    }
+    if (unknown.empty() ||
+        std::any_of(unknown.begin(), unknown.end(), [this](const std::string& name) {
+            return formula_.canCreate && !formula_.canCreate(name);
+        })) {
+        return false;
+    }
+    if (completer_) {
+        completer_->popup()->hide();
+    }
+    asking_ = true;
+    askVariable(text, std::move(unknown), {});
+    return true;
+}
+
+void UnitSpinBox::askVariable(const QString& formula, std::vector<std::string> names,
+                              FieldFormula::NewVariables given) {
+    // Its name and a value box: Submit makes it, Cancel leaves the formula to its error.
+    auto* dialog = new QDialog(this);
+    dialog->setObjectName(QStringLiteral("newVariable"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto* form = new QFormLayout(dialog);
+    auto* valueBox = new QLineEdit(dialog);
+    valueBox->setObjectName(QStringLiteral("newVariableValue"));
+    form->addRow(QStringLiteral("#") + QString::fromStdString(names.front()), valueBox);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
+    QPushButton* submit = buttons->button(QDialogButtonBox::Ok);
+    submit->setText(tr("Submit"));
+    submit->setEnabled(false);
+    form->addRow(buttons);
+    connect(valueBox, &QLineEdit::textChanged, dialog, [this, submit](const QString& typed) {
+        const std::string v = typed.trimmed().toStdString();
+        submit->setEnabled(!v.empty() && (!formula_.readsAsValue || formula_.readsAsValue(v)));
+    });
+    connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(dialog, &QDialog::accepted, this, [this, formula, names, given, valueBox]() mutable {
+        given.emplace_back(names.front(), valueBox->text().trimmed().toStdString());
+        names.erase(names.begin());
+        if (!names.empty()) {
+            QTimer::singleShot(
+                0, this,
+                [this, formula, names = std::move(names), given = std::move(given)]() mutable {
+                    askVariable(formula, std::move(names), std::move(given));
+                });
+            return;
+        }
+        asking_ = false;
+        formula_.formula = formula;
+        lineEdit()->setText(textFromValue(value()));
+        QTimer::singleShot(
+            0, this,
+            [create = formula_.create, text = formula.toStdString(), given = std::move(given)] {
+                if (create) {
+                    create(text, given);
+                }
+            });
+        emit editingFinished();
+    });
+    connect(dialog, &QDialog::rejected, this, [this, formula] {
+        // As Enter without the question: the formula is set, and its field errors.
+        asking_ = false;
+        lineEdit()->setText(formula);
+        if (finishFormula()) {
+            emit editingFinished();
+        }
+    });
+    dialog->open();
+}
+
 void UnitSpinBox::completeVariable() {
     if (!completer_ || !formula_.variables) {
         return;
@@ -409,7 +506,7 @@ void UnitSpinBox::insertVariable(const QString& name) {
 }
 
 void UnitSpinBox::focusOutEvent(QFocusEvent* event) {
-    if (formulas_ && (event->reason() == Qt::PopupFocusReason ||
+    if (formulas_ && (asking_ || event->reason() == Qt::PopupFocusReason ||
                       (completer_ && completer_->popup()->isVisible()))) {
         // To the list of variables (or a menu): still editing. The base class would read the
         // formula being typed as a value and put the value back.
@@ -422,6 +519,11 @@ void UnitSpinBox::focusOutEvent(QFocusEvent* event) {
 
 void UnitSpinBox::keyPressEvent(QKeyEvent* event) {
     if (formulas_ && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) &&
+        askForVariables()) {
+        event->accept(); // the editing is done once the new variables are asked for
+        return;
+    }
+    if (formulas_ && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) &&
         finishFormula()) {
         event->accept();
         emit editingFinished();
@@ -432,7 +534,7 @@ void UnitSpinBox::keyPressEvent(QKeyEvent* event) {
 
 void UnitSpinBox::focusInEvent(QFocusEvent* event) {
     QDoubleSpinBox::focusInEvent(event);
-    if (formulas_ && event->reason() == Qt::PopupFocusReason) {
+    if (formulas_ && (asking_ || event->reason() == Qt::PopupFocusReason)) {
         return; // back from the list of variables: the text being typed stays
     }
     if (hasFormula()) {

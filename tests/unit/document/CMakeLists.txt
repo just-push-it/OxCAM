@@ -14,6 +14,7 @@ ocam_add_test(document
         ItemCommandsTest.cpp
         FixturePostTest.cpp
         FormulaDocTest.cpp
+        ProjectVariablesTest.cpp
         GenerateTest.cpp
         HoleSelectionTest.cpp
         InputKeysTest.cpp

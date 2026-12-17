@@ -185,6 +185,29 @@ void addEdits(std::vector<Entry>& r) {
                  {"mm", "in"}),
              arg("notes", ArgType::String, false, "Notes kept with the project.")},
             e::projectSet);
+    // Project variables (issue #302): names its operations' formulas use after '#'. Renaming
+    // or deleting one leaves the formulas that use it as they are, with their fields' problem.
+    const std::string valueHelp =
+        "Its value: a number in the project's display unit, or a length with its unit right "
+        "after it (\"0.2mm\", \"0.01in\").";
+    addEdit(r, "variable.add", "Add variable",
+            "Adds a variable to the project, for its operations' formulas (#name). A built-in "
+            "variable's name is refused.",
+            {arg("name", ArgType::String, true,
+                 "Its name, without '#': a letter or '_', then letters, digits and '_'."),
+             arg("value", ArgType::String, true, valueHelp)},
+            e::variableAdd);
+    addEdit(r, "variable.set", "Edit variable",
+            "Renames a project variable or changes its value; the formulas that use it are "
+            "evaluated again. Formulas with the old name are not changed.",
+            {arg("variable", ArgType::String, true, "Its name."),
+             arg("name", ArgType::String, false, "Its new name."),
+             arg("value", ArgType::String, false, valueHelp)},
+            e::variableSet);
+    addEdit(r, "variable.remove", "Delete variable",
+            "Deletes a project variable. Formulas that use it are not changed: they cannot be "
+            "evaluated until it is there again.",
+            {arg("variable", ArgType::String, true, "Its name.")}, e::variableRemove);
     addEdit(r, "model.import", "Import model",
             "Imports a STEP (or other CAD) file into the project and returns the model with its "
             "ref and revision, for geometry ids.",
@@ -753,6 +776,14 @@ std::vector<Entry> makeRegistry() {
                   {},
                   {}},
                  queries::projectGet});
+    r.push_back({{"variable.list",
+                  "Project variables",
+                  "The project's variables (issue #302) that its operations' formulas use after "
+                  "'#': each one's name, its value as typed and that value in the display unit.",
+                  Kind::Query,
+                  {},
+                  {}},
+                 queries::variableList});
     r.push_back({{"project.check",
                   "Check project",
                   "The project's consistency problems, and every pick (an operation's geometry, "

@@ -1255,6 +1255,91 @@ Json projectSet(Document& doc, const Json& args) {
     return queries::projectGet(doc, Json::object());
 }
 
+// -- Project variables (issue #302) -------------------------------------------------------------
+
+namespace {
+
+std::size_t findVariableArg(const Project& p, const Json& value, std::string_view command,
+                            std::string_view path) {
+    std::string name = value.get<std::string>();
+    if (!name.empty() && name.front() == '#') {
+        name.erase(0, 1);
+    }
+    for (std::size_t i = 0; i < p.variables.size(); ++i) {
+        if (p.variables[i].name == name) {
+            return i;
+        }
+    }
+    refuse(command, path, fmt::format("the project has no variable #{}", name));
+}
+
+std::string variableValueArg(const Project& p, const Json& value, std::string_view command,
+                             std::string_view path) {
+    std::string text = value.get<std::string>();
+    if (!projectVariableValue(text, p.displayUnit)) {
+        refuse(command, path,
+               fmt::format("'{}' is not a number (a length may have its unit: 0.2mm)", text));
+    }
+    return text;
+}
+
+std::string variableNameArg(const Project& p, const Json& value, std::string_view command,
+                            std::string_view path, std::string_view renaming = {}) {
+    std::string name = value.get<std::string>();
+    if (!name.empty() && name.front() == '#') {
+        name.erase(0, 1);
+    }
+    try {
+        return checkProjectVariableName(p, name, renaming);
+    } catch (const Error& e) {
+        refuse(command, path, e.what());
+    }
+}
+
+} // namespace
+
+Json variableAdd(Document& doc, const Json& args) {
+    constexpr std::string_view command = "variable.add";
+    const Project& p = doc.project();
+    ProjectVariable v{variableNameArg(p, args.at("name"), command, "/name"),
+                      variableValueArg(p, args.at("value"), command, "/value")};
+    DocumentEditor::modify(doc, "Add variable #" + v.name,
+                           [&](Project& pr) { pr.variables.push_back(v); });
+    return queries::variableList(doc, Json::object());
+}
+
+Json variableSet(Document& doc, const Json& args) {
+    constexpr std::string_view command = "variable.set";
+    const Project& p = doc.project();
+    const std::size_t index = findVariableArg(p, args.at("variable"), command, "/variable");
+    if (!args.contains("name") && !args.contains("value")) {
+        refuse(command, "/value", "give name or value");
+    }
+    ProjectVariable v = p.variables[index];
+    const std::string was = v.name;
+    if (args.contains("name")) {
+        v.name = variableNameArg(p, args.at("name"), command, "/name", was);
+    }
+    if (args.contains("value")) {
+        v.value = variableValueArg(p, args.at("value"), command, "/value");
+    }
+    // A formula with the old name keeps it: it is its field's problem, not rewritten.
+    DocumentEditor::modify(doc, "Edit variable #" + was,
+                           [&](Project& pr) { pr.variables[index] = v; });
+    return queries::variableList(doc, Json::object());
+}
+
+Json variableRemove(Document& doc, const Json& args) {
+    constexpr std::string_view command = "variable.remove";
+    const Project& p = doc.project();
+    const std::size_t index = findVariableArg(p, args.at("variable"), command, "/variable");
+    const std::string name = p.variables[index].name;
+    DocumentEditor::modify(doc, "Delete variable #" + name, [&](Project& pr) {
+        pr.variables.erase(pr.variables.begin() + static_cast<std::ptrdiff_t>(index));
+    });
+    return queries::variableList(doc, Json::object());
+}
+
 // -- Models -------------------------------------------------------------------------------------
 
 namespace {

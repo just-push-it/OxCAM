@@ -898,3 +898,34 @@ TEST_CASE("wrapping a pocket around a lathe's diameter", "[document][lathe][live
         CHECK_THAT(out.errors.front(), ContainsSubstring("Cylindrical interpolation on"));
     }
 }
+
+TEST_CASE("a wrapped pocket's kept toolpath follows the turning before it (#305)",
+          "[document][lathe][live][mill][wrap][cache]") {
+    // The pocket works on the stock the earlier turning leaves (latheStockBefore): its key has
+    // that turning in it, and nothing that comes after it.
+    Wrapped f;
+    REQUIRE(f.setup().operations[1].type == "turn_rough");
+    REQUIRE(f.setup().operations[Wrapped::kSlot].type == "rotary_pocket");
+    const auto key = [&] {
+        return toolpathInputKey(f.doc, f.setup(), f.setup().operations[Wrapped::kSlot]);
+    };
+    SECTION("a parameter of the rough before it changes the key") {
+        const std::string before = key();
+        ::ocam::test::edit(f.doc).modify("leave", [&](Project& p) {
+            p.setups.front().operations[1].parameters["stock_to_leave"] = 0.5;
+        });
+        CHECK(key() != before);
+    }
+    SECTION("an operation after it does not") {
+        ::ocam::test::edit(f.doc).modify("after", [&](Project& p) {
+            Operation later = p.setups.front().operations[1];
+            later.id = Uuid::generate();
+            p.setups.front().operations.push_back(later);
+        });
+        const std::string before = key();
+        ::ocam::test::edit(f.doc).modify("leave", [&](Project& p) {
+            p.setups.front().operations.back().parameters["stock_to_leave"] = 0.5;
+        });
+        CHECK(key() == before);
+    }
+}

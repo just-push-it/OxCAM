@@ -233,6 +233,8 @@ public:
     bool groupMenu(QMenu& menu, const QString& group);
     /// The Properties dock's page.
     PropertyPanel* propertyPanel() const;
+    /// Selects the project in the project tree (its page shows).
+    void selectProject();
     /// Selects a model in the project tree (its page shows).
     void selectModel(const Uuid& id);
     /// Imports a STEP file as the menu does, in the background, and returns when it is done
@@ -259,6 +261,8 @@ public:
     void modify(const std::string& label, const std::function<void(document::Project&)>& change);
     /// Saves the project to `path`, which it is then open as.
     void saveAs(const std::filesystem::path& path);
+    /// Saves the project to the file it is open as, as File > Save (Ctrl+S) does.
+    bool save();
     /// Edit > Undo and Edit > Redo.
     void undo();
     void redo();
