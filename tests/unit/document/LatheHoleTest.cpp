@@ -1122,15 +1122,19 @@ TEST_CASE("a part with holes turns to its envelope", "[document][lathe][live]") 
 TEST_CASE("a live tool's rapids against the stock", "[document][lathe][live]") {
     using namespace fixtures::livetool;
     LiveFixture f;
+    // A coarser grid than Auto's 0.05 mm: the holes are 6 mm and more across, the rapid the
+    // whole bar.
+    SimulationOptions options;
+    options.resolution = 0.2;
     SECTION("the fixture's holes go clear") {
-        const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
+        const SetupSimulation sim =
+            simulateSetup(f.doc, f.setup().id, options, f.cancel, f.progress);
         for (const auto& op : sim.operations) {
             INFO(op.name);
             CHECK(op.collisions.empty());
         }
     }
     SECTION("a rapid across the part is reported") {
-        SimulationOptions options;
         toolpath::Toolpath across = f.generate(2);
         toolpath::Move rapid;
         rapid.kind = toolpath::MoveKind::Rapid;
@@ -1156,7 +1160,11 @@ TEST_CASE("a live tool's rapids against the stock", "[document][lathe][live]") {
 TEST_CASE("a live tool's holes in the stock and against the part", "[document][lathe][live]") {
     using namespace fixtures::livetool;
     LiveFixture f;
-    const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
+    // A coarser grid than Auto's 0.05 mm: the dexels are only converted for lastStock, and the
+    // comparisons are in the lathe plane.
+    SimulationOptions options;
+    options.resolution = 0.2;
+    const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, options, f.cancel, f.progress);
     REQUIRE(sim.operations.size() == 5);
     for (const auto& op : sim.operations) {
         INFO(op.name << ": " << op.error);
