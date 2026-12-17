@@ -338,6 +338,9 @@ public:
     /// The in-process stock state an operation's line shows (ProjectTree::StockState as an int,
     /// as its icon was last drawn), or -1 when the tree has no line for it (#251).
     int stockState(const Uuid& operation) const;
+    /// Whether an operation's line is taken for a G-code insert (it then shows the insert's icon
+    /// while it has no problem).
+    bool readsAsInsert(const Uuid& operation) const;
     /// The text and tooltip of an item's line (kind as Selection::Kind), empty when the tree has
     /// no line for it.
     QString itemText(int kind, const Uuid& id) const;
