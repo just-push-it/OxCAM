@@ -795,10 +795,10 @@ public:
     /// the tab.
     QStringList cuttingRows() const;
     /// A turning operation's Cutting speed at a constant rpm, next to its Spindle speed (#291):
-    /// the field, and the diameter it is at ("at Ø24.000 mm") or why there is none. nullptr and
-    /// empty without one.
+    /// the field, and why there is none (empty when there is one). nullptr and empty without
+    /// one.
     QDoubleSpinBox* turningCuttingSpeed() const;
-    QString turningCuttingSpeedDiameter() const;
+    QString turningCuttingSpeedProblem() const;
     /// The Coolant list of an operation's Cutting tab (DL-0116); nullptr when the page has none.
     QComboBox* coolant() const;
     /// Why generation refuses the operation's coolant, under the list (none when it does not).

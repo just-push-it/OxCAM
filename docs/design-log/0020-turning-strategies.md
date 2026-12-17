@@ -93,7 +93,7 @@ feed, fails to generate with a message naming the tool. New tools get a starting
   operation's Spindle speed, exactly as set. The cutting speed and the limit are not used, and
   the editor does not show them. A Spindle speed of 0 refuses to generate, naming it (ADR-0004).
   Next to it the editor shows the cutting speed it gives, π · D · rpm, at the thread's major
-  diameter (threading) or the stock's diameter (the others), with D written beside it (#291).
+  diameter (threading) or the stock's diameter (the others) (#291).
   Typing a cutting speed sets the Spindle speed to round(vc / (π · D)); nothing else is stored;
 - cut feed = f · spindle.
 

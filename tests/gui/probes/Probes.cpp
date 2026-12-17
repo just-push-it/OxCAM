@@ -2214,8 +2214,8 @@ QDoubleSpinBox* PropertyPanelProbe::turningCuttingSpeed() const {
     return d_.findChild<QDoubleSpinBox*>(QStringLiteral("turningCuttingSpeedValue"));
 }
 
-QString PropertyPanelProbe::turningCuttingSpeedDiameter() const {
-    const auto* label = d_.findChild<QLabel*>(QStringLiteral("turningCuttingSpeedDiameter"));
+QString PropertyPanelProbe::turningCuttingSpeedProblem() const {
+    const auto* label = d_.findChild<QLabel*>(QStringLiteral("turningCuttingSpeedProblem"));
     return label ? label->text() : QString();
 }
 
