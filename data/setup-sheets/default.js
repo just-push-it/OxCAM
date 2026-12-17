@@ -32,7 +32,7 @@ th { background-color: #e4e8ec; text-align: left; font-weight: bold; }
 .num { text-align: right; white-space: nowrap; }
 .muted { color: #5a6570; }
 .page { page-break-before: always; }
-.nowrap { white-space: nowrap; }
+.ops td, .ops th { font-size: 8pt; }
 `;
 
 /// Text for the sheet: escaped; null, undefined and "" become a dash.
@@ -50,7 +50,7 @@ function n(value, decimals) {
 
 /// A speed or feed as the editors show it, with its unit.
 function speed(value, unit) {
-  return value ? `${escape(value.text)} ${escape(unit)}` : "&#8212;";
+  return value ? `${escape(value.text)}&nbsp;${escape(unit)}` : "&#8212;";
 }
 
 /// Seconds as h:mm:ss (m:ss under an hour).
@@ -184,14 +184,14 @@ function toolTable(setup, units) {
   </table>`;
 }
 
-/// The stock to leave the operation's parameters give: "0.200" or "0.200 / 0.100" (radial, axial).
+/// The stock to leave the operation's parameters give: "0.200", or radial above axial.
 function stockToLeave(op) {
   const p = (key) => op.parameters.find((x) => x.key === key);
   const all = p("stock_to_leave");
   const xy = p("stock_to_leave_xy");
   const z = p("stock_to_leave_z");
   if (xy && z) {
-    return `${t(xy.text)} / ${t(z.text)}`;
+    return `${t(xy.text)}<br>${t(z.text)}`;
   }
   return all ? t(all.text) : "&#8212;";
 }
@@ -208,7 +208,7 @@ function operationTable(setup, units) {
     const f = op.feeds || {};
     const feeds = [];
     const feed = (label, value) => {
-      if (value) feeds.push(`<span class="nowrap">${label} ${escape(value.text)}</span>`);
+      if (value) feeds.push(`${label}&nbsp;${escape(value.text)}`);
     };
     feed("Cut", f.cut);
     feed("Plunge", f.plunge);
@@ -216,20 +216,20 @@ function operationTable(setup, units) {
     feed("Lead", f.lead);
     feed("Pull", f.pull);
     const perTurn = [];
-    if (op.feed_per_tooth) perTurn.push(`fz ${escape(op.feed_per_tooth.text)}`);
-    if (op.feed_per_rev) perTurn.push(`<span class="nowrap">${speed(op.feed_per_rev, units.feed_per_rev)}</span>`);
-    if (f.lead_per_rev) perTurn.push(`<span class="nowrap">Lead ${speed(f.lead_per_rev, units.feed_per_rev)}</span>`);
+    if (op.feed_per_tooth) perTurn.push(`fz&nbsp;${escape(op.feed_per_tooth.text)}`);
+    if (op.feed_per_rev) perTurn.push(`${speed(op.feed_per_rev, units.feed_per_rev)}`);
+    if (f.lead_per_rev) perTurn.push(`Lead&nbsp;${speed(f.lead_per_rev, units.feed_per_rev)}`);
     const spindle = op.spindle
       ? escape(op.spindle.text)
       : op.surface_speed
-        ? `<span class="nowrap">${speed(op.surface_speed, units.surface_speed)}</span>`
+        ? `${speed(op.surface_speed, units.surface_speed)}`
         : "&#8212;";
     const depths = [];
-    if (op.axial_depth > 0) depths.push(`<span class="nowrap">ap ${n(op.axial_depth, dec)}</span>`);
-    if (op.radial_depth > 0) depths.push(`<span class="nowrap">ae ${n(op.radial_depth, dec)}</span>`);
+    if (op.axial_depth > 0) depths.push(`ap&nbsp;${n(op.axial_depth, dec)}`);
+    if (op.radial_depth > 0) depths.push(`ae&nbsp;${n(op.radial_depth, dec)}`);
     const h = op.heights;
     const z = typeof h.top === "number" || typeof h.bottom === "number"
-      ? `${n(h.top, dec)} / ${n(h.bottom, dec)}`
+      ? `${n(h.top, dec)}<br>${n(h.bottom, dec)}`
       : "&#8212;";
     const name = t(op.name) + (op.comment ? `<br><span class="muted">${t(op.comment)}</span>` : "");
     const time = op.time_problem
@@ -250,12 +250,12 @@ function operationTable(setup, units) {
       <td class="num">${time}</td>
     </tr>`;
   });
-  return `<table class="grid" width="100%" cellspacing="0" cellpadding="3">
-    <tr><th width="3%">#</th><th width="14%">Operation</th><th width="10%">Strategy</th>
-        <th width="5%">Tool</th><th width="7%">Spindle<br>(${units.spindle_speed})</th>
-        <th width="12%">Feeds<br>(${units.feed})</th><th width="9%">Per tooth / rev (${len})</th>
-        <th width="7%">Coolant</th><th width="9%">Depths<br>(${len})</th>
-        <th width="9%">Stock to leave (${len})</th><th width="10%">Top / bottom (${len})</th>
+  return `<table class="grid ops" width="100%" cellspacing="0" cellpadding="3">
+    <tr><th width="3%">#</th><th width="13%">Operation</th><th width="10%">Strategy</th>
+        <th width="5%">Tool</th><th width="7%">Spindle (${units.spindle_speed})</th>
+        <th width="15%">Feeds (${units.feed})</th><th width="9%">Per tooth / rev (${len})</th>
+        <th width="8%">Coolant</th><th width="10%">Depths (${len})</th>
+        <th width="8%">Stock to leave (${len})</th><th width="7%">Top / bottom (${len})</th>
         <th width="5%">Time</th></tr>
     ${rows}
   </table>`;
@@ -323,7 +323,7 @@ export default function (sheet) {
     <h3>Setups</h3>
     <table class="grid" width="100%" cellspacing="0" cellpadding="3">
       <tr><th>#</th><th>Setup</th><th>Program</th><th>Machine</th><th>Work offset</th>
-          <th>Post</th><th class="nowrap">Tools</th><th>Time</th></tr>
+          <th>Post</th><th>Tools</th><th>Time</th></tr>
       ${setupRows}
       <tr><td colspan="6"><b>Program</b></td><td class="num"><b>${sheet.totals.tools}</b></td>
           <td class="num"><b>${duration(sheet.totals.time)}</b></td></tr>
