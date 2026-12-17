@@ -197,9 +197,12 @@ int checkTurningSpindle(MainWindow& window) {
             return rpm * kPi * diameter / 1000.0;
         };
         const QString problem = PropertyPanelProbe(*panel).turningCuttingSpeedProblem();
-        std::printf("%s: diameter %.4f mm, problem '%s'\n", qPrintable(name), diameter,
-                    qPrintable(problem));
+        const QStringList texts = PropertyPanelProbe(*panel).turningCuttingSpeedTexts();
+        std::printf("%s: diameter %.4f mm, problem '%s', other texts '%s'\n", qPrintable(name),
+                    diameter, qPrintable(problem), qPrintable(texts.join(QStringLiteral("|"))));
         check.expect(diameter > 0.0 && problem.isEmpty(),
+                     name + QStringLiteral(": the cutting speed has no problem"));
+        check.expect(texts.isEmpty(),
                      name + QStringLiteral(": nothing is written next to the cutting speed"));
         QDoubleSpinBox* vc = PropertyPanelProbe(*panel).turningCuttingSpeed();
         check.expect(vc && vc->isEnabled() && std::abs(vc->value() - vcAt(savedRpm())) < 0.051,

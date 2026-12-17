@@ -2219,6 +2219,21 @@ QString PropertyPanelProbe::turningCuttingSpeedProblem() const {
     return label ? label->text() : QString();
 }
 
+QStringList PropertyPanelProbe::turningCuttingSpeedTexts() const {
+    QStringList texts;
+    const auto* row = d_.findChild<QWidget*>(QStringLiteral("turningCuttingSpeed"));
+    if (!row) {
+        return texts;
+    }
+    for (const QLabel* label : row->findChildren<QLabel*>()) {
+        if (label->objectName() != QLatin1String("turningCuttingSpeedProblem") &&
+            !label->text().isEmpty()) {
+            texts << label->text();
+        }
+    }
+    return texts;
+}
+
 QStringList PropertyPanelProbe::cuttingRows() const {
     QStringList rows;
     const auto* tab = d_.findChild<QWidget*>(QStringLiteral("tab_cutting"));
