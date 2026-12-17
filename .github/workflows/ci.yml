@@ -7,9 +7,15 @@ on:
   push:
     branches: [main]
   pull_request:
+  # ci-linux-clang-asan runs nightly (about midnight US Pacific) and when started by hand, not
+  # on pull requests or pushes: see the matrix.
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # The event too: a push to main does not cancel the nightly run, nor the other way round.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -39,24 +45,37 @@ jobs:
       # only sccache uses it: one entry per preset, saved by main. 1G keeps the seven
       # presets well under the limit.
       SCCACHE_CACHE_SIZE: 1G
+      # Main's runs fill the caches (sccache, vcpkg binaries): pushes, and the nightly run that
+      # builds ci-linux-clang-asan, which no push builds.
+      MAIN_RUN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Linux clang is built by ci-linux-clang-asan (Apple clang by the macOS jobs).
-          # A gui job builds everything its headless twin builds plus the GUI, but tests only
-          # what the twin cannot (the test presets in CMakePresets.json): the "gui-build"
-          # label (tests of GUI-build targets) and, on Linux under xvfb, the "gui" checks and
-          # what needs a display ("display", and Python, whose render must draw there). The
-          # Python bindings are tested once per platform: in ci-msvc-headless and ci-linux-gcc-gui.
-          - { os: windows-2022, preset: ci-msvc-headless, python: true }
-          - { os: ubuntu-24.04, preset: ci-linux-gcc-headless }
-          # Render draws here too (under xvfb): ASan sees the whole of a render, OpenGL included.
-          - { os: ubuntu-24.04, preset: ci-linux-clang-asan, test-wrapper: xvfb-run -a, require-render: true }
-          - { os: macos-15, preset: ci-macos-clang-headless }
-          - { os: windows-2022, preset: ci-msvc-gui }
-          - { os: ubuntu-24.04, preset: ci-linux-gcc-gui, test-wrapper: xvfb-run -a, python: true, require-render: true }
-          - { os: macos-15, preset: ci-macos-clang-gui }
+        # Pull requests and pushes to main run every job but ci-linux-clang-asan; the nightly run
+        # (schedule or workflow_dispatch) runs ci-linux-clang-asan alone, its whole suite.
+        # ASan is nightly because in 767 runs it found one bug in the app, took about a quarter
+        # of CI's minutes and was the last job to finish in three runs of four.
+        # Linux clang is built by ci-linux-clang-asan (Apple clang by the macOS jobs).
+        # A gui job builds everything its headless twin builds plus the GUI, but tests only what
+        # the twin cannot (the test presets in CMakePresets.json): the "gui-build" label (tests
+        # of GUI-build targets) and, on Linux under xvfb, the "gui" checks and what needs a
+        # display ("display", and Python, whose render must draw there). The Python bindings are
+        # tested once per platform: in ci-msvc-headless and ci-linux-gcc-gui.
+        # ASan's render draws too (under xvfb): it sees the whole of a render, OpenGL included.
+        include: >-
+          ${{ fromJSON(
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+          '[
+          {"os": "ubuntu-24.04", "preset": "ci-linux-clang-asan", "test-wrapper": "xvfb-run -a", "require-render": true}
+          ]' ||
+          '[
+          {"os": "windows-2022", "preset": "ci-msvc-headless", "python": true},
+          {"os": "ubuntu-24.04", "preset": "ci-linux-gcc-headless"},
+          {"os": "macos-15", "preset": "ci-macos-clang-headless"},
+          {"os": "windows-2022", "preset": "ci-msvc-gui"},
+          {"os": "ubuntu-24.04", "preset": "ci-linux-gcc-gui", "test-wrapper": "xvfb-run -a", "python": true, "require-render": true},
+          {"os": "macos-15", "preset": "ci-macos-clang-gui"}
+          ]') }}
     steps:
       - uses: actions/checkout@v7
 
@@ -139,7 +158,7 @@ jobs:
         uses: ./.github/actions/vcpkg-nuget-cache
         with:
           token: ${{ github.token }}
-          mode: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'readwrite' || 'read' }}
+          mode: ${{ env.MAIN_RUN == 'true' && 'readwrite' || 'read' }}
 
       - name: Restore sccache
         id: sccache-cache
@@ -220,7 +239,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           main=""
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+          if [ "$MAIN_RUN" = "true" ]; then
             main="--collect --replace"
           fi
           if python3 -c 1 2>/dev/null; then py=python3; else py=python; fi
@@ -240,7 +259,7 @@ jobs:
           export VCPKG_BINARY_SOURCES="$VCPKG_REBUILD_SOURCES"
           cmake --preset ${{ matrix.preset }}
           collect=""
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+          if [ "$MAIN_RUN" = "true" ]; then
             collect="--collect"
           fi
           if python3 -c 1 2>/dev/null; then py=python3; else py=python; fi
@@ -262,7 +281,7 @@ jobs:
       # restore-keys prefix. Main keeps one entry per preset: the previous one is deleted
       # before the new one is saved, so two copies never exist at once.
       - name: Prune old sccache entries
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.configure.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' && !cancelled()
+        if: env.MAIN_RUN == 'true' && steps.configure.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' && !cancelled()
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -278,7 +297,7 @@ jobs:
           done
 
       - name: Save sccache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.configure.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' && !cancelled()
+        if: env.MAIN_RUN == 'true' && steps.configure.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' && !cancelled()
         uses: actions/cache/save@v6
         with:
           path: ${{ env.SCCACHE_DIR }}
@@ -319,6 +338,7 @@ jobs:
 
   lint:
     name: lint (format, REUSE, DCO)
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
