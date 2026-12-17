@@ -17,6 +17,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <string>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -250,18 +251,31 @@ TEST_CASE("the variables a formula uses are inputs of its toolpath",
     Operation& op = p.setups.front().operations.front();
     op.parameters["dwell"] = 0.0;
     op.formulas["dwell"] = "#WALL";
-    const auto key = [](const Project& project) {
+    // A second setup on the stock the first left, with no formulas of its own.
+    Setup second;
+    second.stock.kind = StockKind::FromSetup;
+    second.stock.sourceSetup = p.setups.front().id;
+    Operation drill;
+    drill.type = "drill";
+    second.operations.push_back(drill);
+    p.setups.push_back(second);
+    const auto keys = [](const Project& project) {
         const Document doc(project);
-        const Setup& setup = doc.project().setups.front();
-        return toolpathInputKey(doc, setup, setup.operations.front());
+        std::vector<std::string> out;
+        for (const Setup& setup : doc.project().setups) {
+            out.push_back(toolpathInputKey(doc, setup, setup.operations.front()));
+        }
+        return out;
     };
-    const std::string missing = key(p);
+    const std::vector<std::string> missing = keys(p);
     p.variables.push_back({"wall", "0"});
-    const std::string zero = key(p);
-    CHECK(zero != missing);
+    const std::vector<std::string> zero = keys(p);
+    CHECK(zero[0] != missing[0]);
+    CHECK(zero[1] != missing[1]);
     p.variables.back().value = "1";
-    CHECK(key(p) != zero);
+    CHECK(keys(p)[0] != zero[0]);
+    CHECK(keys(p)[1] != zero[1]);
     p.variables.back().value = "0";
     p.variables.push_back({"other", "1"});
-    CHECK(key(p) == zero);
+    CHECK(keys(p) == zero);
 }

@@ -5308,30 +5308,6 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             }
         }
     }
-    // The project variables the formulas use (#302): one added, changed or removed changes the
-    // value, or makes the formula one that cannot be evaluated.
-    for (const Operation& o : subset.setups.front().operations) {
-        for (const auto& [key, text] : o.formulas) {
-            std::vector<std::string> names;
-            try {
-                names = Formula(text).variables();
-            } catch (const FormulaError&) {
-                continue; // generating refuses it whatever the variables
-            }
-            for (std::string& name : names) {
-                std::ranges::transform(name, name.begin(), [](unsigned char c) {
-                    return static_cast<char>(std::tolower(c));
-                });
-                const auto has = [&](const ProjectVariable& v) {
-                    return v.name == name;
-                };
-                const auto it = std::ranges::find_if(p.variables, has);
-                if (it != p.variables.end() && std::ranges::none_of(subset.variables, has)) {
-                    subset.variables.push_back(*it);
-                }
-            }
-        }
-    }
     // Stock from earlier setups depends on them too (the whole chain); rest machining and lathes
     // also on what their operations cut (their tools and holders).
     const std::vector<const Setup*> sources = stockSources(p, setup);
@@ -5362,6 +5338,32 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
                 if (const auto* holder = p.tools.findHolder(*tool->holderId);
                     holder && !subset.tools.findHolder(holder->id)) {
                     subset.tools.holders.push_back(*holder);
+                }
+            }
+        }
+    }
+    // The project variables the formulas use (#302), the earlier setups' too: one added, changed
+    // or removed changes the value, or makes the formula one that cannot be evaluated.
+    for (const Setup& in : subset.setups) {
+        for (const Operation& o : in.operations) {
+            for (const auto& [key, text] : o.formulas) {
+                std::vector<std::string> names;
+                try {
+                    names = Formula(text).variables();
+                } catch (const FormulaError&) {
+                    continue; // generating refuses it whatever the variables
+                }
+                for (std::string& name : names) {
+                    std::ranges::transform(name, name.begin(), [](unsigned char c) {
+                        return static_cast<char>(std::tolower(c));
+                    });
+                    const auto has = [&](const ProjectVariable& v) {
+                        return v.name == name;
+                    };
+                    const auto it = std::ranges::find_if(p.variables, has);
+                    if (it != p.variables.end() && std::ranges::none_of(subset.variables, has)) {
+                        subset.variables.push_back(*it);
+                    }
                 }
             }
         }
