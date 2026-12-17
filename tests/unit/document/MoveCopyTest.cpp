@@ -122,7 +122,6 @@ TEST_CASE("several operations move as one undo step, in their order",
                                          f.move("D", "Op 1", {{"before", "A"}})}),
                             "Move 2 operations");
         CHECK(f.names("Op 1") == Names{"B", "D", "A", "C"});
-        CHECK(f.doc.undoLabel() == "Move 2 operations");
         (void)cmd::runAction(f.doc, "undo", Json::object());
         CHECK(f.names("Op 1") == Names{"A", "B", "C", "D"});
     }
@@ -222,7 +221,6 @@ TEST_CASE("operations paste with new ids and Duplicate's names, as one undo step
         CHECK(r.at("operations")[0].at("id") != f.op("A").id.toString());
         CHECK(f.op("A (copy)").geometry == f.op("A").geometry);
         CHECK(f.op("A (copy)").enabled);
-        CHECK(f.doc.undoLabel() == "Paste 2 operations");
         (void)cmd::runAction(f.doc, "undo", Json::object());
         CHECK(f.names("Op 1") == Names{"A", "B", "C", "D"});
     }

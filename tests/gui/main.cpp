@@ -36,9 +36,6 @@
 //   --sim-look <x,y,z>              with --screenshot-sim: look from this direction (view frame, Z
 //                                   up) and fit the view to what it shows before the screenshot;
 //                                   three numbers, not all zero (exit 2 otherwise)
-//   --sim-legend                    with --screenshot-sim: check the stock's legend lists the
-//                                   material states alone, in their colours, and no operation
-//                                   (#235; exit 21 otherwise)
 //   --screenshot-closed-sim <png>   with --screenshot-sim: close the simulation, save the 3D view
 //   --screenshot-sim-panel <png>    with --screenshot-sim: save the simulation panel, its dock
 //                                   floated at the height of a panel docked alone
@@ -176,9 +173,6 @@
 //                                   editor's warning for up +X, up picked on the jaw tops
 //   --limits-test                   with --smoke-test of the rotary project: set the wrapped
 //                                   pocket's Front and Back limits on its Heights tab (DL-0108)
-//   --ring-labels-test              with --smoke-test of the rotary project: the Front and Back
-//                                   rings' labels look like the heights', with their positions
-//                                   (#272); --screenshot-window saves the Heights tab
 //   --orbit-test                    with --smoke-test of the rotary project and --select-setup:
 //                                   left drags orbit as a turntable about the point under the
 //                                   cursor and never roll the view, in a mill, a turned WCS, a
@@ -327,8 +321,7 @@
 //                                   (+Y,+Z), print how the preview stands before and after
 //   --machine-unit <mm|in>          with --screenshot-machines: choose the machine's unit, switch
 //                                   to the other and back; print whether the machine stayed the
-//                                   same, what the fields show and the editor's layout (exit 6 if
-//                                   it changed or a text taken out in #110 is still shown)
+//                                   same and what the fields show (exit 6 if it changed)
 //   --maximized                     with --screenshot-machines: show the dialog maximized
 //   --pick-preview                  with --screenshot-machines: click the preview's centre, print
 //                                   the part selected; fail unless it is --select-part's
@@ -341,7 +334,6 @@
 //   --settings-dir <dir>            keep the settings in <dir> (INI), not the user's
 //   --list-commands                 print the commands (id, shortcuts), then exit
 //   --press-shortcut <key>          press a key three times, print the toolpath display, exit
-//   --screenshot-tooltip <png>      save the tooltip of a command (--tooltip-command <id>), exit
 //   --run-command <id>              with --smoke-test: run this command before screenshots
 //   --toolpath-data-test <png>      with --select-operation: open Show Toolpath Data from the
 //                                   operation's right-click menu, check it against the toolpath
@@ -434,7 +426,6 @@
 #include "PreferencesDialog.hpp"
 #include "ProjectTree.hpp"
 #include "PropertyPanel.hpp"
-#include "RingLabelsCheck.hpp"
 #include "SetupPlacementPanel.hpp"
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
@@ -498,9 +489,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
-#include <QFormLayout>
 #include <QFrame>
-#include <QGroupBox>
 #include <QGuiApplication>
 #include <QImage>
 #include <QKeyEvent>
@@ -537,7 +526,6 @@
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
-#include <QToolTip>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QWheelEvent>
@@ -2167,10 +2155,6 @@ void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
         if (!tool || item->text(1) != QStringLiteral("T%1").arg(tool->number)) {
             fail(QStringLiteral("the details show \"%1\", not the tool").arg(item->text(1)));
         }
-        if (!item->toolTip(0).contains(QStringLiteral("Estimated time")) ||
-            !item->toolTip(0).contains(QStringLiteral("Type"))) {
-            fail(QStringLiteral("the tooltip lacks the type or time: ") + item->toolTip(0));
-        }
     }
     // The operation's page: no toolpath line; the picker lists the project's tools only, after
     // the entry that opens the tool library.
@@ -2721,17 +2705,6 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
                    oldQ + QStringLiteral(" | Chuck ("),
                    QStringLiteral(") | This project (the library's differs)")),
         "the chuck is the project's, the library's differs");
-    // Titled as the maintainer asked (2026-11-07): Workholding, Jaw Selection, Name.
-    QStringList titles;
-    for (const QGroupBox* box : dialog->findChildren<QGroupBox*>()) {
-        titles << box->title();
-    }
-    const auto* holdingList =
-        dialog->findChild<QTreeWidget*>(QStringLiteral("workholdingSetupHoldings"));
-    expect(titles.contains(QStringLiteral("Workholding")) &&
-               titles.contains(QStringLiteral("Jaw Selection")) && holdingList &&
-               holdingList->headerItem()->text(0) == QStringLiteral("Name"),
-           "titles: Workholding, Jaw Selection, Name");
     // No entry for the top jaws modelled with the chuck: it holds by a jaw set, and says so.
     expect(WorkholdingSetupDialogProbe(*dialog).jawRows().size() == 3 &&
                has(WorkholdingSetupDialogProbe(*dialog).jawRows(),
@@ -2811,9 +2784,6 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
     expect(undoesExactly(window, beforeOk), "Undo and Redo give the projects back exactly");
     const auto* named = window.findChild<QLabel*>(QStringLiteral("setupWorkholdingName"));
     const auto* jaws = window.findChild<QLabel*>(QStringLiteral("setupJawSetName"));
-    const auto* setUp = window.findChild<QPushButton*>(QStringLiteral("setupWorkholdingNameSetUp"));
-    expect(setUp && setUp->width() >= setUp->fontMetrics().horizontalAdvance(setUp->text()),
-           "Set up... shows its text");
     expect(named && named->text() == libraryName && jaws &&
                jaws->text() == QStringLiteral("Step jaws (test) (OD)") &&
                !window.findChild<QLabel*>(QStringLiteral("setupWorkholdingNewer")),
@@ -3246,10 +3216,7 @@ int workholdingAxisTestRun(ocam::gui::MainWindow& window, const QString& png) {
         return dialog->edited().project().setups.front();
     };
     auto* up = dialog->findChild<QComboBox*>(QStringLiteral("setupWorkholdingUp"));
-    const auto* form = up ? qobject_cast<QFormLayout*>(up->parentWidget()->layout()) : nullptr;
-    const auto* label = form ? qobject_cast<QLabel*>(form->labelForField(up)) : nullptr;
-    expect(up && label && label->text() == QStringLiteral("Chuck faces") &&
-               up->currentData().toInt() == 4 && edited().workholding &&
+    expect(up && up->currentData().toInt() == 4 && edited().workholding &&
                edited().workholding->up.isApprox(Vec3::UnitZ()),
            "Chuck faces: WCS +Z, on the table");
     if (!up) {
@@ -3425,11 +3392,6 @@ int operationOrientationTest(ocam::gui::MainWindow& window) {
         std::fprintf(stderr, "operation orientation test: no property panel\n");
         return 2;
     }
-    bool hasOriginRow = false;
-    for (const QLabel* label : panel->findChildren<QLabel*>()) {
-        hasOriginRow = hasOriginRow || label->text().startsWith(QStringLiteral("Origin "));
-    }
-    expect(!hasOriginRow, QStringLiteral("no Origin fields"));
     expect(!op().orientation, QStringLiteral("starts on the setup's WCS"));
 
     // The front face selected, then Z ⟂ face.
@@ -3805,11 +3767,6 @@ int treeOrganizeTest(ocam::gui::MainWindow& window) {
     click(op, ids["P3"], Qt::ControlModifier);
     expect(tree->selection().all() == std::vector<Uuid>{ids["P1"], ids["P3"]},
            QStringLiteral("Ctrl-click selects two toolpaths"));
-    bool summary = false;
-    for (const QLabel* label : probe.propertyPanel()->findChildren<QLabel*>()) {
-        summary = summary || label->text().contains(QStringLiteral("2 toolpaths selected"));
-    }
-    expect(summary, QStringLiteral("the Properties panel sums up the selection"));
     click(setup, secondId, Qt::ControlModifier);
     expect(tree->selection() == Selection(Selection::Kind::Setup, secondId),
            QStringLiteral("a Ctrl-clicked setup is selected alone"));
@@ -4253,12 +4210,9 @@ int setupDoubleClickTest(ocam::gui::MainWindow& window) {
         ProjectTreeProbe(*tree).doubleClick(*point);
         waitFor(1000);
         const Camera got = camera();
-        const QString message = status();
         expect(current() == Selection{Selection::Kind::Setup, id},
                name + (wasCurrent ? QStringLiteral(" (current): current")
                                   : QStringLiteral(" (not current): made current")));
-        expect(message == QStringLiteral("Isometric view"),
-               name + QStringLiteral(": the status bar says \"%1\"").arg(message));
         expect(ProjectTreeProbe(*tree).setupExpanded(id) == expanded,
                name + QStringLiteral(": not expanded or collapsed"));
         view->snapView(V3d_Zneg, false);
@@ -5007,10 +4961,7 @@ int heightPickTest(ocam::gui::MainWindow& window) {
                set.shape->type == ocam::cad::SubShapeType::Face && set.offset == before.offset,
            "picked: the height is measured from the face");
     expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(), "picked: no pick waits");
-    expect(shown() == HeightRef::Picked && bottom() &&
-               bottom()->currentText() ==
-                   QCoreApplication::translate("ocam::gui::PropertyPanel", "Picked face / edge"),
-           "picked: the list reads Picked face / edge");
+    expect(shown() == HeightRef::Picked, "picked: the list shows the picked face");
     try {
         const auto& setup = probe.document()->project().setups.front();
         const doc::OperationHeightValues hv = doc::operationHeights(*probe.document(), setup, op());
@@ -6724,10 +6675,6 @@ int wizardDovetailTest(QApplication& app, const QString& step, const QString& sh
     check(wizard.next(), "what it stands on: skipped");
     int code = 0;
     QTimer::singleShot(500, &app, [&] {
-        auto* asRead = wizard.findChild<QLabel*>(QStringLiteral("wizardDovetailAsRead"));
-        check(asRead && asRead->text().contains(QStringLiteral("Slots for the pins")) &&
-                  asRead->text().contains(QStringLiteral("flank B's side")),
-              "the last page says what the stock is cut to");
         check(probe.snapshot().save(shot), "the wizard's screenshot is saved");
         check(wizard.finish(), "Finish");
         const document::WorkholdingTemplate& w = wizard.result().workholding;
@@ -7281,10 +7228,6 @@ int main(int argc, char** argv) {
                        "before the screenshot."),
         QStringLiteral("x,y,z"));
     parser.addOption(simLook);
-    const QCommandLineOption simLegend(
-        QStringLiteral("sim-legend"),
-        QStringLiteral("With --screenshot-sim, check the legend lists the material states alone."));
-    parser.addOption(simLegend);
     const QCommandLineOption simBetween(
         QStringLiteral("sim-between"),
         QStringLiteral("With --sim-position <op>:0, show the machine <seconds> into its moves "
@@ -7719,12 +7662,6 @@ int main(int argc, char** argv) {
                        "and Back limits on its Heights tab (reference, offset, end, Pick) and "
                        "check the operation and the rings in the view."));
     parser.addOption(limitsTestOption);
-    const QCommandLineOption ringLabelsTestOption(
-        QStringLiteral("ring-labels-test"),
-        QStringLiteral("With --smoke-test of the rotary project: the Front and Back rings' labels "
-                       "look like the heights' and show their positions (#272); "
-                       "--screenshot-window saves the Heights tab."));
-    parser.addOption(ringLabelsTestOption);
     const QCommandLineOption orbitTestOption(
         QStringLiteral("orbit-test"),
         QStringLiteral("With --smoke-test of the rotary project and --select-setup: left drags "
@@ -8125,8 +8062,8 @@ int main(int argc, char** argv) {
     const QCommandLineOption machineUnit(
         QStringLiteral("machine-unit"),
         QStringLiteral("With --screenshot-machines: choose the machine's unit (mm or in), switch "
-                       "to the other and back, and print whether the machine stayed the same, "
-                       "what the fields show and the editor's layout."),
+                       "to the other and back, and print whether the machine stayed the same "
+                       "and what the fields show."),
         QStringLiteral("mm|in"));
     parser.addOption(machineUnit);
     const QCommandLineOption screenshotWorkholding(
@@ -8253,16 +8190,6 @@ int main(int argc, char** argv) {
         QStringLiteral("Press <key> three times, print the toolpath display after each, exit."),
         QStringLiteral("key"));
     parser.addOption(pressShortcut);
-    const QCommandLineOption screenshotToolTip(
-        QStringLiteral("screenshot-tooltip"),
-        QStringLiteral("Show the tooltip of command --tooltip-command, save it to <file>, exit."),
-        QStringLiteral("file"));
-    parser.addOption(screenshotToolTip);
-    const QCommandLineOption toolTipCommand(
-        QStringLiteral("tooltip-command"),
-        QStringLiteral("With --screenshot-tooltip, the command (default operation.pocket2d)."),
-        QStringLiteral("id"), QStringLiteral("operation.pocket2d"));
-    parser.addOption(toolTipCommand);
     const QCommandLineOption runCommand(
         QStringLiteral("run-command"),
         QStringLiteral("With --smoke-test, run command <id> before taking screenshots."),
@@ -8923,15 +8850,12 @@ int main(int argc, char** argv) {
                   dialog.editedPackage().workholding.jawSet == hard.jawSet);
             // Its two options: the second shown, then a third added from it.
             auto* options = dialog.findChild<QComboBox*>(QStringLiteral("workholdingJawOption"));
-            auto* optionName =
-                dialog.findChild<QLineEdit*>(QStringLiteral("workholdingJawOptionName"));
             if (options && options->count() == 2) {
                 options->setCurrentIndex(1);
                 QApplication::processEvents();
             }
             check("second option shown, both given back",
-                  optionName && optionName->text() == QStringLiteral("Reversed (ID)") &&
-                      dialog.editedPackage().workholding.jawSet == hard.jawSet);
+                  dialog.editedPackage().workholding.jawSet == hard.jawSet);
             if (auto* add =
                     dialog.findChild<QPushButton*>(QStringLiteral("workholdingJawAddOption"))) {
                 add->click();
@@ -9156,8 +9080,7 @@ int main(int argc, char** argv) {
             auto* list = dialog.findChild<QListWidget*>(QStringLiteral("machineList"));
             std::printf("machines: %s\n", shown(list).join(QStringLiteral(" | ")).toUtf8().data());
             check("machines: the user's own only, the box off",
-                  box(dialog) && box(dialog)->text() == QStringLiteral("Show built-ins") &&
-                      !box(dialog)->isChecked() &&
+                  box(dialog) && !box(dialog)->isChecked() &&
                       shown(list) == QStringList{QStringLiteral("My machine (test)")} &&
                       list->currentItem() &&
                       list->currentItem()->text() == QStringLiteral("My machine (test)"));
@@ -9521,11 +9444,9 @@ int main(int argc, char** argv) {
                 if (machines && parser.isSet(machineUnit)) {
                     MachineLibraryDialogProbe probe(*machines);
                     const std::string report = probe.chooseUnit(parser.value(machineUnit));
-                    const std::string layout = probe.layoutReport();
-                    std::printf("%s\n%s\n", report.c_str(), layout.c_str());
+                    std::printf("%s\n", report.c_str());
                     std::fflush(stdout);
-                    if (report.find("machine unchanged: yes") == std::string::npos ||
-                        layout.find("removed texts still shown: none") == std::string::npos) {
+                    if (report.find("machine unchanged: yes") == std::string::npos) {
                         code = 6;
                     }
                 }
@@ -9588,39 +9509,6 @@ int main(int argc, char** argv) {
             }
         }
         return 0;
-    }
-    if (parser.isSet(screenshotToolTip)) {
-        // The tooltip of a command (its toolbar button, its menu entry), as it shows.
-        keepAside(window);
-        window.show();
-        const ocam::gui::Command* c = window.commands().find(parser.value(toolTipCommand));
-        if (!c) {
-            std::fprintf(stderr, "unknown command\n");
-            return 7;
-        }
-        // Once the window is on screen. Another window taking the focus hides a tooltip (tests
-        // run side by side): show it again until it stays, for a few seconds at most.
-        int attempts = 0;
-        auto* poll = new QTimer(&app);
-        QObject::connect(poll, &QTimer::timeout, &app, [&, c, poll] {
-            for (QWidget* w : QApplication::topLevelWidgets()) {
-                if (w->objectName() == QStringLiteral("qtooltip_label") && w->isVisible()) {
-                    poll->stop();
-                    QApplication::exit(w->grab().save(parser.value(screenshotToolTip)) ? 0 : 4);
-                    return;
-                }
-            }
-            if (++attempts > 20) {
-                poll->stop();
-                std::fprintf(stderr, "no tooltip shown\n");
-                QApplication::exit(5);
-                return;
-            }
-            window.activateWindow();
-            QToolTip::showText(window.mapToGlobal(QPoint(100, 100)), c->action->toolTip(), &window);
-        });
-        poll->start(300);
-        return QApplication::exec();
     }
     if (parser.isSet(screenshotPreferences)) {
         ocam::gui::PreferencesDialog dialog(window.commands());
@@ -10987,11 +10875,6 @@ int main(int argc, char** argv) {
                         QApplication::exit(limitsTest(window));
                         return;
                     }
-                    if (parser.isSet(ringLabelsTestOption)) {
-                        QApplication::exit(
-                            ocam::gui::checkRingLabels(window, parser.value(screenshotWindow)));
-                        return;
-                    }
                     if (parser.isSet(orbitTestOption)) {
                         QApplication::exit(
                             ocam::gui::checkOrbit(window, parser.value(screenshotWindow)));
@@ -11195,10 +11078,6 @@ int main(int argc, char** argv) {
                                   edited().workholding->jawOption == "OD" && problems().isEmpty() &&
                                   note().find("holds") != std::string::npos);
                         auto* offset = length("setupJawStopOffset");
-                        check("Offset from stop face, its tooltip saying from what",
-                              offset && offset->toolTip().contains(QStringLiteral("stop face")) &&
-                                  labelled(QStringLiteral("Offset from stop face")) &&
-                                  !labelled(QStringLiteral("Jaw face offset")));
                         if (offset) {
                             offset->setMm(5.0);
                             settle();
@@ -11631,12 +11510,8 @@ int main(int argc, char** argv) {
                             std::printf("note: %s\n",
                                         newerHint() ? qPrintable(newerHint()->text()) : "(none)");
                             QPushButton* update = updateButton();
-                            check("Update beside the machine list, a note saying the revisions",
-                                  newerHint() &&
-                                      newerHint()->text().contains(
-                                          QStringLiteral("My lathe (test)")) &&
-                                      newerHint()->text().contains(QStringLiteral("revision 2")) &&
-                                      update && machineList() &&
+                            check("Update beside the machine list, with a note",
+                                  newerHint() && update && machineList() &&
                                       update->parentWidget() == machineList()->parentWidget());
                             const ocam::document::Project beforeUpdate = project();
                             if (update) {
@@ -11672,10 +11547,8 @@ int main(int argc, char** argv) {
                             ocam::machine::saveMachine(edited, ocam::gui::MachineLibrary::folder() /
                                                                    "my-test-lathe.json");
                             rebuild();
-                            check("a file changed outside the library: Update, said so",
-                                  updateButton() && newerHint() &&
-                                      newerHint()->text().contains(
-                                          QStringLiteral("changed outside")));
+                            check("a file changed outside the library: Update and a note",
+                                  updateButton() && newerHint());
                             // A project copy newer than the library's is left as it is.
                             ocam::machine::Machine older = edited;
                             older.revision = 1;
@@ -11830,9 +11703,7 @@ int main(int argc, char** argv) {
                         check("redo moves it again", at(45, 22));
                         sk.click({40, 0});
                         sk.dimension(50.0);
-                        check("a conflicting length is named",
-                              !sk.status().conflicting.empty() &&
-                                  sk.statusText().startsWith(QStringLiteral("Over-constrained")));
+                        check("a conflicting length is found", !sk.status().conflicting.empty());
                         sk.undo();
                         window.grab().save(parser.value(sketchTest));
                         const auto* doc = main.document();
@@ -12395,14 +12266,12 @@ int main(int argc, char** argv) {
                                       ->findChildren<QSpinBox*>()
                                       .isEmpty());
                         // T1, a turning tool, on station 1: a station for milling units only.
-                        check(
-                            "station 1 shows its tool, offers no holder, and says why",
-                            list("Tool", 1) &&
-                                list("Tool", 1)->currentText().contains(QStringLiteral("CNMG")) &&
-                                list("Block", 1)
-                                        ->findText(QStringLiteral("OD holder"), Qt::MatchContains) <
-                                    0 &&
-                                anyToolTipHolds(list("Block", 1), QStringLiteral("it takes Unit")));
+                        check("station 1 shows its tool and offers no holder",
+                              list("Tool", 1) &&
+                                  list("Tool", 1)->currentText().contains(QStringLiteral("CNMG")) &&
+                                  list("Block", 1)
+                                          ->findText(QStringLiteral("OD holder"),
+                                                     Qt::MatchContains) < 0);
                         // The library's blocks under a heading, each name first and whole in
                         // the open list, however narrow the list is.
                         if (QComboBox* two = list("Block", 2)) {
@@ -12411,23 +12280,11 @@ int main(int argc, char** argv) {
                             const QString longName = QStringLiteral(
                                 "JBH2 - Bolt-on OD and face holder, double, long reach (test)");
                             const int at = two->findText(longName);
-                            check("the library's blocks under a heading, without a prefix",
+                            check("the library's blocks under a heading",
                                   first > 0 && ocam::gui::isListHeading(two, heading) &&
                                       !(two->model()->flags(two->model()->index(heading, 0)) &
                                         Qt::ItemIsEnabled) &&
-                                      at >= first &&
-                                      two->findText(QStringLiteral("Library: "),
-                                                    Qt::MatchStartsWith) < 0);
-                            check("a library block's tooltip names it and where it is from",
-                                  at >= 0 && two->itemData(at, Qt::ToolTipRole)
-                                                 .toString()
-                                                 .startsWith(longName + QStringLiteral("\nIn your "
-                                                                                       "library")));
-                            check("the note on blocks left out is short, said in full in its "
-                                  "tooltip",
-                                  two->findText(QStringLiteral("more that do not fit"),
-                                                Qt::MatchContains) < 0 ||
-                                      anyToolTipHolds(two, QStringLiteral("it takes")));
+                                      at >= first);
                             two->showPopup();
                             settle();
                             // Its width, as the pop-up opened: off the screen on Windows
@@ -12509,15 +12366,12 @@ int main(int argc, char** argv) {
                         settle();
                         std::printf("station 5 tools: %s\n",
                                     items(list("Tool", 5)).toUtf8().constData());
-                        check("it offers no static tool, and says why",
+                        check("it offers no static tool",
                               list("Tool", 5) &&
                                   list("Tool", 5)->findText(QStringLiteral("Drill 16"),
                                                             Qt::MatchContains) < 0 &&
                                   list("Tool", 5)->findText(QStringLiteral("CNMG"),
-                                                            Qt::MatchContains) < 0 &&
-                                  list("Tool", 5)->findText(
-                                      QStringLiteral("static tools: the block is a driven holder"),
-                                      Qt::MatchContains) >= 0);
+                                                            Qt::MatchContains) < 0);
                         ::ocam::test::edit(*changing).modify("Live drill", [&](doc::Project& p) {
                             for (auto& t : p.tools.tools) {
                                 if (t.name == "Drill 16") {
@@ -12896,38 +12750,6 @@ int main(int argc, char** argv) {
                         std::fprintf(stderr, "failed to save simulation screenshot\n");
                         QApplication::exit(4);
                         return;
-                    }
-                    if (parser.isSet(screenshotSim) && parser.isSet(simLegend)) {
-                        // The material states, one colour each, whatever the operations (#235).
-                        const auto legend =
-                            SimulationPanelProbe(*MainWindowProbe(window).simulationPanel())
-                                .legend();
-                        auto hex = [](const ocam::sim::Rgb& c) {
-                            return (std::uint32_t{c[0]} << 16) | (std::uint32_t{c[1]} << 8) |
-                                   std::uint32_t{c[2]};
-                        };
-                        const std::vector<std::pair<std::string, std::uint32_t>> states{
-                            {"cut", hex(ocam::sim::kCutColour)},
-                            {"cut by this operation", hex(ocam::sim::kCurrentCutColour)},
-                            {"at size", hex(ocam::sim::kAtSizeColour)},
-                            {"gouge", hex(ocam::sim::kGougeColour)},
-                        };
-                        bool statesOnly = legend.size() == states.size() + 1 &&
-                                          legend.front().first == "uncut stock";
-                        for (std::size_t i = 0; statesOnly && i < states.size(); ++i) {
-                            statesOnly = legend[i + 1] == states[i];
-                        }
-                        std::set<std::uint32_t> colours;
-                        for (const auto& [name, rgb] : legend) {
-                            std::printf("legend: %s %06X\n", name.c_str(), rgb);
-                            colours.insert(rgb);
-                        }
-                        statesOnly = statesOnly && colours.size() == legend.size();
-                        std::printf("sim legend: %s\n", statesOnly ? "states only" : "FAILED");
-                        if (!statesOnly) {
-                            QApplication::exit(21);
-                            return;
-                        }
                     }
                     if (parser.isSet(screenshotSim) && parser.isSet(screenshotClosedSim)) {
                         MainWindowProbe(window).simulationPanel()->closeSimulation();

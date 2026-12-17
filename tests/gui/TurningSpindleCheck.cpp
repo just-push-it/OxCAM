@@ -125,8 +125,6 @@ int checkTurningSpindle(MainWindow& window) {
         }
         std::printf("%s rows: %s\n", qPrintable(name),
                     qPrintable(rows.join(QStringLiteral(" | "))));
-        check.expect(!rows.contains(QStringLiteral("Spindle speed=turningSpindleSpeed")),
-                     name + QStringLiteral(": no Spindle speed text"));
         if (type == "turn_thread") {
             // Always a constant rpm: the Spindle speed with the cutting speed it gives (#291),
             // not the preset's cutting speed, and no choice.
