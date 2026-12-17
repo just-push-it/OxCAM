@@ -35,6 +35,20 @@ ocam_add_executable(oxcam-gui-test
         OrbitCheck.hpp
         PickExitCheck.cpp
         PickExitCheck.hpp
+        PostCopyCheck.cpp
+        PostCopyCheck.hpp
+        PostDeleteCheck.cpp
+        PostDeleteCheck.hpp
+        PostEditCheck.cpp
+        PostEditCheck.hpp
+        PostRenameCheck.cpp
+        PostRenameCheck.hpp
+        PostsCheckSupport.cpp
+        PostsCheckSupport.hpp
+        PostsListCheck.cpp
+        PostsListCheck.hpp
+        PostsScreenshots.cpp
+        PostsScreenshots.hpp
         ToolFoldersCheck.cpp
         ToolFoldersCheck.hpp
         TreeStockCheck.cpp
@@ -43,6 +57,8 @@ ocam_add_executable(oxcam-gui-test
         TurningSpindleCheck.hpp
         UnitFieldsCheck.cpp
         UnitFieldsCheck.hpp
+        MenuScreenshot.cpp
+        MenuScreenshot.hpp
         WrappedPickCheck.cpp
         WrappedPickCheck.hpp
         probes/Probes.cpp
@@ -1336,6 +1352,24 @@ add_test(NAME gui.libraries_menu
             --libraries-menu-test ${PROJECT_BINARY_DIR}/libraries_menu)
 set_tests_properties(gui.libraries_menu PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "libraries menu check: all ok")
+# Libraries > Posts (#262): what each check does is in its file, Posts*Check.cpp and Post*Check.cpp.
+foreach(check IN ITEMS posts-list post-copy post-rename post-edit post-delete)
+    string(REPLACE "-" "_" name "${check}")
+    add_test(NAME gui.${name}
+        COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-${name}
+                --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+                --${check}-test ${PROJECT_BINARY_DIR}/${name})
+endforeach()
+set_tests_properties(gui.posts_list PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "posts list check: all ok")
+set_tests_properties(gui.post_copy PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "post copy check: all ok")
+set_tests_properties(gui.post_rename PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "post rename check: all ok")
+set_tests_properties(gui.post_edit PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "post edit check: all ok")
+set_tests_properties(gui.post_delete PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "post delete check: all ok")
 # The in-process stock is computed in the background without a click, operation by operation
 # (#240): with nothing selected the operations become ready one by one, selecting one does not
 # restart the computation, and once complete the last operation's stock shows at once.

@@ -20,6 +20,7 @@
 #include <quickjs.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -720,6 +721,8 @@ PostManifest manifestFromJson(const Json& j, const std::string& name) {
     m.id = j.at("id").get<std::string>();
     m.name = j.at("name").get<std::string>();
     m.version = j.at("version").get<std::string>();
+    m.description = j.value("description", std::string());
+    m.control = j.value("control", std::string());
     m.engine = j.at("engine").get<int>();
     if (m.engine > kPostEngineVersion) {
         throw Error(ErrorCode::Unsupported,
@@ -1165,6 +1168,310 @@ std::optional<BackplotOptions> backplotOptionsFor(const PostManifest& manifest,
                           return id == ocam::machine::toString(ocam::machine::Kinematics::Lathe2);
                       });
     return options;
+}
+
+namespace {
+
+/// A quoted string in the text: where its opening quote is, where its closing quote is.
+struct QuotedValue {
+    std::size_t open = 0;
+    std::size_t close = 0;
+};
+
+bool isIdentifierChar(char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$';
+}
+
+/// When `i` starts a comment, a string or a template literal: the index of its last character
+/// (npos when it does not end). Otherwise nothing.
+std::optional<std::size_t> skippedEnd(std::string_view text, std::size_t i) {
+    const std::size_t n = text.size();
+    const char c = text[i];
+    if (c == '/' && i + 1 < n && text[i + 1] == '/') {
+        const std::size_t eol = text.find('\n', i);
+        return eol == std::string_view::npos ? n - 1 : eol;
+    }
+    if (c == '/' && i + 1 < n && text[i + 1] == '*') {
+        const std::size_t close = text.find("*/", i + 2);
+        return close == std::string_view::npos ? std::string_view::npos : close + 1;
+    }
+    if (c == '"' || c == '\'' || c == '`') {
+        for (std::size_t j = i + 1; j < n; ++j) {
+            if (text[j] == '\\') {
+                ++j;
+            } else if (text[j] == c) {
+                return j;
+            } else if (text[j] == '\n' && c != '`') {
+                return std::string_view::npos;
+            }
+        }
+        return std::string_view::npos;
+    }
+    return std::nullopt;
+}
+
+/// Whether a '/' at `i` (not a comment) starts a regular expression literal rather than being a
+/// division: it does after an operator, an opening bracket, a ',', ';' or ':', a keyword such as
+/// `return`, or at the start of the text; not after a name, a number or a closing bracket.
+bool regexMayStart(std::string_view text, std::size_t i) {
+    std::size_t k = i;
+    while (k > 0 && std::isspace(static_cast<unsigned char>(text[k - 1])) != 0) {
+        --k;
+    }
+    if (k == 0) {
+        return true;
+    }
+    const char before = text[k - 1];
+    if (before == ')' || before == ']' || before == '}') {
+        return false;
+    }
+    if (!isIdentifierChar(before)) {
+        return true; // an operator or punctuation
+    }
+    std::size_t start = k;
+    while (start > 0 && isIdentifierChar(text[start - 1])) {
+        --start;
+    }
+    static constexpr std::array<std::string_view, 14> kKeywords = {
+        "return", "typeof", "instanceof", "in",   "of",    "new",   "delete",
+        "void",   "throw",  "case",       "else", "yield", "await", "do"};
+    return std::ranges::find(kKeywords, text.substr(start, k - start)) != kKeywords.end();
+}
+
+/// When `i` starts a regular expression literal: the index of its last character (its last
+/// flag, or the closing '/'). Otherwise nothing, also when no '/' closes it on its line (then it
+/// was a division after all, such as `i++ / 2`).
+std::optional<std::size_t> regexEnd(std::string_view text, std::size_t i) {
+    const std::size_t n = text.size();
+    if (text[i] != '/' || (i + 1 < n && (text[i + 1] == '/' || text[i + 1] == '*')) ||
+        !regexMayStart(text, i)) {
+        return std::nullopt;
+    }
+    bool inClass = false;
+    for (std::size_t j = i + 1; j < n; ++j) {
+        const char c = text[j];
+        if (c == '\\') {
+            ++j;
+        } else if (c == '\n' || c == '\r') {
+            return std::nullopt;
+        } else if (c == '[') {
+            inClass = true;
+        } else if (c == ']') {
+            inClass = false;
+        } else if (c == '/' && !inClass) {
+            while (j + 1 < n && isIdentifierChar(text[j + 1])) {
+                ++j; // the flags
+            }
+            return j;
+        }
+    }
+    return std::nullopt;
+}
+
+/// skippedEnd, or regexEnd: what the scanners pass over without looking inside.
+std::optional<std::size_t> opaqueEnd(std::string_view text, std::size_t i) {
+    if (auto end = skippedEnd(text, i)) {
+        return end;
+    }
+    return regexEnd(text, i);
+}
+
+/// The first character at or after `i` that is not white space or in a comment (n at the end).
+std::size_t nextCode(std::string_view text, std::size_t i) {
+    const std::size_t n = text.size();
+    while (i < n) {
+        if (std::isspace(static_cast<unsigned char>(text[i])) != 0) {
+            ++i;
+        } else if (text[i] == '/' && i + 1 < n && (text[i + 1] == '/' || text[i + 1] == '*')) {
+            const std::size_t end = *skippedEnd(text, i);
+            if (end == std::string_view::npos) {
+                return n;
+            }
+            i = end + 1;
+        } else {
+            break;
+        }
+    }
+    return i;
+}
+
+/// Where the object literal of `export const manifest = {` starts (its '{'), in the code itself
+/// (not in a comment or a string), or npos.
+std::size_t manifestObject(std::string_view text) {
+    const std::size_t n = text.size();
+    /// The end of `word` when it starts at `k` as a whole word, or npos.
+    auto word = [&](std::size_t k, std::string_view w) {
+        if (k >= n || text.substr(k, w.size()) != w ||
+            (k + w.size() < n && isIdentifierChar(text[k + w.size()]))) {
+            return std::string_view::npos;
+        }
+        return k + w.size();
+    };
+    for (std::size_t i = 0; i < n; ++i) {
+        if (const auto end = opaqueEnd(text, i)) {
+            if (*end == std::string_view::npos) {
+                return std::string_view::npos;
+            }
+            i = *end;
+            continue;
+        }
+        if (i > 0 && isIdentifierChar(text[i - 1])) {
+            continue;
+        }
+        std::size_t k = word(i, "export");
+        if (k != std::string_view::npos) {
+            k = word(nextCode(text, k), "const");
+        }
+        if (k != std::string_view::npos) {
+            k = word(nextCode(text, k), "manifest");
+        }
+        if (k != std::string_view::npos && (k = nextCode(text, k)) < n && text[k] == '=') {
+            if (k = nextCode(text, k + 1); k < n && text[k] == '{') {
+                return k;
+            }
+        }
+    }
+    return std::string_view::npos;
+}
+
+/// What the manifest object says about its `id` or `name`.
+struct ManifestKey {
+    int definitions = 0;              ///< how many times the object defines it
+    std::optional<QuotedValue> value; ///< the first definition's value, when a quoted string
+};
+
+/// The properties `id` and `name` of the object literal that starts at `begin` ('{'), at its own
+/// level only (not those of nested objects such as work offsets), and whether the object has a
+/// spread (`...other`), which may define either. Strings, template literals, regular
+/// expressions and comments are skipped as such. A value that is more than one quoted string
+/// ("a" + "b", a template, a name) is not a string here.
+struct ManifestKeys {
+    ManifestKey id;
+    ManifestKey name;
+    bool spread = false;
+};
+
+ManifestKeys manifestIdAndName(std::string_view text, std::size_t begin) {
+    ManifestKeys keys;
+    int depth = 0;
+    const std::size_t n = text.size();
+    /// The key `key` ends before `k`: when it is id or name followed by ':', counts it and reads
+    /// its value.
+    auto property = [&](std::string_view key, std::size_t k) {
+        k = nextCode(text, k);
+        if ((key != "id" && key != "name") || k >= n || text[k] != ':') {
+            return;
+        }
+        ManifestKey& slot = key == "id" ? keys.id : keys.name;
+        if (++slot.definitions > 1) {
+            return;
+        }
+        k = nextCode(text, k + 1);
+        if (k < n && (text[k] == '"' || text[k] == '\'')) {
+            const std::size_t close = *skippedEnd(text, k);
+            // The whole value: the property ends right after the string.
+            if (close != std::string_view::npos) {
+                if (const std::size_t after = nextCode(text, close + 1);
+                    after < n && (text[after] == ',' || text[after] == '}')) {
+                    slot.value = QuotedValue{k, close};
+                }
+            }
+        }
+    };
+    for (std::size_t i = begin; i < n; ++i) {
+        const char c = text[i];
+        if (const auto skipped = opaqueEnd(text, i)) {
+            if (*skipped == std::string_view::npos) {
+                break;
+            }
+            // A quoted key ("id": ...) defines the property as a name does.
+            if (depth == 1 && (c == '"' || c == '\'')) {
+                property(text.substr(i + 1, *skipped - i - 1), *skipped + 1);
+            }
+            i = *skipped;
+        } else if (c == '{' || c == '[' || c == '(') {
+            ++depth;
+        } else if (c == '}' || c == ']' || c == ')') {
+            if (--depth == 0) {
+                break;
+            }
+        } else if (depth == 1 && text.substr(i, 3) == "...") {
+            keys.spread = true;
+            i += 2;
+        } else if (depth == 1 && isIdentifierChar(c) && !isIdentifierChar(text[i - 1])) {
+            std::size_t end = i;
+            while (end < n && isIdentifierChar(text[end])) {
+                ++end;
+            }
+            property(text.substr(i, end - i), end);
+            i = end - 1;
+        }
+    }
+    return keys;
+}
+
+/// `value` as the text of a JavaScript string between `quote`s.
+std::string quoted(std::string_view value, char quote) {
+    std::string out;
+    for (const char c : value) {
+        if (c == '\\' || c == quote) {
+            out += '\\';
+            out += c;
+        } else if (c == '\n') {
+            out += "\\n";
+        } else if (c == '\r') {
+            out += "\\r";
+        } else {
+            out += c;
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+std::string withIdAndName(std::string_view source, std::string_view id, std::string_view name) {
+    const std::size_t begin = manifestObject(source);
+    if (begin == std::string_view::npos) {
+        throw Error(ErrorCode::InvalidArgument,
+                    "the post has no 'export const manifest = {...}' whose id and name OxCAM "
+                    "can change");
+    }
+    const ManifestKeys keys = manifestIdAndName(source, begin);
+    if (keys.spread) {
+        throw Error(ErrorCode::InvalidArgument,
+                    "the post's manifest has a spread (...), which may set its id or name: "
+                    "OxCAM changes only an id and a name written once, as quoted strings");
+    }
+    for (const auto& [slot, key] : {std::pair{&keys.id, "id"}, std::pair{&keys.name, "name"}}) {
+        if (slot->definitions > 1) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the post's manifest sets its {0} more than once: OxCAM "
+                                    "changes only a {0} written once",
+                                    key));
+        }
+        if (!slot->value) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the post's manifest has no {0}: \"...\" that OxCAM can "
+                                    "change: write its {0} as a quoted string",
+                                    key));
+        }
+    }
+    const QuotedValue* idValue = &*keys.id.value;
+    const QuotedValue* nameValue = &*keys.name.value;
+    // The later one first, so the earlier one's offsets stay right.
+    std::string out(source);
+    auto replace = [&](const QuotedValue& v, std::string_view text) {
+        out.replace(v.open + 1, v.close - v.open - 1, quoted(text, out[v.open]));
+    };
+    if (idValue->open > nameValue->open) {
+        replace(*idValue, id);
+        replace(*nameValue, name);
+    } else {
+        replace(*nameValue, name);
+        replace(*idValue, id);
+    }
+    return out;
 }
 
 namespace {

@@ -48,6 +48,8 @@ declaration cannot silently do nothing.
 | `id` | required | Lower-case letters, digits, `.`, `_`, `-`. How setups and machines refer to the post. |
 | `name` | required | Shown in the GUI and messages. |
 | `version` | required | The post's version, e.g. `"1.2.0"`. A post can write it into the program. |
+| `description` | none | What the post is for, in a sentence or two: shown in Libraries > Posts. |
+| `control` | none | The control it writes for (`"Fanuc-style"`): shown in Libraries > Posts. |
 | `engine` | required | The engine API version it needs (1). Newer than OxCAM's: the post is refused. |
 | `machines` | required | The machine kinematics it writes for: `mill3`, `mill4_a`, `mill5_table_ac`, `mill5_table_bc`, `mill5_head_table_bc`, `mill5_head_bc`, `lathe2`. Posting for another machine is refused. |
 | `extension` | `"nc"` | File extension of the program (1-8 letters or digits). |
@@ -211,8 +213,10 @@ Each run evaluates the module afresh: nothing carries over between runs.
 
 ## A walk-through
 
-1. **Copy** [examples/posts/example-vmc.js](../../examples/posts/example-vmc.js) or a built-in
-   post from [data/posts](../../data/posts), and give it its own `id` and `name`.
+1. **Start from a copy**: in **Libraries > Posts**, *Copy to My Posts* on a built-in post, or
+   *New Post* for the Fanuc-style mill or lathe base ([managing posts](README.md#managing-posts)).
+   Or copy [examples/posts/example-vmc.js](../../examples/posts/example-vmc.js) and give it its
+   own `id` and `name`.
 2. **Set the manifest** from your control's manual: the machines, the canned cycles it has,
    the arc planes, whether it has tool centre point control.
 3. **Change settings** of the base in the constructor ([fanuc-base.md](fanuc-base.md)): the
@@ -220,7 +224,8 @@ Each run evaluates the module afresh: nothing carries over between runs.
 4. **Override handlers** where the control differs, and call `super` for the rest.
 5. **Post a project** with it and read the program:
    `oxcam-cli project post part.ocam --post my-vmc.js --verify -o part.nc`.
-6. **Put it in your post library** folder to choose it in the GUI.
+6. **Put it in My posts** (your post library folder) to choose it in the GUI; Libraries >
+   Posts edits it there and checks it on each save.
 7. **Dry-run it** on the machine before cutting.
 
 Debugging: add `warning(...)` calls to see values; they appear with the program. `--ir

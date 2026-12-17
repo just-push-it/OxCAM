@@ -473,3 +473,118 @@ export default class {
     CHECK_THAT(errorOf([&] { (void)runText(script); }),
                ContainsSubstring("out.line: the text has a line break"));
 }
+
+TEST_CASE("a manifest's description and control are read, and the source is kept",
+          "[post][manifest]") {
+    const std::string source = R"js(
+export const manifest = {
+  id: "described", name: "Described", version: "1.0.0", engine: 1, machines: ["mill3"],
+  description: "For the shop's VMC", control: "Fanuc-style",
+};
+export const options = [];
+export default class {}
+)js";
+    const PostScript post = load(source);
+    CHECK(post.manifest().description == "For the shop's VMC");
+    CHECK(post.manifest().control == "Fanuc-style");
+    CHECK(post.source() == source);
+    CHECK(load(postSource("export default class {}")).manifest().description.empty());
+}
+
+TEST_CASE("withIdAndName changes only the manifest's id and name", "[post][manifest]") {
+    const std::string source = R"js(// id: "comment-id", name: "comment"
+import { FanucMill } from "oxcam:fanuc";
+const other = { id: "not-this", name: "Nor this" };
+export const manifest = {
+  // name: "a comment"
+  workOffsets: [{ from: 1, to: 6, code: "G{}", start: 54, name: "Standard" }],
+  id: 'old-id',
+  version: "1.0.0", engine: 1, machines: ["mill3"],
+  name:
+    "Old \"name\"",
+};
+export const options = [{ id: "keep", label: "Keep", type: "bool", default: true }];
+export default class extends FanucMill {}
+)js";
+    const std::string renamed = withIdAndName(source, "new-id", "New \"one\" \\ here");
+    std::string expected = source;
+    expected.replace(expected.find("'old-id'"), 8, "'new-id'");
+    const std::string oldName = R"("Old \"name\"")";
+    expected.replace(expected.find(oldName), oldName.size(), R"("New \"one\" \\ here")");
+    CHECK(renamed == expected);
+    const PostScript post = load(renamed);
+    CHECK(post.manifest().id == "new-id");
+    CHECK(post.manifest().name == "New \"one\" \\ here");
+    CHECK(post.options().at(0).id == "keep");
+
+    // Every built-in post can be copied this way.
+    for (const std::string& id : builtinPostIds()) {
+        const PostScript copy =
+            load(withIdAndName(builtinPost(id).source(), id + "-copy", "My copy"));
+        CHECK(copy.manifest().id == id + "-copy");
+        CHECK(copy.manifest().name == "My copy");
+    }
+
+    CHECK_THROWS_WITH(withIdAndName("export default class {}", "a", "b"),
+                      ContainsSubstring("export const manifest"));
+    CHECK_THROWS_WITH(withIdAndName("export const manifest = { id: ID, name: \"x\" };", "a", "b"),
+                      ContainsSubstring("no id:"));
+    CHECK_THROWS_WITH(withIdAndName("export const manifest = { id: \"x\" };", "a", "b"),
+                      ContainsSubstring("no name:"));
+    // A value that only starts with a string is not one OxCAM can change.
+    CHECK_THROWS_WITH(
+        withIdAndName("export const manifest = { id: \"x\" + \"-y\", name: \"n\" };", "a", "b"),
+        ContainsSubstring("no id:"));
+    CHECK_THROWS_WITH(
+        withIdAndName("export const manifest = { id: \"x\", name: \"n\".trim() };", "a", "b"),
+        ContainsSubstring("no name:"));
+    // A string followed by a comment is still the whole value.
+    CHECK(withIdAndName("export const manifest = { id: \"x\" /* id */, name: \"n\" // name\n};",
+                        "a", "b") ==
+          "export const manifest = { id: \"a\" /* id */, name: \"b\" // name\n};");
+
+    // The declaration in a comment or a string is not the manifest.
+    const std::string commented =
+        R"js(// export const manifest = { id: "example", name: "Example" };
+/* export const manifest = { id: "block", name: "Block" }; */
+const text = "export const manifest = { id: 'quoted', name: 'Quoted' }";
+export   const manifest =
+  { id: "real", name: "Real" };
+)js";
+    std::string commentedExpected = commented;
+    commentedExpected.replace(commentedExpected.find("\"real\""), 6, "\"new\"");
+    commentedExpected.replace(commentedExpected.find("\"Real\""), 6, "\"New\"");
+    CHECK(withIdAndName(commented, "new", "New") == commentedExpected);
+    CHECK_THROWS_WITH(
+        withIdAndName("// export const manifest = { id: \"x\", name: \"n\" };\n", "a", "b"),
+        ContainsSubstring("export const manifest"));
+
+    // Nor is one in a regular expression; a division is still one.
+    const std::string regex =
+        R"js(const pattern = /export const manifest = { id: "decoy", name: "Decoy" }/g;
+const half = 4 / 2, quarter = half / 2;
+const inClass = /[/]export const manifest = { id: "class", name: "Class" }/;
+export const manifest = { id: "real", name: "Real", match: /id: "x"/ };
+)js";
+    std::string regexExpected = regex;
+    regexExpected.replace(regexExpected.find("\"real\""), 6, "\"new\"");
+    regexExpected.replace(regexExpected.find("\"Real\""), 6, "\"New\"");
+    CHECK(withIdAndName(regex, "new", "New") == regexExpected);
+
+    // An id or name set more than once, or that a spread may set, is not changed.
+    CHECK_THROWS_WITH(withIdAndName("export const manifest = { id: \"first\", name: \"n\", "
+                                    "id: \"actual\" };",
+                                    "a", "b"),
+                      ContainsSubstring("sets its id more than once"));
+    CHECK_THROWS_WITH(withIdAndName("export const manifest = { id: \"x\", name: \"n\", "
+                                    "\"name\": \"actual\" };",
+                                    "a", "b"),
+                      ContainsSubstring("sets its name more than once"));
+    CHECK_THROWS_WITH(withIdAndName("export const manifest = { id: \"x\", name: \"n\", "
+                                    "...base };",
+                                    "a", "b"),
+                      ContainsSubstring("spread"));
+    // A spread inside a property's value is no spread of the manifest's.
+    CHECK(withIdAndName("export const manifest = { id: \"x\", name: \"n\", m: [...a] };", "a",
+                        "b") == "export const manifest = { id: \"a\", name: \"b\", m: [...a] };");
+}

@@ -73,6 +73,7 @@ private:
     QCheckBox* updates_ = nullptr;
     QCheckBox* agents_ = nullptr;
     QCheckBox* orientView_ = nullptr;
+    QLineEdit* postEditor_ = nullptr;
     QComboBox* orbit_ = nullptr;
 
     // Keyboard shortcuts: the bindings as edited (nullopt: the command's defaults).
