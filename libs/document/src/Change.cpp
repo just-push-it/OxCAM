@@ -23,6 +23,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -304,7 +305,8 @@ void applyChange(Document& doc, const std::string& label,
                 uuidKey<WorkholdingTemplate>,
                 [](const WorkholdingTemplate& w) { return toJson(w); }, exec, &removes);
             if (after.name != before.name || after.displayUnit != before.displayUnit ||
-                after.notes != before.notes) {
+                after.notes != before.notes || after.part != before.part ||
+                after.material != before.material || after.programmer != before.programmer) {
                 Json args = Json::object();
                 if (after.name != before.name) {
                     args["name"] = after.name;
@@ -314,6 +316,14 @@ void applyChange(Document& doc, const std::string& label,
                 }
                 if (after.notes != before.notes) {
                     args["notes"] = after.notes;
+                }
+                for (const auto& [key, a, b] :
+                     {std::tuple{"part", &after.part, &before.part},
+                      std::tuple{"material", &after.material, &before.material},
+                      std::tuple{"programmer", &after.programmer, &before.programmer}}) {
+                    if (*a != *b) {
+                        args[key] = *a;
+                    }
                 }
                 exec("project.set", args);
             }

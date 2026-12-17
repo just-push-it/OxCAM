@@ -94,6 +94,7 @@ public:
     void showSnippetLibrary();
     /// Libraries > Posts (#262).
     void showPostsLibrary();
+    void exportSetupSheet();
     /// Places a setup's work on its machine (the current setup when unset), in this window: the
     /// placement panel takes the properties' place and the view shows the machine until Done
     /// (the change committed) or Cancel.

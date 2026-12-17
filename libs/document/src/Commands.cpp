@@ -179,12 +179,18 @@ std::vector<Arg> with(std::vector<Arg> front, const std::vector<Arg>& more) {
 
 void addEdits(std::vector<Entry>& r) {
     namespace e = edits;
-    addEdit(r, "project.set", "Edit project", "Sets the project's name, display unit or notes.",
-            {arg("name", ArgType::String, false, "The project's name."),
-             arg("display_unit", ArgType::String, false, "The unit the GUI shows lengths in.",
-                 {"mm", "in"}),
-             arg("notes", ArgType::String, false, "Notes kept with the project.")},
-            e::projectSet);
+    addEdit(
+        r, "project.set", "Edit project",
+        "Sets the project's name, display unit, notes, part, material or programmer.",
+        {arg("name", ArgType::String, false, "The project's name."),
+         arg("display_unit", ArgType::String, false, "The unit the GUI shows lengths in.",
+             {"mm", "in"}),
+         arg("notes", ArgType::String, false, "Notes kept with the project."),
+         arg("part", ArgType::String, false, "The part, as setup sheets show it."),
+         arg("material", ArgType::String, false, "The part's material, as setup sheets show it."),
+         arg("programmer", ArgType::String, false,
+             "Who programmed the project, as setup sheets show it.")},
+        e::projectSet);
     // Project variables (issue #302): names its operations' formulas use after '#'. Renaming
     // or deleting one leaves the formulas that use it as they are, with their fields' problem.
     const std::string valueHelp =

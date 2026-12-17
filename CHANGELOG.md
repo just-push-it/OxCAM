@@ -57,6 +57,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Setup sheets** (#308). **File > Export Setup Sheet** writes a PDF or HTML sheet for the shop
+  floor: the project's part, material and programmer (new fields on the project's page), each
+  setup's program, machine, work offset, stock, workholding and pictures, its tools, and its
+  operations with the speeds and feeds they run at and their times. The sheet is made by a
+  JavaScript generator; copy the built-in one in **Libraries > Setup Sheets** to make your own
+  ([docs/setup-sheets](docs/setup-sheets/README.md))
 - **Project variables for formulas** (#302). A project keeps its own variables, a name and a
   value each, that its operations' formulas use like the built-in ones (`#wall * 2`), listed by
   `#` with their values. Press Enter on a formula with a variable the project does not have, and

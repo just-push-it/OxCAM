@@ -551,6 +551,14 @@ post::PostScript postFor(const Project& project, const Setup& setup,
     return defaultPostFor(machine);
 }
 
+std::string programName(const Project& project, const Setup& setup) {
+    return fmt::format("{} {}", project.name, setup.name);
+}
+
+int programNumber(std::size_t setupIndex) {
+    return 1000 + static_cast<int>(setupIndex);
+}
+
 LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine::Machine& machine,
                         const post::LowerOptions& options, CancelToken& cancel,
                         ProgressSink& progress, const std::vector<Uuid>& only) {
@@ -871,12 +879,12 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
     }
     // Each phase at a fraction above the last one's: progress notifications must always rise.
     progress.report(0.98, "Lowering the program");
-    const std::string programName = fmt::format("{} {}", project.name, setup->name);
     // What the machine says of its moves, wherever a setup is lowered (DL-0067).
     post::LowerOptions lowerOptions = options;
     lowerOptions.indexAtHome = machine.lathe && machine.lathe->turret.indexAtHome;
     lowerOptions.latheApproach = machine.isLathe();
-    out.program = post::lower(jobs, programName, 1000 + static_cast<int>(setupIndex), lowerOptions);
+    out.program =
+        post::lower(jobs, programName(project, *setup), programNumber(setupIndex), lowerOptions);
     out.program.project = project.name;
     out.program.setup = setup->name;
     out.program.time = utcNow();

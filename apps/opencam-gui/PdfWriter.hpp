@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// HTML to PDF with Qt's text engine (QTextDocument and QPdfWriter, ADR-0012): the HTML subset
+// QTextDocument supports, its images given as resources. Setup sheets write their PDF with it;
+// it knows nothing of them, so other documents (inspection reports, #307) can too.
+
+#pragma once
+
+#include <QImage>
+#include <QPageLayout>
+#include <QPageSize>
+#include <QString>
+#include <QUrl>
+#include <utility>
+#include <vector>
+
+namespace ocam::gui {
+
+struct PdfPage {
+    QPageSize size = defaultSize();
+    QPageLayout::Orientation orientation = QPageLayout::Portrait;
+    double marginMm = 12.0;
+
+    /// Letter where the system's locale measures in US units, else A4.
+    static QPageSize defaultSize();
+};
+
+/// An image of the HTML, by the URL its <img src> gives.
+using HtmlImage = std::pair<QUrl, QImage>;
+
+/// Lays out `html` on pages of `page` and writes them to `path`. Throws ocam::Error(Io) when the
+/// file cannot be written.
+void writeHtmlPdf(const QString& path, const QString& html, const std::vector<HtmlImage>& images,
+                  const PdfPage& page);
+
+/// `html` with each image's URL replaced by a data: URL of its PNG, so the file stands alone.
+/// Longer URLs first, so that one URL that starts another does not replace part of it.
+QString withDataUrls(QString html, const std::vector<HtmlImage>& images);
+
+} // namespace ocam::gui

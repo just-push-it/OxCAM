@@ -44,7 +44,10 @@ server renders), and writes the file on the window's thread.
 `libs/post/src/Sandbox.hpp` holds the class that was private to `Engine.cpp`: the runtime with the
 counted heap, the bare context, the stack limit, the interrupt handler (cancel token and load
 deadline), module evaluation, JSON in and out, error descriptions with the file, line and column.
-What differs between the two kinds of program is a `SandboxKind`:
+`detail::Sandbox` is abstract: `PostSandbox` (Engine.cpp) and `SheetSandbox`
+(SheetGenerator.cpp) derive from it and say which modules a program can import and how each is
+made (`importable`, `loadModule`); `SandboxWords` gives the messages their nouns ("post",
+"setup sheet generator"). What differs:
 
 | | Posts | Generators |
 |---|---|---|
@@ -62,7 +65,7 @@ What differs between the two kinds of program is a `SandboxKind`:
 the default export is a function. An `engine` above `kSheetEngineVersion` is refused with both
 versions.
 
-`run(data, check, cancel)` evaluates the module again in a fresh runtime, turns `data` into a
+`run(data, cancel, check)` evaluates the module again in a fresh runtime, turns `data` into a
 JavaScript object and freezes it to the bottom (a depth-first walk calling `Object.freeze`), calls
 the default export with it, and requires a string back. It returns `SheetResult{html, pictures,
 warnings}`.
@@ -145,14 +148,17 @@ None.
   - `escape()` replaces the five characters;
   - a folder of generators loads, a broken file is a problem, built-in ids are reserved.
 - **Data** (`tests/unit/document/SetupSheetTest.cpp`, `[setup-sheet]`):
-  - on the fixture projects, each operation's spindle speed and feeds equal its toolpath's
-    (what the post receives), and their texts the rounding above;
+  - an operation's spindle speed and cut feed equal its toolpath's (what the post receives), and
+    their texts the rounding above;
   - an inch project gives inch values;
-  - tools in order of first use, each with its operations; times and totals add up;
+  - tools in order of first use, each with its operations; an operation turned off has no time
+    and uses no tool; times add up to the setup's;
   - the project's part, material and programmer round-trip through the file.
-- **Default generator**: runs on every fixture project without errors (the same test file).
-- **GUI** (`oxcam-gui-test --setup-sheet-test`): File ▸ Export Setup Sheet writes a PDF and an HTML
-  file of a fixture project with the default generator; the HTML has every picture embedded.
+- **Default generator**: runs on a generated project without errors or warnings, asks for its two
+  pictures and writes the project's fields and the speeds' texts (the same test file).
+- **GUI** (`oxcam-gui-test --setup-sheet-test`, `gui.setup_sheet`): the export's writer makes a PDF
+  and an HTML file of the sample project with the default generator; the PDF is one, with its
+  pictures, and the HTML has the project's name and part and every picture embedded.
 
 ## Known limitations
 
@@ -160,5 +166,6 @@ None.
 - No generator options, no per-setup sheets: one sheet of the whole project per export.
 - Pictures are drawn as the render command draws them: no annotations, no dimensions.
 - The CLI, MCP and Python cannot export setup sheets yet.
-- Libraries ▸ Setup Sheets has no in-app editor, rename, import or export (the posts manager's);
-  generators are edited in the external editor.
+- Libraries ▸ Setup Sheets has no in-app editor, rename, import or export (the posts manager's),
+  and does not watch its folder: generators are edited in the external editor and the list is
+  read when the dialog opens and after its own changes.
