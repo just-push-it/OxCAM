@@ -5256,7 +5256,9 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         }
     }
     // Rest machining depends on every earlier operation of the setup (and their tools). So do
-    // holes on a lathe; turning there depends on the earlier holes (latheStockBefore).
+    // holes, wrapped operations and turning with a Z range on a lathe, which work on the stock
+    // the earlier operations leave; other turning depends on the earlier holes
+    // (latheStockBefore).
     const bool rest = restRequested(op);
     // Asked for what is shown as well: without a machine, generating is what refuses.
     const machine::Machine* onMachine = findMachineFor(p, setup);
@@ -5267,9 +5269,9 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             if (other.id == op.id) {
                 break;
             }
-            if (rest || isHoleOperation(op.type) || isHoleOperation(other.type) ||
-                strategies::turnHasZRange(op.type, op.parameters) || op.type == "bar_pull" ||
-                other.type == "bar_pull") {
+            if (rest || isHoleOperation(op.type) || isWrapped(op.type) ||
+                isHoleOperation(other.type) || strategies::turnHasZRange(op.type, op.parameters) ||
+                op.type == "bar_pull" || other.type == "bar_pull") {
                 ops.push_back(other);
             }
         }

@@ -54,6 +54,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   after raw G-code too. The safe start after raw code selects G99, but the post still took feeds
   to be per minute, so the next such move left out its G98 and its per-minute feed ran as a feed
   per revolution
+- A wrapped pocket or contour on a lathe generates anew when an earlier operation of its setup
+  changes: it kept the toolpath it had cut from the stock as it was (#305)
 
 ### UX Improvements
 
