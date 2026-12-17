@@ -22,10 +22,12 @@
 #include <ocam/tooling/TurningHolder.hpp>
 
 #include <fmt/format.h>
+#include <tbb/parallel_for.h>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace ocam::document {
 namespace {
@@ -144,6 +146,57 @@ std::vector<sim::IntervalList> moveChamfered(const SetupSimulation& source,
     return out;
 }
 
+/// An area of the lathe plane (u = Z, v = radius) revolved about the setup's Z axis: its Z spans
+/// at a radius, from its outlines tessellated once.
+class RevolvedBand {
+public:
+    explicit RevolvedBand(const geom2d::Regions& area) {
+        for (const geom2d::Region& r : area) {
+            add(r.outer);
+            for (const geom2d::Polyline& hole : r.holes) {
+                add(hole);
+            }
+        }
+    }
+    bool empty() const noexcept { return edges_.empty(); }
+    /// Where the area is at `radius` (even-odd: its regions do not overlap).
+    sim::IntervalList at(double radius) const {
+        sim::IntervalList out;
+        if (edges_.empty() || radius < rMin_ || radius > rMax_) {
+            return out;
+        }
+        std::vector<double> zs;
+        for (const auto& [a, b] : edges_) {
+            // Half open in v, as Polyline::contains counts crossings.
+            if ((a.y() <= radius) != (b.y() <= radius)) {
+                zs.push_back(a.x() + (radius - a.y()) * (b.x() - a.x()) / (b.y() - a.y()));
+            }
+        }
+        std::sort(zs.begin(), zs.end());
+        for (std::size_t k = 0; k + 1 < zs.size(); k += 2) {
+            out.push_back({static_cast<float>(zs[k]), static_cast<float>(zs[k + 1])});
+        }
+        return out;
+    }
+
+private:
+    void add(const geom2d::Polyline& loop) {
+        const std::vector<Vec2> pts = loop.discretize(1e-4); // Region::contains's tolerance
+        for (std::size_t k = 0; k < pts.size(); ++k) {
+            const Vec2& a = pts[k];
+            const Vec2& b = pts[(k + 1) % pts.size()];
+            rMin_ = std::min(rMin_, a.y());
+            rMax_ = std::max(rMax_, a.y());
+            if (a.y() != b.y()) {
+                edges_.emplace_back(a, b);
+            }
+        }
+    }
+    std::vector<std::pair<Vec2, Vec2>> edges_;
+    double rMin_ = std::numeric_limits<double>::infinity();
+    double rMax_ = -std::numeric_limits<double>::infinity();
+};
+
 /// The setup's chamfered material (SetupSimulation::chamfered): the stock's from earlier setups
 /// and what each chamfer operation removed near its edges (within its width, a ray spacing
 /// and the tolerance, down to its depth), each thread mill in its thread's cylinder (#243), and
@@ -211,15 +264,8 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
             std::vector<std::vector<Vec3>> lines;
             double reach = 0.0;
             geom3d::Aabb3 near; ///< The lines' box grown by the reach.
-            /// A lathe's threading: the area in the lathe plane, about the setup's Z axis.
-            geom2d::Regions revolved;
             bool contains(const Vec3& p) const {
                 const Vec3 q = toZone * p;
-                if (!revolved.empty()) {
-                    const Vec2 uv(q.z(), q.head<2>().norm());
-                    return std::any_of(revolved.begin(), revolved.end(),
-                                       [&](const geom2d::Region& r) { return r.contains(uv); });
-                }
                 if (!lines.empty()) {
                     return near.contains(q) &&
                            std::any_of(lines.begin(), lines.end(),
@@ -273,19 +319,16 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
             }
             bands.push_back(std::move(b));
         }
-        if (!threaded.empty()) {
-            Band b{{}, 0.0, 0.0, Transform3::Identity(), false};
-            b.revolved = std::move(threaded);
-            bands.push_back(std::move(b));
-        }
+        const RevolvedBand turned(threaded);
         // Along a ray across a turned zone: samples a fraction of a spacing apart.
         const double step = grid.spacing() / 4.0;
         if (out.size() != count) {
             out.assign(count, {});
         }
         constexpr int T = sim::DexelGrid::kTile;
-        // Only the tiles the chamfer changed: few.
-        for (int tj = 0; tj < after.tileRows(); ++tj) {
+        // Only the tiles the operation changed: few for a chamfer, a thread's whole length for a
+        // lathe's threading. Each ray's list is its own: the tile rows go in parallel.
+        tbb::parallel_for(0, after.tileRows(), [&](int tj) {
             for (int ti = 0; ti < after.tileColumns(); ++ti) {
                 if (after.tileId(ti, tj) == before.tileId(ti, tj)) {
                     continue;
@@ -306,6 +349,13 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
                         sim::IntervalList& list =
                             out[static_cast<std::size_t>(j) * static_cast<std::size_t>(grid.nu()) +
                                 static_cast<std::size_t>(i)];
+                        if (!turned.empty()) {
+                            // A Z ray keeps its radius: the band's Z spans there, exactly.
+                            sim::IntervalList span = turned.at(p.norm());
+                            if (!span.empty()) {
+                                list = sim::unite(list, sim::intersect(removed, span));
+                            }
+                        }
                         for (const Band& b : bands) {
                             sim::IntervalList span;
                             if (b.upright) {
@@ -345,7 +395,7 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
                     }
                 }
             }
-        }
+        });
     }
     return out;
 }
