@@ -108,7 +108,7 @@ TEST_CASE("4-axis program with machine positions and inverse-time feeds", "[post
     CHECK_THAT(gcode, ContainsSubstring("Z18."));
 
     machine::IndexAngles home;
-    BackplotOptions bo;
+    BackplotOptions bo = readingOf(mill());
     bo.machine = &m4;
     const BackplotResult plotted = backplot(gcode, bo);
     double dev = 0.0;
@@ -151,7 +151,7 @@ TEST_CASE("5-axis program with tool centre point control", "[post][multiaxis]") 
     const auto c = gcode.rfind(" C");
     REQUIRE(c != std::string::npos);
 
-    BackplotOptions bo;
+    BackplotOptions bo = readingOf(mill());
     bo.machine = &m5;
     double dev = 0.0;
     CHECK(compareBackplot({solved.path}, backplot(gcode, bo).path, 2e-3, &dev).value_or("") == "");
@@ -215,7 +215,7 @@ TEST_CASE("Haas-style post: simultaneous 4- and 5-axis without tool centre point
         // Positioning moves of the toolpath take the time set: 1 s, F60.
         CHECK_THAT(gcode, ContainsSubstring(" F60."));
 
-        BackplotOptions bo;
+        BackplotOptions bo = readingOf(haas);
         bo.machine = &m;
         const BackplotResult plotted = backplot(gcode, bo);
         CHECK(plotted.warnings.empty());

@@ -5,6 +5,7 @@
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
+#include <ocam/post/PostFolder.hpp>
 
 #include <fmt/format.h>
 
@@ -33,31 +34,71 @@ std::filesystem::path PostLibrary::folder() {
     return path;
 }
 
+namespace {
+
+std::string pathText(const std::filesystem::path& p) {
+    const std::u8string u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
+
+/// The library's posts as load() takes them (post::loadPostFolder, then post::dropBuiltinIds),
+/// with the sentence of each file that it leaves out.
+std::vector<post::PostFile> loadFolder(const std::filesystem::path& folder,
+                                       std::vector<std::string>& problems) {
+    std::vector<post::PostFile> files;
+    try {
+        files = post::loadPostFolder(folder, &problems);
+        // Built-in ids are reserved: a library post never replaces a built-in one (#261).
+        post::dropBuiltinIds(files, &problems);
+    } catch (const Error& e) {
+        // Nothing unchecked: a post whose id could not be checked against the built-in ones
+        // might take a built-in's place.
+        problems.push_back(e.what());
+        files.clear();
+    }
+    return files;
+}
+
+} // namespace
+
 std::vector<PostLibrary::File> PostLibrary::scan() {
+    const std::filesystem::path dir = folder();
+    std::vector<std::string> problems;
+    std::vector<post::PostFile> loaded = loadFolder(dir, problems);
     std::vector<File> out;
     std::error_code ec;
-    for (const auto& item : std::filesystem::directory_iterator(folder(), ec)) {
-        if (!item.is_regular_file() || item.path().extension() != ".js") {
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code entry;
+        if (it->path().extension() != ".js" || !it->is_regular_file(entry)) {
             continue;
         }
         File file;
-        file.file = item.path();
+        file.file = it->path();
+        const auto taken = std::ranges::find(loaded, file.file, &post::PostFile::file);
+        if (taken != loaded.end()) {
+            file.source = std::move(taken->source);
+            file.post = std::move(taken->post);
+            out.push_back(std::move(file));
+            continue;
+        }
+        // Left out by load(): its sentence, without the path it starts with.
+        const std::string prefix = pathText(file.file) + ": ";
+        const auto said = std::ranges::find_if(
+            problems, [&](const std::string& p) { return p.starts_with(prefix); });
+        file.error = said != problems.end() ? said->substr(prefix.size())
+                     : !problems.empty()    ? problems.back()
+                                            : std::string("it is not loaded");
         try {
-            const std::u8string name = item.path().filename().u8string();
-            file.source = readFileBytes(item.path());
+            file.source = readFileBytes(file.file);
             CancelToken cancel;
+            const std::u8string name = file.file.filename().u8string();
             file.post =
                 post::PostScript::load(file.source, std::string(name.begin(), name.end()), cancel);
-            const std::string& id = file.post->manifest().id;
             const std::vector<std::string> builtins = post::builtinPostIds();
-            if (std::ranges::find(builtins, id) != builtins.end()) {
-                file.builtinId = true;
-                file.error = fmt::format("{}: its id '{}' is a built-in post's: give the post "
-                                         "another id in its manifest",
-                                         std::string(name.begin(), name.end()), id);
-            }
-        } catch (const Error& e) {
-            file.error = e.what();
+            file.builtinId =
+                std::ranges::find(builtins, file.post->manifest().id) != builtins.end();
+        } catch (const Error&) {
+            // Its error is load()'s, above.
         }
         out.push_back(std::move(file));
     }
@@ -67,13 +108,14 @@ std::vector<PostLibrary::File> PostLibrary::scan() {
 }
 
 std::vector<PostLibrary::Entry> PostLibrary::load(std::vector<std::string>* problems) {
+    std::vector<std::string> found;
+    std::vector<post::PostFile> files = loadFolder(folder(), found);
+    if (problems) {
+        problems->insert(problems->end(), found.begin(), found.end());
+    }
     std::vector<Entry> out;
-    for (File& file : scan()) {
-        if (file.post && file.error.empty()) {
-            out.push_back({std::move(*file.post), std::move(file.source), file.file});
-        } else if (problems) {
-            problems->push_back(file.error);
-        }
+    for (post::PostFile& f : files) {
+        out.push_back({std::move(f.post), std::move(f.source), std::move(f.file)});
     }
     std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) {
         return a.post.manifest().name < b.post.manifest().name;

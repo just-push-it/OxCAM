@@ -595,9 +595,8 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
         r.json["output"] = args.output;
     }
     if (args.verify) {
-        // The post says which back-plot dialect reads its output, if any.
-        const auto& dialect = script.manifest().verify;
-        if (!dialect) {
+        // The post says how its output is read back (its dialect), if it does.
+        if (!out.backplot) {
             logError("{} declares no back-plot dialect: its output cannot be verified",
                      script.name());
             r.exitCode = kExitProblems;
@@ -606,11 +605,9 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
             return r;
         }
         progress.report(0.92, "Checking the program against the toolpaths");
-        const bool lathe = *dialect == "fanuc-lathe";
-        post::BackplotOptions plotOptions;
-        plotOptions.lathe = lathe;
+        post::BackplotOptions plotOptions = *out.backplot;
         plotOptions.machine = &machine; // rotary words give the tool axis
-        plotOptions.skip = out.rawText; // G-code inserts' own code: the user's (DL-0122)
+        const bool lathe = plotOptions.lathe;
         const auto plotted = post::backplot(out.gcode, plotOptions);
         double deviation = 0.0;
         // Lathe feeds per revolution at constant surface speed have no rpm to compare against.
@@ -770,8 +767,20 @@ Report projectSimulate(const document::Document& doc, const SimulateArgs& args,
     return r;
 }
 
-Report backplotFile(const std::string& file) {
-    const auto result = post::backplot(readFileBytes(pathFromUtf8(file)));
+Report backplotFile(const std::string& file, const std::string& postName) {
+    std::optional<post::PostScript> loaded;
+    if (postName.ends_with(".js") || std::filesystem::exists(pathFromUtf8(postName))) {
+        CancelToken cancel;
+        const std::filesystem::path path = pathFromUtf8(postName);
+        loaded = post::PostScript::load(readFileBytes(path), utf8(path.filename()), cancel);
+    }
+    const post::PostScript& script = loaded ? *loaded : post::builtinPost(postName);
+    const auto options = post::backplotOptionsFor(script.manifest(), nullptr);
+    if (!options) {
+        return refused(
+            fmt::format("{} declares no back-plot dialect: it cannot read G-code", script.name()));
+    }
+    const auto result = post::backplot(readFileBytes(pathFromUtf8(file)), *options);
     const auto stats = toolpath::computeStats(result.path);
     for (const auto& w : result.warnings) {
         logWarn("{}", w);

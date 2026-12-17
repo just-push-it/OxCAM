@@ -4,7 +4,8 @@
 // oxcam:fanuc: generic Fanuc-style base posts (DL-0039). A machine's post imports one, changes
 // its settings in its constructor, and overrides the handlers that differ:
 //
-//   import { FanucMill } from "oxcam:fanuc";
+//   import { FanucMill, millVerify } from "oxcam:fanuc";
+//   export const manifest = { ..., verify: millVerify };
 //   export default class extends FanucMill {
 //     constructor(context) { super(context); this.safeStart = "G17 G21 G40 G49 G80 G90"; }
 //   }
@@ -14,6 +15,88 @@
 // (syntax facts only).
 
 import { number, word, out, warning, error } from "oxcam:post";
+
+// -- How the programs are read back (a manifest's `verify`, docs/posts/writing-posts.md) ----------
+// Each G code the control takes and what it means to the back-plot that verifies a program
+// against its toolpaths. A post exports one in its manifest, changed by verifyDialect where its
+// control differs:
+//
+//   verify: verifyDialect(latheVerify, { codes: { "95": { with: "Z", then: "tap", else: null } } }),
+
+// What a Fanuc-style mill and lathe have alike.
+const COMMON_CODES = {
+  "0": "rapid", "1": "linear", "2": "arc_cw", "3": "arc_ccw", "4": "dwell",
+  "17": "plane_xy", "18": "plane_zx", "19": "plane_yz", "20": "inch", "21": "mm",
+  "28": "machine_position", "53": "machine_position",
+  "40": "comp_off", "41": "comp_left", "42": "comp_right",
+  "43": "ignore", "43.4": "ignore", "49": "ignore",
+  "54": "ignore", "55": "ignore", "56": "ignore", "57": "ignore", "58": "ignore", "59": "ignore",
+  "54.1": "ignore",
+  "73": "chip_break", "80": "cycle_cancel", "81": "drill", "82": "drill_dwell", "83": "peck",
+  "84": "tap", "85": "bore", "86": "bore_stop", "89": "bore_dwell",
+  "90": "absolute", "91": "incremental", "93": "inverse_time",
+};
+
+/// A Fanuc-style mill: G98/G99 the canned cycles' return, G94/G95 feed per minute/revolution.
+export const millVerify = {
+  diameter: false,
+  toolWord: false,
+  codes: {
+    ...COMMON_CODES,
+    "74": "tap_left", "76": "fine_bore",
+    "94": "feed_per_minute", "95": "feed_per_rev",
+    "98": "return_initial", "99": "return_r",
+  },
+};
+
+/// A Fanuc-style lathe (G code system A): X a diameter, T0101 a tool change, G98/G99 feed per
+/// minute/revolution, G32 threads, G50 the spindle limit, G96/G97 surface speed/rpm, G88 a tap
+/// across the part, G7.1 cylindrical and G12.1/G13.1 polar interpolation. G74 and G76 are lathe
+/// cycles the post does not write.
+export const latheVerify = {
+  diameter: true,
+  toolWord: true,
+  codes: {
+    ...COMMON_CODES,
+    "74": "ignore", "76": "ignore",
+    "94": "inverse_time_off",
+    "32": "thread", "50": "spindle_limit", "96": "surface_speed", "97": "ignore",
+    "98": "feed_per_minute", "99": "feed_per_rev",
+    "88": "tap_radial", "7.1": "cylindrical",
+    "12.1": ["polar", "polar_c_is_y"], "13.1": ["polar_off", "plane_zx"],
+  },
+};
+
+// One spelling of each code, so "G1", "1" and "01" change the same rule: the number as JavaScript
+// writes it ("12.1"), or the key as it is when it is not a number (the reader reports it).
+function codeKeys(codes = {}) {
+  const out = {};
+  for (const [key, value] of Object.entries(codes)) {
+    const number = String(key).replace(/^[Gg]/, "");
+    out[/^\d+(\.\d+)?$/.test(number) ? String(Number(number)) : key] = value;
+  }
+  return out;
+}
+
+/// `base` with `changes`: `diameter` and `toolWord` as `changes` gives them, and its `codes` over
+/// the base's (a code set to null is taken out). "G1", "1" and "01" are the same code.
+export function verifyDialect(base, changes = {}) {
+  return { ...base, ...changes, codes: { ...codeKeys(base.codes), ...codeKeys(changes.codes) } };
+}
+
+/// The Fanuc-style lathe with the codes live tooling options are often set to, which code set A
+/// leaves free: G95 with a Z a live tap along Z (feed per revolution without one), G186 and G184
+/// taps along Z, G195/G196 live taps across the part, G107 cylindrical interpolation (Y a length
+/// on a cylinder of radius R) and G112/G113 polar interpolation (X a radius). The generic lathe's,
+/// and what "fanuc-lathe" means in an older manifest.
+export const latheLiveVerify = verifyDialect(latheVerify, {
+  codes: {
+    "95": { with: "Z", then: "tap", else: "feed_per_rev" },
+    "186": "tap", "184": "tap", "195": "tap_radial", "196": "tap_radial",
+    "107": "cylindrical_y",
+    "112": ["polar", "polar_x_radius"], "113": "polar_off",
+  },
+});
 
 const CYCLE_CODES = {
   drill: "G81", dwell: "G82", peck: "G83", chip_break: "G73", tap: "G84", tap_left: "G74",

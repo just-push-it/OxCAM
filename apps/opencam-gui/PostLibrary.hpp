@@ -29,8 +29,9 @@ public:
         std::string source; ///< The file's text, as a project copies it.
         std::filesystem::path file;
     };
-    /// Every post file in the folder that loads, by name. Files that do not load, and files
-    /// with a built-in post's id, are reported in `problems` (one sentence each) and skipped.
+    /// Every post file in the folder that loads, by name (post::loadPostFolder). Files that do not
+    /// load, and posts whose id is a built-in post's (built-in ids are reserved), are reported in
+    /// `problems` (one sentence each) and skipped.
     static std::vector<Entry> load(std::vector<std::string>* problems = nullptr);
 
     /// One post file of the folder, whether it loads or not (Libraries > Posts lists both).
@@ -43,7 +44,8 @@ public:
         std::string error;                    ///< Why it is not loaded; empty when it is.
         bool builtinId = false;               ///< Not loaded: it has a built-in post's id.
     };
-    /// Every .js file in the folder, by file name.
+    /// Every .js file in the folder, by file name: those load() takes with their post, the others
+    /// with its reason for leaving them out.
     static std::vector<File> scan();
 
     /// <folder>/<id>.js: the file of a new post.

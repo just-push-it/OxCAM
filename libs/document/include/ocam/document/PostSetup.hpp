@@ -34,6 +34,11 @@ struct PostOutput {
     /// Byte ranges of `gcode` the user's own G-code of G-code inserts takes, for
     /// post::BackplotOptions::skip.
     std::vector<std::pair<std::size_t, std::size_t>> rawText;
+    /// How `gcode` is read back to verify it (post::backplotOptionsFor, `skip` set to `rawText`):
+    /// the post's dialect, and whether the machine is a lathe; `machine` is left for the caller
+    /// to set (multi-axis tool axes). nullopt when the post declares no dialect, or when there is
+    /// no program.
+    std::optional<post::BackplotOptions> backplot;
 
     bool ok() const noexcept { return errors.empty(); }
 };

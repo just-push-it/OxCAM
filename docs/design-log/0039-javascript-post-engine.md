@@ -274,8 +274,9 @@ call with `super`. Until step 6 moves arc splitting into lowering, the base spli
 `maxArcSweep` itself, as the formatter does.
 
 The three built-in posts are subclasses with nothing to change but their manifests, in
-`data/posts/` and embedded in the binary (`post::builtinPost(id)`, `post::builtinPostIds()`), so
-headless runs and tests need no data folder:
+`data/posts/` (`post::builtinPost(id)`, `post::builtinPostIds()`). They were embedded in the
+binary, so headless runs and tests needed no data folder; since DL-0123 (#261) they are read from
+the installed data folder at run time:
 
 | Post | Machines | Declarations |
 |---|---|---|

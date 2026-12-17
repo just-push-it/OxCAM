@@ -7,7 +7,7 @@
 // machine builder, so they are options here, and are empty until you set them for your machine. A post for your control can give them.
 // Sources: ISO 6983-1; Fanuc-style lathe programming manuals (syntax facts only); DL-0022.
 
-import { FanucLathe } from "oxcam:fanuc";
+import { FanucLathe, latheLiveVerify } from "oxcam:fanuc";
 
 export const manifest = {
   id: "fanuc-generic-lathe",
@@ -22,7 +22,11 @@ export const manifest = {
   arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
   cycles: ["tap", "tap_left"],
   multiAxis: "tcp",
-  verify: "fanuc-lathe",
+  // Read back as a Fanuc-style lathe, plus the codes the live tap, left-hand tap, polar and
+  // cylindrical options are often set to (G95 with a Z, G184/G186, G195/G196, G107, G112/G113).
+  // The table is fixed: codes or letters set otherwise need a post of your own that declares them
+  // (docs/posts/writing-posts.md).
+  verify: latheLiveVerify,
   workOffsets: [{ from: 1, to: 6, code: "G{}", start: 54, name: "Standard" }],
   subSpindle: true,
 };

@@ -77,7 +77,7 @@ std::string postMill(const std::vector<PostJob>& jobs, const Json& options = Jso
 /// The program back-plots onto the toolpaths it came from.
 void checkBackplot(const std::string& text, const std::vector<PostJob>& jobs,
                    double tolerance = 1.5e-3) {
-    const BackplotResult plotted = backplot(text);
+    const BackplotResult plotted = backplot(text, readingOf(massoMill()));
     CHECK(plotted.warnings.empty());
     CHECK(compareBackplot(pathsOf(jobs), plotted.path, tolerance).value_or("") == "");
 }
@@ -103,7 +103,7 @@ TEST_CASE("the MASSO posts are built in and declare the control", "[post][builti
     CHECK_FALSE(mill.tcp); // no tool centre point control: machine positions
     CHECK(mill.machines ==
           std::vector<std::string>{"mill3", "mill4_a", "mill5_table_ac", "mill5_table_bc"});
-    CHECK(mill.verify == "fanuc-mill");
+    CHECK(mill.verify == builtinPost("fanuc-generic-mill").manifest().verify);
     // G81, G82 and G83 only.
     CHECK(lowerOptionsFor(mill).cycleTypes == std::vector{toolpath::CycleType::Drill,
                                                           toolpath::CycleType::Dwell,
@@ -116,7 +116,10 @@ TEST_CASE("the MASSO posts are built in and declare the control", "[post][builti
 
     const PostManifest& lathe = builtinPost("masso-g3-lathe").manifest();
     CHECK(lathe.machines == std::vector<std::string>{"lathe2"});
-    CHECK(lathe.verify == "fanuc-lathe");
+    REQUIRE(lathe.verify); // a Fanuc-style lathe, G94/G95 feed per minute/revolution
+    CHECK(lathe.verify->diameter);
+    CHECK(lathe.verify->codes.at(940).meanings == std::vector{GMeaning::FeedPerMinute});
+    CHECK(lathe.verify->codes.at(950).meanings == std::vector{GMeaning::FeedPerRev});
     CHECK(lowerOptionsFor(lathe).cycleTypes.empty()); // no lathe canned cycles
     CHECK(lastWorkOffset(lathe) == 6);
 }
@@ -335,7 +338,7 @@ TEST_CASE("MASSO mill: a rotary job as machine positions with inverse-time feeds
     // G30 leaves Z at its parking height: the table unwinds with Z home, then parks.
     CHECK(postMill({job}, {{"unwindRotary", true}, {"endPosition", "parking position (G30)"}}, &m4)
               .ends_with("\nG94\nG91 G28 Z0\nG91 G28 A0\nG90\nG30\nM30\n"));
-    BackplotOptions bo;
+    BackplotOptions bo = readingOf(massoMill());
     bo.machine = &m4;
     const BackplotResult plotted = backplot(text, bo);
     CHECK(compareBackplot({solved.path}, plotted.path, 2e-3).value_or("") == "");

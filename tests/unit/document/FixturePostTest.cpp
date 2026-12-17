@@ -101,9 +101,9 @@ std::set<std::string> comparePosts(const char* file, const post::PostScript* wit
             continue; // setups that cannot be posted
         }
         REQUIRE(script.manifest().verify);
-        const bool lathe = *script.manifest().verify == "fanuc-lathe";
-        post::BackplotOptions options;
-        options.lathe = lathe;
+        REQUIRE(out.backplot);
+        const bool lathe = machine.isLathe();
+        post::BackplotOptions options = *out.backplot;
         options.machine = &machine;
         const post::BackplotResult plotted = post::backplot(out.gcode, options);
         // 3 decimals: end points and arc centres within one and a half units.
@@ -334,7 +334,6 @@ MassoPosted massoPost(const char* file, const char* postId,
                       const std::vector<std::string>& skip = {}) {
     const Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / file);
     const post::PostScript& script = post::builtinPost(postId);
-    const bool lathe = *script.manifest().verify == "fanuc-lathe";
     MassoPosted result;
     for (const Setup& setup : doc.project().setups) {
         CAPTURE(file, setup.name);
@@ -364,8 +363,9 @@ MassoPosted massoPost(const char* file, const char* postId,
             result.errors.insert(result.errors.end(), out.errors.begin(), out.errors.end());
             continue;
         }
-        post::BackplotOptions options;
-        options.lathe = lathe;
+        const bool lathe = machine.isLathe();
+        REQUIRE(out.backplot);
+        post::BackplotOptions options = *out.backplot;
         options.machine = &machine;
         const post::BackplotResult plotted = post::backplot(out.gcode, options);
         CHECK(post::compareBackplot(out.toolpaths, plotted.path, 1.5e-3, nullptr, !lathe)

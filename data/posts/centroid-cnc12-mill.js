@@ -41,7 +41,7 @@
 //     cycle that sets a work offset is refused (oxcam:fanuc probing).
 
 import { out, number, error } from "oxcam:post";
-import { FanucMill, coolantsOf } from "oxcam:fanuc";
+import { FanucMill, coolantsOf, millVerify } from "oxcam:fanuc";
 
 export const manifest = {
   id: "centroid-cnc12-mill",
@@ -53,7 +53,7 @@ export const manifest = {
   arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
   cycles: ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "bore", "bore_dwell"],
   multiAxis: "machine",
-  verify: "fanuc-mill",
+  verify: millVerify,
   workOffsets: [
     { from: 1, to: 6, code: "G{}", start: 54, name: "Standard" },
     { from: 7, to: 18, code: "G54 P{}", start: 1, name: "Extended (option)" },
