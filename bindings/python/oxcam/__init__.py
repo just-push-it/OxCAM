@@ -42,6 +42,7 @@ from ._oxcam import (  # noqa: E402
     __version__,
     backplot,
     builtin_posts,
+    data_directory,
     commands,
     load_tool_library,
 )
@@ -55,6 +56,7 @@ __all__ = [
     "__version__",
     "backplot",
     "builtin_posts",
+    "data_directory",
     "commands",
     "load_tool_library",
 ]

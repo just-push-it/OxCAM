@@ -182,6 +182,15 @@ Around it:
 After the `raw` handler, the engine calls the post's `forgetModes()` when it has one: what the
 post writes there is not part of the raw range that the back-plot verification skips.
 
+## Reading the program back
+
+A program is checked by reading it back into motion and comparing that with the operations'
+toolpaths, move by move. What its G codes mean is the post's to say: the manifest's `verify`
+dialect gives each code the control takes a meaning (`feed_per_rev`, `tap`, `polar`, ...), whether
+X is a diameter and whether a T word alone changes the tool
+([writing-posts.md](writing-posts.md#reading-the-program-back-verify)). The NC program itself
+carries nothing of it: the same program posted by two posts is read back with two dialects.
+
 A post that has no handler for an insert's instruction refuses to post, naming the insert and the
 handler to add (`stop`, `raw`); `comment` and `dwell` are handled by every post that cuts.
 

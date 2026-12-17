@@ -14,6 +14,8 @@
 #include <ocam/machine/Machine.hpp>
 #include <ocam/machine/Model.hpp>
 
+#include <fmt/format.h>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -81,7 +83,16 @@ std::filesystem::path LatheFittingLibrary::folder() {
 
 std::vector<document::FittingPackage>
 LatheFittingLibrary::load(std::vector<std::string>* problems) {
-    std::vector<document::FittingPackage> out = document::builtinFittings();
+    std::vector<document::FittingPackage> out;
+    try {
+        out = document::builtinFittings();
+    } catch (const Error& e) {
+        // A model missing from the data folder: the library still lists the user's, and says
+        // which file (#261). Called from Qt slots, so nothing is thrown out of here.
+        if (problems) {
+            problems->push_back(fmt::format("the built-in fittings: {}", e.what()));
+        }
+    }
     for (document::FittingPackage& p : document::loadFittings(folder(), problems)) {
         out.push_back(std::move(p));
     }

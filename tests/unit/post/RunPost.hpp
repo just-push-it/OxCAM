@@ -9,6 +9,7 @@
 #include <ocam/post/Post.hpp>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ocam::post::testing {
@@ -35,6 +36,18 @@ inline std::string postJobs(const std::vector<PostJob>& jobs, const PostScript& 
 
 inline const PostScript& mill() {
     return builtinPost("fanuc-generic-mill");
+}
+
+/// How `post` reads its programs back (its manifest's dialect), for a lathe's geometry or not.
+inline BackplotOptions readingOf(const PostScript& post, bool lathe = false) {
+    BackplotOptions options = backplotOptionsFor(post.manifest(), nullptr).value();
+    options.lathe = lathe;
+    return options;
+}
+
+/// A program read back as the generic Fanuc-style mill reads its own, which most tests post with.
+inline BackplotResult backplot(std::string_view gcode) {
+    return post::backplot(gcode, readingOf(mill()));
 }
 
 /// A FanucMill post whose constructor runs `settings` (JavaScript statements), with `manifest`

@@ -60,7 +60,10 @@ struct PostManifest {
     /// What the post writes in its cycles beyond the plain cycle (toolpath::CycleFeature).
     std::vector<std::string> cycleFeatures;
     bool tcp = true; ///< Multi-axis: tool centre point control, else machine positions.
-    std::optional<std::string> verify; ///< Back-plot dialect, or none.
+    /// How its programs are read back to verify them (BackplotOptions::dialect); none: they are
+    /// not. The manifest's "fanuc-mill" and "fanuc-lathe" are oxcam:fanuc's millVerify and
+    /// latheLiveVerify, with G94 feed per minute.
+    std::optional<BackplotDialect> verify;
     std::string encoding;
     /// It writes a sub-spindle's work and the transfer to it (ADR-0007).
     bool subSpindle = false;
@@ -157,10 +160,17 @@ int lastWorkOffset(const PostManifest& manifest);
 /// The post's work offsets in words: "G54-G59 (1-6), G54.1 P1-P48 (7-54)".
 std::string describeWorkOffsets(const PostManifest& manifest);
 
-/// The built-in posts (data/posts/*.js, embedded), loaded on first use. Throws
-/// Error(InvalidArgument) for an unknown id.
+/// How to read a program the post wrote back, to verify it (backplot()): its dialect, and the
+/// machine's geometry. Without a machine, a lathe's when every machine the post declares is a
+/// lathe. nullopt when the post declares no dialect.
+std::optional<BackplotOptions> backplotOptionsFor(const PostManifest& manifest,
+                                                  const machine::Machine* machine);
+
+/// The built-in posts: the *.js files of <data>/posts (ocam::dataDirectory()), loaded on first
+/// use, by id. Throws Error(Io) naming the folder when it is missing or a post in it does not
+/// load, and Error(InvalidArgument) for an unknown id.
 const PostScript& builtinPost(std::string_view id);
-/// The ids of the built-in posts.
+/// The ids of the built-in posts, alphabetically.
 std::vector<std::string> builtinPostIds();
 
 } // namespace ocam::post

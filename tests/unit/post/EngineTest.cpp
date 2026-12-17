@@ -135,7 +135,15 @@ export default class {}
     CHECK_THAT(m.tolerance, WithinAbs(0.01, 1e-12));
     CHECK(m.cycles == std::vector<std::string>{"drill"});
     CHECK_FALSE(m.tcp);
-    CHECK(m.verify == "fanuc-lathe");
+    // The name of oxcam:fanuc's lathe dialect, from before posts declared their own.
+    REQUIRE(m.verify);
+    CHECK(m.verify->diameter);
+    // The generic lathe's, with the live tooling codes the reader knew before (G95 with a Z),
+    // and G94 feed per minute as the reader took it on a lathe (G-code system B).
+    BackplotDialect generic = *builtinPost("fanuc-generic-lathe").manifest().verify;
+    generic.codes[940] = GCodeRule{{GMeaning::FeedPerMinute}, 0, {}};
+    CHECK(*m.verify == generic);
+    CHECK(m.verify->codes.at(950).withWord == 'Z');
 }
 
 TEST_CASE("a post runs its handlers over the program in order") {

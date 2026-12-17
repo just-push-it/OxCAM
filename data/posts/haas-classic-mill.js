@@ -57,7 +57,7 @@
 //     refused unless the "Repeat rigid tap" option says the setting is on.
 
 import { out, word, number, error, warning } from "oxcam:post";
-import { FanucMill, coolantsOf } from "oxcam:fanuc";
+import { FanucMill, coolantsOf, millVerify, verifyDialect } from "oxcam:fanuc";
 
 export const manifest = {
   id: "haas-classic-mill",
@@ -73,7 +73,9 @@ export const manifest = {
   // the minimum peck with I and J), and not another chip break retract than Setting 22's.
   cycleFeatures: ["peck_reduction", "cumulative_peck", "peck_dwell"],
   multiAxis: "machine",
-  verify: "fanuc-mill",
+  // Read back as a Fanuc-style mill, with G154 (extended work offsets) and G187 (smoothness)
+  // moving nothing.
+  verify: verifyDialect(millVerify, { codes: { "154": "ignore", "187": "ignore" } }),
   // G54-G59, then G154 P1-P99 (P1-P20 are also G110-G129); the machine's work offset count
   // limits what a setup can choose.
   workOffsets: [

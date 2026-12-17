@@ -6,7 +6,7 @@
 //
 //   lower()    : jobs (toolpath + tool + work offset) -> NcProgram (dialect-neutral program
 //                structure: tool changes, spindle, coolant, motion, cycles, compensation)
-//   backplot() : G-code text -> Toolpath (Fanuc-style subset)
+//   backplot() : G-code text -> Toolpath (the codes of a dialect the post declares)
 //
 // The text is written by a JavaScript post (Engine.hpp). See docs/design-log/0011 and 0039.
 
@@ -18,6 +18,7 @@
 #include <ocam/toolpath/Toolpath.hpp>
 
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -299,25 +300,104 @@ struct BackplotResult {
     std::vector<int> toolChanges;      ///< Tool numbers in order.
 };
 
-/// Parses a Fanuc-style G-code subset: G0-G4, G17, G20/G21, G28 and G53 blocks (machine
-/// positions, not modelled), G40-G43/G49, G54-G59 and G154, G73/G76/G80-G86/G89, G90/G91, G93/G94,
-/// G98/G99, G187 (no motion); F S T
-/// M words; N numbers; ( ) and ; comments. A dwell P with a decimal point is in seconds, without
-/// one in milliseconds (Haas-style; Fanuc-style posts write whole milliseconds). Other G codes are
-/// ignored with a warning. Throws Error(Parse) on malformed blocks.
+/// What a G code does, as the back-plot reads it. A post's dialect (BackplotDialect) gives each
+/// code it writes one or more of these; the back-plot knows no code by itself.
+enum class GMeaning {
+    Ignore,          ///< A mode that moves nothing (tool length offset, work offset, ...)
+    Rapid,           ///< Positioning at the rapid rate
+    Linear,          ///< A straight feed move
+    ArcCw,           ///< A clockwise arc
+    ArcCcw,          ///< A counter-clockwise arc
+    Dwell,           ///< A dwell: P (with a point: seconds, without: milliseconds) or X seconds
+    Thread,          ///< A thread cut: F is the lead
+    PlaneXY,         ///< Arcs (and their I J K words) in XY
+    PlaneZX,         ///< ... in ZX
+    PlaneYZ,         ///< ... in YZ
+    Inch,            ///< Lengths in inches
+    Millimetre,      ///< Lengths in millimetres
+    MachinePosition, ///< The block moves to a machine position (a home return): not drawn
+    CompOff,         ///< Cutter compensation off
+    CompLeft,        ///< Cutter compensation left
+    CompRight,       ///< Cutter compensation right
+    Absolute,        ///< Absolute positions
+    Incremental,     ///< Incremental positions
+    InverseTime,     ///< F is the inverse of a move's time [1/min]
+    InverseTimeOff,  ///< Inverse time off; feed per minute or per revolution as before it
+    FeedPerMinute,   ///< F is per minute (inverse time off too)
+    FeedPerRev,      ///< F is per revolution of the spindle (inverse time off too)
+    SurfaceSpeed,    ///< Constant surface speed: S is not an rpm
+    SpindleLimit,    ///< S on this block is the spindle's limit, not its speed
+    CycleCancel,     ///< Canned cycle off
+    ReturnInitial,   ///< Canned cycles return to the initial Z
+    ReturnR,         ///< Canned cycles return to the R plane
+    Drill,           ///< Canned cycle: drill
+    DrillDwell,      ///< ... drill and dwell
+    Peck,            ///< ... peck (Q, or I J K)
+    ChipBreak,       ///< ... chip break (Q, or I J K)
+    Tap,             ///< ... tap (with Q: peck tap)
+    TapLeft,         ///< ... left-hand tap (with Q: peck tap)
+    Bore,            ///< ... bore, feed out
+    BoreStop,        ///< ... bore, spindle stop, rapid out
+    BoreDwell,       ///< ... bore, dwell, feed out
+    FineBore,        ///< ... fine bore (shift I J)
+    TapRadial,       ///< A tap across the part: in along X to the block's X and back
+    Polar,           ///< Polar interpolation on: X and Y in the part's frame, in XY
+    PolarCIsY,       ///< With Polar: C is the Y
+    PolarXRadius,    ///< With Polar: X is a radius
+    PolarOff,        ///< Polar interpolation off
+    Cylindrical,     ///< Cylindrical interpolation on or off by the block (C in degrees)
+    CylindricalY,    ///< Cylindrical interpolation: Y a length on a cylinder of radius R (or
+                     ///< diameter Q), on; neither: off
+};
+
+/// The meanings of the dialect's names ("rapid", "feed_per_rev", ...), nullopt for an unknown one.
+std::optional<GMeaning> parseGMeaning(std::string_view name);
+std::string_view toString(GMeaning meaning) noexcept;
+
+/// What one G code means: `meanings`, in order; with `withWord` set, only on a block that has that
+/// word, and `otherwise` on one that has not.
+struct GCodeRule {
+    std::vector<GMeaning> meanings;
+    char withWord = 0;
+    std::vector<GMeaning> otherwise;
+
+    bool operator==(const GCodeRule&) const = default;
+};
+
+/// How a post's programs are read back (its manifest's `verify`, DL-0039): the codes its control
+/// takes and what they mean. A G code that is not in `codes` is ignored with a warning.
+struct BackplotDialect {
+    bool diameter = false; ///< X words are diameters
+    bool toolWord = false; ///< A T word alone changes the tool (T0101: tool 1, offset 1)
+    /// Key: the code times ten (G1 -> 10, G12.1 -> 121).
+    std::map<int, GCodeRule> codes;
+
+    bool operator==(const BackplotDialect&) const = default;
+};
+
+/// A dialect from its JSON (a manifest's `verify` object: `diameter`, `toolWord`, `codes`, the
+/// codes "12.1": "name" | ["name", ...] | {"with": "Z", "then": ..., "else": ...} | null).
+/// Throws Error(Parse) naming `name` for an unknown meaning or a malformed code.
+BackplotDialect backplotDialectFromJson(const Json& j, const std::string& name);
+Json toJson(const BackplotDialect& dialect);
+
+/// Parses G-code as `options.dialect` says: G codes by their meaning; F S T M (M06 with T changes
+/// the tool) and N words; ( ) and ; comments. Throws Error(Parse) on malformed blocks.
 struct BackplotOptions {
-    /// Lathe programs: X words are diameters, T words change tools without M06, G98/G99 select
-    /// feed per minute/revolution, G32 cuts threads.
+    /// The codes and words of the post's control (PostManifest::verify).
+    BackplotDialect dialect;
+    /// A lathe: rotary C words turn a live tool's axis about Z, and a canned cycle without R
+    /// starts where the tool stands.
     bool lathe = false;
     /// Multi-axis programs: A/B/C words give each move's tool axis (in the table frame) through
-    /// this machine's kinematics. Inverse-time feeds (G93) become feeds along the programmed
-    /// X Y Z positions.
+    /// this machine's kinematics. Inverse-time feeds become feeds along the programmed X Y Z
+    /// positions.
     const machine::Machine* machine = nullptr;
     /// Byte ranges [first, second) of the text not read: the user's own G-code that G-code
     /// inserts wrote (PostResult::rawText, DL-0122), which may be anything the control takes.
     std::vector<std::pair<std::size_t, std::size_t>> skip;
 };
-BackplotResult backplot(std::string_view gcode, const BackplotOptions& options = {});
+BackplotResult backplot(std::string_view gcode, const BackplotOptions& options);
 
 /// Compares back-plotted motion against the CL toolpaths it was posted from (in order).
 /// Moves before each toolpath's start position (tool changes, safe moves) are skipped; moves

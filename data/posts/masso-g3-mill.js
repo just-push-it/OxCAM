@@ -45,7 +45,7 @@
 //     move and none on G00 [G: G93]: rapids stay G00, and arcs and cycles go back to G94 first.
 
 import { out, word, error } from "oxcam:post";
-import { FanucMill, coolantsOf } from "oxcam:fanuc";
+import { FanucMill, coolantsOf, millVerify } from "oxcam:fanuc";
 
 export const manifest = {
   id: "masso-g3-mill",
@@ -58,7 +58,7 @@ export const manifest = {
   // G81, G82 and G83 [G]; the rest is moves (chip breaking, boring) or refused (tapping).
   cycles: ["drill", "dwell", "peck"],
   multiAxis: "machine",
-  verify: "fanuc-mill",
+  verify: millVerify,
   workOffsets: [
     { from: 1, to: 6, code: "G{}", start: 54, name: "Standard" },
     { from: 7, to: 106, code: "G54.1 P{}", start: 1, name: "Extended" },

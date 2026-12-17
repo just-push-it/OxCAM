@@ -95,7 +95,7 @@ struct Wrapping {
 };
 
 void matchesBackplot(const PostOutput& out, const machine::Machine& machine, bool lathe) {
-    post::BackplotOptions options;
+    post::BackplotOptions options = out.backplot.value();
     options.lathe = lathe;
     options.machine = &machine;
     const auto differs = post::compareBackplot(

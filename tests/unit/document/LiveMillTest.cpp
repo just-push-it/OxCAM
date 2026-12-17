@@ -77,7 +77,8 @@ struct MillTurn {
     static void matchesBackplot(const PostOutput& out) {
         double deviation = 0.0;
         const auto differs = post::compareBackplot(
-            out.toolpaths, post::backplot(out.gcode, {true}).path, 2e-3, &deviation, false);
+            out.toolpaths, post::backplot(out.gcode, out.backplot.value()).path, 2e-3, &deviation,
+            false);
         INFO(differs.value_or(""));
         CHECK_FALSE(differs.has_value());
     }
@@ -864,7 +865,8 @@ TEST_CASE("wrapping a pocket around a lathe's diameter", "[document][lathe][live
         }
         double deviation = 0.0;
         const auto differs = post::compareBackplot(
-            out.toolpaths, post::backplot(out.gcode, {true}).path, 2e-3, &deviation, false);
+            out.toolpaths, post::backplot(out.gcode, out.backplot.value()).path, 2e-3, &deviation,
+            false);
         INFO(differs.value_or(""));
         CHECK_FALSE(differs.has_value());
     }
@@ -884,7 +886,8 @@ TEST_CASE("wrapping a pocket around a lathe's diameter", "[document][lathe][live
         CHECK_THAT(out.gcode, !ContainsSubstring("G107"));
         double deviation = 0.0;
         const auto differs = post::compareBackplot(
-            out.toolpaths, post::backplot(out.gcode, {true}).path, 2e-3, &deviation, false);
+            out.toolpaths, post::backplot(out.gcode, out.backplot.value()).path, 2e-3, &deviation,
+            false);
         INFO(differs.value_or(""));
         CHECK_FALSE(differs.has_value());
     }

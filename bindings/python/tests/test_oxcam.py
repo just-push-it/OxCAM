@@ -91,6 +91,8 @@ def main(fixtures, data):
     expected_posts |= {"centroid-cnc12-mill", "centroid-cnc12-lathe"}
     expected_posts |= {"masso-g3-mill", "masso-g3-lathe"}
     check(expected_posts <= set(oxcam.builtin_posts()), "built-in posts are listed")
+    check(os.path.isfile(os.path.join(oxcam.data_directory(), "posts", "fanuc-generic-mill.js")),
+          "the module finds the data folder the built-in posts are read from")
     haas = doc.post(post="haas-classic-mill")
     check(haas.startswith("%\nO0") and "M30" in haas, "the Haas-style post by id")
 

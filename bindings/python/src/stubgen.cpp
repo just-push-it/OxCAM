@@ -148,8 +148,9 @@ std::string stub() {
          "    @property\n    def problems(self) -> list[str]: ...\n\n"
          "def commands() -> dict[str, Any]: ...\n"
          "def builtin_posts() -> list[str]: ...\n"
+         "def data_directory() -> str: ...\n"
          "def load_tool_library(path: str) -> dict[str, Any]: ...\n"
-         "def backplot(gcode: str) -> dict[str, Any]: ...\n";
+         "def backplot(gcode: str, post: str = \"fanuc-generic-mill\") -> dict[str, Any]: ...\n";
     return s;
 }
 

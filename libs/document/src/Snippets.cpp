@@ -3,7 +3,9 @@
 
 #include "ocam/document/Snippets.hpp"
 
+#include <ocam/foundation/DataDirectory.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Json.hpp>
 #include <ocam/strategies/Common.hpp>
 
 #include <fmt/format.h>
@@ -12,12 +14,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
-
-namespace ocam::embedded {
-extern const std::string_view snippetOptionalStopCheck;
-extern const std::string_view snippetChipConveyorOn;
-extern const std::string_view snippetChipConveyorOff;
-} // namespace ocam::embedded
+#include <filesystem>
 
 namespace ocam::document {
 namespace {
@@ -553,9 +550,47 @@ void removeSnippetFile(const std::filesystem::path& folder, std::string_view id)
 }
 
 std::vector<Snippet> exampleSnippets() {
-    return {exampleFrom(embedded::snippetOptionalStopCheck, "optional-stop-check"),
-            exampleFrom(embedded::snippetChipConveyorOn, "chip-conveyor-on"),
-            exampleFrom(embedded::snippetChipConveyorOff, "chip-conveyor-off")};
+    // The *.json files of <data>/snippets (#261), by id: their file names.
+    const std::filesystem::path folder = dataPath("snippets");
+    std::vector<std::filesystem::path> files;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end;
+         it.increment(ec)) {
+        if (it->path().extension() != ".json") {
+            continue;
+        }
+        std::error_code entry;
+        const bool regular = it->is_regular_file(entry);
+        if (entry) {
+            const std::u8string text = it->path().u8string();
+            throw Error(ErrorCode::Io,
+                        fmt::format("cannot read the example snippet {}: {}",
+                                    std::string(text.begin(), text.end()), entry.message()));
+        }
+        if (regular) {
+            files.push_back(it->path());
+        }
+    }
+    if (ec) {
+        const std::u8string text = folder.u8string();
+        throw Error(ErrorCode::Io,
+                    fmt::format("cannot read the example snippets in {}: {}",
+                                std::string(text.begin(), text.end()), ec.message()));
+    }
+    std::sort(files.begin(), files.end());
+    std::vector<Snippet> out;
+    for (const std::filesystem::path& file : files) {
+        const std::u8string stem = file.stem().u8string();
+        Snippet example = exampleFrom(readFileBytes(file), std::string(stem.begin(), stem.end()));
+        // One that could not be saved to a library is a broken data folder, not a lost example.
+        if (const std::string problem = snippetProblem(example); !problem.empty()) {
+            const std::u8string text = file.u8string();
+            throw Error(ErrorCode::Io, fmt::format("the example snippet {} is not valid: {}",
+                                                   std::string(text.begin(), text.end()), problem));
+        }
+        out.push_back(std::move(example));
+    }
+    return out;
 }
 
 std::string snippetIdFor(std::string_view name, const std::vector<Snippet>& taken) {

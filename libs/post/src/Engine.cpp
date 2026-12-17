@@ -9,7 +9,9 @@
 
 #include "NcFields.hpp"
 #include "OutputLibrary.hpp"
+#include "ocam/post/PostFolder.hpp"
 
+#include <ocam/foundation/DataDirectory.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Units.hpp>
 
@@ -34,15 +36,6 @@
 namespace ocam::embedded {
 extern const std::string_view postManifestSchemaV1;
 extern const std::string_view fanucModule;
-extern const std::string_view fanucGenericMillJs;
-extern const std::string_view fanucGenericMill4AxisJs;
-extern const std::string_view fanucGenericLatheJs;
-extern const std::string_view haasLatheJs;
-extern const std::string_view haasClassicMillJs;
-extern const std::string_view centroidCnc12MillJs;
-extern const std::string_view centroidCnc12LatheJs;
-extern const std::string_view massoG3MillJs;
-extern const std::string_view massoG3LatheJs;
 } // namespace ocam::embedded
 
 namespace ocam::post {
@@ -270,10 +263,13 @@ public:
     }
 
     /// Compiles and evaluates the post module; returns its namespace.
-    Value evaluate(const std::string& source) {
+    Value evaluate(const std::string& source) { return evaluate(source, name_); }
+
+    /// The same for a module of OxCAM's own named `moduleName`.
+    Value evaluate(const std::string& source, const std::string& moduleName) {
         JS_UpdateStackTop(rt_.get());
         // JS_Eval reads up to the terminating NUL, which std::string keeps.
-        Value compiled = check(JS_Eval(ctx(), source.c_str(), source.size(), name_.c_str(),
+        Value compiled = check(JS_Eval(ctx(), source.c_str(), source.size(), moduleName.c_str(),
                                        JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY),
                                ErrorCode::Parse);
         auto* module = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(compiled.get()));
@@ -742,8 +738,8 @@ PostManifest manifestFromJson(const Json& j, const std::string& name) {
                                                           "tap", "tap_left", "bore"});
     m.cycleFeatures = j.value("cycleFeatures", std::vector<std::string>{});
     m.tcp = j.value("multiAxis", "tcp") == "tcp";
-    if (const auto it = j.find("verify"); it != j.end() && it->is_string()) {
-        m.verify = it->get<std::string>();
+    if (const auto it = j.find("verify"); it != j.end() && it->is_object()) {
+        m.verify = backplotDialectFromJson(*it, name);
     }
     m.encoding = j.value("encoding", "ascii");
     m.subSpindle = j.value("subSpindle", false);
@@ -896,6 +892,21 @@ PostScript PostScript::load(std::string source, std::string name, CancelToken& c
             }
         }
         exportsSchema().validate(doc, script.name_);
+        if (Json& verify = doc["manifest"]["verify"]; verify.is_string()) {
+            // The names of oxcam:fanuc's dialects, from before posts declared their own: a lathe's
+            // with the live tooling codes the reader knew then, and G94 feed per minute as it read
+            // it on a lathe (G-code system B).
+            const Value fanuc = box.evaluate(
+                "import { millVerify, latheLiveVerify, verifyDialect } from \"oxcam:fanuc\";\n"
+                "export const mill = millVerify;\n"
+                "export const lathe = verifyDialect(latheLiveVerify, { codes: { \"94\": "
+                "\"feed_per_minute\" } });\n",
+                "oxcam:verify-names");
+            const Value dialect =
+                box.property(fanuc, verify.get<std::string>() == "fanuc-lathe" ? "lathe" : "mill",
+                             ErrorCode::Parse);
+            verify = box.toJson(dialect, ErrorCode::Parse).value_or(Json());
+        }
         const Value constructor = box.property(exports, "default", ErrorCode::Parse);
         if (!JS_IsConstructor(box.ctx(), constructor.get())) {
             throw Error(ErrorCode::Parse,
@@ -1137,29 +1148,40 @@ LowerOptions lowerOptionsFor(const PostManifest& manifest) {
     return options;
 }
 
+std::optional<BackplotOptions> backplotOptionsFor(const PostManifest& manifest,
+                                                  const machine::Machine* machine) {
+    if (!manifest.verify) {
+        return std::nullopt;
+    }
+    BackplotOptions options;
+    options.dialect = *manifest.verify;
+    options.machine = machine;
+    // Without a machine, the post's: a lathe when every kinematics it declares is a lathe's. A
+    // post for mills and lathes alike reads as a mill; give it the machine to read it as a lathe.
+    options.lathe =
+        machine ? machine->isLathe()
+                : !manifest.machines.empty() &&
+                      std::ranges::all_of(manifest.machines, [](const std::string& id) {
+                          return id == ocam::machine::toString(ocam::machine::Kinematics::Lathe2);
+                      });
+    return options;
+}
+
 namespace {
 
+/// The built-in posts: the files of <data>/posts, by id. Loaded once; a missing folder or a post
+/// that does not load is an error each time it is asked for.
 const std::vector<PostScript>& builtinPosts() {
     static const std::vector<PostScript> posts = [] {
-        struct Source {
-            std::string_view file;
-            std::string_view text;
-        };
-        const Source sources[] = {
-            {"fanuc-generic-mill.js", embedded::fanucGenericMillJs},
-            {"fanuc-generic-mill-4axis.js", embedded::fanucGenericMill4AxisJs},
-            {"fanuc-generic-lathe.js", embedded::fanucGenericLatheJs},
-            {"haas-lathe.js", embedded::haasLatheJs},
-            {"haas-classic-mill.js", embedded::haasClassicMillJs},
-            {"centroid-cnc12-mill.js", embedded::centroidCnc12MillJs},
-            {"centroid-cnc12-lathe.js", embedded::centroidCnc12LatheJs},
-            {"masso-g3-mill.js", embedded::massoG3MillJs},
-            {"masso-g3-lathe.js", embedded::massoG3LatheJs},
-        };
-        CancelToken cancel;
+        const std::filesystem::path folder = dataPath("posts");
         std::vector<PostScript> loaded;
-        for (const Source& s : sources) {
-            loaded.push_back(PostScript::load(std::string(s.text), std::string(s.file), cancel));
+        for (PostFile& file : loadPostFolder(folder)) {
+            loaded.push_back(std::move(file.post));
+        }
+        if (loaded.empty()) {
+            const std::u8string text = folder.u8string();
+            throw Error(ErrorCode::Io, fmt::format("there are no posts in {}",
+                                                   std::string(text.begin(), text.end())));
         }
         return loaded;
     }();

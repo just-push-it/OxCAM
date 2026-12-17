@@ -57,6 +57,18 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Posts say how their programs are read back to check them against the toolpaths (#261): the
+  manifest's `verify` is a table of the G codes the control takes and what each means
+  (`oxcam:fanuc`'s `millVerify` and `latheVerify`, changed with `verifyDialect`), so a post for a
+  control with other codes verifies without a change to OxCAM. The Haas, Centroid and MASSO
+  posts declare their own codes; `"fanuc-mill"` and `"fanuc-lathe"` still work. `oxcam-cli
+  backplot` and Python's `oxcam.backplot` take `--post` / `post=` for the post whose codes to read
+  with
+- The built-in posts, machines, fittings and G-code snippets are read from the installed data
+  folder (`share/oxcam`, next to `bin`) instead of being compiled in (#261): adding a `.js` file
+  to its `posts` folder adds a built-in post. A missing folder or file is an error naming the
+  path. A post in your library with a built-in post's id is not loaded, and the library says so:
+  give your copy its own id
 - Built-in posts for **Centroid CNC12** controls: `centroid-cnc12-mill` (3-axis, and a 4th axis A
   with inverse-time feeds) and `centroid-cnc12-lathe` (2-axis, diameter or radius X, C axis
   M51/M50). `.cnc` files, `;` comments, one M code a line, dwells in seconds, G54 P1-P12, the

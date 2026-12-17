@@ -520,7 +520,7 @@ TEST_CASE("nose compensation in the control", "[document][lathe][noseComp]") {
         CHECK_THAT(out.gcode, ContainsSubstring("G42"));
         CHECK_THAT(out.gcode, ContainsSubstring("G40"));
         CHECK_THAT(out.gcode, ContainsSubstring("TIP 3"));
-        post::BackplotOptions options;
+        post::BackplotOptions options = out.backplot.value();
         options.lathe = true;
         options.machine = &machine;
         const post::BackplotResult plotted = post::backplot(out.gcode, options);

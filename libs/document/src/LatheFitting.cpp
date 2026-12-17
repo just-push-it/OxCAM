@@ -5,7 +5,9 @@
 
 #include "ocam/document/LatheFitting.hpp"
 
+#include <ocam/foundation/DataDirectory.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Units.hpp>
 
 #include <fmt/format.h>
@@ -19,9 +21,6 @@
 
 namespace ocam::embedded {
 extern const std::string_view fittingSchemaV3;
-extern const std::string_view fittingRadialBlock;
-extern const std::string_view fittingAxialBlock;
-extern const std::string_view fittingLiveCentre;
 } // namespace ocam::embedded
 
 namespace ocam::document {
@@ -252,12 +251,14 @@ const std::vector<FittingPackage>& builtinFittings() {
     static const std::vector<FittingPackage> all = [] {
         std::vector<FittingPackage> out;
         const auto add = [&](const char* id, const char* name, const char* description,
-                             LatheFitting::Kind kind, std::string_view step, FittingPoint seat,
+                             LatheFitting::Kind kind, const char* stepFileName, FittingPoint seat,
                              FittingPoint mount, double overhang, LatheFitting::Takes takes,
                              std::optional<double> square, std::optional<double> round) {
             FittingPackage p;
             p.builtin = true;
-            p.file = stepFile(std::make_shared<const std::string>(step));
+            // The model is <data>/fittings/<file> (#261); the rest is the fitting's here.
+            p.file = stepFile(std::make_shared<const std::string>(
+                readFileBytes(dataPath(std::string("fittings/") + stepFileName))));
             p.fitting.id = *Uuid::parse(id);
             p.fitting.name = name;
             p.fitting.description = description;
@@ -276,19 +277,19 @@ const std::vector<FittingPackage>& builtinFittings() {
         // Sizes are placeholders: nothing here is any maker's block. See tests/fixtures/gen.
         add("0a5e1e0d-7a11-4570-8c6b-000000000101", "Block for a 25 mm shank across (generic)",
             "An example, with placeholder sizes: duplicate it and put in your own model.",
-            LatheFitting::Kind::Block, embedded::fittingRadialBlock,
+            LatheFitting::Kind::Block, "radial-block.step",
             {Vec3::Zero(), Vec3::UnitZ(), "the bottom of the block"},
             {Vec3(27.5, 0.0, 60.0), Vec3::UnitZ(), "the mouth of the slot"}, 30.0,
             LatheFitting::Takes::Square, 25.0, std::nullopt);
         add("0a5e1e0d-7a11-4570-8c6b-000000000102", "Block for a 32 mm bar along (generic)",
             "An example, with placeholder sizes: duplicate it and put in your own model.",
-            LatheFitting::Kind::Block, embedded::fittingAxialBlock,
+            LatheFitting::Kind::Block, "axial-block.step",
             {Vec3::Zero(), Vec3::UnitZ(), "the bottom of the block"},
             {Vec3(40.0, 0.0, 35.0), Vec3::UnitX(), "the mouth of the bore"}, 60.0,
             LatheFitting::Takes::Round, std::nullopt, 32.0);
         add("0a5e1e0d-7a11-4570-8c6b-000000000103", "Live centre (generic)",
             "An example, with placeholder sizes: duplicate it and put in your own model.",
-            LatheFitting::Kind::Centre, embedded::fittingLiveCentre,
+            LatheFitting::Kind::Centre, "live-centre.step",
             {Vec3::Zero(), Vec3::UnitZ(), "the back of the body"},
             {Vec3(0.0, 0.0, 99.0), Vec3::UnitZ(), "the point"}, 0.0, LatheFitting::Takes::Square,
             std::nullopt, std::nullopt);

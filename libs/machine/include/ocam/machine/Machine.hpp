@@ -429,11 +429,17 @@ Machine machineFromJson(Json doc, std::string_view sourceName = "machine");
 /// their file's bytes but no mesh: document::loadMachine also tessellates them.
 Machine loadMachine(const std::filesystem::path& path);
 
-/// The built-in generic 3-axis VMC (data/machines/generic-3axis-vmc.json, embedded).
+/// The built-in machines are the *.json files of <data>/machines (ocam::dataDirectory(), #261),
+/// loaded on first use. The functions below throw Error(Io) naming the folder when it is missing
+/// or a machine in it does not load.
+///
+/// The built-in generic 3-axis VMC (<data>/machines/generic-3axis-vmc.json).
 const Machine& genericMill3();
 
-/// Built-in machine by id, or nullptr.
+/// Built-in machine by id ("" and "generic-3axis": the generic 3-axis VMC), or nullptr.
 const Machine* builtinMachine(std::string_view id);
+/// The same; throws Error(Io) naming the folder when there is no such machine.
+const Machine& requireBuiltinMachine(std::string_view id);
 
 // -- Solve --------------------------------------------------------------------------------
 
@@ -517,7 +523,7 @@ const Machine& genericMill4A();
 /// The built-in generic 5-axis head-table machine (B head, C table).
 const Machine& genericMill5HeadTableBC();
 
-/// Every built-in machine.
+/// Every built-in machine: the mills, then the lathes, each by id.
 std::vector<const Machine*> builtinMachines();
 
 } // namespace ocam::machine
