@@ -10,6 +10,7 @@
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/Document.hpp>
 #include <ocam/document/Formulas.hpp>
+#include <ocam/document/Generate.hpp>
 #include <ocam/document/ProjectIo.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -240,4 +241,27 @@ TEST_CASE("a loaded variable with a built-in's name is not read",
     Document loaded(projectFromJson(file));
     CHECK(loaded.project().variables.size() == 1); // kept, so the file opens
     CHECK(dwellBroken(loaded));
+}
+
+TEST_CASE("the variables a formula uses are inputs of its toolpath",
+          "[document][formula][variables]") {
+    // The field keeps its value (0) whether #wall is 0 or missing: only the variable differs.
+    Project p = drillProject().project();
+    Operation& op = p.setups.front().operations.front();
+    op.parameters["dwell"] = 0.0;
+    op.formulas["dwell"] = "#WALL";
+    const auto key = [](const Project& project) {
+        const Document doc(project);
+        const Setup& setup = doc.project().setups.front();
+        return toolpathInputKey(doc, setup, setup.operations.front());
+    };
+    const std::string missing = key(p);
+    p.variables.push_back({"wall", "0"});
+    const std::string zero = key(p);
+    CHECK(zero != missing);
+    p.variables.back().value = "1";
+    CHECK(key(p) != zero);
+    p.variables.back().value = "0";
+    p.variables.push_back({"other", "1"});
+    CHECK(key(p) == zero);
 }
