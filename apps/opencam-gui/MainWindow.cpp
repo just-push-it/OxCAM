@@ -3134,6 +3134,7 @@ bool MainWindow::fillContextMenu(QMenu& menu, const Selection& selection, const 
             menu.addAction(deleteAction_);
             break;
         }
+        case Selection::Kind::Inspection: // its page has its commands
         case Selection::Kind::None:
             return false;
         }
