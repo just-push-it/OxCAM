@@ -266,7 +266,6 @@ PostEditor::PostEditor(const std::filesystem::path& file, const QString& title, 
     auto* actions = new QHBoxLayout;
     save_ = new QPushButton(tr("Save"));
     save_->setObjectName(QStringLiteral("postEditorSave"));
-    save_->setToolTip(tr("Save the post and check that it loads (Ctrl+S)"));
     connect(save_, &QPushButton::clicked, this, [this] { (void)save(); });
     actions->addWidget(save_);
     auto* findButton = new QPushButton(tr("Find..."));
@@ -279,8 +278,6 @@ PostEditor::PostEditor(const std::filesystem::path& file, const QString& title, 
     }
     if (!file_.empty()) {
         auto* external = new QPushButton(tr("Open in External Editor"));
-        external->setToolTip(tr("Open the file in the editor set in Preferences, or the "
-                                "system's application for .js files. OxCAM sees what it saves."));
         connect(external, &QPushButton::clicked, this, [this] {
             QString why;
             if (!PostLibrary::openInExternalEditor(file_, &why)) {
@@ -292,17 +289,12 @@ PostEditor::PostEditor(const std::filesystem::path& file, const QString& title, 
     if (readOnly_ && canCopy) {
         auto* copy = new QPushButton(tr("Edit a Copy"));
         copy->setObjectName(QStringLiteral("postEditorEditCopy"));
-        copy->setToolTip(tr("Copy the post to My posts, with an id and name of its own, and edit "
-                            "the copy"));
         connect(copy, &QPushButton::clicked, this, &PostEditor::editCopyRequested);
         actions->addWidget(copy);
     }
     actions->addStretch();
     if (readOnly_) {
-        auto* note = new QLabel(tr("Read-only"));
-        note->setToolTip(tr("Built-in posts and the project's copies are not changed in place: "
-                            "edit a copy in My posts."));
-        actions->addWidget(note);
+        actions->addWidget(new QLabel(tr("Read-only")));
     }
     layout->addLayout(actions);
 
@@ -447,13 +439,10 @@ void PostEditor::check(const std::string& text) {
     const std::u8string name = file_.filename().u8string();
     try {
         CancelToken cancel;
-        const post::PostScript loaded =
-            post::PostScript::load(text, std::string(name.begin(), name.end()), cancel);
+        (void)post::PostScript::load(text, std::string(name.begin(), name.end()), cancel);
         text_->markErrorLine(0);
         status_->setStyleSheet(QStringLiteral("color: #1e8449;"));
-        status_->setText(tr("The post loads: %1 (%2), version %3.")
-                             .arg(qs(loaded.manifest().name), qs(loaded.manifest().id),
-                                  qs(loaded.manifest().version)));
+        status_->setText(tr("The post loads."));
     } catch (const Error& e) {
         const QString message = qs(e.what());
         const int line = errorLineOf(message);
@@ -585,17 +574,13 @@ void PostEditor::replaceAll() {
     QTextDocument* document = text_->document();
     QTextCursor cursor(document);
     cursor.beginEditBlock(); // one undo step
-    int count = 0;
     for (QTextCursor found = document->find(what, 0); !found.isNull();
          found = document->find(what, cursor.position())) {
         cursor.setPosition(found.selectionStart());
         cursor.setPosition(found.selectionEnd(), QTextCursor::KeepAnchor);
         cursor.insertText(replaceText_->text());
-        ++count;
     }
     cursor.endEditBlock();
-    status_->setStyleSheet(QString());
-    status_->setText(tr("%n replaced.", nullptr, count));
 }
 
 bool PostEditor::settle() {

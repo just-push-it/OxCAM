@@ -99,6 +99,12 @@ int checkPostsList(MainWindow& window, const QString& directory) {
     check.expect(allBuiltins && builtin.size() == static_cast<int>(post::builtinPostIds().size()),
                  QStringLiteral("Built in lists every built-in post: %1")
                      .arg(builtin.join(QStringLiteral(", "))));
+    bool controls = true;
+    for (const char* id :
+         {"masso-g3-mill", "masso-g3-lathe", "centroid-cnc12-mill", "centroid-cnc12-lathe"}) {
+        controls = controls && hasRow(builtin, QString::fromLatin1(id));
+    }
+    check.expect(controls, QStringLiteral("Built in has the MASSO and Centroid posts"));
 
     const QStringList mine = probe.rows(QStringLiteral("My posts"));
     check.expect(

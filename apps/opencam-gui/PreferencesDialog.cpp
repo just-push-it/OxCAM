@@ -224,10 +224,6 @@ QWidget* PreferencesDialog::buildGeneral() {
 #else
     postEditor_->setPlaceholderText(tr("None set"));
 #endif
-    postEditor_->setToolTip(
-        tr("The program Libraries > Posts opens post files with (Open in External Editor), "
-           "with its arguments; the file is added last. For example: code --wait. Empty: "
-           "Notepad on Windows, the default text editor on macOS; on Linux, set one."));
     form->addRow(tr("Post editor"), postEditor_);
     // The defaults page shows lengths in this unit.
     connect(unit_, &QComboBox::currentIndexChanged, this, [this] { rebuildDefaultsPage(); });

@@ -129,8 +129,9 @@ Each row shows the post's name and id, its control, the machines it writes for a
 (for your files also the date they changed). The search box finds names, ids, controls and file
 names; the machine list shows only the posts for 3-axis, 4-axis or 5-axis mills or lathes. The
 details pane shows the selected post's description, file, machines, canned cycles, multi-axis
-mode, arcs, work offsets, options with their defaults, and the machines of your machine library
-that use it as their default post.
+mode (for 4- and 5-axis posts), options with their defaults, and the machines of your machine
+library that use it as their default post, including those set to the built-in post for their
+kinematics.
 
 What the buttons do:
 

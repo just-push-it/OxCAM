@@ -120,8 +120,7 @@ int checkPostRename(MainWindow& window, const QString& directory) {
     probe.reload();
     const std::string defaultId = document::defaultPostFor(byKinematics).manifest().id;
     const QStringList users = probe.machinesUsing(defaultId);
-    check.expect(users.contains(QStringLiteral("Posts check default (built-in for its "
-                                               "kinematics)")),
+    check.expect(users.contains(QStringLiteral("Posts check default")),
                  QStringLiteral("%1 is the default post of the machine that names none: %2")
                      .arg(QString::fromStdString(defaultId), users.join(QStringLiteral(", "))));
 

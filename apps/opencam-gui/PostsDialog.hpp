@@ -148,8 +148,7 @@ private:
     /// A library machine and the post it posts with when a setup names none.
     struct MachineUse {
         std::string name;
-        std::string post;  ///< the machine's post, or the built-in one for its kinematics
-        bool byKinematics; ///< the machine names no post: `post` is its kinematics' default
+        std::string post; ///< the machine's post, or the built-in one for its kinematics
     };
     /// The library's machines, read with the rows.
     std::vector<MachineUse> machines_;
@@ -159,7 +158,6 @@ private:
     QComboBox* kind_ = nullptr;
     QTreeWidget* list_ = nullptr;
     QTextBrowser* details_ = nullptr;
-    QLabel* folderLabel_ = nullptr;
     QPushButton* copy_ = nullptr;
     QPushButton* rename_ = nullptr;
     QPushButton* delete_ = nullptr;

@@ -111,27 +111,22 @@ QString escaped(const std::string& s) {
 /// Asks for a post's name and id (and, for a new post, its base). `except`: the file whose id may
 /// be kept (renaming). Returns {id, name}, with the base in `lathe`.
 std::optional<std::pair<std::string, std::string>>
-askIdAndName(QWidget* parent, const QString& title, const QString& intro, const QString& name,
-             const QString& id, bool* lathe, const std::filesystem::path& except = {}) {
+askIdAndName(QWidget* parent, const QString& title, const QString& name, const QString& id,
+             bool* lathe, const std::filesystem::path& except = {}) {
     QDialog dialog(parent);
     dialog.setWindowTitle(title);
     dialog.setMinimumWidth(460);
     auto* layout = new QVBoxLayout(&dialog);
-    auto* introLabel = new QLabel(intro);
-    introLabel->setWordWrap(true);
-    layout->addWidget(introLabel);
     auto* form = new QFormLayout;
     auto* nameEdit = new QLineEdit(name);
     auto* idEdit = new QLineEdit(id);
-    idEdit->setToolTip(
-        QObject::tr("lower-case letters, digits, '.', '_' and '-'; the file is <id>.js"));
     form->addRow(QObject::tr("Name"), nameEdit);
     form->addRow(QObject::tr("Id"), idEdit);
     QRadioButton* mill = nullptr;
     if (lathe) {
         auto* bases = new QHBoxLayout;
-        mill = new QRadioButton(QObject::tr("Mill (oxcam:fanuc FanucMill)"));
-        auto* latheButton = new QRadioButton(QObject::tr("Lathe (FanucLathe)"));
+        mill = new QRadioButton(QObject::tr("Mill"));
+        auto* latheButton = new QRadioButton(QObject::tr("Lathe"));
         mill->setChecked(!*lathe);
         latheButton->setChecked(*lathe);
         bases->addWidget(mill);
@@ -199,7 +194,7 @@ PostsDialog::PostsDialog(ProjectHooks project, QWidget* parent)
     auto* filters = new QHBoxLayout;
     search_ = new QLineEdit;
     search_->setObjectName(QStringLiteral("postsSearch"));
-    search_->setPlaceholderText(tr("Search names, ids, controls and files"));
+    search_->setPlaceholderText(tr("Search"));
     search_->setClearButtonEnabled(true);
     filters->addWidget(search_, 1);
     kind_ = new QComboBox;
@@ -244,58 +239,36 @@ PostsDialog::PostsDialog(ProjectHooks project, QWidget* parent)
 
     // The actions.
     auto* actions = new QHBoxLayout;
-    auto button = [&](const QString& text, const QString& tip, void (PostsDialog::*slot)()) {
+    auto button = [&](const QString& text, void (PostsDialog::*slot)()) {
         auto* b = new QPushButton(text);
-        b->setToolTip(tip);
         connect(b, &QPushButton::clicked, this, slot);
         actions->addWidget(b);
         return b;
     };
-    edit_ = button(tr("Edit..."),
-                   tr("Edit the post's JavaScript (built-in and project posts open "
-                      "read-only)"),
-                   &PostsDialog::editSelected);
-    external_ = button(tr("Open in External Editor"),
-                       tr("Open the file in the editor set in Preferences > General > Post "
-                          "editor"),
-                       &PostsDialog::openExternal);
-    copy_ = button(tr("Copy to My Posts..."),
-                   tr("Copy the post into My posts with an id and name of its own, to customize "
-                      "it"),
-                   &PostsDialog::copySelected);
-    rename_ = button(tr("Rename..."), tr("Change the post's name and id, and its file's name"),
-                     &PostsDialog::renameSelected);
-    delete_ = button(tr("Delete..."), tr("Move the post's file to the trash"),
-                     &PostsDialog::deleteSelected);
-    update_ = button(tr("Update from Library..."),
-                     tr("Replace the project's copy with the post of the same id in My posts"),
-                     &PostsDialog::updateSelected);
-    saveToMine_ =
-        button(tr("Save to My Posts"), tr("Save the project's post into My posts, as it is"),
-               &PostsDialog::saveSelectedToMine);
+    edit_ = button(tr("Edit..."), &PostsDialog::editSelected);
+    external_ = button(tr("Open in External Editor"), &PostsDialog::openExternal);
+    copy_ = button(tr("Copy to My Posts..."), &PostsDialog::copySelected);
+    rename_ = button(tr("Rename..."), &PostsDialog::renameSelected);
+    delete_ = button(tr("Delete..."), &PostsDialog::deleteSelected);
+    update_ = button(tr("Update from Library..."), &PostsDialog::updateSelected);
+    saveToMine_ = button(tr("Save to My Posts"), &PostsDialog::saveSelectedToMine);
     actions->addStretch();
     layout->addLayout(actions);
 
     auto* bottom = new QHBoxLayout;
     auto* add = new QPushButton(tr("New Post..."));
-    add->setToolTip(tr("A new post in My posts, on the Fanuc-style mill or lathe base"));
     connect(add, &QPushButton::clicked, this, &PostsDialog::newPost);
     bottom->addWidget(add);
     auto* import = new QPushButton(tr("Import..."));
-    import->setToolTip(tr("Copy .js post files into My posts, after checking that they load"));
     connect(import, &QPushButton::clicked, this, &PostsDialog::importPosts);
     bottom->addWidget(import);
     export_ = new QPushButton(tr("Export..."));
-    export_->setToolTip(tr("Save a copy of the post's file elsewhere"));
     connect(export_, &QPushButton::clicked, this, &PostsDialog::exportSelected);
     bottom->addWidget(export_);
     auto* folder = new QPushButton(tr("Open Folder"));
-    folder->setToolTip(tr("Show My posts' folder in the file manager"));
     connect(folder, &QPushButton::clicked, this, &PostsDialog::openFolder);
     bottom->addWidget(folder);
-    folderLabel_ = new QLabel;
-    folderLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    bottom->addWidget(folderLabel_, 1);
+    bottom->addStretch();
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
     connect(close, &QDialogButtonBox::rejected, this, &PostsDialog::reject);
     bottom->addWidget(close);
@@ -392,17 +365,14 @@ void PostsDialog::reload(const QString& key) {
 
     machines_.clear();
     for (const auto& entry : MachineLibrary::load()) {
-        // "Built-in for its kinematics" is no post named: say which post that is.
-        const bool byKinematics = entry.machine.post.empty();
-        machines_.push_back({entry.machine.name,
-                             byKinematics ? document::defaultPostFor(entry.machine).manifest().id
-                                          : entry.machine.post,
-                             byKinematics});
+        // A machine that names no post posts with its kinematics' built-in one.
+        machines_.push_back(
+            {entry.machine.name, entry.machine.post.empty()
+                                     ? document::defaultPostFor(entry.machine).manifest().id
+                                     : entry.machine.post});
     }
 
     watchFolder();
-    folderLabel_->setText(
-        tr("My posts: %1").arg(QDir::toNativeSeparators(pathText(PostLibrary::folder()))));
     fillList();
     if (!keep.isEmpty()) {
         for (QTreeWidgetItemIterator it(list_); *it; ++it) {
@@ -533,8 +503,7 @@ QStringList PostsDialog::machinesUsing(const std::string& id) const {
     QStringList names;
     for (const MachineUse& m : machines_) {
         if (m.post == id) {
-            names << (m.byKinematics ? tr("%1 (built-in for its kinematics)").arg(qs(m.name))
-                                     : qs(m.name));
+            names << qs(m.name);
         }
     }
     return names;
@@ -555,10 +524,6 @@ void PostsDialog::updateButtons() {
     const bool locked = project_.locked && project_.locked();
     update_->setVisible(inProject);
     update_->setEnabled(library && library->source != row->source && !locked);
-    update_->setToolTip(locked ? tr("The program is locked while the simulation is open: close "
-                                    "the simulation first")
-                               : tr("Replace the project's copy with the post of the same id in "
-                                    "My posts"));
     saveToMine_->setVisible(inProject);
     saveToMine_->setEnabled(inProject && row->post && !library);
 }
@@ -567,8 +532,7 @@ QString PostsDialog::detailsHtml(const Row& row) const {
     QString html = QStringLiteral("<h3>%1</h3>").arg(escaped(row.name));
     if (row.builtinId) {
         html += QStringLiteral("<p style='color:#c0392b'><b>%1</b><br>%2</p>")
-                    .arg(tr("This post is not loaded: built-in post ids are reserved. Rename it "
-                            "to give it an id of its own."),
+                    .arg(tr("This post is not loaded: built-in post ids are reserved."),
                          escaped(row.error));
     } else if (!row.post) {
         html += QStringLiteral("<p style='color:#c0392b'><b>%1</b><br>%2</p>")
@@ -582,13 +546,12 @@ QString PostsDialog::detailsHtml(const Row& row) const {
         if (library && library->source == row.source) {
             status = tr("The same as %1 in My posts.").arg(escaped(fileName(library->file)));
         } else if (library) {
-            status = tr("<b>Differs</b> from %1 in My posts: <i>Update from Library</i> replaces "
-                        "the project's copy with it.")
-                         .arg(escaped(fileName(library->file)));
+            status =
+                tr("<b>Differs</b> from %1 in My posts.").arg(escaped(fileName(library->file)));
         } else if (builtinId && post::builtinPost(row.id).source() == row.source) {
             status = tr("The same as the built-in post.");
         } else {
-            status = tr("Not in My posts: <i>Save to My Posts</i> adds it there.");
+            status = tr("Not in My posts.");
         }
         html += QStringLiteral("<p>%1</p>").arg(status);
     }
@@ -600,22 +563,20 @@ QString PostsDialog::detailsHtml(const Row& row) const {
                          .arg(label.toHtmlEscaped(), value);
         }
     };
-    field(tr("Id"), escaped(row.id));
     QString where;
     switch (row.group) {
     case Group::BuiltIn:
-        where = tr("Built into OxCAM (read-only: copy it to My posts to change it)");
+        where = tr("Built into OxCAM");
         break;
     case Group::Mine:
         where = QDir::toNativeSeparators(pathText(row.file)).toHtmlEscaped();
         break;
     case Group::Project:
-        where = tr("Carried by the project (copied from %1)").arg(escaped(row.name));
+        where = tr("In the project");
         if (const auto* project = project_.project ? project_.project() : nullptr;
             project && row.projectIndex >= 0 &&
             row.projectIndex < static_cast<int>(project->posts.size())) {
-            where = tr("Carried by the project (copied from %1)")
-                        .arg(escaped(project->posts[row.projectIndex].file));
+            where = tr("In the project: %1").arg(escaped(project->posts[row.projectIndex].file));
         }
         break;
     }
@@ -623,44 +584,25 @@ QString PostsDialog::detailsHtml(const Row& row) const {
     if (row.post) {
         const post::PostManifest& m = row.post->manifest();
         field(tr("Description"), escaped(m.description));
-        field(tr("Control"), escaped(m.control));
-        field(tr("Version"), escaped(m.version));
-        QStringList machineIds;
-        for (const std::string& k : m.machines) {
-            machineIds << qs(k);
-        }
-        field(tr("Machines"), machinesText(m).toHtmlEscaped() + QStringLiteral(" <small>(") +
-                                  machineIds.join(QStringLiteral(", ")).toHtmlEscaped() +
-                                  QStringLiteral(")</small>"));
+        field(tr("Machines"), machinesText(m).toHtmlEscaped());
         QStringList cycles;
         for (const std::string& c : m.cycles) {
             cycles << qs(c);
         }
         field(tr("Canned cycles"),
-              cycles.isEmpty() ? tr("none (written as moves)") : cycles.join(QStringLiteral(", ")));
-        field(tr("Multi-axis"), m.tcp ? tr("tool centre point control")
-                                      : tr("machine positions, inverse-time feeds"));
-        QStringList planes;
-        for (const std::string& p : m.arcPlanes) {
-            planes << qs(p).toUpper();
-        }
-        field(tr("Arcs"),
-              tr("%1; up to %2°%3")
-                  .arg(planes.isEmpty() ? tr("none") : planes.join(QStringLiteral(", ")))
-                  .arg(std::round(radToDeg(m.maxArcSweep)))
-                  .arg(m.helicalArcs ? tr(", helical") : QString()));
-        field(tr("Work offsets"), escaped(post::describeWorkOffsets(m)));
-        field(tr("Program file"), QStringLiteral(".") + escaped(m.extension));
-        field(tr("Checked by"), m.verify ? escaped(*m.verify) : tr("nothing (verify: null)"));
-        if (m.subSpindle) {
-            field(tr("Sub-spindle"), tr("writes a sub-spindle's work"));
+              cycles.isEmpty() ? tr("none") : cycles.join(QStringLiteral(", ")));
+        // Only for posts of machines with more than three axes.
+        if (std::ranges::any_of(m.machines, [](const std::string& k) {
+                return k.starts_with("mill4") || k.starts_with("mill5");
+            })) {
+            field(tr("Multi-axis"), m.tcp ? tr("tool centre point control")
+                                          : tr("machine positions, inverse-time feeds"));
         }
     }
     if (row.group != Group::Project) {
         const QStringList users = machinesUsing(row.id);
-        field(tr("Default post of"), users.isEmpty()
-                                         ? tr("no machine in your machine library")
-                                         : users.join(QStringLiteral(", ")).toHtmlEscaped());
+        field(tr("Default post of"),
+              users.isEmpty() ? tr("none") : users.join(QStringLiteral(", ")).toHtmlEscaped());
     }
     table += QStringLiteral("</table>");
     html += table;
@@ -671,8 +613,8 @@ QString PostsDialog::detailsHtml(const Row& row) const {
                                "<th align='left'>%4</th></tr>")
                     .arg(tr("Options"), tr("Option"), tr("Default"), tr("For"));
         for (const post::PostOption& o : row.post->options()) {
-            html += QStringLiteral("<tr><td>%1 <small>(%2)</small></td><td>%3</td><td>%4</td></tr>")
-                        .arg(escaped(o.label), escaped(o.id),
+            html += QStringLiteral("<tr><td>%1</td><td>%2</td><td>%3</td></tr>")
+                        .arg(escaped(o.label),
                              escaped(o.defaultValue.is_string() ? o.defaultValue.get<std::string>()
                                                                 : o.defaultValue.dump()),
                              o.scope == post::PostOption::Scope::Program ? tr("program")
@@ -685,9 +627,7 @@ QString PostsDialog::detailsHtml(const Row& row) const {
 
 void PostsDialog::showDetails() {
     const Row* row = selected();
-    details_->setHtml(row ? detailsHtml(*row)
-                          : tr("<p>Select a post to see its manifest, options and the machines "
-                               "that use it.</p>"));
+    details_->setHtml(row ? detailsHtml(*row) : QString());
 }
 
 // -- What the buttons do ---------------------------------------------------------------------
@@ -929,11 +869,9 @@ PostEditor* PostsDialog::openEditor(const Row& row) {
             }
             // A copy: the folder may change, and the rows with it, while the user answers.
             const Row copySource = *source;
-            const auto name = askIdAndName(
-                editor, tr("Edit a Copy"),
-                tr("The copy goes into My posts with a name and id of its own; only those change."),
-                tr("%1 (my copy)").arg(qs(copySource.name)), qs(PostLibrary::copyId(copySource.id)),
-                nullptr);
+            const auto name =
+                askIdAndName(editor, tr("Edit a Copy"), tr("%1 (my copy)").arg(qs(copySource.name)),
+                             qs(PostLibrary::copyId(copySource.id)), nullptr);
             if (!name) {
                 return;
             }
@@ -963,8 +901,6 @@ void PostsDialog::copySelected() {
     const std::string id = PostLibrary::copyId(source.id);
     const auto answer = askIdAndName(
         this, row->group == Group::Mine ? tr("Duplicate Post") : tr("Copy to My Posts"),
-        tr("The copy goes into My posts with a name and id of its own. Nothing else in the post "
-           "changes."),
         tr("%1 (copy)").arg(qs(source.name)), qs(id), nullptr);
     if (!answer) {
         return;
@@ -981,11 +917,8 @@ void PostsDialog::renameSelected() {
         return;
     }
     const Row source = *row;
-    const auto answer = askIdAndName(
-        this, tr("Rename Post"),
-        tr("The post's name and id change in its manifest, and its file becomes <id>.js. Nothing "
-           "else in it changes."),
-        qs(source.name), qs(source.id), nullptr, source.file);
+    const auto answer =
+        askIdAndName(this, tr("Rename Post"), qs(source.name), qs(source.id), nullptr, source.file);
     if (!answer) {
         return;
     }
@@ -1054,10 +987,7 @@ void PostsDialog::deleteSelected() {
 
 void PostsDialog::newPost() {
     bool lathe = false;
-    const auto answer = askIdAndName(this, tr("New Post"),
-                                     tr("A new post in My posts that writes what the "
-                                        "Fanuc-style base writes, for you to change."),
-                                     tr("My post"), QString(), &lathe);
+    const auto answer = askIdAndName(this, tr("New Post"), tr("My post"), QString(), &lathe);
     if (!answer) {
         return;
     }
