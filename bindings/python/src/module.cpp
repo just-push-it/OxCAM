@@ -12,6 +12,7 @@
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Simulate.hpp>
+#include <ocam/foundation/DataDirectory.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Version.hpp>
@@ -579,6 +580,13 @@ NB_MODULE(_oxcam, m) {
         "builtin_posts", [] { return ocam::post::builtinPostIds(); },
         "The ids of the built-in posts (for Document.post(post=...)).");
     m.def(
+        "data_directory",
+        [] {
+            const std::u8string text = ocam::dataDirectory().u8string();
+            return std::string(text.begin(), text.end());
+        },
+        "OxCAM's data folder, where the built-in posts, machines and fittings are read from.");
+    m.def(
         "load_tool_library",
         [](const std::string& path) {
             const auto lib = ocam::tooling::loadToolLibrary(std::filesystem::u8path(path));
@@ -591,8 +599,25 @@ NB_MODULE(_oxcam, m) {
         "path"_a, "Reads a tool library (*.ocamtools).");
     m.def(
         "backplot",
-        [](const std::string& gcode) {
-            const auto result = ocam::post::backplot(gcode);
+        [](const std::string& gcode, const std::string& postName) {
+            // Read as the post that wrote it reads its programs: a built-in post or a file.
+            std::optional<ocam::post::PostScript> loaded;
+            if (postName.ends_with(".js") ||
+                std::filesystem::exists(std::filesystem::u8path(postName))) {
+                ocam::CancelToken cancel;
+                const auto path = std::filesystem::u8path(postName);
+                const std::u8string file = path.filename().u8string();
+                loaded = ocam::post::PostScript::load(
+                    ocam::readFileBytes(path), std::string(file.begin(), file.end()), cancel);
+            }
+            const ocam::post::PostScript& post =
+                loaded ? *loaded : ocam::post::builtinPost(postName);
+            const auto options = ocam::post::backplotOptionsFor(post.manifest(), nullptr);
+            if (!options) {
+                throw ocam::Error(ocam::ErrorCode::InvalidArgument,
+                                  post.name() + " declares no back-plot dialect");
+            }
+            const auto result = ocam::post::backplot(gcode, *options);
             const auto stats = ocam::toolpath::computeStats(result.path);
             return toPy(Json{{"tools", result.toolChanges},
                              {"warnings", result.warnings},
@@ -603,5 +628,7 @@ NB_MODULE(_oxcam, m) {
                                {"time", stats.totalTime}}},
                              {"toolpath", ocam::toolpath::toJson(result.path)}});
         },
-        "gcode"_a, "Parses G-code (Fanuc-style subset) into motion.");
+        "gcode"_a, "post"_a = "fanuc-generic-mill",
+        "Parses G-code into motion, as `post` (a built-in post's id or a post file, *.js) reads "
+        "its programs.");
 }

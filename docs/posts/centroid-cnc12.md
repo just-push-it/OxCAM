@@ -190,7 +190,7 @@ your machine's codes, as on the [generic lathe](fanuc-base.md):
 ## Checking the output
 
 Both posts declare `verify`, so `oxcam-cli project post ... --verify` reads their programs back
-(`fanuc-mill` and `fanuc-lathe`, which take `;` comments and dwells in seconds). The back-plot
+(`oxcam:fanuc`'s `millVerify` and `latheVerify`, which take `;` comments and dwells in seconds). The back-plot
 reader assumes diameters: verify lathe programs in diameter mode. As always, dry-run a new post
 on the machine before cutting.
 

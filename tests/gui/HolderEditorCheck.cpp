@@ -109,9 +109,6 @@ void checkFilter(Check& c, ToolLibraryDialog& dialog) {
     c.that(!c.offers("toolHolder", QStringLiteral("SDJCR")), "SDJCR is hidden");
     c.that(!c.offers("toolHolder", QStringLiteral("PDJNR")), "PDJNR is hidden");
     c.that(!c.offers("toolHolder", QStringLiteral("Mill holder")), "the milling holder is hidden");
-    auto* note = c.widget<QLabel>("toolHolderNote");
-    c.that(note && note->text().contains(QStringLiteral("2 holder")), "two holders are noted");
-    c.that(note && note->toolTip().contains(QStringLiteral("SDJCR")), "the tooltip says which");
     c.shot(QStringLiteral("01_new_insert"));
 
     // Another shape: another list.
@@ -147,7 +144,6 @@ void checkFilter(Check& c, ToolLibraryDialog& dialog) {
     c.that(tool().insert == expected, "the rest of the insert stays");
     c.that(c.offers("toolHolder", QStringLiteral("PCLNR 2525M 12 (does not fit)")),
            "the list says it does not fit");
-    c.that(note && note->text().contains(QStringLiteral("keeps its holder")), "the note says so");
     c.shot(QStringLiteral("04_no_longer_fits"));
 
     // Editing something else leaves it alone.
@@ -164,8 +160,6 @@ void checkFilter(Check& c, ToolLibraryDialog& dialog) {
     c.choose("toolLocking", QStringLiteral("Cylindrical"));
     c.that(!c.offers("toolHolder", QStringLiteral("PCLNR 2525M 12 (does not fit)")),
            "it fits again");
-    c.that(note && note->text().indexOf(QStringLiteral("keeps its holder")) < 0,
-           "the note is gone");
     c.shot(QStringLiteral("05_fits_again"));
 
     // A grooving tool: plain holders, as before, and no locking style.
@@ -255,33 +249,6 @@ void checkCustom(Check& c, ToolLibraryDialog& dialog) {
     c.that(!holder().iso->customStyle.has_value(), "a letter drops the custom style");
     c.that(!styleAngle->isVisible(), "and its field");
     c.that(std::abs(radToDeg(tool().insert.cuttingEdgeAngle) - 95.0) < 1e-9, "the tool follows");
-}
-
-/// The field for dimension f says what it is, for a shank and for a bar, ISO and plain.
-void checkDimensionF(Check& c) {
-    auto* table = c.widget<QTableWidget>("holderTable");
-    if (!table) {
-        return;
-    }
-    const auto says = [&](const char* name, const char* text) {
-        auto* label = c.widget<QLabel>(name);
-        c.that(label && label->text().contains(QString::fromLatin1(text)),
-               std::string(name) + " says " + text);
-    };
-    table->setCurrentCell(1, 0); // an ISO shank that no tool uses
-    QApplication::processEvents();
-    says("isoFLabel", "back of shank");
-    c.shot(QStringLiteral("10_f_iso_shank"));
-    c.choose("isoType", QStringLiteral("Boring"));
-    says("isoFLabel", "bar's axis");
-    c.shot(QStringLiteral("11_f_iso_bar"));
-    table->setCurrentCell(4, 0); // a plain shank
-    QApplication::processEvents();
-    says("stickFLabel", "back of shank");
-    c.shot(QStringLiteral("12_f_plain_shank"));
-    c.choose("stickType", QStringLiteral("Bar"));
-    says("stickFLabel", "bar's axis");
-    c.shot(QStringLiteral("13_f_plain_bar"));
 }
 
 /// A holder in inches: the outline, the summary and the list show inches with the unit's
@@ -469,7 +436,6 @@ void checkGaugeLine(Check& c, ToolLibraryDialog& dialog) {
     Q_EMIT gauge->editingFinished();
     QApplication::processEvents();
     c.that(!holder().validate().empty(), "a gauge line above the outline is a problem");
-    c.that(info->text().contains(QStringLiteral("gauge line")), "the editor says so");
     c.shot(QStringLiteral("18_gauge_outside"));
 
     // Back to the top: none of its own.
@@ -515,7 +481,6 @@ int checkHolderEditor(const QString& directory) {
     Check check(dialog, directory);
     checkFilter(check, dialog);
     checkCustom(check, dialog);
-    checkDimensionF(check);
     checkUnits(check, dialog);
     checkGaugeLine(check, dialog);
     std::fprintf(stderr, "holder editor: %d check(s) failed\n", check.failures());

@@ -27,7 +27,8 @@ public:
         std::string source; ///< The file's text, as a project copies it.
         std::filesystem::path file;
     };
-    /// Every post file in the folder that loads, by name. Files that do not load are reported in
+    /// Every post file in the folder that loads, by name (post::loadPostFolder). Files that do not
+    /// load, and posts whose id is a built-in post's (built-in ids are reserved), are reported in
     /// `problems` (one sentence each) and skipped.
     static std::vector<Entry> load(std::vector<std::string>* problems = nullptr);
 

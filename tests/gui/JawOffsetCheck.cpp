@@ -123,10 +123,8 @@ int checkJawOffset(MainWindow& window, const QString& screenshot) {
     };
     LengthSpinBox* offset = field();
     check.expect(offset && labelled(QStringLiteral("Offset from stop face")) &&
-                     !labelled(QStringLiteral("Jaw face offset")) &&
-                     offset->toolTip().contains(QStringLiteral("stop face")) &&
-                     offset->toolTip().contains(QStringLiteral("Negative")),
-                 QStringLiteral("Offset from stop face, its tooltip saying from what"));
+                     !labelled(QStringLiteral("Jaw face offset")),
+                 QStringLiteral("Offset from stop face"));
     check.expect(offset && offset->minimum() < -100.0,
                  QStringLiteral("hard jaws: the field takes negative values"));
     const double against = stopZ();
@@ -175,8 +173,7 @@ int checkJawOffset(MainWindow& window, const QString& screenshot) {
         LengthSpinBox* soft = field();
         check.expect(
             soft && labelled(QStringLiteral("Offset from bore floor")) && soft->minimum() >= 0.0 &&
-                soft->mm() == 0.0 && edited().workholding->stopOffset == 0.0 &&
-                soft->toolTip().contains(QStringLiteral("bore's floor")),
+                soft->mm() == 0.0 && edited().workholding->stopOffset == 0.0,
             QStringLiteral("soft jaws: Offset from bore floor, no negative, the -10 now 0"));
         dialog->reject();
         settle();

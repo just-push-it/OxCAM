@@ -85,12 +85,11 @@ std::vector<PostJob> goldenJobs(bool compensated) {
 } // namespace
 
 TEST_CASE("the built-in posts are listed and declare their machines", "[post][builtin]") {
-    // The generic Fanuc mill comes first; the others in any order, one a line so that new posts
-    // merge without touching the others.
+    // Each built-in post is there (the list is whatever <data>/posts holds, by id), one a line so
+    // that new posts merge without touching the others.
     const std::vector<std::string> ids = builtinPostIds();
-    REQUIRE_FALSE(ids.empty());
-    CHECK(ids.front() == "fanuc-generic-mill");
     for (const char* id : {
+             "fanuc-generic-mill",
              "fanuc-generic-mill-4axis",
              "fanuc-generic-lathe",
              "haas-lathe",
@@ -103,9 +102,12 @@ TEST_CASE("the built-in posts are listed and declare their machines", "[post][bu
         CAPTURE(id);
         CHECK(std::ranges::find(ids, id) != ids.end());
     }
+    CHECK(std::ranges::is_sorted(ids));
     const PostManifest& m = builtinPost("fanuc-generic-mill").manifest();
     CHECK(m.tcp);
-    CHECK(m.verify == "fanuc-mill");
+    REQUIRE(m.verify); // read back as a Fanuc-style mill: G99 the cycles' return to R
+    CHECK_FALSE(m.verify->diameter);
+    CHECK(m.verify->codes.at(990).meanings == std::vector{GMeaning::ReturnR});
     CHECK(lowerOptionsFor(m).cannedCycles);
     const PostManifest& fourAxis = builtinPost("fanuc-generic-mill-4axis").manifest();
     CHECK_FALSE(fourAxis.tcp);
@@ -298,7 +300,7 @@ TEST_CASE("the Haas-style post writes the control's codes", "[post][builtin][haa
     jobs[3].path.cycles[0].type = toolpath::CycleType::Dwell;
     jobs[3].path.cycles[0].dwell = 0.5;
     jobs[3].path.cycles[1].peck = 7.62;
-    const BackplotResult plotted = backplot(text);
+    const BackplotResult plotted = backplot(text, readingOf(haas));
     CHECK(plotted.warnings.empty());
     CHECK(compareBackplot(pathsOf(jobs), plotted.path, 1.5e-3).value_or("") == "");
 }
@@ -324,7 +326,7 @@ TEST_CASE("the Haas-style post's program options", "[post][builtin][haas]") {
     CHECK_THAT(text, ContainsSubstring(" G00 G53 G49 Z0.\n"));
     CHECK(text.find("G53 Y0.") == std::string::npos);
     CHECK(text.find("G187") == std::string::npos); // the control's smoothness throughout
-    const BackplotResult plotted = backplot(text);
+    const BackplotResult plotted = backplot(text, readingOf(haas));
     std::vector<PostJob> jobs = goldenJobs(false);
     jobs[3].path.cycles[0].type = toolpath::CycleType::Dwell;
     jobs[3].path.cycles[0].dwell = 0.5;

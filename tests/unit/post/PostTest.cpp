@@ -500,7 +500,8 @@ TEST_CASE("lathe post: diameters, constant surface speed, threads", "[post][lath
     CHECK(gcode.find(" Y") == std::string::npos);
     // Diameter programming: the first pass below the 16 mm radius stock runs at radius 14.
     CHECK_THAT(gcode, ContainsSubstring("X28."));
-    const BackplotResult plotted = backplot(gcode, {true});
+    const BackplotResult plotted =
+        backplot(gcode, readingOf(builtinPost("fanuc-generic-lathe"), true));
     CHECK(plotted.toolChanges == std::vector<int>{1, 3});
     CHECK(compareBackplot({rough, threads}, plotted.path, 2e-3, nullptr, false).value_or("") == "");
     // The post API carries the turning data.
@@ -633,8 +634,10 @@ TEST_CASE("peck options: written where the post declares them, else expanded int
             CHECK_THAT(haas, !ContainsSubstring("G73"));
         }
         // Read back, the program goes where the simulation goes.
-        CHECK(compareBackplot({job.path}, backplot(haas).path, 2e-3, nullptr, false).value_or("") ==
-              "");
+        CHECK(compareBackplot({job.path},
+                              backplot(haas, readingOf(builtinPost("haas-classic-mill"))).path,
+                              2e-3, nullptr, false)
+                  .value_or("") == "");
     }
     // Without the options both write the plain cycle, as before.
     const PostJob plain = peckHole(CycleType::ChipBreak, [](toolpath::DrillCycle&) {});
@@ -670,9 +673,9 @@ TEST_CASE("boring cycles: G89 and G86 where the post takes them, else moves", "[
         CHECK_THAT(text, !ContainsSubstring(" P"));
         for (const PostJob& job : {dwell, stop}) {
             const std::string g = postJobs({job}, builtinPost(id), "b", 1000);
-            CHECK(
-                compareBackplot({job.path}, backplot(g).path, 2e-3, nullptr, false).value_or("") ==
-                "");
+            CHECK(compareBackplot({job.path}, backplot(g, readingOf(builtinPost(id))).path, 2e-3,
+                                  nullptr, false)
+                      .value_or("") == "");
         }
     }
     SECTION("a post that does not take them gets moves: the spindle stops, then starts again") {
@@ -697,7 +700,8 @@ TEST_CASE("boring cycles: G89 and G86 where the post takes them, else moves", "[
             CHECK_THAT(text, !ContainsSubstring("G76"));
             CHECK_THAT(text, ContainsSubstring("M19 R30."));
             CHECK_THAT(text, ContainsSubstring("X9.8"));
-            CHECK(compareBackplot({fine.path}, backplot(text).path, 2e-3, nullptr, false)
+            CHECK(compareBackplot({fine.path}, backplot(text, readingOf(builtinPost(id))).path,
+                                  2e-3, nullptr, false)
                       .value_or("") == "");
         }
         // A post that declares it writes G76 with Q, the shift.
@@ -731,7 +735,7 @@ TEST_CASE("Haas peck tapping repeats G84 or G74 a peck deeper, with Setting 133 
         CHECK_THAT(text, ContainsSubstring("\nX10. Y10. Z-10.\n"));
         CHECK_THAT(text, !ContainsSubstring("Q"));
         // Read back, the taps go where the simulation's pecks go.
-        const toolpath::Toolpath back = backplot(text).path;
+        const toolpath::Toolpath back = backplot(text, readingOf(haas)).path;
         const std::vector<double> depths{1.0, -3.0, -7.0, -10.0};
         REQUIRE(back.cycles.size() == depths.size());
         for (std::size_t k = 0; k < depths.size(); ++k) {

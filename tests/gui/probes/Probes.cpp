@@ -31,13 +31,10 @@
 #include <AIS_DisplayMode.hxx>
 #include <AIS_ManipulatorOwner.hxx>
 #include <AIS_Point.hxx>
-#include <AIS_TextLabel.hxx>
 #include <AIS_ViewCube.hxx>
 #include <Bnd_Box.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <NCollection_List.hxx>
-#include <Prs3d_Drawer.hxx>
-#include <Prs3d_TextAspect.hxx>
 #include <QAbstractButton>
 #include <QCheckBox>
 #include <QComboBox>
@@ -59,7 +56,6 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
@@ -307,29 +303,11 @@ std::size_t OcctViewProbe::heightPresentationsDisplayed() const {
     return v_.scene_ ? view::test::SceneProbe(*v_.scene_).heightPresentationsDisplayed() : 0;
 }
 
-std::optional<std::vector<view::test::ShownLabel>> OcctViewProbe::limitLabels() const {
-    if (!v_.scene_) {
-        return std::nullopt;
-    }
-    return view::test::SceneProbe(*v_.scene_).limitLabels();
-}
-
-std::optional<std::vector<view::test::ShownLabel>> OcctViewProbe::heightLabels() const {
-    if (!v_.scene_) {
-        return std::nullopt;
-    }
-    return view::test::SceneProbe(*v_.scene_).heightLabels();
-}
-
 std::optional<std::vector<view::LimitRing>> OcctViewProbe::limitRings() const {
     if (!v_.scene_) {
         return std::nullopt;
     }
     return view::test::SceneProbe(*v_.scene_).limitRings();
-}
-
-std::uint32_t OcctViewProbe::limitColour(bool stop) const {
-    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).limitColour(stop) : 0;
 }
 
 std::size_t OcctViewProbe::contourRuns() const {
@@ -929,55 +907,6 @@ std::string MachineLibraryDialogProbe::chooseUnit(const QString& unit) {
         .toStdString();
 }
 
-std::string MachineLibraryDialogProbe::layoutReport() const {
-    QStringList titles;
-    for (const QGroupBox* box : d_.findChildren<QGroupBox*>()) {
-        if (!box->title().isEmpty()) {
-            titles << box->title();
-        }
-    }
-    // What the issue took out: the long notes and the old names.
-    const QStringList removed = {QStringLiteral("Stands"),
-                                 QStringLiteral("Jog the axes"),
-                                 QStringLiteral("Build the machine from its maker's CAD"),
-                                 QStringLiteral("With several rows selected"),
-                                 QStringLiteral("Where the tool holder seats"),
-                                 QStringLiteral("Triads:"),
-                                 QStringLiteral("Parts stand as they do"),
-                                 QStringLiteral("what each axis carries"),
-                                 QStringLiteral("collision geometry and simulation")};
-    QStringList still;
-    QStringList texts = titles;
-    for (const QLabel* label : d_.findChildren<QLabel*>()) {
-        texts << label->text();
-    }
-    for (const QString& r : removed) {
-        for (const QString& t : texts) {
-            if (t.contains(r)) {
-                still << r;
-                break;
-            }
-        }
-    }
-    QStringList orientation;
-    for (const QGroupBox* box : d_.findChildren<QGroupBox*>()) {
-        if (box->objectName() == QStringLiteral("machineOrientation")) {
-            const auto* form = qobject_cast<const QFormLayout*>(box->layout());
-            for (int r = 0; form && r < form->rowCount(); ++r) {
-                if (const QLayoutItem* item = form->itemAt(r, QFormLayout::LabelRole)) {
-                    if (const auto* label = qobject_cast<const QLabel*>(item->widget())) {
-                        orientation << label->text();
-                    }
-                }
-            }
-        }
-    }
-    return QStringLiteral("groups: %1; orientation rows: %2; removed texts still shown: %3")
-        .arg(titles.join(QStringLiteral(" | ")), orientation.join(QStringLiteral(", ")),
-             still.isEmpty() ? QStringLiteral("none") : still.join(QStringLiteral(", ")))
-        .toStdString();
-}
-
 // -- LatheFittingsDialog ----------------------------------------------------------------------
 
 QImage LatheFittingsDialogProbe::snapshot() {
@@ -1472,21 +1401,6 @@ std::optional<Vec3> TurretPreviewProbe::workPoint() const {
 }
 
 // -- SimulationPanel --------------------------------------------------------------------------
-
-std::vector<std::pair<std::string, std::uint32_t>> SimulationPanelProbe::legend() const {
-    // Each entry is a swatch span with its background colour, then the name (legendEntry).
-    static const QRegularExpression entry(QStringLiteral(
-        "background-color:rgb\\((\\d+),(\\d+),(\\d+)\\)'>[^<]*</span>&nbsp;([^&<]*)"));
-    std::vector<std::pair<std::string, std::uint32_t>> out;
-    auto it = entry.globalMatch(d_.legend_->text());
-    while (it.hasNext()) {
-        const auto m = it.next();
-        const auto rgb =
-            (m.captured(1).toUInt() << 16) | (m.captured(2).toUInt() << 8) | m.captured(3).toUInt();
-        out.emplace_back(m.captured(4).toStdString(), rgb);
-    }
-    return out;
-}
 
 void SimulationPanelProbe::play() {
     if (!d_.playTimer_->isActive()) {
@@ -2381,52 +2295,6 @@ std::size_t SceneProbe::heightPresentationsDisplayed() const {
     return static_cast<std::size_t>(
         std::count_if(s_.heightPrs_.begin(), s_.heightPrs_.end(),
                       [&](const auto& prs) { return s_.context_->IsDisplayed(prs); }));
-}
-
-namespace {
-
-std::uint32_t rgb(const Quantity_Color& c) {
-    double r = 0.0;
-    double g = 0.0;
-    double b = 0.0;
-    c.Values(r, g, b, Quantity_TOC_sRGB);
-    const auto byte = [](double v) {
-        return static_cast<std::uint32_t>(std::lround(std::clamp(v, 0.0, 1.0) * 255.0));
-    };
-    return (byte(r) << 16) | (byte(g) << 8) | byte(b);
-}
-
-std::vector<ShownLabel> labelsOf(const AIS_InteractiveContext& context,
-                                 const std::vector<occ::handle<AIS_InteractiveObject>>& prs) {
-    std::vector<ShownLabel> labels;
-    for (const auto& p : prs) {
-        const occ::handle<AIS_TextLabel> label = occ::down_cast<AIS_TextLabel>(p);
-        if (label.IsNull()) {
-            continue;
-        }
-        const occ::handle<Prs3d_TextAspect>& aspect = label->Attributes()->TextAspect();
-        ShownLabel shown;
-        const TCollection_ExtendedString& text = label->Text();
-        shown.text = QString::fromUtf16(reinterpret_cast<const char16_t*>(text.ToExtString()),
-                                        text.Length());
-        shown.subtitle = aspect->Aspect()->DisplayType() == Aspect_TODT_SUBTITLE;
-        shown.textColour = rgb(aspect->Aspect()->Color());
-        shown.boxColour = rgb(aspect->Aspect()->ColorSubTitle());
-        shown.height = aspect->Height();
-        shown.displayed = context.IsDisplayed(label);
-        labels.push_back(std::move(shown));
-    }
-    return labels;
-}
-
-} // namespace
-
-std::vector<ShownLabel> SceneProbe::limitLabels() const {
-    return labelsOf(*s_.context_, s_.limitPrs_);
-}
-
-std::vector<ShownLabel> SceneProbe::heightLabels() const {
-    return labelsOf(*s_.context_, s_.heightPrs_);
 }
 
 bool SceneProbe::stockOutlined() const {

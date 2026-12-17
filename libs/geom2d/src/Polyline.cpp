@@ -199,12 +199,14 @@ bool Polyline::contains(const Vec2& point, double chordTolerance) const {
     if (!closed_) {
         return false;
     }
-    const auto pts = discretize(chordTolerance);
+    const std::size_t n = vertices_.size();
+    if (n == 0) {
+        return false;
+    }
+    // The edges of discretize(chordTolerance), walked in place: only an arc is tessellated, and
+    // nothing is allocated for straight edges (a hot path: called per sample).
     int winding = 0;
-    const std::size_t n = pts.size();
-    for (std::size_t i = 0; i < n; ++i) {
-        const Vec2& a = pts[i];
-        const Vec2& b = pts[(i + 1) % n];
+    const auto edge = [&](const Vec2& a, const Vec2& b) {
         const double side = cross(b - a, point - a);
         if (a.y() <= point.y()) {
             if (b.y() > point.y() && side > 0.0) {
@@ -213,6 +215,24 @@ bool Polyline::contains(const Vec2& point, double chordTolerance) const {
         } else if (b.y() <= point.y() && side < 0.0) {
             --winding;
         }
+    };
+    const double tol = std::max(chordTolerance, 1e-9);
+    for (std::size_t i = 0; i < n; ++i) {
+        const Vertex& a = vertices_[i];
+        const Vec2& b = vertices_[(i + 1) % n].p;
+        Vec2 from = a.p;
+        if (auto arc = arcFromBulge(a.p, b, a.bulge)) {
+            const double ratio = std::clamp(1.0 - tol / arc->radius, -1.0, 1.0);
+            const double maxStep = std::max(2.0 * std::acos(ratio), 1e-6);
+            const int steps =
+                std::max(1, static_cast<int>(std::ceil(std::abs(arc->sweep) / maxStep)));
+            for (int s = 1; s < steps; ++s) {
+                const Vec2 to = arc->pointAt(static_cast<double>(s) / steps);
+                edge(from, to);
+                from = to;
+            }
+        }
+        edge(from, b);
     }
     return winding != 0;
 }

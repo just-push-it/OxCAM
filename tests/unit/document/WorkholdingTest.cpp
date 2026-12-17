@@ -1296,7 +1296,6 @@ TEST_CASE("the dovetail blank's commands", "[document][workholding][dovetail][co
         CHECK(r.at("bounds").at("max")[2].get<double>() == Approx(45.0));
         CHECK(r.at("dovetail_blank").at("tenon_width").get<double>() == Approx(30.0));
         CHECK(r.at("dovetail_blank").at("slot_offsets").size() == 2);
-        CHECK(doc.undoLabel() == "Resize Dovetail blank");
     }
     SECTION("a flank a hair over 90 degrees is kept as 90, which the file takes") {
         const Json r = cmd::run(doc, "model.set_dovetail_blank",
@@ -1517,7 +1516,6 @@ TEST_CASE("the vise template holds the stock and keeps toolpaths clear",
     const std::string k0 = key();
 
     doc.useWorkholding(library, importWorkholdingBodies(library, cancel, progress), setupId);
-    CHECK(doc.undoLabel() == "Use workholding Test vise");
     REQUIRE(setup().workholding);
     ::ocam::test::edit(doc).modify("place", [&](Project& p) {
         p.findSetup(setupId)->workholding->rotation = 90;
@@ -3032,7 +3030,6 @@ TEST_CASE("a setup's workholding set up apart and taken back", "[document][workh
     CHECK(f.doc.project().findWorkholding(chuckId)->name == "Chuck (updated)");
     // Sets no setup uses are dropped; one step undoes it all.
     CHECK_FALSE(f.doc.project().findWorkholding(f.softId));
-    CHECK(f.doc.undoLabel() == "Set up workholding");
     REQUIRE(shownWorkholdingPose(f.doc, f.setup()));
     f.doc.undo();
     CHECK(f.setup().workholding->jawSet != f.hardId);

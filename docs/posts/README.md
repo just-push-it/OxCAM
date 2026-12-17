@@ -59,7 +59,7 @@ the program to fit before the post sees it, so the post never has to undo what O
 | `masso-g3-lathe` | 2-axis lathes | MASSO G3 lathe mode: diameters, G96 with D, G95, G32 straight threads, holes as moves; no live tooling, tapping or sub-spindle ([details](masso-g3.md)) |
 
 They are written in JavaScript like any other post ([data/posts](../../data/posts)) on the
-`oxcam:fanuc` base, and built into OxCAM.
+`oxcam:fanuc` base, and installed with OxCAM in its data folder (`share/oxcam/posts`).
 
 ## Choosing a post
 
@@ -144,13 +144,15 @@ program = doc.nc_program()                              # what a post receives
 
 ## Checking the output
 
-OxCAM can read G-code back into motion (`post::backplot`, a Fanuc-style subset) and compare it
-with the toolpaths it came from. A post declares in its manifest (`verify`) which dialect, if
-any, reads its output:
+OxCAM can read G-code back into motion (`post::backplot`) and compare it with the toolpaths it
+came from. A post declares in its manifest (`verify`) how its output is read: what each G code its
+control takes means ([writing-posts.md](writing-posts.md#reading-the-program-back-verify)):
 
 - `oxcam-cli project post ... --verify` reads the program back and compares it within
   `--tolerance` mm;
-- `oxcam.backplot(text)` in Python returns the motion and its statistics.
+- `oxcam.backplot(text, post="haas-lathe")` in Python returns the motion and its statistics, and
+  `oxcam-cli backplot file.nc --post haas-lathe` the statistics and bounds (not the motion), read
+  as that post reads its programs.
 
 A post declaring `verify: null` cannot be checked this way. **Always dry-run a new post on the
 machine** (single block, feed override low, raised Z) before cutting, and record controller dry

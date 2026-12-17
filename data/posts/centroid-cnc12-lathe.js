@@ -36,7 +36,7 @@
 //     standard code: it is refused until you set "Live tool on" and "off" for your machine.
 
 import { out, number, error } from "oxcam:post";
-import { FanucLathe, coolantsOf } from "oxcam:fanuc";
+import { FanucLathe, coolantsOf, latheVerify } from "oxcam:fanuc";
 
 export const manifest = {
   id: "centroid-cnc12-lathe",
@@ -48,7 +48,7 @@ export const manifest = {
   arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
   cycles: ["peck", "tap", "tap_left"],
   multiAxis: "tcp",
-  verify: "fanuc-lathe",
+  verify: latheVerify,
   workOffsets: [
     { from: 1, to: 6, code: "G{}", start: 54, name: "Standard" },
     { from: 7, to: 18, code: "G54 P{}", start: 1, name: "Extended (option)" },

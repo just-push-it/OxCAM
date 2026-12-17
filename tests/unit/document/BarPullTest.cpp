@@ -302,7 +302,8 @@ TEST_CASE("bar pull posts on the Fanuc-style lathe", "[document][lathe][barpull]
         CHECK(at("M11") < at("M10"));
         double deviation = 0.0;
         const auto differs = post::compareBackplot(
-            out.toolpaths, post::backplot(out.gcode, {true}).path, 2e-3, &deviation, false);
+            out.toolpaths, post::backplot(out.gcode, out.backplot.value()).path, 2e-3, &deviation,
+            false);
         INFO(differs.value_or(""));
         CHECK_FALSE(differs.has_value());
     }

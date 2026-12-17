@@ -61,9 +61,9 @@ std::string postAll(const Document& doc, const post::PostScript& script,
         const PostOutput out = postSetup(doc, setup.id, machine, script, cancel, progress, options);
         INFO((out.errors.empty() ? std::string() : out.errors.front()));
         REQUIRE(out.ok());
-        const bool lathe = *script.manifest().verify == "fanuc-lathe";
-        post::BackplotOptions backplot;
-        backplot.lathe = lathe;
+        const bool lathe = machine.isLathe();
+        REQUIRE(out.backplot);
+        post::BackplotOptions backplot = *out.backplot;
         backplot.machine = &machine;
         const post::BackplotResult plotted = post::backplot(out.gcode, backplot);
         if (tolerance > 0) {

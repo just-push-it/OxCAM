@@ -101,7 +101,9 @@ struct SimulateArgs {
 Report projectSimulate(const document::Document& doc, const SimulateArgs& args,
                        CancelToken* cancel = nullptr, ProgressSink* progress = nullptr);
 
-Report backplotFile(const std::string& file);
+/// Back-plots a G-code file as `post` (a built-in post's id or a post file, *.js) reads it: its
+/// dialect (PostManifest::verify), without a machine.
+Report backplotFile(const std::string& file, const std::string& post = "fanuc-generic-mill");
 
 /// A PNG of the project (ADR-0010 section 5): `args` as view::renderArgsSchema, written to
 /// `output` when it is given; `png` gets the picture. No display or OpenGL is refused with the

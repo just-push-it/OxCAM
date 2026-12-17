@@ -67,6 +67,17 @@ if(OCAM_BUILD_TESTS)
 endif()
 
 add_subdirectory(libs)
+
+# The data folder (built-in posts, machines, fittings, snippets, tool libraries) where an installed
+# program finds it, ../share/oxcam from bin/: the programs, tests and the Python module built here
+# find the same files the same way (ocam::dataDirectory, #261). Copied on every build; nothing in
+# data/ is compiled in.
+add_custom_target(ocam_data ALL
+    COMMAND ${CMAKE_COMMAND} -DSOURCE=${PROJECT_SOURCE_DIR}/data
+            -DDEST=${PROJECT_BINARY_DIR}/share/oxcam -P ${PROJECT_SOURCE_DIR}/cmake/CopyData.cmake
+    COMMENT "Copying data/ to share/oxcam"
+    VERBATIM)
+add_dependencies(ocam_foundation ocam_data)
 add_subdirectory(apps)
 
 if(OCAM_BUILD_PYTHON)

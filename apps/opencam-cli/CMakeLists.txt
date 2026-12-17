@@ -213,7 +213,7 @@ if(OCAM_BUILD_TESTS)
     set_tests_properties(cli.mcp_render PROPERTIES
         PASS_REGULAR_EXPRESSION "MCP render: checked"
         SKIP_REGULAR_EXPRESSION "render skipped"
-        LABELS cli)
+        LABELS "cli;display")
 
     # A PNG without a window (ADR-0010 section 5). Skipped, by name, where there is no display.
     add_test(NAME cli.render
@@ -225,7 +225,7 @@ if(OCAM_BUILD_TESTS)
     set_tests_properties(cli.render PROPERTIES
         PASS_REGULAR_EXPRESSION "render: checked"
         SKIP_REGULAR_EXPRESSION "render skipped"
-        LABELS cli)
+        LABELS "cli;display")
     if(NOT WIN32 AND NOT APPLE)
         # Without X, render says so by name and exits 2; it does not crash.
         add_test(NAME cli.render_no_display

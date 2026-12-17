@@ -10,7 +10,7 @@
 // Sources: Haas Factory Outlet, "Live Tool for Lathe" training manual, September 2014, and the Haas
 // lathe M-code reference (syntax facts only).
 
-import { FanucLathe } from "oxcam:fanuc";
+import { FanucLathe, latheVerify, verifyDialect } from "oxcam:fanuc";
 
 export const manifest = {
   id: "haas-lathe",
@@ -22,7 +22,18 @@ export const manifest = {
   arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
   cycles: ["tap", "tap_left"],
   multiAxis: "tcp",
-  verify: "fanuc-lathe",
+  // Read back as a Fanuc-style lathe, with Haas's own codes: G95 with a Z a live tap along Z
+  // (feed per revolution without one), G186 the other way, G184 a left-hand tap on the spindle's
+  // axis, G195/G196 live taps across the part, G107 cylindrical interpolation (Y a length on a
+  // cylinder of radius R) and G112/G113 polar interpolation (X a radius).
+  verify: verifyDialect(latheVerify, {
+    codes: {
+      "95": { with: "Z", then: "tap", else: "feed_per_rev" },
+      "186": "tap", "184": "tap", "195": "tap_radial", "196": "tap_radial",
+      "107": "cylindrical_y",
+      "112": ["polar", "polar_x_radius"], "113": "polar_off",
+    },
+  }),
   workOffsets: [{ from: 1, to: 6, code: "G{}", start: 54, name: "Standard" }],
 };
 

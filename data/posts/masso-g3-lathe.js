@@ -37,7 +37,7 @@
 //   - The end: X, then Z, to machine home with G91 G28 [G: G28], or the parking position (G30).
 
 import { out, error } from "oxcam:post";
-import { FanucLathe, coolantsOf } from "oxcam:fanuc";
+import { FanucLathe, coolantsOf, latheVerify, verifyDialect } from "oxcam:fanuc";
 
 export const manifest = {
   id: "masso-g3-lathe",
@@ -49,7 +49,8 @@ export const manifest = {
   arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
   cycles: [], // no lathe canned cycles: holes are moves, tapping is refused
   multiAxis: "tcp",
-  verify: "fanuc-lathe",
+  // G94 and G95 feed per minute and per revolution [G: G94, G95], as the post writes them.
+  verify: verifyDialect(latheVerify, { codes: { "94": "feed_per_minute", "95": "feed_per_rev" } }),
   workOffsets: [{ from: 1, to: 6, code: "G{}", start: 54, name: "Standard" }],
 };
 

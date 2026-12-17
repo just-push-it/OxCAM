@@ -687,8 +687,8 @@ TEST_CASE("turning the shaft fixture on a lathe", "[document][simulate][lathe]")
     REQUIRE(out.ok());
     CHECK_THAT(out.gcode, Catch::Matchers::ContainsSubstring("G96"));
     CHECK_THAT(out.gcode, Catch::Matchers::ContainsSubstring("T0202"));
-    CHECK(post::compareBackplot(out.toolpaths, post::backplot(out.gcode, {true}).path, 2e-3,
-                                nullptr, false)
+    CHECK(post::compareBackplot(out.toolpaths, post::backplot(out.gcode, out.backplot.value()).path,
+                                2e-3, nullptr, false)
               .value_or("") == "");
 }
 

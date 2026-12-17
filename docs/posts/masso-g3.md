@@ -111,7 +111,9 @@ MASSO has A and B rotary axes and no C axis
 | `mill5_table_bc` (B/C trunnion) | B, and the C axis as **A** |
 
 Set up the trunnion's axes on MASSO to match. The back-plot check (`--verify`) reads a trunnion's
-rotary table as C, so check 5-axis programs without it.
+rotary table as C, so check 5-axis programs without it. The mill post's `verify` is
+`oxcam:fanuc`'s `millVerify`; the lathe post's is `latheVerify` with G94 and G95 feed per minute
+and per revolution.
 
 MASSO does no kinematics and has no tool centre point control. So for 4- and 5-axis toolpaths
 OxCAM writes **machine positions** (`multiAxis: "machine"`), valid only for the tool lengths they

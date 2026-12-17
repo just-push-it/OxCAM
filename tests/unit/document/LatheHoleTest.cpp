@@ -330,7 +330,7 @@ TEST_CASE("tapping and reaming need a hole first", "[document][lathe][holes]") {
         CHECK_THAT(out.gcode, ContainsSubstring("G97 S"));
         CHECK_THAT(out.gcode, !ContainsSubstring("G83"));
         CHECK_THAT(out.gcode, !ContainsSubstring("G96"));
-        post::BackplotOptions options;
+        post::BackplotOptions options = out.backplot.value();
         options.lathe = true;
         options.machine = &machine;
         const post::BackplotResult plotted = post::backplot(out.gcode, options);
@@ -697,7 +697,7 @@ TEST_CASE("threads inside, left hand, multi-start and tapered", "[document][lath
         INFO((out.errors.empty() ? std::string() : out.errors.front()));
         REQUIRE(out.ok());
         CHECK_THAT(out.gcode, ContainsSubstring("F3."));
-        post::BackplotOptions options;
+        post::BackplotOptions options = out.backplot.value();
         options.lathe = true;
         options.machine = &machine;
         const post::BackplotResult plotted = post::backplot(out.gcode, options);
@@ -1045,7 +1045,8 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
                    ContainsSubstring(fmt::format("M133 P{:.0f}", bolts.spindleSpeed * 60.0)));
         double deviation = 0.0;
         const auto differs = post::compareBackplot(
-            out.toolpaths, post::backplot(out.gcode, {true}).path, 2e-3, &deviation, false);
+            out.toolpaths, post::backplot(out.gcode, out.backplot.value()).path, 2e-3, &deviation,
+            false);
         (void)deviation;
         INFO(differs.value_or(""));
         CHECK_FALSE(differs.has_value());
@@ -1085,7 +1086,8 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
                    !ContainsSubstring(fmt::format("M133 P{:.0f}", tapped.spindleSpeed * 60.0)));
         double deviation = 0.0;
         const auto differs = post::compareBackplot(
-            out.toolpaths, post::backplot(out.gcode, {true}).path, 2e-3, &deviation, false);
+            out.toolpaths, post::backplot(out.gcode, out.backplot.value()).path, 2e-3, &deviation,
+            false);
         INFO(differs.value_or(""));
         CHECK_FALSE(differs.has_value());
 
@@ -1104,7 +1106,8 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
         CHECK_THAT(left.gcode,
                    ContainsSubstring(fmt::format("S{:.0f}", tapped.spindleSpeed * 60.0)));
         const auto backLeft = post::compareBackplot(
-            left.toolpaths, post::backplot(left.gcode, {true}).path, 2e-3, &deviation, false);
+            left.toolpaths, post::backplot(left.gcode, left.backplot.value()).path, 2e-3,
+            &deviation, false);
         INFO(backLeft.value_or(""));
         CHECK_FALSE(backLeft.has_value());
     }
@@ -1122,15 +1125,19 @@ TEST_CASE("a part with holes turns to its envelope", "[document][lathe][live]") 
 TEST_CASE("a live tool's rapids against the stock", "[document][lathe][live]") {
     using namespace fixtures::livetool;
     LiveFixture f;
+    // A coarser grid than Auto's 0.05 mm: the holes are 6 mm and more across, the rapid the
+    // whole bar.
+    SimulationOptions options;
+    options.resolution = 0.2;
     SECTION("the fixture's holes go clear") {
-        const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
+        const SetupSimulation sim =
+            simulateSetup(f.doc, f.setup().id, options, f.cancel, f.progress);
         for (const auto& op : sim.operations) {
             INFO(op.name);
             CHECK(op.collisions.empty());
         }
     }
     SECTION("a rapid across the part is reported") {
-        SimulationOptions options;
         toolpath::Toolpath across = f.generate(2);
         toolpath::Move rapid;
         rapid.kind = toolpath::MoveKind::Rapid;
@@ -1156,7 +1163,11 @@ TEST_CASE("a live tool's rapids against the stock", "[document][lathe][live]") {
 TEST_CASE("a live tool's holes in the stock and against the part", "[document][lathe][live]") {
     using namespace fixtures::livetool;
     LiveFixture f;
-    const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
+    // A coarser grid than Auto's 0.05 mm: the dexels are only converted for lastStock, and the
+    // comparisons are in the lathe plane.
+    SimulationOptions options;
+    options.resolution = 0.2;
+    const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, options, f.cancel, f.progress);
     REQUIRE(sim.operations.size() == 5);
     for (const auto& op : sim.operations) {
         INFO(op.name << ": " << op.error);
