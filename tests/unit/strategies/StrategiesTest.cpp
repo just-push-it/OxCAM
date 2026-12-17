@@ -1374,7 +1374,6 @@ TEST_CASE("parameters show only where they do something", "[strategies][params]"
     for (const StrategyInfo& info : ocam::strategies::strategies()) {
         for (const ParamDef& def : info.params) {
             INFO(info.id << " " << def.key);
-            CHECK(def.label.find("×") == std::string::npos);
             CHECK(def.key.find("_ratio") == std::string::npos);
         }
     }

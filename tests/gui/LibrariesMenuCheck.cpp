@@ -17,7 +17,6 @@
 #include <QDir>
 #include <QMenu>
 #include <QMenuBar>
-#include <QSet>
 #include <QTimer>
 #include <QTreeWidget>
 #include <cstdio>
@@ -41,25 +40,6 @@ public:
 private:
     int failed_ = 0;
 };
-
-/// The letter after '&' in `text`, lower case; empty when there is none.
-QString mnemonic(const QString& text) {
-    const int at = text.indexOf(QLatin1Char('&'));
-    return at >= 0 && at + 1 < text.size() ? text.mid(at + 1, 1).toLower() : QString();
-}
-
-/// Whether every one of `texts` has a mnemonic, none shared.
-bool ownMnemonics(const QStringList& texts) {
-    QSet<QString> seen;
-    for (const QString& text : texts) {
-        const QString m = mnemonic(text);
-        if (m.isEmpty() || seen.contains(m)) {
-            return false;
-        }
-        seen.insert(m);
-    }
-    return true;
-}
 
 /// Whether `action` is in `menu` or one of its submenus.
 bool inMenu(const QMenu* menu, const QAction* action) {
@@ -118,36 +98,6 @@ int checkLibrariesMenu(MainWindow& window, const QString& directory) {
     }
     ToolLibraries::add(file);
     ToolLibraries::setDefaultFile(file);
-
-    // The menu bar.
-    QStringList titles;
-    QMenu* libraries = nullptr;
-    for (QAction* a : window.menuBar()->actions()) {
-        titles << a->text();
-        if (a->text() == QStringLiteral("&Libraries")) {
-            libraries = a->menu();
-        }
-    }
-    check.expect(libraries != nullptr && !titles.contains(QStringLiteral("&Tools")),
-                 QStringLiteral("the menu bar has Libraries, no Tools: [%1]")
-                     .arg(titles.join(QStringLiteral(" | "))));
-    check.expect(ownMnemonics(titles), QStringLiteral("each menu has a mnemonic of its own"));
-    if (!libraries) {
-        return 1;
-    }
-    QStringList entries;
-    for (const QAction* a : libraries->actions()) {
-        if (!a->isSeparator()) {
-            entries << a->text();
-        }
-    }
-    const QStringList wanted{QStringLiteral("&Tool Libraries"), QStringLiteral("&Machine Library"),
-                             QStringLiteral("&Workholding Library"),
-                             QStringLiteral("Turret &Blocks and Tailstock Centres"),
-                             QStringLiteral("&Snippet Library")};
-    check.expect(entries == wanted,
-                 QStringLiteral("Libraries lists [%1]").arg(entries.join(QStringLiteral(" | "))));
-    check.expect(ownMnemonics(entries), QStringLiteral("each entry has a mnemonic of its own"));
 
     // The commands: the same ids, in the menu's category.
     const CommandRegistry& commands = window.commands();

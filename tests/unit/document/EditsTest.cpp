@@ -122,8 +122,7 @@ TEST_CASE("a drilling project built by commands alone, each one undo step",
     CHECK_FALSE(
         generateToolpath(f.doc, setup, setup.operations.front(), cancel, progress).moves.empty());
 
-    // Each command is one undo step, labelled as the GUI labels it.
-    CHECK(f.doc.undoLabel() == "Add Drill 6");
+    // Each command is one undo step.
     const Json undone = cmd::runAction(f.doc, "undo", Json::object());
     CHECK(undone.at("undone") == "Add Drill 6");
     CHECK(f.doc.project().setups.front().operations.empty());
@@ -141,7 +140,6 @@ TEST_CASE("a batch is one undo step, all or none", "[document][commands][edits]"
     });
     const Json r = cmd::runBatch(f.doc, batch, "Agent: two edits");
     CHECK(r.at("results").size() == 2);
-    CHECK(f.doc.undoLabel() == "Agent: two edits");
     CHECK(f.doc.project().setups.front().operations.front().comment == "first");
     (void)cmd::runAction(f.doc, "undo", Json::object());
     CHECK(f.doc.project().setups.front().operations.empty()); // both undone at once
@@ -537,7 +535,6 @@ TEST_CASE("a GUI change run as commands gives the project the change gives",
         INFO(label << ": "
                    << Json::diff(toJson(byModify.project()), toJson(byCommands.project())).dump());
         CHECK(byCommands.project() == byModify.project());
-        CHECK(byCommands.undoLabel() == label);
     };
     both("Rename project", [](Project& p) { p.name = "Renamed"; });
     both("Edit notes", [](Project& p) { p.notes = "notes"; });

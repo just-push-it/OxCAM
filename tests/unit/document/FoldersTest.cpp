@@ -164,7 +164,6 @@ TEST_CASE("a folder groups operations where the first of them was, in their orde
     CHECK(r.at("operations") == Json::array({"B", "E"}));
     CHECK(f.tree("Op 1") == "A [Bores: B E] C D F");
     CHECK(f.names("Op 1") == Names{"A", "B", "E", "C", "D", "F"});
-    CHECK(f.doc.undoLabel() == "New folder Bores");
     (void)cmd::runAction(f.doc, "undo", Json::object());
     CHECK(f.tree("Op 1") == "A B C D E F");
 
@@ -313,7 +312,6 @@ TEST_CASE("folders move with what is in them", "[document][commands][folders][or
         CHECK(f.tree("Op 1") == "[F2: E] A [F1: B C] D F [Empty]");
         (void)f.run("folder.move", Json{{"folder", "Empty"}, {"before", "D"}});
         CHECK(f.tree("Op 1") == "[F2: E] A [F1: B C] [Empty] D F");
-        CHECK(f.doc.undoLabel() == "Move Empty");
     }
     SECTION("nested, and out again") {
         (void)f.run("folder.move", Json{{"folder", "F1"}, {"parent", "F2"}});

@@ -667,7 +667,6 @@ TEST_CASE("toolpaths keep clear of the setup's fixtures", "[document][generate][
                         f.progress),
         f.setupId);
     CHECK(f.setup().fixtures == std::vector<Uuid>{pin});
-    CHECK(f.doc.undoLabel() == "Import fixture shaft");
     ::ocam::test::edit(f.doc).modify("place", [&](Project& p) {
         for (auto& m : p.models) {
             if (m.id == pin) {

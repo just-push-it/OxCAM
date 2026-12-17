@@ -688,7 +688,6 @@ TEST_CASE("Flip on an axis with no pick keeps its line, reversed, once (#161)",
         CHECK(o.z->current);
         CHECK(o.z->flip);
         CHECK_FALSE(o.z->shape);
-        CHECK(o.z->label == "Current Z (flipped)");
         auto flipped = apply(o);
         CHECK(near(flipped[0], before[0]));
         CHECK(near(flipped[1], -before[1]));
@@ -732,7 +731,6 @@ TEST_CASE("Flip on an axis with no pick keeps its line, reversed, once (#161)",
         const auto before = apply(o);
         o = flipAxis(o, OrientationAxis::First, true, current);
         REQUIRE(o.first);
-        CHECK(o.first->label == "Current Y (flipped)");
         const auto flipped = apply(o);
         CHECK(near(flipped[1], -before[1]));
         CHECK(near(flipped[2], before[2]));

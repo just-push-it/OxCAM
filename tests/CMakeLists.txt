@@ -48,7 +48,7 @@ if(TARGET oxcam_gui_lib)
     set_tests_properties(cli.mcp_attach_endpoint PROPERTIES
         PASS_REGULAR_EXPRESSION "endpoint check: passed"
         FAIL_REGULAR_EXPRESSION "FAILED"
-        LABELS cli TIMEOUT 600 RUN_SERIAL TRUE)
+        LABELS "cli;gui-build" TIMEOUT 600 RUN_SERIAL TRUE)
     file(MAKE_DIRECTORY ${_ocam_endpoint_dir}/runtime)
     if(NOT WIN32)
         # A runtime folder too deep for a socket's path (sockaddr_un): the endpoints go to
@@ -63,7 +63,7 @@ if(TARGET oxcam_gui_lib)
         set_tests_properties(cli.mcp_attach_endpoint_deep PROPERTIES
             PASS_REGULAR_EXPRESSION "endpoint check: passed"
             FAIL_REGULAR_EXPRESSION "FAILED"
-            LABELS cli TIMEOUT 600 RUN_SERIAL TRUE)
+            LABELS "cli;gui-build" TIMEOUT 600 RUN_SERIAL TRUE)
         file(MAKE_DIRECTORY ${_ocam_deep_runtime})
     endif()
 endif()

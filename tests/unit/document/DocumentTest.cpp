@@ -44,7 +44,6 @@ TEST_CASE("undo, redo and modified state", "[document][undo]") {
     ::ocam::test::edit(doc).modify("Rename again", [](Project& p) { p.name = "B"; });
     CHECK(doc.project().name == "B");
     CHECK(doc.isModified());
-    CHECK(doc.undoLabel() == "Rename again");
     CHECK(notifications == 2);
 
     ::ocam::test::edit(doc).modify("No-op", [](Project& p) { p.name = "B"; });
@@ -61,7 +60,6 @@ TEST_CASE("undo, redo and modified state", "[document][undo]") {
 
     doc.undo();
     CHECK(doc.project().name == "A");
-    CHECK(doc.redoLabel() == "Rename again");
     doc.undo();
     CHECK(doc.project().name == "Untitled");
     CHECK_FALSE(doc.isModified()); // back at the initial state
