@@ -71,7 +71,7 @@ vendor's feature or product.
   Speeds and feeds come only from what the user set: no fallbacks or defaults for a value left
   at 0, no hidden scaling or compensation, and generation refuses (naming the value) rather
   than inventing a number. Derived values are shown in the editors. Post processors are exempt:
-  they may change anything in the output for their machine ([docs/posts](docs/posts/README.md)).
+  they may change anything in the output for their machine ([docs/user/posts](docs/user/posts/README.md)).
 - Libraries must respect the layering in [cmake/ModuleGraph.cmake](cmake/ModuleGraph.cmake).
   OpenCASCADE is used only in `libs/cad`, and Qt only in `apps/opencam-gui`.
 - Long-running kernels take an `ocam::CancelToken&` and an `ocam::ProgressSink&`, and keep
@@ -85,6 +85,12 @@ vendor's feature or product.
 - A change users will notice adds a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md).
   The start hub shows each version's section as "What's new", and the release notes come from
   it ([README.md](README.md#releasing)).
+- A change users will see or use updates the user documentation in [docs/user](docs/user) in
+  the same pull request: the page about the feature, or a new one in `mkdocs.yml`'s `nav`. The
+  site is built with `mkdocs build --strict` (`pip install -r docs/requirements.txt`), and CI
+  fails on a broken link. When a strategy's parameters or the formula variables change, write
+  the formulas page's tables again with `cmake --build --preset <preset> --target docs_variables`
+  and commit them; the `docs.formula_variables_up_to_date` test fails until you do.
 - Every behavior change needs a test. Golden-file updates (`OCAM_UPDATE_GOLDEN=1`) need
   explicit reviewer approval.
 
