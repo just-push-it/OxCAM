@@ -198,6 +198,47 @@ void diffTools(const tooling::ToolLibrary& before, const tooling::ToolLibrary& a
     }
 }
 
+/// The project variables' commands (issue #302): a variable changed in its place is
+/// variable.set, else those gone are removed and the new ones added at the end.
+void diffVariables(const std::vector<ProjectVariable>& before,
+                   const std::vector<ProjectVariable>& after, const Exec& exec) {
+    if (before == after) {
+        return;
+    }
+    if (before.size() == after.size()) {
+        for (std::size_t i = 0; i < after.size(); ++i) {
+            Json args{{"variable", before[i].name}};
+            if (after[i].name != before[i].name) {
+                args["name"] = after[i].name;
+            }
+            if (after[i].value != before[i].value) {
+                args["value"] = after[i].value;
+            }
+            if (args.size() > 1) {
+                exec("variable.set", args);
+            }
+        }
+        return;
+    }
+    const auto find = [](const std::vector<ProjectVariable>& list, const std::string& name) {
+        return std::find_if(list.begin(), list.end(),
+                            [&](const ProjectVariable& v) { return v.name == name; });
+    };
+    for (const ProjectVariable& v : before) {
+        if (find(after, v.name) == after.end()) {
+            exec("variable.remove", Json{{"variable", v.name}});
+        }
+    }
+    for (const ProjectVariable& v : after) {
+        const auto was = find(before, v.name);
+        if (was == before.end()) {
+            exec("variable.add", Json{{"name", v.name}, {"value", v.value}});
+        } else if (was->value != v.value) {
+            exec("variable.set", Json{{"variable", v.name}, {"value", v.value}});
+        }
+    }
+}
+
 } // namespace
 
 void applyChange(Document& doc, const std::string& label,
@@ -276,6 +317,7 @@ void applyChange(Document& doc, const std::string& label,
                 }
                 exec("project.set", args);
             }
+            diffVariables(before.variables, after.variables, exec);
             for (std::size_t i = 0; i < after.models.size(); ++i) {
                 const ModelEntry& b = before.models[i];
                 const ModelEntry& a = after.models[i];
@@ -331,8 +373,23 @@ void applyChange(Document& doc, const std::string& label,
                     // file form writes "multiple_step_downs": false while it is unset.
                     Json fields = edits::mergePatch(from, operationFields(op));
                     fields.erase("parameters");
-                    const Json parameters = parameterChanges(
-                        doc.project().findOperation(id)->parameters, op.parameters);
+                    Json parameters = parameterChanges(doc.project().findOperation(id)->parameters,
+                                                       op.parameters);
+                    // A field whose formula the change keeps, and whose value it does not
+                    // change, is not given its old value: the commands before (a variable, a
+                    // tool) may have recomputed it, and a value given replaces the formula.
+                    if (const Operation* was = byId(b.operations, op.id)) {
+                        for (const auto& [key, formula] : op.formulas) {
+                            const auto kept = was->formulas.find(key);
+                            const bool inWas = was->parameters.contains(key);
+                            const bool same =
+                                inWas == op.parameters.contains(key) &&
+                                (!inWas || was->parameters.at(key) == op.parameters.at(key));
+                            if (kept != was->formulas.end() && kept->second == formula && same) {
+                                parameters.erase(key);
+                            }
+                        }
+                    }
                     Json args{{"operation", id.toString()}};
                     if (!fields.empty()) {
                         args["fields"] = fields;

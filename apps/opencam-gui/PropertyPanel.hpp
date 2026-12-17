@@ -259,6 +259,7 @@ private:
     std::map<QString, QString> tabChosen_; ///< Tabs' key: the key of the tab last chosen.
     std::map<QString, int> tabScroll_;     ///< Tab key: its scroll position, to restore.
     void buildProject();
+    void buildProjectVariables(QFormLayout* form);
     /// Several operations selected (#140): what they are, no editor.
     void buildSeveral(const std::vector<Uuid>& operations);
     void buildFolder(const document::Setup& setup, const document::OperationFolder& folder);

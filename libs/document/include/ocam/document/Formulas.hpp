@@ -62,9 +62,36 @@ std::optional<double> operationFieldValue(const Project& project, const Operatio
 /// The variables an operation's formulas can use, with their current values in the project's
 /// display unit: the tool's (tooling::toolVariables), the cutting values after the preset and the
 /// overrides (#spindle_rpm, #surface_speed, #feed_per_tooth, #feed_rate, #plunge_feed,
-/// #ramp_feed, #axial_depth, #radial_depth), and the operation's numeric parameters by key.
+/// #ramp_feed, #axial_depth, #radial_depth), the operation's numeric parameters by key, and the
+/// project's variables (projectVariables).
 std::vector<tooling::FormulaVariable> operationVariables(const Project& project,
                                                          const Operation& op);
+
+/// Project variables (issue #302): names of the project's own, which its operations' formulas use
+/// like the built-in ones (#wall). Not in the tools' preset formulas.
+
+/// Whether `name` (without '#') is a name a formula reads as a variable: a letter or '_', then
+/// letters, digits and '_'.
+bool isVariableName(std::string_view name) noexcept;
+
+/// Whether `name` (lower case, without '#') is a built-in variable's: a tool's, a cutting value's,
+/// or a numeric parameter's key of any strategy.
+bool isBuiltinVariable(std::string_view name);
+
+/// The value of a project variable's text in `unit`: a number, optionally signed, read like a
+/// constant in a formula (in `unit`, or a length with its unit right after it: "0.2mm").
+/// Nullopt for anything else.
+std::optional<double> projectVariableValue(std::string_view text, LengthUnit unit);
+
+/// The project's variables with their values in its display unit. One whose value cannot be read
+/// has none (its formulas cannot be evaluated).
+std::vector<tooling::FormulaVariable> projectVariables(const Project& project);
+
+/// Throws ocam::Error saying what is wrong with a new name for a project variable (`name` without
+/// '#'): not a variable name, a built-in variable's, or another of the project's variables' than
+/// `renaming`. Returns the name in lower case, as formulas read it.
+std::string checkProjectVariableName(const Project& project, std::string_view name,
+                                     std::string_view renaming = {});
 
 /// A problem of a formula of an operation, or of a preset of the project's tools (no operation).
 struct ProjectFormulaProblem {

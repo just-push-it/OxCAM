@@ -83,10 +83,15 @@ struct Context {
     const tooling::Tool* tool = nullptr;
     const tooling::CuttingPreset* preset = nullptr;
     const strategies::StrategyInfo* info = nullptr;
+    std::vector<FormulaVariable> project; ///< The project's variables (issue #302).
 };
 
 Context contextOf(const Project& project, const Operation& op) {
     Context c;
+    // A name the program has as a built-in (a file from before it had it keeps the variable)
+    // is not the project's: as unknown as a name the project does not have.
+    c.project = projectVariables(project);
+    std::erase_if(c.project, [](const FormulaVariable& v) { return isBuiltinVariable(v.name); });
     c.tool = op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
     c.preset = c.tool && op.presetId ? c.tool->findPreset(*op.presetId) : nullptr;
     c.info = strategies::findStrategy(op.type);
@@ -415,8 +420,21 @@ std::vector<FormulaVariable> variablesOf(const Context& c, const Operation& op, 
             }
         }
     }
+    // The project's own after the built-in ones, which a name of the project's cannot be
+    // (checkProjectVariableName): a strategy's parameter of the same name is the one used.
+    for (const FormulaVariable& v : c.project) {
+        if (std::none_of(out.begin(), out.end(),
+                         [&](const FormulaVariable& o) { return o.name == v.name; })) {
+            out.push_back(v);
+        }
+    }
     return out;
 }
+
+/// The cutting-value variables' names (variablesOf).
+constexpr std::string_view kCuttingNames[] = {"spindle_rpm", "surface_speed", "feed_per_tooth",
+                                              "feed_rate",   "plunge_feed",   "ramp_feed",
+                                              "axial_depth", "radial_depth"};
 
 /// Evaluates one operation's formulas in dependency order, storing each value in `op`.
 class OperationEvaluator {
@@ -545,6 +563,132 @@ private:
 };
 
 } // namespace
+
+bool isVariableName(std::string_view name) noexcept {
+    const auto letter = [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+    };
+    if (name.empty() || !letter(name.front())) {
+        return false;
+    }
+    return std::all_of(name.begin(), name.end(),
+                       [&](char c) { return letter(c) || (c >= '0' && c <= '9'); });
+}
+
+bool isBuiltinVariable(std::string_view name) {
+    for (const FormulaVariable& v :
+         tooling::toolVariables(tooling::Tool{}, LengthUnit::Millimeter)) {
+        if (v.name == name) {
+            return true;
+        }
+    }
+    if (std::find(std::begin(kCuttingNames), std::end(kCuttingNames), name) !=
+        std::end(kCuttingNames)) {
+        return true;
+    }
+    for (const strategies::StrategyInfo& info : strategies::strategies()) {
+        for (const strategies::ParamDef& def : info.params) {
+            if (def.key == name && quantityOf(def.kind)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+std::optional<double> projectVariableValue(std::string_view text, LengthUnit unit) {
+    // A number ("0.2", ".5", "1e-3"), signed or not, and a unit right after it or nothing.
+    std::size_t i = 0;
+    const auto skipSpace = [&] {
+        while (i < text.size() && (text[i] == ' ' || text[i] == '\t')) {
+            ++i;
+        }
+    };
+    const auto digits = [&] {
+        const std::size_t from = i;
+        while (i < text.size() && text[i] >= '0' && text[i] <= '9') {
+            ++i;
+        }
+        return i > from;
+    };
+    skipSpace();
+    if (i < text.size() && (text[i] == '-' || text[i] == '+')) {
+        ++i;
+    }
+    bool any = digits();
+    if (i < text.size() && text[i] == '.') {
+        ++i;
+        any = digits() || any;
+    }
+    if (!any) {
+        return std::nullopt;
+    }
+    if (i < text.size() && (text[i] == 'e' || text[i] == 'E')) {
+        const std::size_t mark = i++;
+        if (i < text.size() && (text[i] == '-' || text[i] == '+')) {
+            ++i;
+        }
+        if (!digits()) {
+            i = mark; // not an exponent: "2em" is not a number
+        }
+    }
+    const std::size_t unitFrom = i;
+    while (i < text.size() &&
+           ((text[i] >= 'a' && text[i] <= 'z') || (text[i] >= 'A' && text[i] <= 'Z'))) {
+        ++i;
+    }
+    if (i == unitFrom && i < text.size() && text[i] == '"') {
+        ++i; // inches, as formulas read it
+    }
+    skipSpace();
+    if (i != text.size()) {
+        return std::nullopt;
+    }
+    try {
+        return evaluateFormula(text, {}, tooling::lengthConstants(unit));
+    } catch (const Error&) {
+        return std::nullopt;
+    }
+}
+
+std::vector<FormulaVariable> projectVariables(const Project& project) {
+    std::vector<FormulaVariable> out;
+    for (const ProjectVariable& pv : project.variables) {
+        FormulaVariable v{pv.name, {}, FieldQuantity::Number, std::nullopt, {}};
+        v.value = projectVariableValue(pv.value, project.displayUnit);
+        if (!v.value) {
+            v.missing = fmt::format("'{}' is not a number", pv.value);
+        }
+        out.push_back(std::move(v));
+    }
+    return out;
+}
+
+std::string checkProjectVariableName(const Project& project, std::string_view name,
+                                     std::string_view renaming) {
+    if (!isVariableName(name)) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("'{}' is not a variable name: a letter or '_', then letters, "
+                                "digits and '_'",
+                                name));
+    }
+    std::string lower(name);
+    for (char& c : lower) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    if (isBuiltinVariable(lower)) {
+        throw Error(ErrorCode::InvalidArgument, fmt::format("#{} is a built-in variable", lower));
+    }
+    for (const ProjectVariable& v : project.variables) {
+        if (v.name == lower && v.name != renaming) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the project has a variable #{} already", lower));
+        }
+    }
+    return lower;
+}
 
 int parameterDecimals(FieldQuantity quantity, LengthUnit unit) noexcept {
     const bool inch = unit == LengthUnit::Inch;

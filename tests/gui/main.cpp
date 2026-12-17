@@ -258,6 +258,11 @@
 //                                   ways at the diameter shown and posted as G97 S; threading
 //                                   the same without the choice; no other operation shows them
 //                                   (#266, #291, TurningSpindleCheck)
+//   --project-variables-test <dir>  with --smoke-test of the sample project: Enter on a formula
+//                                   with an unknown variable asks for it (Submit, Cancel, one at
+//                                   a time, nothing on leaving the field), and the project's
+//                                   list of variables; screenshots in <dir> when it is not ""
+//                                   (#302, ProjectVariablesCheck)
 //   --in-process-no-box-test        with --smoke-test of the sample project: Show Stock and
 //                                   In-Process on, the box is never drawn and an operation's
 //                                   in-process stock shows only once it is fully computed:
@@ -441,6 +446,7 @@
 #include "PostsScreenshots.hpp"
 #include "PreferencesDialog.hpp"
 #include "ProjectTree.hpp"
+#include "ProjectVariablesCheck.hpp"
 #include "PropertyPanel.hpp"
 #include "SetupPlacementPanel.hpp"
 #include "SimulationPanel.hpp"
@@ -7770,6 +7776,13 @@ int main(int argc, char** argv) {
                        "Spindle speed linked to the cutting speed it gives, under the cutting "
                        "speed; no other operation shows them (#266, #291)."));
     parser.addOption(turningSpindleTestOption);
+    const QCommandLineOption projectVariablesTestOption(
+        QStringLiteral("project-variables-test"),
+        QStringLiteral("With --smoke-test of the sample project: Enter on a formula with an "
+                       "unknown variable asks for its value, and the project's page lists the "
+                       "variables (#302); screenshots in <dir> unless it is empty."),
+        QStringLiteral("dir"));
+    parser.addOption(projectVariablesTestOption);
     const QCommandLineOption inProcessBackgroundTestOption(
         QStringLiteral("in-process-background-test"),
         QStringLiteral("With --smoke-test of the sample project: the in-process stock is computed "
@@ -10278,6 +10291,11 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(turningSpindleTestOption)) {
                     QApplication::exit(ocam::gui::checkTurningSpindle(window));
+                    return;
+                }
+                if (parser.isSet(projectVariablesTestOption)) {
+                    QApplication::exit(ocam::gui::checkProjectVariables(
+                        window, parser.value(projectVariablesTestOption)));
                     return;
                 }
                 if (parser.isSet(insertTestOption)) {

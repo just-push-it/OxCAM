@@ -1,6 +1,6 @@
 # DL-0120: Formulas in numeric fields
 
-- **Status:** implemented (#191)
+- **Status:** implemented (#191); project variables (#302)
 - **Module:** libs/foundation (`Formula`), libs/tooling (preset formulas), libs/document
   (operation formulas)
 - **Patent gate:** low (citation only); arithmetic expression evaluation
@@ -54,6 +54,21 @@ overrides (`#spindle_rpm`, `#surface_speed`, `#feed_per_tooth`, `#feed_rate`, `#
 `#stock_to_leave`); an operation's own parameter of the same name as a cutting value is the one
 used. A preset's formulas have the tool's variables only.
 
+**Project variables (#302).** A project keeps variables of its own (`Project::variables`, a
+name and a value each, in the order they were made), which its operations' formulas use like the
+built-in ones and `#` lists with their values; tool-library preset formulas live outside any
+project and keep the tool's variables only. A name is one a formula reads after `#`, in lower
+case as formulas read names; a built-in variable's name (the tool's, a cutting value's, any
+strategy's numeric parameter's key) is refused, so a project variable never hides one. The value
+is kept as typed and read like a constant in a formula: a number in the display unit, or a
+length with its unit (`0.2mm`, the same length in a millimetre and an inch project), anything
+else refused. A value changed recomputes the formulas that use it in the same undo step, as any
+other input does. Renaming or deleting a variable rewrites no formula: those that use the old
+name cannot be evaluated, as an unknown variable, until it is there again. They are saved in
+`project.json` (`variables`, written only when there are some, so the format keeps its version)
+and edited with `variable.add`, `variable.set` and `variable.remove` (`variable.list` and
+`project.get` list them), one undo step each.
+
 **Dependencies.** An operation's formulas are evaluated on demand: a variable whose value comes
 from fields with formulas (a parameter's key, or `#spindle_rpm` from the cutting speed and
 spindle speed fields) evaluates those first, and one reached again while it is being evaluated is
@@ -71,12 +86,17 @@ speeds and feeds, the step down, the height and limit offsets) and the cutting p
 take a formula (`UnitSpinBox::enableFormulas`). Unfocused, a field shows its stored value with an
 italic *f* before it, the formula in its tooltip, red with the reason when it cannot be evaluated.
 Focused, it shows the formula to edit. Text that does not read as a value is a formula, set when
-it is entered (Enter, or leaving the field); a number typed replaces the formula, the value shown
-included. Typing `#` lists the variables with their current values, those of the word typed so
-far. Setting one of a value's fields (the spindle speed, say) removes the formulas of the others
-(the cutting speed): one value, one formula. The operation's formulas are edits of the project,
-one undo step each; the preset editor's go into the presets it edits, and their values follow at
-once.
+it is entered (Enter, or leaving the field). Enter on an operation's formula that uses variables
+the project does not have asks for each in turn, in a small window with its name, a value box,
+Submit and Cancel: all submitted, the variables are made and the formula set as one undo step;
+one cancelled, the formula is set as it is and its field errors. Leaving the field asks nothing,
+and nothing is asked when one of them cannot be made (a built-in variable's name). The project's
+page lists the variables by name and value to add, rename, change and delete. A number typed
+replaces the formula, the value shown included. Typing `#` lists the variables with their
+current values, those of the word typed so far. Setting one of a value's fields (the spindle
+speed, say) removes the formulas of the others (the cutting speed): one value, one formula. The
+operation's formulas are edits of the project, one undo step each; the preset editor's go into
+the presets it edits, and their values follow at once.
 
 **Rounding.** Half away from zero on the value's own decimal digits (as a field's text shows it:
 2.675, which is 2.67499999… in binary, is 2.67).
@@ -102,6 +122,13 @@ cycles), generation refusing a broken formula by name, inch projects, preset for
 operation, the project file round trip and files without formulas. `oxcam-gui-test
 --check-formula-fields` (`tests/gui/FormulaFieldsCheck.cpp`): focus shows the formula and leaving
 shows the value, a formula typed is set, a number typed replaces it, `#` lists the variables.
+`tests/unit/document/ProjectVariablesTest.cpp`: formulas following a project variable (and
+undo), rename and delete leaving the formulas unable to be evaluated, refused names and values,
+units, the command layer, the file round trip, a variable and a formula in one undo step.
+`oxcam-gui-test --project-variables-test` (`tests/gui/ProjectVariablesCheck.cpp`): Enter asks,
+Submit makes the variable and the field takes its value in one undo step, Cancel leaves the
+error, leaving the field asks nothing, two unknown variables asked in turn, and the project's
+list (a value changed recomputes, rename and delete leave the error, a row added makes one).
 
 ## Known limitations
 

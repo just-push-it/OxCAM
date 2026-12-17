@@ -683,6 +683,20 @@ std::string_view holeBottomName(cad::HoleBottom b) {
 
 } // namespace
 
+Json variableList(const Document& doc, const Json& /*args*/) {
+    const Project& p = doc.project();
+    const std::vector<tooling::FormulaVariable> values = projectVariables(p);
+    Json list = Json::array();
+    for (std::size_t i = 0; i < p.variables.size(); ++i) {
+        Json v{{"name", p.variables[i].name}, {"value", p.variables[i].value}};
+        if (values[i].value) {
+            v["value_in_display_unit"] = *values[i].value;
+        }
+        list.push_back(std::move(v));
+    }
+    return Json{{"display_unit", toString(p.displayUnit)}, {"variables", std::move(list)}};
+}
+
 Json projectGet(const Document& doc, const Json& /*args*/) {
     const Project& p = doc.project();
     Json models = Json::array();
@@ -723,6 +737,9 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
             sketches.push_back({{"id", s.id.toString()}, {"name", s.name}});
         }
         j["sketches"] = std::move(sketches);
+    }
+    if (!p.variables.empty()) {
+        j["variables"] = variableList(doc, Json::object()).at("variables");
     }
     // What opening an older file changed (DL-0097), for a headless caller as for the window:
     // said with every summary of the document, before it is saved or acted on.

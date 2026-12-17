@@ -4,6 +4,7 @@
 #include "ocam/document/ProjectIo.hpp"
 
 #include "ocam/document/Folders.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Snippets.hpp"
@@ -1669,6 +1670,13 @@ Json toJson(const Project& project) {
         }
         doc["sketches"] = std::move(sketches);
     }
+    if (!project.variables.empty()) {
+        Json variables = Json::array();
+        for (const ProjectVariable& v : project.variables) {
+            variables.push_back({{"name", v.name}, {"value", v.value}});
+        }
+        doc["variables"] = std::move(variables);
+    }
     return doc;
 }
 
@@ -1734,6 +1742,23 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         }
         for (const Json& s : doc.value("sketches", Json::array())) {
             p.sketches.push_back(sketchFromJson(s));
+        }
+        for (const Json& v : doc.value("variables", Json::array())) {
+            std::string name = v.at("name").get<std::string>();
+            std::transform(name.begin(), name.end(), name.begin(), [](char c) {
+                return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+            });
+            // One of each name, as formulas read it. A name a later version made built-in is
+            // kept (the file still opens; the built-in is what formulas read).
+            const bool taken =
+                std::any_of(p.variables.begin(), p.variables.end(),
+                            [&](const ProjectVariable& e) { return e.name == name; });
+            if (!isVariableName(name) || taken) {
+                throw Error(ErrorCode::Parse,
+                            fmt::format("{}: variable '{}' is not a name or is there twice",
+                                        sourceName, name));
+            }
+            p.variables.push_back({name, v.at("value").get<std::string>()});
         }
         adoptStepParameters(p);
         adoptStepDowns(p);

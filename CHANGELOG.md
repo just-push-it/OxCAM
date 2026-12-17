@@ -57,6 +57,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Project variables for formulas** (#302). A project keeps its own variables, a name and a
+  value each, that its operations' formulas use like the built-in ones (`#wall * 2`), listed by
+  `#` with their values. Press Enter on a formula with a variable the project does not have, and
+  it asks for its value: Submit makes it and the field takes the formula's value, as one undo
+  step; Cancel leaves the field in its error. The project's page lists them to add, rename,
+  change and delete; a value changed recomputes every field that uses it, and a variable
+  renamed or deleted leaves its formulas unchanged, in their error. A value is a number in the
+  display unit, or a length with its unit (`0.2mm`). Agents and the CLI have `variable.list`,
+  `variable.add`, `variable.set` and `variable.remove`
 - **Libraries > Posts** (#262): the post processors in one window, grouped as **Built in**,
   **My posts** and **In this project**, with a search and a machine kind filter. A post file
   that does not load is listed with its error; built-in post ids are reserved, so a post of

@@ -40,6 +40,9 @@ private:
 namespace ocam::document::commands::edits {
 
 Json projectSet(Document& doc, const Json& args);
+Json variableAdd(Document& doc, const Json& args);
+Json variableSet(Document& doc, const Json& args);
+Json variableRemove(Document& doc, const Json& args);
 
 Json modelImport(Document& doc, const Json& args);
 Json modelReplace(Document& doc, const Json& args);

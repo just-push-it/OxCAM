@@ -598,6 +598,10 @@ void MainWindowProbe::chooseLibraryTool(const Uuid& operationId) {
     w_.chooseLibraryTool(operationId);
 }
 
+void MainWindowProbe::selectProject() {
+    w_.tree_->select({Selection::Kind::Project, w_.doc_->project().id});
+}
+
 void MainWindowProbe::selectModel(const Uuid& id) {
     w_.tree_->select({Selection::Kind::Model, id});
 }
@@ -650,6 +654,10 @@ void MainWindowProbe::modify(const std::string& label,
 
 void MainWindowProbe::saveAs(const std::filesystem::path& path) {
     w_.doc_->save(path);
+}
+
+bool MainWindowProbe::save() {
+    return w_.save();
 }
 
 void MainWindowProbe::undo() {

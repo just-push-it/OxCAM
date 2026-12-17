@@ -1193,6 +1193,16 @@ struct Setup {
     bool operator==(const Setup&) const = default;
 };
 
+/// A project variable (issue #302): a name the operations' formulas use after '#', and its value
+/// as typed, read like a constant in a formula: a number in the project's display unit, or with a
+/// length unit right after it ("0.2mm", "0.01in").
+struct ProjectVariable {
+    std::string name; ///< Without '#', lower case.
+    std::string value;
+
+    bool operator==(const ProjectVariable&) const = default;
+};
+
 struct Project {
     Uuid id = Uuid::generate();
     std::string name = "Untitled";
@@ -1213,6 +1223,8 @@ struct Project {
     std::vector<Setup> setups;
     /// Boundary sketches (DL-0105), in the project frame.
     std::vector<Sketch> sketches;
+    /// Variables of the operations' formulas (issue #302), in the order they were made.
+    std::vector<ProjectVariable> variables;
 
     const ModelEntry* findModel(const Uuid& id) const;
     const Sketch* findSketch(const Uuid& id) const;
