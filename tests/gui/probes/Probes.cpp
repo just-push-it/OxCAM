@@ -673,6 +673,10 @@ void MainWindowProbe::saveAs(const std::filesystem::path& path) {
     w_.doc_->save(path);
 }
 
+bool MainWindowProbe::save() {
+    return w_.save();
+}
+
 void MainWindowProbe::undo() {
     w_.undo_->trigger();
 }

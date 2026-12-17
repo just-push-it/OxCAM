@@ -22,9 +22,11 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QTemporaryDir>
 #include <QWidget>
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -331,9 +333,14 @@ int checkProjectVariables(MainWindow& window, const QString& screenshots) {
     settle();
     check.expect(table->rowCount() == 2, QStringLiteral("one row not made yet at a time"));
 
-    // A name or value being typed in the list is kept when the project is saved: Save (Ctrl+S)
-    // runs commitTyping before it writes the project.
-    const auto typeInCell = [&](int column, const QString& text) {
+    // A name or value being typed in the list is in the file Save (Ctrl+S) writes. Saved to a
+    // copy, read back.
+    QTemporaryDir dir;
+    const std::filesystem::path copy =
+        std::filesystem::path(dir.path().toStdString()) / "variables.ocam";
+    probe.saveAs(copy);
+    settle(); // the page shown again
+    const auto typeAndSave = [&](int column, const QString& text) {
         table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
         table->setCurrentCell(0, column);
         table->editItem(table->item(0, column));
@@ -346,17 +353,21 @@ int checkProjectVariables(MainWindow& window, const QString& screenshots) {
         if (editor) {
             editor->setText(text);
         }
-        panel->commitTyping();
+        const bool wrote = probe.save();
         settle();
-        return focused;
+        std::vector<std::string> inFile;
+        const document::Document reread = document::Document::open(copy);
+        for (const document::ProjectVariable& v : reread.project().variables) {
+            inFile.push_back(v.name + "=" + v.value);
+        }
+        return focused && wrote ? inFile : std::vector<std::string>{};
     };
-    bool focused = typeInCell(1, QStringLiteral("3"));
-    check.expect(
-        focused && variables() == std::vector<std::string>{"wall=3"} && value() == 6.0,
-        QStringLiteral("a value being typed is kept on save (%1)").arg(value().value_or(-1)));
-    focused = typeInCell(0, QStringLiteral("thick"));
-    check.expect(focused && variables() == std::vector<std::string>{"thick=3"} && broken(),
-                 QStringLiteral("a name being typed is kept on save"));
+    check.expect(typeAndSave(1, QStringLiteral("3")) == std::vector<std::string>{"wall=3"} &&
+                     value() == 6.0,
+                 QStringLiteral("a value being typed is saved (%1)").arg(value().value_or(-1)));
+    check.expect(typeAndSave(0, QStringLiteral("thick")) == std::vector<std::string>{"thick=3"} &&
+                     broken(),
+                 QStringLiteral("a name being typed is saved"));
 
     std::printf("project variables check: %s\n", check.failed() == 0 ? "all ok" : "FAILED");
     return check.failed();

@@ -277,6 +277,8 @@ public:
     void modify(const std::string& label, const std::function<void(document::Project&)>& change);
     /// Saves the project to `path`, which it is then open as.
     void saveAs(const std::filesystem::path& path);
+    /// Saves the project to the file it is open as, as File > Save (Ctrl+S) does.
+    bool save();
     /// Edit > Undo and Edit > Redo.
     void undo();
     void redo();
