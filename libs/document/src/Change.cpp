@@ -381,9 +381,11 @@ void applyChange(Document& doc, const std::string& label,
                     if (const Operation* was = byId(b.operations, op.id)) {
                         for (const auto& [key, formula] : op.formulas) {
                             const auto kept = was->formulas.find(key);
-                            if (kept != was->formulas.end() && kept->second == formula &&
-                                was->parameters.contains(key) && op.parameters.contains(key) &&
-                                was->parameters.at(key) == op.parameters.at(key)) {
+                            const bool inWas = was->parameters.contains(key);
+                            const bool same =
+                                inWas == op.parameters.contains(key) &&
+                                (!inWas || was->parameters.at(key) == op.parameters.at(key));
+                            if (kept != was->formulas.end() && kept->second == formula && same) {
                                 parameters.erase(key);
                             }
                         }

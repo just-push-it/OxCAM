@@ -216,3 +216,28 @@ TEST_CASE("a variable changed by the panel keeps the formulas that use it",
     CHECK_FALSE(drillOp(doc).formulas.contains("dwell"));
     CHECK(dwell(doc) == 1.0);
 }
+
+TEST_CASE("a variable made valid by the panel keeps the formula that waited for it",
+          "[document][formula][variables]") {
+    // A formula entered before its variable is there (as a field keeps it), its field unset.
+    Project p = drillProject().project();
+    Operation& op = p.setups.front().operations.front();
+    op.parameters.erase("dwell");
+    op.formulas["dwell"] = "#wall * 2";
+    Document doc(p);
+    REQUIRE(dwellBroken(doc));
+    cmd::applyChange(doc, "Add variable #wall",
+                     [](Project& pr) { pr.variables.push_back({"wall", "2"}); });
+    CHECK(drillOp(doc).formulas.at("dwell") == "#wall * 2");
+    CHECK(dwell(doc) == 4.0);
+}
+
+TEST_CASE("a loaded variable with a built-in's name is not read",
+          "[document][formula][variables]") {
+    Json file = toJson(drillProject().project());
+    file["setups"][0]["operations"][0]["formulas"] = Json{{"dwell", "#helix_radius"}};
+    file["variables"] = Json::array({Json{{"name", "helix_radius"}, {"value", "2"}}});
+    Document loaded(projectFromJson(file));
+    CHECK(loaded.project().variables.size() == 1); // kept, so the file opens
+    CHECK(dwellBroken(loaded));
+}

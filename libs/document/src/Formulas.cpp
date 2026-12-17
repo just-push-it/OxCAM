@@ -88,7 +88,10 @@ struct Context {
 
 Context contextOf(const Project& project, const Operation& op) {
     Context c;
+    // A name the program has as a built-in (a file from before it had it keeps the variable)
+    // is not the project's: as unknown as a name the project does not have.
     c.project = projectVariables(project);
+    std::erase_if(c.project, [](const FormulaVariable& v) { return isBuiltinVariable(v.name); });
     c.tool = op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
     c.preset = c.tool && op.presetId ? c.tool->findPreset(*op.presetId) : nullptr;
     c.info = strategies::findStrategy(op.type);
