@@ -31,6 +31,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,14 @@ using Catch::Matchers::ContainsSubstring;
 namespace {
 
 constexpr std::size_t kPocket = 2, kBore = 3, kThreadMill = 5, kFlat = 8, kFinish = 9;
+
+/// A coarser grid than Auto's (0.05 mm on these bars, ~2.8M rays): every feature the tests check
+/// (a 12 mm pocket, a 3 mm slot, a 1 mm gouge, holes of 5 mm and more) is many rays across.
+SimulationOptions coarse(double resolution = 0.2) {
+    SimulationOptions options;
+    options.resolution = resolution;
+    return options;
+}
 
 struct MillTurn {
     CancelToken cancel;
@@ -109,7 +118,7 @@ TEST_CASE("what a live tool mills", "[document][lathe][live][mill]") {
 TEST_CASE("milling a turned stock", "[document][lathe][live][mill]") {
     using namespace fixtures::millturn;
     MillTurn f;
-    const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
+    const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, coarse(), f.cancel, f.progress);
     REQUIRE(sim.operations.size() == 10);
     for (const auto& op : sim.operations) {
         INFO(op.name << ": " << op.error);
@@ -171,16 +180,21 @@ TEST_CASE("a thread turned before a live tool mills is no gouge on the dexels (#
         op.type = "turn_thread";
         op.toolId = thread.id;
         op.presetId = thread.presets.front().id;
+        // Six pitches in two passes: the grooves are the same depth as a longer, finer thread's.
         op.parameters =
             Json{{"side", "outside"}, {"spindle_rpm", 800}, {"major_diameter", kDiameter},
-                 {"length", 20.0},    {"pitch", 1.5},       {"depth", 0.92}};
+                 {"length", 6.0},     {"pitch", 1.5},       {"depth", 0.92},
+                 {"passes", 2},       {"spring_passes", 0}};
         op.heights = defaultHeights(op);
         auto& ops = p.setups.front().operations;
         ops.insert(ops.begin() + kPocket, op);
     });
     constexpr std::size_t kThread = kPocket, kMilled = kPocket + 1;
     const auto simulate = [&] {
-        const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
+        // Ten rays to a pitch, and the 0.92 mm grooves six rays deep: they resolve, and #292's
+        // gouge reads as one (it did at this spacing before the fix).
+        const SetupSimulation sim =
+            simulateSetup(f.doc, f.setup().id, coarse(0.15), f.cancel, f.progress);
         REQUIRE(sim.operations.size() == 11);
         for (const auto& op : sim.operations) {
             INFO(op.name << ": " << op.error);
@@ -201,19 +215,17 @@ TEST_CASE("a thread turned before a live tool mills is no gouge on the dexels (#
             REQUIRE_FALSE(op.latheAfter->threads().empty());
             const sim::Stock plain =
                 sim::Stock::fromRevolvedProfile(op.latheAfter->profile(), sim.resolution, true);
-            CHECK(op.stockAfter.volume() < plain.volume() - 100.0);
+            CHECK(op.stockAfter.volume() < plain.volume() - 50.0);
         }
         INFO("gouge " << sim.comparison->gougeVolume << " mm3, deepest "
                       << sim.comparison->maxGouge);
         CHECK_FALSE(sim.comparison->hasGouges());
         CHECK(sim.comparison->gougeVolume == 0.0);
-        // The in-process stock after the switch to dexels, compared as playback compares it.
-        for (std::size_t k = kMilled; k < sim.operations.size(); ++k) {
-            INFO(sim.operations[k].name);
-            const sim::Comparison frame =
-                sim::compareToPart(sim.operations[k].stockAfter, *sim.partReference);
-            CHECK_FALSE(frame.hasGouges());
-        }
+        // The in-process stock right after the switch to dexels, compared as playback compares
+        // it (the final comparison is the last frame's).
+        const sim::Comparison frame =
+            sim::compareToPart(sim.operations[kMilled].stockAfter, *sim.partReference);
+        CHECK_FALSE(frame.hasGouges());
     }
     SECTION("a gouge the milling makes is still one") {
         // The pocket a millimetre below its floor, away from the thread.
@@ -285,7 +297,9 @@ TEST_CASE("an external thread milled on the turned diameter with a live tool",
         CHECK_THROWS_WITH(f.generate(k), ContainsSubstring("no Y axis"));
     }
     SECTION("the simulation shows the cut, and it is no gouge") {
-        const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
+        // Seven rays to a pitch: the removed volume is between bounds far apart.
+        const SetupSimulation sim =
+            simulateSetup(f.doc, f.setup().id, coarse(), f.cancel, f.progress);
         REQUIRE(sim.operations.size() == k + 1);
         const auto& thread = sim.operations[k];
         INFO(thread.error);
@@ -422,8 +436,14 @@ TEST_CASE("a live tap after milling, which only the simulation can check",
     MillTurn f;
     constexpr std::size_t kTapDrill = 6, kTap = 7;
     REQUIRE(f.setup().operations[kTap].type == "tap");
+    // Up to the tap, with nothing compared: what the check needs.
+    SimulationOptions options = coarse();
+    options.lastOperation = f.setup().operations[kTap].id;
+    options.compare = false;
     SECTION("the drill before it leaves it a hole") {
-        const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
+        const SetupSimulation sim =
+            simulateSetup(f.doc, f.setup().id, options, f.cancel, f.progress);
+        REQUIRE(sim.operations.size() == kTap + 1);
         CHECK(sim.operations[kTap].collisions.empty());
     }
     SECTION("without the drill, the tap reads as going into solid") {
@@ -431,7 +451,9 @@ TEST_CASE("a live tap after milling, which only the simulation can check",
             p.setups.front().operations[kTapDrill].enabled = false;
         });
         CHECK_NOTHROW(f.generate(kTap));
-        const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
+        const SetupSimulation sim =
+            simulateSetup(f.doc, f.setup().id, options, f.cancel, f.progress);
+        REQUIRE(sim.operations.size() == kTap);
         const auto& op = sim.operations[kTap - 1];
         REQUIRE(op.operationId == f.setup().operations[kTap].id);
         const bool flagged =
@@ -526,8 +548,15 @@ TEST_CASE("another lathe setup goes on from the milling", "[document][lathe][liv
         p.setups.push_back(two);
     });
     const Setup& second = f.doc.project().setups.back();
-    const SetupSimulation first = simulateSetup(f.doc, firstId, {}, f.cancel, f.progress);
-    const SetupSimulation sim = simulateSetup(f.doc, second.id, {}, f.cancel, f.progress);
+    // The first setup simulated once, and handed to the second as its stock's source.
+    SimulationOptions options = coarse();
+    const auto first = std::make_shared<const SetupSimulation>(
+        simulateSetup(f.doc, firstId, sourceOptions(options), f.cancel, f.progress));
+    options.sourceSimulation = [&](const Setup& source, CancelToken&, ProgressSink&) {
+        REQUIRE(source.id == firstId);
+        return first;
+    };
+    const SetupSimulation sim = simulateSetup(f.doc, second.id, options, f.cancel, f.progress);
     REQUIRE(sim.operations.size() == 1);
     CHECK(sim.operations[0].error.empty());
     REQUIRE(sim.milledFrom);
@@ -535,7 +564,7 @@ TEST_CASE("another lathe setup goes on from the milling", "[document][lathe][liv
     CHECK_FALSE(sim.playsOnProfile(0));
     // Blocks, not sections: a section would simulate both setups again for each.
     { // It starts from what the milling left, the flat and pocket included.
-        const double left = first.finalStock().volume();
+        const double left = first->finalStock().volume();
         CHECK(sim.initialStock.volume() == Catch::Approx(left).epsilon(0.005));
         const double profile = sim.latheInitial->volume();
         CHECK(sim.initialStock.volume() < profile - 100.0);
@@ -616,7 +645,8 @@ TEST_CASE("a live tool traces edges on a lathe's face", "[document][lathe][live]
         CHECK_THROWS_WITH(f.generate(kTrace), ContainsSubstring("no live tooling"));
     }
     SECTION("the simulation shows it cutting, and nothing hits") {
-        const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
+        const SetupSimulation sim =
+            simulateSetup(f.doc, f.setup().id, coarse(), f.cancel, f.progress);
         REQUIRE(sim.operations.size() == 11);
         const auto& op = sim.operations[kTrace];
         INFO(op.error);
@@ -664,8 +694,8 @@ struct Wrapped {
 TEST_CASE("wrapping a pocket around a lathe's diameter", "[document][lathe][live][mill][wrap]") {
     using namespace fixtures::wrapped;
     Wrapped f;
-    const toolpath::Toolpath tp = f.generate();
     SECTION("the toolpath stays on the slot: the big diameter's floor, not the neck") {
+        const toolpath::Toolpath tp = f.generate();
         CHECK(tp.live);
         CHECK(tp.liveAxes == toolpath::LiveAxes::Wrap);
         REQUIRE_FALSE(tp.moves.empty());
@@ -744,7 +774,8 @@ TEST_CASE("wrapping a pocket around a lathe's diameter", "[document][lathe][live
     SECTION("the simulation cuts the slot and nothing else; only what is left to cut shows a "
             "colour, part way and finished") {
         // One section: the setup simulated once for both.
-        const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
+        const SetupSimulation sim =
+            simulateSetup(f.doc, f.setup().id, coarse(), f.cancel, f.progress);
         REQUIRE(sim.operations.size() == 4);
         for (const auto& op : sim.operations) {
             INFO(op.name << ": " << op.error);
@@ -815,6 +846,7 @@ TEST_CASE("wrapping a pocket around a lathe's diameter", "[document][lathe][live
     }
     SECTION("Haas: G107 on the floor's radius, Y a length, the feed on the page, the back-plot "
             "agrees") {
+        const toolpath::Toolpath tp = f.generate();
         const PostOutput out = f.post("haas-lathe");
         INFO((out.errors.empty() ? std::string() : out.errors.front()));
         REQUIRE(out.ok());
