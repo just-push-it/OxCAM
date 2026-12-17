@@ -36,6 +36,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -46,6 +47,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QTabWidget>
+#include <QVBoxLayout>
 #include <algorithm>
 #include <functional>
 #include <utility>
@@ -54,6 +56,54 @@
 namespace ocam::gui {
 
 namespace {
+
+/// Shows a list's current entry in full under the list while the list shows it cut short (a
+/// long machine or tool name in a narrow dock), and nothing while it fits.
+class FullNameBelow final : public QObject {
+public:
+    FullNameBelow(QComboBox* combo, QLabel* below) : QObject(combo), combo_(combo), below_(below) {
+        combo->installEventFilter(this);
+        connect(combo, &QComboBox::currentTextChanged, this, [this] { update(); });
+        update();
+    }
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == combo_ &&
+            (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
+            // Once the row is laid out: showing the name changes the page's height.
+            QMetaObject::invokeMethod(this, [this] { update(); }, Qt::QueuedConnection);
+        }
+        return false;
+    }
+
+private:
+    void update() {
+        const bool cut = comboElided(combo_);
+        if (cut) {
+            below_->setText(combo_->currentText());
+        }
+        below_->setVisible(cut);
+    }
+    QComboBox* combo_;
+    QLabel* below_;
+};
+
+/// `combo` as a row's field with its current entry in full under it while it is cut short.
+QWidget* withFullName(QComboBox* combo) {
+    auto* holder = new QWidget;
+    holder->setProperty("rowInput", QVariant::fromValue<QWidget*>(combo)); // see compactPage
+    auto* layout = new QVBoxLayout(holder);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(2);
+    layout->addWidget(combo);
+    QLabel* below = mutedCaption(QString());
+    below->setObjectName(combo->objectName() + QStringLiteral("FullName"));
+    below->setTextFormat(Qt::PlainText);
+    below->setWordWrap(true);
+    below->hide();
+    layout->addWidget(below);
+    new FullNameBelow(combo, below);
+    return holder;
+}
 
 /// The formula fields of the operation (document::operationFormulaFields) that set an override:
 /// those of one value share it (the cutting speed and the spindle speed, say).
