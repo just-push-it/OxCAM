@@ -290,7 +290,8 @@ int checkProjectVariables(MainWindow& window, const QString& screenshots) {
     }
     table->item(0, 1)->setText(QStringLiteral("2.5"));
     settle();
-    check.expect(variables() == std::vector<std::string>{"wall=2.5"} && value() == 5.0,
+    check.expect(variables() == std::vector<std::string>{"wall=2.5"} && value() == 5.0 &&
+                     formula() == "#wall * 2",
                  QStringLiteral("a value changed in the list recomputes the field (%1)")
                      .arg(value().value_or(-1)));
 
@@ -321,6 +322,32 @@ int checkProjectVariables(MainWindow& window, const QString& screenshots) {
     check.expect(variables() == std::vector<std::string>{"wall=4"} && !broken() && value() == 8.0,
                  QStringLiteral("a row with both makes it, and the formula follows (%1)")
                      .arg(value().value_or(-1)));
+
+    // Add again while a row is not made yet: that row, not a second one (making a variable
+    // shows the page again, which would lose it).
+    table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+    panel->findChild<QPushButton*>(QStringLiteral("addVariable"))->click();
+    panel->findChild<QPushButton*>(QStringLiteral("addVariable"))->click();
+    settle();
+    check.expect(table->rowCount() == 2, QStringLiteral("one row not made yet at a time"));
+
+    // A value being typed in the list is kept when the project is saved (Ctrl+S).
+    table->setCurrentCell(0, 1);
+    table->editItem(table->item(0, 1));
+    settle();
+    QLineEdit* editor = nullptr; // the cell's editor (the name's, closed, may linger)
+    for (QLineEdit* e : table->viewport()->findChildren<QLineEdit*>()) {
+        editor = e->isVisible() ? e : editor;
+    }
+    const bool focused = editor && test::takeFocus(editor, Qt::OtherFocusReason);
+    if (editor) {
+        editor->setText(QStringLiteral("3"));
+    }
+    panel->commitTyping();
+    settle();
+    check.expect(
+        focused && variables() == std::vector<std::string>{"wall=3"} && value() == 6.0,
+        QStringLiteral("a value being typed is kept on save (%1)").arg(value().value_or(-1)));
 
     std::printf("project variables check: %s\n", check.failed() == 0 ? "all ok" : "FAILED");
     return check.failed();

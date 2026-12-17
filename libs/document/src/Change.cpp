@@ -373,8 +373,21 @@ void applyChange(Document& doc, const std::string& label,
                     // file form writes "multiple_step_downs": false while it is unset.
                     Json fields = edits::mergePatch(from, operationFields(op));
                     fields.erase("parameters");
-                    const Json parameters = parameterChanges(
-                        doc.project().findOperation(id)->parameters, op.parameters);
+                    Json parameters = parameterChanges(doc.project().findOperation(id)->parameters,
+                                                       op.parameters);
+                    // A field whose formula the change keeps, and whose value it does not
+                    // change, is not given its old value: the commands before (a variable, a
+                    // tool) may have recomputed it, and a value given replaces the formula.
+                    if (const Operation* was = byId(b.operations, op.id)) {
+                        for (const auto& [key, formula] : op.formulas) {
+                            const auto kept = was->formulas.find(key);
+                            if (kept != was->formulas.end() && kept->second == formula &&
+                                was->parameters.contains(key) && op.parameters.contains(key) &&
+                                was->parameters.at(key) == op.parameters.at(key)) {
+                                parameters.erase(key);
+                            }
+                        }
+                    }
                     Json args{{"operation", id.toString()}};
                     if (!fields.empty()) {
                         args["fields"] = fields;

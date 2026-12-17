@@ -629,9 +629,13 @@ std::optional<double> projectVariableValue(std::string_view text, LengthUnit uni
             i = mark; // not an exponent: "2em" is not a number
         }
     }
+    const std::size_t unitFrom = i;
     while (i < text.size() &&
            ((text[i] >= 'a' && text[i] <= 'z') || (text[i] >= 'A' && text[i] <= 'Z'))) {
         ++i;
+    }
+    if (i == unitFrom && i < text.size() && text[i] == '"') {
+        ++i; // inches, as formulas read it
     }
     skipSpace();
     if (i != text.size()) {

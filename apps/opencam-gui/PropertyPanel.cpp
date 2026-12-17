@@ -2004,9 +2004,10 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
 
     auto* add = new QPushButton(tr("Add"));
     add->setObjectName(QStringLiteral("addVariable"));
-    connect(add, &QPushButton::clicked, this, [table] {
-        const int row = table->rowCount();
-        {
+    connect(add, &QPushButton::clicked, this, [table, count] {
+        // One row not made yet at a time: making a variable shows the page again.
+        int row = static_cast<int>(count);
+        if (row == table->rowCount()) {
             const QSignalBlocker block(table); // empty: nothing to make yet
             table->insertRow(row);
             table->setItem(row, 0, new QTableWidgetItem);

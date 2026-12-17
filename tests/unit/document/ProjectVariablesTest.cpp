@@ -145,6 +145,8 @@ TEST_CASE("project variable names and values", "[document][formula][variables]")
     CHECK(projectVariableValue("0.5", LengthUnit::Inch) == 0.5);
     CHECK_THAT(*projectVariableValue("25.4mm", LengthUnit::Inch), WithinAbs(1.0, 1e-12));
     CHECK_THAT(*projectVariableValue("0.01in", LengthUnit::Millimeter), WithinAbs(0.254, 1e-12));
+    CHECK_THAT(*projectVariableValue("0.01\"", LengthUnit::Millimeter), WithinAbs(0.254, 1e-12));
+    CHECK_FALSE(projectVariableValue("0.01\"\"", LengthUnit::Millimeter));
     CHECK_THAT(*projectVariableValue("1e-3", LengthUnit::Millimeter), WithinAbs(0.001, 1e-15));
     CHECK_FALSE(projectVariableValue("2rpm", LengthUnit::Millimeter));
 
@@ -171,6 +173,11 @@ TEST_CASE("project variables are listed, saved and loaded", "[document][formula]
     CHECK(loaded.variables == doc.project().variables);
     CHECK(loaded == doc.project());
 
+    // A file with a name twice (as formulas read it) is refused.
+    Json twice = toJson(doc.project());
+    twice["variables"].push_back({{"name", "WALL"}, {"value", "1"}});
+    CHECK_THROWS_AS(projectFromJson(twice), Error);
+
     // A project without variables writes none.
     CHECK_FALSE(toJson(testing::sampleProject()).contains("variables"));
 }
@@ -188,4 +195,24 @@ TEST_CASE("a variable and the formula that uses it can be one undo step",
     CHECK(doc.project().variables.empty());
     CHECK(drillOp(doc).formulas.empty());
     CHECK(doc.undoLabel() == before);
+}
+
+TEST_CASE("a variable changed by the panel keeps the formulas that use it",
+          "[document][formula][variables]") {
+    Document doc = drillProject();
+    (void)cmd::run(doc, "variable.add", Json{{"name", "wall"}, {"value", "1.5"}});
+    (void)cmd::run(doc, "operation.set",
+                   Json{{"operation", "Drill"}, {"formulas", {{"dwell", "#wall * 2"}}}});
+    cmd::applyChange(doc, "Edit variable #wall",
+                     [](Project& p) { p.variables.front().value = "2"; });
+    CHECK(drillOp(doc).formulas.at("dwell") == "#wall * 2");
+    CHECK(dwell(doc) == 4.0);
+
+    // A value the change gives the field still replaces its formula.
+    cmd::applyChange(doc, "Set dwell", [](Project& p) {
+        p.variables.front().value = "3";
+        p.setups.front().operations.front().parameters["dwell"] = 1.0;
+    });
+    CHECK_FALSE(drillOp(doc).formulas.contains("dwell"));
+    CHECK(dwell(doc) == 1.0);
 }
