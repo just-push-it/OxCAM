@@ -27,3 +27,7 @@ ocam_embed_text(ocam_post fanucGenericMill4AxisJs ${PROJECT_SOURCE_DIR}/data/pos
 ocam_embed_text(ocam_post fanucGenericLatheJs ${PROJECT_SOURCE_DIR}/data/posts/fanuc-generic-lathe.js)
 ocam_embed_text(ocam_post haasLatheJs ${PROJECT_SOURCE_DIR}/data/posts/haas-lathe.js)
 ocam_embed_text(ocam_post haasClassicMillJs ${PROJECT_SOURCE_DIR}/data/posts/haas-classic-mill.js)
+ocam_embed_text(ocam_post centroidCnc12MillJs ${PROJECT_SOURCE_DIR}/data/posts/centroid-cnc12-mill.js)
+ocam_embed_text(ocam_post centroidCnc12LatheJs ${PROJECT_SOURCE_DIR}/data/posts/centroid-cnc12-lathe.js)
+ocam_embed_text(ocam_post massoG3MillJs ${PROJECT_SOURCE_DIR}/data/posts/masso-g3-mill.js)
+ocam_embed_text(ocam_post massoG3LatheJs ${PROJECT_SOURCE_DIR}/data/posts/masso-g3-lathe.js)

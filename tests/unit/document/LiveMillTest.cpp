@@ -17,6 +17,8 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/post/Post.hpp>
 #include <ocam/sim/Compare.hpp>
+#include <ocam/sim/Dexel.hpp>
+#include <ocam/sim/Lathe.hpp>
 #include <ocam/sim/Simulate.hpp>
 #include <ocam/tooling/Tool.hpp>
 
@@ -150,6 +152,83 @@ TEST_CASE("milling a turned stock", "[document][lathe][live][mill]") {
         REQUIRE(back->milledFrom);
         CHECK(*back->milledFrom == kPocket);
         CHECK(back->finalStock().volume() == Catch::Approx(sim.finalStock().volume()));
+    }
+}
+
+TEST_CASE("a thread turned before a live tool mills is no gouge on the dexels (#292)",
+          "[document][lathe][live][mill][thread]") {
+    using namespace fixtures::millturn;
+    MillTurn f;
+    // The part has no thread: an M40x1.5 turned on its diameter after the roughing, before the
+    // pocket switches the stock to dexels (the promo lathe part's order).
+    tooling::Tool thread = tooling::makeDefaultTool(tooling::ToolType::ThreadingInsert, 8);
+    thread.insert.threadPitch = 1.5;
+    thread = document::testing::withPreset(thread);
+    ::ocam::test::edit(f.doc).modify("thread", [&](Project& p) {
+        p.tools.tools.push_back(thread);
+        Operation op;
+        op.name = "Thread";
+        op.type = "turn_thread";
+        op.toolId = thread.id;
+        op.presetId = thread.presets.front().id;
+        op.parameters =
+            Json{{"side", "outside"}, {"spindle_rpm", 800}, {"major_diameter", kDiameter},
+                 {"length", 20.0},    {"pitch", 1.5},       {"depth", 0.92}};
+        op.heights = defaultHeights(op);
+        auto& ops = p.setups.front().operations;
+        ops.insert(ops.begin() + kPocket, op);
+    });
+    constexpr std::size_t kThread = kPocket, kMilled = kPocket + 1;
+    const auto simulate = [&] {
+        const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
+        REQUIRE(sim.operations.size() == 11);
+        for (const auto& op : sim.operations) {
+            INFO(op.name << ": " << op.error);
+            REQUIRE(op.error.empty());
+        }
+        REQUIRE(sim.milledFrom);
+        CHECK(*sim.milledFrom == kMilled);
+        REQUIRE(sim.comparison);
+        REQUIRE(sim.partReference);
+        return sim;
+    };
+
+    SECTION("the thread's grooves are not gouges, in the final comparison or in a frame") {
+        const SetupSimulation sim = simulate();
+        { // The thread is in the dexels: its grooves go below the part's diameter.
+            const OperationSimulation& op = sim.operations[kThread];
+            REQUIRE(op.latheAfter);
+            REQUIRE_FALSE(op.latheAfter->threads().empty());
+            const sim::Stock plain =
+                sim::Stock::fromRevolvedProfile(op.latheAfter->profile(), sim.resolution, true);
+            CHECK(op.stockAfter.volume() < plain.volume() - 100.0);
+        }
+        INFO("gouge " << sim.comparison->gougeVolume << " mm3, deepest "
+                      << sim.comparison->maxGouge);
+        CHECK_FALSE(sim.comparison->hasGouges());
+        CHECK(sim.comparison->gougeVolume == 0.0);
+        // The in-process stock after the switch to dexels, compared as playback compares it.
+        for (std::size_t k = kMilled; k < sim.operations.size(); ++k) {
+            INFO(sim.operations[k].name);
+            const sim::Comparison frame =
+                sim::compareToPart(sim.operations[k].stockAfter, *sim.partReference);
+            CHECK_FALSE(frame.hasGouges());
+        }
+    }
+    SECTION("a gouge the milling makes is still one") {
+        // The pocket a millimetre below its floor, away from the thread.
+        ::ocam::test::edit(f.doc).modify("deeper", [&](Project& p) {
+            p.setups.front().operations[kMilled].heights.bottom.offset -= 1.0;
+        });
+        const SetupSimulation sim = simulate();
+        CHECK(sim.comparison->hasGouges());
+        CHECK(sim.comparison->maxGouge > 0.5);
+        // Its volume, and nothing of the thread's: the floor's 12 mm square a millimetre down,
+        // less the tolerance.
+        CHECK(sim.comparison->gougeVolume < 1.2 * kPocketSide * kPocketSide);
+        const sim::Comparison frame =
+            sim::compareToPart(sim.operations[kMilled].stockAfter, *sim.partReference);
+        CHECK(frame.hasGouges());
     }
 }
 

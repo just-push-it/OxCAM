@@ -91,7 +91,10 @@ feed, fails to generate with a message naming the tool. New tools get a starting
   min(vc / (π · d_stock), limit) to start, the rpm rising towards the axis up to the limit;
 - at a constant rpm (G97: constant surface speed off, and always for threads): spindle = the
   operation's Spindle speed, exactly as set. The cutting speed and the limit are not used, and
-  the editor does not show them. A Spindle speed of 0 refuses to generate, naming it (ADR-0004);
+  the editor does not show them. A Spindle speed of 0 refuses to generate, naming it (ADR-0004).
+  Next to it the editor shows the cutting speed it gives, π · D · rpm, at the thread's major
+  diameter (threading) or the stock's diameter (the others) (#291).
+  Typing a cutting speed sets the Spindle speed to round(vc / (π · D)); nothing else is stored;
 - cut feed = f · spindle.
 
 Earlier versions turned a constant rpm at min(vc / (π · d_stock), limit). A project from one opens

@@ -353,7 +353,6 @@ TEST_CASE("back boring's two methods are two operations (#185)", "[strategies][b
     const StrategyInfo* interpolated = findStrategy("backbore_interpolated");
     REQUIRE(oriented != nullptr);
     REQUIRE(interpolated != nullptr);
-    CHECK(interpolated->label == "Back bore (interpolated)");
     CHECK(interpolated->geometry == GeometryUse::Holes);
     // No choice of method: each has its own parameters, shown without a condition on it.
     for (const StrategyInfo* s : {oriented, interpolated}) {

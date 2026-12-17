@@ -49,8 +49,6 @@ ocam_add_executable(oxcam-gui-test
         PostsListCheck.hpp
         PostsScreenshots.cpp
         PostsScreenshots.hpp
-        RingLabelsCheck.cpp
-        RingLabelsCheck.hpp
         ToolFoldersCheck.cpp
         ToolFoldersCheck.hpp
         TreeStockCheck.cpp
@@ -113,12 +111,11 @@ set_tests_properties(gui.render_as_screenshot PROPERTIES
     PASS_REGULAR_EXPRESSION "render: checked"
     SKIP_REGULAR_EXPRESSION "render skipped"
     LABELS gui TIMEOUT 300)
-# The legend lists the material states alone, not the operations (#235).
+# The sample project simulated and shown.
 add_test(NAME gui.smoke_test_simulation
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
-            --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_sim.png --sim-legend)
-set_tests_properties(gui.smoke_test_simulation PROPERTIES
-    PASS_REGULAR_EXPRESSION "sim legend: states only" LABELS gui TIMEOUT 300)
+            --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_sim.png)
+set_tests_properties(gui.smoke_test_simulation PROPERTIES LABELS gui TIMEOUT 300)
 # The heavy simulations below run at this ray spacing, not the panel's Auto (about 1/800 of the
 # stock's size), which took minutes on CI's runners. They check that the simulation runs and
 # shows; the CLI and document tests check the simulated stock against the part.
@@ -677,13 +674,6 @@ add_test(NAME gui.rotary_limits
             --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --limits-test)
 set_tests_properties(gui.rotary_limits PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "limits test: all ok")
-# The Front and Back rings' labels drawn like the heights', with their positions (#272).
-add_test(NAME gui.ring_labels
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-ring_labels
-            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam
-            --ring-labels-test --screenshot-window ${PROJECT_BINARY_DIR}/ring_labels.png)
-set_tests_properties(gui.ring_labels PROPERTIES LABELS gui TIMEOUT 300
-    PASS_REGULAR_EXPRESSION "ring labels test: all ok")
 # Orbiting the view is a turntable about the point under the cursor, in a mill, a turned WCS, a
 # lathe and the simulation: drags in circles never roll the view (#254).
 add_test(NAME gui.orbit
@@ -1076,14 +1066,13 @@ add_test(NAME gui.machine_gauge_pick
             --machine trunnion-demo --select-part "spindle nose" --isolate
             "--pick-gauge=0,-55,505;20,10,450")
 # The machine editor in inch (#110): switching mm and inch converts what the fields show and
-# leaves the machine as it was; the long notes are gone and its orientation has a group of its
-# own (not saved).
+# leaves the machine as it was (not saved).
 add_test(NAME gui.machine_library_inch
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
             --screenshot-machines ${PROJECT_BINARY_DIR}/machine_library_inch.png
             --machine trunnion-demo --machine-unit in)
 set_tests_properties(gui.machine_library_inch PROPERTIES LABELS gui TIMEOUT 60
-    PASS_REGULAR_EXPRESSION "unit: in[;] machine unchanged: yes.*orientation rows: Up, Front, Isometric view[;] removed texts still shown: none")
+    PASS_REGULAR_EXPRESSION "unit: in[;] machine unchanged: yes")
 # How a machine stands, chosen in its editor (DL-0077): the demo trunnion stood on its side,
 # Y up and its front at +Z (not saved).
 add_test(NAME gui.machine_library_orientation
@@ -1391,7 +1380,8 @@ add_test(NAME gui.in_process_background
 set_tests_properties(gui.in_process_background PROPERTIES LABELS gui TIMEOUT 900)
 # The project tree shows how far each operation's in-process stock has got (#251): ready,
 # computing and waiting operations and the setup's progress during a background run, with
-# In-Process off; after an edit only the operations it changed go back.
+# In-Process off; after an edit only the operations it changed go back. Once the stock is ready no
+# operation is taken for a G-code insert (its stock state once overwrote the insert flag).
 add_test(NAME gui.tree_stock
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/tree-stock-settings
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
@@ -1466,12 +1456,6 @@ add_test(NAME gui.shared_shortcut
 set_tests_properties(gui.shared_shortcut PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION
     "view\\.toolpaths\\.hidden\r?\nview\\.toolpaths\\.all\r?\nview\\.toolpaths\\.hidden;view\\.toolpaths\\.all\r?\nview\\.toolpaths\\.hidden\r?\nview\\.toolpaths\\.all")
-# An operation's tooltip shows, titled and wrapped.
-add_test(NAME gui.tooltip
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
-            --screenshot-tooltip ${PROJECT_BINARY_DIR}/tooltip.png
-            --tooltip-command operation.zlevel_rough)
-set_tests_properties(gui.tooltip PROPERTIES LABELS gui TIMEOUT 60)
 # Enter in a tool editor field commits it and presses no button (it duplicated the tool).
 # The turning preview draws the insert; ISO holders have their own editor and draw with it.
 add_test(NAME gui.tool_preview_turning

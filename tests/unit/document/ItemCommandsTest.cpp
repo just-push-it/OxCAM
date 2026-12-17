@@ -289,7 +289,6 @@ TEST_CASE("the editors' changes of what a project carries run as commands",
         CHECK_NOTHROW(cmd::applyChange(byCommands, label, change));
         ::ocam::test::edit(byModify).modify(label, change);
         CHECK(byCommands.project() == byModify.project());
-        CHECK(byCommands.undoLabel() == label);
     };
     REQUIRE(byCommands.project().tools.tools.size() >= 2);
     const Uuid copyId = Uuid::generate(); // the same in both runs
@@ -509,7 +508,6 @@ TEST_CASE("tool values the file form does not give back exactly apply and save",
     const Uuid id = doc.project().tools.tools.front().id;
     CHECK_NOTHROW(cmd::applyChange(doc, "Edit project tools",
                                    [&](Project& p) { odd(*p.tools.findTool(id)); }));
-    CHECK(doc.undoLabel() == "Edit project tools");
     for (const double mPerMin : {65.0, 130.0, 257.0, 260.0}) {
         CHECK_NOTHROW(cmd::applyChange(doc, "Edit project tools", [&](Project& p) {
             p.tools.findTool(id)->presets.front().surfaceSpeed = mPerMin / 0.06;

@@ -196,6 +196,12 @@ int checkTreeStock(MainWindow& window, const QString& screenshots) {
            "complete: every operation's stock is ready (" + describe(states()) + ")");
     expect(!setupLine().contains(QStringLiteral("stock")),
            "complete: nothing extra on the setup's line (" + setupLine().toStdString() + ")");
+    // The stock state is kept on each line beside the insert flag; it once overwrote it, and every
+    // operation with a ready stock showed a G-code insert's icon.
+    treeWidget->refreshStates();
+    expect(!tree.readsAsInsert(ops[0]) && !tree.readsAsInsert(ops[1]) &&
+               !tree.readsAsInsert(ops[2]),
+           "complete: no operation is taken for a G-code insert");
     save(QStringLiteral("ready"));
 
     // Pocket changed: Face top's stock still holds; Pocket's and Profile's are computed again.

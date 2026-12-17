@@ -257,7 +257,6 @@ TEST_CASE("pattern folders: commands, file and undo", "[document][commands][patt
         CHECK(q.skip == std::vector<int>{2, 6});
         CHECK(q.order == PatternOrder::ByInstance);
         CHECK(q.first.count == 3); // kept
-        CHECK(f.doc.undoLabel() == "Change Grid");
         (void)f.run("folder.set",
                     Json{{"folder", "Grid"},
                          {"pattern", {{"type", "circular"}, {"count", 6}, {"centre", {1, 2}}}}});

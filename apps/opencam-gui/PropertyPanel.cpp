@@ -69,6 +69,7 @@
 #include <QScopeGuard>
 #include <QScrollBar>
 #include <QShowEvent>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardItemModel>
 #include <QStyleOptionComboBox>
@@ -7393,6 +7394,81 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
         !strategies::constantSurfaceSpeed(op.type, op.parameters)) {
         cutting->setRowVisible(spindleRow - 1, false);
     }
+    // At a constant rpm the cutting speed is the Spindle speed's at a diameter, shown with it
+    // (#291): typing one sets the Spindle speed to the whole rpm it comes to, and the field shows
+    // what that rpm gives back. Only the Spindle speed is stored, and it is what the output
+    // turns at (ADR-0004).
+    const auto constantRpmCuttingSpeed = [&](const strategies::ParamDef& rpmDef) -> QWidget* {
+        int rpm = 0;
+        double diameter = 0.0;
+        QString problem;
+        try {
+            rpm = strategies::ParamReader(*info, op.parameters).integer("spindle_rpm");
+            CancelToken never;
+            diameter = document::constantRpmDiameter(*doc_, setup, op, never);
+        } catch (const Error& e) {
+            problem = QString::fromUtf8(e.what());
+        }
+        auto* speed = new UnitSpinBox(Quantity::SurfaceSpeed, surfaceSpeedUnitText(unit_));
+        speed->setObjectName(QStringLiteral("turningCuttingSpeedValue"));
+        speed->setDecimals(1);
+        speed->setKeyboardTracking(false);
+        QLabel* why = nullptr;
+        if (problem.isEmpty()) {
+            // mm/s at the diameter for an rpm, and back.
+            const auto atRpm = [diameter](double n) {
+                return n / 60.0 * kPi * diameter;
+            };
+            speed->setRange(0.0, surfaceSpeedIn(atRpm(rpmDef.max), unit_));
+            speed->setValue(surfaceSpeedIn(atRpm(rpm), unit_));
+            const int lowest = static_cast<int>(rpmDef.min);
+            const int highest = static_cast<int>(rpmDef.max);
+            const QPointer<UnitSpinBox> box(speed);
+            connect(speed, &QDoubleSpinBox::valueChanged, this,
+                    [this, box, diameter, lowest, highest, unit = unit_, id = op.id](double v) {
+                        const double n =
+                            surfaceSpeedToMmPerSecond(v, unit) * 60.0 / (kPi * diameter);
+                        const int whole =
+                            std::clamp(static_cast<int>(std::lround(n)), lowest, highest);
+                        commit("Change spindle_rpm", [&](Project& pr) {
+                            if (document::Operation* o = pr.findOperation(id)) {
+                                o->parameters["spindle_rpm"] = whole;
+                                o->formulas.erase("spindle_rpm"); // a value typed replaces it
+                            }
+                        });
+                        // The page is drawn again; until then the field shows that rpm's speed.
+                        if (box) {
+                            const QSignalBlocker quiet(box);
+                            box->setValue(surfaceSpeedIn(whole / 60.0 * kPi * diameter, unit));
+                        }
+                    });
+        } else {
+            speed->setEnabled(false);
+            speed->setSpecialValueText(tr("None"));
+            speed->setValue(speed->minimum());
+            why = mutedCaption(problem);
+            why->setObjectName(QStringLiteral("turningCuttingSpeedProblem"));
+            why->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            why->setWordWrap(true);
+        }
+        speed->setToolTip(op.type == "turn_thread"
+                              ? tr("The cutting speed at the thread's major diameter at the "
+                                   "Spindle speed: cutting speed = π × diameter × rpm. Typing one "
+                                   "sets the Spindle speed to the whole rpm it gives.")
+                              : tr("The cutting speed at the stock's diameter at the Spindle "
+                                   "speed: cutting speed = π × diameter × rpm. Typing one sets the "
+                                   "Spindle speed to the whole rpm it gives."));
+        auto* row = new QWidget;
+        row->setObjectName(QStringLiteral("turningCuttingSpeed"));
+        auto* layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(kFieldSpacing);
+        layout->addWidget(speed, 1);
+        if (why) {
+            layout->addWidget(why, 1); // why there is no cutting speed
+        }
+        return row;
+    };
 
     // Strategy parameters, generated from the strategy's parameter descriptors: those that
     // matter with the others' values (a ramp angle only for ramp entries, say), on the tab they
@@ -7429,6 +7505,14 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 },
                 selectedTool, formula ? &*formula : nullptr);
             editor->setObjectName(QStringLiteral("param_") + QString::fromStdString(key));
+            if (tab == cutting && key == "spindle_rpm") {
+                QWidget* speed = constantRpmCuttingSpeed(def);
+                if (spindleRow >= 0) {
+                    cutting->insertRow(spindleRow++, tr("Cutting speed"), speed);
+                } else {
+                    cutting->addRow(tr("Cutting speed"), speed);
+                }
+            }
             if (tab == cutting && spindleRow >= 0 &&
                 (key == "css" || key == "max_rpm" || key == "spindle_rpm")) {
                 cutting->insertRow(spindleRow++, trStrategy(def.label), editor);

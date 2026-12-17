@@ -172,10 +172,16 @@
     { "name": "ci-linux-clang-asan", "inherits": "test-base", "configurePreset": "ci-linux-clang-asan" },
     { "name": "ci-macos-clang-headless", "inherits": "test-base", "configurePreset": "ci-macos-clang-headless" },
     {
-      "name": "test-no-display",
+      "name": "test-gui-build-only",
       "hidden": true,
       "inherits": "test-base",
-      "filter": { "exclude": { "label": "gui" } }
+      "filter": { "include": { "label": "^gui-build$" } }
+    },
+    {
+      "name": "test-display-only",
+      "hidden": true,
+      "inherits": "test-base",
+      "filter": { "include": { "label": "^(gui|gui-build|display|python)$" } }
     },
     { "name": "msvc-gui", "inherits": "test-base", "configurePreset": "msvc-gui" },
     { "name": "msvc-release", "inherits": "test-base", "configurePreset": "msvc-release" },
@@ -183,8 +189,8 @@
     { "name": "macos-clang-release", "inherits": "test-base", "configurePreset": "macos-clang-release" },
     { "name": "linux-gcc-gui", "inherits": "test-base", "configurePreset": "linux-gcc-gui" },
     { "name": "macos-clang-gui", "inherits": "test-base", "configurePreset": "macos-clang-gui" },
-    { "name": "ci-msvc-gui", "inherits": "test-no-display", "configurePreset": "ci-msvc-gui" },
-    { "name": "ci-linux-gcc-gui", "inherits": "test-base", "configurePreset": "ci-linux-gcc-gui" },
-    { "name": "ci-macos-clang-gui", "inherits": "test-no-display", "configurePreset": "ci-macos-clang-gui" }
+    { "name": "ci-msvc-gui", "inherits": "test-gui-build-only", "configurePreset": "ci-msvc-gui" },
+    { "name": "ci-linux-gcc-gui", "inherits": "test-display-only", "configurePreset": "ci-linux-gcc-gui" },
+    { "name": "ci-macos-clang-gui", "inherits": "test-gui-build-only", "configurePreset": "ci-macos-clang-gui" }
   ]
 }

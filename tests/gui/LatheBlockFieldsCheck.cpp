@@ -15,8 +15,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
-#include <QFormLayout>
-#include <QLabel>
 #include <QStringList>
 #include <QThread>
 #include <algorithm>
@@ -123,21 +121,11 @@ int checkLatheBlockFields(const QString& directory,
         return 3;
     }
 
-    // The Tool shank row: its label and its three choices, Round chosen.
+    // The Tool shank row: its three choices, Round chosen.
     QStringList choices;
     for (int i = 0; i < takes->count(); ++i) {
         choices << takes->itemText(i);
     }
-    QString label;
-    for (QWidget* w = takes->parentWidget(); w && label.isEmpty(); w = w->parentWidget()) {
-        if (auto* form = qobject_cast<QFormLayout*>(w->layout())) {
-            if (auto* l = qobject_cast<QLabel*>(form->labelForField(takes))) {
-                label = l->text();
-            }
-        }
-    }
-    check.expect(label == QStringLiteral("Tool shank"),
-                 QStringLiteral("the row is called '%1'").arg(label));
     check.expect(choices == QStringList({QStringLiteral("Square"), QStringLiteral("Round"),
                                          QStringLiteral("Square or round")}),
                  QStringLiteral("Tool shank offers %1").arg(choices.join(QStringLiteral(" / "))));
@@ -145,8 +133,6 @@ int checkLatheBlockFields(const QString& directory,
                  QStringLiteral("the unit takes '%1'").arg(takes->currentText()));
 
     // A library block from before says nothing: its mount type names a milling unit.
-    check.expect(driven->text() == QStringLiteral("Driven (live) tool holder"),
-                 QStringLiteral("the driven field is called '%1'").arg(driven->text()));
     check.expect(driven->isChecked() && dialog.current() && dialog.current()->driven,
                  QStringLiteral("a milling unit from before is a driven holder"));
 

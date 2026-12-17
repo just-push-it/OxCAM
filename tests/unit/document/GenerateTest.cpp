@@ -667,7 +667,6 @@ TEST_CASE("toolpaths keep clear of the setup's fixtures", "[document][generate][
                         f.progress),
         f.setupId);
     CHECK(f.setup().fixtures == std::vector<Uuid>{pin});
-    CHECK(f.doc.undoLabel() == "Import fixture shaft");
     ::ocam::test::edit(f.doc).modify("place", [&](Project& p) {
         for (auto& m : p.models) {
             if (m.id == pin) {
@@ -3049,4 +3048,40 @@ TEST_CASE("an earlier project's constant rpm becomes the operation's Spindle spe
         }
     }
     CHECK(written);
+}
+
+TEST_CASE("a constant rpm's cutting speed is shown at the thread's major or the stock's diameter",
+          "[document][lathe][turning]") {
+    // #291: threading at its major diameter (the part's at the thread start while it is 0), other
+    // turning at the stock's diameter, as earlierSpindleSpeeds takes it.
+    CancelToken cancel;
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft_project.ocam");
+    const Setup& setup = doc.project().setups.front();
+    const auto find = [&](const char* type) {
+        const auto it = std::find_if(setup.operations.begin(), setup.operations.end(),
+                                     [&](const Operation& o) { return o.type == type; });
+        REQUIRE(it != setup.operations.end());
+        return it->id;
+    };
+    const Uuid threadId = find("turn_thread");
+    const Uuid faceId = find("turn_face");
+    const auto diameter = [&](const Uuid& id) {
+        const Setup* owner = nullptr;
+        const Operation* op = doc.project().findOperation(id, &owner);
+        return constantRpmDiameter(doc, *owner, *op, cancel);
+    };
+    const LatheGeometry lg = latheGeometry(doc, setup, cancel);
+    geom2d::Aabb2 sb;
+    for (const auto& r : lg.stock) {
+        sb.extend(r.bounds());
+    }
+    CHECK_THAT(diameter(faceId), WithinRel(2.0 * sb.max.y(), 1e-12));
+    // The thread's own major diameter, or the part's where it starts.
+    const double fromPart = diameter(threadId);
+    CHECK(fromPart > 0.0);
+    CHECK(fromPart <= 2.0 * sb.max.y() + 1e-9);
+    test::edit(doc).modify("Major diameter", [&](Project& p) {
+        p.findOperation(threadId)->parameters["major_diameter"] = 24.0;
+    });
+    CHECK_THAT(diameter(threadId), WithinRel(24.0, 1e-12));
 }

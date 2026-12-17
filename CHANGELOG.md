@@ -40,6 +40,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Lathe simulation: a thread turned before a live tool mills no longer shows as gouged from that
+  operation on, and no longer counts in the final comparison's gouge volume. A real gouge the
+  milling makes still shows (#292).
 - A lathe chuck's hard jaw set can hold the stock deeper than the step's stop: the field, now
   **Offset from stop face** (soft jaws: **Offset from bore floor**), takes negative values, the
   stock that far in past the stop, into the jaws, the chuck and its bore. How deep it can go is
@@ -70,6 +73,26 @@ the GitHub release takes its notes from it, so every release needs its section b
   whether they differ from My posts, with **Update from Library** (one undo step) and **Save to
   My Posts**. Post manifests may now say what a post is for (`description`) and the control it
   writes for (`control`)
+- Built-in posts for **Centroid CNC12** controls: `centroid-cnc12-mill` (3-axis, and a 4th axis A
+  with inverse-time feeds) and `centroid-cnc12-lathe` (2-axis, diameter or radius X, C axis
+  M51/M50). `.cnc` files, `;` comments, one M code a line, dwells in seconds, G54 P1-P12, the
+  control's G73-G89 cycles (the others as moves; peck taps and oriented bores are refused),
+  M115/M125 probing moves, and M00/M01 for the stops of G-code inserts, all from Centroid's
+  operator manuals (docs/posts/centroid-cnc12.md) (#250)
+- **Turning: Cutting speed next to the Spindle speed at a constant rpm** (#291). A threading
+  operation's Cutting tab, and a turning operation's with **Constant surface speed** off, show the
+  **Cutting speed** the **Spindle speed (rpm)** gives, at the thread's major diameter, or the
+  stock's for the other operations. The two are
+  linked as on the milling pages: typing a cutting speed sets the Spindle speed to the whole rpm
+  it comes to, and typing an rpm shows its cutting speed. Only the Spindle speed is saved, and
+  G97 S is exactly it
+- Built-in posts for the **MASSO G3** controller (#248): `masso-g3-mill` for 3-axis mills and
+  routers, a 4th axis and 5-axis trunnions (A and B, machine positions with G93), and
+  `masso-g3-lathe` for MASSO's lathe mode (X and Z, G96 with its RPM limit, G95, G32 threads).
+  They write only the codes MASSO documents and refuse what it has none for (tapping, live
+  tooling); options for optional stops, the end position, repeating the program (M30 L), cutter
+  compensation (MASSO's Advanced portfolio) and coolants on auxiliary outputs. See
+  docs/posts/masso-g3.md
 - **Geometry picking ends where you leave it** (#275). On any operation that picks geometry
   (2D contour, pocket, chamfer, wrapped contour, drilling…), leaving the **Geometry** tab ends
   picking as **Done** does: what was picked is kept, an open contour being picked is finished

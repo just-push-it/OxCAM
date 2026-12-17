@@ -78,6 +78,13 @@ view) shows **before and after screenshots** of each change in its description.
   main.
 - When review changes the UI again, add new "after" screenshots and update the description.
 
+## No text on screen that nobody asked for
+
+Put on screen only the fields, labels and messages the issue or the maintainer asked for. Err on
+the side of too little text, never "this might be helpful": no extra captions, hints, notes next
+to a field ("at Ø…"), explanatory tooltips or intro lines. If you think some text would help,
+ask in the PR rather than add it.
+
 ## The output is exactly what the user sees (ADR-0004)
 
 OxCAM's output drives machine tools. **Every speed and feed in a toolpath or G-code program

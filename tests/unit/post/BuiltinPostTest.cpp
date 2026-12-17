@@ -85,9 +85,24 @@ std::vector<PostJob> goldenJobs(bool compensated) {
 } // namespace
 
 TEST_CASE("the built-in posts are listed and declare their machines", "[post][builtin]") {
-    CHECK(builtinPostIds() ==
-          std::vector<std::string>{"fanuc-generic-mill", "fanuc-generic-mill-4axis",
-                                   "fanuc-generic-lathe", "haas-lathe", "haas-classic-mill"});
+    // The generic Fanuc mill comes first; the others in any order, one a line so that new posts
+    // merge without touching the others.
+    const std::vector<std::string> ids = builtinPostIds();
+    REQUIRE_FALSE(ids.empty());
+    CHECK(ids.front() == "fanuc-generic-mill");
+    for (const char* id : {
+             "fanuc-generic-mill-4axis",
+             "fanuc-generic-lathe",
+             "haas-lathe",
+             "haas-classic-mill",
+             "centroid-cnc12-mill",
+             "centroid-cnc12-lathe",
+             "masso-g3-mill",
+             "masso-g3-lathe",
+         }) {
+        CAPTURE(id);
+        CHECK(std::ranges::find(ids, id) != ids.end());
+    }
     const PostManifest& m = builtinPost("fanuc-generic-mill").manifest();
     CHECK(m.tcp);
     CHECK(m.verify == "fanuc-mill");

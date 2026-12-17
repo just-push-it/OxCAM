@@ -34,6 +34,7 @@
 
 class QComboBox;
 class QDialog;
+class QDoubleSpinBox;
 class QMenu;
 class QMessageBox;
 class QPushButton;
@@ -43,25 +44,10 @@ class QWidget;
 
 namespace ocam::view::test {
 
-/// A text label the scene draws, as it draws it.
-struct ShownLabel {
-    QString text;                 ///< As drawn, padding included.
-    bool subtitle = false;        ///< On an opaque box (Aspect_TODT_SUBTITLE).
-    std::uint32_t textColour = 0; ///< 0xRRGGBB.
-    std::uint32_t boxColour = 0;  ///< The box's (or the shadow's) colour, 0xRRGGBB.
-    double height = 0.0;
-    bool displayed = false;
-};
-
 /// What the 3D scene draws, for the probes of the views that show one.
 class SceneProbe {
 public:
     explicit SceneProbe(const Scene& scene) : s_(scene) {}
-    /// The labels of the rotary limit rings (#272) and of the heights, in the order drawn.
-    std::vector<ShownLabel> limitLabels() const;
-    std::vector<ShownLabel> heightLabels() const;
-    /// The colour a limit ring is drawn in: a stop's, or the other one's.
-    std::uint32_t limitColour(bool stop) const { return stop ? s_.colors_.rapid : s_.colors_.link; }
     std::vector<LimitRing> limitRings() const { return s_.limitRings_; }
     /// The heights it was given to draw (#195), and how many of their presentations (outlines
     /// and labels) the view displays now.
@@ -149,10 +135,7 @@ public:
     std::vector<view::HeightPlane> heightPlanes() const;
     std::size_t heightPresentationsDisplayed() const;
     /// What the scene draws now (the 3D view's); nullopt before the view has a scene.
-    std::optional<std::vector<view::test::ShownLabel>> limitLabels() const;
-    std::optional<std::vector<view::test::ShownLabel>> heightLabels() const;
     std::optional<std::vector<view::LimitRing>> limitRings() const;
-    std::uint32_t limitColour(bool stop) const;
     /// How many contour runs the view draws (the side and direction of each contour, #117).
     std::size_t contourRuns() const;
     /// The runs the view was given to draw.
@@ -342,6 +325,9 @@ public:
     /// The in-process stock state an operation's line shows (ProjectTree::StockState as an int,
     /// as its icon was last drawn), or -1 when the tree has no line for it (#251).
     int stockState(const Uuid& operation) const;
+    /// Whether an operation's line is taken for a G-code insert (it then shows the insert's icon
+    /// while it has no problem).
+    bool readsAsInsert(const Uuid& operation) const;
     /// The text and tooltip of an item's line (kind as Selection::Kind), empty when the tree has
     /// no line for it.
     QString itemText(int kind, const Uuid& id) const;
@@ -416,8 +402,6 @@ public:
     /// whether the machine edited stayed the same through the switches and what the fields
     /// show: the X axis's travel, the rapid rate, the gauge point and the mesh tolerance.
     std::string chooseUnit(const QString& unit);
-    /// The editor's group titles, and the texts issue #110 took out that it still shows.
-    std::string layoutReport() const;
 
 private:
     MachineLibraryDialog& d_;
@@ -679,8 +663,6 @@ public:
     std::size_t moves(int op) const;
     /// Plays at the speed the speed box offers nearest to `speed`, not saved in the settings.
     void setSpeed(double speed);
-    /// The stock's colour legend as shown, in order: each entry's name and colour (0xRRGGBB).
-    std::vector<std::pair<std::string, std::uint32_t>> legend() const;
 
 private:
     SimulationPanel& d_;
@@ -795,6 +777,9 @@ public:
     /// a field its object name after '=' ("Spindle limit (rpm)=param_max_rpm"). Empty without
     /// the tab.
     QStringList cuttingRows() const;
+    /// A turning operation's Cutting speed at a constant rpm, next to its Spindle speed (#291):
+    /// the field. nullptr without one.
+    QDoubleSpinBox* turningCuttingSpeed() const;
     /// The Coolant list of an operation's Cutting tab (DL-0116); nullptr when the page has none.
     QComboBox* coolant() const;
     /// Why generation refuses the operation's coolant, under the list (none when it does not).
