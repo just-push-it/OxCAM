@@ -57,6 +57,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Project variables for formulas** (#302). A project keeps its own variables, a name and a
+  value each, that its operations' formulas use like the built-in ones (`#wall * 2`), listed by
+  `#` with their values. Press Enter on a formula with a variable the project does not have, and
+  it asks for its value: Submit makes it and the field takes the formula's value, as one undo
+  step; Cancel leaves the field in its error. The project's page lists them to add, rename,
+  change and delete; a value changed recomputes every field that uses it, and a variable
+  renamed or deleted leaves its formulas unchanged, in their error. A value is a number in the
+  display unit, or a length with its unit (`0.2mm`). Agents and the CLI have `variable.list`,
+  `variable.add`, `variable.set` and `variable.remove`
 - Built-in posts for **Centroid CNC12** controls: `centroid-cnc12-mill` (3-axis, and a 4th axis A
   with inverse-time feeds) and `centroid-cnc12-lathe` (2-axis, diameter or radius X, C axis
   M51/M50). `.cnc` files, `;` comments, one M code a line, dwells in seconds, G54 P1-P12, the

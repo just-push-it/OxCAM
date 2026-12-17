@@ -198,6 +198,47 @@ void diffTools(const tooling::ToolLibrary& before, const tooling::ToolLibrary& a
     }
 }
 
+/// The project variables' commands (issue #302): a variable changed in its place is
+/// variable.set, else those gone are removed and the new ones added at the end.
+void diffVariables(const std::vector<ProjectVariable>& before,
+                   const std::vector<ProjectVariable>& after, const Exec& exec) {
+    if (before == after) {
+        return;
+    }
+    if (before.size() == after.size()) {
+        for (std::size_t i = 0; i < after.size(); ++i) {
+            Json args{{"variable", before[i].name}};
+            if (after[i].name != before[i].name) {
+                args["name"] = after[i].name;
+            }
+            if (after[i].value != before[i].value) {
+                args["value"] = after[i].value;
+            }
+            if (args.size() > 1) {
+                exec("variable.set", args);
+            }
+        }
+        return;
+    }
+    const auto find = [](const std::vector<ProjectVariable>& list, const std::string& name) {
+        return std::find_if(list.begin(), list.end(),
+                            [&](const ProjectVariable& v) { return v.name == name; });
+    };
+    for (const ProjectVariable& v : before) {
+        if (find(after, v.name) == after.end()) {
+            exec("variable.remove", Json{{"variable", v.name}});
+        }
+    }
+    for (const ProjectVariable& v : after) {
+        const auto was = find(before, v.name);
+        if (was == before.end()) {
+            exec("variable.add", Json{{"name", v.name}, {"value", v.value}});
+        } else if (was->value != v.value) {
+            exec("variable.set", Json{{"variable", v.name}, {"value", v.value}});
+        }
+    }
+}
+
 } // namespace
 
 void applyChange(Document& doc, const std::string& label,
@@ -276,6 +317,7 @@ void applyChange(Document& doc, const std::string& label,
                 }
                 exec("project.set", args);
             }
+            diffVariables(before.variables, after.variables, exec);
             for (std::size_t i = 0; i < after.models.size(); ++i) {
                 const ModelEntry& b = before.models[i];
                 const ModelEntry& a = after.models[i];

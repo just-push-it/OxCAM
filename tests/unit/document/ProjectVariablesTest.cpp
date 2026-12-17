@@ -1,0 +1,191 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Project variables (issue #302): names of the project's own that its operations' formulas use
+// like the built-in ones, edited through the command layer, saved with the project. Renaming or
+// deleting one leaves the formulas that use it as they are, unable to be evaluated.
+
+#include "TestProject.hpp"
+
+#include <ocam/document/Commands.hpp>
+#include <ocam/document/Document.hpp>
+#include <ocam/document/Formulas.hpp>
+#include <ocam/document/ProjectIo.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <string>
+
+using namespace ocam;
+using namespace ocam::document;
+namespace cmd = ocam::document::commands;
+using Catch::Matchers::WithinAbs;
+
+namespace {
+
+/// A project with a 6 mm drill and a drilling operation "Drill" using it.
+Document drillProject(LengthUnit unit = LengthUnit::Millimeter) {
+    Project p;
+    p.displayUnit = unit;
+    Document doc(p);
+    (void)cmd::run(doc, "setup.add", Json{{"model", ""}});
+    (void)cmd::run(doc, "tool.add", Json{{"type", "drill"}, {"diameter", 6.0}});
+    (void)cmd::run(doc, "operation.add",
+                   Json{{"setup", doc.project().setups.front().id.toString()},
+                        {"type", "drill"},
+                        {"name", "Drill"},
+                        {"tool", "T1"}});
+    return doc;
+}
+
+const Operation& drillOp(const Document& doc) {
+    return doc.project().setups.front().operations.front();
+}
+
+double dwell(const Document& doc) {
+    return drillOp(doc).parameters.at("dwell").get<double>();
+}
+
+/// Whether the drilling's dwell formula cannot be evaluated; generation refuses it then
+/// (checkFormulas, which generation calls first).
+bool dwellBroken(const Document& doc) {
+    bool problem = false;
+    for (const tooling::FormulaProblem& p : operationFormulaProblems(doc.project(), drillOp(doc))) {
+        problem = problem || p.field == "dwell";
+    }
+    if (problem) {
+        CHECK_THROWS_AS(checkFormulas(doc.project(), drillOp(doc)), Error);
+    } else {
+        CHECK_NOTHROW(checkFormulas(doc.project(), drillOp(doc)));
+    }
+    return problem;
+}
+
+} // namespace
+
+TEST_CASE("operation formulas use project variables and follow their values",
+          "[document][formula][variables]") {
+    Document doc = drillProject();
+    (void)cmd::run(doc, "variable.add", Json{{"name", "wall"}, {"value", "1.5"}});
+    (void)cmd::run(doc, "operation.set",
+                   Json{{"operation", "Drill"}, {"formulas", {{"dwell", "#wall * 2"}}}});
+    CHECK(dwell(doc) == 3.0);
+    CHECK_FALSE(dwellBroken(doc));
+
+    // The '#' list has it, with its value.
+    bool listed = false;
+    for (const tooling::FormulaVariable& v : operationVariables(doc.project(), drillOp(doc))) {
+        if (v.name == "wall") {
+            listed = v.value && *v.value == 1.5;
+        }
+    }
+    CHECK(listed);
+
+    // A new value recomputes the field, in the same undo step.
+    (void)cmd::run(doc, "variable.set", Json{{"variable", "wall"}, {"value", "2"}});
+    CHECK(dwell(doc) == 4.0);
+    doc.undo();
+    CHECK(dwell(doc) == 3.0);
+    CHECK(doc.project().variables.front().value == "1.5");
+    doc.redo();
+    CHECK(dwell(doc) == 4.0);
+}
+
+TEST_CASE("renaming or deleting a variable leaves its formulas unchanged and broken",
+          "[document][formula][variables]") {
+    Document doc = drillProject();
+    (void)cmd::run(doc, "variable.add", Json{{"name", "wall"}, {"value", "1.5"}});
+    (void)cmd::run(doc, "operation.set",
+                   Json{{"operation", "Drill"}, {"formulas", {{"dwell", "#wall * 2"}}}});
+
+    (void)cmd::run(doc, "variable.set", Json{{"variable", "wall"}, {"name", "thick"}});
+    CHECK(drillOp(doc).formulas.at("dwell") == "#wall * 2");
+    CHECK(dwellBroken(doc));
+    CHECK(dwell(doc) == 3.0); // the value stays as it was
+
+    (void)cmd::run(doc, "variable.set", Json{{"variable", "thick"}, {"name", "wall"}});
+    CHECK_FALSE(dwellBroken(doc));
+
+    (void)cmd::run(doc, "variable.remove", Json{{"variable", "wall"}});
+    CHECK(doc.project().variables.empty());
+    CHECK(drillOp(doc).formulas.at("dwell") == "#wall * 2");
+    CHECK(dwellBroken(doc));
+}
+
+TEST_CASE("project variable names and values", "[document][formula][variables]") {
+    Document doc = drillProject();
+    // A built-in variable's name: the tool's, a cutting value's, any strategy's parameter.
+    for (const char* name : {"tool_diameter", "spindle_rpm", "dwell", "helix_radius"}) {
+        CHECK_THROWS_AS(cmd::run(doc, "variable.add", Json{{"name", name}, {"value", "1"}}), Error);
+    }
+    // Not a name a formula reads.
+    for (const char* name : {"", "2x", "a-b", "a b"}) {
+        CHECK_THROWS_AS(cmd::run(doc, "variable.add", Json{{"name", name}, {"value", "1"}}), Error);
+    }
+    // Not a number.
+    for (const char* value : {"", "abc", "1 + 1", "#wall", "2 em"}) {
+        CHECK_THROWS_AS(cmd::run(doc, "variable.add", Json{{"name", "x"}, {"value", value}}),
+                        Error);
+    }
+    CHECK(doc.project().variables.empty());
+
+    // Names are read as formulas read them, in lower case; a second of the same is refused.
+    (void)cmd::run(doc, "variable.add", Json{{"name", "Wall"}, {"value", "-0.5"}});
+    CHECK(doc.project().variables.front().name == "wall");
+    CHECK_THROWS_AS(cmd::run(doc, "variable.add", Json{{"name", "WALL"}, {"value", "1"}}), Error);
+    (void)cmd::run(doc, "variable.add", Json{{"name", "_t2"}, {"value", ".25"}});
+    CHECK_THROWS_AS(cmd::run(doc, "variable.set", Json{{"variable", "_t2"}, {"name", "wall"}}),
+                    Error);
+    CHECK_THROWS_AS(cmd::run(doc, "variable.set", Json{{"variable", "none"}, {"value", "1"}}),
+                    Error);
+
+    // A number is in the display unit; a length with its unit is that length.
+    CHECK(projectVariableValue("0.5", LengthUnit::Millimeter) == 0.5);
+    CHECK(projectVariableValue("0.5", LengthUnit::Inch) == 0.5);
+    CHECK_THAT(*projectVariableValue("25.4mm", LengthUnit::Inch), WithinAbs(1.0, 1e-12));
+    CHECK_THAT(*projectVariableValue("0.01in", LengthUnit::Millimeter), WithinAbs(0.254, 1e-12));
+    CHECK_THAT(*projectVariableValue("1e-3", LengthUnit::Millimeter), WithinAbs(0.001, 1e-15));
+    CHECK_FALSE(projectVariableValue("2rpm", LengthUnit::Millimeter));
+
+    Document inch = drillProject(LengthUnit::Inch);
+    (void)cmd::run(inch, "variable.add", Json{{"name", "half"}, {"value", "12.7mm"}});
+    (void)cmd::run(inch, "operation.set",
+                   Json{{"operation", "Drill"}, {"formulas", {{"dwell", "#half * 4"}}}});
+    CHECK(dwell(inch) == 2.0);
+}
+
+TEST_CASE("project variables are listed, saved and loaded", "[document][formula][variables]") {
+    Document doc = drillProject();
+    (void)cmd::run(doc, "variable.add", Json{{"name", "wall"}, {"value", "0.2mm"}});
+    (void)cmd::run(doc, "variable.add", Json{{"name", "count"}, {"value", "3"}});
+
+    const Json list = cmd::query(doc, "variable.list", Json::object());
+    REQUIRE(list.at("variables").size() == 2);
+    CHECK(list.at("variables").at(0).at("name") == "wall");
+    CHECK(list.at("variables").at(0).at("value") == "0.2mm");
+    CHECK(list.at("variables").at(1).at("name") == "count");
+    CHECK(cmd::query(doc, "project.get", Json::object()).at("variables") == list.at("variables"));
+
+    const Project loaded = projectFromJson(toJson(doc.project()));
+    CHECK(loaded.variables == doc.project().variables);
+    CHECK(loaded == doc.project());
+
+    // A project without variables writes none.
+    CHECK_FALSE(toJson(testing::sampleProject()).contains("variables"));
+}
+
+TEST_CASE("a variable and the formula that uses it can be one undo step",
+          "[document][formula][variables]") {
+    Document doc = drillProject();
+    const std::string before = doc.undoLabel();
+    cmd::applyChange(doc, "Set formula of dwell", [](Project& p) {
+        p.variables.push_back({"wall", "1.25"});
+        p.setups.front().operations.front().formulas["dwell"] = "#wall";
+    });
+    CHECK(dwell(doc) == 1.25);
+    doc.undo();
+    CHECK(doc.project().variables.empty());
+    CHECK(drillOp(doc).formulas.empty());
+    CHECK(doc.undoLabel() == before);
+}

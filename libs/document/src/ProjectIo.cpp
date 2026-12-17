@@ -1669,6 +1669,13 @@ Json toJson(const Project& project) {
         }
         doc["sketches"] = std::move(sketches);
     }
+    if (!project.variables.empty()) {
+        Json variables = Json::array();
+        for (const ProjectVariable& v : project.variables) {
+            variables.push_back({{"name", v.name}, {"value", v.value}});
+        }
+        doc["variables"] = std::move(variables);
+    }
     return doc;
 }
 
@@ -1734,6 +1741,10 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         }
         for (const Json& s : doc.value("sketches", Json::array())) {
             p.sketches.push_back(sketchFromJson(s));
+        }
+        for (const Json& v : doc.value("variables", Json::array())) {
+            p.variables.push_back(
+                {v.at("name").get<std::string>(), v.at("value").get<std::string>()});
         }
         adoptStepParameters(p);
         adoptStepDowns(p);

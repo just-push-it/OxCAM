@@ -249,6 +249,8 @@ public:
     bool groupMenu(QMenu& menu, const QString& group);
     /// The Properties dock's page.
     PropertyPanel* propertyPanel() const;
+    /// Selects the project in the project tree (its page shows).
+    void selectProject();
     /// Selects a model in the project tree (its page shows).
     void selectModel(const Uuid& id);
     /// Imports a STEP file as the menu does, in the background, and returns when it is done

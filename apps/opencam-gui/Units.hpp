@@ -15,6 +15,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class QCompleter;
@@ -68,6 +69,17 @@ struct FieldFormula {
     /// Sets the field's formula, or removes it (nullopt). Called once the field's editing is
     /// done (Enter, or leaving it), from the event loop: the field may be rebuilt by it.
     std::function<void(std::optional<std::string>)> set;
+
+    /// Project variables (issue #302). A variable of the formula entered with Enter that is not
+    /// among `variables` is asked for, one at a time: its name and a value. All given, `create`
+    /// makes them and sets the formula, as one edit; one cancelled, the formula is set as it is
+    /// (and cannot be evaluated). Without `create` nothing is asked.
+    using NewVariables = std::vector<std::pair<std::string, std::string>>; ///< name, value
+    std::function<void(const std::string& formula, const NewVariables& variables)> create;
+    /// Whether a variable of this name (lower case, without '#') can be made.
+    std::function<bool(const std::string& name)> canCreate;
+    /// Whether a value typed for a new variable reads as one.
+    std::function<bool(const std::string& value)> readsAsValue;
 };
 
 /// A spin box for a value with a unit (issue #158). The unit is plain text in the field after the
@@ -116,6 +128,11 @@ private:
     /// The field's editing is done: a formula typed is set, a value typed with the formula's
     /// value removes it. True when the text was a formula (the base class must not read it).
     bool finishFormula();
+    /// Enter on a formula with variables that do not exist: asks for them (FieldFormula::create).
+    /// False when there is nothing to ask.
+    bool askForVariables();
+    void askVariable(const QString& formula, std::vector<std::string> names,
+                     FieldFormula::NewVariables given);
     /// Shows the '#' list for the word being typed, if it is a variable's start.
     void completeVariable();
     void insertVariable(const QString& name);
@@ -129,6 +146,7 @@ private:
     bool selectOnRelease_ = false;
     bool formulas_ = false;
     FieldFormula formula_;
+    bool asking_ = false; ///< A new variable's value is being asked for.
     QCompleter* completer_ = nullptr;
     QStandardItemModel* variableModel_ = nullptr;
 };

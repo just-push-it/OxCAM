@@ -1,0 +1,329 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "ProjectVariablesCheck.hpp"
+
+#include "Focus.hpp"
+#include "MainWindow.hpp"
+#include "ProjectTree.hpp"
+#include "PropertyPanel.hpp"
+#include "Units.hpp"
+#include "probes/Probes.hpp"
+
+#include <ocam/document/Document.hpp>
+#include <ocam/document/Formulas.hpp>
+#include <ocam/document/Project.hpp>
+
+#include <QApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QWidget>
+#include <algorithm>
+#include <cstdio>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace ocam::gui {
+namespace {
+
+class Check {
+public:
+    void expect(bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed_ += ok ? 0 : 1;
+    }
+    int failed() const { return failed_; }
+
+private:
+    int failed_ = 0;
+};
+
+void settle() {
+    for (int i = 0; i < 10; ++i) {
+        QApplication::processEvents();
+    }
+}
+
+void press(QWidget* widget, int key, const QString& text = QString()) {
+    QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier, text);
+    QCoreApplication::sendEvent(widget, &down);
+    QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier, text);
+    QCoreApplication::sendEvent(widget, &up);
+}
+
+/// The fields of the page shown that can make variables, lengths first.
+std::vector<UnitSpinBox*> formulaFields(PropertyPanel& panel) {
+    std::vector<UnitSpinBox*> out;
+    for (UnitSpinBox* box : panel.findChildren<UnitSpinBox*>()) {
+        if (box->isVisible() && box->fieldFormula().create) {
+            out.push_back(box);
+        }
+    }
+    std::stable_sort(out.begin(), out.end(), [](const UnitSpinBox* a, const UnitSpinBox* b) {
+        return (a->quantity() == Quantity::Length) > (b->quantity() == Quantity::Length);
+    });
+    return out;
+}
+
+/// The question for a new variable's value, open now, or nullptr.
+QDialog* question() {
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (w->objectName() == QStringLiteral("newVariable") && w->isVisible()) {
+            return qobject_cast<QDialog*>(w);
+        }
+    }
+    return nullptr;
+}
+
+void submit(QDialog* dialog, const QString& value) {
+    dialog->findChild<QLineEdit*>(QStringLiteral("newVariableValue"))->setText(value);
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    settle();
+}
+
+/// Types `text` into the field over what it has, as the keyboard does.
+void typeFormula(UnitSpinBox* field, const QString& text) {
+    test::takeFocus(field, Qt::TabFocusReason);
+    settle();
+    field->findChild<QLineEdit*>()->selectAll();
+    for (const QChar c : text) {
+        press(field, c.toUpper().unicode(), QString(c));
+    }
+}
+
+} // namespace
+
+int checkProjectVariables(MainWindow& window, const QString& screenshots) {
+    using test::MainWindowProbe;
+    Check check;
+    MainWindowProbe probe(window);
+    PropertyPanel* panel = probe.propertyPanel();
+    const document::Document* doc = probe.document();
+    if (!panel || !doc || doc->project().setups.empty() ||
+        doc->project().setups.front().operations.empty()) {
+        std::fprintf(stderr, "no property panel, document or operation\n");
+        return 1;
+    }
+    const Uuid opId = doc->project().setups.front().operations.front().id;
+    const auto op = [&]() -> const document::Operation& {
+        return *doc->project().findOperation(opId);
+    };
+    const auto variables = [&] {
+        std::vector<std::string> names;
+        for (const document::ProjectVariable& v : doc->project().variables) {
+            names.push_back(v.name + "=" + v.value);
+        }
+        return names;
+    };
+    probe.selectOperationById(opId);
+    settle();
+    const auto field = [&]() -> UnitSpinBox* {
+        const std::vector<UnitSpinBox*> fields = formulaFields(*panel);
+        return fields.empty() ? nullptr : fields.front();
+    };
+    if (!field()) {
+        std::fprintf(stderr, "the operation's page has no field that takes a formula\n");
+        return 1;
+    }
+    // The field's key: the formula Cancel sets is its.
+    std::string key;
+    const auto broken = [&] {
+        for (const tooling::FormulaProblem& p :
+             document::operationFormulaProblems(doc->project(), op(), false)) {
+            if (p.field == key) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto value = [&]() -> std::optional<double> {
+        const auto f = document::findOperationField(doc->project(), op(), key);
+        return f ? document::operationFieldValue(doc->project(), op(), *f) : std::nullopt;
+    };
+    const auto formula = [&]() -> std::string {
+        const auto it = op().formulas.find(key);
+        return it == op().formulas.end() ? std::string() : it->second;
+    };
+
+    // Enter asks; Cancel: the formula is set and cannot be evaluated, no variable.
+    {
+        const auto before = op().formulas;
+        typeFormula(field(), QStringLiteral("#wall * 2"));
+        press(field(), Qt::Key_Return);
+        settle();
+        QDialog* asked = question();
+        check.expect(asked != nullptr, QStringLiteral("Enter on an unknown variable asks for it"));
+        if (!asked) {
+            return 1;
+        }
+        check.expect(
+            !asked->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled(),
+            QStringLiteral("Submit waits for a value"));
+        asked->findChild<QLineEdit*>(QStringLiteral("newVariableValue"))
+            ->setText(QStringLiteral("abc"));
+        check.expect(
+            !asked->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled(),
+            QStringLiteral("Submit takes no value that is not a number"));
+        asked->reject();
+        settle();
+        for (const auto& [k, text] : op().formulas) {
+            if (text == "#wall * 2" && (!before.contains(k) || before.at(k) != text)) {
+                key = k;
+            }
+        }
+        check.expect(
+            !key.empty(),
+            QStringLiteral("Cancel sets the formula (%1)").arg(QString::fromStdString(key)));
+        check.expect(broken(), QStringLiteral("which cannot be evaluated"));
+        check.expect(doc->project().variables.empty(), QStringLiteral("and makes no variable"));
+    }
+
+    // Enter again asks again; Submit makes the variable, the field gets its value, one undo step.
+    {
+        typeFormula(field(), QStringLiteral("#wall * 2"));
+        press(field(), Qt::Key_Return);
+        settle();
+        QDialog* asked = question();
+        check.expect(asked != nullptr, QStringLiteral("Enter on it again asks again"));
+        if (!asked) {
+            return 1;
+        }
+        if (!screenshots.isEmpty()) {
+            asked->findChild<QLineEdit*>(QStringLiteral("newVariableValue"))
+                ->setText(QStringLiteral("1.5"));
+            settle();
+            asked->grab().save(QDir(screenshots).filePath(QStringLiteral("variable_question.png")));
+        }
+        submit(asked, QStringLiteral("1.5"));
+        settle();
+        check.expect(variables() == std::vector<std::string>{"wall=1.5"},
+                     QStringLiteral("Submit makes #wall = 1.5"));
+        check.expect(formula() == "#wall * 2" && !broken() && value() == 3.0,
+                     QStringLiteral("and the field gets 3 (%1)").arg(value().value_or(-1)));
+        check.expect(
+            field() && field()->value() == 3.0,
+            QStringLiteral("which the field shows (%1)").arg(field() ? field()->value() : -1.0));
+        probe.undo();
+        settle();
+        check.expect(doc->project().variables.empty() && broken(),
+                     QStringLiteral("one undo takes the variable away with the formula's change"));
+        probe.redo();
+        settle();
+        check.expect(variables() == std::vector<std::string>{"wall=1.5"} && value() == 3.0,
+                     QStringLiteral("redo makes it again"));
+    }
+
+    // Leaving the field asks nothing: the formula is set as it is.
+    {
+        typeFormula(field(), QStringLiteral("#other + 1"));
+        test::takeFocus(probe.tree(), Qt::TabFocusReason);
+        settle();
+        check.expect(question() == nullptr, QStringLiteral("leaving the field asks nothing"));
+        check.expect(formula() == "#other + 1" && broken() &&
+                         variables() == std::vector<std::string>{"wall=1.5"},
+                     QStringLiteral("the formula left is set and cannot be evaluated"));
+    }
+
+    // Two unknown variables, one after the other: one cancelled makes neither.
+    {
+        typeFormula(field(), QStringLiteral("#a + #b"));
+        press(field(), Qt::Key_Return);
+        settle();
+        QDialog* first = question();
+        check.expect(first != nullptr, QStringLiteral("two unknown variables: the first asked"));
+        if (!first) {
+            return 1;
+        }
+        submit(first, QStringLiteral("1"));
+        QDialog* second = question();
+        check.expect(second != nullptr && second != first, QStringLiteral("then the second"));
+        if (!second) {
+            return 1;
+        }
+        second->reject();
+        settle();
+        check.expect(variables() == std::vector<std::string>{"wall=1.5"} &&
+                         formula() == "#a + #b" && broken(),
+                     QStringLiteral("cancelling the second makes neither; the field errors"));
+
+        typeFormula(field(), QStringLiteral("#a + #b"));
+        press(field(), Qt::Key_Return);
+        settle();
+        if (QDialog* a = question()) {
+            submit(a, QStringLiteral("1"));
+        }
+        if (QDialog* b = question()) {
+            submit(b, QStringLiteral("2"));
+        }
+        settle();
+        check.expect(variables() == std::vector<std::string>{"wall=1.5", "a=1", "b=2"} &&
+                         !broken() && value() == 3.0,
+                     QStringLiteral("submitting both makes both, the field gets 3"));
+        probe.undo();
+        settle();
+        check.expect(variables() == std::vector<std::string>{"wall=1.5"},
+                     QStringLiteral("one undo takes both away"));
+    }
+
+    // The project's page: the list of variables.
+    probe.modify("Set formula",
+                 [&](document::Project& p) { p.findOperation(opId)->formulas[key] = "#wall * 2"; });
+    settle();
+    probe.selectProject();
+    settle();
+    auto* table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+    check.expect(table != nullptr && table->rowCount() == 1 &&
+                     table->item(0, 0)->text() == "wall" && table->item(0, 1)->text() == "1.5",
+                 QStringLiteral("the project's page lists the variables"));
+    if (!table) {
+        return 1;
+    }
+    if (!screenshots.isEmpty()) {
+        panel->grab().save(QDir(screenshots).filePath(QStringLiteral("variable_list.png")));
+    }
+    table->item(0, 1)->setText(QStringLiteral("2.5"));
+    settle();
+    check.expect(variables() == std::vector<std::string>{"wall=2.5"} && value() == 5.0,
+                 QStringLiteral("a value changed in the list recomputes the field (%1)")
+                     .arg(value().value_or(-1)));
+
+    table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+    table->item(0, 0)->setText(QStringLiteral("thick"));
+    settle();
+    check.expect(variables() == std::vector<std::string>{"thick=2.5"} && formula() == "#wall * 2" &&
+                     broken() && value() == 5.0,
+                 QStringLiteral("a rename leaves the formula as it was, unable to be evaluated"));
+
+    table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+    table->setCurrentCell(0, 0);
+    panel->findChild<QPushButton*>(QStringLiteral("deleteVariable"))->click();
+    settle();
+    check.expect(doc->project().variables.empty() && formula() == "#wall * 2" && broken(),
+                 QStringLiteral("a delete leaves the formula as it was, unable to be evaluated"));
+
+    table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+    panel->findChild<QPushButton*>(QStringLiteral("addVariable"))->click();
+    settle();
+    check.expect(table->rowCount() == 1 && doc->project().variables.empty(),
+                 QStringLiteral("Add gives a row, a variable once it has a name and a value"));
+    table->item(0, 0)->setText(QStringLiteral("wall"));
+    settle();
+    check.expect(doc->project().variables.empty(), QStringLiteral("a name alone makes none"));
+    table->item(0, 1)->setText(QStringLiteral("4"));
+    settle();
+    check.expect(variables() == std::vector<std::string>{"wall=4"} && !broken() && value() == 8.0,
+                 QStringLiteral("a row with both makes it, and the formula follows (%1)")
+                     .arg(value().value_or(-1)));
+
+    std::printf("project variables check: %s\n", check.failed() == 0 ? "all ok" : "FAILED");
+    return check.failed();
+}
+
+} // namespace ocam::gui

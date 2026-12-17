@@ -63,6 +63,19 @@
       }
     },
     "setups": { "type": "array", "items": { "$ref": "#/definitions/setup" } },
+    "variables": {
+      "description": "Variables of the operations' formulas (issue #302): a name without '#', lower case, and its value as typed (a number in the display unit, or with a length unit: \"0.2mm\").",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "value"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z_][a-z0-9_]*$" },
+          "value": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
     "sketches": {
       "description": "Boundary sketches (DL-0105): 2D sketches on a plane whose closed profiles are machining boundaries.",
       "type": "array",

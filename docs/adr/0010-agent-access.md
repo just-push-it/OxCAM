@@ -126,6 +126,7 @@ Command names are `<object>.<verb>`. The first catalog:
 | operation | `operation.add`, `operation.set` (name, tool, preset, parameters, heights, preset overrides, enabled), `operation.geometry`, `operation.move`, `operation.paste`, `operation.duplicate`, `operation.remove` |
 | folder (#194) | `folder.add` (empty, or grouping operations and folders; with a `pattern`, #220), `folder.rename`, `folder.set` (name, `pattern`), `folder.remove` (`operations`: `keep` or `delete`), `folder.move`, `folder.duplicate` |
 | tool | `tool.add`, `tool.set`, `tool.remove`, `tool.from_library`, `preset.add`, `preset.set` |
+| variable (#302) | `variable.add`, `variable.set` (name, value), `variable.remove`: the project's variables of its operations' formulas; `variable.list` lists them |
 | what a project carries (phase 5) | `holder.*`, `machine.*`, `post.*`, `workholding.*`, `fitting.*`: `add`, `set`, `remove` each, in the file form; `setup.move` |
 
 Document actions: `project.new`, `undo`, `redo`, `save`, `save_as`. Tool-library commands:

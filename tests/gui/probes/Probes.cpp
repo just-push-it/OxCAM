@@ -615,6 +615,10 @@ void MainWindowProbe::chooseLibraryTool(const Uuid& operationId) {
     w_.chooseLibraryTool(operationId);
 }
 
+void MainWindowProbe::selectProject() {
+    w_.tree_->select({Selection::Kind::Project, w_.doc_->project().id});
+}
+
 void MainWindowProbe::selectModel(const Uuid& id) {
     w_.tree_->select({Selection::Kind::Model, id});
 }
