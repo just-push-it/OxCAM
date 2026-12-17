@@ -12,6 +12,8 @@
 #include "MachinePartsImportDialog.hpp"
 #include "MainWindow.hpp"
 #include "OcctView.hpp"
+#include "PostEditor.hpp"
+#include "PostsDialog.hpp"
 #include "ProjectTree.hpp"
 #include "PropertyPanel.hpp"
 #include "SetupPlacementPanel.hpp"
@@ -47,6 +49,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -64,6 +67,8 @@
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTextBrowser>
+#include <QTextCursor>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -661,6 +666,13 @@ void MainWindowProbe::undo() {
 
 void MainWindowProbe::redo() {
     w_.redo_->trigger();
+}
+
+PostsDialog* MainWindowProbe::openPosts() {
+    auto* dialog = new PostsDialog(w_.postsHooks(), &w_);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->show();
+    return dialog;
 }
 
 void MainWindowProbe::newDocument() {
@@ -2285,6 +2297,170 @@ void ProjectTreeProbe::doubleClick(const QPoint& point) {
 
 QString UnitSpinBoxProbe::selectedText() const {
     return b_.lineEdit()->selectedText();
+}
+
+// -- Libraries > Posts -----------------------------------------------------------------------
+
+QStringList PostsDialogProbe::groups() const {
+    QStringList out;
+    for (int i = 0; i < d_.list_->topLevelItemCount(); ++i) {
+        out << d_.list_->topLevelItem(i)->text(0);
+    }
+    return out;
+}
+
+QStringList PostsDialogProbe::rows(const QString& group) const {
+    QStringList out;
+    for (int i = 0; i < d_.list_->topLevelItemCount(); ++i) {
+        const QTreeWidgetItem* top = d_.list_->topLevelItem(i);
+        if (!top->text(0).startsWith(group)) {
+            continue;
+        }
+        for (int k = 0; k < top->childCount(); ++k) {
+            out << top->child(k)->text(1) + QLatin1Char('|') + top->child(k)->text(0);
+        }
+    }
+    return out;
+}
+
+bool PostsDialogProbe::select(const QString& group, const std::string& id) {
+    for (int i = 0; i < d_.list_->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* top = d_.list_->topLevelItem(i);
+        if (!top->text(0).startsWith(group)) {
+            continue;
+        }
+        for (int k = 0; k < top->childCount(); ++k) {
+            if (top->child(k)->text(1) == QString::fromStdString(id)) {
+                d_.list_->setCurrentItem(top->child(k));
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+QString PostsDialogProbe::details() const {
+    return d_.details_->toPlainText();
+}
+
+std::filesystem::path PostsDialogProbe::selectedFile() const {
+    const PostsDialog::Row* row = d_.selected();
+    return row ? row->file : std::filesystem::path();
+}
+
+QStringList PostsDialogProbe::machinesUsing(const std::string& id) const {
+    return d_.machinesUsing(id);
+}
+
+bool PostsDialogProbe::copySelected(const std::string& id, const std::string& name, QString* why) {
+    const PostsDialog::Row* row = d_.selected();
+    if (!row) {
+        *why = QStringLiteral("nothing selected");
+        return false;
+    }
+    const PostsDialog::Row source = *row;
+    return d_.copyToMine(source, id, name, why).has_value();
+}
+
+bool PostsDialogProbe::renameSelected(const std::string& id, const std::string& name,
+                                      bool updateMachines, QString* why) {
+    const PostsDialog::Row* row = d_.selected();
+    if (!row) {
+        *why = QStringLiteral("nothing selected");
+        return false;
+    }
+    const PostsDialog::Row source = *row;
+    return d_.renameMine(source, id, name, updateMachines, why);
+}
+
+bool PostsDialogProbe::deleteSelected(QString* why) {
+    const PostsDialog::Row* row = d_.selected();
+    if (!row) {
+        *why = QStringLiteral("nothing selected");
+        return false;
+    }
+    const PostsDialog::Row source = *row;
+    return d_.deleteMine(source, why);
+}
+
+bool PostsDialogProbe::updateSelectedFromLibrary(QString* why) {
+    const PostsDialog::Row* row = d_.selected();
+    if (!row) {
+        *why = QStringLiteral("nothing selected");
+        return false;
+    }
+    const PostsDialog::Row source = *row;
+    return d_.updateFromLibrary(source, why);
+}
+
+PostEditor* PostsDialogProbe::editSelected() {
+    const PostsDialog::Row* row = d_.selected();
+    return row ? d_.openEditor(*row) : nullptr;
+}
+
+bool PostsDialogProbe::createPost(const std::string& id, const std::string& name, bool lathe,
+                                  QString* why) {
+    return d_.createPost(id, name, lathe, why).has_value();
+}
+
+void PostsDialogProbe::reload() {
+    d_.reload();
+}
+
+bool PostsDialogProbe::updateOffered() const {
+    return !d_.update_->isHidden() && d_.update_->isEnabled();
+}
+
+bool PostsDialogProbe::saveToMineOffered() const {
+    return !d_.saveToMine_->isHidden() && d_.saveToMine_->isEnabled();
+}
+
+QString PostEditorProbe::text() const {
+    return e_.text_->toPlainText();
+}
+
+void PostEditorProbe::setText(const QString& text) {
+    QTextCursor cursor(e_.text_->document());
+    cursor.select(QTextCursor::Document);
+    cursor.insertText(text);
+}
+
+bool PostEditorProbe::save() {
+    return e_.save();
+}
+
+bool PostEditorProbe::readOnly() const {
+    return e_.readOnly_ && e_.text_->isReadOnly();
+}
+
+QString PostEditorProbe::status() const {
+    return e_.status_->text();
+}
+
+int PostEditorProbe::errorLine() const {
+    return e_.text_->errorLine();
+}
+
+bool PostEditorProbe::reloadOffered() const {
+    return !e_.reloadBar_->isHidden();
+}
+
+void PostEditorProbe::reload() {
+    e_.reload();
+}
+
+bool PostEditorProbe::offersCopy() const {
+    return e_.findChild<QPushButton*>(QStringLiteral("postEditorEditCopy")) != nullptr;
+}
+
+void PostEditorProbe::returnInFind(const QString& text) {
+    e_.showFind(false);
+    e_.findText_->setText(text);
+    // Sent to the field as a key press is: what it does not take goes on to the window.
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    QCoreApplication::sendEvent(e_.findText_, &press);
+    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+    QCoreApplication::sendEvent(e_.findText_, &release);
 }
 
 } // namespace ocam::gui::test

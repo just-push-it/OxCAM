@@ -11,6 +11,9 @@ export const manifest = {
   id: "fanuc-generic-mill-4axis",
   name: "Generic Fanuc-style mill with a 4th axis (machine positions, inverse-time feeds)",
   version: "1.0.0",
+  control: "Fanuc-style",
+  description:
+    "Three- and four-axis (A) mills: rotary moves as machine positions with inverse-time feeds.",
   engine: 1,
   machines: ["mill3", "mill4_a"],
   extension: "nc",

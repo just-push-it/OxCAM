@@ -16,6 +16,9 @@ export const manifest = {
   id: "haas-lathe",
   name: "Haas-style lathe (diameter programming, live tooling M133/M154)",
   version: "1.0.0",
+  control: "Haas-style",
+  description:
+    "Two-axis lathes with live tooling: the generic lathe with Haas's live tool codes as its starting options.",
   engine: 1,
   machines: ["lathe2"],
   extension: "nc",

@@ -8,7 +8,7 @@ and how to write one.
 
 | Page | What it covers |
 |---|---|
-| This page | How posting works, choosing a post, running and checking posts, rules |
+| This page | How posting works, choosing and managing posts, running and checking posts, rules |
 | [writing-posts.md](writing-posts.md) | A post module: manifest, options, handlers, sandbox, errors; a walk-through |
 | [output-library.md](output-library.md) | `oxcam:post`: number formats, words, blocks, comments, line numbers, buffers |
 | [fanuc-base.md](fanuc-base.md) | `oxcam:fanuc`: the generic Fanuc-style base posts and their settings |
@@ -79,9 +79,10 @@ Only posts that write for the machine's kinematics are offered.
 copied. The project then posts the same on any computer. When the library has a newer version
 of a copied post, the setup page offers *Update from library*.
 
-**Your post library** is a folder of `.js` files: `posts` in OxCAM's application data folder
-(on Windows `%APPDATA%\OxCAM\OxCAM\posts`, or the folder in the `postLibraryFolder` setting).
-Every file there that loads is offered.
+**Your post library** ("My posts") is a folder of `.js` files: `posts` in OxCAM's application
+data folder (on Windows `%APPDATA%\OxCAM\OxCAM\posts`, or the folder in the
+`postLibraryFolder` setting). Every file there that loads is offered.
+[Managing posts](#managing-posts) shows how to fill it without leaving OxCAM.
 
 A post refuses machines it does not declare: posting a lathe program with a mill post is an
 error naming the machines the post writes for.
@@ -113,6 +114,66 @@ otherwise; the Haas-style post has G54-G59 and G154 P1-P99. On the setup page, *
 chooses the range (*Standard*, *Extended*) and the row under it the number in the post's code
 (*G* 54, or *G154 P* 2), as far as the post declares and the machine has (machine library: *Work offsets*; 16 on a Haas-style machine
 gives G54-G59 and G154 P1-P10). Posting refuses work offsets beyond either.
+
+## Managing posts
+
+**Libraries > Posts** shows every post in one window, in three groups:
+
+- **Built in**: the posts that come with OxCAM. They are read-only: an update of OxCAM replaces
+  them, so a post you change is always a copy of your own.
+- **My posts**: the `.js` files in your post library folder. A file that does not load is
+  listed too, marked *does not load*, with the engine's error in the details.
+- **In this project**: the copies the open project carries (posts travel with the project).
+
+Each row shows the post's name and id, its control, the machines it writes for and its version
+(for your files also the date they changed). The search box finds names, ids, controls and file
+names; the machine list shows only the posts for 3-axis, 4-axis or 5-axis mills or lathes. The
+details pane shows the selected post's description, file, machines, canned cycles, multi-axis
+mode (for 4- and 5-axis posts), options with their defaults, and the machines of your machine
+library that use it as their default post, including those set to the built-in post for their
+kinematics.
+
+What the buttons do:
+
+- **Copy to My Posts** (on a built-in or project post) or **Duplicate** (on one of yours) asks
+  for a name and an id (`haas-classic-mill-copy` unless you give another) and writes `<id>.js`
+  to My posts. Only the `id` and `name` lines of the manifest change; the rest is the post as
+  it was. This is how you customize a built-in post.
+- **Rename** (My posts) changes the post's name and id in its manifest, and its file to
+  `<id>.js`. When machines in your library use the old id as their default post, OxCAM offers
+  to change them to the new one, or says which ones still name the old id.
+- **Delete** (My posts) moves the file to the system's trash or recycle bin after asking,
+  naming the machines that use it. Where there is no trash for it, OxCAM asks before deleting
+  it for good. Projects that carry a copy keep it and post the same.
+- **New Post** asks for a name and an id and whether it is for a mill or a lathe, and writes a
+  post that extends the Fanuc-style base (`FanucMill` or `FanucLathe` of `oxcam:fanuc`) and
+  changes nothing yet: change what your control does differently ([writing
+  posts](writing-posts.md), [the Fanuc base](fanuc-base.md)).
+- **Import** copies `.js` files into My posts once they load. A file whose id is taken (by a
+  built-in post or one of yours) comes in as `<id>-copy`. **Export** saves a copy of the
+  selected post elsewhere. **Open Folder** shows My posts' folder in the file manager.
+- **Edit** opens the post in OxCAM's **post editor**: line numbers, JavaScript colours, find
+  (Ctrl+F, F3) and replace (Ctrl+H), and **Save** (Ctrl+S). Saving checks the post: OxCAM
+  loads it as it would to post, and an error shows under the text with its line, which is
+  marked. A post that does not load is still saved (you may be halfway through a change); the
+  list marks it until it loads. Built-in and project posts open read-only, with **Edit a Copy**.
+- **Open in External Editor** opens the file in the program set in *Preferences > General >
+  Post editor* (for example `code --wait`; the file is added last), or else Notepad on
+  Windows and the default text editor on macOS (on Linux, set one). Never the application
+  `.js` files open with: on Windows that is the script host, which would run the post. OxCAM watches My posts' folder: a file changed, added or removed
+  outside OxCAM shows in the list at once, and an open post editor offers to reload it.
+
+For a post **in this project**, the details say whether it is the same as the post with its id
+in My posts. When it differs, **Update from Library** replaces the project's copy with yours, as
+one step that Undo takes back; the programs posted with it may change, so post the setups that
+use it again and check them. A project post that My posts lacks can be put there with **Save to
+My Posts**.
+
+**Ids.** Each post of My posts needs an id of its own, and built-in post ids are reserved.
+Copies, new posts, renames and imports get ids no other post has. A file made outside OxCAM
+with a built-in post's id is not loaded (the built-in post is used): the list shows it marked
+*not loaded: a built-in post's id*, and **Rename** gives it an id of its own. To change a
+built-in post, copy it.
 
 ## Running a post
 

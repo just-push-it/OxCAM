@@ -840,6 +840,8 @@ void MainWindow::createActions() {
     libraries->addSeparator();
     command("tools.machineLibrary", librariesCategory, tr("Machine Library"),
             libraries->addAction(tr("&Machine Library"), this, &MainWindow::showMachineLibrary));
+    command("tools.postLibrary", librariesCategory, tr("Posts"),
+            libraries->addAction(tr("&Posts"), this, &MainWindow::showPostsLibrary));
     command("tools.workholdingLibrary", librariesCategory, tr("Workholding Library"),
             libraries->addAction(tr("&Workholding Library"), this,
                                  &MainWindow::showWorkholdingLibrary));
@@ -1032,6 +1034,9 @@ void MainWindow::createActions() {
         {"tools.snippetLibrary",
          QT_TR_NOOP("Your G-code templates for G-code inserts: new, edit, delete, duplicate, "
                     "import and export")},
+        {"tools.postLibrary",
+         QT_TR_NOOP("The post processors: built in, your own and the project's; copy, rename, "
+                    "delete, import, export and edit their JavaScript")},
         {"tools.machineLibrary", QT_TR_NOOP("Your machine definitions: kinematics, travel, "
                                             "spindle, feeds and collision parts")},
         {"tools.workholdingLibrary", QT_TR_NOOP("Your vises: bodies from STEP files, the moving "
@@ -2476,6 +2481,27 @@ void MainWindow::showSnippetLibrary() {
     SnippetLibraryDialog dialog(SnippetLibraryDialog::Mode::Edit, this);
     dialog.exec();
     panel_->showSelection(tree_->selection()); // an insert's page offers a newer library copy
+}
+
+PostsDialog::ProjectHooks MainWindow::postsHooks() {
+    PostsDialog::ProjectHooks hooks;
+    hooks.project = [this]() -> const document::Project* {
+        return doc_ ? &doc_->project() : nullptr;
+    };
+    hooks.change = [this](const std::string& label,
+                          const std::function<void(document::Project&)>& change) {
+        return !simulationMode_ && changeProject(label, change);
+    };
+    hooks.locked = [this] {
+        return simulationMode_;
+    };
+    return hooks;
+}
+
+void MainWindow::showPostsLibrary() {
+    PostsDialog dialog(postsHooks(), this);
+    dialog.exec();
+    panel_->showSelection(tree_->selection()); // the setup page lists the posts
 }
 
 void MainWindow::deleteSelected() {

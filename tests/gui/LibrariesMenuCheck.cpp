@@ -101,8 +101,9 @@ int checkLibrariesMenu(MainWindow& window, const QString& directory) {
 
     // The commands: the same ids, in the menu's category.
     const CommandRegistry& commands = window.commands();
-    for (const char* id : {"tools.toolLibraries", "tools.projectTools", "tools.machineLibrary",
-                           "tools.workholdingLibrary", "tools.fittingsLibrary"}) {
+    for (const char* id :
+         {"tools.toolLibraries", "tools.projectTools", "tools.machineLibrary", "tools.postLibrary",
+          "tools.workholdingLibrary", "tools.fittingsLibrary"}) {
         const Command* c = commands.find(QString::fromLatin1(id));
         check.expect(c && c->category == QStringLiteral("Libraries"),
                      QStringLiteral("command %1 in Libraries: %2")

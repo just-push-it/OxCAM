@@ -295,12 +295,21 @@
 //   --libraries-menu-test <dir>     with --smoke-test of the sample project: the Libraries menu,
 //                                   which was Tools, and where its entries open (#257)
 //                                   (LibrariesMenuCheck)
+//   --posts-list-test <dir>         with --smoke-test of the sample project: Libraries > Posts
+//   --post-copy-test <dir>          (#262), its list, copying, renaming, editing and deleting a
+//   --post-rename-test <dir>        post, with post and machine libraries in <dir>
+//   --post-edit-test <dir>          (PostsListCheck, PostCopyCheck, PostRenameCheck,
+//   --post-delete-test <dir>        PostEditCheck, PostDeleteCheck)
 //   --lathe-block-fields-test <dir> the turret block editor's Tool shank choices, its driven
 //                                   (live) holder field and the round example tool of a radial
 //                                   milling unit (#278) (LatheBlockFieldsCheck)
 //   --wrapped-pick-test             with --smoke-test of the barrel cam project: Closed picking
 //                                   on a cylinder takes a groove rim's whole outline around the
 //                                   rotary axis (#274) (WrappedPickCheck)
+//   --menu-screenshot <png>         with --smoke-test and --menu-title <title> ("&Libraries"):
+//                                   saves that menu, opened (MenuScreenshot)
+//   --posts-screenshots <dir>       with --smoke-test of the sample project: pictures of
+//                                   Libraries > Posts (#262) (PostsScreenshots)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -421,13 +430,20 @@
 #include "MachineLibraryDialog.hpp"
 #include "MachinePartsImportDialog.hpp"
 #include "MainWindow.hpp"
+#include "MenuScreenshot.hpp"
 #include "OcctView.hpp"
 #include "OpenCamSettings.hpp"
 #include "OperationDefaults.hpp"
 #include "OrbitCheck.hpp"
 #include "PickExitCheck.hpp"
+#include "PostCopyCheck.hpp"
+#include "PostDeleteCheck.hpp"
 #include "PostDialog.hpp"
+#include "PostEditCheck.hpp"
 #include "PostProcessDialog.hpp"
+#include "PostRenameCheck.hpp"
+#include "PostsListCheck.hpp"
+#include "PostsScreenshots.hpp"
 #include "PreferencesDialog.hpp"
 #include "ProjectTree.hpp"
 #include "ProjectVariablesCheck.hpp"
@@ -7810,11 +7826,49 @@ int main(int argc, char** argv) {
         QStringLiteral("With --smoke-test of the sample project: the Libraries menu (#257)."),
         QStringLiteral("dir"));
     parser.addOption(librariesMenuTestOption);
+    // Libraries > Posts (#262): each check in its own file.
+    const struct {
+        const char* name;
+        int (*run)(ocam::gui::MainWindow&, const QString&);
+        const char* what;
+    } postsChecks[] = {
+        {"posts-list-test", &ocam::gui::checkPostsList, "the list's three groups (#262)"},
+        {"post-copy-test", &ocam::gui::checkPostCopy, "copying a built-in post (#262)"},
+        {"post-rename-test", &ocam::gui::checkPostRename, "renaming a post (#262)"},
+        {"post-edit-test", &ocam::gui::checkPostEdit, "editing a post (#262)"},
+        {"post-delete-test", &ocam::gui::checkPostDelete, "deleting a post (#262)"},
+    };
+    std::vector<QCommandLineOption> postsCheckOptions;
+    for (const auto& c : postsChecks) {
+        postsCheckOptions.emplace_back(
+            QString::fromLatin1(c.name),
+            QStringLiteral("With --smoke-test of the sample project: Libraries > Posts, %1, with "
+                           "post and machine libraries in <dir>.")
+                .arg(QString::fromLatin1(c.what)),
+            QStringLiteral("dir"));
+        parser.addOption(postsCheckOptions.back());
+    }
     const QCommandLineOption wrappedPickTestOption(
         QStringLiteral("wrapped-pick-test"),
         QStringLiteral("With --smoke-test of the barrel cam project: a click on a groove's rim in "
                        "Closed takes its whole outline around the rotary axis (#274)."));
     parser.addOption(wrappedPickTestOption);
+    const QCommandLineOption menuScreenshotOption(
+        QStringLiteral("menu-screenshot"),
+        QStringLiteral("With --smoke-test and --menu-title: saves that menu of the menu bar, "
+                       "opened, to <png>."),
+        QStringLiteral("png"));
+    parser.addOption(menuScreenshotOption);
+    const QCommandLineOption menuTitleOption(QStringLiteral("menu-title"),
+                                             QStringLiteral("The menu --menu-screenshot saves."),
+                                             QStringLiteral("title"));
+    parser.addOption(menuTitleOption);
+    const QCommandLineOption postsScreenshotsOption(
+        QStringLiteral("posts-screenshots"),
+        QStringLiteral("With --smoke-test of the sample project: pictures of Libraries > Posts "
+                       "(#262), saved to <dir>."),
+        QStringLiteral("dir"));
+    parser.addOption(postsScreenshotsOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -10283,8 +10337,25 @@ int main(int argc, char** argv) {
                         window, parser.value(librariesMenuTestOption)));
                     return;
                 }
+                for (std::size_t i = 0; i < postsCheckOptions.size(); ++i) {
+                    if (parser.isSet(postsCheckOptions[i])) {
+                        QApplication::exit(
+                            postsChecks[i].run(window, parser.value(postsCheckOptions[i])));
+                        return;
+                    }
+                }
                 if (parser.isSet(wrappedPickTestOption)) {
                     QApplication::exit(ocam::gui::checkWrappedPick(window));
+                    return;
+                }
+                if (parser.isSet(postsScreenshotsOption)) {
+                    QApplication::exit(ocam::gui::savePostsScreenshots(
+                        window, parser.value(postsScreenshotsOption)));
+                    return;
+                }
+                if (parser.isSet(menuScreenshotOption)) {
+                    QApplication::exit(ocam::gui::saveMenuScreenshot(
+                        window, parser.value(menuTitleOption), parser.value(menuScreenshotOption)));
                     return;
                 }
                 if (parser.isSet(showStockTestOption)) {

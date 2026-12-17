@@ -11,6 +11,9 @@ export const manifest = {
   id: "fanuc-generic-mill",
   name: "Generic Fanuc-style mill (3-axis, 3+2 indexing, multi-axis with tool centre point control)",
   version: "1.0.0",
+  control: "Fanuc-style",
+  description:
+    "Three-axis and five-axis mills: every canned cycle, 3+2 indexing and multi-axis motion with tool centre point control.",
   engine: 1,
   machines: ["mill3", "mill5_table_ac", "mill5_table_bc", "mill5_head_table_bc", "mill5_head_bc"],
   extension: "nc",

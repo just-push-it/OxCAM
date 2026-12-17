@@ -7,6 +7,7 @@
 #include "Appearance.hpp"
 #include "OperationDefaults.hpp"
 #include "ParamEditors.hpp"
+#include "PostLibrary.hpp"
 #include "SimulationPanel.hpp"
 #include "StartHub.hpp"
 #include "ToolLibraries.hpp"
@@ -214,6 +215,16 @@ QWidget* PreferencesDialog::buildGeneral() {
            "project's folder; anywhere else OxCAM asks you first. Only your user account can "
            "connect; nothing is open to the network."));
     form->addRow(tr("AI agents"), agents_);
+    postEditor_ = new QLineEdit(PostLibrary::externalEditor());
+    postEditor_->setObjectName(QStringLiteral("preferencesPostEditor"));
+#if defined(Q_OS_WIN)
+    postEditor_->setPlaceholderText(tr("Notepad"));
+#elif defined(Q_OS_MACOS)
+    postEditor_->setPlaceholderText(tr("The default text editor"));
+#else
+    postEditor_->setPlaceholderText(tr("None set"));
+#endif
+    form->addRow(tr("Post editor"), postEditor_);
     // The defaults page shows lengths in this unit.
     connect(unit_, &QComboBox::currentIndexChanged, this, [this] { rebuildDefaultsPage(); });
     return page;
@@ -789,6 +800,7 @@ void PreferencesDialog::accept() {
     UpdateCheck::setEnabledAtStartup(updates_->isChecked());
     AgentLink::setAllowedInSettings(agents_->isChecked());
     setOrientViewToToolpath(orientView_->isChecked());
+    PostLibrary::setExternalEditor(postEditor_->text());
     setTurntableOrbit(orbit_->currentData().toBool());
     setChosenLanguage(language_->currentData().toString());
     const auto theme = static_cast<ColorSchemeChoice>(theme_->currentData().toInt());

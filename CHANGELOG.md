@@ -66,6 +66,22 @@ the GitHub release takes its notes from it, so every release needs its section b
   renamed or deleted leaves its formulas unchanged, in their error. A value is a number in the
   display unit, or a length with its unit (`0.2mm`). Agents and the CLI have `variable.list`,
   `variable.add`, `variable.set` and `variable.remove`
+- **Libraries > Posts** (#262): the post processors in one window, grouped as **Built in**,
+  **My posts** and **In this project**, with a search and a machine kind filter. A post file
+  that does not load is listed with its error; built-in post ids are reserved, so a post of
+  yours with one is listed as not loaded, to be renamed. The
+  details show a post's manifest, options, file and the library machines that use it as their
+  default. **Copy to My Posts** (or **Duplicate**) is how a built-in post is customized: the
+  copy gets an id and name of its own, and nothing else in it changes. Posts of My posts can be
+  renamed (offering to update the machines that name them), deleted to the trash, imported,
+  exported and created from a Fanuc-style mill or lathe template; **Open Folder** shows the
+  folder. The **post editor** has line numbers, JavaScript colours, find and replace and Ctrl+S;
+  saving checks the post and shows an error with its line. Built-in and project posts open
+  read-only, with **Edit a Copy**. **Open in External Editor** uses the editor set in
+  Preferences, and changes made outside OxCAM show at once. For the project's posts it says
+  whether they differ from My posts, with **Update from Library** (one undo step) and **Save to
+  My Posts**. Post manifests may now say what a post is for (`description`) and the control it
+  writes for (`control`)
 - Posts say how their programs are read back to check them against the toolpaths (#261): the
   manifest's `verify` is a table of the G codes the control takes and what each means
   (`oxcam:fanuc`'s `millVerify` and `latheVerify`, changed with `verifyDialect`), so a post for a
