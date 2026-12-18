@@ -2471,6 +2471,58 @@ bool PostsDialogProbe::saveToMineOffered() const {
     return !d_.saveToMine_->isHidden() && d_.saveToMine_->isEnabled();
 }
 
+bool PostsDialogProbe::optionsShown() const {
+    return !d_.optionsBox_->isHidden();
+}
+
+Json PostsDialogProbe::optionValues() const {
+    return d_.options_->values();
+}
+
+QWidget* PostsDialogProbe::optionField(const QString& label) const {
+    auto* form = qobject_cast<QFormLayout*>(d_.options_->layout());
+    if (!form) {
+        return nullptr;
+    }
+    for (int row = 0; row < form->rowCount(); ++row) {
+        const QLayoutItem* name = form->itemAt(row, QFormLayout::LabelRole);
+        const QLayoutItem* field = form->itemAt(row, QFormLayout::FieldRole);
+        const auto* text = name ? qobject_cast<QLabel*>(name->widget()) : nullptr;
+        if (text && field && text->text() == label) {
+            return field->widget();
+        }
+    }
+    return nullptr;
+}
+
+QString PostsDialogProbe::optionSource(const QString& label) const {
+    QWidget* field = optionField(label);
+    const auto* source = field ? field->findChild<QLabel*>() : nullptr;
+    return source ? source->text() : QString();
+}
+
+bool PostsDialogProbe::setOption(const QString& label, bool on) {
+    QWidget* field = optionField(label);
+    auto* box = field ? field->findChild<QCheckBox*>() : nullptr;
+    if (!box) {
+        return false;
+    }
+    box->setChecked(on);
+    return true;
+}
+
+bool PostsDialogProbe::saveDefaults(QString* why) {
+    return d_.saveDefaults(why);
+}
+
+bool PostsDialogProbe::usePostDefaults(QString* why) {
+    return d_.usePostDefaults(why);
+}
+
+bool PostsDialogProbe::postDefaultsOffered() const {
+    return d_.postDefaults_->isEnabled();
+}
+
 QString PostEditorProbe::text() const {
     return e_.text_->toPlainText();
 }

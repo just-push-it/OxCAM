@@ -11,6 +11,7 @@
 #include <ocam/document/Document.hpp>
 #include <ocam/document/Sketch.hpp>
 #include <ocam/document/Workholding.hpp>
+#include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Math.hpp>
 #include <ocam/foundation/Uuid.hpp>
 #include <ocam/machine/Model.hpp>
@@ -858,8 +859,21 @@ public:
     /// Whether Update from Library and Save to My Posts are offered for the selected row.
     bool updateOffered() const;
     bool saveToMineOffered() const;
+    /// The selected post's program options under the details (#315): whether they are shown,
+    /// their values, and where the value of the option labelled `label` comes from.
+    bool optionsShown() const;
+    Json optionValues() const;
+    QString optionSource(const QString& label) const;
+    /// Ticks or clears the check box of the option labelled `label`, as the user would.
+    bool setOption(const QString& label, bool on);
+    /// Save as My Defaults and Use Post's Defaults, as their buttons do.
+    bool saveDefaults(QString* why);
+    bool usePostDefaults(QString* why);
+    bool postDefaultsOffered() const;
 
 private:
+    /// The field of the options form's row labelled `label`, or nullptr.
+    QWidget* optionField(const QString& label) const;
     PostsDialog& d_;
 };
 
