@@ -251,3 +251,30 @@ cutting part `kShankTouch` (0.05 mm) off the part. The part's keep-out leaves th
 and a wider shank only): they could rub only beside the cutter's own reach, nearer the walls than
 the keep-out map's margin, which would keep the passes off a wall a neck clears. The trim keeps
 them off exactly, as #175 does. The #174 change is `kToolpathRevision` 46 (#175 took 45).
+
+## Amendment: keep-out edges located on the field (#317)
+
+A 3D flat finish under Avoid / trim went round a bolt head of the workholding in a staircase. The
+grid stored "nothing in reach" as a value a million millimetres down, so the interpolated
+crossing between a sample in reach and one out of it always fell on the first: every keep-out
+edge ran along grid points, and the passes followed the steps (0.1 to 0.5 mm).
+
+The grid still finds the edges; each edge point is then located on the field. `at(z)` gives
+`geom2d::isoRegions` the exact predicate (the safe height at a point is above `z`) with
+`cover` set: every crossing on a grid edge is bisected to the tolerance and kept on the outside,
+and where the region bulges past the chord between two edge points by more than the tolerance
+(a curved or cornered edge inside a cell), the boundary point found across its midpoint is added,
+recursively. A chord that cuts into the outside is left as it is (the keep-out only holds a little
+more there): the refinement there, which the free regions of multi-axis wrapping need, is what
+recursed every chord on a concave edge down to a few tolerances long and took the minutes a level
+the first design measured. One test per chord where nothing bulges. The tolerance is a
+thirty-second of the grid spacing, between 0.002 and 0.01 mm; the regions grow by twice it, with
+the margin asked, in place of a cell's diagonal (up to 0.71 mm).
+
+The keep-outs come out faster than before on every heavy case measured (the narrower margin
+leaves less to plan around): the document's 3D roughing in a vise 71 s to 65 s, the strategy's
+vise jaw 31 s to 15 s, the holder kept out of a deep narrow pocket 2.3 s to 1.9 s, the shank on a
+4th axis 7.2 s to 5.1 s (Debian test VM, whole test cases). Test (`AvoidanceTest.cpp`): a bolt
+head beside a flat, its keep-out's edge within 0.04 mm of a circle, and the flat finishing pass
+beside it within 0.05 mm of one, clear of the bolt and with nothing for the trim.
+`kToolpathRevision` 51.

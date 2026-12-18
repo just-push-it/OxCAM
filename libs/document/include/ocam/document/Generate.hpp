@@ -236,8 +236,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // turning at a constant rpm (Constant surface speed off, and threading) turns at the
 // operation's Spindle speed exactly, its feeds per revolution at it (was the cutting speed on
 // the stock's diameter, at most the Spindle limit), and the Spindle limit is in the toolpath
-// only with constant surface speed (#266 follow-up)
-inline constexpr int kToolpathRevision = 50;
+// only with constant surface speed (#266 follow-up); 51: under Avoid / trim, the level-based
+// strategies' keep-outs follow round obstacles on the field to 0.01 mm, not the sampling grid's
+// staircase, and grow by twice that instead of a grid cell's diagonal (#317)
+inline constexpr int kToolpathRevision = 51;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
