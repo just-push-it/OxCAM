@@ -44,7 +44,8 @@ Regions isoRegions(const ScalarGrid& grid, double level);
 /// a chord by more than `tolerance` (tested at points along it at most twice `tolerance` apart),
 /// the boundary point found across it is added. So no point of the set found by the grid is
 /// farther than twice `tolerance` outside the regions where its edges are round or meet at 90
-/// degrees or more; at a sharper corner of angle a, `tolerance` (1 + 1 / tan(a / 2)).
+/// degrees or more; at a sharper corner of angle a, `tolerance` (1 + 1 / tan(a / 2)). `cover`
+/// needs a positive `tolerance` (else ocam::Error InvalidArgument).
 Regions isoRegions(const ScalarGrid& grid, double level,
                    const std::function<bool(const Vec2&)>& inside, double tolerance,
                    bool cover = false);

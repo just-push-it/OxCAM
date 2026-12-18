@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <ocam/foundation/Error.hpp>
 #include <ocam/geom2d/Contour.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -79,4 +80,17 @@ TEST_CASE("cover regions hold a corner of the set off a chord's midpoint (#340)"
             CHECK(worst <= 2.0 * tol + 1e-9);
         }
     }
+}
+
+TEST_CASE("cover regions need a positive tolerance", "[geom2d][contour]") {
+    ScalarGrid g;
+    g.nx = 2;
+    g.ny = 2;
+    g.values = {1.0, 1.0, 1.0, 1.0};
+    const auto inside = [](const Vec2& p) {
+        return p.norm() < 1.5;
+    };
+    CHECK_THROWS_AS(isoRegions(g, 0.0, inside, 0.0, true), Error);
+    CHECK_THROWS_AS(isoRegions(g, 0.0, inside, -0.01, true), Error);
+    CHECK_FALSE(isoRegions(g, 0.0, inside, 0.01, true).empty());
 }

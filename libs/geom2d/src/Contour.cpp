@@ -6,6 +6,8 @@
 
 #include "ocam/geom2d/Contour.hpp"
 
+#include <ocam/foundation/Error.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -20,6 +22,9 @@ Regions isoRegions(const ScalarGrid& g, double level) {
 
 Regions isoRegions(const ScalarGrid& g, double level, const std::function<bool(const Vec2&)>& exact,
                    double tolerance, bool cover) {
+    if (exact && cover && !(tolerance > 0.0)) {
+        throw Error(ErrorCode::InvalidArgument, "covering regions need a positive tolerance");
+    }
     const int nx = g.nx, ny = g.ny;
     if (nx <= 0 || ny <= 0 || g.values.size() < static_cast<std::size_t>(nx) * ny) {
         return {};
