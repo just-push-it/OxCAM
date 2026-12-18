@@ -7,6 +7,7 @@
 #include "PostChoices.hpp"
 #include "PostEditor.hpp"
 #include "PostLibrary.hpp"
+#include "PostOptionsForm.hpp"
 
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -22,6 +23,7 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -31,6 +33,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QTextBrowser>
@@ -224,10 +227,49 @@ PostsDialog::PostsDialog(ProjectHooks project, QWidget* parent)
     list_->setColumnWidth(2, 110);
     list_->setColumnWidth(3, 160);
     splitter->addWidget(list_);
+    // The details, and under them the post's program options with your defaults (#315).
+    auto* right = new QSplitter(Qt::Vertical);
     details_ = new QTextBrowser;
     details_->setObjectName(QStringLiteral("postsDetails"));
     details_->setOpenLinks(false);
-    splitter->addWidget(details_);
+    right->addWidget(details_);
+    optionsBox_ = new QGroupBox;
+    optionsBox_->setObjectName(QStringLiteral("postsOptions"));
+    auto* optionsLayout = new QVBoxLayout(optionsBox_);
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    options_ = new PostOptionsForm;
+    options_->wrapLongRows();
+    scroll->setWidget(options_);
+    optionsLayout->addWidget(scroll, 1);
+    auto* defaults = new QHBoxLayout;
+    saveDefaults_ = new QPushButton(tr("Save as My Defaults"));
+    saveDefaults_->setObjectName(QStringLiteral("postsSaveDefaults"));
+    postDefaults_ = new QPushButton(tr("Use Post's Defaults"));
+    postDefaults_->setObjectName(QStringLiteral("postsPostDefaults"));
+    defaults->addWidget(saveDefaults_);
+    defaults->addWidget(postDefaults_);
+    defaults->addStretch();
+    optionsLayout->addLayout(defaults);
+    right->addWidget(optionsBox_);
+    right->setStretchFactor(0, 1);
+    right->setStretchFactor(1, 1);
+    splitter->addWidget(right);
+    connect(options_, &PostOptionsForm::changed, this, [this] { optionsChanged_ = true; });
+    connect(saveDefaults_, &QPushButton::clicked, this, [this] {
+        QString why;
+        if (!saveDefaults(&why)) {
+            QMessageBox::warning(this, tr("Save as My Defaults"), why);
+        }
+    });
+    connect(postDefaults_, &QPushButton::clicked, this, [this] {
+        QString why;
+        if (!usePostDefaults(&why)) {
+            QMessageBox::warning(this, tr("Use Post's Defaults"), why);
+        }
+    });
     splitter->setStretchFactor(0, 3);
     splitter->setStretchFactor(1, 2);
     layout->addWidget(splitter, 1);
@@ -628,6 +670,76 @@ QString PostsDialog::detailsHtml(const Row& row) const {
 void PostsDialog::showDetails() {
     const Row* row = selected();
     details_->setHtml(row ? detailsHtml(*row) : QString());
+    showOptions(false);
+}
+
+const PostsDialog::Row* PostsDialog::defaultsRow() const {
+    const Row* row = selected();
+    // Your defaults are by post id: for the built-in posts and My posts that load.
+    return row && row->post && row->group != Group::Project ? row : nullptr;
+}
+
+void PostsDialog::showOptions(bool force) {
+    const Row* row = defaultsRow();
+    const QString key = row ? row->key : QString();
+    const std::string source = row ? row->source : std::string();
+    // A reload (the folder changed) keeps the values being changed of the same post.
+    if (!force && optionsChanged_ && key == optionsKey_ && source == optionsSource_) {
+        return;
+    }
+    optionsKey_ = key;
+    optionsSource_ = source;
+    optionsChanged_ = false;
+    std::vector<PostOptionsForm::Layer> layers;
+    if (row) {
+        layers.push_back(yourDefaultsLayer(PostLibrary::userDefaults(row->id)));
+    }
+    options_->show(row ? &*row->post : nullptr, layers);
+    optionsBox_->setVisible(row != nullptr);
+    if (row) {
+        optionsBox_->setTitle(tr("Program options of %1").arg(qs(row->name)));
+        const bool hasOptions = std::ranges::any_of(row->post->options(), [](const auto& o) {
+            return o.scope == post::PostOption::Scope::Program;
+        });
+        saveDefaults_->setEnabled(hasOptions);
+        postDefaults_->setEnabled(PostLibrary::hasUserDefaults(row->id));
+    }
+}
+
+PostOptionsForm::Layer PostsDialog::yourDefaultsLayer(Json values) {
+    return {tr("your default"), tr("Your saved default for this post"), std::move(values)};
+}
+
+bool PostsDialog::saveDefaults(QString* why) {
+    const Row* row = defaultsRow();
+    if (!row) {
+        *why = tr("Select a built-in post or one of My posts that loads.");
+        return false;
+    }
+    try {
+        PostLibrary::setUserDefaults(row->id, options_->values());
+    } catch (const Error& e) {
+        *why = tr("Your defaults were not saved:\n\n%1").arg(qs(e.what()));
+        return false;
+    }
+    showOptions(true);
+    return true;
+}
+
+bool PostsDialog::usePostDefaults(QString* why) {
+    const Row* row = defaultsRow();
+    if (!row) {
+        *why = tr("Select a built-in post or one of My posts that loads.");
+        return false;
+    }
+    try {
+        PostLibrary::setUserDefaults(row->id, Json::object());
+    } catch (const Error& e) {
+        *why = tr("Your defaults were not removed:\n\n%1").arg(qs(e.what()));
+        return false;
+    }
+    showOptions(true);
+    return true;
 }
 
 // -- What the buttons do ---------------------------------------------------------------------
@@ -705,6 +817,18 @@ bool PostsDialog::renameMine(const Row& row, const std::string& id, const std::s
                    .arg(qs(fileName(newFile)), qs(fileName(oldFile)), qs(ec.message()));
         reload(QStringLiteral("mine:") + pathText(newFile));
         return false;
+    }
+    // Your defaults go with the post to its new id (#315), unless the new id has some already.
+    if (id != oldId && PostLibrary::hasUserDefaults(oldId) && !PostLibrary::hasUserDefaults(id)) {
+        try {
+            PostLibrary::setUserDefaults(id, PostLibrary::userDefaults(oldId));
+            PostLibrary::setUserDefaults(oldId, Json::object());
+        } catch (const Error& e) {
+            *why = tr("The post was renamed, but your defaults for it were not moved (%1).")
+                       .arg(qs(e.what()));
+            reload(QStringLiteral("mine:") + pathText(newFile));
+            return false;
+        }
     }
     reload(QStringLiteral("mine:") + pathText(newFile));
     return true;

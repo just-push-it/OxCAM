@@ -12,6 +12,7 @@
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/post/Engine.hpp>
+#include <ocam/post/PostFolder.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -315,6 +316,56 @@ TEST_CASE("a machine's default post and option values; the post's work offsets",
     out = postSetup(doc, sid, machine, cancel, progress);
     REQUIRE(out.ok());
     CHECK(out.gcode.find("G154 P6") != std::string::npos);
+}
+
+TEST_CASE("your defaults for a post's options, under the machine's and the setup's (#315)",
+          "[document][post]") {
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
+    const Uuid sid = doc.project().setups.front().id;
+    machine::Machine haasMachine = machineFor(doc.project(), doc.project().setups.front());
+    haasMachine.id = "my-haas";
+    haasMachine.name = "My Haas";
+    haasMachine.post = "haas-classic-mill";
+    haasMachine.postOptions = {{"units", "inch"}};
+    ::ocam::test::edit(doc).modify("machine", [&](Project& p) {
+        p.machines.push_back(haasMachine);
+        p.findSetup(sid)->machine = haasMachine.id;
+        p.findSetup(sid)->postOptions = {{"program", {{"optionalStop", false}}}};
+    });
+    const Setup& setup = *doc.project().findSetup(sid);
+    const machine::Machine machine = machineFor(doc.project(), setup);
+    const post::PostScript haas = postFor(doc.project(), setup, machine);
+
+    // Setup, then machine, then yours; what the post does not take of yours is left out.
+    const Json yours = {{"units", "mm"},        {"optionalStop", true}, {"lineNumbers", true},
+                        {"noSuchOption", 1},    {"smoothness", "high"}, // per operation
+                        {"homeYAtEnd", "maybe"}};                       // a value the post refuses
+    const Json program = postOptionsFor(doc.project(), setup, machine, haas, yours).at("program");
+    CHECK(program.at("optionalStop") == false); // the setup's
+    CHECK(program.at("units") == "inch");       // the machine's
+    CHECK(program.at("lineNumbers") == true);   // yours
+    CHECK_FALSE(program.contains("noSuchOption"));
+    CHECK_FALSE(program.contains("smoothness"));
+    CHECK_FALSE(program.contains("homeYAtEnd")); // the post's own default
+    // Another post takes none of the setup's or the machine's values, and yours only by its id.
+    const post::PostScript fanuc = post::builtinPost("fanuc-generic-mill");
+    CHECK(
+        postOptionsFor(doc.project(), setup, machine, fanuc, Json::object()).at("program").empty());
+
+    // The setup's own post with the defaults file of a post library folder.
+    const std::filesystem::path library =
+        std::filesystem::temp_directory_path() / "oxcam-post-defaults-test";
+    std::filesystem::remove_all(library);
+    post::writePostDefaults(library, "haas-classic-mill", {{"lineNumbers", true}});
+    CancelToken cancel;
+    NullProgress progress;
+    const PostOutput plain = postSetup(doc, sid, machine, cancel, progress);
+    const PostOutput numbered = postSetup(doc, sid, machine, cancel, progress, {}, library);
+    REQUIRE(plain.ok());
+    REQUIRE(numbered.ok());
+    CHECK(plain.gcode.find("\nN") == std::string::npos);
+    CHECK(numbered.gcode.find("\nN") != std::string::npos);
+    std::filesystem::remove_all(library);
 }
 
 // The MASSO G3 posts (#248) on the fixtures their machines cover: the programs back-plot onto the

@@ -15,6 +15,7 @@
 #include <ocam/foundation/Units.hpp>
 #include <ocam/machine/Kinematics.hpp>
 #include <ocam/machine/Model.hpp>
+#include <ocam/post/PostFolder.hpp>
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -479,7 +480,7 @@ std::string workOffsetName(const Project& project, const Setup& setup, int workO
 }
 
 Json postOptionsFor(const Project& project, const Setup& setup, const machine::Machine& machine,
-                    const post::PostScript& post) {
+                    const post::PostScript& post, const Json& yourDefaults) {
     // Values are for one post: the setup's for its post, the machine's for its default post.
     auto postsWith = [&](const Setup& s) {
         try {
@@ -490,11 +491,25 @@ Json postOptionsFor(const Project& project, const Setup& setup, const machine::M
     };
     Json options =
         setup.postOptions.is_object() && postsWith(setup) ? setup.postOptions : Json::object();
+    // The user's defaults first (#315): only the values the post takes, as the option forms
+    // show them (a value for an option the post no longer has, or one it refuses, is left out).
     Json program = Json::object();
+    if (yourDefaults.is_object()) {
+        for (const auto& [id, value] : yourDefaults.items()) {
+            try {
+                (void)post.optionValues(Json{{id, value}});
+                program[id] = value;
+            } catch (const Error&) {
+                // not one of the post's program options, or a value it refuses: not used
+            }
+        }
+    }
     Setup plain = setup;
     plain.post.reset();
     if (machine.postOptions.is_object() && !machine.postOptions.empty() && postsWith(plain)) {
-        program = machine.postOptions;
+        for (const auto& [id, value] : machine.postOptions.items()) {
+            program[id] = value;
+        }
     }
     if (options.contains("program") && options.at("program").is_object()) {
         for (const auto& [id, value] : options.at("program").items()) {
@@ -984,7 +999,8 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
 }
 
 PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Machine& machine,
-                     CancelToken& cancel, ProgressSink& progress, const std::vector<Uuid>& only) {
+                     CancelToken& cancel, ProgressSink& progress, const std::vector<Uuid>& only,
+                     const std::filesystem::path& postLibrary) {
     const Setup* setup = doc.project().findSetup(setupId);
     if (!setup) {
         throw Error(ErrorCode::InvalidArgument, "unknown setup");
@@ -1000,7 +1016,9 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
         return out;
     }
     return postSetup(doc, setupId, machine, *post, cancel, progress,
-                     postOptionsFor(doc.project(), *setup, machine, *post), only);
+                     postOptionsFor(doc.project(), *setup, machine, *post,
+                                    post::readPostDefaults(postLibrary, post->manifest().id)),
+                     only);
 }
 
 } // namespace ocam::document

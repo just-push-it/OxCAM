@@ -18,6 +18,7 @@
 #include <ocam/foundation/Version.hpp>
 #include <ocam/post/Engine.hpp>
 #include <ocam/post/Post.hpp>
+#include <ocam/post/PostFolder.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
 #include <ocam/view/Render.hpp>
 
@@ -443,9 +444,11 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
         loaded = document::postFor(doc.project(), *setup, machine); // the setup's post
     }
     const post::PostScript& script = loaded ? *loaded : post::builtinPost(args.post);
-    // The setup's and the machine's option values, with --option values for the program over
-    // them.
-    Json options = document::postOptionsFor(doc.project(), *setup, machine, script);
+    // The setup's and the machine's option values over the user's defaults, with --option
+    // values for the program over them.
+    Json options =
+        document::postOptionsFor(doc.project(), *setup, machine, script,
+                                 post::readPostDefaults(args.postLibrary, script.manifest().id));
     for (const std::string& option : args.options) {
         const auto equals = option.find('=');
         if (equals == std::string::npos || equals == 0) {

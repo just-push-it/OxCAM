@@ -9,6 +9,7 @@
 #include <ocam/document/Document.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Workholding.hpp>
+#include <ocam/post/PostFolder.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -87,4 +88,28 @@ TEST_CASE("the toolpath report's setup time counts the tool changes", "[agent][e
     const Json& first = r.json.at("setups").at(0);
     CHECK(first.at("tool_changes").get<int>() > 0);
     CHECK(first.at("tool_change_time").get<double>() > 0.0);
+}
+
+TEST_CASE("the CLI's and MCP's post uses your defaults of the post library folder (#315)",
+          "[agent][post]") {
+    const document::Document doc =
+        document::Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
+    const std::filesystem::path library =
+        std::filesystem::temp_directory_path() / "oxcam-agent-post-defaults-test";
+    std::filesystem::remove_all(library);
+    post::writePostDefaults(library, "haas-classic-mill", {{"lineNumbers", true}});
+    auto gcode = [&](const std::filesystem::path& folder, const Json& options) {
+        agent::PostArgs args;
+        args.post = "haas-classic-mill";
+        args.postLibrary = folder;
+        args.optionValues = options;
+        const agent::Report r = agent::projectPost(doc, args);
+        REQUIRE(r.exitCode == agent::kExitOk);
+        return r.json.at("gcode").get<std::string>();
+    };
+    CHECK(gcode({}, Json::object()).find("\nN") == std::string::npos);
+    CHECK(gcode(library, Json::object()).find("\nN") != std::string::npos);
+    // The values given for the call are over yours.
+    CHECK(gcode(library, {{"lineNumbers", false}}).find("\nN") == std::string::npos);
+    std::filesystem::remove_all(library);
 }

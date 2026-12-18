@@ -336,29 +336,43 @@ bool PostLibrary::openInExternalEditor(const std::filesystem::path& file, QStrin
     return false;
 }
 
-namespace {
-
-QString defaultsKey(const std::string& postId) {
-    return QStringLiteral("postDefaults/") + QString::fromStdString(postId);
-}
-
-} // namespace
-
 Json PostLibrary::userDefaults(const std::string& postId) {
-    const QString text = QSettings().value(defaultsKey(postId)).toString();
-    if (text.isEmpty()) {
-        return Json::object();
-    }
-    try {
-        Json values = parseJson(text.toStdString(), "post defaults");
-        return values.is_object() ? values : Json::object();
-    } catch (const Error&) {
-        return Json::object(); // unreadable: as if none were saved
-    }
+    return post::readPostDefaults(folder(), postId);
 }
 
 void PostLibrary::setUserDefaults(const std::string& postId, const Json& values) {
-    QSettings().setValue(defaultsKey(postId), QString::fromStdString(dumpJson(values)));
+    post::writePostDefaults(folder(), postId, values);
+}
+
+bool PostLibrary::hasUserDefaults(const std::string& postId) {
+    return !userDefaults(postId).empty();
+}
+
+void PostLibrary::moveDefaultsOutOfSettings() {
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("postDefaults"));
+    const QStringList ids = settings.childKeys();
+    if (ids.isEmpty()) {
+        return;
+    }
+    const std::filesystem::path library = folder();
+    for (const QString& id : ids) {
+        const std::string postId = id.toStdString();
+        try {
+            // A file that is there already is newer than the settings: it stays.
+            std::error_code ec;
+            if (!std::filesystem::exists(post::postDefaultsFile(library, postId), ec)) {
+                const Json values =
+                    parseJson(settings.value(id).toString().toStdString(), "post defaults");
+                if (values.is_object()) {
+                    post::writePostDefaults(library, postId, values);
+                }
+            }
+        } catch (const Error&) {
+            continue; // unreadable or not written: left in the settings
+        }
+        settings.remove(id);
+    }
 }
 
 } // namespace ocam::gui

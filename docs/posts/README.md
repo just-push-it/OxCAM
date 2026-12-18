@@ -97,14 +97,17 @@ starting from, in order of precedence:
 1. **this setup**: the value the setup was last posted with;
 2. **machine**: the machine's value for its default post, set in the machine library
    (*Configure...* next to *Default post*);
-3. **your default**: saved with *Save as my defaults* in the dialog, per post, for you on this
-   computer;
+3. **your default**: per post, set in *Libraries > Posts* under the post's details (*Save as My
+   Defaults*; *Use Post's Defaults* drops them) or with *Save as my defaults* in the dialog. They
+   are kept next to your posts, in the post library folder, as `<post id>.defaults.json`;
 4. **post default**: the post's own.
 
 Each option says which one it shows; *Use defaults* drops the setup's values. Posting saves the
-values with the setup, so the project posts the same anywhere (the CLI and Python read the
-setup's and the machine's values too). Choosing another post drops the old post's values.
-Per-operation options are on each operation's page.
+values with the setup. The same order applies wherever a setup is posted: the window, agents,
+`oxcam-cli project post` and Python read the setup's and the machine's values and your
+defaults, from OxCAM's post library folder unless `--post-library <folder>` (Python:
+`post_library`) names another (`""`: none). Choosing another post drops the old post's values.
+Your defaults hold program options only; per-operation options are on each operation's page.
 
 ### Work offsets
 
