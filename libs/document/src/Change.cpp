@@ -4,6 +4,7 @@
 // A change of the project's fields, as the GUI's property panel makes it, run as the commands
 // that make it (ADR-0010 section 1, "The GUI moves onto commands").
 
+#include "DocumentEditor.hpp"
 #include "Edits.hpp"
 #include "ocam/document/Commands.hpp"
 #include "ocam/document/Folders.hpp"
@@ -211,8 +212,11 @@ void diffVariables(const std::vector<ProjectVariable>& before,
             if (after[i].name != before[i].name) {
                 args["name"] = after[i].name;
             }
-            if (after[i].value != before[i].value) {
-                args["value"] = after[i].value;
+            if (!after[i].formula.empty() && after[i].formula != before[i].formula) {
+                args["formula"] = after[i].formula; // its value is what it computes
+            } else if (after[i].formula.empty() &&
+                       (after[i].value != before[i].value || !before[i].formula.empty())) {
+                args["value"] = after[i].value; // and a value replaces a formula
             }
             if (args.size() > 1) {
                 exec("variable.set", args);
@@ -232,8 +236,12 @@ void diffVariables(const std::vector<ProjectVariable>& before,
     for (const ProjectVariable& v : after) {
         const auto was = find(before, v.name);
         if (was == before.end()) {
-            exec("variable.add", Json{{"name", v.name}, {"value", v.value}});
-        } else if (was->value != v.value) {
+            exec("variable.add", v.formula.empty()
+                                     ? Json{{"name", v.name}, {"value", v.value}}
+                                     : Json{{"name", v.name}, {"formula", v.formula}});
+        } else if (!v.formula.empty() && v.formula != was->formula) {
+            exec("variable.set", Json{{"variable", v.name}, {"formula", v.formula}});
+        } else if (v.formula.empty() && (was->value != v.value || !was->formula.empty())) {
             exec("variable.set", Json{{"variable", v.name}, {"value", v.value}});
         }
     }
@@ -460,6 +468,18 @@ void applyChange(Document& doc, const std::string& label,
             // And the values formulas set, from the change's inputs (issue #191). A value the
             // change gives a field with a formula it keeps replaces the formula (operation.set).
             for (Setup& s : expected.setups) {
+                // A setup's as well (setup.set, DL-0126).
+                const Setup* wasSetup = before.findSetup(s.id);
+                const Setup* nowSetup = doc.project().findSetup(s.id);
+                if (wasSetup && nowSetup) {
+                    for (auto it = s.formulas.begin(); it != s.formulas.end();) {
+                        const auto kept = wasSetup->formulas.find(it->first);
+                        const bool dropped = kept != wasSetup->formulas.end() &&
+                                             kept->second == it->second &&
+                                             !nowSetup->formulas.contains(it->first);
+                        it = dropped ? s.formulas.erase(it) : std::next(it);
+                    }
+                }
                 for (Operation& op : s.operations) {
                     const Operation* was = before.findOperation(op.id);
                     const Operation* now = doc.project().findOperation(op.id);
@@ -475,7 +495,8 @@ void applyChange(Document& doc, const std::string& label,
                     }
                 }
             }
-            (void)applyFormulas(expected);
+            // Settled as the commands' edits settled them, from the project before the change.
+            DocumentEditor::settleFormulas(doc, expected, before);
             if (!(doc.project() == expected)) {
                 throw NotTheChange{};
             }

@@ -594,3 +594,87 @@ Besides its strategy's numeric parameters, an operation's formula fields are the
 | Bottom height | mm or in | Heights tab: the height's offset |
 | Front limit | mm or in | The limit's offset, on these operations: Wrapped pocket, Wrapped contour, 5-axis finishing |
 | Back limit | mm or in | The limit's offset, on these operations: Wrapped pocket, Wrapped contour, 5-axis finishing |
+
+### Setup variables
+
+A setup's formulas can use its fields by these names, and so can its operations' formulas. Each is a field of the setup's page that takes a formula too. A setup has only the fields its stock, WCS origin, workholding, placement and lathe supports have now.
+
+| Variable | Field | Unit |
+|---|---|---|
+| `#stock_width` | Width (X) | mm or in |
+| `#stock_length` | Length (Y); Length | mm or in |
+| `#stock_height` | Height (Z) | mm or in |
+| `#stock_position_x` | Position X | mm or in |
+| `#stock_position_y` | Position Y | mm or in |
+| `#stock_position_z` | Position Z | mm or in |
+| `#stock_diameter` | Diameter; Across flats | mm or in |
+| `#stock_inner_diameter` | Inner diameter | mm or in |
+| `#stock_offset_side` | Side offset | mm or in |
+| `#stock_offset_top` | Top offset | mm or in |
+| `#stock_offset_bottom` | Bottom offset | mm or in |
+| `#stock_round_to` | Round up to | mm or in |
+| `#wcs_offset_x` | Offset X | mm or in |
+| `#wcs_offset_y` | Offset Y | mm or in |
+| `#wcs_offset_z` | Offset Z | mm or in |
+| `#wcs_origin_x` | Origin X (part frame) | mm or in |
+| `#wcs_origin_y` | Origin Y (part frame) | mm or in |
+| `#wcs_origin_z` | Origin Z (part frame) | mm or in |
+| `#fixture_clearance` | Clearance | mm or in |
+| `#tailstock_tip_z` | Centre's point at Z | mm or in |
+| `#tailstock_centre_diameter` | Centre diameter | mm or in |
+| `#tailstock_quill_diameter` | Quill diameter | mm or in |
+| `#tailstock_quill_length` | Quill length | mm or in |
+| `#steady_rest_z` | Steady rest at Z | mm or in |
+| `#steady_rest_width` | Steady rest width | mm or in |
+| `#steady_rest_grip_diameter` | Steady rest grips | mm or in |
+| `#steady_rest_outer_diameter` | Steady rest outer diameter | mm or in |
+| `#workholding_opening` | Jaw opening | mm or in |
+| `#workholding_shift` | Shift along the jaws | mm or in |
+| `#workholding_stop_offset` | From the stop | mm or in |
+| `#workholding_grip_depth` | Grip depth | mm or in |
+| `#placement_offset_x` | Placement offset X | mm or in |
+| `#placement_offset_y` | Placement offset Y | mm or in |
+| `#placement_offset_z` | Placement offset Z | mm or in |
+
+### The part in a setup
+
+A setup's formulas and its operations' can use the setup's part, measured along the setup's WCS axes from its WCS origin. `#part_length` and `#part_diameter` are a lathe setup's only.
+
+| Variable | Meaning | Unit |
+|---|---|---|
+| `#part_size_x` | The part in the setup's WCS: its size along X | mm or in |
+| `#part_size_y` | The part in the setup's WCS: its size along Y | mm or in |
+| `#part_size_z` | The part in the setup's WCS: its size along Z | mm or in |
+| `#part_min_x` | The part in the setup's WCS: its lowest X | mm or in |
+| `#part_min_y` | The part in the setup's WCS: its lowest Y | mm or in |
+| `#part_min_z` | The part in the setup's WCS: its lowest Z | mm or in |
+| `#part_max_x` | The part in the setup's WCS: its highest X | mm or in |
+| `#part_max_y` | The part in the setup's WCS: its highest Y | mm or in |
+| `#part_max_z` | The part in the setup's WCS: its highest Z | mm or in |
+| `#part_length` | The part's length along the spindle (WCS Z) | mm or in |
+| `#part_diameter` | The part's largest diameter about the spindle axis | mm or in |
+
+### The part and the models in the project
+
+A project variable's formula can use the project's part and each model, measured in the model's own coordinates. The setups' and the operations' formulas can use the models' too; their `#part_` variables are the setup's. A model's variables are named after it: for a model `bracket.step`, these.
+
+| Variable | Meaning | Unit |
+|---|---|---|
+| `#part_size_x` | The part: its size along X | mm or in |
+| `#part_size_y` | The part: its size along Y | mm or in |
+| `#part_size_z` | The part: its size along Z | mm or in |
+| `#part_min_x` | The part: its lowest X | mm or in |
+| `#part_min_y` | The part: its lowest Y | mm or in |
+| `#part_min_z` | The part: its lowest Z | mm or in |
+| `#part_max_x` | The part: its highest X | mm or in |
+| `#part_max_y` | The part: its highest Y | mm or in |
+| `#part_max_z` | The part: its highest Z | mm or in |
+| `#bracket_size_x` | Model 'bracket.step': its size along X | mm or in |
+| `#bracket_size_y` | Model 'bracket.step': its size along Y | mm or in |
+| `#bracket_size_z` | Model 'bracket.step': its size along Z | mm or in |
+| `#bracket_min_x` | Model 'bracket.step': its lowest X | mm or in |
+| `#bracket_min_y` | Model 'bracket.step': its lowest Y | mm or in |
+| `#bracket_min_z` | Model 'bracket.step': its lowest Z | mm or in |
+| `#bracket_max_x` | Model 'bracket.step': its highest X | mm or in |
+| `#bracket_max_y` | Model 'bracket.step': its highest Y | mm or in |
+| `#bracket_max_z` | Model 'bracket.step': its highest Z | mm or in |

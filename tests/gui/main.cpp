@@ -4057,7 +4057,7 @@ int patternFolderTest(ocam::gui::MainWindow& window, const QString& png) {
         const doc::OperationFolder* f = doc::findFolder(setup(), folderId);
         return f && f->pattern ? *f->pattern : doc::OperationPattern{};
     };
-    if (auto* count = panel->findChild<QSpinBox*>(QStringLiteral("pattern1Count"))) {
+    if (auto* count = panel->findChild<QDoubleSpinBox*>(QStringLiteral("pattern1Count"))) {
         count->setValue(3);
     }
     waitFor(300);

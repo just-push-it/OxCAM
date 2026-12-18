@@ -785,7 +785,8 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
         applyFormulaArgs(p, op, args.at("formulas"), command);
         // A formula given must give its field a value (a cycle, an unknown variable or one
         // without a value is refused); one an input breaks later is the field's problem.
-        for (const tooling::FormulaProblem& problem : operationFormulaProblems(p, op)) {
+        for (const tooling::FormulaProblem& problem :
+             operationFormulaProblems(p, op, true, formulaGeometry(doc), &setup)) {
             const Json& formulas = args.at("formulas");
             if (formulas.contains(problem.field) && !formulas.at(problem.field).is_null()) {
                 refuse(command, "/formulas/" + problem.field, problem.text());
@@ -1283,6 +1284,32 @@ std::string variableValueArg(const Project& p, const Json& value, std::string_vi
     return text;
 }
 
+/// Gives `v` the formula, refused unless it can be evaluated with the project's variables (`v` in
+/// place of the variable at `index`, or added).
+void checkVariableFormula(const Document& doc, ProjectVariable& v, const std::string& formula,
+                          std::string_view command,
+                          std::size_t index = static_cast<std::size_t>(-1)) {
+    try {
+        (void)Formula(formula);
+    } catch (const FormulaError& e) {
+        refuse(command, "/formula",
+               fmt::format("{} (at character {} of '{}')", e.what(), e.position() + 1, formula));
+    }
+    v.formula = formula;
+    Project probe = doc.project();
+    if (index < probe.variables.size()) {
+        probe.variables[index] = v;
+    } else {
+        probe.variables.push_back(v);
+    }
+    for (const tooling::FormulaProblem& problem :
+         variableFormulaProblems(probe, formulaGeometry(doc))) {
+        if (problem.field == v.name) {
+            refuse(command, "/formula", problem.text());
+        }
+    }
+}
+
 std::string variableNameArg(const Project& p, const Json& value, std::string_view command,
                             std::string_view path, std::string_view renaming = {}) {
     std::string name = value.get<std::string>();
@@ -1301,8 +1328,17 @@ std::string variableNameArg(const Project& p, const Json& value, std::string_vie
 Json variableAdd(Document& doc, const Json& args) {
     constexpr std::string_view command = "variable.add";
     const Project& p = doc.project();
-    ProjectVariable v{variableNameArg(p, args.at("name"), command, "/name"),
-                      variableValueArg(p, args.at("value"), command, "/value")};
+    ProjectVariable v{variableNameArg(p, args.at("name"), command, "/name"), {}, {}};
+    const std::string formula = args.value("formula", std::string());
+    if (args.contains("value")) {
+        v.value = variableValueArg(p, args.at("value"), command, "/value");
+    } else if (formula.empty()) {
+        refuse(command, "/value", "give a value or a formula");
+    }
+    if (!formula.empty()) {
+        v.value = "0"; // what it computes, once it is there
+        checkVariableFormula(doc, v, formula, command);
+    }
     DocumentEditor::modify(doc, "Add variable #" + v.name,
                            [&](Project& pr) { pr.variables.push_back(v); });
     return queries::variableList(doc, Json::object());
@@ -1312,8 +1348,8 @@ Json variableSet(Document& doc, const Json& args) {
     constexpr std::string_view command = "variable.set";
     const Project& p = doc.project();
     const std::size_t index = findVariableArg(p, args.at("variable"), command, "/variable");
-    if (!args.contains("name") && !args.contains("value")) {
-        refuse(command, "/value", "give name or value");
+    if (!args.contains("name") && !args.contains("value") && !args.contains("formula")) {
+        refuse(command, "/value", "give name, value or formula");
     }
     ProjectVariable v = p.variables[index];
     const std::string was = v.name;
@@ -1322,6 +1358,13 @@ Json variableSet(Document& doc, const Json& args) {
     }
     if (args.contains("value")) {
         v.value = variableValueArg(p, args.at("value"), command, "/value");
+        v.formula.clear(); // a value replaces the formula
+    }
+    if (args.contains("formula")) {
+        v.formula.clear();
+        if (const std::string formula = args.at("formula").get<std::string>(); !formula.empty()) {
+            checkVariableFormula(doc, v, formula, command, index);
+        }
     }
     // A formula with the old name keeps it: it is its field's problem, not rewritten.
     DocumentEditor::modify(doc, "Edit variable #" + was,
@@ -1632,6 +1675,110 @@ Json modelSet(Document& doc, const Json& args) {
 
 namespace {
 
+/// The formula keys of `was` whose fields `change` sets, to their value or another (DL-0126):
+/// `change` applied to the setup with the field marked (moved off its value) overwrites the mark
+/// or not. Two marks: a value given equals one of them at most, so it is never taken for one.
+std::set<std::string> formulaFieldsSetBy(const Project& p, const Setup& was,
+                                         const std::function<Setup(const Setup&)>& change) {
+    std::set<std::string> out;
+    std::optional<Setup> plain; // `change` of the setup itself, when a marked one is refused
+    const auto differ = [](double a, double b) {
+        return std::abs(a - b) > 1e-9 * std::max(1.0, std::abs(a));
+    };
+    for (const auto& [key, formula] : was.formulas) {
+        const auto field = findSetupField(p, was, key);
+        const auto value = field ? setupFieldValue(p, was, *field) : std::nullopt;
+        if (!value) {
+            continue;
+        }
+        try {
+            bool set = false;
+            for (const double offset : {7.0, 13.0}) {
+                Setup marked = was;
+                (void)setSetupFieldValue(p, marked, *field, *value + offset);
+                const std::optional<double> mark = setupFieldValue(p, marked, *field);
+                const Setup after = change(marked);
+                const auto again = findSetupField(p, after, key);
+                const auto now = again ? setupFieldValue(p, after, *again) : std::nullopt;
+                set = set || (mark && now && differ(*now, *mark));
+            }
+            if (set) {
+                out.insert(key);
+            }
+        } catch (const Error&) {
+            // Not a change the marked setup takes: by the value it gives.
+            if (!plain) {
+                plain = change(was);
+            }
+            const auto after = findSetupField(p, *plain, key);
+            if (after && setupFieldValue(p, *plain, *after) != value) {
+                out.insert(key);
+            }
+        }
+    }
+    return out;
+}
+
+/// Pattern formulas of `from`'s folders given new ids (`newIds`) in `to`, under the new ids
+/// (DL-0126: pattern.<folder id>.<field>); `move` takes them out of `from`.
+void carryPatternFormulas(Setup& from, Setup& to, const std::map<Uuid, Uuid>& newIds, bool move) {
+    std::map<std::string, std::string> carried;
+    for (auto it = from.formulas.begin(); it != from.formulas.end();) {
+        bool taken = false;
+        for (const auto& [was, now] : newIds) {
+            const std::string prefix = "pattern." + was.toString() + ".";
+            if (it->first.starts_with(prefix)) {
+                carried["pattern." + now.toString() + "." + it->first.substr(prefix.size())] =
+                    it->second;
+                taken = move;
+            }
+        }
+        it = taken ? from.formulas.erase(it) : std::next(it);
+    }
+    to.formulas.insert(carried.begin(), carried.end());
+}
+
+/// The setup's formulas after a setup.set (DL-0126): a value given for a field with a formula
+/// replaces the formula unless the formula is given too; a formula given must be of a field the
+/// setup has and read as a formula.
+void applySetupFormulaArgs(const Document& doc, const Setup& was, Setup& next, const Json& given,
+                           const std::function<Setup(const Setup&)>& patched,
+                           std::string_view command, std::string_view path) {
+    const Project& p = doc.project();
+    const auto isGiven = [&](const std::string& key) {
+        return given.is_object() && given.contains(key);
+    };
+    const std::set<std::string> setByPatch = formulaFieldsSetBy(p, was, patched);
+    for (auto it = next.formulas.begin(); it != next.formulas.end();) {
+        const bool replaced = !isGiven(it->first) && setByPatch.contains(it->first);
+        it = replaced ? next.formulas.erase(it) : std::next(it);
+    }
+    if (!given.is_object()) {
+        return;
+    }
+    for (const auto& [key, value] : given.items()) {
+        if (value.is_null()) {
+            continue;
+        }
+        const std::string at = fmt::format("{}/{}", path, key);
+        if (!findSetupField(p, next, key)) {
+            std::string known;
+            for (const SetupField& f : setupFormulaFields(p, next)) {
+                known += known.empty() ? f.key : ", " + f.key;
+            }
+            refuse(command, at, fmt::format("the setup has no field '{}' (it has {})", key, known));
+        }
+        const std::string text = value.get<std::string>();
+        try {
+            (void)Formula(text);
+        } catch (const FormulaError& e) {
+            refuse(command, at,
+                   fmt::format("{} (at character {} of '{}')", e.what(), e.position() + 1, text));
+        }
+    }
+    // Their values are checked once the edit is made (setSetup): against the WCS it resolves.
+}
+
 /// setup.set, and setup.stock (its stock alone) under its own name in errors.
 Json setSetup(Document& doc, const Json& args, std::string_view command) {
     const Project& p = doc.project();
@@ -1665,8 +1812,17 @@ Json setSetup(Document& doc, const Json& args, std::string_view command) {
     if (args.contains("stock")) {
         patch["stock"] = args.at("stock");
     }
-    const Setup next =
-        patchedSetup(setup, patch, command, args.contains("fields") ? "/fields" : "");
+    if (args.contains("formulas")) {
+        patch["formulas"] = args.at("formulas");
+    }
+    const std::string fieldsPath = args.contains("fields") ? "/fields" : "";
+    Setup next = patchedSetup(setup, patch, command, fieldsPath);
+    const Json givenFormulas = patch.value("formulas", Json::object());
+    const std::string formulasPath = args.contains("formulas") ? "/formulas" : "/fields/formulas";
+    applySetupFormulaArgs(
+        doc, setup, next, givenFormulas,
+        [&](const Setup& from) { return patchedSetup(from, patch, command, fieldsPath); }, command,
+        formulasPath);
     if (next.machine != setup.machine) {
         Project probe = p;
         *probe.findSetup(id) = next;
@@ -1674,9 +1830,22 @@ Json setSetup(Document& doc, const Json& args, std::string_view command) {
             refuse(command, args.contains("machine") ? "/machine" : "/fields/machine", problem);
         }
     }
-    DocumentEditor::modify(doc, "Edit " + setup.name, [&](Project& pr) {
-        if (Setup* s = pr.findSetup(id)) {
-            *s = next;
+    const std::string label = "Edit " + setup.name;
+    doc.transaction(label, [&] {
+        DocumentEditor::modify(doc, label, [&](Project& pr) {
+            if (Setup* s = pr.findSetup(id)) {
+                *s = next;
+            }
+        });
+        // A formula given that the setup's values do not settle with (DL-0126) is refused, all
+        // of the edit with it; a problem the edit did not give stays the setup's.
+        const Setup& now = *doc.project().findSetup(id);
+        for (const tooling::FormulaProblem& problem :
+             setupFormulaProblems(doc.project(), now, formulaGeometry(doc))) {
+            if (givenFormulas.is_object() && givenFormulas.contains(problem.field) &&
+                !givenFormulas.at(problem.field).is_null()) {
+                refuse(command, fmt::format("{}/{}", formulasPath, problem.field), problem.text());
+            }
         }
     });
     return setupResult(doc, id);
@@ -1809,6 +1978,13 @@ Json setupDuplicate(Document& doc, const Json& args) {
         const Uuid id = Uuid::generate();
         newIds.emplace(f.id, id);
         f.id = id;
+    }
+    // Its pattern formulas follow its folders' new ids (DL-0126).
+    copy.formulas.clear();
+    {
+        Setup from = source;
+        carryPatternFormulas(from, copy, newIds, true);
+        copy.formulas.insert(from.formulas.begin(), from.formulas.end());
     }
     for (Operation& op : copy.operations) {
         const std::string was = op.id.toString();
@@ -2969,11 +3145,29 @@ Json folderSet(Document& doc, const Json& args) {
     }
     const Uuid setupId = in.setup->id;
     const Uuid id = in.folder->id;
+    // A value given replaces its formula (DL-0126), as in setup.set.
+    std::set<std::string> replaced;
+    if (args.contains("pattern")) {
+        const Json& v = args.at("pattern");
+        replaced = formulaFieldsSetBy(doc.project(), *in.setup, [&](const Setup& s) {
+            Setup out = s;
+            if (OperationFolder* f = findFolder(out, id)) {
+                f->pattern =
+                    v.is_null() || (v.is_object() && v.empty())
+                        ? std::nullopt
+                        : std::optional(patternArg(doc, out, v, f->pattern, command, "/pattern"));
+            }
+            return out;
+        });
+    }
     DocumentEditor::modify(doc, "Change " + in.folder->name, [&](Project& pr) {
         if (Setup* s = pr.findSetup(setupId)) {
             if (OperationFolder* f = findFolder(*s, id)) {
                 f->name = name;
                 f->pattern = pattern;
+            }
+            for (const std::string& key : replaced) {
+                s->formulas.erase(key);
             }
         }
     });
@@ -3082,6 +3276,11 @@ Json folderMove(Document& doc, const Json& args) {
                     from->folders.erase(it);
                 }
             }
+            std::map<Uuid, Uuid> same; // their pattern formulas go with them (DL-0126)
+            for (const Uuid& f : inner) {
+                same.emplace(f, f);
+            }
+            carryPatternFormulas(*from, *target, same, true);
             for (Operation& op : target->operations) {
                 if (std::find(ops.begin(), ops.end(), op.id) != ops.end()) {
                     const std::vector<std::string> fit = fitToSetup(pr, from, *target, op);
@@ -3175,6 +3374,7 @@ Json folderDuplicate(Document& doc, const Json& args) {
             s->postOptions["operations"][key] = value;
         }
         s->folders.insert(s->folders.end(), folders.begin(), folders.end());
+        carryPatternFormulas(*s, *s, newIds, false); // the copies' patterns keep their formulas
     });
     return folderResult(doc, setupId, copyId);
 }
