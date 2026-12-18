@@ -63,7 +63,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
@@ -487,6 +486,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     });
     connect(tree_, &ProjectTree::operationsMoveRequested, this, &MainWindow::moveOperations);
     connect(tree_, &ProjectTree::folderMoveRequested, this, &MainWindow::moveFolder);
+    connect(tree_, &ProjectTree::renameRequested, this, &MainWindow::renameItem);
     // A double-click on a folder renames it (#194).
     connect(tree_, &ProjectTree::folderDoubleClicked, this, [this](const Uuid& id) {
         if (!simulationMode_) {
@@ -3172,12 +3172,13 @@ void MainWindow::renameSelected() {
     default:
         return;
     }
-    bool ok = false;
-    const QString name =
-        QInputDialog::getText(this, tr("Rename"), tr("Name:"), QLineEdit::Normal, current, &ok)
-            .trimmed();
-    if (!ok || name.isEmpty() || name == current) {
-        return;
+    // In its line, as a file manager does (#322); the tree asks for the rename once it is typed.
+    tree_->editName({s.kind, s.id}, current);
+}
+
+void MainWindow::renameItem(const Selection& s, const QString& name) {
+    if (simulationMode_) {
+        return; // the project is locked while simulating
     }
     const std::string n = name.toStdString();
     switch (s.kind) {
