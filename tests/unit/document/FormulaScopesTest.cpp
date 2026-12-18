@@ -450,6 +450,71 @@ TEST_CASE("a model added never takes the name of another's variables that formul
     CHECK(modelVariableNames(doc.project()).back().second == "clamp");
 }
 
+namespace {
+
+/// A project with a model Bracket.step and a variable reading #bracket_size_x.
+Project bracketProject() {
+    Project p;
+    ModelEntry bracket;
+    bracket.name = "Bracket.step";
+    bracket.sha256 = std::string(64, 'a'); // no file: a name to read, no geometry
+    p.models.push_back(bracket);
+    ProjectVariable width;
+    width.name = "width";
+    width.formula = "#bracket_size_x";
+    width.value = "0";
+    p.variables.push_back(width);
+    return p;
+}
+
+ModelEntry addedBracket() {
+    ModelEntry added;
+    added.name = "bracket.step";
+    added.sha256 = std::string(64, 'b');
+    return added;
+}
+
+} // namespace
+
+TEST_CASE("a model renamed and another added in one edit leaves the old name's formulas reading "
+          "none",
+          "[document][formula][scopes]") {
+    Document doc(bracketProject());
+    ::ocam::test::edit(doc).modify("rename and add", [](Project& pr) {
+        pr.models.front().name = "Base";
+        pr.models.push_back(addedBracket());
+    });
+    const auto names = modelVariableNames(doc.project());
+    REQUIRE(names.size() == 2);
+    CHECK(names[0].second == "base");
+    CHECK(names[1].second == "bracket_2");
+    // The model still named Bracket: one added with its name is numbered as before.
+    Document kept(bracketProject());
+    ::ocam::test::edit(kept).modify("add",
+                                    [](Project& pr) { pr.models.push_back(addedBracket()); });
+    const auto keptNames = modelVariableNames(kept.project());
+    REQUIRE(keptNames.size() == 2);
+    CHECK(keptNames[0].second == "bracket");
+    CHECK(keptNames[1].second == "bracket_2");
+}
+
+TEST_CASE("a model added is not given a number whose variables are a project variable's",
+          "[document][formula][scopes]") {
+    Project p = bracketProject();
+    ProjectVariable taken;
+    taken.name = "bracket_2_size_x";
+    taken.value = "4";
+    p.variables.push_back(taken);
+    Document doc(p);
+    ::ocam::test::edit(doc).modify("rename", [](Project& pr) { pr.models.front().name = "Base"; });
+    ::ocam::test::edit(doc).modify("add", [](Project& pr) { pr.models.push_back(addedBracket()); });
+    const auto names = modelVariableNames(doc.project());
+    REQUIRE(names.size() == 2);
+    CHECK(names[0].second == "base");
+    CHECK(names[1].second == "bracket_3");
+    CHECK(doc.project().models.back().variableName == "bracket_3");
+}
+
 TEST_CASE("a milling setup's formulas do not measure the part's diameter",
           "[document][formula][scopes]") {
     ScopeProject f;

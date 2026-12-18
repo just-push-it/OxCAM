@@ -1557,25 +1557,27 @@ bool numberedName(std::string_view kept, std::string_view base) {
     return std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
+/// Whether one of `stem`'s variables ("<stem>_size_x"...) is a built-in or a project variable.
+bool stemReserved(const Project& project, const std::string& stem) {
+    for (const char* kind : {"_size_", "_min_", "_max_"}) {
+        for (const char* axis : kAxes) {
+            const std::string variable = stem + kind + axis;
+            if (isBuiltinVariable(variable) ||
+                std::any_of(project.variables.begin(), project.variables.end(),
+                            [&](const ProjectVariable& v) { return v.name == variable; })) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 std::vector<std::pair<Uuid, std::string>> modelVariableNames(const Project& project) {
     std::set<std::string, std::less<>> taken{"part"}; // #part_* is the part's
     const auto freeStem = [&](const std::string& stem) {
-        if (taken.contains(stem)) {
-            return false;
-        }
-        for (const char* kind : {"_size_", "_min_", "_max_"}) {
-            for (const char* axis : kAxes) {
-                const std::string variable = stem + kind + axis;
-                if (isBuiltinVariable(variable) ||
-                    std::any_of(project.variables.begin(), project.variables.end(),
-                                [&](const ProjectVariable& v) { return v.name == variable; })) {
-                    return false;
-                }
-            }
-        }
-        return true;
+        return !taken.contains(stem) && !stemReserved(project, stem);
     };
     std::map<Uuid, std::string> names;
     // A numbered name a model was given stays its own while its name gives it (a model renamed
@@ -1655,9 +1657,9 @@ std::set<std::string, std::less<>> namesRead(const Project& project) {
 void keepModelVariableNames(Project& project, const Project& before) {
     std::set<std::string, std::less<>> read;
     bool readKnown = false;
-    std::set<std::string, std::less<>> had;
+    std::map<std::string, Uuid, std::less<>> had; // a name, and the model it was before
     for (const auto& [id, name] : modelVariableNames(before)) {
-        had.insert(name);
+        had.emplace(name, id);
     }
     for (ModelEntry& m : project.models) {
         if (before.findModel(m.id) || !m.variableName.empty()) {
@@ -1666,8 +1668,13 @@ void keepModelVariableNames(Project& project, const Project& before) {
         // A model added whose name was another's, which formulas still read: those formulas
         // keep failing, as when that model was renamed or removed, rather than read this one.
         const std::string base = modelBaseName(m.name);
-        if (had.contains(base)) {
-            continue; // the other has it still: this one is numbered anyway
+        if (const auto owner = had.find(base); owner != had.end()) {
+            const auto now = modelVariableNames(project);
+            if (std::any_of(now.begin(), now.end(), [&](const auto& entry) {
+                    return entry.first == owner->second && entry.second == base;
+                })) {
+                continue; // the other has it still: this one is numbered anyway
+            }
         }
         if (!readKnown) {
             read = namesRead(project);
@@ -1691,8 +1698,10 @@ void keepModelVariableNames(Project& project, const Project& before) {
             taken.insert(name);
         }
         std::string chosen;
+        // A name modelVariableNames keeps: no other model's, none of its variables a project
+        // variable or a built-in; and none the formulas read.
         for (int n = 2;
-             chosen.empty() || taken.contains(chosen) ||
+             chosen.empty() || taken.contains(chosen) || stemReserved(project, chosen) ||
              std::any_of(read.begin(), read.end(),
                          [&](const std::string& name) { return name.starts_with(chosen + "_"); });
              ++n) {
