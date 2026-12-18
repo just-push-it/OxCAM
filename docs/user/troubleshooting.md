@@ -96,6 +96,9 @@ deleted. The message goes on with the reason and the formula: "correct it or typ
 "the formula of ... in setup 'Setup 1' cannot be evaluated" is the same for a setup's field. It
 stops every operation of that setup, and of the setups whose stock comes from it.
 
+"the formula of ... of model 'bracket' cannot be evaluated" is a formula in the model's position
+or rotation, on its page. It stops the setups that hold the model as their part or their stock.
+
 ### The operation is struck out
 
 It is turned off: no toolpath, not posted. Tick **Enabled** in its right-click menu.

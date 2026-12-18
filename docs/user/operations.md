@@ -59,8 +59,8 @@ The rest is on five tabs: **Cutting**, **Geometry**, **Orientation**, **Heights*
 **Settings**. A tab shows only the fields that matter for the values set on the others: a ramp
 angle only with a ramp or helix entry, the tab fields only with **Holding tabs** on.
 
-The numeric parameters, the speeds and feeds and the height offsets take a formula in place of
-a number, such as `#tool_diameter * 0.4` ([Formulas and variables](formulas.md)). Lengths show
+The numeric parameters, the speeds and feeds, the height offsets, the orientation's turns and
+an open contour's extensions take a formula in place of a number, such as `#tool_diameter * 0.4` ([Formulas and variables](formulas.md)). Lengths show
 in the project's unit: inches in an inch project.
 
 ## Cutting
