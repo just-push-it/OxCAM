@@ -79,7 +79,11 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
         const QString out = withDataUrls(
             QStringLiteral("<p>Part oxcam-picture:0</p><img src=\"oxcam-picture&#58;0\">"
                            "<IMG SRC='oxcam-picture:0'><img title=\"a>b\" src=oxcam-picture:0>"
-                           "<img alt=\"x src=oxcam-picture:0\" src=\"other.png\">"),
+                           "<img alt=\"x src=oxcam-picture:0\" src=\"other.png\">"
+                           "<title><img src=oxcam-picture:0></title>"
+                           "<textarea><img src=oxcam-picture:0></textarea>"
+                           "<script>const s = '</scriptx><img src=oxcam-picture:0>';</script>"
+                           "<img src=\"oxcam&hyphen;picture:0\">"),
             {{QUrl(QStringLiteral("oxcam-picture:0")), one}});
         expect(out.startsWith(QStringLiteral("<p>Part oxcam-picture:0</p>")),
                "text that reads like a picture's URL is kept");
@@ -87,6 +91,13 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
                "every src of a picture, encoded or not, has its data");
         expect(out.contains(QStringLiteral("alt=\"x src=oxcam-picture:0\" src=\"other.png\"")),
                "a value that reads like a src is kept");
+        expect(out.contains(QStringLiteral("<title><img src=oxcam-picture:0></title>")) &&
+                   out.contains(QStringLiteral("<textarea><img src=oxcam-picture:0></textarea>")),
+               "the text of a title and a textarea is kept");
+        expect(out.contains(QStringLiteral("'</scriptx><img src=oxcam-picture:0>'")),
+               "a script ends only at its own end tag");
+        expect(out.contains(QStringLiteral("src=\"oxcam&hyphen;picture:0\"")),
+               "&hyphen; is not an ASCII hyphen");
     }
 
     const QString htmlPath = QDir(dir).filePath(QStringLiteral("setup-sheet.html"));

@@ -45,10 +45,11 @@ protected:
 /// ones (`&#58;`, `&#x3A;`) and the named ones a URL may spell its characters with.
 QString decodeReferences(QStringView text) {
     static const std::pair<const char16_t*, char16_t> kNamed[] = {
-        {u"amp", u'&'},   {u"lt", u'<'},     {u"gt", u'>'},     {u"quot", u'"'},   {u"apos", u'\''},
-        {u"colon", u':'}, {u"sol", u'/'},    {u"period", u'.'}, {u"equals", u'='}, {u"quest", u'?'},
-        {u"num", u'#'},   {u"percnt", u'%'}, {u"lpar", u'('},   {u"rpar", u')'},   {u"comma", u','},
-        {u"semi", u';'},  {u"lowbar", u'_'}, {u"hyphen", u'-'}, {u"dash", u'-'},   {u"plus", u'+'}};
+        {u"amp", u'&'},    {u"lt", u'<'},          {u"gt", u'>'},        {u"quot", u'"'},
+        {u"apos", u'\''},  {u"colon", u':'},       {u"sol", u'/'},       {u"period", u'.'},
+        {u"equals", u'='}, {u"quest", u'?'},       {u"num", u'#'},       {u"percnt", u'%'},
+        {u"lpar", u'('},   {u"rpar", u')'},        {u"comma", u','},     {u"semi", u';'},
+        {u"lowbar", u'_'}, {u"hyphen", u'\u2010'}, {u"dash", u'\u2010'}, {u"plus", u'+'}};
     QString out;
     qsizetype i = 0;
     while (i < text.size()) {
@@ -97,8 +98,8 @@ QString decodeReferences(QStringView text) {
 
 /// Calls `f(name, from, to, quoted)` for each attribute of each tag of `html`, with the range of
 /// its value (inside the quotes when it has them; empty without a value). Comments are skipped,
-/// and so is the text of script and style elements; a quoted value is read to its closing quote,
-/// whatever it holds.
+/// and so is the text of script, style, textarea and title elements; a quoted value is read to its
+/// closing quote, whatever it holds.
 template <class F> void forEachAttribute(const QString& html, F&& f) {
     const qsizetype n = html.size();
     const auto space = [&](qsizetype k) {
@@ -155,9 +156,17 @@ template <class F> void forEachAttribute(const QString& html, F&& f) {
             }
         }
         i = j;
-        if (tag == u"script" || tag == u"style") {
-            const qsizetype close =
-                html.indexOf(QStringLiteral("</") + tag, i, Qt::CaseInsensitive);
+        // Elements whose content is text up to their end tag: "</name" then a space, '/' or '>'.
+        if (tag == u"script" || tag == u"style" || tag == u"textarea" || tag == u"title") {
+            const QString end = QStringLiteral("</") + tag;
+            qsizetype close = i;
+            while ((close = html.indexOf(end, close, Qt::CaseInsensitive)) >= 0) {
+                const qsizetype after = close + end.size();
+                if (after >= n || space(after) || html[after] == u'/' || html[after] == u'>') {
+                    break;
+                }
+                close = after;
+            }
             i = close < 0 ? n : close;
         }
     }
