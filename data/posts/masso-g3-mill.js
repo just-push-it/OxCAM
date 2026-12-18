@@ -17,7 +17,7 @@
 //        applied at M06 from the tool table or the tool setter).
 //   [F]  Loading & Running G-Code, Creating New G-Code Files (.nc files).
 // No post processor was used as a source, MASSO's or anyone else's. "MASSO" names the control the
-// output is for (nominative use); OxCAM is not affiliated with MASSO. See docs/posts/masso-g3.md.
+// output is for (nominative use); OxCAM is not affiliated with MASSO. See docs/user/posts/masso-g3.md.
 //
 // What the control requires, and how this post meets it:
 //   - A line the control cannot run is skipped without stopping [G: invalid G-code]: the post

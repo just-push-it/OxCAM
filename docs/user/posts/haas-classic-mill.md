@@ -3,7 +3,7 @@
 A built-in post for Haas-style mill controls. It is written for the classic control and suits
 the Next Generation Control too. It handles 3-axis mills, a 4th axis (A) and 5-axis trunnion
 tables (A/C or B/C), **without tool centre point control**.
-Source: [data/posts/haas-classic-mill.js](../../data/posts/haas-classic-mill.js), on
+Source: [data/posts/haas-classic-mill.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/haas-classic-mill.js), on
 [`FanucMill`](fanuc-base.md).
 
 OxCAM is not affiliated with Haas Automation. "Haas" names the control the output is for.
@@ -11,7 +11,7 @@ OxCAM is not affiliated with Haas Automation. "Haas" names the control the outpu
 ## Sources
 
 The post's syntax comes only from these controller manuals (syntax facts only, paraphrased;
-[IP policy](../ip/IP-POLICY.md)). No other post processor was used.
+[IP policy](https://github.com/just-push-it/OxCAM/blob/main/docs/ip/IP-POLICY.md)). No other post processor was used.
 
 - *Haas Mill Operator's Manual*, 96-8000 Rev Y, December 2009 (classic control): program
   format, the G- and M-code references, and the 4th/5th axis programming notes.

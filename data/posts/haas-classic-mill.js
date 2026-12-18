@@ -21,7 +21,7 @@
 //        G73 and G83 with I, J and K (first peck, reduction, minimum), G73 with Q and K (back
 //        to the R plane once the pecks add up to K), P in seconds, Settings 22 and 52.
 // No other post processor was used as a source. "Haas" names the control the output is for
-// (nominative use); OxCAM is not affiliated with Haas Automation. See docs/posts/haas-classic-mill.md.
+// (nominative use); OxCAM is not affiliated with Haas Automation. See docs/user/posts/haas-classic-mill.md.
 //
 // What the control requires, and how this post meets it:
 //   - Programs begin and end with "%" and are numbered Onnnnn (O09xxx is left to macros): the
