@@ -11,6 +11,8 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/view/Render.hpp>
 
+#include <fmt/format.h>
+
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
@@ -73,6 +75,9 @@ PdfPage pageOf(const post::SheetManifest& m) {
     return page;
 }
 
+/// The pixels of a sheet's pictures in all: they are kept decoded until the file is written.
+constexpr long long kPicturePixels = 64'000'000;
+
 /// A copy of the project whose models no window draws meanwhile (as the agents' render does):
 /// the data, the generator and the pictures are made on a worker.
 std::shared_ptr<const document::Document> snapshotOf(const document::Document& doc) {
@@ -91,8 +96,15 @@ bool writeSnapshot(QWidget* parent, const std::shared_ptr<const document::Docume
         runWithProgress(parent, title, [&](CancelToken& cancel, ProgressSink& progress) {
             const Json data = document::setupSheetData(*snapshot, {}, cancel, progress);
             progress.report(0.0, generator.manifest().name);
+            long long pixels = 0;
             result = generator.run(data, cancel, [&](const Json& request) {
-                (void)view::renderOptionsFromJson(*snapshot, request);
+                const view::RenderOptions options = view::renderOptionsFromJson(*snapshot, request);
+                pixels += static_cast<long long>(options.width) * options.height;
+                if (pixels > kPicturePixels) {
+                    throw Error(ErrorCode::InvalidArgument,
+                                fmt::format("the pictures come to more than {} megapixels",
+                                            kPicturePixels / 1'000'000));
+                }
             });
             for (std::size_t i = 0; i < result.pictures.size(); ++i) {
                 progress.report(static_cast<double>(i) /
@@ -150,7 +162,13 @@ QString exportSetupSheet(QWidget* parent, const document::Document& current) {
     const std::shared_ptr<const document::Document> snapshot = snapshotOf(current);
     const document::Document& doc = *snapshot;
     std::vector<std::string> problems;
-    const std::vector<SetupSheetLibrary::Entry> all = SetupSheetLibrary::load(&problems);
+    std::vector<SetupSheetLibrary::Entry> all;
+    // On a worker, with Cancel: each of the user's scripts runs as it loads.
+    if (!runWithProgress(parent, title, [&](CancelToken& cancel, ProgressSink&) {
+            all = SetupSheetLibrary::load(&problems, &cancel);
+        })) {
+        return {};
+    }
     if (all.empty()) {
         QStringList lines;
         for (const std::string& p : problems) {

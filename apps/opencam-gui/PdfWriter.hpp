@@ -36,7 +36,7 @@ void writeHtmlPdf(const QString& path, const QString& html, const std::vector<Ht
 
 /// `html` with each src attribute that names one of the images (its character references decoded,
 /// as a browser reads it) replaced by a data: URL of its PNG, so the file stands alone. Text and
-/// other attributes are left as they are.
+/// other attributes are left as they are. Throws ocam::Error when the result would pass 256 MB.
 QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images);
 
 } // namespace ocam::gui

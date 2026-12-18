@@ -398,12 +398,13 @@ const std::string& idOf(const SheetFile& f) {
 } // namespace
 
 std::vector<SheetFile> loadSheetFolder(const std::filesystem::path& folder,
-                                       std::vector<std::string>* problems) {
+                                       std::vector<std::string>* problems, CancelToken* cancel) {
     return detail::loadScriptFolder<SheetFile>(
         folder, problems, "setup sheet",
-        [](std::string source, std::string name) {
-            CancelToken cancel;
-            SheetGenerator generator = SheetGenerator::load(source, std::move(name), cancel);
+        [cancel](std::string source, std::string name) {
+            CancelToken own;
+            SheetGenerator generator =
+                SheetGenerator::load(source, std::move(name), cancel ? *cancel : own);
             return SheetFile{std::move(generator), std::move(source), {}};
         },
         idOf);

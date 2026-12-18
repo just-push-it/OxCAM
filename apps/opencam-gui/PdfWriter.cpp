@@ -5,6 +5,8 @@
 
 #include <ocam/foundation/Error.hpp>
 
+#include <fmt/format.h>
+
 #include <QAbstractTextDocumentLayout>
 #include <QBuffer>
 #include <QByteArray>
@@ -24,6 +26,8 @@ namespace {
 /// The resolution the document is laid out at: CSS pixels, so an image `width="300"` is 300/96
 /// of an inch on paper, as in a browser.
 constexpr int kLayoutDpi = 96;
+/// The characters of a sheet with its pictures inside it, at most.
+constexpr qsizetype kMaxHtmlSize = qsizetype{256} << 20;
 
 /// A document that draws only the images it is given: an <img> of a file, a resource or the web
 /// draws nothing, so the HTML (a generator's, which may read no files) cannot put one in the PDF.
@@ -215,6 +219,7 @@ void writeHtmlPdf(const QString& path, const QString& html, const std::vector<Ht
 }
 
 QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images) {
+    std::vector<QString> data(images.size()); // each picture encoded once, when first used
     QString out;
     qsizetype done = 0;
     forEachAttribute(html, [&](QStringView name, qsizetype from, qsizetype to, bool quoted) {
@@ -227,14 +232,21 @@ QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images) 
         if (image == images.end()) {
             return;
         }
-        QByteArray png;
-        QBuffer buffer(&png);
-        buffer.open(QIODevice::WriteOnly);
-        image->second.save(&buffer, "PNG");
-        const QString data =
-            QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
+        QString& url64 = data[static_cast<std::size_t>(image - images.begin())];
+        if (url64.isEmpty()) {
+            QByteArray png;
+            QBuffer buffer(&png);
+            buffer.open(QIODevice::WriteOnly);
+            image->second.save(&buffer, "PNG");
+            url64 = QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
+        }
+        if (out.size() + (from - done) + url64.size() + 2 > kMaxHtmlSize) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the sheet comes to more than {} MB with its pictures",
+                                    kMaxHtmlSize >> 20));
+        }
         out += QStringView(html).sliced(done, from - done);
-        out += quoted ? data : QLatin1Char('"') + data + QLatin1Char('"');
+        out += quoted ? url64 : QLatin1Char('"') + url64 + QLatin1Char('"');
         done = to;
     });
     return out + QStringView(html).sliced(done);

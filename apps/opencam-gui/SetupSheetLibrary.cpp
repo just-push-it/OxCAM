@@ -22,10 +22,11 @@ std::string pathText(const std::filesystem::path& p) {
 }
 
 /// The user's generators as load() takes them, with the sentence of each file it leaves out.
-std::vector<post::SheetFile> loadFolder(std::vector<std::string>& problems) {
+std::vector<post::SheetFile> loadFolder(std::vector<std::string>& problems,
+                                        CancelToken* cancel = nullptr) {
     try {
         std::vector<post::SheetFile> files =
-            post::loadSheetFolder(SetupSheetLibrary::folder(), &problems);
+            post::loadSheetFolder(SetupSheetLibrary::folder(), &problems, cancel);
         post::dropBuiltinSheetIds(files, &problems);
         return files;
     } catch (const Error& e) {
@@ -49,7 +50,8 @@ std::filesystem::path SetupSheetLibrary::folder() {
     return path;
 }
 
-std::vector<SetupSheetLibrary::Entry> SetupSheetLibrary::load(std::vector<std::string>* problems) {
+std::vector<SetupSheetLibrary::Entry> SetupSheetLibrary::load(std::vector<std::string>* problems,
+                                                              CancelToken* cancel) {
     std::vector<Entry> out;
     try {
         for (const std::string& id : post::builtinSheetGeneratorIds()) {
@@ -61,7 +63,7 @@ std::vector<SetupSheetLibrary::Entry> SetupSheetLibrary::load(std::vector<std::s
         }
     }
     std::vector<std::string> found;
-    std::vector<post::SheetFile> files = loadFolder(found);
+    std::vector<post::SheetFile> files = loadFolder(found, cancel);
     if (problems) {
         problems->insert(problems->end(), found.begin(), found.end());
     }

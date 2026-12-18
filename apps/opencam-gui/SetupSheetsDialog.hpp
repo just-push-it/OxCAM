@@ -30,6 +30,7 @@ private:
     struct Row {
         std::optional<post::SheetGenerator> generator;
         std::filesystem::path file; ///< Empty for built-in generators.
+        std::string source;         ///< The file's bytes when listed (a user file).
         std::string error;
     };
 

@@ -9,12 +9,16 @@
 #include "SetupSheetsDialog.hpp"
 #include "probes/Probes.hpp"
 
+#include <ocam/foundation/Cancel.hpp>
 #include <ocam/post/SheetGenerator.hpp>
 
 #include <QApplication>
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QMessageBox>
+#include <QRandomGenerator>
+#include <QTimer>
 #include <QUrl>
 #include <cstdio>
 #include <exception>
@@ -100,6 +104,28 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
                "&hyphen; is not an ASCII hyphen");
     }
 
+    // A picture used again and again has a limit in all as well.
+    {
+        QImage noise(2048, 2048, QImage::Format_RGB32);
+        for (int y = 0; y < noise.height(); ++y) {
+            auto* line = reinterpret_cast<quint32*>(noise.scanLine(y));
+            for (int x = 0; x < noise.width(); ++x) {
+                line[x] = QRandomGenerator::global()->generate() | 0xff000000u;
+            }
+        }
+        QString page;
+        for (int i = 0; i < 40; ++i) {
+            page += QStringLiteral("<img src=\"oxcam-picture:0\">");
+        }
+        bool refused = false;
+        try {
+            (void)withDataUrls(page, {{QUrl(QStringLiteral("oxcam-picture:0")), noise}});
+        } catch (const std::exception&) {
+            refused = true;
+        }
+        expect(refused, "a sheet over the size limit with its pictures is refused");
+    }
+
     const QString htmlPath = QDir(dir).filePath(QStringLiteral("setup-sheet.html"));
     expect(writeSetupSheet(&window, doc, generator, htmlPath, true, warnings), "HTML written");
     QFile html(htmlPath);
@@ -115,6 +141,35 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
     expect(warnings.empty(), "no warnings");
     for (const std::string& w : warnings) {
         std::printf("  warning: %s\n", w.c_str());
+    }
+    // The pictures of a sheet have a limit in all, not only each one: 5 of 4096 x 4096 pass it.
+    {
+        CancelToken cancel;
+        const post::SheetGenerator large = post::SheetGenerator::load(R"js(
+export const manifest = { id: "large", name: "Large", version: "1", engine: 1 };
+import { picture } from "oxcam:sheet";
+export default (sheet) => {
+  for (let i = 0; i < 5; ++i)
+    picture({ setup: sheet.setups[0].id, view: "iso", width: 4096 - i, height: 4096 });
+  return "";
+};
+)js",
+                                                                      "large.js", cancel);
+        QString said;
+        QTimer closer; // the warning comes after the progress dialog: wait for it
+        closer.setInterval(100);
+        QObject::connect(&closer, &QTimer::timeout, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                said = box->text();
+                box->close();
+            }
+        });
+        closer.start();
+        std::vector<std::string> none;
+        const bool written = writeSetupSheet(
+            &window, doc, large, QDir(dir).filePath(QStringLiteral("large.pdf")), false, none);
+        expect(!written && said.contains(QStringLiteral("megapixels")),
+               "pictures over the limit in all are refused");
     }
     // Libraries > Setup Sheets, for pull requests' pictures.
     {

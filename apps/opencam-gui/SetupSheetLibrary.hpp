@@ -29,7 +29,9 @@ public:
         bool builtin = false;
     };
     /// The built-in generators, then the user's that load (their problems in `problems`).
-    static std::vector<Entry> load(std::vector<std::string>* problems = nullptr);
+    /// Cancelling `cancel` leaves out the user's generators not loaded yet.
+    static std::vector<Entry> load(std::vector<std::string>* problems = nullptr,
+                                   CancelToken* cancel = nullptr);
 
     /// One file of the user's folder, whether it loads or not.
     struct File {

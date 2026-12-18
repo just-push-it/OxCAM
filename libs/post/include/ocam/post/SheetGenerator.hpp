@@ -94,9 +94,11 @@ struct SheetFile {
 
 /// Every *.js file in `folder` (not its subfolders) that loads as a generator, ordered by
 /// manifest id; the rest as for loadPostFolder (PostFolder.hpp): a problem sentence each, or an
-/// Error(Io) without `problems`. A missing folder is an Error(Io) naming it.
+/// Error(Io) without `problems`. A missing folder is an Error(Io) naming it. Cancelling
+/// `cancel` stops the generator loading and leaves the rest out.
 std::vector<SheetFile> loadSheetFolder(const std::filesystem::path& folder,
-                                       std::vector<std::string>* problems = nullptr);
+                                       std::vector<std::string>* problems = nullptr,
+                                       CancelToken* cancel = nullptr);
 
 /// Takes the generators whose id is a built-in generator's out of `generators`, each with a
 /// sentence in `problems`: built-in ids are reserved.

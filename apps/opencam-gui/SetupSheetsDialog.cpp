@@ -6,6 +6,7 @@
 #include "PostLibrary.hpp"
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Json.hpp>
 
 #include <QDesktopServices>
 #include <QDialogButtonBox>
@@ -90,12 +91,13 @@ void SetupSheetsDialog::reload(const std::filesystem::path& select) {
     std::vector<std::string> problems;
     for (SetupSheetLibrary::Entry& e : SetupSheetLibrary::load(&problems)) {
         if (e.builtin) {
-            rows_.push_back({std::move(e.generator), {}, {}});
+            rows_.push_back({std::move(e.generator), {}, {}, {}});
         }
     }
     const std::size_t builtins = rows_.size();
     for (SetupSheetLibrary::File& f : SetupSheetLibrary::scan()) {
-        rows_.push_back({std::move(f.generator), std::move(f.file), std::move(f.error)});
+        rows_.push_back(
+            {std::move(f.generator), std::move(f.file), std::move(f.source), std::move(f.error)});
     }
 
     list_->clear();
@@ -171,6 +173,9 @@ void SetupSheetsDialog::copySelected() {
         const std::filesystem::path edited = row->file; // reload() replaces the rows
         reload(edited); // as it is now: it may have been edited outside
         row = selected();
+        if (!row || row->file != edited) {
+            return; // it is gone: not another one in its place
+        }
     }
     if (!row || !row->generator) {
         return;
@@ -184,8 +189,8 @@ void SetupSheetsDialog::copySelected() {
         return;
     }
     try {
-        const std::filesystem::path file = SetupSheetLibrary::writeCopy(
-            row->generator->source(), SetupSheetLibrary::copyId(m.id), name.toStdString());
+        const std::filesystem::path file =
+            SetupSheetLibrary::writeCopy(row->generator->source(), m.id, name.toStdString());
         reload(file);
     } catch (const std::exception& e) {
         QMessageBox::warning(this, tr("Copy Setup Sheet"), QString::fromUtf8(e.what()));
@@ -198,10 +203,27 @@ void SetupSheetsDialog::deleteSelected() {
         return;
     }
     const std::filesystem::path file = row->file;
+    const std::string listed = row->source;
     const QString fileName = pathText(file.filename());
+    // The file the user chose, not one put at its path since it was listed.
+    const auto unchanged = [&] {
+        try {
+            if (readFileBytes(file) == listed) {
+                return true;
+            }
+        } catch (const Error&) {
+        }
+        QMessageBox::warning(this, tr("Delete Setup Sheet"),
+                             tr("%1 has changed since it was listed.").arg(fileName));
+        reload(file);
+        return false;
+    };
     if (QMessageBox::question(
             this, tr("Delete Setup Sheet"), tr("Move %1 to the trash?").arg(fileName),
             QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) {
+        return;
+    }
+    if (!unchanged()) {
         return;
     }
     QString why;
@@ -212,6 +234,9 @@ void SetupSheetsDialog::deleteSelected() {
                                      .arg(fileName, why),
                                  QMessageBox::Yes | QMessageBox::Cancel,
                                  QMessageBox::Cancel) == QMessageBox::Yes) {
+            if (!unchanged()) {
+                return;
+            }
             std::error_code ec;
             if (!std::filesystem::remove(file, ec)) {
                 QMessageBox::warning(this, tr("Delete Setup Sheet"), qs(ec.message()));
