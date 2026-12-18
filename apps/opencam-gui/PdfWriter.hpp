@@ -34,8 +34,9 @@ using HtmlImage = std::pair<QUrl, QImage>;
 void writeHtmlPdf(const QString& path, const QString& html, const std::vector<HtmlImage>& images,
                   const PdfPage& page);
 
-/// `html` with each image's URL replaced by a data: URL of its PNG, so the file stands alone.
-/// Longer URLs first, so that one URL that starts another does not replace part of it.
-QString withDataUrls(QString html, const std::vector<HtmlImage>& images);
+/// `html` with each src attribute that names one of the images (its character references decoded,
+/// as a browser reads it) replaced by a data: URL of its PNG, so the file stands alone. Text and
+/// other attributes are left as they are.
+QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images);
 
 } // namespace ocam::gui

@@ -72,6 +72,20 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
         expect(written && !bytes.contains("/Width 37"), "an image of a file is not in the PDF");
     }
 
+    // Only the images' src attributes become data: URLs, read as a browser reads them.
+    {
+        QImage one(3, 3, QImage::Format_RGB32);
+        one.fill(Qt::green);
+        const QString out = withDataUrls(
+            QStringLiteral("<p>Part oxcam-picture:0</p><img src=\"oxcam-picture&#58;0\">"
+                           "<IMG SRC='oxcam-picture:0'>"),
+            {{QUrl(QStringLiteral("oxcam-picture:0")), one}});
+        expect(out.startsWith(QStringLiteral("<p>Part oxcam-picture:0</p>")),
+               "text that reads like a picture's URL is kept");
+        expect(out.count(QStringLiteral("data:image/png;base64,")) == 2,
+               "every src of a picture, encoded or not, has its data");
+    }
+
     const QString htmlPath = QDir(dir).filePath(QStringLiteral("setup-sheet.html"));
     expect(writeSetupSheet(&window, doc, generator, htmlPath, true, warnings), "HTML written");
     QFile html(htmlPath);

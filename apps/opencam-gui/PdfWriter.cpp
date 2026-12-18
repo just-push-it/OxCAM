@@ -11,6 +11,7 @@
 #include <QLocale>
 #include <QMarginsF>
 #include <QPdfWriter>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QTextDocument>
 #include <QVariant>
@@ -81,23 +82,37 @@ void writeHtmlPdf(const QString& path, const QString& html, const std::vector<Ht
     }
 }
 
-QString withDataUrls(QString html, const std::vector<HtmlImage>& images) {
-    std::vector<const HtmlImage*> order;
-    for (const HtmlImage& image : images) {
-        order.push_back(&image);
-    }
-    std::ranges::sort(order, [](const HtmlImage* a, const HtmlImage* b) {
-        return a->first.toString().size() > b->first.toString().size();
-    });
-    for (const HtmlImage* image : order) {
+QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images) {
+    // Each src attribute of a tag, its value quoted or not.
+    static const QRegularExpression src(
+        QStringLiteral(R"((<[^>]*?\ssrc\s*=\s*)("[^"]*"|'[^']*'|[^\s>"']+))"),
+        QRegularExpression::CaseInsensitiveOption);
+    QString out;
+    qsizetype done = 0;
+    for (const QRegularExpressionMatch& m : src.globalMatch(html)) {
+        QString value = m.captured(2);
+        if (value.startsWith(QLatin1Char('"')) || value.startsWith(QLatin1Char('\''))) {
+            value = value.mid(1, value.size() - 2);
+        }
+        // The URL as a browser reads it: its character references decoded.
+        QTextDocument decoder;
+        decoder.setHtml(QStringLiteral("<p>%1</p>").arg(value));
+        const QString url = decoder.toPlainText();
+        const auto image = std::ranges::find_if(
+            images, [&](const HtmlImage& i) { return i.first.toString() == url; });
+        if (image == images.end()) {
+            continue;
+        }
         QByteArray png;
         QBuffer buffer(&png);
         buffer.open(QIODevice::WriteOnly);
         image->second.save(&buffer, "PNG");
-        html.replace(image->first.toString(), QStringLiteral("data:image/png;base64,") +
-                                                  QString::fromLatin1(png.toBase64()));
+        out += html.mid(done, m.capturedEnd(1) - done);
+        out += QStringLiteral("\"data:image/png;base64,") + QString::fromLatin1(png.toBase64()) +
+               QLatin1Char('"');
+        done = m.capturedEnd(2);
     }
-    return html;
+    return out + html.mid(done);
 }
 
 } // namespace ocam::gui
