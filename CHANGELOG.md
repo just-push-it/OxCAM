@@ -46,6 +46,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Projects are saved as version 4 (#344). OxCAM 0.4.0 and older refuse one as made by a newer
+  version, where they reported a schema error about the fields added since. Version 3 projects,
+  saved by 0.4.0 or by later builds, open as before
 - Posting a setup whose toolpaths are ready no longer generates them all again, nor those of
   later setups or the simulation. The setup's post and its option values, program and operation
   options both, are read only when posting and are no longer part of what decides whether a
