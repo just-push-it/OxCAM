@@ -2,7 +2,7 @@
 
 - **Status:** implemented (all eight steps: the engine, the output library, NC program version
   2, the JavaScript built-in posts, the switch-over, declarations in lowering, post choice and
-  options, the documentation in docs/posts)
+  options, the documentation in docs/user/posts)
 - **Module:** libs/post (engine, output library, lowering by declarations), libs/document
   (`lowerSetup`, post choice and options), data/posts, apps (GUI, CLI), bindings/python
 - **Patent gate:** not applicable (no machining algorithm). Arc linearization uses the sagitta
@@ -349,7 +349,7 @@ when the post takes any (per type from step 6), and the multi-axis mode.
 | CLI | `--post <id or file.js>` (default: the setup's post, `document::postFor`; its option values, which `--option` overrides), `--option name=value` (repeatable; `true`, `false`, numbers, else text), `--ir` writes NC program v2; `--verify` back-plots with the dialect the post declares (`fanuc-mill`, `fanuc-lathe`; a post declaring none cannot be verified) within `--tolerance` mm (default 0.0015, three decimals). |
 | Python | `Document.post(setup, post=None, machine=None, options=None)` runs the setup's post with its option values (`options` overrides program values), a built-in post by id or a post file (`*.js`); `oxcam.builtin_posts()` lists the ids; `Document.nc_program()` returns v2. Removes `oxcam.post.Post`, `format_program` and `examples/python/custom_post.py`. |
 | Packaging | `quickjs-ng` in `vcpkg.json`, and in `THIRD_PARTY_NOTICES.md` with both of its licences (MIT, Unicode-3.0); `data/posts/*.js` install with `data/`. |
-| Docs | `docs/posts/` rewritten for JavaScript posts, with an example post in `examples/posts/`. |
+| Docs | `docs/user/posts/` rewritten for JavaScript posts, with an example post in `examples/posts/`. |
 
 ### Order of work
 
@@ -364,10 +364,10 @@ when the post takes any (per type from step 6), and the multi-axis mode.
    `Formatter` and the Python post class.
 6. Declarations in lowering (arc planes, helical, tolerance, per-type cycles).
 7. Post choice, options and project copies; machine format version 6.
-8. Rewrite `docs/posts/`, add the example post.
+8. Rewrite `docs/user/posts/`, add the example post.
 9. (Added after step 8.) A fourth built-in post, `haas-classic-mill.js`: Haas-style controls
    without tool centre point control, 3-, 4- and 5-axis (trunnion) machine positions, on
-   `FanucMill` ([docs/posts/haas-classic-mill.md](../posts/haas-classic-mill.md)). The
+   `FanucMill` ([docs/user/posts/haas-classic-mill.md](../user/posts/haas-classic-mill.md)). The
    back-plot learns what its output uses: a dwell `P` with a decimal point is in seconds
    (without one, milliseconds as before), `G53` blocks are machine positions like `G28` (not
    modelled), and `G154` and `G187` move nothing. `compareBackplot` accepts a rapid written

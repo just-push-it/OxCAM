@@ -8,8 +8,8 @@ Hickory and the other CNC12 controls), for anyone running one:
 - `centroid-cnc12-lathe`: 2-axis lathes, X as a diameter (or a radius), with the C axis on and
   off; a driven tool needs your machine's codes.
 
-Sources: [data/posts/centroid-cnc12-mill.js](../../data/posts/centroid-cnc12-mill.js) and
-[data/posts/centroid-cnc12-lathe.js](../../data/posts/centroid-cnc12-lathe.js), on
+Sources: [data/posts/centroid-cnc12-mill.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/centroid-cnc12-mill.js) and
+[data/posts/centroid-cnc12-lathe.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/centroid-cnc12-lathe.js), on
 [`FanucMill` and `FanucLathe`](fanuc-base.md): CNC12's G-code is Fanuc-like, and the posts change
 what differs.
 
@@ -20,7 +20,7 @@ for.
 
 The posts' syntax comes only from Centroid's two operator's manuals, as downloaded from
 centroidcnc.com in December 2026 (syntax facts only, paraphrased;
-[IP policy](../ip/IP-POLICY.md)). No post processor, Centroid's or anyone else's, was used.
+[IP policy](https://github.com/just-push-it/OxCAM/blob/main/docs/ip/IP-POLICY.md)). No post processor, Centroid's or anyone else's, was used.
 
 - [MM] *Centroid CNC12 Mill Operator's Manual* (`centroid-cnc12-mill-operator-manual.pdf`).
 - [LM] *Centroid CNC12 Lathe Operator's Manual* (`centroid-cnc12-lathe-operator-manual.pdf`).

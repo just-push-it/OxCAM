@@ -7,7 +7,7 @@
   manuals (syntax facts only).
 - **Author(s):** OxCAM contributors
 
-User documentation of post configurations: [docs/posts](../posts/README.md).
+User documentation of post configurations: [docs/user/posts](../user/posts/README.md).
 
 ## Problem
 

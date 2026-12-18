@@ -129,7 +129,7 @@ Raw code of [G-code inserts](nc-program.md#g-code-inserts) is not read: it is th
 
 The built-in posts are the `*.js` files of the `posts` folder of OxCAM's data folder: an installed
 OxCAM's `share/oxcam` (next to its `bin`), or a build tree's `share/oxcam`, which the build copies
-from the source [data/](../../data). Nothing about them is compiled in: in an installed OxCAM,
+from the source [data/](https://github.com/just-push-it/OxCAM/tree/main/data). Nothing about them is compiled in: in an installed OxCAM,
 adding a file to `share/oxcam/posts` adds a built-in post and deleting one takes it away. In a
 build tree, add or remove the file in the source `data/posts` and build again: the build makes
 its `share/oxcam` the same as `data/`, so a file changed or added only there is lost. A post's id is its manifest's `id` (the built-in files
@@ -215,7 +215,7 @@ Each run evaluates the module afresh: nothing carries over between runs.
 
 1. **Start from a copy**: in **Libraries > Posts**, *Copy to My Posts* on a built-in post, or
    *New Post* for the Fanuc-style mill or lathe base ([managing posts](README.md#managing-posts)).
-   Or copy [examples/posts/example-vmc.js](../../examples/posts/example-vmc.js) and give it its
+   Or copy [examples/posts/example-vmc.js](https://github.com/just-push-it/OxCAM/blob/main/examples/posts/example-vmc.js) and give it its
    own `id` and `name`.
 2. **Set the manifest** from your control's manual: the machines, the canned cycles it has,
    the arc planes, whether it has tool centre point control.

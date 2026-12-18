@@ -64,6 +64,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   a dialog. The editor holds the name alone (not an operation's time or a setup's total), all
   of it selected; Enter or clicking away renames it as one undo step, Esc leaves it as it was.
   A double-click no longer renames a folder: it expands and collapses it, as on other lines.
+- **User documentation site** (#310), on GitHub Pages and written in `docs/user`: getting
+  started, formulas and variables (the syntax, the `#` list, project variables and every
+  built-in variable) and the post processor pages, which moved from `docs/posts` to
+  `docs/user/posts`
 - **Project variables for formulas** (#302). A project keeps its own variables, a name and a
   value each, that its operations' formulas use like the built-in ones (`#wall * 2`), listed by
   `#` with their values. Press Enter on a formula with a variable the project does not have, and

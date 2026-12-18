@@ -29,7 +29,7 @@ std::vector<PostFile> loadPostFolder(const std::filesystem::path& folder,
 
 /// Takes the posts whose id is a built-in post's out of `posts`, each with a sentence in
 /// `problems`: built-in ids are reserved, and a user's post never replaces a built-in one
-/// (docs/posts/writing-posts.md).
+/// (docs/user/posts/writing-posts.md).
 void dropBuiltinIds(std::vector<PostFile>& posts, std::vector<std::string>* problems);
 
 } // namespace ocam::post
