@@ -417,15 +417,15 @@ TEST_CASE("a continuous rotary axis, and limits of +-9999 read as one (#328)",
 
     // Version 19 files (frozen): +-9999 becomes continuous, other limits stay.
     const auto frozen = [](const char* name) {
-        return std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/machine-v19" / name;
+        return std::filesystem::path(OCAM_SOURCE_DIR) / "tests/unit/machine/data" / name;
     };
-    const Machine endless = loadMachine(frozen("four-axis-continuous.json"));
+    const Machine endless = loadMachine(frozen("machine-v19-four-axis-continuous.json"));
     REQUIRE(endless.axis("A"));
     CHECK(endless.axis("A")->continuous);
     CHECK_FALSE(endless.axis("X")->continuous);
     CHECK(endless.axis("X")->min == -400.0);
     CHECK(endless.validate().empty());
-    const Machine limited = loadMachine(frozen("four-axis-limited.json"));
+    const Machine limited = loadMachine(frozen("machine-v19-four-axis-limited.json"));
     REQUIRE(limited.axis("A"));
     CHECK_FALSE(limited.axis("A")->continuous);
     CHECK(limited.axis("A")->min == -180.0);
