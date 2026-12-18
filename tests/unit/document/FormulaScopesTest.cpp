@@ -301,3 +301,34 @@ TEST_CASE("a model renamed never hands its variables' name to another",
     const Project loaded = projectFromJson(toJson(doc.project()));
     CHECK(loaded.models.back().variableName == "plate_2");
 }
+
+TEST_CASE("values that do not settle keep theirs from before the edit, and so do the operations "
+          "that cannot be evaluated with them",
+          "[document][formula][scopes]") {
+    ScopeProject f;
+    REQUIRE(f.setup().originFrom); // the WCS at the stock's top: its top offset moves it
+    (void)cmd::run(f.doc, "variable.add", Json{{"name", "gain"}, {"value", "0"}});
+    (void)cmd::run(f.doc, "variable.add", Json{{"name", "threshold"}, {"value", "0"}});
+    // The part's top is the top offset below the WCS: with a gain, each pass adds to it.
+    (void)cmd::run(f.doc, "setup.set",
+                   Json{{"setup", f.setupId.toString()},
+                        {"formulas", {{"stock_offset_top", "1 + #gain * (1 - #part_max_z)"}}}});
+    (void)cmd::run(
+        f.doc, "operation.set",
+        Json{{"operation", "Drill"}, {"formulas", {{"dwell", "#stock_offset_top - #threshold"}}}});
+    REQUIRE_THAT(f.setup().stock.offsetTop, WithinAbs(1.0, 1e-9));
+    REQUIRE_THAT(f.dwell(), WithinAbs(1.0, 1e-9));
+
+    // Both at once: the offset does not settle (3, 5, 7...), so it keeps 1; the dwell, which the
+    // passes gave 3 and more, cannot be evaluated with it (1 - 2 is below 0): it keeps 1 too.
+    ::ocam::test::edit(f.doc).modify("both", [](Project& p) {
+        for (ProjectVariable& v : p.variables) {
+            v.value = v.name == "gain" ? "1" : "2";
+        }
+    });
+    CHECK_THAT(f.setup().stock.offsetTop, WithinAbs(1.0, 1e-9));
+    CHECK_THAT(f.dwell(), WithinAbs(1.0, 1e-9));
+    const FormulaGeometry geometry = formulaGeometry(f.doc);
+    CHECK_FALSE(setupFormulaProblems(f.doc.project(), f.setup(), geometry).empty());
+    CHECK_FALSE(operationFormulaProblems(f.doc.project(), f.drill(), true, geometry).empty());
+}

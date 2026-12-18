@@ -1678,6 +1678,16 @@ std::optional<double> operationFieldValue(const Project& project, const Operatio
     return fieldValue(contextOf(project, op), op, field, project.displayUnit);
 }
 
+bool setOperationFieldValue(const Project& project, Operation& op, const OperationField& field,
+                            double value) {
+    try {
+        storeField(contextOf(project, op), op, field, value, project.displayUnit);
+        return true;
+    } catch (const Error&) {
+        return false;
+    }
+}
+
 std::vector<FormulaVariable> operationVariables(const Project& project, const Operation& op,
                                                 const FormulaGeometry& geometry) {
     return variablesOf(contextOf(project, op, &geometry), op, project.displayUnit);

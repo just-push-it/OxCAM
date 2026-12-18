@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -495,8 +496,12 @@ void Document::keepFailedValues(Project& next, bool settled,
             return !p.operation && p.setup == setup && p.problem.field == key;
         });
     };
+    // Values as plain numbers, NaN for none (an optional copied here trips GCC's
+    // maybe-uninitialized); two differ when both are set and apart.
+    constexpr double none = std::numeric_limits<double>::quiet_NaN();
     const auto differ = [](double a, double b) {
-        return std::abs(a - b) > 1e-9 * std::max(1.0, std::abs(a));
+        return !std::isnan(a) && !std::isnan(b) &&
+               std::abs(a - b) > 1e-9 * std::max(1.0, std::abs(a));
     };
     bool kept = false;
     for (Setup& setup : next.setups) {
@@ -511,27 +516,45 @@ void Document::keepFailedValues(Project& next, bool settled,
             if (!field || !before) {
                 continue;
             }
-            const std::optional<double> now = setupFieldValue(next, setup, *field);
-            const std::optional<double> stored = setupFieldValue(project_, *was, *before);
-            const std::optional<double> then =
-                moved ? setupFieldValue(again, *moved, *field) : std::nullopt;
-            const bool unsettled = now && then && differ(*now, *then);
-            if ((unsettled || failed(setup.id, key)) && now && stored && differ(*now, *stored)) {
-                kept = setSetupFieldValue(next, setup, *field, *stored) || kept;
+            const double now = setupFieldValue(next, setup, *field).value_or(none);
+            const double stored = setupFieldValue(project_, *was, *before).value_or(none);
+            const double then =
+                moved ? setupFieldValue(again, *moved, *field).value_or(none) : none;
+            if ((differ(now, then) || failed(setup.id, key)) && differ(now, stored)) {
+                kept = setSetupFieldValue(next, setup, *field, stored) || kept;
             }
         }
     }
+    // The operations read the values kept, not the estimates they were evaluated with.
+    std::vector<ProjectFormulaProblem> failedOps;
     if (kept) {
         keepWcsOrigins(next);
-        // The operations read the values kept, not the estimates they were evaluated with.
         std::swap(project_, next);
         try {
-            (void)applyOperationFormulas(project_, formulaGeometry(*this));
+            failedOps = applyOperationFormulas(project_, formulaGeometry(*this));
         } catch (...) {
             std::swap(project_, next);
             throw;
         }
         std::swap(project_, next);
+    } else {
+        std::copy_if(problems.begin(), problems.end(), std::back_inserter(failedOps),
+                     [](const ProjectFormulaProblem& p) { return p.operation.has_value(); });
+    }
+    // An operation value that cannot be evaluated after them keeps its value from before the
+    // edit too, not the one an earlier pass's estimate gave it.
+    for (const ProjectFormulaProblem& p : failedOps) {
+        Operation* op = p.operation ? next.findOperation(*p.operation) : nullptr;
+        const Operation* was = p.operation ? project_.findOperation(*p.operation) : nullptr;
+        const auto field = op ? findOperationField(next, *op, p.problem.field) : std::nullopt;
+        const auto before =
+            field && was ? findOperationField(project_, *was, p.problem.field) : std::nullopt;
+        const double stored =
+            before ? operationFieldValue(project_, *was, *before).value_or(none) : none;
+        const double now = field ? operationFieldValue(next, *op, *field).value_or(none) : none;
+        if (differ(now, stored)) {
+            (void)setOperationFieldValue(next, *op, *field, stored);
+        }
     }
 }
 

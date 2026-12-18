@@ -103,7 +103,8 @@ does not settle: it depends on the WCS origin, which depends on it") and keeps t
 before the change, as any formula that cannot be evaluated does: an evaluation of the stored
 project that gives another value than the stored one is such a problem. So does a value an
 earlier pass wrote whose formula fails at a later one; the operations are then evaluated again
-with the values kept. Opening a project settles its formulas the same way, the saved values
+with the values kept. An operation value whose formula cannot be evaluated after the passes keeps
+its value from before the edit as well, not one an earlier pass gave it. Opening a project settles its formulas the same way, the saved values
 kept where they do not.
 
 **Recomputed.** As DL-0120: after every change, in the same undo step, and when a project is

@@ -83,6 +83,9 @@ std::optional<OperationField> findOperationField(const Project& project, const O
 /// none (a cutting value without a preset).
 std::optional<double> operationFieldValue(const Project& project, const Operation& op,
                                           const OperationField& field);
+/// Sets an operation field to `value`, as its editor shows it; false when it cannot be stored.
+bool setOperationFieldValue(const Project& project, Operation& op, const OperationField& field,
+                            double value);
 
 /// The variables an operation's formulas can use, with their current values in the project's
 /// display unit: the tool's (tooling::toolVariables), the cutting values after the preset and the
