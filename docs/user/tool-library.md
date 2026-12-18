@@ -178,7 +178,7 @@ libraries that fit the tool and copies the one you choose into the project.
 The **Holders** tab lists the library's holders with **Name**, **Holds**, **Ø**, **Length** and
 the number of **Tools** that use each. The search field above the list matches the name, vendor,
 part number, comment and ISO designation; **Duplicate**, **Delete** and **Copy to Project** act
-on the holders it shows. **New Holder** adds:
+on the selected holders among those it shows. **New Holder** adds:
 
 - **Turning: square shank (ISO 5608)** and **Turning: boring bar (ISO 5609)**, set by their ISO
   designation;
