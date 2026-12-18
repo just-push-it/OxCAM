@@ -2327,6 +2327,11 @@ QString ProjectTreeProbe::itemToolTip(int kind, const Uuid& id) const {
     return item ? item->toolTip(0) : QString();
 }
 
+QLineEdit* ProjectTreeProbe::nameEditor(int kind, const Uuid& id) const {
+    QTreeWidgetItem* item = t_.findItem({static_cast<Selection::Kind>(kind), id, {}});
+    return item ? qobject_cast<QLineEdit*>(t_.itemWidget(item, 0)) : nullptr;
+}
+
 void ToolLibraryDialogProbe::clickHeader(int column) {
     QHeaderView* header = d_.table_->horizontalHeader();
     const QPoint point(header->sectionViewportPosition(column) + header->sectionSize(column) / 2,

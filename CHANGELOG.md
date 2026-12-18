@@ -63,6 +63,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   vendor, part number, comment or ISO designation has the text in it, in any case. Delete,
   Duplicate and Copy to Project act on the holders shown; a new or imported holder is shown and
   selected even when the search does not match it.
+- **Rename in the project tree** (#322). F2 or Rename edits the name of the project, a model, a
+  setup, a folder, an operation or a sketch in its line, as a file manager does, instead of in
+  a dialog. The editor holds the name alone (not an operation's time or a setup's total), all
+  of it selected; Enter or clicking away renames it as one undo step, Esc leaves it as it was.
+  A double-click no longer renames a folder: it expands and collapses it, as on other lines.
 - **User documentation site** (#310), on GitHub Pages and written in `docs/user`: getting
   started, formulas and variables (the syntax, the `#` list, project variables and every
   built-in variable) and the post processor pages, which moved from `docs/posts` to
