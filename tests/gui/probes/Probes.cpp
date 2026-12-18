@@ -783,6 +783,13 @@ void MachineLibraryDialogProbe::showModelSection() {
     }
 }
 
+void MachineLibraryDialogProbe::showAxesSection() {
+    if (d_.scroll_ && d_.axesBox_) {
+        d_.scroll_->ensureWidgetVisible(d_.axesBox_, 0, 0);
+        d_.scroll_->verticalScrollBar()->setValue(d_.axesBox_->y());
+    }
+}
+
 void MachineLibraryDialogProbe::selectPartByName(const std::string& name) {
     for (int r = 0; r < d_.parts_->rowCount(); ++r) {
         if (d_.parts_->item(r, 0) && ss(d_.parts_->item(r, 0)->text()) == name) {

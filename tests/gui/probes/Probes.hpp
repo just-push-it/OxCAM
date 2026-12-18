@@ -385,8 +385,9 @@ public:
     QImage snapshot();
     /// Puts a machine axis of the preview at `value` (mm or degrees).
     void jogPreview(const std::string& axis, double value);
-    /// Scrolls the editor to the machine model.
+    /// Scrolls the editor to the machine model, or to the axes.
     void showModelSection();
+    void showAxesSection();
     /// Selects a part or component row by name; the selected part's name; clicks the preview
     /// and returns the part selected.
     void selectPartByName(const std::string& name);

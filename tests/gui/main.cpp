@@ -329,6 +329,7 @@
 //   --machine <id>                  with --screenshot-machines: select this machine
 //   --jog <axis>=<value>            with --screenshot-machines: put a preview axis there (repeat)
 //   --show-model                    with --screenshot-machines: scroll to the machine model
+//   --show-axes                     with --screenshot-machines: scroll to the axes
 //   --select-part <name>            with --screenshot-machines: select a part (highlighted)
 //   --isolate                       with --select-part: show only it in the preview
 //   --pick-axis <axis>@<x>,<y>,<z>   with --screenshot-machines: pick a rotary axis on the round
@@ -8202,6 +8203,10 @@ int main(int argc, char** argv) {
         QStringLiteral("show-model"),
         QStringLiteral("With --screenshot-machines, scroll the editor to the machine model."));
     parser.addOption(showModel);
+    const QCommandLineOption showAxes(
+        QStringLiteral("show-axes"),
+        QStringLiteral("With --screenshot-machines, scroll the editor to the axes."));
+    parser.addOption(showAxes);
     const QCommandLineOption selectPart(
         QStringLiteral("select-part"),
         QStringLiteral("With --screenshot-machines, select the part <name>."),
@@ -9479,6 +9484,9 @@ int main(int argc, char** argv) {
             if (machines) {
                 if (parser.isSet(showModel)) {
                     MachineLibraryDialogProbe(*machines).showModelSection();
+                }
+                if (parser.isSet(showAxes)) {
+                    MachineLibraryDialogProbe(*machines).showAxesSection();
                 }
                 for (const QString& j : parser.values(jog)) {
                     const QStringList kv = j.split(QLatin1Char('='));
