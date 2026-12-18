@@ -496,7 +496,7 @@ Run run(const Scenario& s, double maxStayDown = 20.0, bool fullRetract = false,
     const double ae = s.stepoverRatio * s.toolDiameter;
     out.m = replay(out.tp, 5.0, touchable, reach, ext, r, engagementAngle(ae, r));
     out.m.seconds = seconds;
-    draw(s, "constant", out, material);
+    draw(s, direction == CutDirection::Both ? "both" : "constant", out, material);
     return out;
 }
 
