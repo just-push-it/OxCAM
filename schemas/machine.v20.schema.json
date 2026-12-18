@@ -197,6 +197,13 @@
               "continuous"
             ],
             "properties": {
+              "name": {
+                "enum": [
+                  "A",
+                  "B",
+                  "C"
+                ]
+              },
               "continuous": {
                 "const": true
               }

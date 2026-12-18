@@ -769,6 +769,7 @@ void MachineLibraryDialog::buildUi() {
                 max = 180.0;
             }
             setLimitCells(r, min, max, continuous);
+            rebuildJog(); // the Motion Preview's slider takes the axis's new range
         }
         markDirty();
     });

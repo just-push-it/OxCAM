@@ -15,6 +15,7 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <utility>
 
 namespace ocam::machine {
 namespace {
@@ -196,11 +197,12 @@ std::vector<IndexAngles> solutionsWithin(const Machine& machine, const Vec3& axi
     return out;
 }
 
-/// The whole turns that bring the rotating axis's positions from `lo` to `hi` [rad] within the
-/// limits of `range`, nearest to none; nullopt when no number of turns does.
-std::optional<int> turnsWithin(double lo, double hi, const Range& range) {
+/// The numbers of whole turns, least to most, that bring the rotating axis's positions from
+/// `lo` to `hi` [rad] within the limits of `range`: none on a continuous axis; nullopt when no
+/// number of turns does.
+std::optional<std::pair<int, int>> turnsWithin(double lo, double hi, const Range& range) {
     if (std::isinf(range.lo) || std::isinf(range.hi)) {
-        return 0; // continuous
+        return std::pair{0, 0}; // continuous
     }
     const double turn = 2.0 * kPi;
     const int least = static_cast<int>(std::ceil((range.lo - lo) / turn - 1e-9));
@@ -208,7 +210,54 @@ std::optional<int> turnsWithin(double lo, double hi, const Range& range) {
     if (least > most) {
         return std::nullopt;
     }
-    return std::clamp(0, least, most);
+    return std::pair{least, most};
+}
+
+/// Turns the rotating axis of `plan` by whole turns into `range` (#328). Each stretch between
+/// the clear rapids marked in `unwind` (where the table may turn whole turns, clear of the part)
+/// turns on its own: the first the fewest turns, each later one the turns that leave the table
+/// nearest where the stretch before it ended. False when a stretch fits in no number of turns;
+/// it is left as it is.
+bool fitTurns(RotaryPlan& plan, Kinematics k, const std::vector<char>& unwind, const Range& range) {
+    bool fits = true;
+    double before = 0.0; // where the stretch before ended
+    std::size_t begin = 0;
+    for (bool firstStretch = true;; firstStretch = false) {
+        // [begin, end) of plan.angles; the first stretch also holds the start.
+        std::size_t end = begin + (firstStretch ? 0 : 1);
+        while (end < plan.angles.size() && !(end < unwind.size() && unwind[end])) {
+            ++end;
+        }
+        double lo = firstStretch ? rotating(plan.start, k) : rotating(plan.angles[begin], k);
+        double hi = lo;
+        for (std::size_t i = begin; i < end; ++i) {
+            lo = std::min(lo, rotating(plan.angles[i], k));
+            hi = std::max(hi, rotating(plan.angles[i], k));
+        }
+        const auto turns = turnsWithin(lo, hi, range);
+        if (!turns) {
+            fits = false;
+        } else {
+            const auto [least, most] = *turns;
+            const int wanted = firstStretch
+                                   ? 0
+                                   : static_cast<int>(std::round(
+                                         (before - rotating(plan.angles[begin], k)) / (2.0 * kPi)));
+            const double by = 2.0 * kPi * std::clamp(wanted, least, most);
+            if (firstStretch) {
+                rotating(plan.start, k) += by;
+            }
+            for (std::size_t i = begin; i < end; ++i) {
+                rotating(plan.angles[i], k) += by;
+            }
+        }
+        before = end > 0 ? rotating(plan.angles[end - 1], k) : rotating(plan.start, k);
+        if (end >= plan.angles.size()) {
+            break;
+        }
+        begin = end;
+    }
+    return fits;
 }
 
 } // namespace
@@ -295,21 +344,7 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
             prev = next;
         }
         // Whole turns that bring the rotating axis within its limits, if any do.
-        double lo = rotating(plan.start, machine.kinematics);
-        double hi = lo;
-        for (const IndexAngles& a : plan.angles) {
-            lo = std::min(lo, rotating(a, machine.kinematics));
-            hi = std::max(hi, rotating(a, machine.kinematics));
-        }
-        const std::optional<int> turns = turnsWithin(lo, hi, rot);
-        if (turns && *turns != 0) {
-            const double by = 2.0 * kPi * *turns;
-            rotating(plan.start, machine.kinematics) += by;
-            for (IndexAngles& a : plan.angles) {
-                rotating(a, machine.kinematics) += by;
-            }
-        }
-        const bool fits = turns.has_value();
+        const bool fits = fitTurns(plan, machine.kinematics, unwind, rot);
         const bool better = first || plan.errors.size() < best.errors.size() ||
                             (plan.errors.size() == best.errors.size() &&
                              (fits != bestFits ? fits : travel < bestTravel - 1e-9));
@@ -582,11 +617,12 @@ SolveResult solveLivePolar(const Machine& machine, const toolpath::Toolpath& pat
             m.end = Vec3(m.end.head<2>().norm(), 0.0, m.end.z());
         }
     }
+    limits.rotary = std::move(motion);
     detail::applyLimits(machine, limits);
     result.errors = limits.errors;
     result.warnings = limits.warnings;
     result.path = std::move(out);
-    result.rotary = std::move(motion);
+    result.rotary = std::move(limits.rotary);
     return result;
 }
 

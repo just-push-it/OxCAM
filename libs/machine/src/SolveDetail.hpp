@@ -13,7 +13,8 @@ namespace ocam::machine::detail {
 
 /// Checks the motion span of `result.path` against the linear axis travel, and its spindle speed
 /// and feed rates against the machine limits, adding errors to `result`. It never changes a
-/// speed or feed (ADR-0004).
+/// speed or feed (ADR-0004). A rotary track (`result.rotary`) that fits a limited axis by whole
+/// turns is turned there; one that does not is refused (rotaryLimitErrors).
 void applyLimits(const Machine& machine, SolveResult& result);
 
 /// The positions of the rotary axes `axes` ("A", "AC", ...) from `start` through `angles` [rad]

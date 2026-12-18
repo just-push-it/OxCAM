@@ -622,6 +622,9 @@ const FormatSpec& machineFormat() {
                 return;
             }
             for (Json& a : doc["axes"]) {
+                if (!a.is_object()) {
+                    continue; // the schema refuses it
+                }
                 const std::string name = a.value("name", std::string());
                 const bool rotary = name == "A" || name == "B" || name == "C";
                 if (rotary && a.contains("min") && a.contains("max") && a["min"].is_number() &&
@@ -1333,6 +1336,35 @@ void detail::applyLimits(const Machine& machine, SolveResult& result) {
         }
     }
     if (result.rotary) {
+        // A track that fits by whole turns is turned there (#328); what still does not is refused.
+        RotaryMotion& r = *result.rotary;
+        for (const char letter : r.axes) {
+            const Axis* a = machine.axis(std::string(1, letter));
+            if (!a || a->continuous) {
+                continue;
+            }
+            const auto value = [letter](IndexAngles& q) -> double& {
+                return letter == 'A' ? q.a : letter == 'B' ? q.b : q.c;
+            };
+            double lo = value(r.start);
+            double hi = lo;
+            for (IndexAngles& q : r.angles) {
+                lo = std::min(lo, value(q));
+                hi = std::max(hi, value(q));
+            }
+            const double turn = 2.0 * kPi;
+            const int least =
+                static_cast<int>(std::ceil((a->min * kPi / 180.0 - lo) / turn - 1e-9));
+            const int most =
+                static_cast<int>(std::floor((a->max * kPi / 180.0 - hi) / turn + 1e-9));
+            if (least <= most && std::clamp(0, least, most) != 0) {
+                const double by = turn * std::clamp(0, least, most);
+                value(r.start) += by;
+                for (IndexAngles& q : r.angles) {
+                    value(q) += by;
+                }
+            }
+        }
         for (std::string& e : rotaryLimitErrors(machine, result.rotary->axes, result.rotary->start,
                                                 result.rotary->angles)) {
             result.errors.push_back(std::move(e));

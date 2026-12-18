@@ -440,6 +440,14 @@ TEST_CASE("a continuous rotary axis, and limits of +-9999 read as one (#328)",
     Json neither = doc;
     neither["axes"][3].erase("continuous");
     CHECK_THROWS_AS(machineFromJson(neither), Error);
+    Json linearDoc = doc;
+    linearDoc["axes"][0] = Json{{"name", "X"}, {"continuous", true}};
+    CHECK_THROWS_AS(machineFromJson(linearDoc), Error);
+    // An axis that is not an object, in an older file, is the schema's to refuse.
+    Json broken = doc;
+    broken["version"] = 19;
+    broken["axes"][1] = nullptr;
+    CHECK_THROWS_AS(machineFromJson(broken), Error);
     Machine linear = genericMill4A();
     linear.axes.front().continuous = true;
     CHECK_THAT(linear.validate().front(),

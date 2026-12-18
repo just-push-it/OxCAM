@@ -218,6 +218,60 @@ TEST_CASE("a limited rotary axis refuses a wrapped toolpath it cannot follow (#3
     for (const IndexAngles& q : earlier.rotary->angles) {
         CHECK(limited.axis("A")->within(q.a * 180.0 / kPi));
     }
+
+    // Out clear of the part at 270 degrees and on to 300: the table may turn whole turns on the
+    // way. Unwound towards 0 there, the two stretches together span 360 degrees, more than A
+    // -400 to -50 takes; each turned on its own, they fit: -360 to -90, then -90 to -60.
+    toolpath::Toolpath twice = wrapped(270);
+    twice.start = Vec3(0, 0, -100); // every rapid above it is clear
+    const auto move = [&](toolpath::MoveKind kind, int degrees, double radius) {
+        const double a = degToRad(degrees);
+        const Vec3 axis(0.0, std::sin(a), std::cos(a));
+        toolpath::Move m;
+        m.kind = kind;
+        m.feedClass = kind == toolpath::MoveKind::Rapid ? toolpath::FeedClass::Rapid
+                                                        : toolpath::FeedClass::Cut;
+        m.end = Vec3(27.0, 0, 0) + radius * axis;
+        m.axis = axis;
+        m.feedRate = kind == toolpath::MoveKind::Rapid ? 0.0 : 10.0;
+        twice.moves.push_back(m);
+    };
+    move(toolpath::MoveKind::Rapid, 270, 60.0);
+    move(toolpath::MoveKind::Rapid, 270, 20.0);
+    for (int k = 275; k <= 300; k += 5) {
+        move(toolpath::MoveKind::Linear, k, 20.0);
+    }
+    const SolveResult stretches = solve(limited, twice, Transform3::Identity(), SolveOptions{});
+    REQUIRE(stretches.ok());
+    CHECK_THAT(stretches.rotary->start.a, WithinAbs(-2.0 * kPi, 1e-9));
+    CHECK_THAT(stretches.rotary->angles.back().a, WithinAbs(degToRad(-60.0), 1e-9));
+    for (const IndexAngles& q : stretches.rotary->angles) {
+        CHECK(limited.axis("A")->within(q.a * 180.0 / kPi, 1e-6));
+    }
+}
+
+TEST_CASE("a lathe's live tool keeps a limited C within its limits (#328)",
+          "[machine][kinematics][rotary]") {
+    // Polar interpolation on the face, below the spindle's centre: C -90 degrees.
+    toolpath::Toolpath tp;
+    tp.live = true;
+    tp.liveAxes = toolpath::LiveAxes::Polar;
+    tp.start = Vec3(0, -10, 5);
+    toolpath::Move m;
+    m.kind = toolpath::MoveKind::Linear;
+    m.end = Vec3(0, -5, 5);
+    m.feedRate = 10.0;
+    tp.moves.push_back(m);
+    Machine lathe = genericLatheLive();
+    lathe.axes.push_back({"C", -180, 180, 0});
+    const SolveResult within = solve(lathe, tp, Transform3::Identity(), SolveOptions{});
+    REQUIRE(within.rotary);
+    CHECK(within.errors.empty());
+    CHECK_THAT(within.rotary->angles.back().c, WithinAbs(-0.5 * kPi, 1e-9));
+    lathe.axes.back() = {"C", 0, 90, 0};
+    const SolveResult refused = solve(lathe, tp, Transform3::Identity(), SolveOptions{});
+    REQUIRE(refused.errors.size() == 1);
+    CHECK_THAT(refused.errors.front(), ContainsSubstring("C reaches 270°"));
 }
 
 TEST_CASE("the rotary table unwinds on rapids clear above the part", "[machine][kinematics]") {

@@ -220,6 +220,10 @@ NcMachine machineFromJson(const Json& j) {
         machine::Axis axis;
         axis.name = a.at("name").get<std::string>();
         axis.continuous = a.value("continuous", false);
+        if (axis.continuous && (!axis.rotary() || a.contains("min") || a.contains("max"))) {
+            throw parseError("axis " + axis.name +
+                             ": only A, B and C can be continuous, and then without limits");
+        }
         axis.min = axis.continuous ? 0.0 : a.at("min").get<double>();
         axis.max = axis.continuous ? 0.0 : a.at("max").get<double>();
         m.axes.push_back(std::move(axis));
