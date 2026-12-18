@@ -78,12 +78,15 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
         one.fill(Qt::green);
         const QString out = withDataUrls(
             QStringLiteral("<p>Part oxcam-picture:0</p><img src=\"oxcam-picture&#58;0\">"
-                           "<IMG SRC='oxcam-picture:0'>"),
+                           "<IMG SRC='oxcam-picture:0'><img title=\"a>b\" src=oxcam-picture:0>"
+                           "<img alt=\"x src=oxcam-picture:0\" src=\"other.png\">"),
             {{QUrl(QStringLiteral("oxcam-picture:0")), one}});
         expect(out.startsWith(QStringLiteral("<p>Part oxcam-picture:0</p>")),
                "text that reads like a picture's URL is kept");
-        expect(out.count(QStringLiteral("data:image/png;base64,")) == 2,
+        expect(out.count(QStringLiteral("data:image/png;base64,")) == 3,
                "every src of a picture, encoded or not, has its data");
+        expect(out.contains(QStringLiteral("alt=\"x src=oxcam-picture:0\" src=\"other.png\"")),
+               "a value that reads like a src is kept");
     }
 
     const QString htmlPath = QDir(dir).filePath(QStringLiteral("setup-sheet.html"));

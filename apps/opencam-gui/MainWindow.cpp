@@ -2503,6 +2503,7 @@ PostsDialog::ProjectHooks MainWindow::postsHooks() {
 }
 
 void MainWindow::exportSetupSheet() {
+    panel_->commitTyping(); // a field still being typed in (the part) is on the sheet too
     const QString written = gui::exportSetupSheet(this, *doc_);
     if (!written.isEmpty()) {
         statusBar()->showMessage(tr("Exported %1").arg(QDir::toNativeSeparators(written)));

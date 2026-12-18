@@ -11,11 +11,12 @@
 #include <QLocale>
 #include <QMarginsF>
 #include <QPdfWriter>
-#include <QRegularExpression>
 #include <QSaveFile>
 #include <QTextDocument>
 #include <QVariant>
 #include <algorithm>
+#include <iterator>
+#include <utility>
 
 namespace ocam::gui {
 namespace {
@@ -39,6 +40,128 @@ protected:
         return blank;
     }
 };
+
+/// `text` with its character references decoded, as a browser reads an attribute's value: numeric
+/// ones (`&#58;`, `&#x3A;`) and the named ones a URL may spell its characters with.
+QString decodeReferences(QStringView text) {
+    static const std::pair<const char16_t*, char16_t> kNamed[] = {
+        {u"amp", u'&'},   {u"lt", u'<'},     {u"gt", u'>'},     {u"quot", u'"'},   {u"apos", u'\''},
+        {u"colon", u':'}, {u"sol", u'/'},    {u"period", u'.'}, {u"equals", u'='}, {u"quest", u'?'},
+        {u"num", u'#'},   {u"percnt", u'%'}, {u"lpar", u'('},   {u"rpar", u')'},   {u"comma", u','},
+        {u"semi", u';'},  {u"lowbar", u'_'}, {u"hyphen", u'-'}, {u"dash", u'-'},   {u"plus", u'+'}};
+    QString out;
+    qsizetype i = 0;
+    while (i < text.size()) {
+        if (text[i] != u'&') {
+            out += text[i++];
+            continue;
+        }
+        qsizetype j = i + 1;
+        if (j < text.size() && text[j] == u'#') {
+            ++j;
+            const bool hex = j < text.size() && (text[j] == u'x' || text[j] == u'X');
+            j += hex ? 1 : 0;
+            const qsizetype digits = j;
+            const auto digit = [hex](char16_t c) {
+                return (c >= u'0' && c <= u'9') ||
+                       (hex && ((c >= u'a' && c <= u'f') || (c >= u'A' && c <= u'F')));
+            };
+            while (j < text.size() && digit(text[j].unicode())) {
+                ++j;
+            }
+            bool ok = false;
+            const uint code = text.sliced(digits, j - digits).toUInt(&ok, hex ? 16 : 10);
+            if (ok && code > 0 && code <= 0x10FFFF) {
+                const char32_t character = code;
+                out += QString::fromUcs4(&character, 1);
+                i = j < text.size() && text[j] == u';' ? j + 1 : j;
+                continue;
+            }
+        } else {
+            while (j < text.size() && text[j].isLetterOrNumber()) {
+                ++j;
+            }
+            const QStringView name = text.sliced(i + 1, j - i - 1);
+            const auto named = std::ranges::find_if(
+                kNamed, [&](const auto& n) { return name == QStringView(n.first); });
+            if (named != std::end(kNamed) && j < text.size() && text[j] == u';') {
+                out += QChar(named->second);
+                i = j + 1;
+                continue;
+            }
+        }
+        out += text[i++];
+    }
+    return out;
+}
+
+/// Calls `f(name, from, to, quoted)` for each attribute of each tag of `html`, with the range of
+/// its value (inside the quotes when it has them; empty without a value). Comments are skipped,
+/// and so is the text of script and style elements; a quoted value is read to its closing quote,
+/// whatever it holds.
+template <class F> void forEachAttribute(const QString& html, F&& f) {
+    const qsizetype n = html.size();
+    const auto space = [&](qsizetype k) {
+        return k < n && html[k].isSpace();
+    };
+    qsizetype i = 0;
+    while ((i = html.indexOf(u'<', i)) >= 0) {
+        if (QStringView(html).sliced(i).startsWith(u"<!--")) {
+            const qsizetype close = html.indexOf(u"-->", i + 4);
+            i = close < 0 ? n : close + 3;
+            continue;
+        }
+        qsizetype j = i + 1;
+        if (j >= n || !html[j].isLetter()) {
+            i = j;
+            continue;
+        }
+        while (j < n && !space(j) && html[j] != u'>' && html[j] != u'/') {
+            ++j;
+        }
+        const QString tag = html.sliced(i + 1, j - i - 1).toLower();
+        while (j < n && html[j] != u'>') {
+            if (space(j) || html[j] == u'/') {
+                ++j;
+                continue;
+            }
+            const qsizetype nameFrom = j;
+            while (j < n && !space(j) && html[j] != u'>' && html[j] != u'/' && html[j] != u'=') {
+                ++j;
+            }
+            const QStringView name = QStringView(html).sliced(nameFrom, j - nameFrom);
+            while (space(j)) {
+                ++j;
+            }
+            if (j >= n || html[j] != u'=') {
+                f(name, j, j, false);
+                continue;
+            }
+            ++j;
+            while (space(j)) {
+                ++j;
+            }
+            if (j < n && (html[j] == u'"' || html[j] == u'\'')) {
+                const qsizetype close = html.indexOf(html[j], j + 1);
+                const qsizetype to = close < 0 ? n : close;
+                f(name, j + 1, to, true);
+                j = close < 0 ? n : close + 1;
+            } else {
+                const qsizetype from = j;
+                while (j < n && !space(j) && html[j] != u'>') {
+                    ++j;
+                }
+                f(name, from, j, false);
+            }
+        }
+        i = j;
+        if (tag == u"script" || tag == u"style") {
+            const qsizetype close =
+                html.indexOf(QStringLiteral("</") + tag, i, Qt::CaseInsensitive);
+            i = close < 0 ? n : close;
+        }
+    }
+}
 
 } // namespace
 
@@ -83,36 +206,29 @@ void writeHtmlPdf(const QString& path, const QString& html, const std::vector<Ht
 }
 
 QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images) {
-    // Each src attribute of a tag, its value quoted or not.
-    static const QRegularExpression src(
-        QStringLiteral(R"((<[^>]*?\ssrc\s*=\s*)("[^"]*"|'[^']*'|[^\s>"']+))"),
-        QRegularExpression::CaseInsensitiveOption);
     QString out;
     qsizetype done = 0;
-    for (const QRegularExpressionMatch& m : src.globalMatch(html)) {
-        QString value = m.captured(2);
-        if (value.startsWith(QLatin1Char('"')) || value.startsWith(QLatin1Char('\''))) {
-            value = value.mid(1, value.size() - 2);
+    forEachAttribute(html, [&](QStringView name, qsizetype from, qsizetype to, bool quoted) {
+        if (name.compare(u"src", Qt::CaseInsensitive) != 0) {
+            return;
         }
-        // The URL as a browser reads it: its character references decoded.
-        QTextDocument decoder;
-        decoder.setHtml(QStringLiteral("<p>%1</p>").arg(value));
-        const QString url = decoder.toPlainText();
+        const QString url = decodeReferences(QStringView(html).sliced(from, to - from));
         const auto image = std::ranges::find_if(
             images, [&](const HtmlImage& i) { return i.first.toString() == url; });
         if (image == images.end()) {
-            continue;
+            return;
         }
         QByteArray png;
         QBuffer buffer(&png);
         buffer.open(QIODevice::WriteOnly);
         image->second.save(&buffer, "PNG");
-        out += html.mid(done, m.capturedEnd(1) - done);
-        out += QStringLiteral("\"data:image/png;base64,") + QString::fromLatin1(png.toBase64()) +
-               QLatin1Char('"');
-        done = m.capturedEnd(2);
-    }
-    return out + html.mid(done);
+        const QString data =
+            QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
+        out += QStringView(html).sliced(done, from - done);
+        out += quoted ? data : QLatin1Char('"') + data + QLatin1Char('"');
+        done = to;
+    });
+    return out + QStringView(html).sliced(done);
 }
 
 } // namespace ocam::gui
