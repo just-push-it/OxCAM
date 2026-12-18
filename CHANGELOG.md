@@ -8,6 +8,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
+  area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
+  or any curved edge, in steps of the 0.1 to 0.5 mm grid the keep-out was sampled on. The
+  keep-out's edge is now located on the fixture itself, so the passes follow a smooth offset of
+  it, and they keep about 0.7 mm less extra distance from it (still the fixture clearance and
+  more)
 - **Turning: a constant rpm is the Spindle speed you set** (#266 follow-up). With **Constant
   surface speed** off, a turning operation's Cutting tab has a **Spindle speed (rpm)** in place
   of the Spindle limit, and the spindle turns at exactly that (G97), the feeds per revolution at

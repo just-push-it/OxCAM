@@ -12,7 +12,10 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <iterator>
 #include <limits>
 #include <memory>
 
@@ -32,6 +35,29 @@ geom3d::Mesh boxMesh(const Vec3& lo, const Vec3& hi) {
     }
     m.triangles = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4},
                    {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+    return m;
+}
+
+/// A closed vertical cylinder (a bolt head), `n` sides round its axis at `c`.
+geom3d::Mesh cylinderMesh(const Vec2& c, double r, double z0, double z1, int n = 128) {
+    geom3d::Mesh m;
+    for (int k = 0; k < n; ++k) {
+        const double a = 2.0 * kPi * k / n;
+        const Vec2 p = c + r * Vec2(std::cos(a), std::sin(a));
+        m.vertices.emplace_back(p.x(), p.y(), z0);
+        m.vertices.emplace_back(p.x(), p.y(), z1);
+    }
+    const auto bottomCentre = static_cast<std::uint32_t>(m.vertices.size());
+    m.vertices.emplace_back(c.x(), c.y(), z0);
+    m.vertices.emplace_back(c.x(), c.y(), z1);
+    for (int k = 0; k < n; ++k) {
+        const auto b0 = static_cast<std::uint32_t>(2 * k), t0 = b0 + 1;
+        const auto b1 = static_cast<std::uint32_t>(2 * ((k + 1) % n)), t1 = b1 + 1;
+        m.triangles.push_back({b0, b1, t1});
+        m.triangles.push_back({b0, t1, t0});
+        m.triangles.push_back({bottomCentre, b1, b0});
+        m.triangles.push_back({bottomCentre + 1, t0, t1});
+    }
     return m;
 }
 
@@ -420,14 +446,14 @@ TEST_CASE("keep-out map: where the tool cannot be at each height", "[strategies]
     CancelToken cancel;
     const KeepOutMap map(field, box2(0, 0, 100, 60), 0.05, cancel);
     // Below the clamp's top: the clamp grown by the radius and the clearance (6 mm), the 0.05 mm
-    // asked and what the grid's interpolation may miss (a cell's diagonal, 0.71 mm here).
+    // asked and twice the tolerance the edges are located to (0.01 mm here).
     const geom2d::Regions at0 = map.at(0.0);
     REQUIRE(at0.size() == 1);
     for (const Vec2& in :
          {Vec2(50, 30), Vec2(45 - 5.95, 30), Vec2(50, 40 + 5.95), Vec2(55 + 4.2, 40 + 4.2)}) {
         CHECK(at0.front().contains(in, 1e-9));
     }
-    for (const Vec2& out : {Vec2(45 - 6.9, 30), Vec2(50, 20 - 6.9), Vec2(55 + 5.0, 40 + 5.0)}) {
+    for (const Vec2& out : {Vec2(45 - 6.2, 30), Vec2(50, 20 - 6.2), Vec2(55 + 4.5, 40 + 4.5)}) {
         CHECK_FALSE(at0.front().contains(out, 1e-9));
     }
     // Within the clearance above it the tool is kept off it; above that, nowhere.
@@ -435,6 +461,66 @@ TEST_CASE("keep-out map: where the tool cannot be at each height", "[strategies]
     CHECK(map.at(11.0 + 1e-3).empty());
     // Outside the area sampled: nothing.
     CHECK(KeepOutMap(field, box2(200, 200, 300, 300), 0.05, cancel).at(0.0).empty());
+}
+
+TEST_CASE("keep-outs follow a round obstacle, not the sampling grid (#317)",
+          "[strategies][avoid][flat]") {
+    // A bolt head of radius 6 standing on a flat, a 10 mm flat end mill kept 1 mm off it: tool
+    // centres no nearer its axis than 12 mm. The grid samples 0.5 mm apart; the edges used to
+    // snap to them, a staircase the passes followed.
+    Harness h(tooling::makeFlatEndMill(1, 10.0, 22.0, 72.0));
+    const Vec2 axis(50, 30);
+    const ObstacleField bolt(cylinderMesh(axis, 6.0, 0.0, 6.0), h.tool, nullptr, 1.0);
+    const auto spread = [&](const std::vector<Vec2>& pts) {
+        double lo = std::numeric_limits<double>::infinity(), hi = 0.0;
+        for (const Vec2& p : pts) {
+            lo = std::min(lo, (p - axis).norm());
+            hi = std::max(hi, (p - axis).norm());
+        }
+        return std::pair{lo, hi};
+    };
+    SECTION("the keep-out's edge is a circle") {
+        CancelToken cancel;
+        const geom2d::Regions at0 = KeepOutMap(bolt, box2(0, 0, 100, 60), 0.05, cancel).at(0.0);
+        REQUIRE(at0.size() == 1);
+        REQUIRE(at0.front().holes.empty());
+        const auto [lo, hi] = spread(at0.front().outer.discretize(1e-3));
+        CHECK(lo >= 12.05 - 1e-3);
+        CHECK(hi - lo <= 0.04);
+    }
+    SECTION("the flat finishing pass beside it is round, and clear") {
+        const geom3d::Mesh part = boxMesh({0, 0, -20}, {100, 60, 0});
+        FlatFinishParams p;
+        p.keepOut = {keepOutOf(bolt, h.cancel)};
+        const toolpath::Toolpath tp = flatFinish(part, 10.0, -1.0, p, h.context());
+        std::vector<Vec2> near;
+        for (const auto& pass : cutPassesAt(tp, 0.0)) {
+            for (const Vec2& q : pass) {
+                if ((q - axis).norm() < 16.0) {
+                    near.push_back(q);
+                }
+            }
+        }
+        REQUIRE(near.size() > 50);
+        const double lo = spread(near).first;
+        std::vector<Vec2> ring;
+        std::copy_if(near.begin(), near.end(), std::back_inserter(ring),
+                     [&](const Vec2& q) { return (q - axis).norm() < lo + 1.0; });
+        const auto [ringLo, ringHi] = spread(ring);
+        CHECK(ringLo >= 12.0);
+        CHECK(ringHi - ringLo <= 0.05); // a staircase on the 0.5 mm grid was 0.3 deep
+        // Round the whole bolt.
+        std::array<bool, 8> sides{};
+        for (const Vec2& q : ring) {
+            const double a = std::atan2(q.y() - axis.y(), q.x() - axis.x()) + kPi;
+            sides[std::min<std::size_t>(7, static_cast<std::size_t>(a / (kPi / 4.0)))] = true;
+        }
+        CHECK(std::all_of(sides.begin(), sides.end(), [](bool b) { return b; }));
+        checkClear(tp, bolt);
+        toolpath::Toolpath trimmed = tp;
+        CHECK(avoidObstacles(trimmed, bolt, reEntryParams(h, EntryKind::Ramp, 1.0, 0.0), h.cancel)
+                  .trimmedSections == 0);
+    }
 }
 
 TEST_CASE("3D roughing plans its levels around a vise jaw (#174)", "[strategies][avoid][zlevel]") {
