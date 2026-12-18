@@ -390,6 +390,8 @@ private:
     struct NewVariableValue {
         std::string value;
         std::string formula;
+        /// Variables its formula's unknown-variable prompt made (name, value), made with it.
+        std::vector<std::pair<std::string, std::string>> variables;
     };
     UnitSpinBox* newVariableValue(QTableWidget* table, int row,
                                   std::shared_ptr<NewVariableValue> pending);

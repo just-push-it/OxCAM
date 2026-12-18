@@ -545,6 +545,7 @@ UnitSpinBox* PropertyPanel::newVariableValue(QTableWidget* table, int row,
     connect(value, &QDoubleSpinBox::valueChanged, this, [this, name, pending](double v) {
         pending->value = ss(QLocale::c().toString(v, 'g', 15));
         pending->formula.clear();
+        pending->variables.clear();
         const std::string n = name();
         if (!n.empty()) {
             commit("Add variable #" + n, [&](Project& pr) {
@@ -560,6 +561,7 @@ UnitSpinBox* PropertyPanel::newVariableValue(QTableWidget* table, int row,
     };
     auto put = [name, pending](Project& pr, const std::optional<std::string>& formula) {
         pending->formula = formula.value_or(std::string());
+        pending->variables.clear(); // a formula without unknown names
         const std::string n = name();
         if (n.empty() || !formula) {
             return false; // kept for when the row has a name
@@ -567,8 +569,21 @@ UnitSpinBox* PropertyPanel::newVariableValue(QTableWidget* table, int row,
         pr.variables.push_back({document::checkProjectVariableName(pr, n), "0", *formula});
         return true;
     };
-    value->enableFormulas(
-        formulaField("new variable", nullptr, QString(), std::move(variables), std::move(put)));
+    FieldFormula field =
+        formulaField("new variable", nullptr, QString(), std::move(variables), std::move(put));
+    // Without a name yet, the variables its unknown-variable prompt made wait with the formula,
+    // to be made with the row (as one undo step) once it has a name.
+    field.create = [create = field.create, name, pending](const std::string& formula,
+                                                          const FieldFormula::NewVariables& made) {
+        if (name().empty()) {
+            pending->value.clear();
+            pending->formula = formula;
+            pending->variables = made;
+            return;
+        }
+        create(formula, made);
+    };
+    value->enableFormulas(std::move(field));
     return value;
 }
 
@@ -648,6 +663,15 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
                     return; // made once it has both
                 }
                 commit("Add variable #" + name, [&](Project& pr) {
+                    // The variables its formula's prompt made first, then the row's own.
+                    for (const auto& [made, value] : pending->variables) {
+                        const std::string checked = document::checkProjectVariableName(pr, made);
+                        if (!document::projectVariableValue(value, pr.displayUnit)) {
+                            throw Error(ErrorCode::InvalidArgument,
+                                        "'" + value + "' is not a number");
+                        }
+                        pr.variables.push_back({checked, value, {}});
+                    }
                     pr.variables.push_back({document::checkProjectVariableName(pr, name),
                                             pending->formula.empty() ? pending->value : "0",
                                             pending->formula});

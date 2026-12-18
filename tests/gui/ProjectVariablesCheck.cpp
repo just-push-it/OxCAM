@@ -355,6 +355,35 @@ int checkProjectVariables(MainWindow& window, const QString& screenshots) {
     } else {
         check.expect(false, QStringLiteral("a new row's value is a field"));
     }
+    // A variable its formula's prompt makes before the row has a name is made with the row.
+    table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+    panel->findChild<QPushButton*>(QStringLiteral("addVariable"))->click();
+    settle();
+    if (UnitSpinBox* cell = valueField(table->rowCount() - 1)) {
+        const int row = table->rowCount() - 1;
+        typeFormula(cell, QStringLiteral("#lip * 2"));
+        press(cell, Qt::Key_Return);
+        settle();
+        QDialog* asked = question();
+        check.expect(asked != nullptr, QStringLiteral("a new row's formula asks for #lip"));
+        if (asked) {
+            submit(asked, QStringLiteral("3"));
+        }
+        check.expect(doc->project().variables.size() == 1,
+                     QStringLiteral("nothing is made before the row has a name"));
+        table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+        table->item(row, 0)->setText(QStringLiteral("rim"));
+        settle();
+        check.expect(variables() == std::vector<std::string>{"wall=4", "lip=3", "rim=6"} &&
+                         doc->project().variables.back().formula == "#lip * 2",
+                     QStringLiteral("named, the row is made with the variable its prompt made"));
+        probe.undo();
+        settle();
+        check.expect(variables() == std::vector<std::string>{"wall=4"},
+                     QStringLiteral("one undo takes both away"));
+    } else {
+        check.expect(false, QStringLiteral("a new row's value is a field"));
+    }
 
     // A name or value being typed in the list is in the file Save (Ctrl+S) writes. Saved to a
     // copy, read back.
