@@ -1,0 +1,253 @@
+# 2D milling
+
+The **Setup > Add Operation > 2D** operations cut from above with the tool axis along the
+setup's Z (or the operation's own axis, on the [Orientation](../operations.md#orientation) tab):
+faces, pockets, walls, chamfers, engraving, and holes milled on a helix.
+
+The tabs they share (Cutting, Geometry, Heights) are on [Operations](../operations.md). This
+page gives each operation's own parameters, on its Settings tab unless the table says
+otherwise. Lengths are in mm; an inch project shows them in inches. A default "from the tool"
+follows the tool's diameter (D) while you leave the field unset.
+
+The stepover of every 2D operation is the cutting preset's **Radial depth (ae)**, and the step
+down its **Axial depth (ap)**, both changeable on the Cutting tab. An operation with
+**Multiple step downs** cuts its whole depth in one pass while that is off; on, it shows a
+**Step down** field under it, which starts at the preset's ap.
+
+On a lathe with a live tool, these operations also show **Live tool axes**: **C and X: polar
+interpolation** on the part's face, or **Y axis: C held still** on a machine with a Y axis. See
+[Turning](turning.md).
+
+## Facing
+
+Flattens the top of the stock with parallel passes across the whole stock outline, down to the
+top of the part. It selects no geometry. It needs the setup's model, to know where the part's
+top is.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| **Stock to leave** | 0 | Material left on the faced surface for a finish pass. |
+| **Multiple step downs** | Off | Off: one pass at the full depth. On: levels a **Step down** apart. |
+| **Pass angle** | 0° | Direction of the passes, from the X axis. |
+| **Pattern** | Zig-zag | **Zig-zag** cuts both ways. **One way** cuts every pass in the same direction and returns above the part. |
+| **Overrun past edge** | 2 | How far the tool's edge travels past the stock outline. |
+
+Top defaults to the top of the stock, Bottom to the top of the part. To take 1.5 mm off the top
+of a saw-cut blank, leave the Bottom at **Top of part** and turn on **Multiple step downs** with
+a 0.5 mm step down: three passes. A 50 mm face mill with a 35 mm ae steps over 70% of its
+diameter.
+
+## 2D pocket
+
+Clears the material inside the selected floor faces, level by level, with offset passes from
+the inside out that keep the tool's load even. Select the pocket's floor on the Geometry tab.
+Top defaults to the top of the stock, Bottom to the floor you selected.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| **Radial stock to leave** | 0 | Left on the walls for a finish pass. |
+| **Axial stock to leave** | 0 | Left on the floor. |
+| **Multiple step downs** | Off | Levels a **Step down** apart. |
+| **Entry** | Helix (circular) | Helix, ramp along the path, or plunge. |
+| **Ramp angle** | Preset's, else 2° | Angle of the helix or ramp. |
+| **Helix radius** | 0.8 × tool radius | Radius of the helical entry. |
+| **Direction** | Climb | Climb or conventional. |
+| **Rest machining** | Off | Cut only the material the setup's earlier operations left, found on the simulated stock. |
+| **Rest detection resolution** | 0 (from the stock size) | Shown with rest machining. Smaller finds thinner rest and takes longer. |
+| **Ignore rest thinner than** | 0.02 | Shown with rest machining. |
+| **Smoothing (arcs)** | On | Arcs and long lines within the **Smoothing tolerance** (0.005). |
+
+On the Heights tab, **Entry gap** (1 mm) is how far above the material each helix or ramp
+starts.
+
+A typical aluminium pocket with a 10 mm 3-flute end mill: ae 4 mm, ap 5 mm with **Multiple step
+downs** on, helix entry at 2°, 0.2 mm radial stock to leave for a 2D contour to finish the walls.
+**Rest machining** after a larger tool cleans only the corners it could not reach: rough with a
+12 mm tool, then pocket the same floor with a 6 mm tool and rest machining on.
+
+## 2D contour
+
+Cuts along the outline of the selected faces or edges: profiles, walls and cut-outs. Each
+closed outline is cut on its side away from the part; the gear button on its row reverses it.
+Open contours (picked in **Open** mode) run on their left or right, with an extension past each
+end. **Start point** on the Geometry tab sets where the lead-in goes in. Top defaults to the top
+of the part, Bottom to the selected faces or edges.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| **Radial stock to leave** | 0 | Left on the wall. Negative cuts past the outline (down to -10). |
+| **Axial stock to leave** | 0 | Left on the floor. |
+| **Multiple step downs** | Off | Levels a **Step down** apart. |
+| **Radial passes** | 1 | Side-by-side passes that step in to the final wall. |
+| **Pass spacing** | 0.5 | Shown with more than one pass. |
+| **Spring pass** | Off | Repeats the final pass at full depth, for what deflection left. |
+| **Lead radius** | 0.5 × D | Arcs on to and off the wall. 0: straight on. |
+| **Lead line length** | 0 | Straight approach before the lead arc. |
+| **Vertical lead-in radius** | 0.5 × D | Arc in the vertical plane down on to the cut. Shown with compensation in computer. |
+| **Vertical lead-out radius** | 0.5 × D | Arc that lifts the tool off the end of the cut. Shown with compensation in computer. |
+| **Direction** | Climb | Climb or conventional. |
+| **Compensation** | In computer | **In computer**: the program is the tool centre path. **In control (G41/G42)**: the program follows the wall and the control offsets it, so you adjust wear at the machine. |
+| **Holding tabs** | Off | Bridges left uncut so the part stays attached to the stock. |
+| **Tab placement** | By count | **By count** or **By spacing**. |
+| **Tabs per outline** | 4 | Spread evenly, moved off corners and short segments where they can be. |
+| **Tab spacing** | 100 | With placement by spacing: about one tab per this length of outline. |
+| **Tab width** | 5 | Along the outline, at its narrowest. |
+| **Tab height** | 2 | Above the contour's bottom. Only the passes below their top go over them. |
+| **Tab shape** | Square | **Square**: step up and over. **Triangular**: ramp up and over, leaving a triangle that breaks off with less force. |
+| **Smoothing (arcs)** | On | Arcs and long lines within the **Smoothing tolerance** (0.005). |
+
+On the Heights tab, **Entry gap** (1 mm) is how far above the material the tool starts to feed
+down on to each level's start.
+
+Finishing a wall after the pocket above: one pass, 0 stock to leave, ap the full wall height,
+**Spring pass** on for a tall thin wall. Cutting a part out of plate: Bottom at **Bottom of
+part** with a -0.5 mm offset to cut through, and four 5 mm × 1.5 mm tabs; break them off and
+deburr by hand.
+
+With **In control (G41/G42)**, the setup's post writes the compensation; set the tool's wear
+in the control's offset page before the first cut.
+
+## Chamfer
+
+Breaks the selected edges with a pointed tool running along the outline: chamfer mill,
+engraver, spot drill, drill or centre drill, with its point angle set in the tool library. The
+chamfer's angle is the tool's. Select horizontal edges on the Geometry tab; each outline is cut
+on its side away from the part unless you reverse it. Open contours work as on a 2D contour.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| **Width** | 0.5 | Horizontal width of the chamfer. |
+| **Tip below the edge** | 0.5 | How far the tip goes below the chamfer's lower edge, so the flank cuts and not the fragile tip. |
+| **Lead radius** | 0.25 × D | Arcs on to and off the edge. |
+| **Vertical lead-in radius** | 0.5 × D | Arc down on to the cut. |
+| **Vertical lead-out radius** | 0.5 × D | Arc off the end of the cut. |
+| **Direction** | Climb | Climb or conventional. |
+| **Smoothing (arcs)** | On | Arcs and long lines within the **Smoothing tolerance** (0.005). |
+
+The depth comes from the width and the tool's angle: a chamfer has no Top or Bottom height.
+Edges at different heights are cut highest first. A chamfer wider than the tool's cone can cut
+is refused, with the sizes in the message.
+
+A 0.5 mm × 45° break on 6061 with a 90° 6 mm chamfer mill: width 0.5, tip 0.5 mm below the
+edge. On a thin top skin, lower the tip offset so the point does not reach the floor below.
+
+## 2D trace
+
+Runs the tool along the selected edges, open chains or closed, on them or beside them, to a
+depth: engraving, scribing, part marking, and slots along a curve. Select the edges on the
+Geometry tab; edges that meet run on as one chain. **Start point** sets where each chain starts.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| **Depth** | 0.2 | How deep the tip goes below the edges' lowest point, or below the surface when following it. 0: on them. |
+| **Multiple step downs** | Off | Shown with a depth above 0. |
+| **Tool position** | On the line | **On the line**, **Left of the line** or **Right of the line**, looking the way the tool travels. Left climbs with the spindle turning clockwise. A closed chain runs counter-clockwise, so Left is its inside. |
+| **Distance from line** | 0 | Gap between the tool's side and the line, left or right. Negative takes the tool over it. |
+| **Radial passes** | 1 | Left or right: passes from farther out, stepping in to the line, for a wider slot. |
+| **Pass spacing** | 0.5 | Shown with more than one pass. |
+| **Reverse** | Off | Runs each chain the other way. |
+| **Entry** | Plunge | **Plunge** (a centre-cutting or pointed tool) or **Ramp along path**, back and forth on an open chain. |
+| **Ramp angle** | Preset's, else 2° | Shown with a ramp entry. |
+| **Follow the surface** | Off | Keeps the depth below the part's surface under the tool, for engraving curved and sloping faces. |
+| **Sample spacing** | 0.5 | With surface following: spacing of the surface heights along the path. |
+| **Smoothing (arcs)** | On | Arcs and long lines within the **Smoothing tolerance** (0.005). |
+
+A trace has no Top or Bottom height: its depth is the **Depth**. On the Heights tab, **Entry
+gap** (1 mm) is how far above the material each entry starts.
+
+Engraving a part number with a 60° 0.2 mm-tip engraver: depth 0.1 mm, on the line, plunge
+entry. For a 6 mm slot along a curve with a 4 mm end mill: **Left of the line**, 3 radial
+passes 1 mm apart.
+
+## Plunge roughing
+
+Clears a pocket with overlapping straight plunges, row by row, then plunges along its wall. The
+tool loads along its axis, where it is stiffest: use it for deep pockets and long tools, with a
+plunge mill or a centre-cutting end mill. Select the floor faces on the Geometry tab. Top
+defaults to the top of the stock, Bottom to the floor.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| **Plunge spacing** | 0.5 × D | Distance between plunges along a row. The rows are the preset's ae apart. |
+| **Stagger rows** | On | Shifts every other row by half a spacing: fewer, smaller cusps. |
+| **Plunge along the wall** | On | Finishes with plunges along the boundary. |
+| **Radial stock to leave** | 0 | Left on the walls. |
+| **Axial stock to leave** | 0 | Left on the floor. |
+
+Every plunge goes to the full depth at the **Plunge feed rate**, and the tool hops just above
+the stock top between plunges. A warning says when the spacing and ae leave material standing
+between the plunges. Follow it with a 2D contour or a 2D pocket to clean up the scallops on the
+walls.
+
+## Bore
+
+Mills the selected holes to size with an end mill on a helix, then a full circle at the bottom.
+With a reamer or a boring bar as its tool, it bores in a cycle (feed in, feed out) as
+Drilling's boring cycles do ([Holes](holes.md)). Select the holes on the Geometry tab
+([Selecting the holes](holes.md#selecting-the-holes)).
+
+| Parameter | Default | What it does |
+|---|---|---|
+| **Helix pitch** | 1 | End mills: depth per turn. |
+| **Stock to leave** | 0 | Left on the bore wall for a finish pass. |
+| **Breakthrough** | 0.5 | On the Heights tab. Extra depth past the bottom of through holes, while the Bottom is measured from each hole's bottom. |
+| **Direction** | Climb | Climb goes counter-clockwise in a hole. |
+
+The helix starts the **Entry gap** (1 mm, on the Heights tab) above each hole's top. A hole no
+larger than the tool is skipped with a warning.
+
+The feed rate is the tool centre's on the helix, exactly as set: OxCAM does not compensate it
+for the arc. In a 12 mm hole with an 8 mm end mill the cutting edge travels three times as far
+as the centre, so set the feed rate with that in mind. Rough a 20 mm hole with a 10 mm end mill
+and 0.2 mm stock to leave, then finish with a second Bore at 0.
+
+## Thread milling
+
+Mills threads with a thread mill on a helix at the thread's pitch: internal threads in the
+selected holes, external ones around bosses and studs. The tool must be a thread mill. The
+thread runs from each hole's top down to the Bottom height (by default each hole's bottom).
+
+| Parameter | Default | What it does |
+|---|---|---|
+| **Side** | Internal: in holes | **Internal** threads in holes, **External** on bosses and studs. External picks bosses on the Geometry tab. |
+| **Pitch** | 0 | 0: the pitch a multi-form thread mill is made for. A single-point thread mill needs it set, within the pitches the tool cuts. |
+| **Major diameter** | 0 | 0: internal, the hole's diameter + 1.0825 × pitch (a tap drill hole); external, the boss's diameter. |
+| **Thread depth (radial)** | 0 | Depth of the thread form. 0: 0.5413 × pitch internal, 0.6134 × pitch external. |
+| **Hand** | Right hand | Right- or left-hand thread. |
+| **Direction** | Climb | With the hand, sets which way the tool goes around and whether it climbs up or down. |
+| **Tool** | Single point | **Single point**: one turn per pitch over the thread's length. **Multi-form**: one turn for the whole length. |
+| **Radial passes** | 1 | Equal steps into the thread depth, the last at full depth. |
+| **Spring pass** | Off | Repeats the last pass at full depth. |
+| **Lead radius** | 0.5 × D | External only: the arc on to the thread from outside the major diameter. Must be larger than the thread depth. |
+
+An internal thread leads in on a semicircle from the hole's axis. A tool that does not fit the
+hole, or a boss larger than the major diameter, is skipped with a warning. A multi-form tool
+whose flutes are shorter than the thread is refused: choose **Single point** or shorten the
+thread.
+
+An M8 × 1.25 thread in a 6.8 mm tap drill hole: leave **Major diameter** at 0 (6.8 + 1.0825 ×
+1.25 = 8.15 mm), 2 radial passes in 6061, 3 in stainless. The same feed note as Bore applies:
+the feed is the tool centre's, as set.
+
+## Back bore (interpolated)
+
+Machines the far side of through holes from the near side: a back counterbore, spot face or
+chamfer, with a tool small enough to pass the hole that circles the far edge with its head (a
+lollipop, a slot cutter or a back-boring bar's head). The tool's head must be wider than its
+neck. Select the holes on the Geometry tab; a hole that is not a through hole is skipped.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| **Feature** | Counterbore or spot face | Or **Chamfer**. |
+| **Counterbore depth** | 2 | Height of the counterbore above the far side; the top of the head stops there. |
+| **Counterbore diameter** | 0 | The counterbore's diameter. Must be set, larger than the hole. |
+| **Chamfer width** | 0.5 | Across the far side, from the hole's edge. |
+| **Chamfer angle** | 45° | From the hole's axis. |
+| **Clearance below the far side** | 2 | How far below the far side the head goes before it moves out or starts turning. |
+| **Helix pitch** | 1 | Rise per turn around a counterbore. |
+| **Direction** | Climb | The way the tool goes around. |
+
+The tool goes down the hole's axis to below the far side, moves out on to the edge, circles it,
+and comes back to the axis before it comes out. OxCAM checks that the tool's neck fits the hole all the way through,
+and refuses the toolpath with the tool and the sizes when it does not. For the back-boring
+bar's own cycle, with the spindle oriented, use [Back boring](holes.md#back-boring).

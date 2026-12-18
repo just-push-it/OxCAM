@@ -70,6 +70,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **User documentation: the whole app** (#310 follow-up). The site now has pages on the main
+  window and its keyboard shortcuts, setups, machines, stock and workholding, keep-outs and
+  collisions, the tool library, simulation, troubleshooting, and every operation: 2D milling,
+  holes, 3D milling, 4th axis and multi-axis, turning and live tools, probing, and G-code inserts
+  and snippets
 - **Formulas in the setup's fields, with variables by scope** (#311). A setup's numeric
   fields take a formula too: the stock's sizes, offsets and position, the WCS offsets, the
   fixture clearance, the lathe supports, the turret's overhang and tips, and a pattern's counts,
