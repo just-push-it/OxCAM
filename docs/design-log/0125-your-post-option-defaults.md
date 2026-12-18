@@ -49,8 +49,10 @@ values of the folder they know:
   empty means none, so the library code reads nothing the caller did not name.
 
 A post given as a file (`--post <file.js>`, MCP `post`) gets the folder's defaults only when it
-is that folder's own file for its id (`<post library>/<id>.js`) and its id is not a built-in
-post's: a file elsewhere that claims a post's id does not get the values saved for that post.
+is the post the folder lists for its id, as `loadPostFolder` and `dropBuiltinIds` list them (a
+file of the folder under any name, the first by name of the files with that id, never a
+built-in post's id): a file elsewhere that claims a post's id does not get the values saved for
+that post.
 
 Values given for one post (`--option`, MCP `options`, Python `options`) stay over all of these.
 
@@ -85,8 +87,8 @@ None.
   not take (an unknown option, an operation option, a refused value) left out; the setup's own
   post with a library folder posts with them.
 - `tests/unit/agent/ReportsTest.cpp`: the CLI/MCP post reads the folder of `PostArgs`, and the
-  call's own values are over it; a post file gets them only as the library's own file for an id
-  that is not a built-in post's.
+  call's own values are over it; a post file gets them only as the library's post for its id
+  (any file name; not a second file with that id, a file elsewhere or a built-in post's id).
 - `oxcam-gui-test --post-defaults-test` (PostDefaultsCheck): moving out of the settings (a
   folder at a file's path keeps the settings' value), the manager's form, saving, dropping, a
   change kept over a reload, and a rename (the old id keeps its defaults).

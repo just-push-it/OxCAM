@@ -116,7 +116,8 @@ TEST_CASE("the CLI's and MCP's post uses your defaults of the post library folde
     std::filesystem::remove_all(library);
 }
 
-TEST_CASE("a post file gets your defaults only as the library's own post (#315)", "[agent][post]") {
+TEST_CASE("a post file gets your defaults only as the library's post for its id (#315)",
+          "[agent][post]") {
     const document::Document doc =
         document::Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
     const std::filesystem::path root =
@@ -131,7 +132,12 @@ TEST_CASE("a post file gets your defaults only as the library's own post (#315)"
     writeFileAtomic(library / "shop-mill.js", shop);
     writeFileAtomic(elsewhere / "shop-mill.js", shop);
     writeFileAtomic(library / "haas-classic-mill.js", haas);
+    // Any file name, as the library loads it; of two files with one id, the first by name.
+    writeFileAtomic(library / "other-name.js",
+                    post::withIdAndName(haas, "shop-other", "Shop other"));
+    writeFileAtomic(library / "zz-shop.js", shop);
     post::writePostDefaults(library, "shop-mill", {{"lineNumbers", true}});
+    post::writePostDefaults(library, "shop-other", {{"lineNumbers", true}});
     post::writePostDefaults(library, "haas-classic-mill", {{"lineNumbers", true}});
     auto numbered = [&](const std::filesystem::path& file) {
         agent::PostArgs args;
@@ -142,6 +148,8 @@ TEST_CASE("a post file gets your defaults only as the library's own post (#315)"
         return r.json.at("gcode").get<std::string>().find("\nN") != std::string::npos;
     };
     CHECK(numbered(library / "shop-mill.js"));
+    CHECK(numbered(library / "other-name.js"));
+    CHECK_FALSE(numbered(library / "zz-shop.js"));
     // A file elsewhere that claims the id, or one claiming a built-in post's id, does not.
     CHECK_FALSE(numbered(elsewhere / "shop-mill.js"));
     CHECK_FALSE(numbered(library / "haas-classic-mill.js"));

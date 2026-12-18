@@ -445,20 +445,30 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
     }
     const post::PostScript& script = loaded ? *loaded : post::builtinPost(args.post);
     // The user's defaults are those of the post library's post with that id: a post file gets
-    // them only if it is the library's own file for its id, which is never a built-in post's.
+    // them only if the library lists it as its post for that id, as its loader does (any file
+    // name, the first file of an id, never a built-in post's id).
     const std::string& postId = script.manifest().id;
     bool ownDefaults = true;
     if (loaded && !args.post.empty()) {
-        const auto builtins = post::builtinPostIds();
+        ownDefaults = false;
+        const std::filesystem::path file = pathFromUtf8(args.post);
         std::error_code ec;
-        ownDefaults =
-            !args.postLibrary.empty() &&
-            std::find(builtins.begin(), builtins.end(), postId) == builtins.end() &&
-            std::filesystem::equivalent(
-                pathFromUtf8(args.post),
-                args.postLibrary /
-                    std::filesystem::path(std::u8string(postId.begin(), postId.end()) + u8".js"),
-                ec);
+        if (!args.postLibrary.empty() &&
+            std::filesystem::equivalent(file.parent_path(), args.postLibrary, ec)) {
+            std::vector<std::string> problems;
+            try {
+                std::vector<post::PostFile> library =
+                    post::loadPostFolder(args.postLibrary, &problems);
+                post::dropBuiltinIds(library, &problems);
+                ownDefaults = std::any_of(library.begin(), library.end(), [&](const auto& p) {
+                    std::error_code same;
+                    return p.post.manifest().id == postId &&
+                           std::filesystem::equivalent(p.file, file, same);
+                });
+            } catch (const Error&) {
+                ownDefaults = false; // no library folder: no defaults
+            }
+        }
     }
     // The setup's and the machine's option values over the user's defaults, with --option
     // values for the program over them.

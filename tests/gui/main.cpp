@@ -8327,10 +8327,9 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "--post-defaults-test needs --settings-dir\n");
             return 2;
         }
-        if (QLatin1String(postsChecks[i].name) == QLatin1String("post-defaults-test") &&
-            parser.isSet(postsCheckOptions[i])) {
-            // The start moves defaults kept in the settings into the post library: one in the
-            // check's folder, whatever the settings folder holds.
+        if (parser.isSet(postsCheckOptions[i]) && parser.isSet(settingsDir)) {
+            // The start moves defaults kept in the settings into the post library: for every
+            // posts check, one in the check's folder, whatever the settings folder holds.
             const QString posts = QDir(parser.value(postsCheckOptions[i]))
                                       .absoluteFilePath(QStringLiteral("startup-posts"));
             QDir().mkpath(posts);
