@@ -3,8 +3,8 @@
 A setup sheet is the paper the operator works from: what to load, how to hold it, where zero is,
 which tools go in which pockets and what each operation does. OxCAM makes it from the project
 with a **generator**, a small JavaScript module, and writes it as a PDF or a standalone HTML file
-([ADR-0012](../adr/0012-setup-sheet-generators.md),
-[DL-0124](../design-log/0124-setup-sheet-generators.md)).
+([ADR-0012](https://github.com/just-push-it/OxCAM/blob/main/docs/adr/0012-setup-sheet-generators.md),
+[DL-0124](https://github.com/just-push-it/OxCAM/blob/main/docs/design-log/0124-setup-sheet-generators.md)).
 
 | Page | What it covers |
 |---|---|
@@ -28,7 +28,7 @@ last is chosen) and the file. Choose **PDF** or **HTML** in the file dialog's ty
 A progress dialog shows each step and can cancel. A generator's error names its file and line.
 
 The speeds and feeds on the sheet are the values the toolpaths are generated with, written as
-the operation editors show them ([ADR-0004](../adr/0004-output-is-what-the-user-sees.md)).
+the operation editors show them ([ADR-0004](https://github.com/just-push-it/OxCAM/blob/main/docs/adr/0004-output-is-what-the-user-sees.md)).
 
 ## The project's part, material and programmer
 

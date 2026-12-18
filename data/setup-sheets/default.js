@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// OxCAM's setup sheet (ADR-0012, docs/setup-sheets). A cover with the project and the program's
+// OxCAM's setup sheet (ADR-0012, docs/user/setup-sheets). A cover with the project and the program's
 // totals, then one page per setup: its program, machine, work offset, stock and workholding, two
 // pictures of the setup, the tools and the operations. Laid out with tables only, so the PDF
 // (Qt's HTML subset) and the HTML file look alike. Copy it in Libraries > Setup Sheets to make

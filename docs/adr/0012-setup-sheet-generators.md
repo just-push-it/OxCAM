@@ -72,7 +72,7 @@ A generator can import only `oxcam:sheet`:
 One object, read-only (frozen to the bottom: an assignment throws), built by `libs/document`
 (`document::setupSheetData`, `ocam/document/SetupSheet.hpp`) from what the editors and the agent
 API (`operation.get`, ADR-0010) already compute. Field names are snake_case, as in the NC program.
-`docs/setup-sheets/data.md` documents every field.
+`docs/user/setup-sheets/data.md` documents every field.
 
 - `version` (1), `time` (when it was exported, ISO 8601 UTC; tests fix it), `units`.
 - `project`: name, file, notes, part, material, programmer, display unit. The project gains three
@@ -193,4 +193,4 @@ The detailed design is [DL-0124](../design-log/0124-setup-sheet-generators.md).
 3. `document::setupSheetData` and the project's part, material and programmer; tests.
 4. The default generator in `data/setup-sheets/default.js`.
 5. The GUI: `PdfWriter`, File ▸ Export Setup Sheet, Libraries ▸ Setup Sheets; GUI checks.
-6. `docs/setup-sheets/`.
+6. `docs/user/setup-sheets/`.

@@ -87,4 +87,8 @@ nav:
       - Haas-style mill: posts/haas-classic-mill.md
       - Centroid CNC12: posts/centroid-cnc12.md
       - MASSO G3: posts/masso-g3.md
+  - Setup sheets:
+      - setup-sheets/README.md
+      - Writing a generator: setup-sheets/writing-generators.md
+      - The sheet's data: setup-sheets/data.md
   - Troubleshooting: troubleshooting.md

@@ -1,7 +1,7 @@
 # The sheet's data (version 1)
 
 What a generator's function receives (`document::setupSheetData`,
-[SetupSheet.hpp](../../libs/document/include/ocam/document/SetupSheet.hpp)). Keys are
+[SetupSheet.hpp](https://github.com/just-push-it/OxCAM/blob/main/libs/document/include/ocam/document/SetupSheet.hpp)). Keys are
 snake_case. Lengths are in the project's display unit, named in `units`; a value not known or not
 set is `null` or left out.
 

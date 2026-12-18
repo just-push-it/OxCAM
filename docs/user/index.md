@@ -25,6 +25,8 @@ for milling machines and lathes, with stock simulation and collision checks alon
   your own variables.
 - [Post processors](posts/README.md): how posting works, and how to write a post for your
   machine.
+- [Setup sheets](setup-sheets/README.md): exporting a sheet for the shop floor, and writing your
+  own generator.
 - [Troubleshooting](troubleshooting.md): what the common messages mean and what to do.
 
 The source, the releases and the issue tracker are on

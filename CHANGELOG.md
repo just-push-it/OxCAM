@@ -75,7 +75,7 @@ the GitHub release takes its notes from it, so every release needs its section b
   setup's program, machine, work offset, stock, workholding and pictures, its tools, and its
   operations with the speeds and feeds they run at and their times. The sheet is made by a
   JavaScript generator; copy the built-in one in **Libraries > Setup Sheets** to make your own
-  ([docs/setup-sheets](docs/setup-sheets/README.md))
+  ([docs/user/setup-sheets](docs/user/setup-sheets/README.md))
 - **User documentation: the whole app** (#310 follow-up). The site now has pages on the main
   window and its keyboard shortcuts, setups, machines, stock and workholding, keep-outs and
   collisions, the tool library, simulation, troubleshooting, and every operation: 2D milling,

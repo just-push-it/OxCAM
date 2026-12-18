@@ -3,7 +3,7 @@
 //
 // The data a setup sheet generator receives (ADR-0012, DL-0124): the project, its setups with
 // their machine, work offset, stock, workholding, tools and operations, the operations' speeds
-// and feeds as the editors show them, and the estimated times. docs/setup-sheets/data.md
+// and feeds as the editors show them, and the estimated times. docs/user/setup-sheets/data.md
 // documents every field.
 
 #pragma once
