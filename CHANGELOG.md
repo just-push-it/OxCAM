@@ -59,6 +59,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **User documentation: the whole app** (#310 follow-up). The site now has pages on the main
+  window and its keyboard shortcuts, setups, machines, stock and workholding, keep-outs and
+  collisions, the tool library, simulation, troubleshooting, and every operation: 2D milling,
+  holes, 3D milling, 4th axis and multi-axis, turning and live tools, probing, and G-code inserts
+  and snippets
 - **User documentation site** (#310), on GitHub Pages and written in `docs/user`: getting
   started, formulas and variables (the syntax, the `#` list, project variables and every
   built-in variable) and the post processor pages, which moved from `docs/posts` to
