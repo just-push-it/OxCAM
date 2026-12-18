@@ -446,24 +446,25 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
     const post::PostScript& script = loaded ? *loaded : post::builtinPost(args.post);
     // The user's defaults are those of the post library's post with that id: a post file gets
     // them only if it is the library's own file for its id, which is never a built-in post's.
-    const std::string& id = script.manifest().id;
+    const std::string& postId = script.manifest().id;
     bool ownDefaults = true;
     if (loaded && !args.post.empty()) {
         const auto builtins = post::builtinPostIds();
         std::error_code ec;
-        ownDefaults = !args.postLibrary.empty() &&
-                      std::find(builtins.begin(), builtins.end(), id) == builtins.end() &&
-                      std::filesystem::equivalent(
-                          pathFromUtf8(args.post),
-                          args.postLibrary /
-                              std::filesystem::path(std::u8string(id.begin(), id.end()) + u8".js"),
-                          ec);
+        ownDefaults =
+            !args.postLibrary.empty() &&
+            std::find(builtins.begin(), builtins.end(), postId) == builtins.end() &&
+            std::filesystem::equivalent(
+                pathFromUtf8(args.post),
+                args.postLibrary /
+                    std::filesystem::path(std::u8string(postId.begin(), postId.end()) + u8".js"),
+                ec);
     }
     // The setup's and the machine's option values over the user's defaults, with --option
     // values for the program over them.
     Json options = document::postOptionsFor(
         doc.project(), *setup, machine, script,
-        ownDefaults ? post::readPostDefaults(args.postLibrary, id) : Json::object());
+        ownDefaults ? post::readPostDefaults(args.postLibrary, postId) : Json::object());
     for (const std::string& option : args.options) {
         const auto equals = option.find('=');
         if (equals == std::string::npos || equals == 0) {
