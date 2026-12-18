@@ -13,6 +13,8 @@
 
 #pragma once
 
+#include "Units.hpp"
+
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Document.hpp>
 #include <ocam/foundation/Units.hpp>
@@ -20,6 +22,7 @@
 
 #include <QWidget>
 #include <array>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -56,6 +59,11 @@ public:
     const Uuid& setupId() const noexcept { return setup_.id; }
     /// The placement as edited; unset = none of its own (the default placement).
     const std::optional<document::SetupPlacement>& placement() const noexcept { return placement_; }
+    /// The formulas of its offsets and rotations as edited (placement_offset_x … and
+    /// placement_rotation_x …, DL-0126, #345), and the project variables they asked for (name,
+    /// value), to make with them.
+    const std::map<std::string, std::string>& formulas() const noexcept { return formulas_; }
+    const FieldFormula::NewVariables& newVariables() const noexcept { return newVariables_; }
 
     /// The panel's own undo history (until Done or Cancel): each change to the placement (a
     /// click, a field, a drag) is a step.
@@ -98,6 +106,14 @@ private:
     /// Fits the view to the work (`work`) or to everything shown.
     void frame(bool work);
     document::SetupPlacement current() const;
+    /// Works the placement's formulas out on the project with the setup as edited, into the
+    /// placement (a value whose formula cannot be worked out stays), and their problems.
+    void evaluateFormulas();
+    /// Lets the offset and rotation fields take formulas, with their problems as they are now.
+    void enableFormulaFields();
+    /// A formula typed in field `key` (nullopt: removed), with the variables it asked for.
+    void formulaEntered(const std::string& key, const std::optional<std::string>& formula,
+                        const FieldFormula::NewVariables& variables);
     document::Setup placedSetup() const;
     /// The work's up on the machine (model frame) as `p` turns it.
     Vec3 upOnMachine(const document::SetupPlacement& p) const;
@@ -127,11 +143,22 @@ private:
     bool fitted_ = false;
     bool loading_ = false;
     bool pickingWork_ = false;
-    /// Undo history: the placements before (undo_) and after (redo_) the one shown; `shown_` is
-    /// the placement last shown, to tell a change.
-    std::vector<std::optional<document::SetupPlacement>> undo_;
-    std::vector<std::optional<document::SetupPlacement>> redo_;
-    std::optional<document::SetupPlacement> shown_;
+    std::map<std::string, std::string> formulas_;    ///< formulas()
+    FieldFormula::NewVariables newVariables_;        ///< newVariables()
+    std::map<std::string, QString> formulaProblems_; ///< By field key, as last worked out.
+    /// What an undo step takes back: the placement and its formulas.
+    struct Edited {
+        std::optional<document::SetupPlacement> placement;
+        std::map<std::string, std::string> formulas;
+        bool operator==(const Edited&) const = default;
+    };
+    Edited edited() const { return {placement_, formulas_}; }
+    void restore(Edited e);
+    /// Undo history: the states before (undo_) and after (redo_) the one shown; `shown_` is the
+    /// state last shown, to tell a change.
+    std::vector<Edited> undo_;
+    std::vector<Edited> redo_;
+    Edited shown_;
     bool restoring_ = false;
     /// The placement when the handle's drag started.
     std::optional<document::SetupPlacement> dragStart_;
@@ -157,7 +184,7 @@ private:
     std::array<QToolButton*, 9> boxGrid_{};
     QPushButton* boxPick_ = nullptr;
     std::array<LengthSpinBox*, 3> offset_{};
-    std::array<QDoubleSpinBox*, 3> rotation_{};
+    std::array<UnitSpinBox*, 3> rotation_{};
 };
 
 } // namespace ocam::gui

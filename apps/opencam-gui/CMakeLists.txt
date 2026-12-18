@@ -22,6 +22,8 @@ add_library(oxcam_gui_lib STATIC
     Commands.hpp
     CuttingPresetDialog.cpp
     CuttingPresetDialog.hpp
+    FieldFormulas.cpp
+    FieldFormulas.hpp
     FoldSection.cpp
     FoldSection.hpp
     HolderImportDialog.cpp

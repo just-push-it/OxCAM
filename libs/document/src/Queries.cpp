@@ -71,6 +71,7 @@ Json modelJson(const Document& doc, const ModelEntry& m) {
         j["bounds"] = Json{{"min", vec(bounds->min)}, {"max", vec(bounds->max)}};
         j["size"] = vec(bounds->size());
     }
+    addModelFormulas(doc, m, j);
     return j;
 }
 
@@ -705,6 +706,34 @@ Json variableList(const Document& doc, const Json& /*args*/) {
         list.push_back(std::move(v));
     }
     return Json{{"display_unit", toString(p.displayUnit)}, {"variables", std::move(list)}};
+}
+
+void addModelFormulas(const Document& doc, const ModelEntry& m, Json& j) {
+    if (m.formulas.empty()) {
+        return;
+    }
+    const Project& p = doc.project();
+    Json formulas = Json::array();
+    for (const auto& [key, text] : m.formulas) {
+        Json f{{"field", key}, {"formula", text}};
+        if (const auto field = findModelField(p, key)) {
+            f["label"] = field->label;
+            if (const auto value = modelFieldValue(p, m, *field)) {
+                f["value"] = num(*value);
+            }
+            f["unit"] = tooling::quantityUnit(field->quantity, p.displayUnit);
+        }
+        formulas.push_back(std::move(f));
+    }
+    j["formulas"] = std::move(formulas);
+    Json list = Json::array();
+    for (const tooling::FormulaProblem& problem :
+         modelFormulaProblems(p, m, formulaGeometry(doc))) {
+        list.push_back(problem.text());
+    }
+    if (!list.empty()) {
+        j["formula_problems"] = std::move(list);
+    }
 }
 
 Json projectGet(const Document& doc, const Json& /*args*/) {

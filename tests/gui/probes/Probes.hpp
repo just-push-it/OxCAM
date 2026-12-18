@@ -537,6 +537,8 @@ public:
     std::string statusText() const;
     /// The window with its 3D view drawn in.
     QImage snapshot();
+    /// The offset field along machine X, Y or Z (0, 1, 2).
+    UnitSpinBox* offsetField(int axis) const;
 
 private:
     SetupPlacementPanel& p_;

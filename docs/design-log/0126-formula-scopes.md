@@ -1,6 +1,6 @@
 # DL-0126: Formula scopes: project variables, setups and operations
 
-- **Status:** implemented (#311)
+- **Status:** implemented (#311, #345)
 - **Module:** libs/document (`Formulas`), apps/opencam-gui (the fields that take a formula)
 - **Patent gate:** low (citation only); evaluation of formulas over nested scopes
 - **Author(s):** OxCAM contributors
@@ -64,10 +64,13 @@ WCS origin from a reference) or `#wcs_origin_x` … `_z` (an origin as set, from
 `#tailstock_quill_diameter`, `#tailstock_quill_length`, `#steady_rest_z`, `#steady_rest_width`,
 `#steady_rest_grip_diameter`, `#steady_rest_outer_diameter`; the workholding's
 `#workholding_opening`, `#workholding_shift`, `#workholding_stop_offset`,
-`#workholding_grip_depth`; the placement's `#placement_offset_x` … `_z` (a setup placed
-explicitly). A field exists, and its variable with it, only while the setup shows it (a fixed
+`#workholding_grip_depth`, and with soft jaws bored `#workholding_bore_diameter` (bored to a
+typed diameter) or `#workholding_bore_clearance` (to the held one), `#workholding_bore_depth`,
+`#workholding_bore_clamp_diameter`; the placement's `#placement_offset_x` … `_z` and
+`#placement_rotation_x` … `_z` (a setup placed explicitly). A field exists, and its variable with it, only while the setup shows it (a fixed
 box has no `#stock_offset_side`). Fields that belong to an item of the setup take a formula
-but are no variables, as their keys name the item: a turret tool's
+but are no variables, as their keys name the item: a workholding member's travel
+`workholding.travel.<member>` (a member of the template not linked to another), a turret tool's
 `turret.<tool>.overhang`, `.tip_x`, `.tip_z`, and a pattern folder's `pattern.<folder>.count_1`,
 `.spacing_1`, `.count_2`, `.spacing_2` (linear) or `.count`, `.angle`, `.centre_x`, `.centre_y`
 (circular). The names of the setup and part variables are built-in: no project variable takes
@@ -76,6 +79,19 @@ setups in order), so it has no workholding fields of its own; a tool twice in a 
 fields by its id. A pattern whose formulas' values make no pattern (a zero spacing for two
 instances) keeps the values it had, and its formulas are its problems. A folder id found twice
 in a setup (a file edited by hand) has no fields by it.
+
+**Operation fields beyond the parameters (#345).** An operation with a tool orientation of its
+own has `orientation.tilt`, `.lean` and `.spin`, its turns in degrees as the Orientation tab
+shows them (rounded to its three decimals; the axes are set from the turns, `fromAngles`). An
+operation whose geometry has open contours has `contour.<n>.extend_start` and `.extend_end` per
+contour number, set on every edge of the contour. The orientation reset, or the contour gone,
+takes its formulas with it.
+
+**Model placements (#345).** A model's position and turns, `origin_x` … `_z` and
+`rotation_x` … `_z` (the model page's fields: the display unit, degrees), take formulas of the
+project scope, kept in `ModelEntry::formulas`. The model variables are measured in each model's
+own frame, so a placement's formula cannot read its own result: there is no geometric loop. A
+broken one blocks generating the setups that hold the model, as their part or their stock.
 
 **Storage.** As for operations (DL-0120): a formula's result, rounded to its field's decimals,
 is stored as the field's value where it always lives (the setup's stock, WCS, supports,
@@ -86,7 +102,8 @@ written to `project.json` only when there are some, so files without them read a
 before. Generation, posting, the commands and the queries read the stored values only.
 
 **Evaluation order.** `applyFormulas` evaluates the tools' presets (their own scope), then the
-project variables, then each setup's formulas, then each operation's. Each scope sees only the
+project variables, then the models' placements, then each setup's formulas, then each
+operation's. Each scope sees only the
 scopes around it, which are evaluated before it, so a dependency never runs from an outer scope
 into an inner one and no cycle can cross scopes through the variables. Within a scope a formula
 is evaluated on demand: a variable whose value comes from a field (or a project variable) with
@@ -132,6 +149,8 @@ a value given can equal one of them).
 setup duplicated) takes its pattern's formulas along. A formula given is refused if it cannot be
 evaluated (against the WCS the edit resolves), or if its value does not settle; the whole edit
 is then refused.
+`model.set` takes `formulas` the same way for a model's placement fields; a new `origin` or
+`axes` replaces the formulas of the fields it changes.
 `variable.add` and `variable.set` take `formula` (`""` removes it, as their help says: command
 arguments are typed and have no null). `setup.get` lists the
 setup's formulas with their problems, `variable.list` the variables' formulas and values.
@@ -142,11 +161,16 @@ a pattern folder's counts, spacings, centre and angle take formulas as an operat
 (`UnitSpinBox::enableFormulas`): `#` lists the variables of the field's scope with their values,
 and Enter on a formula with a variable the project does not have asks for it (#302). The
 project variables' values are such fields too, listing the project scope's variables; a value
-that is not a number is a formula.
+that is not a number is a formula. So are a model's position and turns (project scope), an
+operation's turns, the workholding dialog's fields and Place on machine's offsets and turns. The
+editors that are applied as a whole (an open contour's settings, Place on machine) keep the
+formulas entered, and the variables asked for, until OK or Done; the workholding dialog applies
+them to its copy of the project, which OK takes back with the variables it made.
 
 **Toolpath key.** The values a toolpath is cut from are in its key already. What a formula adds
 is whether it can be evaluated, so the key has the formulas of the setups it holds (they are
-part of the setup) and the project variables their formulas and the operations' use, with the
+part of the setup) and the project variables their formulas, the operations' and the models'
+placements' use, with the
 variables those variables' formulas use in turn. A name the formulas use that is no project
 variable's adds what it reads: a model's id, file and placement for a model's variable, or
 nothing; a model renamed so that the name reads another or none changes the key.
@@ -174,6 +198,10 @@ setup's field, all following a new value in one undo step and back; the file rou
 typed replacing a setup's formula; refusals at the command (an unknown name, an unknown field, a
 cycle between variables); and a formula broken after the fact, which keeps the stored value,
 names the field and blocks generation.
+`tests/unit/document/FormulaPlacesTest.cpp`: the soft jaws' bore, a member's travel and the
+placement's turns; an open contour's extends and an operation's turns; a model's placement
+through `model.set`, undo, a typed value, refusals, the GUI's change and the file.
+`oxcam-gui-test --formula-places-test` enters one in each place #345 added.
 `oxcam-gui-test --project-variables-test` also checks the `#` list of a setup's field and of a
 project variable's value, and enters a formula in each.
 
@@ -183,6 +211,6 @@ project variable's value, and enters a formula in each.
   them, larger otherwise (as stock sized from the part is).
 - The stock variables are its fields, not the resolved stock: stock offset from the part has no
   `#stock_length`.
-- Not yet: the library dialogs (machines, workholding, fittings), the setup's workholding dialog,
-  the placement panel, a model's placement, an open contour's extensions and an operation's
-  orientation angles take numbers only.
+- Not yet: the library dialogs (machines, workholding, fittings) take numbers only.
+- A turn typed at Lean (or a model's Y turn) of ±90 degrees is gimbal lock: the other two turns
+  are then one, and a formula of either can read back as the other's value.

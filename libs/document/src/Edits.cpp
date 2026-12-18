@@ -1424,6 +1424,7 @@ Json modelResult(const Document& doc, const Uuid& id) {
         }
         j["dovetail_blank"] = std::move(blank);
     }
+    queries::addModelFormulas(doc, m, j);
     return j;
 }
 
@@ -1657,17 +1658,65 @@ Json modelSet(Document& doc, const Json& args) {
     }
     const Frame placement =
         frame.empty() ? entry.placement : frameArg(frame, entry.placement, command, "");
-    DocumentEditor::modify(doc, (frame.empty() ? "Rename " : "Place ") + entry.name,
-                           [&](Project& p) {
-                               for (ModelEntry& m : p.models) {
-                                   if (m.id == id) {
-                                       m.placement = placement;
-                                       if (name) {
-                                           m.name = *name;
-                                       }
-                                   }
-                               }
-                           });
+    // Its placement's formulas (#345): as setup.set takes a setup's, {field: formula or null}. A
+    // value the placement given changes replaces its formula unless the formula is given too.
+    const Project& p = doc.project();
+    ModelEntry next = entry;
+    next.placement = placement;
+    const Json given = args.value("formulas", Json::object());
+    if (!given.is_object()) {
+        refuse(command, "/formulas", "an object of field keys to formulas (null removes one)");
+    }
+    for (auto it = next.formulas.begin(); it != next.formulas.end();) {
+        const auto field = findModelField(p, it->first);
+        const bool replaced = field && !given.contains(it->first) &&
+                              modelFieldValue(p, entry, *field) != modelFieldValue(p, next, *field);
+        it = replaced ? next.formulas.erase(it) : std::next(it);
+    }
+    for (const auto& [key, value] : given.items()) {
+        const std::string path = "/formulas/" + key;
+        if (!findModelField(p, key)) {
+            std::string known;
+            for (const ModelField& f : modelFormulaFields(p)) {
+                known += known.empty() ? f.key : ", " + f.key;
+            }
+            refuse(command, path, fmt::format("a model has no field '{}' (it has {})", key, known));
+        }
+        if (value.is_null()) {
+            next.formulas.erase(key);
+            continue;
+        }
+        if (!value.is_string() || value.get<std::string>().empty()) {
+            refuse(command, path, "a formula is a text, or null to remove it");
+        }
+        const std::string text = value.get<std::string>();
+        try {
+            (void)Formula(text);
+        } catch (const FormulaError& e) {
+            refuse(command, path,
+                   fmt::format("{} (at character {} of '{}')", e.what(), e.position() + 1, text));
+        }
+        next.formulas[key] = text;
+    }
+    // A formula given must give its field a value; one an input breaks later is its problem.
+    for (const tooling::FormulaProblem& problem :
+         modelFormulaProblems(p, next, formulaGeometry(doc))) {
+        if (given.contains(problem.field) && !given.at(problem.field).is_null()) {
+            refuse(command, "/formulas/" + problem.field, problem.text());
+        }
+    }
+    const std::string label = frame.empty() && given.empty() ? "Rename " : "Place ";
+    DocumentEditor::modify(doc, label + entry.name, [&](Project& pr) {
+        for (ModelEntry& m : pr.models) {
+            if (m.id == id) {
+                m.placement = next.placement;
+                m.formulas = next.formulas;
+                if (name) {
+                    m.name = *name;
+                }
+            }
+        }
+    });
     return modelResult(doc, id);
 }
 

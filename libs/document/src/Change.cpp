@@ -87,6 +87,7 @@ bool expressible(const Project& before, const Project& after) {
         }
         a.name = b.name;
         a.placement = b.placement;
+        a.formulas = b.formulas;
         if (!(a == b)) {
             return false; // its file
         }
@@ -341,6 +342,22 @@ void applyChange(Document& doc, const std::string& label,
                     args["x_axis"] = vec(a.placement.xAxis);
                     args["z_axis"] = vec(a.placement.zAxis);
                 }
+                // Its placement's formulas (#345): those set or changed, null for one removed.
+                Json formulas = Json::object();
+                for (const auto& [key, formula] : a.formulas) {
+                    const auto was = b.formulas.find(key);
+                    if (was == b.formulas.end() || was->second != formula) {
+                        formulas[key] = formula;
+                    }
+                }
+                for (const auto& [key, formula] : b.formulas) {
+                    if (!a.formulas.contains(key)) {
+                        formulas[key] = nullptr;
+                    }
+                }
+                if (!formulas.empty()) {
+                    args["formulas"] = std::move(formulas);
+                }
                 if (args.size() > 1) {
                     exec("model.set", args);
                 }
@@ -467,6 +484,21 @@ void applyChange(Document& doc, const std::string& label,
             }
             // And the values formulas set, from the change's inputs (issue #191). A value the
             // change gives a field with a formula it keeps replaces the formula (operation.set).
+            // A model's as well (model.set, #345).
+            for (ModelEntry& m : expected.models) {
+                const ModelEntry* was = before.findModel(m.id);
+                const ModelEntry* now = doc.project().findModel(m.id);
+                if (!was || !now) {
+                    continue;
+                }
+                for (auto it = m.formulas.begin(); it != m.formulas.end();) {
+                    const auto kept = was->formulas.find(it->first);
+                    const bool dropped = kept != was->formulas.end() &&
+                                         kept->second == it->second &&
+                                         !now->formulas.contains(it->first);
+                    it = dropped ? m.formulas.erase(it) : std::next(it);
+                }
+            }
             for (Setup& s : expected.setups) {
                 // A setup's as well (setup.set, DL-0126).
                 const Setup* wasSetup = before.findSetup(s.id);

@@ -4,6 +4,7 @@
 #include "MainWindow.hpp"
 
 #include "AgentLink.hpp"
+#include "FieldFormulas.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibrary.hpp"
 #include "MachineLibraryDialog.hpp"
@@ -3936,6 +3937,8 @@ void MainWindow::endPlacement(bool apply) {
     placing_ = nullptr;
     const Uuid id = panel->setupId();
     const auto placement = panel->placement();
+    const std::map<std::string, std::string> formulas = panel->formulas();
+    const FieldFormula::NewVariables variables = panel->newVariables();
     panelDock_->setWidget(panel_);
     panelDock_->setWindowTitle(tr("Properties"));
     panel_->show();
@@ -3945,14 +3948,36 @@ void MainWindow::endPlacement(bool apply) {
         a->setEnabled(!simulationMode_);
     }
     view_->setMachine(std::nullopt);
+    // The placement's formulas (DL-0126, #345): the panel's in place of the setup's.
+    const auto placementKey = [](const std::string& key) {
+        return key.starts_with("placement_offset_") || key.starts_with("placement_rotation_");
+    };
     const bool changed = [&] {
         const document::Setup* s = doc_ ? doc_->project().findSetup(id) : nullptr;
-        return apply && s && s->placement != placement;
+        if (!apply || !s) {
+            return false;
+        }
+        std::map<std::string, std::string> had;
+        for (const auto& [key, formula] : s->formulas) {
+            if (placementKey(key)) {
+                had[key] = formula;
+            }
+        }
+        return s->placement != placement || had != formulas;
     }();
     if (changed) {
         changeProject("Place setup on machine", [&](document::Project& p) {
             if (document::Setup* s = p.findSetup(id)) {
                 s->placement = placement;
+                std::erase_if(s->formulas, [&](const auto& f) { return placementKey(f.first); });
+                s->formulas.insert(formulas.begin(), formulas.end());
+            }
+            // The variables its formulas asked for, the ones the project has not made since.
+            for (const auto& [name, value] : variables) {
+                if (std::none_of(p.variables.begin(), p.variables.end(),
+                                 [&](const auto& v) { return v.name == name; })) {
+                    makeVariables(p, {{name, value}});
+                }
             }
         });
     } else if (doc_) {

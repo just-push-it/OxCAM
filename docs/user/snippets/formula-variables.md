@@ -594,6 +594,24 @@ Besides its strategy's numeric parameters, an operation's formula fields are the
 | Bottom height | mm or in | Heights tab: the height's offset |
 | Front limit | mm or in | The limit's offset, on these operations: Wrapped pocket, Wrapped contour, 5-axis finishing |
 | Back limit | mm or in | The limit's offset, on these operations: Wrapped pocket, Wrapped contour, 5-axis finishing |
+| Tilt | ° | Orientation tab |
+| Lean | ° | Orientation tab |
+| Spin | ° | Orientation tab |
+| Extend start (contour n) | mm or in | An open contour's settings, on the Geometry tab |
+| Extend end (contour n) | mm or in | An open contour's settings, on the Geometry tab |
+
+### Model fields
+
+A model's position and turns, on its page, take a formula of the project's scope: project variables and the models' and the part's variables. They are fields, not variables. An agent sets them by these keys (model.set's `formulas`).
+
+| Key | Field | Unit |
+|---|---|---|
+| `origin_x` | Origin X | mm or in |
+| `origin_y` | Origin Y | mm or in |
+| `origin_z` | Origin Z | mm or in |
+| `rotation_x` | Rotation X | ° |
+| `rotation_y` | Rotation Y | ° |
+| `rotation_z` | Rotation Z | ° |
 
 ### Setup variables
 
@@ -632,9 +650,16 @@ A setup's formulas can use its fields by these names, and so can its operations'
 | `#workholding_shift` | Shift along the jaws | mm or in |
 | `#workholding_stop_offset` | From the stop | mm or in |
 | `#workholding_grip_depth` | Grip depth | mm or in |
+| `#workholding_bore_diameter` | Bore diameter | mm or in |
+| `#workholding_bore_depth` | Bore depth | mm or in |
+| `#workholding_bore_clamp_diameter` | Clamping while bored | mm or in |
+| `#workholding_bore_clearance` | Bore clearance | mm or in |
 | `#placement_offset_x` | Placement offset X | mm or in |
 | `#placement_offset_y` | Placement offset Y | mm or in |
 | `#placement_offset_z` | Placement offset Z | mm or in |
+| `#placement_rotation_x` | Placement rotation X | ° |
+| `#placement_rotation_y` | Placement rotation Y | ° |
+| `#placement_rotation_z` | Placement rotation Z | ° |
 
 ### The part in a setup
 

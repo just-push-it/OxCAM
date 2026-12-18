@@ -419,6 +419,7 @@
 #include "DocumentProbe.hpp"
 #include "Focus.hpp"
 #include "FormulaFieldsCheck.hpp"
+#include "FormulaPlacesCheck.hpp"
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
 #include "ImportReportDialog.hpp"
@@ -7788,6 +7789,14 @@ int main(int argc, char** argv) {
                        "variables (#302); screenshots in <dir> unless it is empty."),
         QStringLiteral("dir"));
     parser.addOption(projectVariablesTestOption);
+    const QCommandLineOption formulaPlacesTestOption(
+        QStringLiteral("formula-places-test"),
+        QStringLiteral("With --smoke-test of the vise project: a formula in the model's position, "
+                       "an operation's Spin, an open contour's Extend start, Place on machine "
+                       "and the workholding dialog (#345); screenshots in <dir> unless it is "
+                       "empty."),
+        QStringLiteral("dir"));
+    parser.addOption(formulaPlacesTestOption);
     const QCommandLineOption inProcessBackgroundTestOption(
         QStringLiteral("in-process-background-test"),
         QStringLiteral("With --smoke-test of the sample project: the in-process stock is computed "
@@ -10302,6 +10311,11 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(turningSpindleTestOption)) {
                     QApplication::exit(ocam::gui::checkTurningSpindle(window));
+                    return;
+                }
+                if (parser.isSet(formulaPlacesTestOption)) {
+                    QApplication::exit(ocam::gui::checkFormulaPlaces(
+                        window, parser.value(formulaPlacesTestOption)));
                     return;
                 }
                 if (parser.isSet(projectVariablesTestOption)) {
