@@ -1599,6 +1599,9 @@ Json toJson(const Project& project) {
                    {"source_path", m.sourcePath},
                    {"sha256", m.sha256},
                    {"placement", frameJson(m.placement)}};
+        if (!m.variableName.empty()) {
+            model["variable_name"] = m.variableName; // DL-0126
+        }
         if (m.blank) {
             // Generated from these values (DL-0113); the file above is what they give.
             const DovetailTenon& t = m.blank->tenon;
@@ -1709,6 +1712,7 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
             e.name = m.value("name", "");
             e.sourcePath = m.value("source_path", "");
             e.sha256 = m.at("sha256").get<std::string>();
+            e.variableName = m.value("variable_name", "");
             if (m.contains("placement")) {
                 e.placement = frameFrom(m.at("placement"));
             }

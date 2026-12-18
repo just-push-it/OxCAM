@@ -265,9 +265,39 @@ TEST_CASE("pattern formulas: checked as a pattern, replaced by values, carried w
         CHECK(twin.formulas.count("pattern." + folderCopy.id.toString() + ".spacing_1") == 1);
     }
 
-    // A value given through folder.set replaces it.
+    // A value given through folder.set replaces it, whatever the value (20 is the formula's
+    // 13 plus 7: no mark is taken for a value given).
+    (void)cmd::run(
+        f.doc, "setup.set",
+        Json{{"setup", f.setupId.toString()}, {"formulas", {{spacing, "#part_size_x / 4 - 7"}}}});
+    REQUIRE_THAT(f.setup().folders.front().pattern->first.spacing, WithinAbs(13.0, 1e-9));
     const Json wider{{"direction1", {{"spacing", 20.0}}}};
     (void)cmd::run(f.doc, "folder.set", Json{{"folder", folder}, {"pattern", wider}});
     CHECK(f.setup().formulas.count(spacing) == 0);
     CHECK_THAT(f.setup().folders.front().pattern->first.spacing, WithinAbs(20.0, 1e-9));
+}
+
+TEST_CASE("a model renamed never hands its variables' name to another",
+          "[document][formula][scopes]") {
+    Project p;
+    for (const char* name : {"Plate", "Plate.step"}) {
+        ModelEntry m;
+        m.name = name;
+        m.sha256 = std::string(64, 'a'); // no file: a name to read, no geometry
+        p.models.push_back(m);
+    }
+    Document doc(p);
+    const auto names = [&] {
+        std::vector<std::string> out;
+        for (const auto& [id, name] : modelVariableNames(doc.project())) {
+            out.push_back(name);
+        }
+        return out;
+    };
+    REQUIRE(names() == std::vector<std::string>{"plate", "plate_2"});
+    CHECK(doc.project().models.back().variableName == "plate_2"); // kept, and saved
+    ::ocam::test::edit(doc).modify("rename", [](Project& pr) { pr.models.front().name = "Base"; });
+    CHECK(names() == std::vector<std::string>{"base", "plate_2"}); // #plate_* reads none
+    const Project loaded = projectFromJson(toJson(doc.project()));
+    CHECK(loaded.models.back().variableName == "plate_2");
 }

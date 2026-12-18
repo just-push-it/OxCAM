@@ -49,6 +49,8 @@ would start with a digit. Renaming the model renames them (the formulas that use
 then cannot be evaluated, as for a project variable). In the project's order, a model whose name
 another model has, or is `part`, or whose variables a project variable or a built-in has, gets the
 first of `_2`, `_3`… that is free: a model added never takes a name formulas already read. A
+numbered name is kept in the model (`variable_name` in the file) while its name gives it, so a
+model renamed or removed never hands its name on to another: the formulas that read it fail. A
 model whose placement is not valid has no values; only the formulas that read them fail.
 
 **Setup variables.** A setup's numeric fields, by key, in the display unit: the stock's
@@ -72,7 +74,8 @@ but are no variables, as their keys name the item: a turret tool's
 one. A linked setup's workholding is its source's (copied from it after the source's formulas,
 setups in order), so it has no workholding fields of its own; a tool twice in a turret has no
 fields by its id. A pattern whose formulas' values make no pattern (a zero spacing for two
-instances) keeps the values it had, and its formulas are its problems.
+instances) keeps the values it had, and its formulas are its problems. A folder id found twice
+in a setup (a file edited by hand) has no fields by it.
 
 **Storage.** As for operations (DL-0120): a formula's result, rounded to its field's decimals,
 is stored as the field's value where it always lives (the setup's stock, WCS, supports,
@@ -98,7 +101,10 @@ evaluates the formulas, and while a setup's value changed, measures the origins 
 again, four times at most. A value that has not settled then is a problem of its field ("its value
 does not settle: it depends on the WCS origin, which depends on it") and keeps the value it had
 before the change, as any formula that cannot be evaluated does: an evaluation of the stored
-project that gives another value than the stored one is such a problem.
+project that gives another value than the stored one is such a problem. So does a value an
+earlier pass wrote whose formula fails at a later one; the operations are then evaluated again
+with the values kept. Opening a project settles its formulas the same way, the saved values
+kept where they do not.
 
 **Recomputed.** As DL-0120: after every change, in the same undo step, and when a project is
 opened. A model's file replaced or reloaded, a model renamed or moved, a project variable changed
@@ -108,17 +114,21 @@ are changes like any other: the values that follow them follow.
 variable without a value such as `#part_size_x` of a setup without a part, a cycle, a value out
 of the field's range, one that does not settle) leaves its field's value as it was and is a
 problem of the field. Generation refuses every operation of a setup with such a problem, naming
-the field and the setup; an operation's own problems are refused as before. A project variable
+the field and the setup, and so does a problem of a setup its stock comes from; an operation's
+own problems are refused as before. A project variable
 whose formula cannot be evaluated has no value: the formulas that use it cannot be evaluated
 either, and say why. A formula for a field the setup no longer has (the tailstock taken away, a
 pattern folder removed, a box made a bar) is removed with it.
 
 **Commands.** `setup.set` takes `formulas` among the fields, as the file has them (a field key
 to its formula, null to remove one); a value given for a field with a formula replaces the
-formula unless the formula is given too (given: the patch sets it, to its value or another).
+formula unless the formula is given too (given: the patch sets it, to its value or another;
+told by applying it to the setup with the field marked off its value, twice with two marks, as
+a value given can equal one of them).
 `folder.set` does the same for a pattern's values, and a folder duplicated or moved (or its
 setup duplicated) takes its pattern's formulas along. A formula given is refused if it cannot be
-evaluated, or if its value does not settle; the whole edit is then refused.
+evaluated (against the WCS the edit resolves), or if its value does not settle; the whole edit
+is then refused.
 `variable.add` and `variable.set` take `formula` (`""` removes it, as their help says: command
 arguments are typed and have no null). `setup.get` lists the
 setup's formulas with their problems, `variable.list` the variables' formulas and values.

@@ -6,6 +6,7 @@
 #include "ocam/document/Document.hpp"
 #include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
+#include "ocam/document/Simulate.hpp"
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/machine/Machine.hpp>
@@ -1060,7 +1061,11 @@ std::vector<SetupAccess> setupAccess(const Setup& setup, LengthUnit unit) {
         }
     }
     for (const OperationFolder& f : setup.folders) {
-        if (!f.pattern) {
+        // A folder id twice in the setup (a file edited by hand) has no fields by it: which
+        // folder they are would be ambiguous.
+        if (!f.pattern ||
+            std::count_if(setup.folders.begin(), setup.folders.end(),
+                          [&](const OperationFolder& g) { return g.id == f.id; }) != 1) {
             continue;
         }
         const Uuid id = f.id;
@@ -1247,10 +1252,13 @@ public:
         const std::vector<OperationFolder> folders = setup_.folders; // as they were
         for (const SetupAccess& a : access_) {
             if (setup_.formulas.contains(a.field.key)) {
-                (void)evaluate(a, changed);
+                (void)evaluate(a, &changed_);
             }
         }
         keepPatterns(folders);
+        if (changed && !changed_.empty()) {
+            *changed = true; // a value that stays changed: one a pattern kept is not
+        }
         return std::move(problems_);
     }
 
@@ -1281,6 +1289,7 @@ private:
                 f.pattern = before->pattern;
             }
             for (const SetupAccess* a : set) {
+                changed_.erase(a->field.key); // as it was
                 state_[a->field.key] = State::Failed;
                 problems_.push_back({a->field.key, a->field.label, setup_.formulas.at(a->field.key),
                                      fmt::format("the pattern it gives is not one: {}", why), 0});
@@ -1294,7 +1303,8 @@ private:
         return it == access_.end() ? nullptr : &*it;
     }
 
-    double lookup(std::string_view name, const SetupAccess& asking, bool* changed) {
+    double lookup(std::string_view name, const SetupAccess& asking,
+                  std::set<std::string>* changed) {
         if (const SetupAccess* a = find(name)) {
             if (setup_.formulas.contains(a->field.key)) {
                 const State s = state_[a->field.key];
@@ -1320,7 +1330,7 @@ private:
         return tooling::variableValue(outer_, name);
     }
 
-    bool evaluate(const SetupAccess& a, bool* changed) {
+    bool evaluate(const SetupAccess& a, std::set<std::string>* changed) {
         State& s = state_[a.field.key];
         if (s == State::Done || s == State::Failed) {
             return s == State::Done;
@@ -1343,7 +1353,7 @@ private:
             const double stored = storedValue(f, value, unit_);
             const std::optional<double> was = a.get(setup_);
             if (changed && (!was || std::abs(*was - stored) > 1e-12)) {
-                *changed = true;
+                changed->insert(f.key);
             }
             a.set(setup_, stored);
             state_[f.key] = State::Done;
@@ -1365,6 +1375,7 @@ private:
     std::vector<FormulaVariable> outer_;
     std::map<std::string, State, std::less<>> state_;
     std::vector<FormulaProblem> problems_;
+    std::set<std::string> changed_; ///< The fields whose values the run changed.
 };
 
 std::string lowerName(std::string_view name) {
@@ -1502,8 +1513,50 @@ std::vector<FormulaVariable> projectScopeVariables(const Project& project,
     return VariableEvaluator(project, geometry).variables();
 }
 
+namespace {
+
+/// A model's name made a variable name (DL-0126), before any "_2".
+std::string modelBaseName(const std::string& modelName) {
+    std::string stem = lowerName(modelName);
+    for (const char* ext : {".step", ".stp"}) {
+        const std::string_view e(ext);
+        if (stem.size() > e.size() && stem.ends_with(e)) {
+            stem.erase(stem.size() - e.size());
+        }
+    }
+    std::string name;
+    for (const char c : stem) {
+        const bool keep = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+        if (keep) {
+            name += c;
+        } else if (!name.empty() && name.back() != '_') {
+            name += '_';
+        }
+    }
+    while (!name.empty() && name.back() == '_') {
+        name.pop_back();
+    }
+    if (name.empty() || (name.front() >= '0' && name.front() <= '9')) {
+        name = "model_" + name;
+        if (name.back() == '_') {
+            name.pop_back();
+        }
+    }
+    return name;
+}
+
+/// Whether `kept` is `base` with a number after it ("plate_2" of "plate").
+bool numberedName(std::string_view kept, std::string_view base) {
+    if (kept.size() < base.size() + 2 || !kept.starts_with(base) || kept[base.size()] != '_') {
+        return false;
+    }
+    const std::string_view digits = kept.substr(base.size() + 1);
+    return std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
+} // namespace
+
 std::vector<std::pair<Uuid, std::string>> modelVariableNames(const Project& project) {
-    std::vector<std::pair<Uuid, std::string>> out;
     std::set<std::string, std::less<>> taken{"part"}; // #part_* is the part's
     const auto freeStem = [&](const std::string& stem) {
         if (taken.contains(stem)) {
@@ -1521,42 +1574,44 @@ std::vector<std::pair<Uuid, std::string>> modelVariableNames(const Project& proj
         }
         return true;
     };
+    std::map<Uuid, std::string> names;
+    // A numbered name a model was given stays its own while its name gives it (a model renamed
+    // never takes over another's variables); then the others, in the project's order.
     for (const ModelEntry& m : project.models) {
-        std::string stem = lowerName(m.name);
-        for (const char* ext : {".step", ".stp"}) {
-            const std::string_view e(ext);
-            if (stem.size() > e.size() && stem.ends_with(e)) {
-                stem.erase(stem.size() - e.size());
-            }
+        if (!m.variableName.empty() && numberedName(m.variableName, modelBaseName(m.name)) &&
+            freeStem(m.variableName)) {
+            taken.insert(m.variableName);
+            names.emplace(m.id, m.variableName);
         }
-        std::string name;
-        for (const char c : stem) {
-            const bool keep = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
-            if (keep) {
-                name += c;
-            } else if (!name.empty() && name.back() != '_') {
-                name += '_';
-            }
-        }
-        while (!name.empty() && name.back() == '_') {
-            name.pop_back();
-        }
-        if (name.empty() || (name.front() >= '0' && name.front() <= '9')) {
-            name = "model_" + name;
-            if (name.back() == '_') {
-                name.pop_back();
-            }
+    }
+    for (const ModelEntry& m : project.models) {
+        if (names.contains(m.id)) {
+            continue;
         }
         // The first of "_2", "_3"... that no other model has and whose variables are no project
         // variable's or built-in's: a model never takes a name the formulas already read.
+        const std::string name = modelBaseName(m.name);
         std::string chosen = name;
         for (int n = 2; !freeStem(chosen); ++n) {
             chosen = fmt::format("{}_{}", name, n);
         }
         taken.insert(chosen);
-        out.emplace_back(m.id, chosen);
+        names.emplace(m.id, chosen);
+    }
+    std::vector<std::pair<Uuid, std::string>> out;
+    for (const ModelEntry& m : project.models) {
+        out.emplace_back(m.id, names.at(m.id));
     }
     return out;
+}
+
+void keepModelVariableNames(Project& project) {
+    const auto names = modelVariableNames(project);
+    for (std::size_t i = 0; i < project.models.size(); ++i) {
+        ModelEntry& m = project.models[i];
+        // Kept only when numbered: a plain name follows the model's name.
+        m.variableName = names[i].second == modelBaseName(m.name) ? "" : names[i].second;
+    }
 }
 
 std::string checkProjectVariableName(const Project& project, std::string_view name,
@@ -1753,6 +1808,15 @@ std::vector<ProjectFormulaProblem> applyFormulas(Project& project, const Formula
     if (setupsChanged) {
         *setupsChanged = changed;
     }
+    for (ProjectFormulaProblem& p : applyOperationFormulas(project, geometry)) {
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
+std::vector<ProjectFormulaProblem> applyOperationFormulas(Project& project,
+                                                          const FormulaGeometry& geometry) {
+    std::vector<ProjectFormulaProblem> out;
     for (Setup& setup : project.setups) {
         for (Operation& op : setup.operations) {
             if (op.formulas.empty()) {
@@ -1825,15 +1889,21 @@ std::vector<FormulaProblem> setupFormulaProblems(const Project& project, const S
 void checkFormulas(const Project& project, const Operation& op, const FormulaGeometry& geometry) {
     const Setup* setup = nullptr;
     (void)project.findOperation(op.id, &setup);
+    // Its setup's, and those of the setups its stock comes from: their values make the stock
+    // it cuts (DL-0126).
+    std::vector<const Setup*> setups;
     if (setup) {
-        const std::vector<FormulaProblem> problems =
-            setupFormulaProblems(project, *setup, geometry);
+        setups = stockSources(project, *setup);
+        setups.push_back(setup);
+    }
+    for (const Setup* s : setups) {
+        const std::vector<FormulaProblem> problems = setupFormulaProblems(project, *s, geometry);
         if (!problems.empty()) {
             const FormulaProblem& p = problems.front();
             throw Error(ErrorCode::InvalidArgument,
                         fmt::format("the formula of {} in setup '{}' cannot be evaluated: {} (at "
                                     "character {} of '{}'); correct it or type a value",
-                                    p.label.empty() ? p.field : p.label, setup->name, p.message,
+                                    p.label.empty() ? p.field : p.label, s->name, p.message,
                                     p.position + 1, p.formula));
         }
     }

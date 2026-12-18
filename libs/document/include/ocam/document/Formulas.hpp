@@ -131,8 +131,12 @@ std::vector<tooling::FormulaVariable> projectScopeVariables(const Project& proje
 /// What each model's variables are named by (DL-0126): its name in lower case, without a .step or
 /// .stp extension, each run of other characters than letters and digits made one '_' ("model_"
 /// before a digit); in the project's order, a name another model has, "part", or one whose
-/// variables a project variable or a built-in has gets the first free of "_2", "_3"...
+/// variables a project variable or a built-in has gets the first free of "_2", "_3"... A
+/// numbered name a model keeps (ModelEntry::variableName) stays its own while it is free.
 std::vector<std::pair<Uuid, std::string>> modelVariableNames(const Project& project);
+/// Stores in each model the numbered name it was given (ModelEntry::variableName), so it keeps it
+/// when another model is renamed or removed; a plain name is not stored.
+void keepModelVariableNames(Project& project);
 
 /// Project variables (issue #302): names of the project's own, which its operations' formulas use
 /// like the built-in ones (#wall). Not in the tools' preset formulas.
@@ -185,6 +189,9 @@ struct ProjectFormulaProblem {
 std::vector<ProjectFormulaProblem> applyFormulas(Project& project,
                                                  const FormulaGeometry& geometry = {},
                                                  bool* setupsChanged = nullptr);
+/// The operations' formulas alone (applyFormulas' last step), with the setups' values as they are.
+std::vector<ProjectFormulaProblem> applyOperationFormulas(Project& project,
+                                                          const FormulaGeometry& geometry = {});
 
 /// The problems of an operation's formulas (as applyFormulas finds them, `op` as given), and of
 /// the formulas of the cutting preset it uses unless `withPreset` is false. The project is not

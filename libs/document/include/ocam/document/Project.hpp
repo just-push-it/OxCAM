@@ -102,6 +102,9 @@ struct ModelEntry {
     /// Generated, not imported: the blank this model is made from (DL-0113). Its file is the
     /// blank written as STEP; Document::setDovetailBlank makes it again from other values.
     std::optional<DovetailBlankSpec> blank;
+    /// The numbered name its formula variables were given ("plate_2", DL-0126), kept so another
+    /// model renamed never takes it over; empty: its name made a variable name.
+    std::string variableName;
 
     bool operator==(const ModelEntry&) const = default;
 };

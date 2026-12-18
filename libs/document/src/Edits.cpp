@@ -1676,25 +1676,33 @@ Json modelSet(Document& doc, const Json& args) {
 namespace {
 
 /// The formula keys of `was` whose fields `change` sets, to their value or another (DL-0126):
-/// `change` applied to the setup with the field marked (another value) leaves the mark or not.
+/// `change` applied to the setup with the field marked (moved off its value) overwrites the mark
+/// or not. Two marks: a value given equals one of them at most, so it is never taken for one.
 std::set<std::string> formulaFieldsSetBy(const Project& p, const Setup& was,
                                          const std::function<Setup(const Setup&)>& change) {
     std::set<std::string> out;
     std::optional<Setup> plain; // `change` of the setup itself, when a marked one is refused
+    const auto differ = [](double a, double b) {
+        return std::abs(a - b) > 1e-9 * std::max(1.0, std::abs(a));
+    };
     for (const auto& [key, formula] : was.formulas) {
         const auto field = findSetupField(p, was, key);
         const auto value = field ? setupFieldValue(p, was, *field) : std::nullopt;
         if (!value) {
             continue;
         }
-        const double mark = *value + 7.0;
-        Setup marked = was;
-        (void)setSetupFieldValue(p, marked, *field, mark);
         try {
-            const Setup after = change(marked);
-            const auto again = findSetupField(p, after, key);
-            const auto now = again ? setupFieldValue(p, after, *again) : std::nullopt;
-            if (now && std::abs(*now - mark) > 1e-9 * std::max(1.0, std::abs(mark))) {
+            bool set = false;
+            for (const double offset : {7.0, 13.0}) {
+                Setup marked = was;
+                (void)setSetupFieldValue(p, marked, *field, *value + offset);
+                const std::optional<double> mark = setupFieldValue(p, marked, *field);
+                const Setup after = change(marked);
+                const auto again = findSetupField(p, after, key);
+                const auto now = again ? setupFieldValue(p, after, *again) : std::nullopt;
+                set = set || (mark && now && differ(*now, *mark));
+            }
+            if (set) {
                 out.insert(key);
             }
         } catch (const Error&) {
@@ -1732,7 +1740,7 @@ void carryPatternFormulas(Setup& from, Setup& to, const std::map<Uuid, Uuid>& ne
 
 /// The setup's formulas after a setup.set (DL-0126): a value given for a field with a formula
 /// replaces the formula unless the formula is given too; a formula given must be of a field the
-/// setup has and give it a value.
+/// setup has and read as a formula.
 void applySetupFormulaArgs(const Document& doc, const Setup& was, Setup& next, const Json& given,
                            const std::function<Setup(const Setup&)>& patched,
                            std::string_view command, std::string_view path) {
@@ -1768,14 +1776,7 @@ void applySetupFormulaArgs(const Document& doc, const Setup& was, Setup& next, c
                    fmt::format("{} (at character {} of '{}')", e.what(), e.position() + 1, text));
         }
     }
-    Project probe = p;
-    *probe.findSetup(next.id) = next;
-    for (const tooling::FormulaProblem& problem :
-         setupFormulaProblems(probe, next, formulaGeometry(doc), false)) {
-        if (given.contains(problem.field) && !given.at(problem.field).is_null()) {
-            refuse(command, fmt::format("{}/{}", path, problem.field), problem.text());
-        }
-    }
+    // Their values are checked once the edit is made (setSetup): against the WCS it resolves.
 }
 
 /// setup.set, and setup.stock (its stock alone) under its own name in errors.

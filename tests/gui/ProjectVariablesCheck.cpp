@@ -384,6 +384,35 @@ int checkProjectVariables(MainWindow& window, const QString& screenshots) {
     } else {
         check.expect(false, QStringLiteral("a new row's value is a field"));
     }
+    // A draft row deleted takes what it had with it; a new row's 0, entered, is its value.
+    table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+    panel->findChild<QPushButton*>(QStringLiteral("addVariable"))->click();
+    settle();
+    {
+        const int row = table->rowCount() - 1;
+        if (UnitSpinBox* cell = valueField(row)) {
+            cell->setValue(7.0);
+        }
+        table->setCurrentCell(row, 0);
+        panel->findChild<QPushButton*>(QStringLiteral("deleteVariable"))->click();
+        settle();
+        panel->findChild<QPushButton*>(QStringLiteral("addVariable"))->click();
+        settle();
+        table->item(row, 0)->setText(QStringLiteral("zed"));
+        settle();
+        check.expect(variables() == std::vector<std::string>{"wall=4"},
+                     QStringLiteral("a deleted draft's value is not the next row's"));
+        if (UnitSpinBox* cell = valueField(row)) {
+            test::takeFocus(cell, Qt::TabFocusReason);
+            settle();
+            press(cell, Qt::Key_Return);
+            settle();
+        }
+        check.expect(variables() == std::vector<std::string>{"wall=4", "zed=0"},
+                     QStringLiteral("a new row's 0 entered as it is makes it"));
+        probe.undo();
+        settle();
+    }
 
     // A name or value being typed in the list is in the file Save (Ctrl+S) writes. Saved to a
     // copy, read back.

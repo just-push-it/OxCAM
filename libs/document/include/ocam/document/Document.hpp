@@ -40,6 +40,7 @@ namespace ocam::document {
 class DocumentEditor; // the command layer's access to the editing functions (src/)
 class ToolpathCache;
 struct WorkholdingPackage;
+struct ProjectFormulaProblem;
 
 /// A STEP file read and imported but not yet added to a document (lets the expensive import run
 /// on a worker thread).
@@ -281,8 +282,10 @@ private:
     void keepWcsOrigins(Project& next);
     /// Evaluates the formulas of `next` (applyFormulas), its models measured as it places them;
     /// true when a setup's value changed.
-    bool applyFormulasTo(Project& next);
-    void keepUnsettledValues(Project& next);
+    bool applyFormulasTo(Project& next, std::vector<ProjectFormulaProblem>* problems = nullptr);
+    void settleFormulas(Project& next);
+    void keepFailedValues(Project& next, bool settled,
+                          const std::vector<ProjectFormulaProblem>& problems);
     /// Keeps a setup placed by its WCS origin on the machine through a change of the WCS
     /// (keepPlacementsInPlace in Wcs.hpp), measured on `next`.
     void keepPlacementsInPlace(Project& next);

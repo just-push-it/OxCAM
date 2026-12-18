@@ -494,6 +494,7 @@ void applyChange(Document& doc, const std::string& label,
                     }
                 }
             }
+            keepModelVariableNames(expected);
             (void)applyFormulas(expected, formulaGeometry(doc));
             if (!(doc.project() == expected)) {
                 throw NotTheChange{};

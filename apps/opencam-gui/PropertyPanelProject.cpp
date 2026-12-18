@@ -542,7 +542,7 @@ UnitSpinBox* PropertyPanel::newVariableValue(QTableWidget* table, int row,
         }
         return ss(t);
     };
-    connect(value, &QDoubleSpinBox::valueChanged, this, [this, name, pending](double v) {
+    const auto typed = [this, name, pending](double v) {
         pending->value = ss(QLocale::c().toString(v, 'g', 15));
         pending->formula.clear();
         pending->variables.clear();
@@ -552,6 +552,13 @@ UnitSpinBox* PropertyPanel::newVariableValue(QTableWidget* table, int row,
                 pr.variables.push_back(
                     {document::checkProjectVariableName(pr, n), pending->value, {}});
             });
+        }
+    };
+    connect(value, &QDoubleSpinBox::valueChanged, this, typed);
+    // The value it starts with (0), entered as it is: a value too, as a changed one is.
+    connect(value, &QAbstractSpinBox::editingFinished, this, [value, pending, typed] {
+        if (!value->hasFormula() && pending->value.empty() && pending->formula.empty()) {
+            typed(value->value());
         }
     });
     auto variables = [this]() -> std::vector<tooling::FormulaVariable> {
@@ -708,13 +715,14 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
     });
     auto* remove = new QPushButton(tr("Delete"));
     remove->setObjectName(QStringLiteral("deleteVariable"));
-    connect(remove, &QPushButton::clicked, this, [this, table, count, shownAt] {
+    connect(remove, &QPushButton::clicked, this, [this, table, count, shownAt, pending] {
         const int row = table->currentRow();
         if (row < 0) {
             return;
         }
         if (static_cast<std::size_t>(row) >= count) {
-            table->removeRow(row); // not made yet
+            table->removeRow(row); // not made yet: what it had goes with it
+            *pending = NewVariableValue{};
             return;
         }
         const document::ProjectVariable* gone =
