@@ -480,3 +480,23 @@ TEST_CASE("a project whose snippets have machine_specific still opens", "[insert
         CHECK_FALSE(s.contains("machine_specific"));
     }
 }
+
+TEST_CASE("a setup whose formula cannot be evaluated posts no insert either",
+          "[inserts][formula]") {
+    Program f;
+    for (const char* drill : {"A", "B"}) {
+        (void)cmd::run(f.doc, "operation.set", Json{{"operation", drill}, {"enabled", false}});
+    }
+    (void)cmd::run(f.doc, "variable.add", Json{{"name", "margin"}, {"value", "2"}});
+    (void)cmd::run(f.doc, "setup.set",
+                   Json{{"setup", "Op 1"}, {"formulas", {{"stock_offset_side", "#margin"}}}});
+    REQUIRE(f.post().errors.empty()); // the inserts alone post
+    (void)cmd::run(f.doc, "variable.remove", Json{{"variable", "margin"}});
+    CancelToken cancel;
+    NullProgress progress;
+    CHECK_THROWS_WITH(generateToolpath(f.doc, f.setup(), f.op("Wait"), cancel, progress),
+                      ContainsSubstring("cannot be evaluated"));
+    const PostOutput out = f.post();
+    REQUIRE_FALSE(out.errors.empty());
+    CHECK_THAT(out.errors.front(), ContainsSubstring("cannot be evaluated"));
+}

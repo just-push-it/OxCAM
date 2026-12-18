@@ -255,7 +255,13 @@ void PostProcessDialog::saveDefaults() {
     if (!post_) {
         return;
     }
-    PostLibrary::setUserDefaults(post_->manifest().id, options_->values());
+    try {
+        PostLibrary::setUserDefaults(post_->manifest().id, options_->values());
+    } catch (const Error& e) {
+        QMessageBox::warning(this, tr("Save as my defaults"),
+                             tr("Your defaults were not saved:\n\n%1").arg(qs(e.what())));
+        return;
+    }
     options_->markAll({tr("your default"), tr("Your saved default for this post"), {}});
 }
 
