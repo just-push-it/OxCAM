@@ -59,6 +59,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Tool library: the **Holders** tab has a search field (#320). It shows the holders whose name,
+  vendor, part number, comment or ISO designation has the text in it, in any case. Delete,
+  Duplicate and Copy to Project act on the holders shown; a new or imported holder is shown and
+  selected even when the search does not match it.
 - **Project variables for formulas** (#302). A project keeps its own variables, a name and a
   value each, that its operations' formulas use like the built-in ones (`#wall * 2`), listed by
   `#` with their values. Press Enter on a formula with a variable the project does not have, and

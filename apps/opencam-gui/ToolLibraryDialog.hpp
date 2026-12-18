@@ -248,6 +248,11 @@ private:
 
     // Holders.
     QWidget* buildHolderList();
+    /// Hides the holders the search field leaves out. `keepCurrent` keeps the current holder
+    /// shown; otherwise a hidden current holder gives way to the first one shown.
+    void applyHolderFilter(bool keepCurrent);
+    /// The holders (indexes in `lib_.holders`, ascending) of the selected rows the search shows.
+    std::vector<int> selectedHolderIndices() const;
     QWidget* buildHolderEditor();
     void showHolders(bool on);
     void buildIsoHolderBox();
@@ -354,6 +359,7 @@ private:
     int currentHolder_ = -1;
     bool loadingHolder_ = false;
     QTableWidget* holderTable_ = nullptr;
+    QLineEdit* holderFilterText_ = nullptr;
     QWidget* holderEditor_ = nullptr;
     QLineEdit* holderName_ = nullptr;
     QComboBox* holderKind_ = nullptr;

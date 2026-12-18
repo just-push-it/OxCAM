@@ -610,6 +610,24 @@ std::vector<std::string> ToolLibrary::validate(ToolNumbers numbers) const {
     return issues;
 }
 
+namespace {
+
+std::string lowered(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+/// A search field's text as matched: lower case, without the spaces around it.
+std::string searchNeedle(const std::string& text) {
+    std::string needle = lowered(text);
+    needle.erase(0, needle.find_first_not_of(' '));
+    needle.erase(needle.find_last_not_of(' ') + 1);
+    return needle;
+}
+
+} // namespace
+
 bool ToolFilter::empty() const noexcept {
     return text.empty() && !family && !type && minDiameter <= 0.0 && maxDiameter <= 0.0 && !folder;
 }
@@ -634,25 +652,37 @@ bool ToolFilter::matches(const Tool& tool) const {
             return false;
         }
     }
-    auto lower = [](std::string s) {
-        std::transform(s.begin(), s.end(), s.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return s;
-    };
-    std::string needle = lower(text);
-    needle.erase(0, needle.find_first_not_of(' '));
-    needle.erase(needle.find_last_not_of(' ') + 1);
+    const std::string needle = searchNeedle(text);
     if (needle.empty()) {
         return true;
     }
     for (const std::string* field :
          {&tool.name, &tool.vendor, &tool.partNumber, &tool.insertPartNumber}) {
-        if (lower(*field).find(needle) != std::string::npos) {
+        if (lowered(*field).find(needle) != std::string::npos) {
             return true;
         }
     }
     const std::string number = std::to_string(tool.number);
     return tool.number > 0 && (needle == number || needle == "t" + number);
+}
+
+bool HolderFilter::empty() const noexcept {
+    return searchNeedle(text).empty();
+}
+
+bool HolderFilter::matches(const Holder& holder) const {
+    const std::string needle = searchNeedle(text);
+    if (needle.empty()) {
+        return true;
+    }
+    const std::string iso = holder.iso ? designation(*holder.iso) : std::string();
+    for (const std::string* field :
+         {&holder.name, &holder.vendor, &holder.partNumber, &holder.comment, &iso}) {
+        if (lowered(*field).find(needle) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
 }
 
 Json coolantJson(CoolantSet coolant) {
