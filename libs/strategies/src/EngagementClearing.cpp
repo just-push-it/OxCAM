@@ -245,7 +245,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // a corner of material without zigzagging along an edge.
     const double maxTurn = std::min(degToRad(45.0), ds / (0.25 * r));
     const double sense = in.climb ? -1.0 : 1.0; // turning into the material (it is on the right)
-    // Getting from one cut to the next: a way at depth cutting nothing (at the cutting feed,
+    // Getting from one cut to the next: a way at depth cutting nothing (at the link feed,
     // round what stands in the way) when it is no longer than the user's limit, else a lift.
     const double maxStayDown = in.maxStayDown;
     // Which cut to go to next is weighed on time: the way at depth there (where it may be taken)
@@ -708,7 +708,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             // ended): it feeds over. Standing against the material it has just cut, no way from
             // there counts as clear, and it retracted and fed down the level's depth on the spot.
             if ((e - here).norm() > 1e-9) {
-                b.feed(Vec3(e.x(), e.y(), z), FeedClass::Link, ctx.feeds.cut);
+                // (At the link feed where it cuts nothing, else at the cutting feed.)
+                b.feed(Vec3(e.x(), e.y(), z), FeedClass::Link,
+                       links.clearLine(here, e) ? ctx.feeds.link : ctx.feeds.cut);
                 swept({here, e});
             }
             cutDisk(e);
@@ -800,7 +802,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         if (down && (*down - e).norm() > 1e-9) {
             const std::vector<Vec2> over{*down, e};
             b.follow(Polyline::fromPoints(over, false), z,
-                     cutting ? FeedClass::Cut : FeedClass::Link, ctx.feeds.cut);
+                     cutting ? FeedClass::Cut : FeedClass::Link,
+                     cutting ? ctx.feeds.cut : ctx.feeds.link);
             swept(over);
         }
         cutDisk(e);
@@ -995,7 +998,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 // The time to get there: at depth (as the crow flies) or by a lift.
                 const double d = (q - here).norm();
                 const double lift = liftTime(d);
-                const double link = ctx.feeds.cut > 0.0 ? d / ctx.feeds.cut : d;
+                const double link = ctx.feeds.link > 0.0 ? d / ctx.feeds.link : d;
                 candidates.push_back(
                     Start{q, t, atDepth && d <= maxStayDown ? std::min(link, lift) : lift});
                 if (!closed) {

@@ -237,13 +237,14 @@ coolant groups.
 | **Plunge feed** | The feed of plunges straight down into material. |
 | **Ramp feed** | The feed of ramps and helixes into material. |
 | **Lead feed** | The feed of the lead-in and lead-out moves on and off the wall. |
+| **Link feed** | The feed of 3D roughing's links at depth from one cut to the next that cut nothing. A tool library or project saved before it existed gets the preset's feed rate, as its links ran at that. |
 | **Ramp angle** | The steepest ramp or helix entry. |
 
 Cutting speed and spindle speed are one value shown two ways, and so are feed per tooth and feed
-rate. The plunge, ramp and lead feeds are their own values: OxCAM shows each as a percentage of
+rate. The plunge, ramp, lead and link feeds are their own values: OxCAM shows each as a percentage of
 the feed rate beside it, but never works them out from it.
 
-A turning tool has no spindle speed, feed rate, plunge, ramp or lead feed in its preset, since a
+A turning tool has no spindle speed, feed rate, plunge, ramp, lead or link feed in its preset, since a
 lathe turns at constant surface speed. A turning insert has **Lead feed per revolution**; grooving
 and parting inserts have **Part-off end feed**, the feed per revolution as the part comes off. A
 bar puller has only **Feed onto the bar** and **Pull feed**.

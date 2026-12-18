@@ -123,7 +123,7 @@ std::vector<Arg> operationArgs() {
             "Formulas of the operation's numeric fields, {field: formula}; null removes one "
             "(issue #191). A field is a parameter's key, preset_overrides.<surface_speed|"
             "spindle_rpm|feed_per_tooth|feed_per_rev|feed_rate|plunge_feed|ramp_feed|lead_feed|"
-            "pull_feed|lead_feed_per_rev|part_off_end_feed|axial_depth|radial_depth>, "
+            "link_feed|pull_feed|lead_feed_per_rev|part_off_end_feed|axial_depth|radial_depth>, "
             "heights.<clearance|retract|feed|top|bottom> or limits.<front|back> (the offsets). "
             "A formula has numbers, + - * / ^, parentheses, min max abs sqrt round floor ceil "
             "sin cos tan atan (degrees), pi, lengths with a unit (0.01in), and variables: "

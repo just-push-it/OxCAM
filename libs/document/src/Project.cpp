@@ -306,6 +306,7 @@ tooling::CuttingPreset PresetOverrides::appliedTo(const tooling::CuttingPreset& 
     p.plungeFeed = plungeFeed.value_or(p.plungeFeed);
     p.rampFeed = rampFeed.value_or(p.rampFeed);
     p.leadFeed = leadFeed.value_or(p.leadFeed);
+    p.linkFeed = linkFeed.value_or(p.linkFeed);
     p.partOffEndFeed = partOffEndFeed.value_or(p.partOffEndFeed);
     p.leadFeedPerRev = leadFeedPerRev.value_or(p.leadFeedPerRev);
     p.pullFeed = pullFeed.value_or(p.pullFeed);

@@ -242,6 +242,11 @@
           "type": "number",
           "minimum": 0
         },
+        "link_feed": {
+          "description": "Feed rate of 3D roughing's links at depth that cut nothing, in mm/min (mm files) or in/min (inch files). Older files without it linked at the cutting feed.",
+          "type": "number",
+          "minimum": 0
+        },
         "part_off_end_feed": {
           "description": "Feed per revolution over the end of a part-off, as a length. Older files without it ran at half the feed per revolution.",
           "type": "number",
@@ -265,7 +270,7 @@
         },
         "coolant": { "$ref": "#/definitions/coolant" },
         "formulas": {
-          "description": "Formulas of the preset's fields (issue #191), by field: surface_speed, spindle_rpm, feed_per_tooth, feed_rate, plunge_feed, ramp_feed, lead_feed, pull_feed, part_off_end_feed, lead_feed_per_rev, ramp_angle, axial_depth, radial_depth. Evaluated in the tool's unit; the field's value is what the formula computed, rounded as its field shows it.",
+          "description": "Formulas of the preset's fields (issue #191), by field: surface_speed, spindle_rpm, feed_per_tooth, feed_rate, plunge_feed, ramp_feed, lead_feed, link_feed, pull_feed, part_off_end_feed, lead_feed_per_rev, ramp_angle, axial_depth, radial_depth. Evaluated in the tool's unit; the field's value is what the formula computed, rounded as its field shows it.",
           "type": "object",
           "additionalProperties": { "type": "string", "minLength": 1 }
         }

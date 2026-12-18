@@ -375,6 +375,7 @@
             "plunge_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
             "ramp_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
             "lead_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
+            "link_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
             "part_off_end_feed": { "description": "mm per revolution", "type": "number", "minimum": 0 },
             "lead_feed_per_rev": { "description": "mm per revolution", "type": "number", "minimum": 0 },
             "pull_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },

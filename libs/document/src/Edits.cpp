@@ -375,6 +375,7 @@ const OverrideKey kOverrideKeys[] = {
     {"plunge_feed_mm_min", &PresetOverrides::plungeFeed, kPerMinute, true},
     {"ramp_feed_mm_min", &PresetOverrides::rampFeed, kPerMinute, true},
     {"lead_feed_mm_min", &PresetOverrides::leadFeed, kPerMinute, true},
+    {"link_feed_mm_min", &PresetOverrides::linkFeed, kPerMinute, true},
     {"part_off_end_feed_per_rev_mm", &PresetOverrides::partOffEndFeed, 1.0, false},
     {"lead_feed_per_rev_mm", &PresetOverrides::leadFeedPerRev, 1.0, false},
     {"pull_feed_mm_min", &PresetOverrides::pullFeed, kPerMinute, true},

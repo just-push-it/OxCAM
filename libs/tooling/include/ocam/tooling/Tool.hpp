@@ -147,9 +147,12 @@ struct CuttingPreset {
     double axialDepth = 0.0;   ///< ap [mm]; 0 = unspecified
     double radialDepth = 0.0;  ///< ae [mm]; 0 = unspecified
     double rampAngle = degToRad(2.0);
-    double plungeFeed = 0.0;     ///< Feed rate of plunges into material [mm/s].
-    double rampFeed = 0.0;       ///< Feed rate of ramps and helical entries into material [mm/s].
-    double leadFeed = 0.0;       ///< Feed rate of lead-in and lead-out moves [mm/s].
+    double plungeFeed = 0.0; ///< Feed rate of plunges into material [mm/s].
+    double rampFeed = 0.0;   ///< Feed rate of ramps and helical entries into material [mm/s].
+    double leadFeed = 0.0;   ///< Feed rate of lead-in and lead-out moves [mm/s].
+    /// Feed rate of 3D roughing's links at depth that cut nothing, from one cut to the next
+    /// [mm/s] (#331).
+    double linkFeed = 0.0;
     double partOffEndFeed = 0.0; ///< Feed per revolution over the end of a part-off [mm].
     double leadFeedPerRev = 0.0; ///< Feed per revolution of turning's lead moves [mm].
     double pullFeed = 0.0;       ///< Bar pullers: feed rate of the pull, the chuck open [mm/s].

@@ -31,6 +31,7 @@ Feeds feedsFor(const tooling::Tool& tool, const tooling::CuttingPreset* preset) 
     const double vf = preset->feedRate(d, tool.mill.flutes);
     f.cut = vf;
     f.lead = preset->leadFeed;
+    f.link = preset->linkFeed;
     f.ramp = preset->rampFeed;
     f.plunge = preset->plungeFeed;
     f.pull = preset->pullFeed;
@@ -736,7 +737,7 @@ std::vector<StrategyInfo> buildStrategies() {
                  "Radius of the arcs that bring the tool into each cut and take it out again, "
                  "tangent to the cut; smaller where one this size does not fit; 0 = none"),
           length("max_stay_down", "Maximum stay-down distance", 20.0, 0.0, 1000.0,
-                 "Longest move at depth, at the cutting feed, from one cut to the next; a "
+                 "Longest move at depth, at the link feed, from one cut to the next; a "
                  "longer one lifts. A move that would cut material lifts whatever its length. "
                  "0 = always lift"),
           choice("retract_type", "Retract type",

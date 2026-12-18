@@ -54,6 +54,7 @@ struct Writer {
                {"plunge_feed", mmPerSecToFeedPerMin(p.plungeFeed, unit)},
                {"ramp_feed", mmPerSecToFeedPerMin(p.rampFeed, unit)},
                {"lead_feed", mmPerSecToFeedPerMin(p.leadFeed, unit)},
+               {"link_feed", mmPerSecToFeedPerMin(p.linkFeed, unit)},
                {"part_off_end_feed", len(p.partOffEndFeed)},
                {"lead_feed_per_rev", len(p.leadFeedPerRev)},
                {"pull_feed", mmPerSecToFeedPerMin(p.pullFeed, unit)},
@@ -244,6 +245,7 @@ struct Reader {
         p.plungeFeed = feedPerMinToMmPerSec(j.value("plunge_feed", 0.0), unit);
         p.rampFeed = feedPerMinToMmPerSec(j.value("ramp_feed", 0.0), unit);
         p.leadFeed = feedPerMinToMmPerSec(j.value("lead_feed", 0.0), unit);
+        p.linkFeed = feedPerMinToMmPerSec(j.value("link_feed", 0.0), unit);
         p.partOffEndFeed = len(j, "part_off_end_feed");
         p.leadFeedPerRev = len(j, "lead_feed_per_rev");
         p.pullFeed = feedPerMinToMmPerSec(j.value("pull_feed", 0.0), unit);
@@ -349,6 +351,11 @@ struct Reader {
             if (!pj.contains("lead_feed") && !isTurningTool(t.type)) {
                 // Files written before leads had their own feed: they led at the cutting feed.
                 p.leadFeed = p.feedRate(t.mill.diameter, t.mill.flutes);
+            }
+            if (!pj.contains("link_feed") && !isTurningTool(t.type)) {
+                // Files written before links had their own feed (#331): 3D roughing linked at
+                // the cutting feed.
+                p.linkFeed = p.feedRate(t.mill.diameter, t.mill.flutes);
             }
             if (!pj.contains("part_off_end_feed") &&
                 (t.type == ToolType::PartingInsert || t.type == ToolType::GroovingInsert)) {

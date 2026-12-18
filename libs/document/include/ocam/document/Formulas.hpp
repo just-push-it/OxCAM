@@ -56,7 +56,7 @@ int parameterDecimals(tooling::FieldQuantity quantity, LengthUnit unit) noexcept
 /// A field of an operation that can hold a formula. Its key is how Operation::formulas names it:
 /// a parameter's key ("dwell"); "preset_overrides.<field>" for the cutting values the operation
 /// sets for itself (surface_speed, spindle_rpm, feed_per_tooth, feed_rate, feed_per_rev,
-/// plunge_feed, ramp_feed, lead_feed, pull_feed, lead_feed_per_rev, part_off_end_feed,
+/// plunge_feed, ramp_feed, lead_feed, link_feed, pull_feed, lead_feed_per_rev, part_off_end_feed,
 /// axial_depth, radial_depth); "heights.<height>" (clearance, retract, feed, top, bottom) and
 /// "limits.<limit>" (front, back) for their offsets.
 struct OperationField {

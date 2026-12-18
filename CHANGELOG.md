@@ -8,6 +8,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D roughing: a Link feed** (#331). The links at depth from one cut to the next that cut
+  nothing run at the cutting preset's new **Link feed**, shown with the other feeds in the preset
+  and in the operation's speeds and feeds. Links that cut keep the feed rate. At 0, 3D roughing
+  refuses to generate and names it. Tool libraries and projects saved before it existed get
+  their preset's feed rate as the link feed (and an operation with its own feed, that feed), as
+  their links ran at it, so their toolpaths do not change; new tools start with their ramp feed
 - **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
   area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
   or any curved edge, in steps of the 0.1 to 0.5 mm grid the keep-out was sampled on. The

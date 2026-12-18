@@ -168,6 +168,7 @@ const std::vector<PresetField>& presetFormulaFields() {
         {"plunge_feed", "Plunge feed", FieldQuantity::Feed, 1000000.0},
         {"ramp_feed", "Ramp feed", FieldQuantity::Feed, 1000000.0},
         {"lead_feed", "Lead feed", FieldQuantity::Feed, 1000000.0},
+        {"link_feed", "Link feed", FieldQuantity::Feed, 1000000.0},
         {"pull_feed", "Pull feed", FieldQuantity::Feed, 1000000.0},
         {"lead_feed_per_rev", "Lead feed per revolution", FieldQuantity::Length, 100.0},
         {"part_off_end_feed", "Part-off end feed", FieldQuantity::Length, 100.0},
@@ -219,6 +220,8 @@ double presetFieldValue(const PresetField& field, const CuttingPreset& p, const 
         internal = p.rampFeed;
     } else if (k == "lead_feed") {
         internal = p.leadFeed;
+    } else if (k == "link_feed") {
+        internal = p.linkFeed;
     } else if (k == "pull_feed") {
         internal = p.pullFeed;
     } else if (k == "lead_feed_per_rev") {
@@ -268,6 +271,8 @@ void storePresetField(const PresetField& field, CuttingPreset& p, const Tool& to
         p.rampFeed = v;
     } else if (k == "lead_feed") {
         p.leadFeed = v;
+    } else if (k == "link_feed") {
+        p.linkFeed = v;
     } else if (k == "pull_feed") {
         p.pullFeed = v;
     } else if (k == "lead_feed_per_rev") {

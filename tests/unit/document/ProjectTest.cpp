@@ -537,6 +537,7 @@ TEST_CASE("older files keep the ramp and plunge feeds their operations had", "[d
         for (Json& pj : t.at("presets")) {
             pj.erase("ramp_feed");
             pj.erase("lead_feed");
+            pj.erase("link_feed");
             pj.erase("plunge_feed");
             pj["plunge_feed_factor"] = 0.4;
         }
@@ -549,14 +550,18 @@ TEST_CASE("older files keep the ramp and plunge feeds their operations had", "[d
     const tooling::CuttingPreset& preset = back.tools.tools.front().presets.front();
     CHECK_THAT(preset.rampFeed, WithinAbs(presetFeed, 1e-9));
     CHECK_THAT(preset.leadFeed, WithinAbs(presetFeed, 1e-9));
+    // 3D roughing linked at the cutting feed before links had their own (#331).
+    CHECK_THAT(preset.linkFeed, WithinAbs(presetFeed, 1e-9));
     CHECK_THAT(preset.plungeFeed, WithinAbs(0.4 * presetFeed, 1e-9));
     const PresetOverrides& own = back.setups[0].operations[0].presetOverrides;
     CHECK_THAT(*own.rampFeed, WithinAbs(0.1 * 3 * n, 1e-9));
     CHECK_THAT(*own.leadFeed, WithinAbs(0.1 * 3 * n, 1e-9));
+    CHECK_THAT(*own.linkFeed, WithinAbs(0.1 * 3 * n, 1e-9));
     CHECK_THAT(*own.plungeFeed, WithinAbs(0.4 * 0.1 * 3 * n, 1e-9));
     const PresetOverrides& pocket = back.setups[0].operations[1].presetOverrides;
     CHECK_FALSE(pocket.rampFeed.has_value());
     CHECK_FALSE(pocket.leadFeed.has_value());
+    CHECK_FALSE(pocket.linkFeed.has_value());
     CHECK_FALSE(pocket.plungeFeed.has_value());
 }
 

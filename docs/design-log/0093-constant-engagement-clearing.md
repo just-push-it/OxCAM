@@ -405,9 +405,11 @@ The scenarios now take 1–5 s each (the traced clearing 2–90 s).
   normals however thin the cut, so under a limit below that the wall pass stops short and a
   crescent stands (0.4 mm at a 37° limit on the titanium part). The traced clearing has the same
   place over its limit instead. It is left for the finish.
-- The passes all go one way, so each is followed by a way back across what was cleared, at the
-  cutting feed (a fifth of the time on the titanium part at 50% stepover, more at small ones). A
-  feed for those moves would have to be a parameter the user sets (ADR-0004); there is none yet.
+- The passes all go one way, so each is followed by a way back across what was cleared (a fifth
+  of the time on the titanium part at 50% stepover, more at small ones). Those that cut nothing
+  run at the cutting preset's **Link feed** (#331), a feed the user sets (ADR-0004); a way that
+  cuts (a feed over a step or two from where the last cut ended, the way over from where a
+  lifted tool came down when it cuts) keeps the cutting feed.
 - A sharp inside corner is a limit of the geometry, not of the method: in a corner of radius R
   a tool of radius r taking a radial depth a is engaged over
   acos(((R − a)² − (R − r)² − r²) / (2 r (R − r))), which for the titanium part's 0.26" corners

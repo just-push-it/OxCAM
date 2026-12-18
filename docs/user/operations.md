@@ -88,6 +88,7 @@ For a milling tool:
 | **Plunge feed rate** | Feed for plunges straight down into the material. |
 | **Ramp feed rate** | Feed for ramps and helixes into the material. |
 | **Lead feed rate** | Feed for the leads on to and off the wall. |
+| **Link feed rate** | 3D roughing only: feed for the links at depth from one cut to the next that cut nothing. Links that cut run at the feed rate. |
 | **Coolant** | The machine's coolants and coolant groups. The preset gives it; a choice here applies to this operation. |
 
 Drilling and boring cycles show **Feed per revolution** and **Plunge feed rate** in place of
