@@ -9,6 +9,9 @@
 #include <ocam/document/Document.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Workholding.hpp>
+#include <ocam/foundation/Json.hpp>
+#include <ocam/post/Engine.hpp>
+#include <ocam/post/PostFolder.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -87,4 +90,68 @@ TEST_CASE("the toolpath report's setup time counts the tool changes", "[agent][e
     const Json& first = r.json.at("setups").at(0);
     CHECK(first.at("tool_changes").get<int>() > 0);
     CHECK(first.at("tool_change_time").get<double>() > 0.0);
+}
+
+TEST_CASE("the CLI's and MCP's post uses your defaults of the post library folder (#315)",
+          "[agent][post]") {
+    const document::Document doc =
+        document::Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
+    const std::filesystem::path library =
+        std::filesystem::temp_directory_path() / "oxcam-agent-post-defaults-test";
+    std::filesystem::remove_all(library);
+    post::writePostDefaults(library, "haas-classic-mill", {{"lineNumbers", true}});
+    auto gcode = [&](const std::filesystem::path& folder, const Json& options) {
+        agent::PostArgs args;
+        args.post = "haas-classic-mill";
+        args.postLibrary = folder;
+        args.optionValues = options;
+        const agent::Report r = agent::projectPost(doc, args);
+        REQUIRE(r.exitCode == agent::kExitOk);
+        return r.json.at("gcode").get<std::string>();
+    };
+    CHECK(gcode({}, Json::object()).find("\nN") == std::string::npos);
+    CHECK(gcode(library, Json::object()).find("\nN") != std::string::npos);
+    // The values given for the call are over yours.
+    CHECK(gcode(library, {{"lineNumbers", false}}).find("\nN") == std::string::npos);
+    std::filesystem::remove_all(library);
+}
+
+TEST_CASE("a post file gets your defaults only as the library's post for its id (#315)",
+          "[agent][post]") {
+    const document::Document doc =
+        document::Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "oxcam-agent-post-file-defaults-test";
+    std::filesystem::remove_all(root);
+    const std::filesystem::path library = root / "posts";
+    const std::filesystem::path elsewhere = root / "elsewhere";
+    std::filesystem::create_directories(library);
+    std::filesystem::create_directories(elsewhere);
+    const std::string& haas = post::builtinPost("haas-classic-mill").source();
+    const std::string shop = post::withIdAndName(haas, "shop-mill", "Shop mill");
+    writeFileAtomic(library / "shop-mill.js", shop);
+    writeFileAtomic(elsewhere / "shop-mill.js", shop);
+    writeFileAtomic(library / "haas-classic-mill.js", haas);
+    // Any file name, as the library loads it; of two files with one id, the first by name.
+    writeFileAtomic(library / "other-name.js",
+                    post::withIdAndName(haas, "shop-other", "Shop other"));
+    writeFileAtomic(library / "zz-shop.js", shop);
+    post::writePostDefaults(library, "shop-mill", {{"lineNumbers", true}});
+    post::writePostDefaults(library, "shop-other", {{"lineNumbers", true}});
+    post::writePostDefaults(library, "haas-classic-mill", {{"lineNumbers", true}});
+    auto numbered = [&](const std::filesystem::path& file) {
+        agent::PostArgs args;
+        args.post = agent::utf8(file);
+        args.postLibrary = library;
+        const agent::Report r = agent::projectPost(doc, args);
+        REQUIRE(r.exitCode == agent::kExitOk);
+        return r.json.at("gcode").get<std::string>().find("\nN") != std::string::npos;
+    };
+    CHECK(numbered(library / "shop-mill.js"));
+    CHECK(numbered(library / "other-name.js"));
+    CHECK_FALSE(numbered(library / "zz-shop.js"));
+    // A file elsewhere that claims the id, or one claiming a built-in post's id, does not.
+    CHECK_FALSE(numbered(elsewhere / "shop-mill.js"));
+    CHECK_FALSE(numbered(library / "haas-classic-mill.js"));
+    std::filesystem::remove_all(root);
 }

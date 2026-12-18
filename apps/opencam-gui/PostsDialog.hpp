@@ -10,7 +10,9 @@
 // can be renamed, deleted (to the trash), imported and exported, and edited in the post editor
 // (PostEditor) or an external one; the list follows changes made to the folder outside OxCAM.
 // For the project's posts it says whether they differ from My posts, and updates a project copy
-// from the library (one undo step) or saves it to My posts.
+// from the library (one undo step) or saves it to My posts. Under the details, the program
+// options of a built-in post or one of My posts are edited and saved as the user's defaults for
+// that post (#315, PostLibrary::userDefaults), or dropped for the post's own.
 //
 // Ids: built-in post ids are reserved (#261). A file of My posts with one (made outside OxCAM) is
 // not loaded: it is listed, marked, with the reason, and Rename gives it an id of its own. The
@@ -18,7 +20,10 @@
 
 #pragma once
 
+#include "PostOptionsForm.hpp"
+
 #include <ocam/document/Project.hpp>
+#include <ocam/foundation/Json.hpp>
 #include <ocam/post/Engine.hpp>
 
 #include <QDialog>
@@ -34,6 +39,7 @@
 
 class QComboBox;
 class QFileSystemWatcher;
+class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -130,6 +136,18 @@ private:
     /// Opens the post editor on the row (read-only for built-in and project posts).
     PostEditor* openEditor(const Row& row);
 
+    // Your defaults for the selected post's program options (#315), in the options form under
+    // the details: for the built-in posts and My posts that load.
+    const Row* defaultsRow() const;
+    /// Shows the selected post's options from your defaults. Without `force`, values changed and
+    /// not saved stay while the same post is selected.
+    void showOptions(bool force);
+    static PostOptionsForm::Layer yourDefaultsLayer(Json values);
+    /// Saves the values of the form as your defaults for the selected post.
+    bool saveDefaults(QString* why);
+    /// Removes your defaults for the selected post: each option takes the post's own default.
+    bool usePostDefaults(QString* why);
+
     // The buttons: ask, then do the above.
     void copySelected();
     void renameSelected();
@@ -166,6 +184,13 @@ private:
     QPushButton* export_ = nullptr;
     QPushButton* update_ = nullptr;
     QPushButton* saveToMine_ = nullptr;
+    QGroupBox* optionsBox_ = nullptr;
+    PostOptionsForm* options_ = nullptr;
+    QPushButton* saveDefaults_ = nullptr;
+    QPushButton* postDefaults_ = nullptr;
+    QString optionsKey_;        ///< The row the options form shows.
+    std::string optionsSource_; ///< Its post's source then.
+    bool optionsChanged_ = false;
     QFileSystemWatcher* watcher_ = nullptr;
     QTimer* reloadSoon_ = nullptr;
 };

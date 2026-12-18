@@ -73,6 +73,9 @@ public:
     /// Asks the user whether an agent may write `path`, a file outside the project's folder
     /// (`what` says which: "the project", "G-code", ...); true when they allow it.
     virtual bool allowWrite(const std::string& what, const std::filesystem::path& path) = 0;
+    /// The window's post library folder, where the user's defaults for the options of posts
+    /// are (post::readPostDefaults, #315). Called where the documents live.
+    virtual std::filesystem::path postLibraryFolder() = 0;
 };
 
 class McpServer {
@@ -84,7 +87,7 @@ public:
     using Post = std::function<void(std::function<void()>)>;
 
     /// With `window`, attached to it (it must outlive the server); without, the server keeps
-    /// projects of its own.
+    /// projects of its own, and posts with the user's defaults of post::userPostFolder().
     McpServer(Send send, Post onDocuments, AttachedWindow* window = nullptr);
     /// Cancels what runs and waits for it.
     ~McpServer();
