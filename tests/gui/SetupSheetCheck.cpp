@@ -4,6 +4,7 @@
 #include "SetupSheetCheck.hpp"
 
 #include "MainWindow.hpp"
+#include "PdfWriter.hpp"
 #include "SetupSheetExport.hpp"
 #include "SetupSheetsDialog.hpp"
 #include "probes/Probes.hpp"
@@ -13,7 +14,10 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QImage>
+#include <QUrl>
 #include <cstdio>
+#include <exception>
 #include <string>
 #include <vector>
 
@@ -41,6 +45,32 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
     expect(pdfBytes.startsWith("%PDF-"), "the PDF is a PDF");
     // Two pictures of each setup make it far larger than its text alone.
     expect(pdfBytes.size() > 50000, "the PDF has its pictures");
+
+    // An image of a file is not drawn, one given is (Qt writes each image's /Width).
+    {
+        QImage secret(37, 41, QImage::Format_RGB32);
+        secret.fill(Qt::red);
+        const QString secretPath = QDir(dir).filePath(QStringLiteral("secret.png"));
+        secret.save(secretPath);
+        QImage given(53, 29, QImage::Format_RGB32);
+        given.fill(Qt::blue);
+        const QUrl givenUrl(QStringLiteral("oxcam-picture:0"));
+        const QString imagesPath = QDir(dir).filePath(QStringLiteral("images.pdf"));
+        bool written = true;
+        try {
+            writeHtmlPdf(imagesPath,
+                         QStringLiteral("<p><img src=\"%1\"><img src=\"%2\"><img src=\"%3\"></p>")
+                             .arg(QUrl::fromLocalFile(secretPath).toString(), secretPath,
+                                  givenUrl.toString()),
+                         {{givenUrl, given}}, PdfPage());
+        } catch (const std::exception&) {
+            written = false;
+        }
+        QFile images(imagesPath);
+        const QByteArray bytes = images.open(QIODevice::ReadOnly) ? images.readAll() : QByteArray();
+        expect(written && bytes.contains("/Width 53"), "a given image is in the PDF");
+        expect(written && !bytes.contains("/Width 37"), "an image of a file is not in the PDF");
+    }
 
     const QString htmlPath = QDir(dir).filePath(QStringLiteral("setup-sheet.html"));
     expect(writeSetupSheet(&window, doc, generator, htmlPath, true, warnings), "HTML written");

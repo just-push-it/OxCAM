@@ -25,9 +25,18 @@ constexpr int kLayoutDpi = 96;
 
 /// A document that draws only the images it is given: an <img> of a file, a resource or the web
 /// draws nothing, so the HTML (a generator's, which may read no files) cannot put one in the PDF.
+/// Qt asks for a resource it was not given here; an image it gets no image for it loads from the
+/// file of that name itself, so it gets a blank one.
 class GivenImagesDocument : public QTextDocument {
 protected:
-    QVariant loadResource(int /*type*/, const QUrl& /*name*/) override { return {}; }
+    QVariant loadResource(int type, const QUrl& /*name*/) override {
+        if (type != QTextDocument::ImageResource) {
+            return {};
+        }
+        QImage blank(1, 1, QImage::Format_ARGB32);
+        blank.fill(Qt::transparent);
+        return blank;
+    }
 };
 
 } // namespace
