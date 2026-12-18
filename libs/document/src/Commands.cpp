@@ -196,19 +196,25 @@ void addEdits(std::vector<Entry>& r) {
     const std::string valueHelp =
         "Its value: a number in the project's display unit, or a length with its unit right "
         "after it (\"0.2mm\", \"0.01in\").";
+    const std::string formulaHelp =
+        "Its formula (DL-0126), of the other project variables and the models' variables "
+        "(#part_size_x, #<model>_size_x, ...); its value is then what it computes. \"\" removes "
+        "it.";
     addEdit(r, "variable.add", "Add variable",
-            "Adds a variable to the project, for its operations' formulas (#name). A built-in "
-            "variable's name is refused.",
+            "Adds a variable to the project, for its formulas (#name): a value, or a formula. A "
+            "built-in variable's name is refused.",
             {arg("name", ArgType::String, true,
                  "Its name, without '#': a letter or '_', then letters, digits and '_'."),
-             arg("value", ArgType::String, true, valueHelp)},
+             arg("value", ArgType::String, false, valueHelp),
+             arg("formula", ArgType::String, false, formulaHelp)},
             e::variableAdd);
     addEdit(r, "variable.set", "Edit variable",
             "Renames a project variable or changes its value; the formulas that use it are "
             "evaluated again. Formulas with the old name are not changed.",
             {arg("variable", ArgType::String, true, "Its name."),
              arg("name", ArgType::String, false, "Its new name."),
-             arg("value", ArgType::String, false, valueHelp)},
+             arg("value", ArgType::String, false, valueHelp + " A value replaces its formula."),
+             arg("formula", ArgType::String, false, formulaHelp)},
             e::variableSet);
     addEdit(r, "variable.remove", "Delete variable",
             "Deletes a project variable. Formulas that use it are not changed: they cannot be "
@@ -301,6 +307,12 @@ void addEdits(std::vector<Entry>& r) {
             "The stock, merged into the setup's (the project file's stock object, schemas/"
             "project.v3.schema.json): e.g. {\"shape\": \"box\", \"size\": \"offset_from_part\", "
             "\"offset_side\": 2, \"offset_top\": 1}."),
+        arg("formulas", ArgType::Object, false,
+            "Formulas of the setup's numeric fields (DL-0126), {key: formula}, merged in (null "
+            "removes one): stock_width, stock_length, stock_offset_side, wcs_offset_x, "
+            "fixture_clearance, ... as setup.get lists its formula_fields. A formula may use the "
+            "setup's fields by key (#stock_length), its part (#part_size_x, #part_min_z, ...) and "
+            "the project's variables. A value given for a field with a formula replaces it."),
         arg("fields", ArgType::Object, false,
             "Any other fields of the setup as the project file has them (wcs, orientation, "
             "stock_axes, origin_from, clearance_height, ...), merged in (RFC 7386: null removes "

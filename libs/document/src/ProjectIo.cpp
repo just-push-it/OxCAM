@@ -712,7 +712,10 @@ Json setupJson(const Setup& s) {
         }
         j["fixtures"] = std::move(fixtures);
     }
-    if (hasFixtures(s)) {
+    // Without fixtures too when it is not the default or has a formula: formulas read it
+    // (DL-0126). A file of a setup without either stays as it was.
+    if (hasFixtures(s) || s.fixtureClearance != Setup{}.fixtureClearance ||
+        s.formulas.contains("fixture_clearance")) {
         j["fixture_clearance"] = s.fixtureClearance;
     }
     if (const auto& t = s.tailstock) {
@@ -837,6 +840,9 @@ Json setupJson(const Setup& s) {
     }
     if (!s.postOptions.empty()) {
         j["post_options"] = s.postOptions;
+    }
+    if (!s.formulas.empty()) {
+        j["formulas"] = s.formulas;
     }
     return j;
 }
@@ -1016,6 +1022,9 @@ Setup setupFrom(const Json& j) {
         s.post = PostChoice{pj.at("id").get<std::string>(), pj.value("source", "") == "project"};
     }
     s.postOptions = j.value("post_options", Json::object());
+    if (j.contains("formulas")) {
+        s.formulas = j.at("formulas").get<std::map<std::string, std::string>>();
+    }
     for (const Json& op : j.value("operations", Json::array())) {
         s.operations.push_back(operationFrom(op));
     }
@@ -1591,6 +1600,9 @@ Json toJson(const Project& project) {
                    {"source_path", m.sourcePath},
                    {"sha256", m.sha256},
                    {"placement", frameJson(m.placement)}};
+        if (!m.variableName.empty()) {
+            model["variable_name"] = m.variableName; // DL-0126
+        }
         if (m.blank) {
             // Generated from these values (DL-0113); the file above is what they give.
             const DovetailTenon& t = m.blank->tenon;
@@ -1681,7 +1693,11 @@ Json toJson(const Project& project) {
     if (!project.variables.empty()) {
         Json variables = Json::array();
         for (const ProjectVariable& v : project.variables) {
-            variables.push_back({{"name", v.name}, {"value", v.value}});
+            Json vj{{"name", v.name}, {"value", v.value}};
+            if (!v.formula.empty()) {
+                vj["formula"] = v.formula;
+            }
+            variables.push_back(std::move(vj));
         }
         doc["variables"] = std::move(variables);
     }
@@ -1707,6 +1723,7 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
             e.name = m.value("name", "");
             e.sourcePath = m.value("source_path", "");
             e.sha256 = m.at("sha256").get<std::string>();
+            e.variableName = m.value("variable_name", "");
             if (m.contains("placement")) {
                 e.placement = frameFrom(m.at("placement"));
             }
@@ -1769,7 +1786,8 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
                             fmt::format("{}: variable '{}' is not a name or is there twice",
                                         sourceName, name));
             }
-            p.variables.push_back({name, v.at("value").get<std::string>()});
+            p.variables.push_back(
+                {name, v.at("value").get<std::string>(), v.value("formula", std::string())});
         }
         adoptStepParameters(p);
         adoptStepDowns(p);

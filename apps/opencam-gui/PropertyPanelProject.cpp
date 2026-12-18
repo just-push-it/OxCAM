@@ -43,6 +43,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -194,13 +195,17 @@ void PropertyPanel::buildPattern(QFormLayout* form, const document::Setup& setup
         return;
     }
     const OperationPattern& pat = *now;
-    const auto countBox = [](int value, const QString& name, const QString& tip) {
-        auto* box = new QSpinBox;
+    // Its fields take formulas (DL-0126): pattern.<folder>.<field> of the setup.
+    const std::string fieldKey = "pattern." + folderId.toString() + ".";
+    const auto countBox = [this, &setup, &fieldKey](int value, const QString& name,
+                                                    const QString& tip, const std::string& key) {
+        auto* box = new UnitSpinBox(Quantity::Length, QString());
         box->setObjectName(name);
+        box->setDecimals(0);
         box->setRange(1, 10000);
         box->setValue(value);
-        box->setKeyboardTracking(false);
         box->setToolTip(tip);
+        enableSetupFormula(box, setup, fieldKey + key);
         return box;
     };
     const auto shapeText = [this](const std::optional<document::ShapeRef>& ref) {
@@ -279,10 +284,14 @@ void PropertyPanel::buildPattern(QFormLayout* form, const document::Setup& setup
             addPickRow(form, tr("Along"), row,
                        d.axis == document::PatternAxis::Picked ? shapeText(d.shape) : QString(),
                        prefix + QStringLiteral("Picked"));
-            auto* count = countBox(d.count, prefix + QStringLiteral("Count"),
-                                   tr("Instances along this direction, the first included"));
-            connect(count, &QSpinBox::valueChanged, this, [editDir](int v) {
-                editDir([&](document::PatternDirection& dir) { dir.count = v; });
+            const std::string n = second ? "2" : "1";
+            auto* count =
+                countBox(d.count, prefix + QStringLiteral("Count"),
+                         tr("Instances along this direction, the first included"), "count_" + n);
+            connect(count, &QDoubleSpinBox::valueChanged, this, [editDir](double v) {
+                editDir([&](document::PatternDirection& dir) {
+                    dir.count = static_cast<int>(std::lround(v));
+                });
             });
             form->addRow(tr("Count"), count);
             auto* spacing = new LengthSpinBox(d.spacing, unit_, -100000.0, 100000.0);
@@ -292,6 +301,7 @@ void PropertyPanel::buildPattern(QFormLayout* form, const document::Setup& setup
             connect(spacing, &LengthSpinBox::mmChanged, this, [editDir](double v) {
                 editDir([&](document::PatternDirection& dir) { dir.spacing = v; });
             });
+            enableSetupFormula(spacing, setup, fieldKey + "spacing_" + n);
             form->addRow(tr("Spacing"), spacing);
             auto* spacingIs = new QComboBox;
             spacingIs->setObjectName(prefix + QStringLiteral("SpacingIs"));
@@ -371,13 +381,15 @@ void PropertyPanel::buildPattern(QFormLayout* form, const document::Setup& setup
                 connect(centre, &LengthSpinBox::mmChanged, this, [change, a](double v) {
                     change([&](OperationPattern& p) { p.centre[a] = v; });
                 });
+                enableSetupFormula(centre, setup, fieldKey + (a == 0 ? "centre_x" : "centre_y"));
                 form->addRow(labels[a], centre);
             }
         }
         auto* count = countBox(pat.count, QStringLiteral("patternCount"),
-                               tr("Instances round the axis, the first included"));
-        connect(count, &QSpinBox::valueChanged, this,
-                [change](int v) { change([&](OperationPattern& p) { p.count = v; }); });
+                               tr("Instances round the axis, the first included"), "count");
+        connect(count, &QDoubleSpinBox::valueChanged, this, [change](double v) {
+            change([&](OperationPattern& p) { p.count = static_cast<int>(std::lround(v)); });
+        });
         form->addRow(tr("Count"), count);
         auto* equal = new QCheckBox(tr("Equal spacing"));
         equal->setObjectName(QStringLiteral("patternEqual"));
@@ -387,15 +399,14 @@ void PropertyPanel::buildPattern(QFormLayout* form, const document::Setup& setup
         connect(equal, &QCheckBox::toggled, this,
                 [change](bool on) { change([&](OperationPattern& p) { p.equalSpacing = on; }); });
         form->addRow(QString(), equal);
-        auto* angle = new QDoubleSpinBox;
+        auto* angle = new UnitSpinBox(Quantity::Angle, degreeText());
         angle->setObjectName(QStringLiteral("patternAngle"));
         angle->setRange(-360.0, 360.0);
         angle->setDecimals(3);
-        angle->setSuffix(degreeText());
         angle->setValue(pat.angle);
-        angle->setKeyboardTracking(false);
         connect(angle, &QDoubleSpinBox::valueChanged, this,
                 [change](double v) { change([&](OperationPattern& p) { p.angle = v; }); });
+        enableSetupFormula(angle, setup, fieldKey + "angle");
         form->addRow(pat.equalSpacing ? tr("Total angle") : tr("Angle between"), angle);
         auto* step = new QLabel(
             tr("%1 between neighbours")
@@ -527,10 +538,87 @@ void PropertyPanel::buildProject() {
     form->addRow(tr("Check"), status);
 }
 
+UnitSpinBox* PropertyPanel::newVariableValue(QTableWidget* table, int row,
+                                             std::shared_ptr<NewVariableValue> pending) {
+    // The value of a variable not made yet (DL-0126): a number or a formula of the project
+    // scope's variables, as a made one's; it is made once its row has a name too.
+    auto* value = new UnitSpinBox(Quantity::Length, lengthUnitText(doc_->project().displayUnit));
+    value->setUnitShown(false); // a length typed in another unit is converted
+    value->setObjectName(QStringLiteral("projectVariableValue"));
+    value->setDecimals(6);
+    value->setTrailingZeros(false);
+    value->setRange(-1.0e9, 1.0e9);
+    value->setFrame(false);
+    value->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    value->setValue(0.0);
+    const auto name = [table, row] {
+        const QTableWidgetItem* cell = table->item(row, 0);
+        QString t = cell ? cell->text().trimmed() : QString();
+        if (t.startsWith(u'#')) {
+            t.remove(0, 1);
+        }
+        return ss(t);
+    };
+    const auto typed = [this, name, pending](double v) {
+        pending->value = ss(QLocale::c().toString(v, 'g', 15));
+        pending->formula.clear();
+        pending->variables.clear();
+        const std::string n = name();
+        if (!n.empty()) {
+            commit("Add variable #" + n, [&](Project& pr) {
+                pr.variables.push_back(
+                    {document::checkProjectVariableName(pr, n), pending->value, {}});
+            });
+        }
+    };
+    connect(value, &QDoubleSpinBox::valueChanged, this, typed);
+    // A number entered that is the value shown (its 0, or a formula's value) changes nothing
+    // the field reports: a value too, as a changed one is.
+    connect(value, &UnitSpinBox::numberEntered, this, [value, typed](double v) {
+        if (std::abs(v - value->value()) < 1e-12) {
+            typed(v);
+        }
+    });
+    auto variables = [this]() -> std::vector<tooling::FormulaVariable> {
+        return doc_ ? document::projectScopeVariables(doc_->project(),
+                                                      document::formulaGeometry(*doc_))
+                    : std::vector<tooling::FormulaVariable>{};
+    };
+    auto put = [name, pending](Project& pr, const std::optional<std::string>& formula) {
+        pending->formula = formula.value_or(std::string());
+        pending->variables.clear(); // a formula without unknown names
+        const std::string n = name();
+        if (n.empty() || !formula) {
+            return false; // kept for when the row has a name
+        }
+        pr.variables.push_back({document::checkProjectVariableName(pr, n), "0", *formula});
+        return true;
+    };
+    FieldFormula field =
+        formulaField("new variable", nullptr, QString(), std::move(variables), std::move(put));
+    // Without a name yet, the variables its unknown-variable prompt made wait with the formula,
+    // to be made with the row (as one undo step) once it has a name.
+    field.create = [create = field.create, name, pending](const std::string& formula,
+                                                          const FieldFormula::NewVariables& made) {
+        if (name().empty()) {
+            pending->value.clear();
+            pending->formula = formula;
+            pending->variables = made;
+            return;
+        }
+        create(formula, made);
+    };
+    value->enableFormulas(std::move(field));
+    return value;
+}
+
 void PropertyPanel::buildProjectVariables(QFormLayout* form) {
     // The project's variables (issue #302): a name and a value each. A row added is made once
-    // it has both; renaming or deleting one leaves the formulas that use it as they are.
+    // it has both; renaming or deleting one leaves the formulas that use it as they are. A value
+    // may be a formula of the project scope's variables (DL-0126).
     const Project& p = doc_->project();
+    const std::vector<tooling::FormulaVariable> values =
+        document::projectVariables(p, document::formulaGeometry(*doc_));
     auto* table = new QTableWidget(static_cast<int>(p.variables.size()), 2);
     table->setObjectName(QStringLiteral("projectVariables"));
     table->setHorizontalHeaderLabels({tr("Name"), tr("Value")});
@@ -541,10 +629,35 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
     table->setMaximumHeight(160);
     for (std::size_t i = 0; i < p.variables.size(); ++i) {
         const int row = static_cast<int>(i);
-        table->setItem(row, 0, new QTableWidgetItem(qs(p.variables[i].name)));
-        table->setItem(row, 1, new QTableWidgetItem(qs(p.variables[i].value)));
+        const std::string name = p.variables[i].name;
+        table->setItem(row, 0, new QTableWidgetItem(qs(name)));
+        auto* value = new UnitSpinBox(Quantity::Length, lengthUnitText(p.displayUnit));
+        value->setUnitShown(false); // a length typed in another unit is converted
+        value->setObjectName(QStringLiteral("projectVariableValue"));
+        value->setDecimals(6);
+        value->setTrailingZeros(false);
+        value->setRange(-1.0e9, 1.0e9);
+        value->setFrame(false);
+        value->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        // What its formula computes; one that cannot be evaluated keeps the value stored.
+        value->setValue(values[i].value.value_or(
+            document::projectVariableValue(p.variables[i].value, p.displayUnit).value_or(0.0)));
+        connect(value, &QDoubleSpinBox::valueChanged, this, [this, name](double v) {
+            commit("Edit variable #" + name, [&](Project& pr) {
+                for (document::ProjectVariable& pv : pr.variables) {
+                    if (pv.name == name) {
+                        pv.value = ss(QLocale::c().toString(v, 'g', 15));
+                        pv.formula.clear(); // a value replaces the formula
+                    }
+                }
+            });
+        });
+        enableVariableFormula(value, name);
+        table->setCellWidget(row, 1, value);
     }
     const std::size_t count = p.variables.size();
+    // The row not made yet: its value field's number or formula, until it has a name too.
+    auto pending = std::make_shared<NewVariableValue>();
     // The variable a row shows, by its name: the project may have changed since (an agent).
     std::vector<std::string> shown;
     for (const document::ProjectVariable& v : p.variables) {
@@ -560,7 +673,7 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
     };
     connect(
         table, &QTableWidget::itemChanged, this,
-        [this, table, count, shownAt](QTableWidgetItem* item) {
+        [this, table, count, shownAt, pending](QTableWidgetItem* item) {
             const auto row = static_cast<std::size_t>(item->row());
             const auto text = [table, row](int column) {
                 const QTableWidgetItem* cell = table->item(static_cast<int>(row), column);
@@ -570,21 +683,24 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
                 }
                 return ss(t);
             };
-            const auto checkedValue = [](const Project& pr, const std::string& value) {
-                if (!document::projectVariableValue(value, pr.displayUnit)) {
-                    throw Error(ErrorCode::InvalidArgument, "'" + value + "' is not a number");
-                }
-                return value;
-            };
             if (row >= count) {
                 const std::string name = text(0);
-                const std::string value = text(1);
-                if (name.empty() || value.empty()) {
+                if (name.empty() || (pending->value.empty() && pending->formula.empty())) {
                     return; // made once it has both
                 }
                 commit("Add variable #" + name, [&](Project& pr) {
-                    pr.variables.push_back(
-                        {document::checkProjectVariableName(pr, name), checkedValue(pr, value)});
+                    // The variables its formula's prompt made first, then the row's own.
+                    for (const auto& [made, value] : pending->variables) {
+                        const std::string checked = document::checkProjectVariableName(pr, made);
+                        if (!document::projectVariableValue(value, pr.displayUnit)) {
+                            throw Error(ErrorCode::InvalidArgument,
+                                        "'" + value + "' is not a number");
+                        }
+                        pr.variables.push_back({checked, value, {}});
+                    }
+                    pr.variables.push_back({document::checkProjectVariableName(pr, name),
+                                            pending->formula.empty() ? pending->value : "0",
+                                            pending->formula});
                 });
                 return;
             }
@@ -592,42 +708,40 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
                 return; // gone since the list was shown; showing the page again lists what is there
             }
             const std::string was = shownAt(doc_->project(), row)->name;
+            // A made row's value is its field (above).
             if (item->column() == 0) {
                 const std::string name = text(0);
                 commit("Rename variable #" + was, [&](Project& pr) {
                     shownAt(pr, row)->name = document::checkProjectVariableName(pr, name, was);
                 });
-            } else {
-                const std::string value = text(1);
-                commit("Edit variable #" + was,
-                       [&](Project& pr) { shownAt(pr, row)->value = checkedValue(pr, value); });
             }
         });
     form->addRow(tr("Variables"), table);
 
     auto* add = new QPushButton(tr("Add"));
     add->setObjectName(QStringLiteral("addVariable"));
-    connect(add, &QPushButton::clicked, this, [table, count] {
+    connect(add, &QPushButton::clicked, this, [this, table, count, pending] {
         // One row not made yet at a time: making a variable shows the page again.
         int row = static_cast<int>(count);
         if (row == table->rowCount()) {
             const QSignalBlocker block(table); // empty: nothing to make yet
             table->insertRow(row);
             table->setItem(row, 0, new QTableWidgetItem);
-            table->setItem(row, 1, new QTableWidgetItem);
+            table->setCellWidget(row, 1, newVariableValue(table, row, pending));
         }
         table->setCurrentCell(row, 0);
         table->editItem(table->item(row, 0));
     });
     auto* remove = new QPushButton(tr("Delete"));
     remove->setObjectName(QStringLiteral("deleteVariable"));
-    connect(remove, &QPushButton::clicked, this, [this, table, count, shownAt] {
+    connect(remove, &QPushButton::clicked, this, [this, table, count, shownAt, pending] {
         const int row = table->currentRow();
         if (row < 0) {
             return;
         }
         if (static_cast<std::size_t>(row) >= count) {
-            table->removeRow(row); // not made yet
+            table->removeRow(row); // not made yet: what it had goes with it
+            *pending = NewVariableValue{};
             return;
         }
         const document::ProjectVariable* gone =

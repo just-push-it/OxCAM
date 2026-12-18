@@ -74,7 +74,12 @@
         "required": ["name", "value"],
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z_][a-z0-9_]*$" },
-          "value": { "type": "string" }
+          "value": { "type": "string" },
+          "formula": {
+            "description": "Its formula (DL-0126); 'value' is then what it computed.",
+            "type": "string",
+            "minLength": 1
+          }
         },
         "additionalProperties": false
       }
@@ -116,6 +121,11 @@
         "source_path": { "type": "string" },
         "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "placement": { "$ref": "#/definitions/frame" },
+        "variable_name": {
+          "description": "The numbered name its formula variables were given (DL-0126), kept while another model's name changes.",
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$"
+        },
         "dovetail_blank": {
           "description": "The model is generated, not imported (DL-0113): a blank prepared for a dovetail holding, in its own coordinates (X across the dovetail, Y along it, Z up, the origin at the middle of the tenon's bottom). 'size' is the stock's box (across, along, its height with the tenon); the tenon is 'tenon_width' wide at the shoulder and 'tenon_depth' deep, its flanks at 'angle_a_deg' and 'angle_b_deg' from the shoulder's plane (60 for a 60 degree dovetail, 90 for a straight side); the locating slots, one per round pin, are 'slot_width' wide and 'slot_depth' deep from the tenon's bottom: a half circle about the pin, at 'slot_offsets' from the stock's middle along the dovetail and 'slot_across' from the tenon's middle towards +X (absent: 0), and from it straight out through the nearer side of the stock (+X from the middle). The embedded file is what these values give.",
           "type": "object",
@@ -641,6 +651,11 @@
           "additionalProperties": false
         },
         "operations": { "type": "array", "items": { "$ref": "#/definitions/operation" } },
+        "formulas": {
+          "description": "Formulas of the setup's numeric fields (DL-0126), by field key: stock_width, wcs_offset_x, turret.<tool>.overhang, pattern.<folder>.count_1 and the others. Evaluated in the project's display unit; the field's value is what the formula computed.",
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
         "folders": {
           "description": "Folders of its operations in the project tree. They only group the operations, whose order is the machining order; a folder's operations follow one another. Absent: no folders.",
           "type": "array",
