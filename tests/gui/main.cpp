@@ -94,6 +94,9 @@
 //                                   --place-mouse-drag <ring|arrow> drags it with the mouse,
 //                                   --place-undo then Edit > Undo and Redo),
 //                                   print, save the window, exit
+//   --screenshot-tooltip <png>      with --select-operation: show the tooltip of the page's field
+//                                   --tooltip-of <key|type>[=<item>] (a parameter, or the Type
+//                                   list; with <item>, that item of the list), save it, exit
 //   --set-choice <key>=<value>      with --select-operation: choose it in that parameter's list
 //                                   (or in a list by its object name; by value or by text)
 //   --expect-params <k[@tab],...>   with --select-operation: the page shows these parameters
@@ -553,6 +556,7 @@
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
+#include <QToolTip>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QWheelEvent>
@@ -7555,6 +7559,18 @@ int main(int argc, char** argv) {
                        "until Reset to preset, and a coolant the machine lacks is shown with the "
                        "refusal; 19 otherwise."));
     parser.addOption(coolantCheck);
+    const QCommandLineOption screenshotTooltip(
+        QStringLiteral("screenshot-tooltip"),
+        QStringLiteral("With --select-operation, show the tooltip of --tooltip-of, save it to "
+                       "<png>, then exit."),
+        QStringLiteral("png"));
+    parser.addOption(screenshotTooltip);
+    const QCommandLineOption tooltipOf(
+        QStringLiteral("tooltip-of"),
+        QStringLiteral("With --screenshot-tooltip, the field: a parameter's key or 'type' (the "
+                       "operation's Type list); <field>=<item> for an item of a list, by value."),
+        QStringLiteral("field[=item]"));
+    parser.addOption(tooltipOf);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
         QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list (or "
@@ -10077,6 +10093,67 @@ int main(int argc, char** argv) {
                     }
                     combo->setCurrentIndex(at);
                     QApplication::processEvents();
+                }
+                if (parser.isSet(screenshotTooltip)) {
+                    // The tooltip a pause of the mouse on the field shows, once the page has
+                    // redrawn for the choices above.
+                    QTimer::singleShot(500, &app, [&] {
+                        const QStringList fi = parser.value(tooltipOf).split(QLatin1Char('='));
+                        QWidget* field = nullptr;
+                        if (fi.value(0) == QStringLiteral("type")) {
+                            // The operation's Type list: the field of the "Type" row.
+                            for (QLabel* l : window.findChildren<QLabel*>()) {
+                                if (l->text() == QStringLiteral("Type") && l->buddy()) {
+                                    field = l->buddy();
+                                }
+                            }
+                        } else {
+                            field =
+                                window.findChild<QWidget*>(QStringLiteral("param_") + fi.value(0));
+                        }
+                        // The page moves a field's tooltip to its row's label.
+                        QWidget* at = field;
+                        QString text = field ? field->toolTip() : QString();
+                        for (QLabel* l : window.findChildren<QLabel*>()) {
+                            if (field && l->buddy() &&
+                                (l->buddy() == field || l->buddy()->isAncestorOf(field)) &&
+                                !l->toolTip().isEmpty()) {
+                                at = l;
+                                text = l->toolTip();
+                            }
+                        }
+                        if (field && fi.size() > 1) {
+                            auto* combo = qobject_cast<QComboBox*>(field);
+                            const int at = combo ? combo->findData(fi.value(1)) : -1;
+                            text = at < 0 ? QString()
+                                          : combo->itemData(at, Qt::ToolTipRole).toString();
+                        }
+                        if (text.isEmpty()) {
+                            std::fprintf(stderr, "no tooltip of %s\n",
+                                         qPrintable(parser.value(tooltipOf)));
+                            QApplication::exit(2);
+                            return;
+                        }
+                        if (fi.size() > 1) {
+                            at = field;
+                        }
+                        QToolTip::showText(at->mapToGlobal(at->rect().center()), text, at);
+                        QTimer::singleShot(500, &app, [&] {
+                            QWidget* tip = nullptr;
+                            for (QWidget* w : QApplication::topLevelWidgets()) {
+                                if (w->inherits("QTipLabel") && w->isVisible()) {
+                                    tip = w;
+                                }
+                            }
+                            const bool saved =
+                                tip && tip->grab().save(parser.value(screenshotTooltip));
+                            if (!saved) {
+                                std::fprintf(stderr, "failed to save the tooltip\n");
+                            }
+                            QApplication::exit(saved ? 0 : 4);
+                        });
+                    });
+                    return;
                 }
                 if (parser.isSet(screenshotProperties)) {
                     // --run-command first, as for the other screenshots: the panel is saved
