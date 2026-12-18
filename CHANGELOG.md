@@ -63,6 +63,7 @@ the GitHub release takes its notes from it, so every release needs its section b
   setup, a folder, an operation or a sketch in its line, as a file manager does, instead of in
   a dialog. The editor holds the name alone (not an operation's time or a setup's total), all
   of it selected; Enter or clicking away renames it as one undo step, Esc leaves it as it was.
+  A double-click no longer renames a folder: it expands and collapses it, as on other lines.
 - **Project variables for formulas** (#302). A project keeps its own variables, a name and a
   value each, that its operations' formulas use like the built-in ones (`#wall * 2`), listed by
   `#` with their values. Press Enter on a formula with a variable the project does not have, and

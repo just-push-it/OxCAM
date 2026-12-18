@@ -19,7 +19,9 @@ class MainWindow;
 ///   and its line is still the one selected; Undo puts the old name back;
 /// - F2, a name typed and the focus moved to the tree: renamed as with Enter; F2, an empty name
 ///   and Enter: nothing changes;
-/// - F2 on the setup: the editor holds its name without its total.
+/// - F2 on the setup: the editor holds its name without its total;
+/// - a double-click on the operation's line, or on a folder's, opens no editor and changes
+///   nothing.
 /// With `screenshot` (a .png path), the tree is saved there with the operation's editor open
 /// before the checks.
 /// Returns the exit code: 0 when every check passed; each check is printed.

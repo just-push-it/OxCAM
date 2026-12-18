@@ -886,14 +886,6 @@ void ProjectTree::mouseDoubleClickEvent(QMouseEvent* event) {
             return;
         }
     }
-    // A folder's line: rename it (#194); its arrow still expands and collapses it.
-    if (item && kindOf(item) == Selection::Kind::Folder && pos.x() >= visualItemRect(item).left()) {
-        if (const auto id = idOf(item)) {
-            event->accept();
-            emit folderDoubleClicked(*id);
-            return;
-        }
-    }
     if (item && item->data(0, kGroupRole).toString().isEmpty() &&
         static_cast<Selection::Kind>(item->data(0, kKindRole).toInt()) == Selection::Kind::Sketch) {
         if (const auto id = Uuid::parse(item->data(0, kIdRole).toString().toStdString())) {

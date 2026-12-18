@@ -9,6 +9,7 @@
 #include "ProjectTree.hpp"
 #include "probes/Probes.hpp"
 
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Document.hpp>
 #include <ocam/document/Project.hpp>
 
@@ -218,6 +219,31 @@ int checkTreeRename(MainWindow& window, const QString& screenshot) {
         press(editor, Qt::Key_Escape);
         settle();
         expect(tree.nameEditor(kSetup, setupId) == nullptr, "Esc closes it");
+    }
+
+    // A double-click starts no rename, on an operation's line or a folder's.
+    const auto noRenameOnDoubleClick = [&](int kind, const Uuid& id, const std::string& what) {
+        const std::string undoHere = doc->undoLabel();
+        const auto point = tree.itemPoint(kind, id);
+        expect(point.has_value(), what + ": the tree has its line");
+        if (!point) {
+            return;
+        }
+        tree.doubleClick(*point);
+        settle();
+        expect(tree.nameEditor(kind, id) == nullptr, what + ": a double-click opens no editor");
+        expect(doc->undoLabel() == undoHere, what + ": a double-click changes nothing");
+    };
+    noRenameOnDoubleClick(kOperation, opId, "operation");
+    auto* changing = const_cast<document::Document*>(doc);
+    const Json added = document::commands::run(
+        *changing, "folder.add",
+        {{"setup", setupId.toString()}, {"operations", Json::array({opId.toString()})}});
+    settle();
+    const auto folderId = Uuid::parse(added.value("id", std::string()));
+    expect(folderId.has_value(), "a folder holds the operation (" + added.dump() + ")");
+    if (folderId) {
+        noRenameOnDoubleClick(static_cast<int>(Selection::Kind::Folder), *folderId, "folder");
     }
 
     std::printf("%s\n", failed == 0 ? "tree rename test passed" : "FAILED");

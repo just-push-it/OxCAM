@@ -487,13 +487,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     connect(tree_, &ProjectTree::operationsMoveRequested, this, &MainWindow::moveOperations);
     connect(tree_, &ProjectTree::folderMoveRequested, this, &MainWindow::moveFolder);
     connect(tree_, &ProjectTree::renameRequested, this, &MainWindow::renameItem);
-    // A double-click on a folder renames it (#194).
-    connect(tree_, &ProjectTree::folderDoubleClicked, this, [this](const Uuid& id) {
-        if (!simulationMode_) {
-            tree_->select({Selection::Kind::Folder, id});
-            renameSelected();
-        }
-    });
     connect(tree_, &ProjectTree::setupMoveRequested, this, [this](const Uuid& id, int index) {
         if (simulationMode_) {
             return;

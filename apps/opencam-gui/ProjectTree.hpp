@@ -123,8 +123,6 @@ signals:
     /// An item's name was edited in its line (editName): `name` is trimmed, not empty and not
     /// the name it had. The tree itself does not change.
     void renameRequested(const ocam::gui::Selection& item, const QString& name);
-    /// A folder's line was double-clicked (it is current already): rename it.
-    void folderDoubleClicked(const ocam::Uuid& folder);
     /// A setup was dropped in front of position `index` of the setups (counted before the move;
     /// the count appends).
     void setupMoveRequested(const ocam::Uuid& setup, int index);
