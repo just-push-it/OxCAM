@@ -340,11 +340,15 @@ void Document::modify(const std::string& label, const std::function<void(Project
     // Values set by formulas follow what changed, in the same undo step (issue #191). A setup's
     // value may move its WCS origin, which the part's sides in it are measured from: measured
     // again until they settle (DL-0126); one that does not is its field's problem.
-    for (int pass = 0; pass < 4; ++pass) {
-        if (!applyFormulasTo(next)) {
-            break;
+    bool settled = false;
+    for (int pass = 0; pass < 4 && !settled; ++pass) {
+        settled = !applyFormulasTo(next);
+        if (!settled) {
+            keepWcsOrigins(next);
         }
-        keepWcsOrigins(next);
+    }
+    if (!settled) {
+        keepUnsettledValues(next);
     }
     keepPlacementsInPlace(next);
     // A placement kept in place may move from a value its formula gives: the formula's again.
@@ -459,6 +463,40 @@ void Document::keepWcsOrigins(Project& next) {
         if (origin) {
             next.setups[i].wcs.origin = *origin;
         }
+    }
+}
+
+void Document::keepUnsettledValues(Project& next) {
+    // A value its formula still moves after the passes keeps what it was (DL-0126): what the
+    // passes left is an estimate, not the formula's value. setupFormulaProblems reports it.
+    Project again = next;
+    if (!applyFormulasTo(again)) {
+        return; // settled at the last pass
+    }
+    bool kept = false;
+    for (Setup& setup : next.setups) {
+        const Setup* moved = again.findSetup(setup.id);
+        const Setup* was = project_.findSetup(setup.id);
+        if (!moved || !was) {
+            continue;
+        }
+        for (const auto& [key, formula] : setup.formulas) {
+            const auto field = findSetupField(next, setup, key);
+            const auto before = field ? findSetupField(project_, *was, key) : std::nullopt;
+            if (!field || !before) {
+                continue;
+            }
+            const std::optional<double> now = setupFieldValue(next, setup, *field);
+            const std::optional<double> then = setupFieldValue(again, *moved, *field);
+            const std::optional<double> stored = setupFieldValue(project_, *was, *before);
+            if (now && then && stored &&
+                std::abs(*now - *then) > 1e-9 * std::max(1.0, std::abs(*now))) {
+                kept = setSetupFieldValue(next, setup, *field, *stored) || kept;
+            }
+        }
+    }
+    if (kept) {
+        keepWcsOrigins(next);
     }
 }
 

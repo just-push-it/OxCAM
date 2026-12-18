@@ -18,6 +18,7 @@
 #include <QLocale>
 #include <QPainter>
 #include <QPixmap>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
@@ -262,7 +263,9 @@ QString UnitSpinBox::textFromValue(double value) const {
 }
 
 void UnitSpinBox::commitTyped() {
-    if (!finishFormula()) {
+    // What is typed is in the document when this returns: Save writes it right after.
+    const QPointer<UnitSpinBox> self(this);
+    if (!finishFormula(true) && self) {
         interpretText();
     }
 }
@@ -328,7 +331,7 @@ void UnitSpinBox::showFormulaMark() {
     lineEdit()->addAction(action, QLineEdit::LeadingPosition);
 }
 
-bool UnitSpinBox::finishFormula() {
+bool UnitSpinBox::finishFormula(bool now) {
     if (!formulas_) {
         return false;
     }
@@ -336,7 +339,14 @@ bool UnitSpinBox::finishFormula() {
         completer_->popup()->hide(); // the list of variables is done with too
     }
     const QString text = lineEdit()->text().trimmed();
-    const auto later = [this](std::optional<std::string> value) {
+    const auto later = [this, now](std::optional<std::string> value) {
+        if (now) {
+            // Before a save: set now, last (setting it may rebuild the page this field is on).
+            if (const auto set = formula_.set) {
+                set(value);
+            }
+            return;
+        }
         // From the event loop: setting it may rebuild the page this field is on.
         QTimer::singleShot(0, this, [set = formula_.set, value = std::move(value)] {
             if (set) {

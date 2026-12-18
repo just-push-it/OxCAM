@@ -325,7 +325,7 @@ int checkProjectVariables(MainWindow& window, const QString& screenshots) {
     table->item(0, 0)->setText(QStringLiteral("wall"));
     settle();
     check.expect(doc->project().variables.empty(), QStringLiteral("a name alone makes none"));
-    table->item(0, 1)->setText(QStringLiteral("4"));
+    valueField(0)->setValue(4.0);
     settle();
     check.expect(variables() == std::vector<std::string>{"wall=4"} && !broken() && value() == 8.0,
                  QStringLiteral("a row with both makes it, and the formula follows (%1)")
@@ -338,6 +338,23 @@ int checkProjectVariables(MainWindow& window, const QString& screenshots) {
     panel->findChild<QPushButton*>(QStringLiteral("addVariable"))->click();
     settle();
     check.expect(table->rowCount() == 2, QStringLiteral("one row not made yet at a time"));
+    // Its value takes a formula, as a made row's (DL-0126); the variable is made with its name.
+    if (UnitSpinBox* cell = valueField(1)) {
+        typeFormula(cell, QStringLiteral("#wall + 1"));
+        press(cell, Qt::Key_Return);
+        settle();
+        table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+        table->item(1, 0)->setText(QStringLiteral("rim"));
+        settle();
+        check.expect(doc->project().variables.size() == 2 &&
+                         doc->project().variables.back().formula == "#wall + 1" &&
+                         doc->project().variables.back().value == "5",
+                     QStringLiteral("a new row's value takes a formula"));
+        probe.undo();
+        settle();
+    } else {
+        check.expect(false, QStringLiteral("a new row's value is a field"));
+    }
 
     // A name or value being typed in the list is in the file Save (Ctrl+S) writes. Saved to a
     // copy, read back.
@@ -370,13 +387,18 @@ int checkProjectVariables(MainWindow& window, const QString& screenshots) {
         std::vector<std::string> inFile;
         const document::Document reread = document::Document::open(copy);
         for (const document::ProjectVariable& v : reread.project().variables) {
-            inFile.push_back(v.name + "=" + v.value);
+            inFile.push_back(v.name + "=" + v.value + (v.formula.empty() ? "" : " " + v.formula));
         }
         return focused && wrote ? inFile : std::vector<std::string>{};
     };
     check.expect(typeAndSave(1, QStringLiteral("3")) == std::vector<std::string>{"wall=3"} &&
                      value() == 6.0,
                  QStringLiteral("a value being typed is saved (%1)").arg(value().value_or(-1)));
+    check.expect(typeAndSave(1, QStringLiteral("1.5 * 2")) ==
+                     std::vector<std::string>{"wall=3 1.5 * 2"},
+                 QStringLiteral("a formula being typed is saved"));
+    probe.undo(); // the value again
+    settle();
     check.expect(typeAndSave(0, QStringLiteral("thick")) == std::vector<std::string>{"thick=3"} &&
                      broken(),
                  QStringLiteral("a name being typed is saved"));

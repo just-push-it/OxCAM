@@ -46,8 +46,10 @@ coordinates, before its placement): `#<name>_size_x` and the others above, where
 model's name made into a variable name: lower case, without a `.step` or `.stp` extension, each
 run of other characters than letters and digits made one `_`, and `model_` in front of one that
 would start with a digit. Renaming the model renames them (the formulas that use the old name
-then cannot be evaluated, as for a project variable). A second model of the same name gets `_2`,
-a third `_3`, in the project's order.
+then cannot be evaluated, as for a project variable). In the project's order, a model whose name
+another model has, or is `part`, or whose variables a project variable or a built-in has, gets the
+first of `_2`, `_3`… that is free: a model added never takes a name formulas already read. A
+model whose placement is not valid has no values; only the formulas that read them fail.
 
 **Setup variables.** A setup's numeric fields, by key, in the display unit: the stock's
 `#stock_width`, `#stock_length`, `#stock_height` (a fixed box, along the stock's X, Y, Z),
@@ -67,7 +69,10 @@ but are no variables, as their keys name the item: a turret tool's
 `turret.<tool>.overhang`, `.tip_x`, `.tip_z`, and a pattern folder's `pattern.<folder>.count_1`,
 `.spacing_1`, `.count_2`, `.spacing_2` (linear) or `.count`, `.angle`, `.centre_x`, `.centre_y`
 (circular). The names of the setup and part variables are built-in: no project variable takes
-one.
+one. A linked setup's workholding is its source's (copied from it after the source's formulas,
+setups in order), so it has no workholding fields of its own; a tool twice in a turret has no
+fields by its id. A pattern whose formulas' values make no pattern (a zero spacing for two
+instances) keeps the values it had, and its formulas are its problems.
 
 **Storage.** As for operations (DL-0120): a formula's result, rounded to its field's decimals,
 is stored as the field's value where it always lives (the setup's stock, WCS, supports,
@@ -91,7 +96,8 @@ from that origin. A stock formula of the part's sides changes the stock, which m
 which changes the sides. `Document::modify` therefore measures the origins (`keepWcsOrigins`),
 evaluates the formulas, and while a setup's value changed, measures the origins and evaluates
 again, four times at most. A value that has not settled then is a problem of its field ("its value
-does not settle: it depends on the WCS origin, which depends on it"): an evaluation of the stored
+does not settle: it depends on the WCS origin, which depends on it") and keeps the value it had
+before the change, as any formula that cannot be evaluated does: an evaluation of the stored
 project that gives another value than the stored one is such a problem.
 
 **Recomputed.** As DL-0120: after every change, in the same undo step, and when a project is
@@ -109,8 +115,12 @@ pattern folder removed, a box made a bar) is removed with it.
 
 **Commands.** `setup.set` takes `formulas` among the fields, as the file has them (a field key
 to its formula, null to remove one); a value given for a field with a formula replaces the
-formula unless the formula is given too. A formula given is refused if it cannot be evaluated.
-`variable.add` and `variable.set` take `formula` (null removes it). `setup.get` lists the
+formula unless the formula is given too (given: the patch sets it, to its value or another).
+`folder.set` does the same for a pattern's values, and a folder duplicated or moved (or its
+setup duplicated) takes its pattern's formulas along. A formula given is refused if it cannot be
+evaluated, or if its value does not settle; the whole edit is then refused.
+`variable.add` and `variable.set` take `formula` (`""` removes it, as their help says: command
+arguments are typed and have no null). `setup.get` lists the
 setup's formulas with their problems, `variable.list` the variables' formulas and values.
 
 **Editing (the GUI).** The setup page's numeric fields (fixture clearance, the stock, the WCS
@@ -124,7 +134,9 @@ that is not a number is a formula.
 **Toolpath key.** The values a toolpath is cut from are in its key already. What a formula adds
 is whether it can be evaluated, so the key has the formulas of the setups it holds (they are
 part of the setup) and the project variables their formulas and the operations' use, with the
-variables those variables' formulas use in turn.
+variables those variables' formulas use in turn. A name the formulas use that is no project
+variable's adds what it reads: a model's id, file and placement for a model's variable, or
+nothing; a model renamed so that the name reads another or none changes the key.
 
 ## Sources
 

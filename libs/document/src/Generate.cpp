@@ -5398,6 +5398,7 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             texts.push_back(&text);
         }
     }
+    std::set<std::string> others; // names no project variable has: a model's, or none's
     for (std::size_t next = 0; next < texts.size(); ++next) {
         std::vector<std::string> names;
         try {
@@ -5413,7 +5414,11 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
                 return v.name == name;
             };
             const auto it = std::ranges::find_if(p.variables, has);
-            if (it != p.variables.end() && std::ranges::none_of(subset.variables, has)) {
+            if (it == p.variables.end()) {
+                if (!isBuiltinVariable(name)) {
+                    others.insert(name);
+                }
+            } else if (std::ranges::none_of(subset.variables, has)) {
                 subset.variables.push_back(*it);
                 if (!it->formula.empty()) {
                     texts.push_back(&it->formula);
@@ -5422,6 +5427,33 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         }
     }
     h.update(fmt::format("opencam {} toolpaths r{}|", kVersionString, kToolpathRevision));
+    // What each of the other names reads (DL-0126): the model whose variable it is (by its name,
+    // which the key leaves out otherwise, and its file and placement), or nothing. A model
+    // renamed, replaced or moved changes the value, or leaves the formula unable to be evaluated.
+    if (!others.empty()) {
+        const auto stems = modelVariableNames(p);
+        for (const std::string& name : others) {
+            std::string bound = "-";
+            for (const auto& [id, stem] : stems) {
+                for (const char* kind : {"_size_", "_min_", "_max_"}) {
+                    for (const char* axis : {"x", "y", "z"}) {
+                        if (name == stem + kind + axis) {
+                            const ModelEntry* m = p.findModel(id);
+                            const Frame& f = m ? m->placement : Frame{};
+                            bound = m ? fmt::format("{} {} {:.9g} {:.9g} {:.9g} {:.9g} {:.9g} "
+                                                    "{:.9g} {:.9g} {:.9g} {:.9g}",
+                                                    id.toString(), m->sha256, f.origin.x(),
+                                                    f.origin.y(), f.origin.z(), f.xAxis.x(),
+                                                    f.xAxis.y(), f.xAxis.z(), f.zAxis.x(),
+                                                    f.zAxis.y(), f.zAxis.z())
+                                      : "-";
+                        }
+                    }
+                }
+            }
+            h.update(fmt::format("name {}={}|", name, bound));
+        }
+    }
     // The machine's rapid rate, for the one clearing that plans its travel with it (DL-0093);
     // no other toolpath depends on it, so no other key changes with it.
     if (plansTravelOnTime(op)) {

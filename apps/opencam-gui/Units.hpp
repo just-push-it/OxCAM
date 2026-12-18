@@ -132,7 +132,8 @@ private:
     TypedValue read(const QString& text) const;
     /// The field's editing is done: a formula typed is set, a value typed with the formula's
     /// value removes it. True when the text was a formula (the base class must not read it).
-    bool finishFormula();
+    /// `now`: sets the formula before returning, not from the event loop (before a save).
+    bool finishFormula(bool now = false);
     /// Enter on a formula with variables that do not exist: asks for them (FieldFormula::create).
     /// False when there is nothing to ask.
     bool askForVariables();

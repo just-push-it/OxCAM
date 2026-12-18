@@ -109,6 +109,10 @@ std::optional<SetupField> findSetupField(const Project& project, const Setup& se
 /// A setup field's value as its page shows it, in the display unit; nullopt when it has none.
 std::optional<double> setupFieldValue(const Project& project, const Setup& setup,
                                       const SetupField& field);
+/// Sets a setup field to `value`, in the display unit as its page shows it; false when the setup
+/// does not have it.
+bool setSetupFieldValue(const Project& project, Setup& setup, const SetupField& field,
+                        double value);
 
 /// The variables a setup's formulas can use (DL-0126): its fields whose keys are variable names
 /// (#stock_length, #wcs_offset_x), its part measured along its WCS axes from its WCS origin
@@ -126,7 +130,8 @@ std::vector<tooling::FormulaVariable> projectScopeVariables(const Project& proje
 
 /// What each model's variables are named by (DL-0126): its name in lower case, without a .step or
 /// .stp extension, each run of other characters than letters and digits made one '_' ("model_"
-/// before a digit); the second of a name gets "_2", the third "_3", in the project's order.
+/// before a digit); in the project's order, a name another model has, "part", or one whose
+/// variables a project variable or a built-in has gets the first free of "_2", "_3"...
 std::vector<std::pair<Uuid, std::string>> modelVariableNames(const Project& project);
 
 /// Project variables (issue #302): names of the project's own, which its operations' formulas use

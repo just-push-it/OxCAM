@@ -522,6 +522,56 @@ void PropertyPanel::buildProject() {
     form->addRow(tr("Check"), status);
 }
 
+UnitSpinBox* PropertyPanel::newVariableValue(QTableWidget* table, int row,
+                                             std::shared_ptr<NewVariableValue> pending) {
+    // The value of a variable not made yet (DL-0126): a number or a formula of the project
+    // scope's variables, as a made one's; it is made once its row has a name too.
+    auto* value = new UnitSpinBox(Quantity::Length, QString());
+    value->setObjectName(QStringLiteral("projectVariableValue"));
+    value->setDecimals(6);
+    value->setTrailingZeros(false);
+    value->setRange(-1.0e9, 1.0e9);
+    value->setFrame(false);
+    value->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    value->setValue(0.0);
+    const auto name = [table, row] {
+        const QTableWidgetItem* cell = table->item(row, 0);
+        QString t = cell ? cell->text().trimmed() : QString();
+        if (t.startsWith(u'#')) {
+            t.remove(0, 1);
+        }
+        return ss(t);
+    };
+    connect(value, &QDoubleSpinBox::valueChanged, this, [this, name, pending](double v) {
+        pending->value = ss(QLocale::c().toString(v, 'g', 15));
+        pending->formula.clear();
+        const std::string n = name();
+        if (!n.empty()) {
+            commit("Add variable #" + n, [&](Project& pr) {
+                pr.variables.push_back(
+                    {document::checkProjectVariableName(pr, n), pending->value, {}});
+            });
+        }
+    });
+    auto variables = [this]() -> std::vector<tooling::FormulaVariable> {
+        return doc_ ? document::projectScopeVariables(doc_->project(),
+                                                      document::formulaGeometry(*doc_))
+                    : std::vector<tooling::FormulaVariable>{};
+    };
+    auto put = [name, pending](Project& pr, const std::optional<std::string>& formula) {
+        pending->formula = formula.value_or(std::string());
+        const std::string n = name();
+        if (n.empty() || !formula) {
+            return false; // kept for when the row has a name
+        }
+        pr.variables.push_back({document::checkProjectVariableName(pr, n), "0", *formula});
+        return true;
+    };
+    value->enableFormulas(
+        formulaField("new variable", nullptr, QString(), std::move(variables), std::move(put)));
+    return value;
+}
+
 void PropertyPanel::buildProjectVariables(QFormLayout* form) {
     // The project's variables (issue #302): a name and a value each. A row added is made once
     // it has both; renaming or deleting one leaves the formulas that use it as they are. A value
@@ -548,7 +598,9 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
         value->setRange(-1.0e9, 1.0e9);
         value->setFrame(false);
         value->setButtonSymbols(QAbstractSpinBox::NoButtons);
-        value->setValue(values[i].value.value_or(0.0));
+        // What its formula computes; one that cannot be evaluated keeps the value stored.
+        value->setValue(values[i].value.value_or(
+            document::projectVariableValue(p.variables[i].value, p.displayUnit).value_or(0.0)));
         connect(value, &QDoubleSpinBox::valueChanged, this, [this, name](double v) {
             commit("Edit variable #" + name, [&](Project& pr) {
                 for (document::ProjectVariable& pv : pr.variables) {
@@ -563,6 +615,8 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
         table->setCellWidget(row, 1, value);
     }
     const std::size_t count = p.variables.size();
+    // The row not made yet: its value field's number or formula, until it has a name too.
+    auto pending = std::make_shared<NewVariableValue>();
     // The variable a row shows, by its name: the project may have changed since (an agent).
     std::vector<std::string> shown;
     for (const document::ProjectVariable& v : p.variables) {
@@ -578,7 +632,7 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
     };
     connect(
         table, &QTableWidget::itemChanged, this,
-        [this, table, count, shownAt](QTableWidgetItem* item) {
+        [this, table, count, shownAt, pending](QTableWidgetItem* item) {
             const auto row = static_cast<std::size_t>(item->row());
             const auto text = [table, row](int column) {
                 const QTableWidgetItem* cell = table->item(static_cast<int>(row), column);
@@ -588,31 +642,15 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
                 }
                 return ss(t);
             };
-            const auto checkedValue = [](const Project& pr, const std::string& value) {
-                if (!document::projectVariableValue(value, pr.displayUnit)) {
-                    throw Error(ErrorCode::InvalidArgument, "'" + value + "' is not a number");
-                }
-                return value;
-            };
             if (row >= count) {
                 const std::string name = text(0);
-                const std::string value = text(1);
-                if (name.empty() || value.empty()) {
+                if (name.empty() || (pending->value.empty() && pending->formula.empty())) {
                     return; // made once it has both
                 }
                 commit("Add variable #" + name, [&](Project& pr) {
-                    const std::string checked = document::checkProjectVariableName(pr, name);
-                    if (document::projectVariableValue(value, pr.displayUnit)) {
-                        pr.variables.push_back({checked, value, {}});
-                        return;
-                    }
-                    // Not a value: a formula (DL-0126), its value what it computes.
-                    try {
-                        (void)Formula(value);
-                    } catch (const FormulaError&) {
-                        (void)checkedValue(pr, value);
-                    }
-                    pr.variables.push_back({checked, "0", value});
+                    pr.variables.push_back({document::checkProjectVariableName(pr, name),
+                                            pending->formula.empty() ? pending->value : "0",
+                                            pending->formula});
                 });
                 return;
             }
@@ -632,14 +670,14 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
 
     auto* add = new QPushButton(tr("Add"));
     add->setObjectName(QStringLiteral("addVariable"));
-    connect(add, &QPushButton::clicked, this, [table, count] {
+    connect(add, &QPushButton::clicked, this, [this, table, count, pending] {
         // One row not made yet at a time: making a variable shows the page again.
         int row = static_cast<int>(count);
         if (row == table->rowCount()) {
             const QSignalBlocker block(table); // empty: nothing to make yet
             table->insertRow(row);
             table->setItem(row, 0, new QTableWidgetItem);
-            table->setItem(row, 1, new QTableWidgetItem);
+            table->setCellWidget(row, 1, newVariableValue(table, row, pending));
         }
         table->setCurrentCell(row, 0);
         table->editItem(table->item(row, 0));

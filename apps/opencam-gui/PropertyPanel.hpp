@@ -23,6 +23,7 @@
 #include <QScrollArea>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -35,6 +36,7 @@ class QVBoxLayout;
 class QPushButton;
 class QLabel;
 class QTabWidget;
+class QTableWidget;
 
 namespace ocam::gui {
 
@@ -384,6 +386,13 @@ private:
                             std::function<void(document::Setup&)> prepare = {});
     /// Lets `box` take the formula of project variable `name` (DL-0126).
     void enableVariableFormula(UnitSpinBox* box, const std::string& name);
+    /// What the value field of a variable not made yet holds: a number or a formula.
+    struct NewVariableValue {
+        std::string value;
+        std::string formula;
+    };
+    UnitSpinBox* newVariableValue(QTableWidget* table, int row,
+                                  std::shared_ptr<NewVariableValue> pending);
     /// What a field needs to take a formula: its formula and problem, the variables of its scope
     /// for the '#' list, and `put`, which sets the formula in the project being changed (or
     /// removes it, nullopt), false when the field is gone.

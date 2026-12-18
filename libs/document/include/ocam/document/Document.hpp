@@ -282,6 +282,7 @@ private:
     /// Evaluates the formulas of `next` (applyFormulas), its models measured as it places them;
     /// true when a setup's value changed.
     bool applyFormulasTo(Project& next);
+    void keepUnsettledValues(Project& next);
     /// Keeps a setup placed by its WCS origin on the machine through a change of the WCS
     /// (keepPlacementsInPlace in Wcs.hpp), measured on `next`.
     void keepPlacementsInPlace(Project& next);

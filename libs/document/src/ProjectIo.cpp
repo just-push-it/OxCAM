@@ -711,7 +711,10 @@ Json setupJson(const Setup& s) {
         }
         j["fixtures"] = std::move(fixtures);
     }
-    if (hasFixtures(s)) {
+    // Without fixtures too when it is not the default or has a formula: formulas read it
+    // (DL-0126). A file of a setup without either stays as it was.
+    if (hasFixtures(s) || s.fixtureClearance != Setup{}.fixtureClearance ||
+        s.formulas.contains("fixture_clearance")) {
         j["fixture_clearance"] = s.fixtureClearance;
     }
     if (const auto& t = s.tailstock) {

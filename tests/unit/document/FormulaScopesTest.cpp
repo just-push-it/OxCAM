@@ -187,3 +187,87 @@ TEST_CASE("a cycle between project variables names each of them", "[document][fo
     const auto problems = variableFormulaProblems(p);
     CHECK(problems.size() == 2);
 }
+
+TEST_CASE("model variable names never take a name already read", "[document][formula][scopes]") {
+    Project p;
+    for (const char* name : {"Plate", "Plate.step", "Plate_2", "Part", "Jaw"}) {
+        ModelEntry m;
+        m.id = Uuid::generate();
+        m.name = name;
+        p.models.push_back(m);
+    }
+    p.variables.push_back({"jaw_size_x", "2", {}});
+    std::vector<std::string> names;
+    for (const auto& [id, name] : modelVariableNames(p)) {
+        names.push_back(name);
+    }
+    CHECK(names == std::vector<std::string>{"plate", "plate_2", "plate_2_2", "part_2", "jaw_2"});
+    // The project variable keeps its own value, in the list and in formulas.
+    const auto values = projectVariables(p);
+    REQUIRE(values.size() == 1);
+    CHECK(values.front().value == 2.0);
+}
+
+TEST_CASE("a value given replaces its formula, even the one it computes",
+          "[document][formula][scopes]") {
+    ScopeProject f;
+    (void)cmd::run(f.doc, "setup.set",
+                   Json{{"setup", f.setupId.toString()},
+                        {"formulas", {{"stock_offset_side", "#part_size_y / 10"}}}});
+    REQUIRE(f.setup().formulas.count("stock_offset_side") == 1);
+    const double now = f.setup().stock.offsetSide;
+    (void)cmd::run(
+        f.doc, "setup.set",
+        Json{{"setup", f.setupId.toString()}, {"fields", {{"stock", {{"offset_side", now}}}}}});
+    CHECK(f.setup().formulas.count("stock_offset_side") == 0);
+    // A field the patch does not set keeps its formula.
+    (void)cmd::run(f.doc, "setup.set",
+                   Json{{"setup", f.setupId.toString()},
+                        {"formulas", {{"stock_offset_top", "#part_size_z / 10"}}}});
+    (void)cmd::run(
+        f.doc, "setup.set",
+        Json{{"setup", f.setupId.toString()}, {"fields", {{"stock", {{"offset_side", 2.0}}}}}});
+    CHECK(f.setup().formulas.count("stock_offset_top") == 1);
+}
+
+TEST_CASE("pattern formulas: checked as a pattern, replaced by values, carried with the folder",
+          "[document][formula][scopes][patterns]") {
+    ScopeProject f;
+    const Json row{{"type", "linear"},
+                   {"direction1", {{"axis", "x"}, {"count", 2}, {"spacing", 12.0}}}};
+    const Json r = cmd::run(f.doc, "folder.add",
+                            Json{{"setup", f.setupId.toString()},
+                                 {"name", "Row"},
+                                 {"operations", {"Drill"}},
+                                 {"pattern", row}});
+    const std::string folder = r.at("id").get<std::string>();
+    const std::string spacing = "pattern." + folder + ".spacing_1";
+
+    // A spacing of 0 for two instances is no pattern: refused as given.
+    CHECK_THROWS_AS(cmd::run(f.doc, "setup.set",
+                             Json{{"setup", f.setupId.toString()},
+                                  {"formulas", {{spacing, "#part_size_x * 0"}}}}),
+                    Error);
+    (void)cmd::run(
+        f.doc, "setup.set",
+        Json{{"setup", f.setupId.toString()}, {"formulas", {{spacing, "#part_size_x / 4"}}}});
+    CHECK_THAT(f.setup().folders.front().pattern->first.spacing, WithinAbs(hl::kLength / 4, 1e-9));
+
+    // Duplicated, with its setup or alone: the copies keep the formula under their own ids.
+    (void)cmd::run(f.doc, "folder.duplicate", Json{{"folder", folder}});
+    REQUIRE(f.setup().folders.size() == 2);
+    const std::string copy = f.setup().folders.back().id.toString();
+    CHECK(f.setup().formulas.count("pattern." + copy + ".spacing_1") == 1);
+    (void)cmd::run(f.doc, "setup.duplicate", Json{{"setup", f.setupId.toString()}});
+    const Setup& twin = f.doc.project().setups.back();
+    REQUIRE(twin.folders.size() == 2);
+    for (const OperationFolder& folderCopy : twin.folders) {
+        CHECK(twin.formulas.count("pattern." + folderCopy.id.toString() + ".spacing_1") == 1);
+    }
+
+    // A value given through folder.set replaces it.
+    const Json wider{{"direction1", {{"spacing", 20.0}}}};
+    (void)cmd::run(f.doc, "folder.set", Json{{"folder", folder}, {"pattern", wider}});
+    CHECK(f.setup().formulas.count(spacing) == 0);
+    CHECK_THAT(f.setup().folders.front().pattern->first.spacing, WithinAbs(20.0, 1e-9));
+}
