@@ -36,6 +36,7 @@
 class QComboBox;
 class QDialog;
 class QDoubleSpinBox;
+class QLineEdit;
 class QMenu;
 class QMessageBox;
 class QPushButton;
@@ -337,6 +338,8 @@ public:
     /// no line for it.
     QString itemText(int kind, const Uuid& id) const;
     QString itemToolTip(int kind, const Uuid& id) const;
+    /// The editor of an item's name open in its line (#322), or nullptr.
+    QLineEdit* nameEditor(int kind, const Uuid& id) const;
 
 private:
     ProjectTree& t_;
