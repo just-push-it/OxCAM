@@ -7,12 +7,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <random>
 
 using namespace ocam;
 using namespace ocam::machine;
+using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::WithinAbs;
 
 namespace {
@@ -25,17 +27,17 @@ Machine testMachine(Kinematics k) {
     m.axes = {{"X", -500, 500, 0}, {"Y", -500, 500, 0}, {"Z", -500, 500, 0}};
     switch (k) {
     case Kinematics::Mill4A:
-        m.axes.push_back({"A", -9999, 9999, 0});
+        m.axes.push_back({"A", 0, 0, 0, true});
         break;
     case Kinematics::Mill5TableAC:
         m.axes.push_back({"A", -120, 120, 0});
-        m.axes.push_back({"C", -9999, 9999, 0});
+        m.axes.push_back({"C", 0, 0, 0, true});
         break;
     case Kinematics::Mill5TableBC:
     case Kinematics::Mill5HeadTableBC:
     case Kinematics::Mill5HeadBC:
         m.axes.push_back({"B", -120, 120, 0});
-        m.axes.push_back({"C", -9999, 9999, 0});
+        m.axes.push_back({"C", 0, 0, 0, true});
         break;
     default:
         break;
@@ -152,20 +154,70 @@ TEST_CASE("rotary planning keeps the axes continuous", "[machine][kinematics]") 
     CHECK(maxStep < degToRad(5.01));
     CHECK_THAT(std::abs(plan.angles.back().c - plan.start.c), WithinAbs(4.0 * kPi, 1e-9));
 
-    // With C limited to +-200 degrees the table has to flip to the other solution (A changes
-    // sign, C jumps half a turn) on the way.
+    // With C limited to +-200 degrees two turns do not fit: refused (#328), where it used to
+    // flip to the other solution in the middle of the motion.
     Machine limited = ac;
-    limited.axes.back().min = -200;
-    limited.axes.back().max = 200;
-    const RotaryPlan flipped = planRotary(limited, axes);
-    REQUIRE(flipped.errors.empty());
-    double flip = 0.0;
-    prev = flipped.start;
-    for (const IndexAngles& q : flipped.angles) {
-        flip = std::max(flip, std::abs(q.c - prev.c));
-        prev = q;
+    limited.axes.back() = {"C", -200, 200, 0};
+    const RotaryPlan refused = planRotary(limited, axes);
+    REQUIRE(refused.errors.size() == 1);
+    CHECK_THAT(refused.errors.front(), ContainsSubstring("C reaches") && ContainsSubstring("200°"));
+}
+
+TEST_CASE("a limited rotary axis refuses a wrapped toolpath it cannot follow (#328)",
+          "[machine][kinematics][rotary]") {
+    // A wrapped toolpath round a cylinder of radius 20 about X, the tool radial, from A 0
+    // through `degrees`.
+    const auto wrapped = [](int degrees) {
+        toolpath::Toolpath tp;
+        tp.spindleSpeed = 100;
+        tp.start = Vec3(0, 0, 40);
+        for (int k = 0; k <= degrees; k += 5) {
+            const double a = degToRad(k);
+            const Vec3 axis(0.0, std::sin(a), std::cos(a));
+            toolpath::Move m;
+            m.kind = k == 0 ? toolpath::MoveKind::Rapid : toolpath::MoveKind::Linear;
+            m.feedClass = k == 0 ? toolpath::FeedClass::Rapid : toolpath::FeedClass::Cut;
+            m.end = Vec3(0.1 * k, 0, 0) + 20.0 * axis;
+            m.axis = axis;
+            m.feedRate = k == 0 ? 0.0 : 10.0;
+            tp.moves.push_back(m);
+        }
+        return tp;
+    };
+    const Machine endless = testMachine(Kinematics::Mill4A);
+    Machine limited = endless;
+    limited.axes.back() = {"A", -180, 180, 0};
+    REQUIRE(limited.validate().empty());
+
+    // A turn and a half: on a continuous A, as it is; on A +-180, refused, naming the angle and
+    // the limit. The simulation's track says the same.
+    const toolpath::Toolpath turnAndHalf = wrapped(540);
+    const SolveResult free = solve(endless, turnAndHalf, Transform3::Identity(), SolveOptions{});
+    REQUIRE(free.ok());
+    CHECK_THAT(free.rotary->angles.back().a, WithinAbs(3.0 * kPi, 1e-9));
+    const SolveResult refused = solve(limited, turnAndHalf, Transform3::Identity(), SolveOptions{});
+    REQUIRE(refused.errors.size() == 1);
+    CHECK_THAT(refused.errors.front(),
+               ContainsSubstring("A reaches 540°, above the machine's A max 180°") &&
+                   ContainsSubstring("machine library"));
+    const RotaryTrack track = rotaryTrack(limited, turnAndHalf, Transform3::Identity());
+    CHECK(track.errors == refused.errors);
+
+    // Within the limits it is as on a continuous A.
+    const SolveResult half = solve(limited, wrapped(180), Transform3::Identity(), SolveOptions{});
+    REQUIRE(half.ok());
+    CHECK_THAT(half.rotary->angles.back().a, WithinAbs(kPi, 1e-9));
+
+    // A turn earlier fits: A -400 to -50 takes 0 to 270 as -360 to -90.
+    limited.axes.back() = {"A", -400, -50, 0};
+    const SolveResult earlier =
+        solve(limited, wrapped(270), Transform3::Identity(), SolveOptions{});
+    REQUIRE(earlier.ok());
+    CHECK_THAT(earlier.rotary->start.a, WithinAbs(-2.0 * kPi, 1e-9));
+    CHECK_THAT(earlier.rotary->angles.back().a, WithinAbs(-0.5 * kPi, 1e-9));
+    for (const IndexAngles& q : earlier.rotary->angles) {
+        CHECK(limited.axis("A")->within(q.a * 180.0 / kPi));
     }
-    CHECK(flip > degToRad(90.0));
 }
 
 TEST_CASE("the rotary table unwinds on rapids clear above the part", "[machine][kinematics]") {
@@ -230,9 +282,10 @@ TEST_CASE("the rotary table unwinds on rapids clear above the part", "[machine][
         CHECK_THAT(track.angles[k].c, WithinAbs(clear.rotary->angles[k].c, 1e-12));
     }
     // Between the loops only part of the way up (still near the part): no unwinding, so the
-    // second loop runs out of C and swings within a cut, which the solve reports.
+    // second loop runs out of C, which the solve refuses (#328).
     const SolveResult low = solve(ac, build(30.0), Transform3::Identity(), SolveOptions{});
-    CHECK(swings(low) == 1);
+    REQUIRE(low.errors.size() == 1);
+    CHECK_THAT(low.errors.front(), ContainsSubstring("C reaches") && ContainsSubstring("360°"));
 }
 
 TEST_CASE("multi-axis solve with and without tool centre point control", "[machine][kinematics]") {

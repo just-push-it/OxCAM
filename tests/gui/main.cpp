@@ -340,6 +340,9 @@
 //   --machine-unit <mm|in>          with --screenshot-machines: choose the machine's unit, switch
 //                                   to the other and back; print whether the machine stayed the
 //                                   same and what the fields show (exit 6 if it changed)
+//   --machine-continuous <axis>     with --screenshot-machines: untick a continuous rotary axis's
+//                                   Continuous and tick it again; print its limits and the
+//                                   machine after each (exit 7 unless they come and go, #328)
 //   --maximized                     with --screenshot-machines: show the dialog maximized
 //   --pick-preview                  with --screenshot-machines: click the preview's centre, print
 //                                   the part selected; fail unless it is --select-part's
@@ -8144,6 +8147,13 @@ int main(int argc, char** argv) {
                        "and what the fields show."),
         QStringLiteral("mm|in"));
     parser.addOption(machineUnit);
+    const QCommandLineOption machineContinuous(
+        QStringLiteral("machine-continuous"),
+        QStringLiteral("With --screenshot-machines: untick a rotary axis's Continuous, tick it "
+                       "again, and print its limits and the machine after each (exit 7 unless "
+                       "they come and go)."),
+        QStringLiteral("axis"));
+    parser.addOption(machineContinuous);
     const QCommandLineOption screenshotWorkholding(
         QStringLiteral("screenshot-workholding"),
         QStringLiteral("Save the workholding library dialog to <file>, exit."),
@@ -9526,6 +9536,20 @@ int main(int argc, char** argv) {
                     std::fflush(stdout);
                     if (report.find("machine unchanged: yes") == std::string::npos) {
                         code = 6;
+                    }
+                }
+                if (machines && parser.isSet(machineContinuous)) {
+                    const std::string report =
+                        MachineLibraryDialogProbe(*machines).toggleContinuous(
+                            parser.value(machineContinuous));
+                    std::printf("%s\n", report.c_str());
+                    std::fflush(stdout);
+                    const std::string expected =
+                        "before: min \"\", max \"\", continuous yes; unticked: min \"-180\" "
+                        "editable, max \"180\" editable, continuous no; ticked: min \"\", max "
+                        "\"\", continuous yes";
+                    if (report != expected) {
+                        code = 7;
                     }
                 }
                 if (machines && parser.isSet(pickPreview)) {

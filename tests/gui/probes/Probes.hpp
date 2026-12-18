@@ -409,6 +409,10 @@ public:
     /// whether the machine edited stayed the same through the switches and what the fields
     /// show: the X axis's travel, the rapid rate, the gauge point and the mesh tolerance.
     std::string chooseUnit(const QString& unit);
+    /// Unticks rotary axis `axis`'s Continuous as a user would, then ticks it again, and says
+    /// after each what its Min and Max cells show (and whether they can be edited) and whether
+    /// the machine edited has it continuous (#328).
+    std::string toggleContinuous(const QString& axis);
 
 private:
     MachineLibraryDialog& d_;

@@ -12,7 +12,7 @@ and how to write one.
 | [writing-posts.md](writing-posts.md) | A post module: manifest, options, handlers, sandbox, errors; a walk-through |
 | [output-library.md](output-library.md) | `oxcam:post`: number formats, words, blocks, comments, line numbers, buffers |
 | [fanuc-base.md](fanuc-base.md) | `oxcam:fanuc`: the generic Fanuc-style base posts and their settings |
-| [nc-program.md](nc-program.md) | The NC program (version 10): what a post receives, field by field |
+| [nc-program.md](nc-program.md) | The NC program (version 11): what a post receives, field by field |
 
 A complete example post is in [examples/posts/example-vmc.js](https://github.com/just-push-it/OxCAM/blob/main/examples/posts/example-vmc.js).
 

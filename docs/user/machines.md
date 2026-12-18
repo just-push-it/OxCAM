@@ -13,9 +13,9 @@ saved in is shown under the list, one `.json` file per machine.
 | Machine | Kinematics | Travels (mm) |
 |---|---|---|
 | Generic 3-axis vertical machining centre | 3-axis mill | X ±400, Y ±250, Z −450 to 0 |
-| Generic 4-axis vertical machining centre (rotary table A about X) | 4-axis mill, A about X | X ±400, Y ±250, Z −500 to 0, A ±9999° |
+| Generic 4-axis vertical machining centre (rotary table A about X) | 4-axis mill, A about X | X ±400, Y ±250, Z −500 to 0, A continuous |
 | Generic 5-axis trunnion machining centre (A tilt, C rotary table) | 5-axis trunnion | X ±300, Y ±250, Z −400 to 0, A ±120°, C ±360° |
-| Generic 5-axis head-table machining centre (B head, C rotary table) | 5-axis head-table | X ±400, Y ±300, Z −450 to 50, B ±110°, C ±9999° |
+| Generic 5-axis head-table machining centre (B head, C rotary table) | 5-axis head-table | X ±400, Y ±300, Z −450 to 50, B ±110°, C continuous |
 | Generic 2-axis CNC lathe (X radius, Z) | 2-axis lathe | X −5 to 160, Z −600 to 10 |
 | Generic CNC lathe with live tooling (X radius, Z, C) | 2-axis lathe, live tools | as above, live tools to 6000 rpm |
 | Generic CNC lathe with live tooling and a Y axis (X radius, Y, Z, C) | 2-axis lathe, live tools, Y | as above, Y ±50 |
@@ -66,11 +66,13 @@ simulation follow it: on a horizontal lathe Z lies across the screen.
 ### Axes
 
 **Axes** has a row per axis: **Min** and **Max** travel from machine zero, and **Max rate** per
-minute. Linear axes are in mm (or inches), rotary axes in degrees. A rotary axis with a very large
-range, such as −9999 to 9999 on the built-in 4th axis, is in effect unlimited.
+minute. Linear axes are in mm (or inches), rotary axes in degrees. Tick **Continuous** for a rotary
+axis that turns without end, such as the built-in 4th axis's A: it has no Min and Max. Machines
+saved before this setting with a rotary axis of −9999 to 9999 or wider open with it ticked.
 
-For a VMC with a 4th axis, set the kinematics to **4-axis mill, rotary table A about X** and give
-A its limits. A trunnion that only tilts ±120° gets A −120 to 120.
+For a VMC with a 4th axis, set the kinematics to **4-axis mill, rotary table A about X**. Tick A's
+**Continuous** if the rotary turns without end, or give it its limits if it has stops or a cable
+that winds up. A trunnion that only tilts ±120° gets A −120 to 120.
 
 The max rates go into the cycle time estimate for rapids.
 
@@ -189,6 +191,7 @@ feed to fit: you change the value, or the machine's limit.
 | Live tooling | *machine '...' has no live tooling: uncheck the operation's Live tool, or choose a machine with it in the setup* |
 | Y axis on a lathe | *the toolpath goes 6.000 mm off the spindle's centre in Y, and machine '...' has no Y axis: ...* |
 | Rotary limits | *move 12: the tool axis (...) cannot be reached within the rotary axis limits* |
+| Rotary turns | *move 109: A reaches 540°, above the machine's A max 180°: raise it in the machine library, or mark A continuous there if it turns without end* |
 | Work offset | *work offset 30: the machine has 24 (machine library: Work offsets)* |
 
 Rapids are not checked against **Max feed**.
@@ -199,6 +202,8 @@ Rapids are not checked against **Max feed**.
     so it cannot tell that a 300 mm move starting 100 mm from the X+ limit runs into it. Check
     the program's extents against where the part sits on the table before you run it.
 
-On a 4th-axis mill the rotary positions are checked against the A axis's **Min** and **Max**. With
-the built-in −9999 to 9999 nothing is refused; set the real limits if your rotary has them, or if
-its cable wrap stops it after a turn or two.
+The rotary positions are checked against the **Min** and **Max** of each rotary axis that is not
+**Continuous**, as the post writes them: a wrapped toolpath that winds A through several turns
+reaches several turns' worth of degrees. Where the toolpath fits the limits when it starts a whole
+turn earlier or later, it starts there. On a continuous axis nothing is refused; untick it and set
+the real limits if your rotary has stops, or a cable that stops it after a turn or two.

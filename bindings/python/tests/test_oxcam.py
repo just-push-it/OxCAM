@@ -122,7 +122,7 @@ def main(fixtures, data):
 
     # What a post receives.
     program = doc.nc_program()
-    check(program["format"] == "oxcam-ncprogram" and program["version"] == 10
+    check(program["format"] == "oxcam-ncprogram" and program["version"] == 11
           and program["instructions"] and program["operations"] and program["tools"],
           "NC program dict, version 10")
 

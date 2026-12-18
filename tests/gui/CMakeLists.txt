@@ -1077,6 +1077,13 @@ add_test(NAME gui.machine_library_inch
             --machine trunnion-demo --machine-unit in)
 set_tests_properties(gui.machine_library_inch PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "unit: in[;] machine unchanged: yes")
+# A rotary axis's Continuous (#328): unticked, the 4th axis gets limits to edit; ticked again,
+# they go (not saved).
+add_test(NAME gui.machine_library_continuous
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+            --screenshot-machines ${PROJECT_BINARY_DIR}/machine_library_continuous.png
+            --machine generic-4axis-vmc --machine-continuous A)
+set_tests_properties(gui.machine_library_continuous PROPERTIES LABELS gui TIMEOUT 60)
 # How a machine stands, chosen in its editor (DL-0077): the demo trunnion stood on its side,
 # Y up and its front at +Z (not saved).
 add_test(NAME gui.machine_library_orientation

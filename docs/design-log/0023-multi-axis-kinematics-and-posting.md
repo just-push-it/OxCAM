@@ -67,9 +67,18 @@ For each class the tool axis fixes the rotations in closed form, with two branch
 `planRotary` picks one solution per move end so the axes move continuously: starting from each
 solution of the first axis, it takes at every move the solution nearest (largest single-axis
 change) to the previous one. The start with the fewest unreachable moves, then the least total
-rotary travel, wins. Unreachable axes are reported by move. When a continuous axis runs into its
-limit, the nearest remaining solution is the other branch: the table flips (A changes sign, C
-half a turn), which shows as a large step.
+rotary travel, wins. Unreachable axes are reported by move.
+
+Since #328 the rotating axis is followed without its limits (a machine axis may be marked
+`continuous`, with none). Each start's track is then moved by the whole turns that bring its
+lowest and highest values within the axis's limits, the fewest turns from where it is; a start
+that fits wins over one that does not. When none fits, the plan is refused, naming the move where
+the axis goes furthest beyond a limit, the angle it reaches there and the limit
+(`detail::rotaryLimitErrors`). Before, the axis was kept within its limits move by move, and a
+toolpath winding past them jumped a whole turn back, or flipped to the other branch, in the middle
+of a cut. The tilting axis keeps its limits move by move, as before: past them the other branch
+is taken. The solve's limit check also runs the same test on the rotary positions of the other
+solves (a lathe's live tool).
 
 ## Solve
 
@@ -139,7 +148,9 @@ half a turn), which shows as a large step.
   towards +X and moves the tip by (pivot + length)(d − Z); singular positions keep C; tilt limits
   make −Z unreachable on the trunnion.
 - **Continuity:** an axis circling at 30° for two turns gives 5° steps and C through 720°; with C
-  limited to ±200° the plan flips instead of failing.
+  limited to ±200° it is refused (#328). A wrapped toolpath through 540° of A is refused on A
+  ±180° naming the angle and the limit, kept on a continuous A, and on A −400° to −50° a path
+  from 0° to 270° starts a turn earlier.
 - **Solve:** machine positions of a wrapped groove stay at Y = 0 with Z the radius; moves are
   split to the tolerance; durations sum to the CL length / feed; TCP output equals the CL.
 - **Post (`tests/unit/post/MultiAxisPostTest.cpp`):** a 4-axis program with A540., G93 and G43;

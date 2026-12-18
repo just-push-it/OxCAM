@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
+#include <optional>
 
 namespace ocam::machine {
 namespace {
@@ -28,7 +30,8 @@ double degrees(double rad) {
     return rad * 180.0 / kPi;
 }
 
-/// Limits of a rotary axis [rad]; an axis the machine does not list is fixed at 0.
+/// Limits of a rotary axis [rad]; an axis the machine does not list is fixed at 0, and a
+/// continuous one has none.
 struct Range {
     double lo = 0.0;
     double hi = 0.0;
@@ -37,10 +40,18 @@ struct Range {
 
 Range rangeOf(const Machine& m, const char* name) {
     if (const Axis* a = m.axis(name)) {
+        if (a->continuous) {
+            constexpr double inf = std::numeric_limits<double>::infinity();
+            return {-inf, inf};
+        }
         return {a->min * kPi / 180.0, a->max * kPi / 180.0};
     }
     return {};
 }
+
+/// Without limits: how planRotary follows the rotating axis before it fits it in its limits.
+const Range kEndless{-std::numeric_limits<double>::infinity(),
+                     std::numeric_limits<double>::infinity()};
 
 /// The value r + 2 pi k within `range` nearest to `target`, if any.
 std::optional<double> unwrapNear(double r, double target, const Range& range) {
@@ -88,8 +99,11 @@ Vec3 toolAxis(const Machine& machine, const IndexAngles& angles) {
            (headRotation(machine, angles) * Vec3::UnitZ());
 }
 
-std::vector<IndexAngles> axisSolutions(const Machine& machine, const Vec3& axis,
-                                       const IndexAngles* near) {
+namespace {
+
+/// axisSolutions with the rotating axis within `rot` (its limits, or none).
+std::vector<IndexAngles> solutionsWithin(const Machine& machine, const Vec3& axis,
+                                         const IndexAngles* near, const Range& rot) {
     std::vector<IndexAngles> out;
     if (!machine.hasRotary()) {
         if ((axis.normalized() - Vec3::UnitZ()).norm() < 1e-9) {
@@ -106,7 +120,6 @@ std::vector<IndexAngles> axisSolutions(const Machine& machine, const Vec3& axis,
         }
         return v;
     }();
-    const Range rot = rangeOf(machine, names.back().c_str());
     const Range tilt = names.size() > 1 ? rangeOf(machine, names.front().c_str()) : Range{};
     const double target = near ? rotating(*near, k) : 0.0;
 
@@ -183,6 +196,30 @@ std::vector<IndexAngles> axisSolutions(const Machine& machine, const Vec3& axis,
     return out;
 }
 
+/// The whole turns that bring the rotating axis's positions from `lo` to `hi` [rad] within the
+/// limits of `range`, nearest to none; nullopt when no number of turns does.
+std::optional<int> turnsWithin(double lo, double hi, const Range& range) {
+    if (std::isinf(range.lo) || std::isinf(range.hi)) {
+        return 0; // continuous
+    }
+    const double turn = 2.0 * kPi;
+    const int least = static_cast<int>(std::ceil((range.lo - lo) / turn - 1e-9));
+    const int most = static_cast<int>(std::floor((range.hi - hi) / turn + 1e-9));
+    if (least > most) {
+        return std::nullopt;
+    }
+    return std::clamp(0, least, most);
+}
+
+} // namespace
+
+std::vector<IndexAngles> axisSolutions(const Machine& machine, const Vec3& axis,
+                                       const IndexAngles* near) {
+    const std::string rotaries = machine.rotaryAxes();
+    const char rotatingName[2] = {rotaries.empty() ? '\0' : rotaries.back(), '\0'};
+    return solutionsWithin(machine, axis, near, rangeOf(machine, rotatingName));
+}
+
 Vec3 machinePosition(const Machine& machine, const IndexAngles& angles, const Vec3& tip,
                      double toolLength) {
     const Vec3 d = headRotation(machine, angles) * Vec3::UnitZ();
@@ -206,7 +243,10 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
     if (axisInTable.empty()) {
         return best;
     }
-    std::vector<IndexAngles> starts = axisSolutions(machine, axisInTable.front());
+    // The rotating axis is followed without limits, then turned by whole turns into them (#328):
+    // within them it would jump a turn in the middle of a cut instead.
+    std::vector<IndexAngles> starts =
+        solutionsWithin(machine, axisInTable.front(), nullptr, kEndless);
     if (starts.empty()) {
         best.errors.push_back(
             fmt::format("move 1: the tool axis ({:.4f}, {:.4f}, {:.4f}) cannot be reached within "
@@ -216,6 +256,7 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
         return best;
     }
     double bestTravel = std::numeric_limits<double>::infinity();
+    bool bestFits = false;
     bool first = true;
     for (const IndexAngles& start : starts) {
         RotaryPlan plan;
@@ -223,7 +264,8 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
         IndexAngles prev = start;
         double travel = 0.0;
         for (std::size_t k = 0; k < axisInTable.size(); ++k) {
-            const std::vector<IndexAngles> sols = axisSolutions(machine, axisInTable[k], &prev);
+            const std::vector<IndexAngles> sols =
+                solutionsWithin(machine, axisInTable[k], &prev, kEndless);
             if (sols.empty()) {
                 if (plan.errors.size() < 5) {
                     plan.errors.push_back(fmt::format(
@@ -241,10 +283,10 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
             if (k < unwind.size() && unwind[k]) {
                 // Clear of the part: whole turns back towards zero, the tool axis unchanged.
                 double& c = rotating(next, machine.kinematics);
-                while (c > kPi + 1e-9 && rot.contains(c - 2.0 * kPi)) {
+                while (c > kPi + 1e-9) {
                     c -= 2.0 * kPi;
                 }
-                while (c < -kPi - 1e-9 && rot.contains(c + 2.0 * kPi)) {
+                while (c < -kPi - 1e-9) {
                     c += 2.0 * kPi;
                 }
             }
@@ -252,13 +294,38 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
             plan.angles.push_back(next);
             prev = next;
         }
-        const bool better =
-            first || plan.errors.size() < best.errors.size() ||
-            (plan.errors.size() == best.errors.size() && travel < bestTravel - 1e-9);
+        // Whole turns that bring the rotating axis within its limits, if any do.
+        double lo = rotating(plan.start, machine.kinematics);
+        double hi = lo;
+        for (const IndexAngles& a : plan.angles) {
+            lo = std::min(lo, rotating(a, machine.kinematics));
+            hi = std::max(hi, rotating(a, machine.kinematics));
+        }
+        const std::optional<int> turns = turnsWithin(lo, hi, rot);
+        if (turns && *turns != 0) {
+            const double by = 2.0 * kPi * *turns;
+            rotating(plan.start, machine.kinematics) += by;
+            for (IndexAngles& a : plan.angles) {
+                rotating(a, machine.kinematics) += by;
+            }
+        }
+        const bool fits = turns.has_value();
+        const bool better = first || plan.errors.size() < best.errors.size() ||
+                            (plan.errors.size() == best.errors.size() &&
+                             (fits != bestFits ? fits : travel < bestTravel - 1e-9));
         if (better) {
             best = std::move(plan);
             bestTravel = travel;
+            bestFits = fits;
             first = false;
+        }
+    }
+    if (best.errors.empty() && !bestFits) {
+        best.errors = detail::rotaryLimitErrors(machine, rotaries, best.start, best.angles);
+        if (best.errors.empty()) { // the machine does not list the axis: it stays at 0
+            best.errors.push_back(
+                fmt::format("the toolpath turns {} and the machine has no {} axis", rotatingName,
+                            rotatingName));
         }
     }
     return best;

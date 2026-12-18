@@ -2025,7 +2025,7 @@ std::optional<SimulationPanel::MachineAt> SimulationPanel::machineAt(const Posit
             const machine::Axis* axis = sim_->machine->axis(name);
             const bool rotary = name == "A" || name == "B" || name == "C";
             const double value = position->value(name) * (rotary ? 180.0 / kPi : 1.0);
-            const bool over = axis && (value < axis->min - 1e-6 || value > axis->max + 1e-6);
+            const bool over = axis && !axis->within(value, 1e-6);
             const QString text = rotary ? QStringLiteral("%1 %2°")
                                               .arg(QString::fromStdString(name))
                                               .arg(value, 0, 'f', 3)

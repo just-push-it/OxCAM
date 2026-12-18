@@ -919,6 +919,49 @@ std::string MachineLibraryDialogProbe::chooseUnit(const QString& unit) {
         .toStdString();
 }
 
+std::string MachineLibraryDialogProbe::toggleContinuous(const QString& axis) {
+    int row = -1;
+    for (int r = 0; r < d_.axes_->rowCount(); ++r) {
+        if (d_.axes_->item(r, 0) && d_.axes_->item(r, 0)->text() == axis) {
+            row = r;
+        }
+    }
+    if (row < 0) {
+        return "no " + axis.toStdString() + " axis";
+    }
+    const auto state = [&] {
+        const auto cell = [&](int column) {
+            const QTableWidgetItem* item = d_.axes_->item(row, column);
+            if (!item) {
+                return QStringLiteral("none");
+            }
+            return QStringLiteral("\"%1\"%2")
+                .arg(item->text(), (item->flags() & Qt::ItemIsEditable)
+                                       ? QStringLiteral(" editable")
+                                       : QString());
+        };
+        const machine::Machine m = d_.editedMachine();
+        const machine::Axis* a = m.axis(axis.toStdString());
+        return QStringLiteral("min %1, max %2, continuous %3")
+            .arg(cell(1), cell(2),
+                 a && a->continuous ? QStringLiteral("yes") : QStringLiteral("no"));
+    };
+    // As a click on the box does: the item's check state changes.
+    const auto click = [&] {
+        QTableWidgetItem* box = d_.axes_->item(row, 4);
+        box->setCheckState(box->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+        QCoreApplication::processEvents();
+    };
+    const QString before = state();
+    click();
+    const QString unticked = state();
+    click();
+    const QString ticked = state();
+    return QStringLiteral("before: %1; unticked: %2; ticked: %3")
+        .arg(before, unticked, ticked)
+        .toStdString();
+}
+
 // -- LatheFittingsDialog ----------------------------------------------------------------------
 
 QImage LatheFittingsDialogProbe::snapshot() {

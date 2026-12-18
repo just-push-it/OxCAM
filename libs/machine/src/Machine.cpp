@@ -20,7 +20,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view machineSchemaV19;
+extern const std::string_view machineSchemaV20;
 } // namespace ocam::embedded
 
 namespace ocam::machine {
@@ -494,9 +494,15 @@ std::vector<std::string> Machine::validate() const {
             if (!a) {
                 issues.push_back(
                     fmt::format("{} kinematics needs a {} axis", toString(kinematics), axisName));
-            } else if (a->max < a->min) {
+            } else if (!a->continuous && a->max < a->min) {
                 issues.push_back(fmt::format("{} axis limits are reversed", axisName));
             }
+        }
+    }
+    for (const Axis& a : axes) {
+        if (a.continuous && !a.rotary()) {
+            issues.push_back(
+                fmt::format("the {} axis cannot be continuous: it does not turn", a.name));
         }
     }
     if (maxSpindle <= 0.0 || minSpindle < 0.0 || minSpindle > maxSpindle) {
@@ -609,6 +615,24 @@ const FormatSpec& machineFormat() {
         // codes for (legacyMachineCoolants) and no groups.
         s.migrations[18] = [](Json&) {
         };
+        // Version 20 added continuous rotary axes: limits of -9999 and 9999 degrees or wider
+        // stood for one (#328).
+        s.migrations[19] = [](Json& doc) {
+            if (!doc.contains("axes") || !doc["axes"].is_array()) {
+                return;
+            }
+            for (Json& a : doc["axes"]) {
+                const std::string name = a.value("name", std::string());
+                const bool rotary = name == "A" || name == "B" || name == "C";
+                if (rotary && a.contains("min") && a.contains("max") && a["min"].is_number() &&
+                    a["max"].is_number() && a["min"].get<double>() <= -9999.0 &&
+                    a["max"].get<double>() >= 9999.0) {
+                    a.erase("min");
+                    a.erase("max");
+                    a["continuous"] = true;
+                }
+            }
+        };
         return s;
     }();
     return spec;
@@ -616,7 +640,7 @@ const FormatSpec& machineFormat() {
 
 const SchemaValidator& machineSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::machineSchemaV19, "machine.v19.schema.json"));
+        parseJson(embedded::machineSchemaV20, "machine.v20.schema.json"));
     return validator;
 }
 
@@ -624,7 +648,13 @@ Json toJson(const Machine& m) {
     Json axes = Json::array();
     Json doc;
     for (const Axis& a : m.axes) {
-        Json j{{"name", a.name}, {"min", a.min}, {"max", a.max}};
+        Json j{{"name", a.name}};
+        if (a.continuous) {
+            j["continuous"] = true;
+        } else {
+            j["min"] = a.min;
+            j["max"] = a.max;
+        }
         if (a.maxRate > 0.0) {
             j["max_rate"] = a.maxRate * kPerMinute;
         }
@@ -734,8 +764,12 @@ Machine machineFromJson(Json doc, std::string_view sourceName) {
                     .value_or(IsometricSide::FrontRight)};
         }
         for (const Json& a : doc.at("axes")) {
-            m.axes.push_back({a.at("name").get<std::string>(), a.at("min").get<double>(),
-                              a.at("max").get<double>(), a.value("max_rate", 0.0) / kPerMinute});
+            // The schema asks for the limits of an axis that is not continuous.
+            const bool continuous = a.value("continuous", false);
+            m.axes.push_back({a.at("name").get<std::string>(),
+                              continuous ? 0.0 : a.at("min").get<double>(),
+                              continuous ? 0.0 : a.at("max").get<double>(),
+                              a.value("max_rate", 0.0) / kPerMinute, continuous});
         }
         const Json& spindle = doc.at("spindle");
         m.minSpindle = spindle.value("min_rpm", 0.0) / kPerMinute;
@@ -1062,8 +1096,7 @@ bool withinLimits(const Machine& m, const char* name, double angle) {
     if (!a) {
         return std::abs(angle) < 1e-9;
     }
-    const double deg = angle * 180.0 / kPi;
-    return deg >= a->min - 1e-9 && deg <= a->max + 1e-9;
+    return a->within(angle * 180.0 / kPi);
 }
 
 } // namespace
@@ -1242,6 +1275,47 @@ SolveResult solve(const Machine& machine, const toolpath::Toolpath& path) {
     return result;
 }
 
+std::vector<std::string> detail::rotaryLimitErrors(const Machine& machine, std::string_view axes,
+                                                   const IndexAngles& start,
+                                                   const std::vector<IndexAngles>& angles) {
+    std::vector<std::string> errors;
+    for (const char letter : axes) {
+        const std::string name(1, letter);
+        const Axis* a = machine.axis(name);
+        if (!a || a->continuous) {
+            continue;
+        }
+        const auto value = [letter](const IndexAngles& q) {
+            return (letter == 'A' ? q.a : letter == 'B' ? q.b : q.c) * 180.0 / kPi;
+        };
+        // The furthest beyond a limit, and where: 0 the start, k the end of move k.
+        double worst = 0.0;
+        double reached = 0.0;
+        std::size_t at = 0;
+        for (std::size_t k = 0; k <= angles.size(); ++k) {
+            const double v = value(k == 0 ? start : angles[k - 1]);
+            const double beyond = std::max(v - a->max, a->min - v);
+            if (beyond > 1e-9 && beyond > worst) {
+                worst = beyond;
+                reached = v;
+                at = k;
+            }
+        }
+        if (worst <= 0.0) {
+            continue;
+        }
+        const bool above = reached > a->max;
+        const auto [angle, limit] = distinctNumbers(reached, above ? a->max : a->min);
+        errors.push_back(fmt::format(
+            "{}: {} reaches {}°, {} the machine's {} {} {}°: {} it in the machine library, or "
+            "mark {} continuous there if it turns without end",
+            at == 0 ? std::string("at the start") : fmt::format("move {}", at), name, angle,
+            above ? "above" : "below", name, above ? "max" : "min", limit,
+            above ? "raise" : "lower", name));
+    }
+    return errors;
+}
+
 void detail::applyLimits(const Machine& machine, SolveResult& result) {
     const toolpath::Toolpath& out = result.path;
     // Motion span against axis travel (the work offset position is set at the machine).
@@ -1256,6 +1330,12 @@ void detail::applyLimits(const Machine& machine, SolveResult& result) {
                     fmt::format("motion in {} spans {:.3f} mm but the axis travel is {:.3f} mm",
                                 names[i], span[i], a->travel()));
             }
+        }
+    }
+    if (result.rotary) {
+        for (std::string& e : rotaryLimitErrors(machine, result.rotary->axes, result.rotary->start,
+                                                result.rotary->angles)) {
+            result.errors.push_back(std::move(e));
         }
     }
 
