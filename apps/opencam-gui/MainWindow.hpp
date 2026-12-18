@@ -271,6 +271,8 @@ private:
     /// The project tree's menu for an item or a group; false when there is none.
     bool fillContextMenu(QMenu& menu, const Selection& selection, const QString& group);
     void renameSelected();
+    /// Renames an item of the project tree, as one undo step "Rename".
+    void renameItem(const Selection& item, const QString& name);
     void duplicateSetup(const Uuid& setupId);
     void duplicateOperation(const Uuid& operationId);
     void regenerateToolpaths(const Uuid& setupId);

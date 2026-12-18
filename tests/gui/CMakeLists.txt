@@ -53,6 +53,8 @@ ocam_add_executable(oxcam-gui-test
         ToolFoldersCheck.hpp
         ProjectVariablesCheck.cpp
         ProjectVariablesCheck.hpp
+        TreeRenameCheck.cpp
+        TreeRenameCheck.hpp
         TreeStockCheck.cpp
         TreeStockCheck.hpp
         TurningSpindleCheck.cpp
@@ -1397,6 +1399,13 @@ add_test(NAME gui.tree_stock
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --tree-stock-test)
 set_tests_properties(gui.tree_stock PROPERTIES LABELS gui TIMEOUT 900)
+# F2 renames a project tree item in its line (#322): the editor holds the operation's name without
+# its time, Esc leaves it, Enter or leaving the editor renames it as one undo step "Rename".
+add_test(NAME gui.tree_rename
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/tree-rename-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --tree-rename-test)
+set_tests_properties(gui.tree_rename PROPERTIES LABELS gui TIMEOUT 600)
 # View > Show Stock (#163): off hides the box stock and a stock model above the part, so a height
 # pick lands on the part; on shows the stock again; the setting is remembered.
 add_test(NAME gui.show_stock

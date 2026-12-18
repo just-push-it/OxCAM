@@ -71,8 +71,8 @@ Click an item to select it. ++ctrl++ and ++shift++ add operations to the selecti
 or across setups; other items are selected one at a time. With several operations selected, the
 right-click menu and **Delete** apply to all of them.
 
-Double-click a setup to look at it in its isometric view (as ++alt+7++ does). Double-click a
-folder to rename it, and a sketch to edit it.
+Double-click a setup to look at it in its isometric view (as ++alt+7++ does), and a sketch to
+edit it. A double-click on a folder opens or closes it.
 
 ### Dragging to reorder
 
@@ -115,9 +115,11 @@ on or off. With several operations selected it applies to all of them.
 
 ### Renaming
 
-**Edit > Rename** (++f2++) or **Rename** in the right-click menu opens a **Rename** box with the
-current name. Type the new name and press ++enter++. The project, models, setups, operations,
-folders and sketches can be renamed; a tool's name is set in **Project Tools**.
+**Edit > Rename** (++f2++) or **Rename** in the right-click menu edits the name in its line in
+the tree, all of it selected. An operation's time and a setup's total are not part of it. Type
+the new name and press ++enter++, or click away; ++esc++ leaves it as it was. The rename is one
+undo step. The project, models, setups, operations, folders and sketches can be renamed; a
+tool's name is set in **Project Tools**.
 
 ### Copy, paste and duplicate
 
