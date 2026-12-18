@@ -253,9 +253,14 @@ Above 0, the tool centre turns no tighter than R at depth:
   no straight way with corners and no way round the material: where none fits the tool lifts.
   The short feed-over between traces stays down only when it turns no tighter than R, and a lift
   comes down behind the next start, so the tool arrives along it.
-- *Closed areas:* the helix keeps its own radius setting, but is no smaller than R where R fits:
-  the trace starts along the helix's last lap and spirals out from it, which it cannot do from a
-  circle tighter than it may turn.
+- *Traces, looking ahead:* a heading is taken only if the next three steps, turning back out of
+  the material as fast as R allows, stay within the limit. Taking the deepest heading within the
+  limit, a trace ran into the material faster than it could turn back out and ended.
+- *Closed areas (open question):* the helix keeps its own radius. On its last lap the engagement
+  already reads about 50° of a 59° limit (in a hole little wider than the tool the wall wraps
+  round it), and spiralling out from there needs turns tighter than the lap. With R near the
+  tool's radius (2.5 mm with a 6 mm tool) no trace can leave the helix, and the closed area is
+  left and reported. A helix 1.5 R wide did not help.
 
 ## Sources
 

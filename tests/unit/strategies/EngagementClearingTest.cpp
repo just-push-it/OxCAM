@@ -806,6 +806,13 @@ TEST_CASE("constant-engagement clearing: the user's smallest path radius",
                 CHECK(tightest >= 0.97 * radius);
                 CHECK(r.m.largest <= limit + degToRad(3.0));
                 CHECK(r.m.overLength < 1.0);
+                // The area is cleared: only the corners the radius rounds are left. (Not yet in a
+                // closed area at a radius near the tool's: the trace from the helix cannot spiral
+                // out of it, and the area is left and reported. See the PR for #332.)
+                const bool closed = s.name.find("pocket") != std::string::npos;
+                if (!closed || radius < 0.5 * s.toolDiameter / 2.0) {
+                    CHECK(r.m.reachLeft < 50.0);
+                }
             }
         }
     }

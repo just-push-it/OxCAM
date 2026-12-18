@@ -488,7 +488,28 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 return false;
             }
             const double turn = std::remainder(a - h, kTwoPi);
-            return std::abs(turn) < 1e-6 || engagement(q, unit(a + 0.5 * turn)) <= thetaMax;
+            if (std::abs(turn) >= 1e-6 && engagement(q, unit(a + 0.5 * turn)) > thetaMax) {
+                return false;
+            }
+            // Under a smallest path radius the trace turns back out of the material no faster
+            // than a step / R: a heading is taken only if the steps after it, turning out as fast
+            // as that, stay within the limit. (Taking the deepest heading within the limit, the
+            // trace from a helix of about R ran into the material faster than it could turn back
+            // out, and ended at its first steps: the closed area was left.)
+            if (minRadius > 0.0) {
+                Vec2 at = q;
+                double heading = a;
+                for (int k = 0; k < 3; ++k) {
+                    heading -= sense * maxAway;
+                    const Vec2 dk = unit(heading);
+                    const Vec2 next = at + ds * dk;
+                    if (allowed.at(next) && !within(at, dk, next)) {
+                        return false;
+                    }
+                    at = next;
+                }
+            }
+            return true;
         };
         for (int guard = 0; guard < 400000; ++guard) {
             if (guard % 256 == 255) {
@@ -705,7 +726,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         const std::size_t n = best->size() - 1; // the last point repeats the first
         way.push_back(p);
         double length = 0.0;
-        Vec2 heading = from;
+        Vec2 along = from;
         for (std::size_t k = 1; k <= n && length < r; ++k) {
             const Vec2& q = (*best)[(at + k) % n];
             const Vec2 d = q - way.back();
@@ -714,11 +735,10 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             if (d.norm() < 0.5 * ds) {
                 continue;
             }
-            if ((*tight)[(at + k) % n] ||
-                !gentle(heading, d.normalized(), std::min(ds, d.norm()))) {
+            if ((*tight)[(at + k) % n] || !gentle(along, d.normalized(), std::min(ds, d.norm()))) {
                 break;
             }
-            heading = d.normalized();
+            along = d.normalized();
             if (!within(way.back(), d.normalized(), q, false)) {
                 break;
             }
@@ -988,8 +1008,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             return std::nullopt;
         }
         const Vec2 c = geom2d::interiorPoint(deepest.front(), tol);
-        const double rh = std::min(
-            std::max(in.helixRadius.value_or(kHelixRadiusShare * r), minRadius), lo - cell);
+        const double rh = std::min(in.helixRadius.value_or(kHelixRadiusShare * r), lo - cell);
         // The height the entry comes down to at rapid: within the feed clearance of the part's
         // allowance, material over the part may stand above the approach height (rest roughing),
         // and the tool comes down from `nearPartZ` as a link's entry does (DL-0018).
