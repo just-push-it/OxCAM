@@ -172,18 +172,26 @@ TEST_CASE("snippets fill their placeholders", "[inserts]") {
 
 TEST_CASE("a snippet file's fields have their types", "[inserts]") {
     Json j = snippetFileJson(pallet());
-    j["machine_specific"] = "yes";
+    j["description"] = 5;
     // A Parse error naming the file, as the library and the import catch, not a JSON type error.
     try {
         (void)snippetFromJson(j, "pallet.json");
-        FAIL("a machine_specific of \"yes\" reads");
+        FAIL("a description of 5 reads");
     } catch (const Error& e) {
         CHECK(e.code() == ErrorCode::Parse);
-        CHECK_THAT(e.what(),
-                   ContainsSubstring("pallet.json") && ContainsSubstring("machine_specific"));
+        CHECK_THAT(e.what(), ContainsSubstring("pallet.json") && ContainsSubstring("description"));
     }
+}
+
+TEST_CASE("a snippet file with machine_specific still opens", "[inserts]") {
+    // Written up to #357; read and ignored, and not written again.
+    Json j = snippetFileJson(pallet());
     j["machine_specific"] = true;
-    CHECK(snippetFromJson(j, "pallet.json").machineSpecific);
+    const Snippet read = snippetFromJson(j, "pallet-change.json");
+    CHECK(read.name == pallet().name);
+    CHECK(read.text == pallet().text);
+    CHECK(read.parameters == pallet().parameters);
+    CHECK_FALSE(snippetFileJson(read).contains("machine_specific"));
 }
 
 TEST_CASE("a snippet library is a folder of files", "[inserts]") {
@@ -204,9 +212,6 @@ TEST_CASE("a snippet library is a folder of files", "[inserts]") {
                                     [](const Snippet& s) { return s.id == "pallet-change"; });
     REQUIRE(found != read.end());
     CHECK(*found == pallet());
-    // The examples are marked when they are for one machine.
-    CHECK(
-        std::any_of(read.begin(), read.end(), [](const Snippet& s) { return s.machineSpecific; }));
     removeSnippetFile(folder, "pallet-change");
     CHECK(loadSnippetFolder(folder).size() == exampleSnippets().size());
     removeSnippetFile(folder, "pallet-change"); // not there: nothing to do
@@ -459,4 +464,19 @@ TEST_CASE("inserts and their snippets travel with the project", "[inserts]") {
     CHECK(after.setups.front().operations == before.setups.front().operations);
     REQUIRE(after.findSnippet("pallet-change"));
     CHECK(after.findSnippet("pallet-change")->parameters.front().number);
+}
+
+TEST_CASE("a project whose snippets have machine_specific still opens", "[inserts]") {
+    // Written up to #357; read and ignored, and not written again.
+    Program f;
+    Json old = toJson(f.doc.project());
+    REQUIRE(old.contains("snippets"));
+    for (Json& s : old["snippets"]) {
+        s["machine_specific"] = true;
+    }
+    const Project after = projectFromJson(old);
+    CHECK(after.snippets == f.doc.project().snippets);
+    for (const Json& s : toJson(after).at("snippets")) {
+        CHECK_FALSE(s.contains("machine_specific"));
+    }
 }

@@ -69,9 +69,6 @@ the snippet. On the insert's page:
   greyed in the field.
 - **Output** shows exactly what the insert writes to the program, or what is wrong with the values.
 
-A snippet marked for one machine or control shows a warning to check its codes against your
-machine's manual.
-
 An insert copies its snippet into the project, so the project posts the same on another computer
 or after the library changes. When the library's copy was saved later and differs, the insert's
 page shows **Update From Library**, which replaces the project's copy for every insert that uses
@@ -82,8 +79,7 @@ What follows a snippet in the program is as after raw G-code.
 ## The snippet library
 
 **Libraries > Snippet Library** edits your snippets. A new library starts with three examples: an
-optional stop with a message, and chip conveyor on (M31) and off (M33), marked as for one machine
-since those are Haas codes.
+optional stop with a message, and chip conveyor on (M31) and off (M33), which are Haas codes.
 
 Each snippet has:
 
@@ -91,7 +87,6 @@ Each snippet has:
 | --- | --- |
 | **Name** | Shown in the lists and as the name of a new insert. |
 | **Description** | Shown on the insert's page when the snippet is chosen. |
-| **For one machine or control** | Its codes are not common to Fanuc-style controls: inserts that use it show a warning. |
 | **G-code** | The blocks, one per line, with `{key}` where a parameter's value goes. |
 | **Parameters** | One row per value an insert sets: **Key**, **Label**, **Number**, **Default**. |
 

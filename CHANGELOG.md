@@ -70,6 +70,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Snippet Library: no intro text and no "For one machine or control" option** (#357). The
+  dialog no longer opens with a paragraph of text, and the checkbox, its "(for one machine)" in
+  the list and its note on an insert's page are gone. Snippet files and projects saved with it
+  still open.
+
 - **User documentation: the whole app** (#310 follow-up). The site now has pages on the main
   window and its keyboard shortcuts, setups, machines, stock and workholding, keep-outs and
   collisions, the tool library, simulation, troubleshooting, and every operation: 2D milling,
