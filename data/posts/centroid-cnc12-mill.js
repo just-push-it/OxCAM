@@ -13,7 +13,7 @@
 //        15.7.41 (Parameter 56).
 // No other post processor was used as a source. "Centroid" and "CNC12" name the control the
 // output is for (nominative use); OxCAM is not affiliated with Centroid. See
-// docs/posts/centroid-cnc12.md.
+// docs/user/posts/centroid-cnc12.md.
 //
 // What the control requires, and how this post meets it:
 //   - Comments: ";" starts a comment that runs to the end of the line [MM 11.2.13]; parentheses

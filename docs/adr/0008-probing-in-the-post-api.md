@@ -67,5 +67,5 @@ A post that does not extend `oxcam:fanuc` and has no `probe` handler is refused 
   probing, by name, and on nothing else.
 - The built-in posts refuse probing cycles that set work offsets and write feature checks as
   moves without a result. Setting work offsets from the probe needs a machine post with the
-  probe's macros; docs/posts/fanuc-base.md shows how.
+  probe's macros; docs/user/posts/fanuc-base.md shows how.
 - Backplot (`--verify`) does not read G31: programs with probing are not verified that way.

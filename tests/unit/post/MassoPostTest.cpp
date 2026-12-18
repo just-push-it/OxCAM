@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The MASSO G3 posts (masso-g3-mill, masso-g3-lathe; docs/posts/masso-g3.md): the codes they
+// The MASSO G3 posts (masso-g3-mill, masso-g3-lathe; docs/user/posts/masso-g3.md): the codes they
 // write, their options, and what they refuse. The fixture projects are posted with them in
 // tests/unit/document/FixturePostTest.cpp.
 

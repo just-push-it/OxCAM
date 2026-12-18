@@ -7,8 +7,8 @@ Built-in posts for the MASSO G3 controller, for anyone running one:
 - **`masso-g3-lathe`**: MASSO's lathe mode, with X and Z, diameter programming, constant surface
   speed, feed per revolution and G32 threads.
 
-Source: [data/posts/masso-g3-mill.js](../../data/posts/masso-g3-mill.js) and
-[data/posts/masso-g3-lathe.js](../../data/posts/masso-g3-lathe.js), on the
+Source: [data/posts/masso-g3-mill.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/masso-g3-mill.js) and
+[data/posts/masso-g3-lathe.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/masso-g3-lathe.js), on the
 [Fanuc-style base](fanuc-base.md).
 
 OxCAM is not affiliated with MASSO. "MASSO" only names the control the output is for.
@@ -17,7 +17,7 @@ OxCAM is not affiliated with MASSO. "MASSO" only names the control the output is
 
 The posts' syntax comes only from MASSO's online documentation at
 [docs.masso.com.au](https://docs.masso.com.au), read in December 2026. Only the G-code syntax
-facts were taken, paraphrased ([IP policy](../ip/IP-POLICY.md)). No post processor was used as a
+facts were taken, paraphrased ([IP policy](https://github.com/just-push-it/OxCAM/blob/main/docs/ip/IP-POLICY.md)). No post processor was used as a
 source, MASSO's or anyone else's. The pages used:
 
 | Page | Used for |
