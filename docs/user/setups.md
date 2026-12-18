@@ -11,7 +11,8 @@ model. Select the setup in the tree to show its page in the property panel.
 
 The page starts with the setup's own fields, then **Stock**, **Workholding** and **WCS**, open.
 The rest (**Fixtures**, **Post**, and on a lathe **Tailstock and supports** and **Turret: tools
-and blocks**) are folded away; click a heading to open it.
+and blocks**) are folded away; click a heading to open it. A numeric field takes a formula,
+such as `#part_size_z + 2` for the stock's height: see [Formulas and variables](formulas.md).
 
 ![A setup's page: stock offset 1 mm from the part, no workholding, G54](images/setup-page.png){ width="354" }
 

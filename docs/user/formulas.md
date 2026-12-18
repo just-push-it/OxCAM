@@ -12,10 +12,31 @@ as the field shows it.
   cutting preset); the offsets of its heights; and the offsets of its front and back limits, on
   the operations that have them. [Other fields that take a formula](#other-fields-that-take-a-formula) lists the ones
   that are not strategy parameters.
+- **A setup's fields:** the stock's sizes, offsets and position, the WCS origin's offsets, the
+  fixture clearance, the workholding's jaw opening, shift, stop offset and grip depth, the
+  lathe's tailstock and steady rest, the turret's stickouts and tips, and a pattern folder's
+  counts, spacings, angle and centre. [Setup variables](#setup-variables) lists the fields a
+  setup can have by their names.
+- **A project variable's value**, on the project's page: see
+  [Project variables](#project-variables).
 - **A cutting preset's fields** in the tool library: Cutting speed, Spindle speed, Feed per
   tooth, Feed rate, Plunge feed, Ramp feed, Lead feed, Pull feed, Lead feed per revolution,
   Part-off end feed, Ramp angle, Axial depth and Radial depth. A preset's formulas can use only
   the [tool variables](#tool-variables), in the tool's unit.
+
+### What a formula can use
+
+What a formula can use depends on where its field is:
+
+| Field | Variables |
+|---|---|
+| A project variable's value | The other project variables, the [project's part and its models](#the-part-and-the-models-in-the-project) |
+| A setup's field | The setup's fields by name, the [part in the setup](#the-part-in-a-setup), the models, the project variables |
+| An operation's field | The tool's, the cutting values, its strategy's parameters, and all a setup's field can use, of its setup |
+| A cutting preset's field | The tool's |
+
+A name that the field's own scope has hides the same name further out: in a setup, `#part_size_x`
+is the part along the setup's WCS axes, not the part's own size.
 
 ## Entering a formula
 
@@ -38,14 +59,20 @@ rate** are another: a formula in one of them removes the formula of the others.
 When a formula cannot be worked out, the field keeps the value it had and its **f** and text
 turn red. Its tooltip says why and where, for example
 `division by zero (at character 7)`. OxCAM refuses to generate the operation's toolpath until
-the formula is corrected or replaced by a number, and says which field it is.
+the formula is corrected or replaced by a number, and says which field it is. A setup's formula
+that cannot be worked out stops every operation of the setup, and of the setups whose stock comes
+from it.
 
 A formula cannot be worked out when it has a syntax error, uses an unknown variable or one
 without a value, divides by zero, takes the square root of a negative number, gives a result
-outside the field's range, or depends on itself (through another field's formula, too).
+outside the field's range, or depends on itself (through another field's formula, too). A
+setup's formula of the part's position can also have no value to settle on: the stock sized from
+the part's sides moves the WCS origin, which moves the part's sides. Such a field keeps the value
+it had, and its tooltip says that its value does not settle.
 
-Formulas are worked out again on every change to the project and when a project opens, so a
-field follows the values it uses.
+Formulas are worked out again on every change to the project, a model reloaded or renamed
+included, and when a project opens, so a field follows the values it uses: first the project
+variables, then the setups, then the operations.
 
 ## Syntax
 
@@ -105,21 +132,21 @@ none. Keep typing to narrow the list to the names that start with what you typed
 pointer over an entry to see what the variable is. Click an entry, or select it and press
 ++enter++, to put it in the formula.
 
-An operation's list has the tool variables, the cutting values, the operation's own strategy
-parameters and the project's variables. A cutting preset's list has the tool variables.
+The list has exactly the variables of the field's scope (see
+[What a formula can use](#what-a-formula-can-use)).
 
 ## Project variables
 
 A project can have variables of its own, such as a wall thickness or a clearance you use in many
-operations. Its operations' formulas use them like the built-in ones: `#wall * 2`. The tool
-library's cutting presets do not use them.
+operations. Its setups' and operations' formulas use them like the built-in ones: `#wall * 2`.
+The tool library's cutting presets do not use them.
 
 ### Making a variable from a formula
 
-Type a formula with a variable the project does not have in an operation's field, and press
-++enter++. OxCAM asks for the variable's value: the dialog shows the name, `#wall`, and a box for
-its value. **Submit** is available once the value reads as one. When the formula has more than one
-such variable, it asks for each in turn.
+Type a formula with a variable the project does not have in an operation's or a setup's field,
+and press ++enter++. OxCAM asks for the variable's value: the dialog shows the name, `#wall`, and
+a box for its value. **Submit** is available once the value reads as one. When the formula has
+more than one such variable, it asks for each in turn.
 
 - **Submit** makes the variables and sets the formula, as one step you can undo. The field takes
   the formula's value.
@@ -152,6 +179,10 @@ out until you change them or make the variable again.
   such as `0.2mm` or `0.01in`, which is converted to the display unit. The value is kept as you
   typed it, so a plain number stays the same number if you change the project's display unit,
   and a length with its unit stays the same length.
+- A value can be a formula, such as `#part_size_z / 2` or `#wall * 2`, of the other project
+  variables and of the [project's part and its models](#the-part-and-the-models-in-the-project).
+  It shows the value worked out, like any field with a formula. Type a number to replace the
+  formula.
 
 ## Built-in variables
 

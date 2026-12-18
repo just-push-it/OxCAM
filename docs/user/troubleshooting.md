@@ -93,6 +93,9 @@ A field's formula has no value, for example because it uses a variable that was 
 deleted. The message goes on with the reason and the formula: "correct it or type a value". See
 [Formulas and variables](formulas.md).
 
+"the formula of ... in setup 'Setup 1' cannot be evaluated" is the same for a setup's field. It
+stops every operation of that setup, and of the setups whose stock comes from it.
+
 ### The operation is struck out
 
 It is turned off: no toolpath, not posted. Tick **Enabled** in its right-click menu.
