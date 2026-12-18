@@ -14,7 +14,7 @@
 //        10.18, 10.19, 10.21, 10.22), 11.7.46 (Parameter 55) and 11.20 (the lathe C axis).
 // No other post processor was used as a source. "Centroid" and "CNC12" name the control the
 // output is for (nominative use); OxCAM is not affiliated with Centroid. See
-// docs/posts/centroid-cnc12.md.
+// docs/user/posts/centroid-cnc12.md.
 //
 // What the control requires, and how this post meets it:
 //   - Comments: ";" to the end of the line [LM 8.2.13]; no "%" lines.

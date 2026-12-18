@@ -5,7 +5,7 @@ typed instructions. It contains no G-code. In a post it is `this.program` (witho
 instructions, which come one by one to the handlers); as a file it is what
 `oxcam-cli project post --ir program.json` writes, and in Python `Document.nc_program()`.
 
-Source: `post::NcProgram` ([libs/post/include/ocam/post/Post.hpp](../../libs/post/include/ocam/post/Post.hpp)),
+Source: `post::NcProgram` ([libs/post/include/ocam/post/Post.hpp](https://github.com/just-push-it/OxCAM/blob/main/libs/post/include/ocam/post/Post.hpp)),
 lowered by `post::lower` and `document::lowerSetup`; the JSON fields are written once in
 `libs/post/src/NcFields.hpp`, so the file and the post see the same thing.
 
@@ -216,11 +216,11 @@ string, for posts written before version 9: `"off"`, `"flood"`, or `"flood+throu
 OxCAM sends only coolants the setup's machine has: generation refuses an operation whose
 coolant is not one of its machine's options. A post with no code for a coolant refuses it (the
 Fanuc base: one without a `coolantCodes` entry); it may also map a coolant to another code
-([ADR-0004 amendment](../adr/0004-output-is-what-the-user-sees.md)).
+([ADR-0004 amendment](https://github.com/just-push-it/OxCAM/blob/main/docs/adr/0004-output-is-what-the-user-sees.md)).
 
 ## Probing
 
-Version 6 (DL-0090, [ADR-0008](../adr/0008-probing-in-the-post-api.md)). A probing operation's
+Version 6 (DL-0090, [ADR-0008](https://github.com/just-push-it/OxCAM/blob/main/docs/adr/0008-probing-in-the-post-api.md)). A probing operation's
 tool is a probe (`type: "probe"`); it does not turn, so no `spindle` instruction starts it. Its
 cycle is one `probe` instruction, between the usual rapids to and from it:
 

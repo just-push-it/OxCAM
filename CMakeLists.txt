@@ -86,6 +86,8 @@ endif()
 
 if(OCAM_BUILD_TESTS)
     add_subdirectory(tests)
+    # Build tools (the user documentation's generated tables), checked by the tests.
+    add_subdirectory(tools)
 endif()
 
 if(OCAM_BUILD_FUZZERS)

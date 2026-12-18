@@ -5,7 +5,7 @@
 
 ## Context
 
-OxCAM has two kinds of post processor today (DL-0011, DL-0015, [docs/posts](../posts/README.md)):
+OxCAM has two kinds of post processor today (DL-0011, DL-0015, [docs/user/posts](../user/posts/README.md)):
 
 - **JSON post configurations** (`oxcam.post`): settings for a built-in C++ formatter
   (`post::format`). The GUI and CLI can only use these, and the GUI only the built-in ones.
@@ -149,7 +149,7 @@ post receives; they are not a second post route.
   sources.
 - Existing `.json` post files stop working. OxCAM has no released version, so no conversion is
   provided.
-- The user documentation in `docs/posts/` is rewritten for JavaScript posts.
+- The user documentation in `docs/user/posts/` is rewritten for JavaScript posts.
 
 ## Implementation order
 
@@ -164,4 +164,4 @@ The detailed design is
 4. GUI, CLI and Python post through the engine; remove what section 9 lists.
 5. Post choice: machine default, setup override, user post folder, options dialog.
 6. Lowering honours the declarations of section 3.
-7. Packaging and the rewritten `docs/posts/`.
+7. Packaging and the rewritten `docs/user/posts/`.

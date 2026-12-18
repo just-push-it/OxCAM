@@ -16,7 +16,7 @@
 
 import { number, word, out, warning, error } from "oxcam:post";
 
-// -- How the programs are read back (a manifest's `verify`, docs/posts/writing-posts.md) ----------
+// -- How the programs are read back (a manifest's `verify`, docs/user/posts/writing-posts.md) ----------
 // Each G code the control takes and what it means to the back-plot that verifies a program
 // against its toolpaths. A post exports one in its manifest, changed by verifyDialect where its
 // control differs:
@@ -738,7 +738,7 @@ export class FanucMill {
       error(`${op ? op.name : "a probing operation"}: it sets ` +
             `${this.workOffsetCode(i.work_offset)} ${i.axes} from what the probe measures, ` +
             `which ${this.program.post.name} cannot do: the post needs a probeEnd that applies ` +
-            "the result (docs/posts/fanuc-base.md, Probing)");
+            "the result (docs/user/posts/fanuc-base.md, Probing)");
     }
     this.selectPlane();
     this.flushPending();
