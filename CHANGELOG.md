@@ -46,6 +46,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Posting a setup whose toolpaths are ready no longer generates them all again, nor those of
+  later setups or the simulation. The setup's post and its option values, program and operation
+  options both, are read only when posting and are no longer part of what decides whether a
+  toolpath is up to date. Choosing a post that takes no peck tapping still regenerates the
+  operations that peck-tap. Projects saved before generate once when opened (#316).
 - Lathe simulation: a thread turned before a live tool mills no longer shows as gouged from that
   operation on, and no longer counts in the final comparison's gouge volume. A real gouge the
   milling makes still shows (#292).
