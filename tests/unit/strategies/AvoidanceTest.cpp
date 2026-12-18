@@ -523,6 +523,52 @@ TEST_CASE("keep-outs follow a round obstacle, not the sampling grid (#317)",
     }
 }
 
+TEST_CASE("keep-outs hold a square corner off the middle of the grid's chords (#340)",
+          "[strategies][avoid]") {
+    // Two blocks side by side, the left one standing 0.3 mm proud of the right one: a square
+    // corner where the outline steps. A 10 mm ball end mill kept 1 mm off them, just under the
+    // height it may pass over their tops at, reaches them only within 0.05 mm of their outline,
+    // so the keep-out's corner is all but square. The grid samples 0.5 mm apart; both edges fall
+    // between the same two rows, and the step is moved across a cell in eighths. Where it is
+    // near a cell's side, the chord across the cell runs under the corner and its midpoint is
+    // clear of it: a test there alone left the corner up to 0.06 mm outside.
+    const tooling::Tool tool = tooling::makeBallEndMill(1, 10.0, 22.0, 72.0);
+    constexpr double top = 10.0, clearance = 1.0, rounding = 0.05;
+    const double ball = 5.0 + clearance;
+    const double z = top + clearance - (ball - std::sqrt(ball * ball - rounding * rounding));
+    for (int k = 0; k < 8; ++k) {
+        const double step = 50.0 + k * 0.0625;
+        geom3d::Mesh blocks = boxMesh({40, 20, -20}, {60, 30, top});
+        const geom3d::Mesh proud = boxMesh({40, 20, -20}, {step, 30.3, top});
+        const auto base = static_cast<std::uint32_t>(blocks.vertices.size());
+        blocks.vertices.insert(blocks.vertices.end(), proud.vertices.begin(), proud.vertices.end());
+        for (auto t : proud.triangles) {
+            for (auto& v : t) {
+                v += base;
+            }
+            blocks.triangles.push_back(t);
+        }
+        const ObstacleField field(blocks, tool, nullptr, clearance);
+        CancelToken cancel;
+        const geom2d::Regions at = KeepOutMap(field, box2(0, 0, 100, 60), 0.0, cancel).at(z);
+        INFO("step at x = " << step);
+        REQUIRE(at.size() == 1);
+        // Every place round the corner the tool would touch a block at z is kept out.
+        int touching = 0, missed = 0;
+        for (int i = -40; i <= 120; ++i) {
+            for (int j = -20; j <= 100; ++j) {
+                const Vec2 p = Vec2(step, 30.0) + Vec2(i, j) * 0.005;
+                if (field.safeHeight(p) > z) {
+                    ++touching;
+                    missed += at.front().contains(p, 1e-9) ? 0 : 1;
+                }
+            }
+        }
+        CHECK(touching > 0);
+        CHECK(missed == 0);
+    }
+}
+
 TEST_CASE("3D roughing plans its levels around a vise jaw (#174)", "[strategies][avoid][zlevel]") {
     // A boss in the middle of the stock, a jaw along the stock's -Y side standing to 8 mm under
     // its top: the levels below it cannot come within 6 mm of it (the radius and the clearance).

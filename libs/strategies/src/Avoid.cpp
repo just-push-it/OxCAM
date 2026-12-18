@@ -275,8 +275,9 @@ KeepOutMap::KeepOutMap(const ObstacleField& field, const geom2d::Aabb2& area, do
     cancel.throwIfCancelled();
     // The grid finds the edges; each edge point is then located on the field to the tolerance,
     // on the outside, and where the region bulges past a chord between two by more, the point
-    // across it is added (#317). So the edges are off by no more than about the tolerance:
-    // they grow by twice that, and the margin asked.
+    // across it is added (#317), tested along the chord so that corners are held too (#340).
+    // So the edges are off by no more than twice the tolerance (round edges and corners of 90
+    // degrees or more): they grow by that, and the margin asked.
     m.tolerance = std::clamp(spacing / 32.0, 0.002, 0.01);
     m.margin = std::max(margin, 0.0) + 2.0 * m.tolerance;
 }

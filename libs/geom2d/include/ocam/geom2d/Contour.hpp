@@ -41,8 +41,10 @@ Regions isoRegions(const ScalarGrid& grid, double level);
 ///
 /// With `cover`, the regions are for holding the whole set instead (a keep-out): chords that
 /// cut into the outside are left (they only hold a little more), and where the set bulges past
-/// a chord by more than `tolerance`, the boundary point found across it is added, so no point
-/// of the set found by the grid is farther than about `tolerance` outside the regions.
+/// a chord by more than `tolerance` (tested at points along it at most twice `tolerance` apart),
+/// the boundary point found across it is added. So no point of the set found by the grid is
+/// farther than twice `tolerance` outside the regions where its edges are round or meet at 90
+/// degrees or more; at a sharper corner of angle a, `tolerance` (1 + 1 / tan(a / 2)).
 Regions isoRegions(const ScalarGrid& grid, double level,
                    const std::function<bool(const Vec2&)>& inside, double tolerance,
                    bool cover = false);

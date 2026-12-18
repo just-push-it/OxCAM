@@ -206,10 +206,34 @@ Regions isoRegions(const ScalarGrid& g, double level, const std::function<bool(c
         if (exact && cover && clean.size() >= 3) {
             // Where the set bulges past a chord between two boundary points by more than the
             // tolerance (a curved or cornered edge within the cell), add the boundary point
-            // found across its midpoint. One test where it does not; chords that cut into the
-            // outside are left.
+            // found across it. Chords that cut into the outside are left.
             const double h = std::min(g.spacing.x(), g.spacing.y());
             std::vector<Vec2> refined;
+            // Whether the set reaches the tolerance outside the chord a + d (outward normal n),
+            // and the point of the chord where it does (m). Tested at the midpoint, then at
+            // points at most twice the tolerance apart, nearest the midpoint first (#340): a
+            // corner of the set off the midpoint, near one end, can stick out past the chord by
+            // up to half a cell's diagonal and miss a test at the midpoint alone. A corner of 90
+            // degrees or more (or a round edge) that sticks out by s is 2 (s - tolerance) wide
+            // there, so one that slips between two tests sticks out by at most twice the
+            // tolerance; a sharper one of angle t by at most tolerance (1 + 1 / tan(t / 2)).
+            const auto bulges = [&](const Vec2& a, const Vec2& d, const Vec2& n, Vec2& m) {
+                // 2 half - 1 points, at a + d i / (2 half); the midpoint is i = half.
+                const int half =
+                    std::max(1, static_cast<int>(std::ceil(d.norm() / (4.0 * tolerance))));
+                for (int off = 0; off < half; ++off) {
+                    for (const int i : {half - off, half + off}) {
+                        m = a + d * (static_cast<double>(i) / (2.0 * half));
+                        if (exact(m + n * tolerance)) {
+                            return true;
+                        }
+                        if (off == 0) {
+                            break; // the midpoint once
+                        }
+                    }
+                }
+                return false;
+            };
             std::function<void(const Vec2&, const Vec2&, int)> refine =
                 [&](const Vec2& a, const Vec2& b, int depth) {
                     const Vec2 d = b - a;
@@ -220,12 +244,12 @@ Regions isoRegions(const ScalarGrid& g, double level, const std::function<bool(c
                     }
                     // Inside lies to the right of the chord (see the segment table).
                     const Vec2 toOutside = Vec2(-d.y(), d.x()) / len;
-                    const Vec2 m = 0.5 * (a + b);
-                    Vec2 pin = m + toOutside * tolerance;
-                    if (!exact(pin)) {
+                    Vec2 m;
+                    if (!bulges(a, d, toOutside, m)) {
                         refined.push_back(b);
                         return;
                     }
+                    Vec2 pin = m + toOutside * tolerance;
                     for (int k = 1; k <= 16; ++k) {
                         Vec2 pout = m + toOutside * (tolerance + k * h / 8.0);
                         if (exact(pout)) {

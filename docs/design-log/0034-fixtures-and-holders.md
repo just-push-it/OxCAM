@@ -278,3 +278,32 @@ vise jaw 31 s to 15 s, the holder kept out of a deep narrow pocket 2.3 s to 1.9 
 head beside a flat, its keep-out's edge within 0.04 mm of a circle, and the flat finishing pass
 beside it within 0.05 mm of one, clear of the bolt and with nothing for the trim.
 `kToolpathRevision` 51.
+
+## Amendment: corners off a chord's midpoint (#340)
+
+The `cover` refinement above tested each chord at its midpoint only. That is enough where the
+edge between the two edge points is convex: the bulge past the chord is then at least half its
+depth at the midpoint, and the recursion takes it down to twice the tolerance. It is not enough
+where the edge crosses the chord, as at a step in a fixture's outline (two blocks side by side, a
+clamp against a jaw): a square corner near one end of the chord can stand past it by up to half a
+cell's diagonal while the midpoint is clear, and the keep-out lost its cell-diagonal allowance in
+#317.
+
+Each chord is now tested the tolerance outside it at its midpoint first (a round edge comes out as
+before), then at points along it at most twice the tolerance apart, nearest the middle first; the
+first one inside the set is where the boundary point is searched for and the chord split. A corner
+of 90 degrees or more (or a round edge) that sticks out by `d` is `2 (d - tolerance)` wide at the
+probes, so one that slips between two sticks out by at most twice the tolerance, which is what
+the keep-out grows by. A sharper corner of angle `a` can stick out by `tolerance (1 + 1 /
+tan(a / 2))`; fixtures' corners seen from above are square or blunter, and the ball and bull nose
+cutters round them by the reach they keep.
+
+Considered: an allowance of half a cell's diagonal on chords the probes cannot clear. The probes
+cannot tell such a chord from any other, so it would be every chord: the margin #317 removed.
+Probes along the chord cost about its length over twice the tolerance where nothing bulges (up
+to 35 on a cell's diagonal at the 0.5 mm grid, where the tolerance is 0.01 mm), only at the edges. The
+heavy cases take as long as before (Debian test VM, whole test cases): the document's 3D
+roughing in a vise 62.3 s both, the strategy's vise jaw 14.1 s to 13.8 s. Test: geom2d `ContourTest.cpp` (a 90-degree corner anywhere in a
+cell, off the chord's midpoint, within twice the tolerance) and `AvoidanceTest.cpp` (a step in two
+blocks' outline moved across a cell, every place the tool would touch kept out).
+`kToolpathRevision` 52.
