@@ -351,12 +351,13 @@ void Document::modify(const std::string& label, const std::function<void(Project
     // Values set by formulas follow what changed, in the same undo step (issue #191).
     settleFormulas(next, project_);
     keepPlacementsInPlace(next);
-    // A placement kept in place may move from a value its formula gives: the formula's again.
+    // A placement kept in place may move from a value its formula gives: the formula's again,
+    // settled as above, so a value kept from before the edit stays kept and the origins measured.
     if (std::any_of(next.setups.begin(), next.setups.end(), [](const Setup& s) {
             return std::any_of(s.formulas.begin(), s.formulas.end(),
                                [](const auto& f) { return f.first.starts_with("placement_"); });
         })) {
-        (void)applyFormulasTo(next);
+        settleFormulas(next, project_);
     }
     // Each folder's operations follow one another (#194).
     for (Setup& setup : next.setups) {
@@ -467,7 +468,7 @@ void Document::keepWcsOrigins(Project& next) {
 }
 
 void Document::settleFormulas(Project& next, const Project& baseline) {
-    keepModelVariableNames(next);
+    keepModelVariableNames(next, baseline);
     // Values as plain numbers, NaN for none (an optional copied here trips GCC's
     // maybe-uninitialized); two differ when both are set and apart.
     constexpr double none = std::numeric_limits<double>::quiet_NaN();

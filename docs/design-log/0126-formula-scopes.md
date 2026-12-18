@@ -36,7 +36,7 @@ A tool's presets live in libraries outside any project, so they keep their own s
 - `#part_min_x` … `#part_min_z`, `#part_max_x` … `#part_max_z`: its sides.
 - On a lathe, `#part_length` (the size along the spindle, WCS Z) and `#part_diameter` (twice the
   part's largest distance from the spindle axis, the WCS Z axis through the WCS origin, measured
-  on the vertices of its mesh as `Document::modelRadius` does).
+  on the vertices of its mesh as `Document::modelRadius` does; measured only in a lathe's setup).
 
 In a setup (and its operations) the part is the setup's part, measured along its WCS axes from
 its WCS origin. At project scope it is the model the setups take as their part when they all
@@ -48,7 +48,9 @@ run of other characters than letters and digits made one `_`, and `model_` in fr
 would start with a digit. Renaming the model renames them (the formulas that use the old name
 then cannot be evaluated, as for a project variable). In the project's order, a model whose name
 another model has, or is `part`, or whose variables a project variable or a built-in has, gets the
-first of `_2`, `_3`… that is free: a model added never takes a name formulas already read. A
+first of `_2`, `_3`… that is free: a model added never takes a name formulas already read. So
+does a model added whose name a model had before the change (renamed or removed since) while
+formulas still read its variables: they keep failing rather than read the model added. A
 numbered name is kept in the model (`variable_name` in the file) while its name gives it, so a
 model renamed or removed never hands its name on to another: the formulas that read it fail. A
 model whose placement is not valid has no values; only the formulas that read them fail.
@@ -124,7 +126,9 @@ again, so everything that follows from it (the setup's other values, linked work
 origins, operations) is evaluated from the value kept. An operation value whose formula then fails
 keeps its baseline value too. Such a field's problem is reported where it is ("its value does not
 settle: it depends on the WCS origin, which depends on it"): an evaluation of the stored project
-that gives another value than the stored one is such a problem.
+that gives another value than the stored one is such a problem. A placement kept in place after
+an edit (`keepPlacementsInPlace`) is followed by the same routine again when a setup has a
+placement formula, so a value kept is never evaluated anew without its origin measured.
 
 **Recomputed.** As DL-0120: after every change, in the same undo step, and when a project is
 opened. A model's file replaced or reloaded, a model renamed or moved, a project variable changed
@@ -134,7 +138,8 @@ are changes like any other: the values that follow them follow.
 variable without a value such as `#part_size_x` of a setup without a part, a cycle, a value out
 of the field's range, one that does not settle) leaves its field's value as it was and is a
 problem of the field. Generation refuses every operation of a setup with such a problem, naming
-the field and the setup, and so does a problem of a setup its stock comes from; an operation's
+the field and the setup, and so does a problem of a setup its stock comes from (an NC insert's
+too, when generating and posting); an operation's
 own problems are refused as before. A project variable
 whose formula cannot be evaluated has no value: the formulas that use it cannot be evaluated
 either, and say why. A formula for a field the setup no longer has (the tailstock taken away, a
