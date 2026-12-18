@@ -305,8 +305,8 @@
 //   --post-edit-test <dir>          (PostsListCheck, PostCopyCheck, PostRenameCheck,
 //   --post-delete-test <dir>        PostEditCheck, PostDeleteCheck)
 //   --post-defaults-test <dir>      Libraries > Posts: your defaults for a post's options (#315),
-//                                   saved from the manager, moved out of the settings
-//                                   (PostDefaultsCheck)
+//                                   saved from the manager, moved out of the settings; needs
+//                                   --settings-dir (PostDefaultsCheck)
 //   --lathe-block-fields-test <dir> the turret block editor's Tool shank choices, its driven
 //                                   (live) holder field and the round example tool of a radial
 //                                   milling unit (#278) (LatheBlockFieldsCheck)
@@ -8317,6 +8317,14 @@ int main(int argc, char** argv) {
                          "--sim-look needs a direction as three numbers, not all zero (x,y,z): "
                          "got '%s'\n",
                          parser.value(simLook).toUtf8().constData());
+            return 2;
+        }
+    }
+    for (decltype(postsCheckOptions.size()) i = 0; i < postsCheckOptions.size(); ++i) {
+        // It writes and removes your defaults kept in the settings: never in the user's own.
+        if (QLatin1String(postsChecks[i].name) == QLatin1String("post-defaults-test") &&
+            parser.isSet(postsCheckOptions[i]) && !parser.isSet(settingsDir)) {
+            std::fprintf(stderr, "--post-defaults-test needs --settings-dir\n");
             return 2;
         }
     }
