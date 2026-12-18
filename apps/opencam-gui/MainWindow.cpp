@@ -10,6 +10,7 @@
 #include "OcctView.hpp"
 #include "OperationDefaults.hpp"
 #include "PostDialog.hpp"
+#include "PostLibrary.hpp"
 #include "PostProcessDialog.hpp"
 #include "PreferencesDialog.hpp"
 #include "PropertyPanel.hpp"
@@ -311,6 +312,8 @@ public:
         box.exec();
         return box.clickedButton() == allow;
     }
+
+    std::filesystem::path postLibraryFolder() override { return PostLibrary::folder(); }
 
     std::vector<std::uint8_t> screenshot(bool viewOnly) override {
         QImage picture = w_.view_->picture();
@@ -2675,12 +2678,13 @@ void MainWindow::postProcess(const Uuid& setupId, const std::vector<Uuid>& only)
     });
     runInBackground(
         cancel,
-        [result, snapshot, id, machine, cancel, fraction, stage, only] {
+        [result, snapshot, id, machine, cancel, fraction, stage, only,
+         postLibrary = PostLibrary::folder()] {
             try {
                 StagedProgress progress(fraction, stage);
                 // The setup's post and option values.
-                result->output =
-                    document::postSetup(*snapshot, id, machine, *cancel, progress, only);
+                result->output = document::postSetup(*snapshot, id, machine, *cancel, progress,
+                                                     only, postLibrary);
             } catch (const OperationCancelled&) {
                 result->cancelled = true;
             } catch (const std::exception& e) {

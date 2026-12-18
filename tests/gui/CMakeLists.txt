@@ -37,6 +37,8 @@ ocam_add_executable(oxcam-gui-test
         PickExitCheck.hpp
         PostCopyCheck.cpp
         PostCopyCheck.hpp
+        PostDefaultsCheck.cpp
+        PostDefaultsCheck.hpp
         PostDeleteCheck.cpp
         PostDeleteCheck.hpp
         PostEditCheck.cpp
@@ -1374,7 +1376,7 @@ add_test(NAME gui.libraries_menu
 set_tests_properties(gui.libraries_menu PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "libraries menu check: all ok")
 # Libraries > Posts (#262): what each check does is in its file, Posts*Check.cpp and Post*Check.cpp.
-foreach(check IN ITEMS posts-list post-copy post-rename post-edit post-delete)
+foreach(check IN ITEMS posts-list post-copy post-rename post-edit post-delete post-defaults)
     string(REPLACE "-" "_" name "${check}")
     add_test(NAME gui.${name}
         COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-${name}
@@ -1391,6 +1393,8 @@ set_tests_properties(gui.post_edit PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "post edit check: all ok")
 set_tests_properties(gui.post_delete PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "post delete check: all ok")
+set_tests_properties(gui.post_defaults PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "post defaults check: all ok")
 # The in-process stock is computed in the background without a click, operation by operation
 # (#240): with nothing selected the operations become ready one by one, selecting one does not
 # restart the computation, and once complete the last operation's stock shows at once.
