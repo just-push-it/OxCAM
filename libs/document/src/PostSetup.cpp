@@ -4,6 +4,7 @@
 #include "ocam/document/PostSetup.hpp"
 
 #include "ocam/document/FixtureHits.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/LatheMachine.hpp"
 #include "ocam/document/Patterns.hpp"
@@ -696,7 +697,10 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
             cancel.throwIfCancelled();
             try {
                 if (isNcInsert(op.type)) {
-                    // An NC insert (DL-0122): its instruction between the operations around it.
+                    // An NC insert (DL-0122): its instruction between the operations around it,
+                    // refused as the toolpaths are while its setup has a formula problem
+                    // (DL-0126).
+                    checkFormulas(project, op, formulaGeometry(doc));
                     progress.report(at, fmt::format("Insert {}", name));
                     jobs.push_back(insertJob(project, *setup, op, name));
                     const post::NcInstr& insert = *jobs.back().insert;

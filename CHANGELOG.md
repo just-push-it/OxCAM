@@ -49,6 +49,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 - Projects are saved as version 4 (#344). OxCAM 0.4.0 and older refuse one as made by a newer
   version, where they reported a schema error about the fields added since. Version 3 projects,
   saved by 0.4.0 or by later builds, open as before
+- Formulas by scope (#311): an NC insert is refused, when generating and posting, while its
+  setup has a formula that cannot be evaluated, as the setup's other operations are. A setup
+  with a placement formula keeps a value that does not settle at its value from before the edit,
+  with the WCS origin measured from it. A model added whose name another model had, and that
+  formulas still read, gets a numbered name, so those formulas keep failing rather than read
+  it. A milling setup's formulas no longer measure the part's diameter
 - Posting a setup whose toolpaths are ready no longer generates them all again, nor those of
   later setups or the simulation. The setup's post and its option values, program and operation
   options both, are read only when posting and are no longer part of what decides whether a
@@ -73,6 +79,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **User documentation: the whole app** (#310 follow-up). The site now has pages on the main
+  window and its keyboard shortcuts, setups, machines, stock and workholding, keep-outs and
+  collisions, the tool library, simulation, troubleshooting, and every operation: 2D milling,
+  holes, 3D milling, 4th axis and multi-axis, turning and live tools, probing, and G-code inserts
+  and snippets
 - **Formulas in the setup's fields, with variables by scope** (#311). A setup's numeric
   fields take a formula too: the stock's sizes, offsets and position, the WCS offsets, the
   fixture clearance, the lathe supports, the turret's overhang and tips, and a pattern's counts,
