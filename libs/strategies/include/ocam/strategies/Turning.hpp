@@ -89,7 +89,7 @@ struct TurnThreadParams {
     double depth = 0.0; ///< Radial thread depth; 0 = 0.6134 x pitch (ISO external).
     int passes = 6;     ///< Degressive infeed: depth after pass k is depth * sqrt(k / passes).
     int springPasses = 1;
-    double leadIn = 0.0; ///< Run-up before the thread for spindle synchronization; 0 = 3 pitches.
+    double leadIn = 0.0; ///< Run-up before the thread for spindle synchronization; 0 = 3 leads.
     tooling::TurningSide side = tooling::TurningSide::Outside;
     bool leftHand = false; ///< Cut from the back towards the front, the spindle still forward.
     int starts = 1;        ///< Lead = pitch x starts; each start shifted by a pitch.

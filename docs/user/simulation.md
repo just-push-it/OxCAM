@@ -49,7 +49,7 @@ Playing from an operation's start begins at its first move either way.
 
 ## The stock
 
-**Uncut stock** is your stock colour (**Edit > Preferences**, **Colors** tab, **Remaining stock
+**Uncut stock** is your stock colour (**Edit > Preferences**, **Colours** tab, **Remaining stock
 (simulation)**). What earlier operations cut is one colour and what the operation shown cuts is
 another, so you can see where the current tool has been. The **Stock** section of the
 panel has the legend.

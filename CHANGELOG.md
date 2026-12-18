@@ -46,6 +46,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Help texts that no longer matched the app (#329). Collisions: Avoid / trim adds no warning.
+  Groove: it cuts in side-by-side plunges, with no pass along the walls and floor. Thread
+  Run-up: 0 is 3 leads. Facing: down to the top of the part (it takes no faces). Preferences >
+  Toolbar: pinned buttons go to the right of the Toolpath Display section. British spellings:
+  the **Colours** tab and **Restore Built-in Colours**, **Centre drill**, and "millimetres" in
+  the Fusion tool import's note.
 - Posting a setup whose toolpaths are ready no longer generates them all again, nor those of
   later setups or the simulation. The setup's post and its option values, program and operation
   options both, are read only when posting and are no longer part of what decides whether a

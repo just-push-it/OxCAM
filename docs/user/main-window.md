@@ -230,7 +230,7 @@ on the part under a roughed block.
 
 The **Toolpath Display** buttons on the toolbar (**All**, **Selected**, **Hidden**) do the same.
 The colours of rapids, cutting moves, plunges, ramps, leads, links and probe moves are set in
-**Edit > Preferences > Colors**.
+**Edit > Preferences > Colours**.
 
 **Show Toolpath Data** in an operation's right-click menu opens its toolpath's moves in a window
 of their own.
@@ -362,7 +362,7 @@ The keys are saved when you click **OK**.
 | **Default units** | **Millimetres** or **Inches**: the display unit of new projects and the unit of new tools. Each project keeps its own **Display unit** on its page. |
 | **Default tool library** | The library listed first when you choose an operation's tool. |
 | **Language** | The language of the menus, dialogs and tooltips. **System default** follows the system. Takes effect the next time OxCAM starts. |
-| **Theme** | **System (light or dark mode)**, **Light** or **Dark**: the colours of the windows. The 3D view keeps its own colours (the **Colors** tab). |
+| **Theme** | **System (light or dark mode)**, **Light** or **Dark**: the colours of the windows. The 3D view keeps its own colours (the **Colours** tab). |
 | **3D view** | **Orient the view to the selected toolpath**: see [Standard views and fit](#standard-views-and-fit). On by default. |
 | **Orbit** | **Turntable** or **Free**: how a left drag turns the 3D view. |
 | **Startup** | **Show the start hub when OxCAM starts**, and **Check for a newer release when OxCAM starts**. |
@@ -399,12 +399,12 @@ tree, the tab opens on that operation's type.
 Existing operations keep their values: the defaults apply only to operations you add from then
 on.
 
-### Colors
+### Colours
 
 The colours of the 3D view: the part, the part under transparent stock, fixtures, the setup
 stock, the simulated stock, each kind of toolpath move, the selection, what is under the cursor,
 an operation's geometry, and the top and bottom of the background. Click a colour to change it;
-↺ puts back the built-in one. **Restore Built-in Colors** resets them all.
+↺ puts back the built-in one. **Restore Built-in Colours** resets them all.
 
 ## The Libraries menu
 

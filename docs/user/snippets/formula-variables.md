@@ -406,7 +406,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#depth` | Thread depth (radial) | Settings | mm or in | 0 = 0.6134 × pitch outside, 0.5413 × pitch inside |
 | `#passes` | Radial passes | Settings | whole number | Cutting passes to the full thread depth (smaller depth per pass as it goes) |
 | `#spring_passes` | Spring passes | Settings | whole number | Extra passes at full depth that clean up what deflection left |
-| `#lead_in` | Run-up | Settings | mm or in | 0 = 3 pitches |
+| `#lead_in` | Run-up | Settings | mm or in | 0 = 3 leads |
 | `#spindle_rpm` | Spindle speed (rpm) | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
 | `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
 

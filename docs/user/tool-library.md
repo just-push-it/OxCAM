@@ -79,7 +79,7 @@ The types, by family:
 
 - **Milling:** Flat end mill, Ball end mill, Bull-nose end mill, Face mill, Chamfer mill,
   Engraver, Thread mill, Slot cutter, Dovetail cutter, Lollipop cutter, Form tool.
-- **Hole making:** Drill, Spot drill, Center drill, Reamer, Boring bar, Tap.
+- **Hole making:** Drill, Spot drill, Centre drill, Reamer, Boring bar, Tap.
 - **Turning:** Turning insert, Grooving insert, Threading insert, Parting insert, Bar puller.
 - **Probing:** Probe.
 
@@ -106,7 +106,7 @@ other fields depend on the type:
 | Dovetail cutter | **Corner radius**, **Dovetail angle**, **Neck diameter**, **Neck length**; **Flute length** is **Cutting height** |
 | Chamfer mill, Engraver | **Point angle**, **Tip diameter** |
 | Drill, Spot drill | **Point angle** |
-| Center drill | **Point angle**, **Tip diameter**, **Pilot length** |
+| Centre drill | **Point angle**, **Tip diameter**, **Pilot length** |
 | Tap | **Thread pitch**, **Thread hand** |
 | Thread mill | **Thread form**; **Thread pitch** for a multi-form cutter, **Finest pitch** and **Coarsest pitch** for a single-point one |
 | Slot cutter, Lollipop cutter | **Neck diameter**, **Neck length** |
