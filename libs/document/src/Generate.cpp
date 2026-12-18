@@ -5222,6 +5222,26 @@ double constantRpmDiameter(const Document& doc, const Setup& setup, const Operat
     return diameter;
 }
 
+namespace {
+
+/// Whether generating the operation asks its setup's post for a cycle (requirePostCycle): peck
+/// tapping, which plain moves cannot make.
+bool asksPostForCycle(const Operation& op) {
+    try {
+        if (op.type == "drill") {
+            return strategies::drillParams(op.parameters).cycle == toolpath::CycleType::TapPeck;
+        }
+        if (op.type == "tap") {
+            return strategies::tapParams(op.parameters).peck;
+        }
+    } catch (const Error&) {
+        // generating refuses the parameters whatever the post
+    }
+    return false;
+}
+
+} // namespace
+
 bool dependsOnStockBefore(const Document& doc, const Setup& setup, const Operation& op) {
     if (restRequested(op)) {
         return true;
@@ -5436,6 +5456,30 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         const machine::Machine* m = findMachineFor(p, turned);
         h.update(fmt::format("spindle {} {:.6f}|", in.id.toString(),
                              m ? highestSpindleRpm(*m, turned) : 0.0));
+    }
+    // The setup's post is left out of the key (#316), but peck tapping is refused when it takes
+    // no such cycle (requirePostCycle): the cycles of the posts of the setups whose operations
+    // peck-tap are hashed, so choosing a post that takes other cycles changes only their keys
+    // and those that work on the stock they cut.
+    for (const Setup& in : subset.setups) {
+        const bool cutBefore = lathe && in.id == setup.id &&
+                               std::any_of(setup.operations.begin(), ownEnd, asksPostForCycle);
+        if (!cutBefore &&
+            std::none_of(in.operations.begin(), in.operations.end(), asksPostForCycle)) {
+            continue;
+        }
+        const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
+        const Setup& posted = own ? *own : in;
+        std::string cycles = "none";
+        if (const machine::Machine* m = findMachineFor(p, posted)) {
+            try {
+                cycles =
+                    fmt::format("{}", fmt::join(postFor(p, posted, *m).manifest().cycles, ","));
+            } catch (const Error&) {
+                cycles = "missing"; // generating refuses it, saying why
+            }
+        }
+        h.update(fmt::format("post cycles {} {}|", in.id.toString(), cycles));
     }
     // The warnings of 5-axis finishing and swarf give lengths in the display unit (DL-0106), and
     // so does an entry gap's that is lowered (#263): only one the operation sets can be (the

@@ -394,6 +394,19 @@ TEST_CASE("peck tapping, where the setup's post takes it", "[document][generate]
         return w.find("stops at the hole's bottom") != std::string::npos;
     }));
 
+    // The post is left out of the keys (#316), but whether it takes peck tapping is not: its
+    // option values keep the key, a post that takes no peck tapping changes it.
+    const auto key = [&] {
+        const Setup* owner = nullptr;
+        const Operation* o = f.doc.project().findOperation(id, &owner);
+        return toolpathInputKey(f.doc, *owner, *o);
+    };
+    const std::string before = key();
+    ::ocam::test::edit(f.doc).modify("options", [&](Project& p) {
+        p.findSetup(f.setupId)->postOptions = Json{{"program", {{"lineNumbers", true}}}};
+    });
+    CHECK(key() == before);
+
     // A post that does not take it: refused when generating, not only when posting.
     ::ocam::test::edit(f.doc).modify("no peck tapping", [&](Project& p) {
         p.posts.push_back({"rigid-only.js", R"js(
@@ -406,6 +419,7 @@ export default class extends FanucMill {}
         p.findSetup(f.setupId)->post = PostChoice{"rigid-only", true};
     });
     CHECK_THROWS_WITH(f.generate(id), ContainsSubstring("takes no peck tapping"));
+    CHECK(key() != before);
     // Rigid tapping it takes.
     ::ocam::test::edit(f.doc).modify(
         "rigid", [&](Project& p) { p.findOperation(id)->parameters["cycle"] = "rigid"; });

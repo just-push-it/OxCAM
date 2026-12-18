@@ -40,9 +40,14 @@ void leaveOutOfKey(Project& subset) {
     // them, so adding, renaming or nesting one, or moving an operation into one, keeps the keys
     // (#219). The order of Setup::operations, which rest machining and the stock follow, stays.
     // A pattern folder's pattern is hashed by the keys for its own operations (DL-0121).
+    // The post and its option values are read only when posting (#316): choosing them in the
+    // Post Process dialog keeps every toolpath and simulation. The one thing generating asks the
+    // post, whether it takes a peck tapping cycle, toolpathInputKey hashes on its own.
     for (Setup& s : subset.setups) {
         s.name.clear();
         s.folders.clear();
+        s.post.reset();
+        s.postOptions = Json::object();
         for (Operation& o : s.operations) {
             o.name.clear();
             o.comment.clear();

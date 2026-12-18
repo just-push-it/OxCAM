@@ -270,6 +270,46 @@ TEST_CASE("what is cut or simulated still changes the keys (#239)", "[document][
     }
 }
 
+TEST_CASE("the post and its options leave every key as it is (#316)", "[document][keys]") {
+    TwoSetups f;
+    const auto before = f.keys();
+    const std::vector<Edit> kept = {
+        {"the first setup's post",
+         [&](Project& p) {
+             p.findSetup(f.first)->post = PostChoice{"masso-g3-mill", false};
+         }},
+        {"its program options",
+         [&](Project& p) {
+             p.findSetup(f.first)->postOptions["program"] =
+                 Json{{"lineNumbers", true}, {"units", "inch"}};
+         }},
+        {"an operation's post options",
+         [&](Project& p) {
+             p.findSetup(f.first)->postOptions["operations"][f.face.toString()] =
+                 Json{{"coolant", "flood"}};
+         }},
+        {"the later setup's post and options",
+         [&](Project& p) {
+             Setup& s = *p.findSetup(f.second);
+             s.post = PostChoice{"haas-classic-mill", false};
+             s.postOptions = Json{{"program", {{"lineNumbers", true}}}};
+         }},
+    };
+    for (const Edit& e : kept) {
+        INFO(e.label);
+        test::edit(f.doc).modify(e.label, e.change);
+        CHECK(f.keys() == before);
+    }
+    // What is cut still changes them.
+    test::edit(f.doc).modify("wider",
+                             [&](Project& p) { p.findSetup(f.first)->stock.offsetSide = 5.0; });
+    const auto wider = f.keys();
+    for (const auto& [what, key] : before) {
+        INFO(what);
+        CHECK(wider.at(what) != key);
+    }
+}
+
 TEST_CASE("a kept simulation takes the names the project has now (#239)", "[document][keys]") {
     TwoSetups f;
     auto sim = std::make_shared<SetupSimulation>();
