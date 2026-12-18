@@ -224,8 +224,7 @@ TEST_CASE("the rotary table unwinds on rapids clear above the part", "[machine][
     // Two loops round a boss (swarf, DL-0085): the tool leans 14 degrees towards the boss's axis
     // all the way round, each loop a whole turn of C. C is limited to +-360 degrees.
     Machine ac = testMachine(Kinematics::Mill5TableAC);
-    ac.axes.back().min = -360;
-    ac.axes.back().max = 360;
+    ac.axes.back() = {"C", -360, 360, 0};
     const double tilt = degToRad(14.0);
     const auto axisAt = [&](double az) {
         return Vec3(-std::sin(tilt) * std::cos(az), -std::sin(tilt) * std::sin(az), std::cos(tilt));
@@ -282,10 +281,15 @@ TEST_CASE("the rotary table unwinds on rapids clear above the part", "[machine][
         CHECK_THAT(track.angles[k].c, WithinAbs(clear.rotary->angles[k].c, 1e-12));
     }
     // Between the loops only part of the way up (still near the part): no unwinding, so the
-    // second loop runs out of C, which the solve refuses (#328).
+    // second loop runs out of C. The solve refuses it (#328), where it used to jump a turn back
+    // in the cut; on a continuous C it goes on.
     const SolveResult low = solve(ac, build(30.0), Transform3::Identity(), SolveOptions{});
     REQUIRE(low.errors.size() == 1);
     CHECK_THAT(low.errors.front(), ContainsSubstring("C reaches") && ContainsSubstring("360°"));
+    const SolveResult endless = solve(testMachine(Kinematics::Mill5TableAC), build(30.0),
+                                      Transform3::Identity(), SolveOptions{});
+    REQUIRE(endless.ok());
+    CHECK(swings(endless) == 0);
 }
 
 TEST_CASE("multi-axis solve with and without tool centre point control", "[machine][kinematics]") {

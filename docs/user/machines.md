@@ -14,7 +14,7 @@ saved in is shown under the list, one `.json` file per machine.
 |---|---|---|
 | Generic 3-axis vertical machining centre | 3-axis mill | X ±400, Y ±250, Z −450 to 0 |
 | Generic 4-axis vertical machining centre (rotary table A about X) | 4-axis mill, A about X | X ±400, Y ±250, Z −500 to 0, A continuous |
-| Generic 5-axis trunnion machining centre (A tilt, C rotary table) | 5-axis trunnion | X ±300, Y ±250, Z −400 to 0, A ±120°, C ±360° |
+| Generic 5-axis trunnion machining centre (A tilt, C rotary table) | 5-axis trunnion | X ±300, Y ±250, Z −400 to 0, A ±120°, C continuous |
 | Generic 5-axis head-table machining centre (B head, C rotary table) | 5-axis head-table | X ±400, Y ±300, Z −450 to 50, B ±110°, C continuous |
 | Generic 2-axis CNC lathe (X radius, Z) | 2-axis lathe | X −5 to 160, Z −600 to 10 |
 | Generic CNC lathe with live tooling (X radius, Z, C) | 2-axis lathe, live tools | as above, live tools to 6000 rpm |

@@ -48,7 +48,7 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 - **A rotary axis can be continuous, and a limited one is checked** (#328). The machine
   library's axes have a **Continuous** column for A, B and C; the built-in 4-axis A and the
-  head-table C are continuous, and machines saved with a rotary axis of ±9999° or wider open
+  5-axis C tables are continuous, and machines saved with a rotary axis of ±9999° or wider open
   with it ticked (machine file version 20, NC program version 11). On a rotary axis with limits,
   a 4- or 5-axis toolpath that winds it beyond them is refused, naming the move, the angle it
   reaches and the limit, where it used to jump a whole turn back in the middle of a cut. A
