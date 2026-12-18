@@ -71,7 +71,14 @@ add_library(oxcam_gui_lib STATIC
     ProjectTree.hpp
     PropertyPanel.cpp
     PropertyPanel.hpp
+    PropertyPanelGeometry.cpp
+    PropertyPanelHeights.cpp
     PropertyPanelInsert.cpp
+    PropertyPanelInternal.hpp
+    PropertyPanelOperation.cpp
+    PropertyPanelProject.cpp
+    PropertyPanelSetup.cpp
+    PropertyPanelTurret.cpp
     SetupPlacementPanel.cpp
     SetupPlacementPanel.hpp
     SetupSheetExport.cpp
@@ -138,10 +145,6 @@ target_link_libraries(oxcam_gui_lib PUBLIC
     ${OCAM_OCCT_MODELING_LIBS}
     TKService TKV3d TKOpenGl)
 set_target_properties(oxcam_gui_lib PROPERTIES AUTOMOC ON)
-# PropertyPanel.cpp: past the 65,536 sections of an MSVC object file (C1128).
-if(MSVC)
-    set_source_files_properties(PropertyPanel.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
-endif()
 ocam_set_warnings(oxcam_gui_lib)
 ocam_enable_sanitizers(oxcam_gui_lib)
 

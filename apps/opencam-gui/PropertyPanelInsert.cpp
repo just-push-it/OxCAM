@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// A G-code insert's page in the Properties panel (issue #247, DL-0122). Its own file:
-// PropertyPanel.cpp is at the limit of an object file's sections.
+// A G-code insert's page in the Properties panel (issue #247, DL-0122).
 
 #include "ParamEditors.hpp"
 #include "PropertyPanel.hpp"
