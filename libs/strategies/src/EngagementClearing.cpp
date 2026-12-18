@@ -244,7 +244,15 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // The tightest turn: a radius of a quarter of the tool's, so the tool wraps round the tip of
     // a corner of material without zigzagging along an edge.
     const double maxTurn = std::min(degToRad(45.0), ds / (0.25 * r));
-    const double sense = in.climb ? -1.0 : 1.0; // turning into the material (it is on the right)
+    // The side of the trace being cut: climbing, the material on its right (DL-0127). One side
+    // for the level, or under Both each trace's own; `sense` is the way it turns into the
+    // material.
+    bool climb = in.climb;
+    double sense = climb ? -1.0 : 1.0;
+    const auto cutOnSide = [&](bool climbing) {
+        climb = climbing;
+        sense = climbing ? -1.0 : 1.0;
+    };
     // Getting from one cut to the next: a way at depth cutting nothing (at the cutting feed,
     // round what stands in the way) when it is no longer than the user's limit, else a lift.
     const double maxStayDown = in.maxStayDown;
@@ -332,8 +340,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // every inside corner.)
     const auto offSide = [&](const Vec2& c, const Vec2& d) {
         const int from = (ringIndex(d) - kHalf + kRing) % kRing;
-        return in.climb ? countOn(c, from + window + 1, from + 2 * kHalf, true)
-                        : countOn(c, from, from + 2 * kHalf - window - 1, true);
+        return climb ? countOn(c, from + window + 1, from + 2 * kHalf, true)
+                     : countOn(c, from, from + 2 * kHalf - window - 1, true);
     };
 #if OCAM_DEV_TRACES
     std::optional<Vec2> watch; // debugging aid: OCAM_CE_WATCH="x,y" prints the steps near it
@@ -537,17 +545,17 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // (reversed) where an entry's starts from. (The arcs' own tangents: the chord of their last
     // or first step is 11° off them on an arc of four steps.)
     const auto clearedSide = [&](const Vec2& h) {
-        return in.climb ? Vec2(-h.y(), h.x()) : Vec2(h.y(), -h.x());
+        return climb ? Vec2(-h.y(), h.x()) : Vec2(h.y(), -h.x());
     };
     const auto leadOut = [&](const Vec2& p, const Vec2& h, const CellGrid& room) {
-        const Vec2 n = in.climb ? Vec2(-h.y(), h.x()) : Vec2(h.y(), -h.x()); // cleared side
+        const Vec2 n = climb ? Vec2(-h.y(), h.x()) : Vec2(h.y(), -h.x()); // cleared side
         for (const double rho : {in.leadRadius, 0.5 * in.leadRadius}) {
             if (rho <= 0.0) {
                 break;
             }
             const Vec2 c = p + rho * n;
             const double a0 = std::atan2((p - c).y(), (p - c).x());
-            const double sweep = (in.climb ? 0.5 : -0.5) * std::numbers::pi;
+            const double sweep = (climb ? 0.5 : -0.5) * std::numbers::pi;
             const int k =
                 std::max(4, static_cast<int>(std::ceil(0.5 * std::numbers::pi * rho / ds)));
             std::vector<Vec2> arc{p};
@@ -614,8 +622,10 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         const std::size_t n = best->size() - 1; // the last point repeats the first
         way.push_back(p);
         double length = 0.0;
+        // (The loops run the level's way; a trace of the other side goes along them backwards.)
+        const bool backwards = climb != in.climb;
         for (std::size_t k = 1; k <= n && length < r; ++k) {
-            const Vec2& q = (*best)[(at + k) % n];
+            const Vec2& q = (*best)[(backwards ? at + n - k : at + k) % n];
             const Vec2 d = q - way.back();
             // (A step of a thousandth of a millimetre onto the line was a move the post wrote
             // as none: the program's moves no longer matched the toolpath's.)
@@ -813,9 +823,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // The arc (of the lead radius) cuts nothing; where it does not fit, one of half that; else
     // none (the tool is brought to `p0` itself).
     const auto entryArc = [&](const Vec2& p0, const Vec2& t, const CellGrid& room) {
-        const Vec2 n = in.climb ? Vec2(-t.y(), t.x()) : Vec2(t.y(), -t.x()); // cleared side
+        const Vec2 n = climb ? Vec2(-t.y(), t.x()) : Vec2(t.y(), -t.x()); // cleared side
         const double a0 = std::atan2(-t.y(), -t.x());
-        const double sweep = (in.climb ? 0.5 : -0.5) * std::numbers::pi;
+        const double sweep = (climb ? 0.5 : -0.5) * std::numbers::pi;
         for (const double rho : {in.leadRadius, 0.5 * in.leadRadius}) {
             if (rho <= 0.0) {
                 break;
@@ -958,18 +968,32 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         const geom2d::ClipOptions rough{std::max(tol, 0.05)};
         const Regions clearOf =
             geom2d::offset(simplified(reach, 0.02, coarse.chordTolerance), r + 3.0 * cell, rough);
-        std::vector<std::vector<Vec2>> fronts = geom2d::clipPaths(
-            cuttingLoops(clearOf, in.climb, coarse.chordTolerance), frontArea, true, coarse);
+        // Under Both, the fronts of either side: each way round, an open one from either end
+        // (DL-0127).
+        struct Front {
+            std::vector<Vec2> pts;
+            bool climb;
+        };
+        std::vector<Front> fronts;
+        for (const bool side :
+             in.both ? std::vector<bool>{in.climb, !in.climb} : std::vector<bool>{in.climb}) {
+            for (auto& pts : geom2d::clipPaths(cuttingLoops(clearOf, side, coarse.chordTolerance),
+                                               frontArea, true, coarse)) {
+                fronts.push_back(Front{std::move(pts), side});
+            }
+        }
         const Vec2 here = b.position().head<2>();
         const bool atDepth = std::abs(b.position().z() - z) < 1e-9;
         struct Start {
             Vec2 p;
             Vec2 t;
             double cost;
+            bool climb; ///< The side the trace from it cuts on.
+            bool lifts; ///< The tool is lifted to get there (as costed).
         };
         // Candidates ranked by cost first (cheap), then checked in that order.
         std::vector<Start> candidates;
-        for (const auto& front : fronts) {
+        for (const auto& [front, frontClimb] : fronts) {
             if (front.size() < 2 || pathLength(front) < 2.0 * ds) {
                 continue;
             }
@@ -996,8 +1020,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 const double d = (q - here).norm();
                 const double lift = liftTime(d);
                 const double link = ctx.feeds.cut > 0.0 ? d / ctx.feeds.cut : d;
-                candidates.push_back(
-                    Start{q, t, atDepth && d <= maxStayDown ? std::min(link, lift) : lift});
+                const bool down = atDepth && d <= maxStayDown && link <= lift;
+                candidates.push_back(Start{q, t, down ? link : lift, frontClimb, !down});
                 if (!closed) {
                     break;
                 }
@@ -1006,6 +1030,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         std::sort(candidates.begin(), candidates.end(),
                   [](const Start& x, const Start& y) { return x.cost < y.cost; });
         std::optional<Start> best;
+        std::optional<Start> sameSide;  // Under Both: the cheapest start on the last trace's side,
+        std::optional<Start> otherSide; // and on the other.
         // Why candidates were passed over, for the developers' traces (OCAM_DEV_TRACES).
         [[maybe_unused]] int notAllowed = 0;
         [[maybe_unused]] int notClear = 0;
@@ -1033,8 +1059,25 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 ++underOverhead;
                 continue;
             }
-            best = c;
-            break;
+            if (!in.both) {
+                best = c;
+                break;
+            }
+            // Under Both, the cheapest of each side (DL-0127).
+            std::optional<Start>& side = c.climb == climb ? sameSide : otherSide;
+            if (!side) {
+                side = c;
+            }
+            if (sameSide && otherSide) {
+                break;
+            }
+        }
+        // The trace's side changes only to save a lift: taken whenever it was cheaper, the other
+        // side's start beside the end of the last trace cut the closed pockets in more, shorter
+        // traces (the triangular pocket 9% longer).
+        if (in.both) {
+            best = sameSide && !(sameSide->lifts && otherSide && !otherSide->lifts) ? sameSide
+                                                                                    : otherSide;
         }
 #if OCAM_DEV_TRACES
         if (dbg && best) {
@@ -1065,11 +1108,13 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 if (rh <= 0.0) {
                     break; // plunged: no move from there is within the limit
                 }
-                // On round from the helix's end, spiralling out (the trace's rule does it).
+                // On round from the helix's end, spiralling out (the trace's rule does it), on
+                // the helix's side.
+                cutOnSide(in.climb);
                 const Vec2 at = b.position().head<2>();
                 const Vec2 radial = (at - c).normalized();
                 const Vec2 tangent =
-                    in.climb ? Vec2(-radial.y(), radial.x()) : Vec2(radial.y(), -radial.x());
+                    climb ? Vec2(-radial.y(), radial.x()) : Vec2(radial.y(), -radial.x());
                 Trace t = trace(at, std::atan2(tangent.y(), tangent.x()));
                 emit(t);
                 continue;
@@ -1081,6 +1126,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         // within a quarter of the tool's radius of it: at a wedge against a wall each entry took
         // less than the one before (447 cells, 291, 134, 79, 22, 10, 7, 4, 1), each with its link
         // and lead-in. What is left there is the pass along the wall's.
+        cutOnSide(best->climb);
         {
             const Trace probe = trace(best->p, std::atan2(best->t.y(), best->t.x()));
             ++gridVersion;
@@ -1122,7 +1168,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // leave (pieces too thin or small to be worth an entry), taken in one contour with a lead in
     // and out, round the outside corners and into the inside ones as far as the tool goes. Each
     // step is held to the limit like any other; where one is not (a thicker piece against the
-    // wall), the pass stops there with a lead-out and goes on past it.
+    // wall), the pass stops there with a lead-out and goes on past it. (On the level's side: under
+    // Both, climbing.)
+    cutOnSide(in.climb);
     if (report.cutAnything) {
         const std::vector<std::vector<Vec2>>& loops = wallLoops;
         // The runs of each loop next to material, widened by a tool radius each way (the way in

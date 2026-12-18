@@ -8,6 +8,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D roughing: Direction Both** (#337). Besides Climb and Conventional, 3D roughing's
+  adaptive clearing can run a cut the other way where that saves a lift, so the tool links back
+  and lifts less. The pass along the walls still climbs. The 2D and wrapped pockets
+  keep Climb and Conventional: their passes are closed loops, and Both would cut them the same
 - **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
   area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
   or any curved edge, in steps of the 0.1 to 0.5 mm grid the keep-out was sampled on. The

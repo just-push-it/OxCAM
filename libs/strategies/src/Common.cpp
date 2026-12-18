@@ -105,6 +105,9 @@ ParamDef choice(std::string key, std::string label,
 
 const std::vector<std::pair<std::string, std::string>> kDirections{
     {"climb", "Climb"}, {"conventional", "Conventional"}};
+/// 3D roughing's: either side, trace by trace (DL-0127).
+const std::vector<std::pair<std::string, std::string>> kRoughDirections{
+    {"climb", "Climb"}, {"conventional", "Conventional"}, {"both", "Both"}};
 
 // Help texts several strategies share.
 const char* const kLeaveWalls = "Material left on the walls for a later finishing operation";
@@ -120,6 +123,11 @@ const char* const kDirection =
     "Climb: the teeth enter the material at full chip thickness, the usual choice on CNC "
     "machines (better finish and tool life). Conventional: the opposite, for loose machines or "
     "hard skins";
+const char* const kRoughDirection =
+    "Climb: the teeth enter the material at full chip thickness, the usual choice on CNC "
+    "machines (better finish and tool life). Conventional: the opposite, for loose machines or "
+    "hard skins. Both: a cut runs the other way where that saves a lift; the pass along the "
+    "walls climbs";
 const char* const kBreakthrough =
     "Extra depth past the bottom of through holes, while the Bottom height is measured from each "
     "hole's bottom, at it or below it. Blind holes and other Bottom heights go to the Bottom "
@@ -731,7 +739,7 @@ std::vector<StrategyInfo> buildStrategies() {
                             return kHelixRadiusShare * 0.5 * toolDiameter(t);
                         }),
                "entry", {"helix"}),
-          choice("direction", "Direction", kDirections, "climb", kDirection),
+          choice("direction", "Direction", kRoughDirections, "climb", kRoughDirection),
           length("lead_radius", "Lead radius", 1.27, 0.0, 100.0,
                  "Radius of the arcs that bring the tool into each cut and take it out again, "
                  "tangent to the cut; smaller where one this size does not fit; 0 = none"),

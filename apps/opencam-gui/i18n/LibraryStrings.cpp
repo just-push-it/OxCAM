@@ -253,6 +253,8 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Removes the bulk of the material around a 3D part, level by level from the top down, leaving an even allowance for finishing."),
     QT_TRANSLATE_NOOP("Strategies", "Surface resolution"),
     QT_TRANSLATE_NOOP("Strategies", "Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size"),
+    QT_TRANSLATE_NOOP("Strategies", "Climb: the teeth enter the material at full chip thickness, the usual choice on CNC machines (better finish and tool life). Conventional: the opposite, for loose machines or hard skins. Both: a cut runs the other way where that saves a lift; the pass along the walls climbs"),
+    QT_TRANSLATE_NOOP("Strategies", "Both"),
     QT_TRANSLATE_NOOP("Strategies", "Radius of the arcs that bring the tool into each cut and take it out again, tangent to the cut; smaller where one this size does not fit; 0 = none"),
     QT_TRANSLATE_NOOP("Strategies", "Maximum stay-down distance"),
     QT_TRANSLATE_NOOP("Strategies", "Longest move at depth, at the cutting feed, from one cut to the next; a longer one lifts. A move that would cut material lifts whatever its length. 0 = always lift"),

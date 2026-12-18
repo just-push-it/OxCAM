@@ -443,8 +443,10 @@ struct Run {
 
 void draw(const Scenario& s, const char* engine, const Run& r, const geom2d::Regions& material);
 
-/// `maxStayDown`, `fullRetract`: the operation's (its parameters' defaults unless given).
-Run run(const Scenario& s, double maxStayDown = 20.0, bool fullRetract = false) {
+/// `maxStayDown`, `fullRetract`, `direction`: the operation's (its parameters' defaults unless
+/// given).
+Run run(const Scenario& s, double maxStayDown = 20.0, bool fullRetract = false,
+        CutDirection direction = CutDirection::Climb) {
     Harness h(tooling::makeFlatEndMill(1, s.toolDiameter, 25.0, 60.0));
     const double r = 0.5 * s.toolDiameter;
     ZLevelRoughParams p;
@@ -457,6 +459,7 @@ Run run(const Scenario& s, double maxStayDown = 20.0, bool fullRetract = false) 
     p.leadRadius = 1.27; // the parameter's default
     p.maxStayDown = maxStayDown;
     p.fullRetract = fullRetract;
+    p.direction = direction;
     const int n = static_cast<int>(std::ceil(std::max(s.x1 - s.x0, s.y1 - s.y0) / 0.2));
     const auto part = heightMesh([&](double x, double y) { return s.inside(x, y) ? 10.0 : 0.0; },
                                  s.x0, s.x1, s.y0, s.y1, n, -1);
@@ -681,6 +684,45 @@ TEST_CASE("constant-engagement clearing: the user's stay-down distance and retra
         10.0 + Harness(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0)).heights.feedClearance;
     CHECK(lowestLift(full.tp) >= retract - 1e-6);
     CHECK(lowestLift(shortLinks.tp) < retract - 1e-6);
+}
+
+TEST_CASE("constant-engagement clearing: the direction Both",
+          "[strategies][clearing][engagement]") {
+    // Each trace on its side, changing side to save a lift (DL-0127): held to the limit as one
+    // side is, nothing left within reach, and over the scenarios less time and fewer lifts than
+    // climbing alone. (One scenario can come out a little either way: a trace taken on the other
+    // side changes the material the next ones meet.)
+    double climbTime = 0.0;
+    double bothTime = 0.0;
+    int climbLifts = 0;
+    int bothLifts = 0;
+    for (const Scenario& s : scenarios()) {
+        INFO(s.name);
+        const double limit =
+            engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
+        const Run climb = run(s);
+        const Run both = run(s, 20.0, false, CutDirection::Both);
+        print(s, "climb", climb, limit);
+        print(s, "both", both, limit);
+        INFO("warnings: " << (both.tp.warnings.empty() ? "" : both.tp.warnings.front()));
+        INFO("largest at " << both.m.at.transpose());
+        CHECK(both.m.largest <= limit + degToRad(3.0));
+        CHECK(both.m.overLength < 1.0);
+        CHECK(both.m.reachLeft < 2.0);
+        climbTime += climb.m.time;
+        bothTime += both.m.time;
+        climbLifts += climb.m.lifts;
+        bothLifts += both.m.lifts;
+        // Beside the side of the stock, the traces end in the air: turning there instead of
+        // lifting back to the start of the next took 28 lifts to 4.
+        if (s.name.find("near the side") != std::string::npos) {
+            CHECK(both.m.lifts < climb.m.lifts / 2);
+        }
+    }
+    std::printf("over the scenarios: climb %.1f s, %d lifts; both %.1f s, %d lifts\n", climbTime,
+                climbLifts, bothTime, bothLifts);
+    CHECK(bothTime < climbTime);
+    CHECK(bothLifts < climbLifts);
 }
 
 TEST_CASE("clearing benchmark", "[.benchmark]") {

@@ -84,7 +84,7 @@ each pass, 0 from the tool size.
 **Stock to leave** on a finishing operation goes all round the surface. It can be negative, down
 to -1 mm, to cut below the model: an EDM electrode's spark gap, for example.
 
-**Direction** is **Climb** (the default) or **Conventional**.
+**Direction** is **Climb** (the default) or **Conventional**. 3D roughing also has **Both**.
 
 **Smoothing (arcs)**, on by default, writes G2/G3 arcs and long lines in place of runs of short
 moves, within **Smoothing tolerance** (0.005 mm). Turn it off for a control that has no arc
@@ -129,7 +129,7 @@ outline.
 | **Entry** | **Helix (circular)** | **Helix (circular)**, **Ramp along path** or **Plunge**. Plunge needs a centre-cutting tool or a pre-drilled hole. |
 | **Ramp angle** | The preset's ramp angle | Angle of the ramp or helix. Shown with Helix and Ramp. |
 | **Helix radius** | 80% of the tool radius | Shown with Helix. |
-| **Direction** | **Climb** | |
+| **Direction** | **Climb** | **Both**: a cut runs the other way where that saves a lift, so the tool links back and lifts less. The pass along the walls climbs. |
 | **Lead radius** | 1.27 mm | Arcs into and out of each cut, tangent to it. Smaller where this size does not fit. 0: none. |
 | **Maximum stay-down distance** | 20 mm | Longest link at depth, at the cutting feed, from one cut to the next. A longer one lifts, and so does any link that would cut material. 0: always lift. |
 | **Retract type** | **Minimum** | **Minimum** lifts the lowest that is safe. **Full (retract height)** always goes over the retract height. |

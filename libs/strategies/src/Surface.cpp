@@ -730,8 +730,10 @@ ZLevelRoughParams zLevelParams(const char* strategy, const Json& values, const t
     if (r.isSet("helix_radius")) {
         p.helixRadius = r.number("helix_radius");
     }
-    p.direction =
-        r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
+    const std::string direction = r.choice("direction");
+    p.direction = direction == "conventional" ? CutDirection::Conventional
+                  : direction == "both"       ? CutDirection::Both
+                                              : CutDirection::Climb;
     p.flatAreaLevels = r.flag("flat_levels");
     p.byArea = r.choice("order") == "areas";
     return p;
