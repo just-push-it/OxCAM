@@ -4,6 +4,7 @@
 // A change of the project's fields, as the GUI's property panel makes it, run as the commands
 // that make it (ADR-0010 section 1, "The GUI moves onto commands").
 
+#include "DocumentEditor.hpp"
 #include "Edits.hpp"
 #include "ocam/document/Commands.hpp"
 #include "ocam/document/Folders.hpp"
@@ -494,8 +495,8 @@ void applyChange(Document& doc, const std::string& label,
                     }
                 }
             }
-            keepModelVariableNames(expected);
-            (void)applyFormulas(expected, formulaGeometry(doc));
+            // Settled as the commands' edits settled them, from the project before the change.
+            DocumentEditor::settleFormulas(doc, expected, before);
             if (!(doc.project() == expected)) {
                 throw NotTheChange{};
             }

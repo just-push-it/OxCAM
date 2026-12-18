@@ -96,16 +96,18 @@ reported on the field that closes it.
 **The geometry loop.** One dependency is not a variable: a setup's WCS origin is measured from
 its stock's box (or the part's, the fixtures'), and the part's sides in the setup are measured
 from that origin. A stock formula of the part's sides changes the stock, which moves the origin,
-which changes the sides. `Document::modify` therefore measures the origins (`keepWcsOrigins`),
-evaluates the formulas, and while a setup's value changed, measures the origins and evaluates
-again, four times at most. A value that has not settled then is a problem of its field ("its value
-does not settle: it depends on the WCS origin, which depends on it") and keeps the value it had
-before the change, as any formula that cannot be evaluated does: an evaluation of the stored
-project that gives another value than the stored one is such a problem. So does a value an
-earlier pass wrote whose formula fails at a later one; the operations are then evaluated again
-with the values kept. An operation value whose formula cannot be evaluated after the passes keeps
-its value from before the edit as well, not one an earlier pass gave it. Opening a project settles its formulas the same way, the saved values
-kept where they do not.
+which changes the sides. One routine settles them (`Document::settleFormulas`), for an edit, for
+a project opened (the saved values as the baseline) and for the check of a change made as a whole
+(`applyChange`, from the project before it). It evaluates the formulas and, while a setup's value
+changed, measures the origins and evaluates again, four passes at most; not settled, one more
+evaluation on a copy tells which values would still move and which formulas fail with the values
+as they now are. A setup value whose formula fails, or would still move, is no value of it: it
+goes back to its baseline value and is held there (its formula left out) while the passes run
+again, so everything that follows from it (the setup's other values, linked workholdings, WCS
+origins, operations) is evaluated from the value kept. An operation value whose formula then fails
+keeps its baseline value too. Such a field's problem is reported where it is ("its value does not
+settle: it depends on the WCS origin, which depends on it"): an evaluation of the stored project
+that gives another value than the stored one is such a problem.
 
 **Recomputed.** As DL-0120: after every change, in the same undo step, and when a project is
 opened. A model's file replaced or reloaded, a model renamed or moved, a project variable changed

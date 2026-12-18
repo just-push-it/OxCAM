@@ -102,6 +102,9 @@ public:
     QString unitSuffix() const;
     /// Shows the value in `unit`, as a suffix: the number stays as it is.
     void setUnitText(const QString& unit);
+    /// Whether the unit follows the number (it does unless set otherwise). Hidden, a value typed
+    /// with another unit is still converted to the field's.
+    void setUnitShown(bool shown);
 
     /// Lets the field hold a formula (issue #191). Unfocused, it shows its value, marked as
     /// computed, with the formula in its tooltip; focused, the formula to edit. Text that is not
@@ -121,6 +124,11 @@ public:
     double valueFromText(const QString& text) const override;
     QString textFromValue(double value) const override;
     void fixup(QString& input) const override;
+
+signals:
+    /// A number was entered (Enter, leaving the field, commitTyped), whether or not it changed
+    /// the value: valueChanged() tells only a change.
+    void numberEntered(double value);
 
 protected:
     void focusInEvent(QFocusEvent* event) override;
@@ -152,6 +160,7 @@ private:
     bool selectOnRelease_ = false;
     bool formulas_ = false;
     bool trailingZeros_ = true;
+    bool unitShown_ = true;
     FieldFormula formula_;
     bool asking_ = false; ///< A new variable's value is being asked for.
     QCompleter* completer_ = nullptr;

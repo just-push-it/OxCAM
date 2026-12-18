@@ -526,7 +526,8 @@ UnitSpinBox* PropertyPanel::newVariableValue(QTableWidget* table, int row,
                                              std::shared_ptr<NewVariableValue> pending) {
     // The value of a variable not made yet (DL-0126): a number or a formula of the project
     // scope's variables, as a made one's; it is made once its row has a name too.
-    auto* value = new UnitSpinBox(Quantity::Length, QString());
+    auto* value = new UnitSpinBox(Quantity::Length, lengthUnitText(doc_->project().displayUnit));
+    value->setUnitShown(false); // a length typed in another unit is converted
     value->setObjectName(QStringLiteral("projectVariableValue"));
     value->setDecimals(6);
     value->setTrailingZeros(false);
@@ -555,10 +556,11 @@ UnitSpinBox* PropertyPanel::newVariableValue(QTableWidget* table, int row,
         }
     };
     connect(value, &QDoubleSpinBox::valueChanged, this, typed);
-    // The value it starts with (0), entered as it is: a value too, as a changed one is.
-    connect(value, &QAbstractSpinBox::editingFinished, this, [value, pending, typed] {
-        if (!value->hasFormula() && pending->value.empty() && pending->formula.empty()) {
-            typed(value->value());
+    // A number entered that is the value shown (its 0, or a formula's value) changes nothing
+    // the field reports: a value too, as a changed one is.
+    connect(value, &UnitSpinBox::numberEntered, this, [value, typed](double v) {
+        if (std::abs(v - value->value()) < 1e-12) {
+            typed(v);
         }
     });
     auto variables = [this]() -> std::vector<tooling::FormulaVariable> {
@@ -613,7 +615,8 @@ void PropertyPanel::buildProjectVariables(QFormLayout* form) {
         const int row = static_cast<int>(i);
         const std::string name = p.variables[i].name;
         table->setItem(row, 0, new QTableWidgetItem(qs(name)));
-        auto* value = new UnitSpinBox(Quantity::Length, QString());
+        auto* value = new UnitSpinBox(Quantity::Length, lengthUnitText(p.displayUnit));
+        value->setUnitShown(false); // a length typed in another unit is converted
         value->setObjectName(QStringLiteral("projectVariableValue"));
         value->setDecimals(6);
         value->setTrailingZeros(false);

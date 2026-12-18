@@ -413,6 +413,41 @@ int checkProjectVariables(MainWindow& window, const QString& screenshots) {
         probe.undo();
         settle();
     }
+    // A 0 that replaces a new row's formula, left with a click (no Return), is its value.
+    table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+    panel->findChild<QPushButton*>(QStringLiteral("addVariable"))->click();
+    settle();
+    {
+        const int row = table->rowCount() - 1;
+        if (UnitSpinBox* cell = valueField(row)) {
+            typeFormula(cell, QStringLiteral("#wall + 1"));
+            press(cell, Qt::Key_Return);
+            settle();
+            typeFormula(cell, QStringLiteral("0"));
+            // A click elsewhere (out of the list: the field is in it).
+            test::takeFocus(panel->findChild<QPushButton*>(QStringLiteral("deleteVariable")),
+                            Qt::MouseFocusReason);
+            settle();
+        }
+        table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+        table->item(row, 0)->setText(QStringLiteral("zed"));
+        settle();
+        check.expect(variables() == std::vector<std::string>{"wall=4", "zed=0"} &&
+                         doc->project().variables.back().formula.empty(),
+                     QStringLiteral("a 0 over a new row's formula makes it"));
+        probe.undo();
+        settle();
+    }
+    // A length typed in another unit is the project's unit's (mm here), as a value read is.
+    if (UnitSpinBox* cell = valueField(0)) {
+        typeFormula(cell, QStringLiteral("1 in"));
+        press(cell, Qt::Key_Return);
+        settle();
+        check.expect(variables() == std::vector<std::string>{"wall=25.4"},
+                     QStringLiteral("a value typed in inches is converted"));
+        probe.undo();
+        settle();
+    }
 
     // A name or value being typed in the list is in the file Save (Ctrl+S) writes. Saved to a
     // copy, read back.
@@ -460,6 +495,27 @@ int checkProjectVariables(MainWindow& window, const QString& screenshots) {
     check.expect(typeAndSave(0, QStringLiteral("thick")) == std::vector<std::string>{"thick=3"} &&
                      broken(),
                  QStringLiteral("a name being typed is saved"));
+    // A new row's 0 being typed when its name is given already: in the file too.
+    panel->findChild<QPushButton*>(QStringLiteral("addVariable"))->click();
+    settle();
+    {
+        table = panel->findChild<QTableWidget*>(QStringLiteral("projectVariables"));
+        const int row = table->rowCount() - 1;
+        table->item(row, 0)->setText(QStringLiteral("zed"));
+        settle();
+        bool focused = false;
+        if (UnitSpinBox* cell = valueField(row)) {
+            focused = test::takeFocus(cell, Qt::OtherFocusReason);
+            cell->findChild<QLineEdit*>()->setText(QStringLiteral("0"));
+        }
+        const bool wrote = probe.save();
+        settle();
+        const document::Document reread = document::Document::open(copy);
+        const auto& vars = reread.project().variables;
+        check.expect(focused && wrote && !vars.empty() && vars.back().name == "zed" &&
+                         vars.back().value == "0",
+                     QStringLiteral("a new row's 0 being typed is saved"));
+    }
 
     // Formulas by scope (issue #311, DL-0126): '#' in a setup's field lists the part and the
     // project's variables, not an operation's; in a variable's value, the project scope's.

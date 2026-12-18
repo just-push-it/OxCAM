@@ -331,4 +331,29 @@ TEST_CASE("values that do not settle keep theirs from before the edit, and so do
     const FormulaGeometry geometry = formulaGeometry(f.doc);
     CHECK_FALSE(setupFormulaProblems(f.doc.project(), f.setup(), geometry).empty());
     CHECK_FALSE(operationFormulaProblems(f.doc.project(), f.drill(), true, geometry).empty());
+
+    // An edit made as a whole (the GUI's) settles them as the commands do: the project renamed.
+    cmd::applyChange(f.doc, "Rename project", [](Project& p) { p.name = "Renamed"; });
+    CHECK(f.doc.project().name == "Renamed");
+    CHECK_THAT(f.setup().stock.offsetTop, WithinAbs(1.0, 1e-9));
+}
+
+TEST_CASE("a value whose formula fails only once the passes are done keeps its value",
+          "[document][formula][scopes]") {
+    ScopeProject f;
+    REQUIRE(f.setup().originFrom);
+    (void)cmd::run(f.doc, "variable.add", Json{{"name", "gain"}, {"value", "0"}});
+    (void)cmd::run(
+        f.doc, "setup.set",
+        Json{{"setup", f.setupId.toString()}, {"formulas", {{"stock_offset_top", "1"}}}});
+    // The offset itself (the part's top is that far below the WCS), plus the gain: each pass
+    // adds it, until 5 divides by zero.
+    (void)cmd::run(
+        f.doc, "setup.set",
+        Json{{"setup", f.setupId.toString()},
+             {"formulas", {{"stock_offset_top", "-#part_max_z + #gain + 0 / (5 + #part_max_z)"}}}});
+    REQUIRE_THAT(f.setup().stock.offsetTop, WithinAbs(1.0, 1e-9));
+    ::ocam::test::edit(f.doc).modify("gain", [](Project& p) { p.variables.front().value = "1"; });
+    CHECK_THAT(f.setup().stock.offsetTop, WithinAbs(1.0, 1e-9));
+    CHECK_FALSE(setupFormulaProblems(f.doc.project(), f.setup(), formulaGeometry(f.doc)).empty());
 }

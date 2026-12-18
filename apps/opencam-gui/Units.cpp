@@ -243,7 +243,15 @@ double UnitSpinBox::valueFromText(const QString& text) const {
     return typed.state == TypedState::Acceptable ? typed.value : value();
 }
 
+void UnitSpinBox::setUnitShown(bool shown) {
+    unitShown_ = shown;
+    setSuffix(suffix()); // shown again, without it or with it
+}
+
 QString UnitSpinBox::unitSuffix() const {
+    if (!unitShown_) {
+        return {};
+    }
     // The degree sign follows the number; other units after a space.
     return unit_ == degreeText() || unit_.isEmpty() ? unit_ : QStringLiteral(" ") + unit_;
 }
@@ -363,6 +371,7 @@ bool UnitSpinBox::finishFormula(bool now) {
     }
     const TypedValue typed = read(text);
     if (typed.state == TypedState::Acceptable) {
+        const QPointer<UnitSpinBox> self(this);
         // A number replaces the formula. Another value than the field's is a change its owner
         // makes (and removes the formula with); the same one removes it here.
         if (hasFormula() && std::abs(typed.value - value()) < 1e-12) {
@@ -370,6 +379,9 @@ bool UnitSpinBox::finishFormula(bool now) {
             formula_.problem.clear();
             showFormulaMark();
             later(std::nullopt);
+        }
+        if (self) {
+            emit numberEntered(typed.value);
         }
         return false;
     }
