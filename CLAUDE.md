@@ -106,5 +106,5 @@ See [docs/adr/0004-output-is-what-the-user-sees.md](docs/adr/0004-output-is-what
 - **Post processors are exempt** (ADR-0004 amendment, 2026-10-24). The rule covers everything
   up to the NC program handed to the post. A post is the user's customization for one machine
   and may change the output, feeds and speeds included. Posts are JavaScript programs only
-  ([ADR-0006](docs/adr/0006-javascript-post-processors.md)); see [docs/posts](docs/posts/README.md).
+  ([ADR-0006](docs/adr/0006-javascript-post-processors.md)); see [docs/user/posts](docs/user/posts/README.md).
 - When in doubt, ask the maintainer rather than assume.

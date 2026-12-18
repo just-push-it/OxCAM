@@ -79,7 +79,7 @@ wants. The maintainer's decision, from 2026-10-24:
 > Posts can do what they want, they are what's meant to customize output for a specific
 > machine.
 
-This covers every post processor, whatever it is written in ([docs/posts](../posts/README.md),
+This covers every post processor, whatever it is written in ([docs/user/posts](../user/posts/README.md),
 ADR-0006). It does not loosen the rule anywhere before the post: code
 in `libs/strategies`, `libs/toolpath`, `libs/machine`, `libs/document` and `post::lower` still
 follows the Decision above. The built-in generic posts that ship with OxCAM write the program's
