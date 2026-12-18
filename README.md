@@ -41,10 +41,11 @@ step-downs and stepovers come from those presets, or from values you override in
 OxCAM never fills one in for you. If a feed is left at zero, it refuses to generate and tells
 you where to set it ([ADR-0004](docs/adr/0004-output-is-what-the-user-sees.md)).
 
-You place vises, dovetails, plates, chucks, collets and soft jaws on the stock. 3-axis milling
-toolpaths are trimmed to keep clear of them. Multi-axis and wrapped toolpaths are not: where they
-reach a fixture, OxCAM shows the place and does not post them there
-([DL-0034](docs/design-log/0034-fixtures-and-holders.md)). Machines come from a machine library, with their models imported from STEP
+You place vises, dovetails, plates, chucks, collets and soft jaws on the stock. For 3-axis
+milling, an operation's Collision detection decides what happens near them: Avoid / trim, the
+default, trims the toolpath to keep clear; Fail refuses it; Disabled checks nothing. Multi-axis and
+wrapped toolpaths are not trimmed: where they reach a fixture, OxCAM shows the place and does not
+post them there ([DL-0034](docs/design-log/0034-fixtures-and-holders.md)). Machines come from a machine library, with their models imported from STEP
 or STL.
 
 Most numeric fields take a formula. A formula can use the tool, the cutting values, the part's
@@ -86,7 +87,7 @@ The stock simulation covers every rotating tool, tilted and turning tools too, a
 in-process stock of each operation. It compares the result with the part (gouges, at size,
 excess) and checks the holders, shanks, rapids, fixtures and the machine itself for collisions.
 On request, OxCAM reads a posted program back and checks it against its toolpaths:
-`oxcam-cli project post --verify`, the MCP `post` tool's `verify` option, or `oxcam-cli backplot`.
+`oxcam-cli project post --verify` or the MCP `post` tool's `verify` option.
 
 ### Posting
 
