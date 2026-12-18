@@ -252,6 +252,92 @@ TEST_CASE("a tool riding along meets the chuck at the operation and move it happ
     CHECK(named(sim, "Face").machineCollisions.empty());
 }
 
+TEST_CASE("toolpaths keep clear of the machine's own chuck", "[document][lathe][machine][chuck]") {
+    // The bar 5 mm past the part, gripped 25 mm: the chuck's front 20 mm up the shaft.
+    const auto shortBar = [](ShaftOnTurret& f) {
+        ::ocam::test::edit(f.doc).modify(
+            "short bar", [&](Project& p) { p.findSetup(f.setupId)->stock.offsetBottom = 5.0; });
+    };
+    ShaftOnTurret f;
+    shortBar(f);
+    const Setup& setup = *f.doc.project().findSetup(f.setupId);
+    REQUIRE(usesMachineChuck(setup));
+    REQUIRE(keepsClearOfChuck(f.doc, setup));
+    const auto chuck = machineChuckInWcs(f.doc, setup);
+    REQUIRE(chuck);
+    CHECK(chuck->name == "Chuck");
+    // Where the simulation stands it: the stock's back in it by the machine's grip.
+    double back = 1e9;
+    for (const geom2d::Region& r : latheGeometry(f.doc, setup, f.cancel).stock) {
+        back = std::min(back, r.bounds().min.x());
+    }
+    const double front = chuck->mesh.bounds().max.z();
+    CHECK(front == Approx(back + 25.0).margin(1e-3));
+    CHECK(chuck->mesh.bounds().max.x() == Approx(105.0).margin(0.1));
+    const double stop = front + setup.fixtureClearance;
+
+    const auto lowest = [](const toolpath::Toolpath& tp) {
+        double z = 1e9;
+        for (const toolpath::Move& m : tp.moves) {
+            z = std::min(z, m.end.z());
+        }
+        return z;
+    };
+    SECTION("turning stops in front of it") {
+        for (const char* name : {"Rough", "Finish"}) {
+            INFO(name);
+            const auto op = std::find_if(setup.operations.begin(), setup.operations.end(),
+                                         [&](const Operation& o) { return o.name == name; });
+            REQUIRE(op != setup.operations.end());
+            const toolpath::Toolpath tp = generateToolpath(f.doc, setup, *op, f.cancel, f.progress);
+            CHECK(lowest(tp) >= stop - 1e-3);
+            // On a lathe without a chuck of its own the same passes go on down the shaft.
+            ShaftOnTurret bare("generic-2axis-lathe");
+            shortBar(bare);
+            const Setup& plain = *bare.doc.project().findSetup(bare.setupId);
+            CHECK_FALSE(keepsClearOfChuck(bare.doc, plain));
+            const auto same = std::find_if(plain.operations.begin(), plain.operations.end(),
+                                           [&](const Operation& o) { return o.name == name; });
+            CHECK(lowest(generateToolpath(bare.doc, plain, *same, bare.cancel, bare.progress)) <
+                  stop - 5.0);
+        }
+    }
+    SECTION("parting off in it is refused, naming it") {
+        CHECK_THROWS_WITH(
+            generateToolpath(f.doc, setup, setup.operations.back(), f.cancel, f.progress),
+            ContainsSubstring("T5's insert") && ContainsSubstring("'Chuck'"));
+    }
+    SECTION("a drill on the axis into it is refused, unless Collision detection is Disabled") {
+        tooling::Tool drill = longDrill(160.0);
+        drill.mill.fluteLength = 110.0;
+        Operation op;
+        op.name = "Deep";
+        op.type = "drill";
+        op.toolId = drill.id;
+        op.presetId = drill.presets.front().id;
+        op.parameters = Json::object();
+        op.heights = defaultHeights(op);
+        op.heights.bottom = testing::belowHoleTop(-stop + 10.0);
+        ::ocam::test::edit(f.doc).modify("drill", [&](Project& p) {
+            p.tools.tools.push_back(drill);
+            p.findSetup(f.setupId)->operations.push_back(op);
+        });
+        CHECK_THROWS_WITH(generateToolpath(f.doc, *f.doc.project().findSetup(f.setupId),
+                                           *f.doc.project().findOperation(op.id), f.cancel,
+                                           f.progress),
+                          ContainsSubstring("T3 touches or cuts into 'Chuck'") &&
+                              ContainsSubstring("stop short of it"));
+        ::ocam::test::edit(f.doc).modify("disabled", [&](Project& p) {
+            p.findOperation(op.id)->parameters["collision_detection"] = "disabled";
+        });
+        const toolpath::Toolpath tp =
+            generateToolpath(f.doc, *f.doc.project().findSetup(f.setupId),
+                             *f.doc.project().findOperation(op.id), f.cancel, f.progress);
+        REQUIRE(tp.cycles.size() == 1);
+        CHECK(tp.cycles.front().bottomZ < stop);
+    }
+}
+
 TEST_CASE("an index reports with the operation it brings the tool to",
           "[document][lathe][machine]") {
     ShaftOnTurret f;
