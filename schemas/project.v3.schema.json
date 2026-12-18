@@ -123,11 +123,6 @@
           "type": "string",
           "pattern": "^[a-z_][a-z0-9_]*$"
         },
-        "formulas": {
-          "description": "Formulas of its placement's fields (#345), by field: origin_x, origin_y, origin_z (its origin) and rotation_x, rotation_y, rotation_z (its turns about the project X, then Y, then Z, in degrees). Evaluated in the project's display unit with the project's variables; 'placement' is what they computed.",
-          "type": "object",
-          "additionalProperties": { "type": "string", "minLength": 1 }
-        },
         "dovetail_blank": {
           "description": "The model is generated, not imported (DL-0113): a blank prepared for a dovetail holding, in its own coordinates (X across the dovetail, Y along it, Z up, the origin at the middle of the tenon's bottom). 'size' is the stock's box (across, along, its height with the tenon); the tenon is 'tenon_width' wide at the shoulder and 'tenon_depth' deep, its flanks at 'angle_a_deg' and 'angle_b_deg' from the shoulder's plane (60 for a 60 degree dovetail, 90 for a straight side); the locating slots, one per round pin, are 'slot_width' wide and 'slot_depth' deep from the tenon's bottom: a half circle about the pin, at 'slot_offsets' from the stock's middle along the dovetail and 'slot_across' from the tenon's middle towards +X (absent: 0), and from it straight out through the nearer side of the stock (+X from the middle). The embedded file is what these values give.",
           "type": "object",
@@ -404,7 +399,7 @@
           "additionalProperties": false
         },
         "formulas": {
-          "description": "Formulas of the operation's fields (issue #191), by field: a parameter's key, preset_overrides.<field> (and preset_overrides.spindle_rpm, preset_overrides.feed_rate, preset_overrides.feed_per_rev), heights.<height>, limits.<limit>, orientation.<turn> (tilt, lean, spin, in degrees) or contour.<n>.extend_start and contour.<n>.extend_end. Evaluated in the project's display unit; the field's value is what the formula computed, rounded as its field shows it.",
+          "description": "Formulas of the operation's fields (issue #191), by field: a parameter's key, preset_overrides.<field> (and preset_overrides.spindle_rpm, preset_overrides.feed_rate, preset_overrides.feed_per_rev), heights.<height> or limits.<limit>. Evaluated in the project's display unit; the field's value is what the formula computed, rounded as its field shows it.",
           "type": "object",
           "additionalProperties": { "type": "string", "minLength": 1 }
         },
@@ -654,7 +649,7 @@
         },
         "operations": { "type": "array", "items": { "$ref": "#/definitions/operation" } },
         "formulas": {
-          "description": "Formulas of the setup's numeric fields (DL-0126), by field key: stock_width, wcs_offset_x, workholding_bore_depth, workholding.travel.<member>, placement_rotation_x, turret.<tool>.overhang, pattern.<folder>.count_1 and the others. Evaluated in the project's display unit; the field's value is what the formula computed.",
+          "description": "Formulas of the setup's numeric fields (DL-0126), by field key: stock_width, wcs_offset_x, turret.<tool>.overhang, pattern.<folder>.count_1 and the others. Evaluated in the project's display unit; the field's value is what the formula computed.",
           "type": "object",
           "additionalProperties": { "type": "string", "minLength": 1 }
         },

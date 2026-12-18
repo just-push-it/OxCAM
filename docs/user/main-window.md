@@ -416,7 +416,8 @@ project keeps its own copy of what it uses, so it opens the same on another comp
 - **Machine Library**: your machines, their kinematics, travel, spindle, feeds and collision
   parts. See [Machines](machines.md).
 - **Posts**: the post processors, built in, your own and the project's. Copy, rename, import,
-  export and edit them. See [Post processors](posts/README.md).
+  export and edit them, and save your defaults for their options. See
+  [Post processors](posts/README.md) and [Post options](posts/README.md#post-options).
 - **Workholding Library**: your vises and chucks, from STEP files. See
   [Stock and workholding](stock-and-workholding.md).
 - **Turret Blocks and Tailstock Centres**: the parts a lathe's turret and tailstock use. See

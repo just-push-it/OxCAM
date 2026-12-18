@@ -86,6 +86,9 @@ struct PostArgs {
     bool includeProgram = false; ///< Put the NC program in the report.
     /// `output` must end in the post's own extension (an attached agent's).
     bool outputOfPost = false;
+    /// The post library folder whose defaults for the post's options (post::readPostDefaults)
+    /// are used under the setup's and the machine's values (#315). Empty: none.
+    std::filesystem::path postLibrary;
 };
 Report projectPost(const document::Document& doc, const PostArgs& args,
                    CancelToken* cancel = nullptr, ProgressSink* progress = nullptr);
