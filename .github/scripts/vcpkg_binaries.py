@@ -18,8 +18,9 @@ Configure, before anything restored is executed:
              - Attested, but the attestation does not verify (made by another workflow, ref or
                a self-hosted runner): someone made it on purpose. The job fails.
              - The verifier itself cannot run (gh cannot load Sigstore's trust root, the network
-               fails) even after retries: a cache miss with a warning, never a failure, since
-               the binary is not used.
+               fails) even after retries, or GitHub's API rate limit stops it: a cache miss with
+               a warning, never a failure, since the binary is not used. After a rate limit the
+               remaining packages are not looked up either.
   --replace  (main, with --verify) first deletes each unattested version from the feed, so the
              rebuild uploads an attested one in its place; otherwise the feed keeps the
              unattested version (GitHub refuses a second upload of a version) and every run
@@ -155,28 +156,58 @@ def sha256(path):
     return digest.hexdigest()
 
 
+# GitHub's answer when the job's token has used up its API requests: the primary limit ("HTTP 403:
+# API rate limit exceeded for installation"), shared by every job of the repository, or the
+# secondary one ("You have exceeded a secondary rate limit", formerly "abuse detection mechanism").
+# Retrying soon does not help.
+RATE_LIMITED = re.compile(r"rate.?limit|abuse detection", re.I)
+
+# Set once any lookup hits the rate limit: the packages not checked yet are not looked up (each
+# call would spend more of the limit and fail the same way), but built from source.
+RATE_LIMIT_HIT = threading.Event()
+
+
 def attestation_count(path, repo):
     """How many attestations the repository holds for the file: 0 on a 404, None if unknown."""
     digest = sha256(path)
     for attempt in range(3):
+        if RATE_LIMIT_HIT.is_set():
+            return None
         result = gh("api", f"repos/{repo}/attestations/sha256:{digest}", "--jq", ".attestations | length")
         if result.returncode == 0:
             return int(result.stdout.strip() or 0)
         if "HTTP 404" in result.stderr:
             return 0
+        if RATE_LIMITED.search(result.stderr + "\n" + result.stdout):
+            RATE_LIMIT_HIT.set()
+            return None
         time.sleep(5 * (attempt + 1))
     return None
 
 
 # gh's output when the verifier cannot run at all, as opposed to a verification that ran and
-# failed: Sigstore's trust root (TUF) could not be loaded, or the network failed. Anything else
-# counts as a failed verification.
+# failed: Sigstore's trust root (TUF) could not be loaded, or the network failed. Anything else,
+# except a rate limit (RATE_LIMITED), counts as a failed verification.
 VERIFIER_UNAVAILABLE = re.compile(
     r"verifier (is )?not available|verifiers? could (not|n't) be initiali[sz]ed|creating sigstore verifier"
     r"|choose verifier|initiali[sz]ation may have failed|\btuf\b|trusted.?root"
     r"|HTTP (408|429|5\d\d)|timed? ?out|timeout|connection (reset|refused)|no such host"
     r"|TLS handshake|unexpected EOF|temporary failure",
     re.I)
+
+
+def verifier_outcome(output):
+    """How to read a failed `gh attestation verify` from its output: "rate-limited", "unavailable"
+    (the verifier could not run; worth retrying) or "verdict" (it ran and said no)."""
+    if RATE_LIMITED.search(output):
+        return "rate-limited"
+    if VERIFIER_UNAVAILABLE.search(output):
+        return "unavailable"
+    return "verdict"
+
+
+# How the summary starts the detail of a package that could not be checked, which it warns about.
+UNVERIFIED = "the attestation verifier could not run:"
 
 # gh keeps Sigstore's trust root in a cache shared by every `gh attestation verify`: run one at a
 # time, so parallel first runs do not race to fill it (which fails as "verifier not available").
@@ -189,6 +220,8 @@ def verify(path, repo):
     detail = ""
     for attempt in range(5):
         with VERIFY_LOCK:
+            if RATE_LIMIT_HIT.is_set():
+                return "unavailable", detail or "GitHub's API rate limit was reached"
             result = gh("attestation", "verify", path, "--repo", repo,
                         "--signer-workflow", f"{repo}/.github/workflows/ci.yml",
                         "--source-ref", "refs/heads/main", "--deny-self-hosted-runners")
@@ -196,7 +229,11 @@ def verify(path, repo):
             return "ok", ""
         output = (result.stderr or "") + "\n" + (result.stdout or "")
         detail = (output.strip().splitlines() or [""])[-1]
-        if not VERIFIER_UNAVAILABLE.search(output):
+        outcome = verifier_outcome(output)
+        if outcome == "rate-limited":
+            RATE_LIMIT_HIT.set()
+            return "unavailable", detail
+        if outcome == "verdict":
             # It ran and said no. Check once more, in case the failure was not a verdict.
             if attempt >= 1:
                 return "fail", detail
@@ -323,17 +360,22 @@ def main():
             package_id, path, version, published = fetch(package, verify_dir)
             if path is None:
                 return package_id, "miss", "no longer on the feed", None, False
+            # Verify first: for an attested package (nearly all of them, since only main uploads)
+            # it answers alone, so the job spends one API call per package, not two.
+            state, detail = verify(path, repo)
+            if state == "unavailable":
+                return package_id, "miss", f"{UNVERIFIED} {detail}", version, False
+            if state == "ok":
+                return package_id, state, detail, version, False
+            # It did not verify: no attestation at all is a cache miss, not a forgery.
             count = attestation_count(path, repo)
             if count is None:
-                return package_id, "miss", "its attestations could not be looked up", version, False
+                return package_id, "miss", f"{UNVERIFIED} its attestations could not be looked up", version, False
             if count == 0:
                 # Uploaded by another job of this run, which attests it: leave it on the feed.
                 ours = bool(published and started and published >= started)
                 detail = "no attestation yet (uploaded during this run)" if ours else "no attestation"
                 return package_id, "miss", detail, version, not ours
-            state, detail = verify(path, repo)
-            if state == "unavailable":
-                return package_id, "miss", f"the attestation verifier could not run: {detail}", version, False
             return package_id, state, detail, version, False
 
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
@@ -356,7 +398,7 @@ def main():
             elif misses:
                 summary += ["", "Not used; built from source instead, with the ports that depend on them:"]
                 for _, (package_id, _, detail, version, deletable) in misses:
-                    unverified = detail.startswith("the attestation verifier could not run")
+                    unverified = detail.startswith(UNVERIFIED)
                     line = f"- {'**warning** ' if unverified else ''}`{package_id}` {version or ''}: {detail}"
                     if args.replace and deletable:
                         error = delete_version(owner, package_id, version)
