@@ -9,6 +9,7 @@
 #include "ocam/document/Simulate.hpp"
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Formula.hpp>
 #include <ocam/machine/Machine.hpp>
 #include <ocam/strategies/Common.hpp>
 
@@ -1191,6 +1192,9 @@ std::vector<FormulaVariable> setupOuterVariables(const Project& project, const S
     std::optional<double> radius;
     std::string missing =
         !setup.modelId ? "the setup has no part" : "the part's model is not loaded";
+    // Only a lathe has #part_diameter: measuring it meshes the part.
+    const machine::Machine* m = findMachineFor(project, setup);
+    const bool lathe = m && m->isLathe();
     std::optional<Frame> wcs;
     try {
         wcs = setup.wcs.normalized();
@@ -1211,7 +1215,7 @@ std::vector<FormulaVariable> setupOuterVariables(const Project& project, const S
             } else {
                 box.reset();
             }
-            if (box && g.radius) {
+            if (box && lathe && g.radius) {
                 radius = g.radius(*setup.modelId, wcs->origin, wcs->zAxis);
             }
         } catch (const Error&) {
@@ -1221,8 +1225,7 @@ std::vector<FormulaVariable> setupOuterVariables(const Project& project, const S
         }
     }
     addBoxVariables(out, "part", "The part in the setup's WCS", box, unit, missing);
-    const machine::Machine* m = findMachineFor(project, setup);
-    if (m && m->isLathe()) {
+    if (lathe) {
         out.push_back(lengthVariable(
             "part_length", "The part's length along the spindle (WCS Z)",
             box ? std::optional(fromMm(box->size().z(), unit)) : std::nullopt, missing));
@@ -1612,6 +1615,92 @@ void keepModelVariableNames(Project& project) {
         // Kept only when numbered: a plain name follows the model's name.
         m.variableName = names[i].second == modelBaseName(m.name) ? "" : names[i].second;
     }
+}
+
+namespace {
+
+/// The names (lower case, without '#') the project's formulas read: the project variables', the
+/// setups' and the operations'. A formula that does not read is left out.
+std::set<std::string, std::less<>> namesRead(const Project& project) {
+    std::set<std::string, std::less<>> out;
+    const auto add = [&](const std::string& text) {
+        try {
+            const Formula formula(text); // variables() is a member of it
+            for (const std::string& name : formula.variables()) {
+                out.insert(lowerName(name));
+            }
+        } catch (const FormulaError&) {
+        }
+    };
+    for (const ProjectVariable& v : project.variables) {
+        if (!v.formula.empty()) {
+            add(v.formula);
+        }
+    }
+    for (const Setup& s : project.setups) {
+        for (const auto& [key, formula] : s.formulas) {
+            add(formula);
+        }
+        for (const Operation& op : s.operations) {
+            for (const auto& [key, formula] : op.formulas) {
+                add(formula);
+            }
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+void keepModelVariableNames(Project& project, const Project& before) {
+    std::set<std::string, std::less<>> read;
+    bool readKnown = false;
+    std::set<std::string, std::less<>> had;
+    for (const auto& [id, name] : modelVariableNames(before)) {
+        had.insert(name);
+    }
+    for (ModelEntry& m : project.models) {
+        if (before.findModel(m.id) || !m.variableName.empty()) {
+            continue;
+        }
+        // A model added whose name was another's, which formulas still read: those formulas
+        // keep failing, as when that model was renamed or removed, rather than read this one.
+        const std::string base = modelBaseName(m.name);
+        if (had.contains(base)) {
+            continue; // the other has it still: this one is numbered anyway
+        }
+        if (!readKnown) {
+            read = namesRead(project);
+            readKnown = true;
+        }
+        const bool isRead = std::any_of(read.begin(), read.end(), [&](const std::string& name) {
+            for (const char* kind : {"_size_", "_min_", "_max_"}) {
+                for (const char* axis : kAxes) {
+                    if (name == base + kind + axis) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        });
+        if (!isRead) {
+            continue;
+        }
+        std::set<std::string, std::less<>> taken;
+        for (const auto& [id, name] : modelVariableNames(project)) {
+            taken.insert(name);
+        }
+        std::string chosen;
+        for (int n = 2;
+             chosen.empty() || taken.contains(chosen) ||
+             std::any_of(read.begin(), read.end(),
+                         [&](const std::string& name) { return name.starts_with(chosen + "_"); });
+             ++n) {
+            chosen = fmt::format("{}_{}", base, n);
+        }
+        m.variableName = chosen;
+    }
+    keepModelVariableNames(project);
 }
 
 std::string checkProjectVariableName(const Project& project, std::string_view name,

@@ -46,6 +46,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Formulas by scope (#311): an NC insert is refused, when generating and posting, while its
+  setup has a formula that cannot be evaluated, as the setup's other operations are. A setup
+  with a placement formula keeps a value that does not settle at its value from before the edit,
+  with the WCS origin measured from it. A model added whose name another model had, and that
+  formulas still read, gets a numbered name, so those formulas keep failing rather than read
+  it. A milling setup's formulas no longer measure the part's diameter
 - Lathe simulation: a thread turned before a live tool mills no longer shows as gouged from that
   operation on, and no longer counts in the final comparison's gouge volume. A real gouge the
   milling makes still shows (#292).
