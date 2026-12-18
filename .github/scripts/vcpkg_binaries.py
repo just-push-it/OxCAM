@@ -18,9 +18,11 @@ Configure, before anything restored is executed:
              - Attested, but the attestation does not verify (made by another workflow, ref or
                a self-hosted runner): someone made it on purpose. The job fails.
              - The verifier itself cannot run (gh cannot load Sigstore's trust root, the network
-               fails) even after retries, or GitHub's API rate limit stops it: a cache miss with
-               a warning, never a failure, since the binary is not used. After a rate limit the
-               remaining packages are not looked up either.
+               fails) even after retries: a cache miss with a warning, never a failure, since
+               the binary is not used.
+             - GitHub's API rate limit stops a lookup: the job fails with an error that says so,
+               to be run again later. The remaining packages are not looked up (each call would
+               spend more of the limit), and nothing is built from source.
   --replace  (main, with --verify) first deletes each unattested version from the feed, so the
              rebuild uploads an attested one in its place; otherwise the feed keeps the
              unattested version (GitHub refuses a second upload of a version) and every run
@@ -163,7 +165,7 @@ def sha256(path):
 RATE_LIMITED = re.compile(r"rate.?limit|abuse detection", re.I)
 
 # Set once any lookup hits the rate limit: the packages not checked yet are not looked up (each
-# call would spend more of the limit and fail the same way), but built from source.
+# call would spend more of the limit and fail the same way), and the job fails.
 RATE_LIMIT_HIT = threading.Event()
 
 
@@ -215,13 +217,14 @@ VERIFY_LOCK = threading.Lock()
 
 
 def verify(path, repo):
-    """("ok" | "fail" | "unavailable", detail): whether one of the file's attestations comes from
-    ci.yml on main on a hosted runner, or that the verifier could not run, even after retries."""
+    """("ok" | "fail" | "unavailable" | "rate-limited", detail): whether one of the file's
+    attestations comes from ci.yml on main on a hosted runner, or that the verifier could not run,
+    even after retries, or that GitHub's API rate limit stopped it."""
     detail = ""
     for attempt in range(5):
         with VERIFY_LOCK:
             if RATE_LIMIT_HIT.is_set():
-                return "unavailable", detail or "GitHub's API rate limit was reached"
+                return "rate-limited", detail
             result = gh("attestation", "verify", path, "--repo", repo,
                         "--signer-workflow", f"{repo}/.github/workflows/ci.yml",
                         "--source-ref", "refs/heads/main", "--deny-self-hosted-runners")
@@ -232,7 +235,7 @@ def verify(path, repo):
         outcome = verifier_outcome(output)
         if outcome == "rate-limited":
             RATE_LIMIT_HIT.set()
-            return "unavailable", detail
+            return "rate-limited", detail
         if outcome == "verdict":
             # It ran and said no. Check once more, in case the failure was not a verdict.
             if attempt >= 1:
@@ -363,12 +366,16 @@ def main():
             # Verify first: for an attested package (nearly all of them, since only main uploads)
             # it answers alone, so the job spends one API call per package, not two.
             state, detail = verify(path, repo)
+            if state == "rate-limited":
+                return package_id, state, detail, version, False
             if state == "unavailable":
                 return package_id, "miss", f"{UNVERIFIED} {detail}", version, False
             if state == "ok":
                 return package_id, state, detail, version, False
             # It did not verify: no attestation at all is a cache miss, not a forgery.
             count = attestation_count(path, repo)
+            if count is None and RATE_LIMIT_HIT.is_set():
+                return package_id, "rate-limited", "", version, False
             if count is None:
                 return package_id, "miss", f"{UNVERIFIED} its attestations could not be looked up", version, False
             if count == 0:
@@ -391,6 +398,7 @@ def main():
             ok = [c for c in checked if c[1] == "ok"]
             misses = [(p, c) for p, c in zip(to_verify, checked) if c[1] == "miss"]
             failed = [c for c in checked if c[1] == "fail"]
+            limited = [c for c in checked if c[1] == "rate-limited"]
             summary += ["", f"Verified {len(ok)} of {len(checked)} restored packages against main's attestations."]
             for package_id, _, detail, _, _ in failed:
                 print(f"::error::vcpkg binary {package_id} has an attestation that does not verify: {detail}")
@@ -400,7 +408,14 @@ def main():
                                 "make: someone made it on purpose. Check the owner's Packages page and "
                                 "security log before deleting the package."]
                 status = 1
-            elif misses:
+            if limited:
+                reason = next((c[2] for c in limited if c[2]), "")
+                print(f"::error::GitHub's API rate limit stopped the check of {len(limited)} restored vcpkg "
+                      f"binaries: run the job again later. {reason}")
+                summary += ["", f"GitHub's API rate limit stopped the check of {len(limited)} restored "
+                                f"packages; nothing was built from source. Run the job again later. {reason}"]
+                status = 1
+            elif misses and not failed:
                 summary += ["", "Not used; built from source instead, with the ports that depend on them:"]
                 for _, (package_id, _, detail, version, deletable) in misses:
                     unverified = detail.startswith(UNVERIFIED)
