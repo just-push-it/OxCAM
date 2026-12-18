@@ -45,8 +45,10 @@ setup's toolpaths again.
 
 ## Simulate
 
-**Setup > Simulate** (++f5++) plays the setup's toolpaths on the stock in the simulation panel
-(**View > Simulation Panel**).
+**Setup > Simulate** (++f5++) simulates the setup's toolpaths on the stock and shows the result
+in the simulation panel (**View > Simulation Panel**), paused. With one of the setup's operations
+selected, it shows the stock where that operation starts. The play button (++space++) plays the
+toolpaths.
 
 ## Post
 

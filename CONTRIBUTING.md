@@ -88,7 +88,8 @@ vendor's feature or product.
 - A change users will see or use updates the user documentation in [docs/user](docs/user) in
   the same pull request: the page about the feature, or a new one in `mkdocs.yml`'s `nav`. The
   site is built with `mkdocs build --strict` (`pip install -r docs/requirements.txt`), and CI
-  fails on a broken link. When a strategy's parameters or the formula variables change, write
+  fails on a broken link between its pages or to a heading on them (links to other sites are not
+  checked). When a strategy's parameters or the formula variables change, write
   the formulas page's tables again with `cmake --build --preset <preset> --target docs_variables`
   and commit them; the `docs.formula_variables_up_to_date` test fails until you do.
 - Every behavior change needs a test. Golden-file updates (`OCAM_UPDATE_GOLDEN=1`) need

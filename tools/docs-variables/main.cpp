@@ -242,6 +242,7 @@ int main(int argc, char** argv) {
     }
     std::ofstream out(path, std::ios::binary);
     out << text;
+    out.close();
     if (!out) {
         std::cerr << "cannot write " << path << "\n";
         return 1;
