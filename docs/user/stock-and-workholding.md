@@ -195,6 +195,10 @@ up...** can update it.
 A dovetail fixture shows **Tenon** in place of **Jaw position**: **The holding's tenon width**, or
 **A tenon width of** with a typed **Tenon width**.
 
+A dovetail whose stock's middle is off the fixture's centre (or, on a 4th axis, off the rotary
+axis that turns it) by more than 0.01 mm says so on the setup page, with the offset in mm. See
+[Which flank locates](#which-flank-locates).
+
 Members that do not close on the stock (a clamp that moves on its own) get a **travel** row each:
 where the member stands, from where it is modelled.
 
@@ -246,15 +250,38 @@ The other kinds ask for their own faces:
 
 - **Self-centring vise:** each jaw's parts and clamping face. Both jaws move together and keep
   the stock centred.
-- **Dovetail fixture:** both flanks, the seat the stock's shoulder sits on, and each locating
-  pin. The tenon is made to the flanks as modelled. **Tenon depth** at 0 goes down to the
-  fixture's floor less **Floor clearance** (0.5 mm by default); **Slot width** at 0 is the
-  thickest pin's diameter.
+- **Dovetail fixture:** both flanks, the seat the stock's shoulder sits on, each locating pin,
+  and optionally the fixture's centre (a bore, a pin or the mount circle). The tenon is made to
+  the flanks as modelled. **Tenon depth** at 0 goes down to the fixture's floor less **Floor
+  clearance** (0.5 mm by default); **Slot width** at 0 is the thickest pin's diameter. **Fixed
+  flank** says which flank locates (see below).
 - **Plate or custom fixture:** the face the stock sits on and, optionally, an edge the stock's X
   runs along, then which point of the stock goes on the face.
 - **Chuck:** every jaw, a round face on the chuck's axis, one jaw's gripping face and the front
   of the jaws. Its range is **Diameters gripped**.
 - **Collet or collet chuck:** the collet's bore and its front.
+
+### Which flank locates
+
+A dovetail's **Fixed flank** (in the wizard and in the fixture's **Tenon** box) is one of:
+
+- **Self-centring**: both flanks move, so the stock's middle is midway between them. Fixtures
+  set up before this choice existed are self-centring.
+- **Flank A** or **Flank B**: that flank stays and the tenon rests on it; the other flank closes
+  onto the tenon. The stock's middle is half the tenon's width from the fixed flank, wherever the
+  other flank is modelled. The other flank must open as wide as the tenon.
+
+A one-piece fixture model often has its clamp flank modelled a little open. Self-centring then
+puts the stock off-centre; set the flank that does not move as the fixed flank.
+
+A dovetail can have a **Centre**: a round face it is centred on (a bore, a pin or the mount
+circle), picked in the wizard or in the fixture's **What holds the stock** box. A fixture on a 4th
+axis's faceplate is centred on its mount axis unless you pick one. With a fixed flank and a centre,
+the tenon is as wide as puts its middle on the centre (twice the fixed flank's distance from it at
+the shoulder), unless you type a width.
+
+The wizard's result and the setup page say when the stock's middle is off the centre, with the
+offset in mm.
 
 Anything else (clamps, several stations, jaws that move on their own) is set up by hand under
 **All parts, members, datums and holdings**: the parts and what carries each, the moving members

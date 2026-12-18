@@ -558,6 +558,185 @@ TEST_CASE("a dovetail holding's tenon: its angles, width and locating slots",
     }
 }
 
+namespace {
+
+/// A one-piece dovetail (no member moves a flank) whose flanks are modelled asymmetrically about
+/// its mount axis, as a vendor's model with its clamp flank a little open (#338): at the seat
+/// (Z 0) flank A 12.317 mm and flank B 12.883 mm from the mount axis (X 0), 60° flanks, a 5 mm
+/// tenon.
+WorkholdingTemplate onePieceDovetail() {
+    WorkholdingTemplate w;
+    w.name = "One-piece dovetail";
+    w.type = FixtureType::Dovetail;
+    WorkholdingPart body; // one piece: nothing moves its flanks
+    body.name = "Body";
+    body.sha256 = std::string(64, '0');
+    w.parts.push_back(body);
+    const double s = std::sin(degToRad(60.0));
+    const double c = std::cos(degToRad(60.0));
+    const auto typed = [&](const char* name, DatumShape shape, const Vec3& point,
+                           const Vec3& direction) {
+        WorkholdingDatum d;
+        d.name = name;
+        d.kind = DatumKind::Typed;
+        d.shape = shape;
+        d.point = point;
+        d.direction = direction;
+        w.datums.push_back(d);
+    };
+    typed("Flank A", DatumShape::Plane, Vec3(-12.317, 0, 0), Vec3(s, 0, -c));
+    typed("Flank B", DatumShape::Plane, Vec3(12.883, 0, 0), Vec3(-s, 0, -c));
+    typed("Seat", DatumShape::Plane, Vec3(0, 0, 0), Vec3::UnitZ());
+    typed("Mount", DatumShape::Point, Vec3(0, 0, -40), -Vec3::UnitZ());
+    typed("Bore", DatumShape::Axis, Vec3(-0.5, 0, -10), Vec3::UnitZ());
+    w.mount = "Mount";
+    StockHolding h;
+    h.name = "Dovetail";
+    h.kind = HoldingKind::Dovetail;
+    h.faceA = "Flank A";
+    h.faceB = "Flank B";
+    h.seat = "Seat";
+    h.depth = 5.0;
+    w.holdings.push_back(h);
+    return w;
+}
+
+/// Where a pose holds the middle of the stock's bottom (`stock`), template X.
+double heldAcross(const WorkholdingPose& pose, const geom3d::Aabb3& stock) {
+    const Vec3 bottom(0.5 * (stock.min.x() + stock.max.x()), 0.5 * (stock.min.y() + stock.max.y()),
+                      stock.min.z());
+    return (pose.templateToWcs.inverse() * bottom).x();
+}
+
+} // namespace
+
+TEST_CASE("a dovetail's fixed flank and centre locate the stock (#338)",
+          "[document][workholding][dovetail]") {
+    WorkholdingTemplate w = onePieceDovetail();
+    REQUIRE(w.validate().empty());
+    StockHolding& h = w.holdings.front();
+    SetupWorkholding placement;
+    placement.templateId = w.id;
+    const geom3d::Aabb3 stock{Vec3(-20, -15, -20), Vec3(20, 15, 0)};
+
+    // Self-centring, as before: the middle between the flanks as modelled, 0.283 mm off the
+    // mount axis. Off a rotary mount there is no centre to say it of.
+    WorkholdingPose pose = poseWorkholding(w, placement, stock);
+    CHECK_THAT(pose.opening, WithinAbs(25.2, 1e-9));
+    CHECK_THAT(heldAcross(pose, stock), WithinAbs(0.283, 1e-9));
+    CHECK(pose.warnings.empty());
+    CHECK(pose.offCentre.empty());
+    REQUIRE(pose.held);
+    CHECK(near(*pose.held, Vec3(0.283, 0, -5), 1e-9));
+    CHECK_FALSE(dovetailOffCentre(w, h).has_value());
+    // On a rotary mount its mount axis is its centre: said, with the offset.
+    pose = poseWorkholding(w, placement, stock, nullptr, std::nullopt, false, true);
+    CHECK_THAT(heldAcross(pose, stock), WithinAbs(0.283, 1e-9));
+    REQUIRE(pose.warnings.size() == 1);
+    CHECK(pose.warnings.front() == pose.offCentre);
+    CHECK_THAT(pose.offCentre,
+               Equals("the stock's middle is 0.283 mm off the centre of 'One-piece dovetail'"));
+    CHECK_THAT(dovetailOffCentre(w, h, std::nullopt, {}, true).value_or(-1.0),
+               WithinAbs(0.283, 1e-9));
+
+    SECTION("flank A fixed: the stock is placed from it") {
+        h.fixedFlank = FixedFlank::FlankA;
+        // Off a rotary mount, no centre: the width between the flanks, so the same place.
+        CHECK_THAT(dovetailWidth(w, h), WithinAbs(25.2, 1e-9));
+        pose = poseWorkholding(w, placement, stock);
+        CHECK_THAT(heldAcross(pose, stock), WithinAbs(0.283, 1e-9));
+        // On a rotary mount the width defaults to the one centred on the mount axis.
+        CHECK_THAT(dovetailWidth(w, h, {}, true), WithinAbs(24.634, 1e-9));
+        CHECK_THAT(dovetailTenon(w, h, std::nullopt, {}, true).width, WithinAbs(24.634, 1e-9));
+        pose = poseWorkholding(w, placement, stock, nullptr, std::nullopt, false, true);
+        CHECK_THAT(pose.opening, WithinAbs(24.634, 1e-9));
+        CHECK_THAT(heldAcross(pose, stock), WithinAbs(0.0, 1e-9));
+        CHECK(pose.warnings.empty());
+        CHECK_THAT(dovetailOffCentre(w, h, std::nullopt, {}, true).value_or(-1.0),
+                   WithinAbs(0.0, 1e-9));
+        // A typed width still wins: half of it from flank A, and off the centre.
+        placement.jaws = JawSetting::Opening;
+        placement.opening = 24.0;
+        pose = poseWorkholding(w, placement, stock, nullptr, std::nullopt, false, true);
+        CHECK_THAT(heldAcross(pose, stock), WithinAbs(-0.317, 1e-9));
+        CHECK_THAT(pose.offCentre, ContainsSubstring("0.317 mm off the centre"));
+        // Flank B must open to the tenon: modelled 25.2 mm apart, it does not hold 26 mm.
+        placement.opening = 26.0;
+        CHECK_THROWS_WITH(poseWorkholding(w, placement, stock),
+                          StartsWith("the flanks can't hold a 26.000 mm tenon"));
+        pose = poseWorkholding(w, placement, stock, nullptr, std::nullopt, true);
+        REQUIRE(pose.outOfReach);
+        CHECK(pose.outOfReach->kind == WorkholdingReach::Kind::Tenon);
+    }
+    SECTION("flank B fixed") {
+        h.fixedFlank = FixedFlank::FlankB;
+        CHECK_THAT(dovetailWidth(w, h, {}, true), WithinAbs(25.766, 1e-9));
+        // Wider than flank A opens as modelled: refused.
+        CHECK_THROWS_WITH(poseWorkholding(w, placement, stock, nullptr, std::nullopt, false, true),
+                          StartsWith("the flanks can't hold a 25.766 mm tenon"));
+        placement.jaws = JawSetting::Opening;
+        placement.opening = 25.0;
+        pose = poseWorkholding(w, placement, stock);
+        CHECK_THAT(heldAcross(pose, stock), WithinAbs(12.883 - 12.5, 1e-9));
+    }
+    SECTION("a picked centre: a bore") {
+        h.fixedFlank = FixedFlank::FlankA;
+        h.centre = "Bore";
+        CHECK(w.validate().empty());
+        // Whatever the mount: 2 x 11.817 mm, centred on the bore.
+        for (const bool rotary : {false, true}) {
+            CHECK_THAT(dovetailWidth(w, h, {}, rotary), WithinAbs(23.634, 1e-9));
+            pose = poseWorkholding(w, placement, stock, nullptr, std::nullopt, false, rotary);
+            CHECK_THAT(heldAcross(pose, stock), WithinAbs(-0.5, 1e-9));
+            CHECK(pose.warnings.empty());
+        }
+        // Self-centring on the bore: 0.783 mm off it.
+        h.fixedFlank = FixedFlank::None;
+        pose = poseWorkholding(w, placement, stock);
+        CHECK_THAT(pose.offCentre, ContainsSubstring("0.783 mm off the centre"));
+        // A centre outside the fixed flank is refused; an unknown one is an issue.
+        h.fixedFlank = FixedFlank::FlankA;
+        for (WorkholdingDatum& d : w.datums) {
+            if (d.name == "Bore") {
+                d.point.x() = -13.0;
+            }
+        }
+        CHECK_THROWS_WITH(dovetailWidth(w, h), ContainsSubstring("is not between its flanks"));
+        h.centre = "Nothing";
+        REQUIRE(w.validate().size() == 1);
+        CHECK_THAT(w.validate().front(), ContainsSubstring("no datum 'Nothing'"));
+    }
+    SECTION("written only when set; read back") {
+        CHECK_FALSE(toJson(w).at("holdings").at(0).contains("fixed_flank"));
+        CHECK_FALSE(toJson(w).at("holdings").at(0).contains("centre"));
+        h.fixedFlank = FixedFlank::FlankB;
+        h.centre = "Bore";
+        const Json j = toJson(w);
+        CHECK(j.at("version") == 5);
+        CHECK(j.at("holdings").at(0).at("fixed_flank") == "b");
+        CHECK(j.at("holdings").at(0).at("centre") == "Bore");
+        CHECK(workholdingFromJson(j, "test") == w);
+        h.fixedFlank = FixedFlank::FlankA;
+        CHECK(workholdingFromJson(toJson(w), "test") == w);
+    }
+}
+
+TEST_CASE("a slot stays at its pin when a fixed flank locates another width (#338)",
+          "[document][workholding][dovetail]") {
+    WorkholdingTemplate w = onePieceDovetail();
+    StockHolding& h = w.holdings.front();
+    h.slotWidth = 6.0;
+    h.slotOffsets = {10.0};
+    h.slotAcross = {3.0}; // from the middle as modelled, X 0.283
+    h.fixedFlank = FixedFlank::FlankA;
+    // The tenon centred on the mount axis: its middle 0.283 mm towards flank A, the pin that much
+    // further towards flank B from it.
+    const DovetailTenon t = dovetailTenon(w, h, std::nullopt, {}, true);
+    CHECK_THAT(t.slotAcross.at(0), WithinAbs(3.283, 1e-9));
+    // As modelled: where it was.
+    CHECK_THAT(dovetailTenon(w, h).slotAcross.at(0), WithinAbs(3.0, 1e-9));
+}
+
 TEST_CASE("a dovetail's tenon stays clear of the fixture's floor",
           "[document][workholding][dovetail]") {
     using namespace fixtures::dovetail;
@@ -3711,6 +3890,8 @@ TEST_CASE("a chuck on a 4th axis turns with A, and wrapped toolpaths keep clear 
     REQUIRE(off);
     REQUIRE(off->warnings.size() == 1);
     CHECK_THAT(off->warnings.front(), ContainsSubstring("2.000 mm off the A axis"));
+    // It stands on the A axis (DL-0127: a dovetail there is centred on its mount axis).
+    CHECK(onRotaryMount(doc.project(), setup));
     // Standing on the table (its axis across A), it is not on A's line and nothing is said. (Its
     // first jaw along Y, closing on the bar's Ø40, not its length.)
     setup = change([](Setup& s) {
@@ -3720,6 +3901,7 @@ TEST_CASE("a chuck on a 4th axis turns with A, and wrapped toolpaths keep clear 
     const auto standing = setupWorkholdingPose(doc, setup);
     REQUIRE(standing);
     CHECK(standing->warnings.empty());
+    CHECK_FALSE(onRotaryMount(doc.project(), setup));
 }
 TEST_CASE("a blank without its slot: the bottom is the bottom, the slot's floor is gone",
           "[document][workholding][dovetail]") {
