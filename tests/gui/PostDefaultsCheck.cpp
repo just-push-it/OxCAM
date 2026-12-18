@@ -59,6 +59,13 @@ int checkPostDefaults(MainWindow& window, const QString& directory) {
                      QStringLiteral("and the settings have none left"));
     }
 
+    // Saving defaults drops a value the settings kept (one that could not be moved), which
+    // would otherwise come back at the next start.
+    QSettings().setValue(QStringLiteral("postDefaults/masso-g3-mill"), QStringLiteral("{}"));
+    PostLibrary::setUserDefaults("masso-g3-mill", Json::object());
+    check.expect(!QSettings().contains(QStringLiteral("postDefaults/masso-g3-mill")),
+                 QStringLiteral("saving defaults removes the settings' old value"));
+
     // The Posts manager shows a post's options from your defaults.
     PostsDialog& dialog = openPosts(window);
     PostsDialogProbe probe(dialog);

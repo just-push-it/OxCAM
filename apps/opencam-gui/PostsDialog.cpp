@@ -14,6 +14,7 @@
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Units.hpp>
 
+#include <QApplication>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -683,8 +684,14 @@ void PostsDialog::showOptions(bool force) {
     const Row* row = defaultsRow();
     const QString key = row ? row->key : QString();
     const std::string source = row ? row->source : std::string();
-    // A reload (the folder changed) keeps the values being changed of the same post.
-    if (!force && optionsChanged_ && key == optionsKey_ && source == optionsSource_) {
+    // A reload (the folder changed) keeps the values being changed of the same post: those
+    // changed, and one being typed (a text or number editor tells the form when it is left).
+    QWidget* focus = QApplication::focusWidget();
+    const bool editing = optionsChanged_ || (focus && options_->isAncestorOf(focus));
+    if (!force && editing && key == optionsKey_ && source == optionsSource_) {
+        if (row) {
+            postDefaults_->setEnabled(PostLibrary::hasUserDefaults(row->id));
+        }
         return;
     }
     optionsKey_ = key;
@@ -819,7 +826,9 @@ bool PostsDialog::renameMine(const Row& row, const std::string& id, const std::s
         return false;
     }
     // Your defaults go with the post to its new id (#315), unless the new id has some already.
-    if (id != oldId && PostLibrary::hasUserDefaults(oldId) && !PostLibrary::hasUserDefaults(id)) {
+    // A post not loaded for its built-in post's id has none: those are the built-in post's.
+    if (!row.builtinId && id != oldId && PostLibrary::hasUserDefaults(oldId) &&
+        !PostLibrary::hasUserDefaults(id)) {
         try {
             PostLibrary::setUserDefaults(id, PostLibrary::userDefaults(oldId));
             PostLibrary::setUserDefaults(oldId, Json::object());

@@ -105,9 +105,11 @@ starting from, in order of precedence:
 Each option says which one it shows; *Use defaults* drops the setup's values. Posting saves the
 values with the setup. The same order applies wherever a setup is posted: the window, agents,
 `oxcam-cli project post` and Python read the setup's and the machine's values and your
-defaults, from OxCAM's post library folder unless `--post-library <folder>` (Python:
-`post_library`) names another (`""`: none). Choosing another post drops the old post's values.
-Your defaults hold program options only; per-operation options are on each operation's page.
+defaults. The CLI and Python read your defaults from OxCAM's default post library folder, not
+from a folder set with the window's `postLibraryFolder` setting: `--post-library <folder>`
+(Python: `post_library`) names another folder (`""`: none). Choosing another post drops the old
+post's values. Your defaults hold program options only; per-operation options are on each
+operation's page.
 
 ### Work offsets
 

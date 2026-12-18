@@ -342,6 +342,9 @@ Json PostLibrary::userDefaults(const std::string& postId) {
 
 void PostLibrary::setUserDefaults(const std::string& postId, const Json& values) {
     post::writePostDefaults(folder(), postId, values);
+    // What an earlier version kept in the settings, left there when it could not be moved,
+    // would come back at the next start: the file is newer.
+    QSettings().remove(QStringLiteral("postDefaults/") + QString::fromStdString(postId));
 }
 
 bool PostLibrary::hasUserDefaults(const std::string& postId) {
