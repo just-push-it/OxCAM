@@ -686,12 +686,22 @@ std::string_view holeBottomName(cad::HoleBottom b) {
 
 Json variableList(const Document& doc, const Json& /*args*/) {
     const Project& p = doc.project();
-    const std::vector<tooling::FormulaVariable> values = projectVariables(p);
+    const FormulaGeometry geometry = formulaGeometry(doc);
+    const std::vector<tooling::FormulaVariable> values = projectVariables(p, geometry);
+    const std::vector<tooling::FormulaProblem> problems = variableFormulaProblems(p, geometry);
     Json list = Json::array();
     for (std::size_t i = 0; i < p.variables.size(); ++i) {
         Json v{{"name", p.variables[i].name}, {"value", p.variables[i].value}};
         if (values[i].value) {
             v["value_in_display_unit"] = *values[i].value;
+        }
+        if (!p.variables[i].formula.empty()) {
+            v["formula"] = p.variables[i].formula; // DL-0126
+            for (const tooling::FormulaProblem& problem : problems) {
+                if (problem.field == p.variables[i].name) {
+                    v["formula_problem"] = problem.text();
+                }
+            }
         }
         list.push_back(std::move(v));
     }
@@ -921,6 +931,35 @@ Json setupGet(const Document& doc, const Json& args) {
         const WorkholdingTemplate* w = p.findWorkholding(s.workholding->templateId);
         j["workholding"] = w ? w->name : std::string("(missing)");
     }
+    // The fields that take a formula (DL-0126), and the formulas with their values.
+    Json formulaFields = Json::array();
+    for (const SetupField& f : setupFormulaFields(p, s)) {
+        formulaFields.push_back(f.key);
+    }
+    j["formula_fields"] = std::move(formulaFields);
+    if (!s.formulas.empty()) {
+        Json formulas = Json::array();
+        for (const auto& [key, text] : s.formulas) {
+            Json f{{"field", key}, {"formula", text}};
+            if (const auto field = findSetupField(p, s, key)) {
+                f["label"] = field->label;
+                if (const auto value = setupFieldValue(p, s, *field)) {
+                    f["value"] = num(*value);
+                }
+                f["unit"] = tooling::quantityUnit(field->quantity, p.displayUnit);
+            }
+            formulas.push_back(std::move(f));
+        }
+        j["formulas"] = std::move(formulas);
+        Json list = Json::array();
+        for (const tooling::FormulaProblem& problem :
+             setupFormulaProblems(p, s, formulaGeometry(doc))) {
+            list.push_back(problem.text());
+        }
+        if (!list.empty()) {
+            j["formula_problems"] = std::move(list);
+        }
+    }
     try {
         if (const auto stock = doc.stockShape(s.id)) {
             Json st{
@@ -1093,7 +1132,8 @@ Json operationGet(const Document& doc, const Json& args) {
         j["formulas"] = std::move(formulas);
     }
     // What cannot be evaluated (also of its preset's formulas): generation refuses it.
-    const std::vector<tooling::FormulaProblem> problems = operationFormulaProblems(p, op);
+    const std::vector<tooling::FormulaProblem> problems =
+        operationFormulaProblems(p, op, true, formulaGeometry(doc));
     if (!problems.empty()) {
         Json list = Json::array();
         for (const tooling::FormulaProblem& problem : problems) {

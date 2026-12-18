@@ -18,6 +18,7 @@
 #include <QLocale>
 #include <QPainter>
 #include <QPixmap>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
@@ -242,13 +243,39 @@ double UnitSpinBox::valueFromText(const QString& text) const {
     return typed.state == TypedState::Acceptable ? typed.value : value();
 }
 
+void UnitSpinBox::setUnitShown(bool shown) {
+    unitShown_ = shown;
+    setSuffix(suffix()); // shown again, without it or with it
+}
+
 QString UnitSpinBox::unitSuffix() const {
+    if (!unitShown_) {
+        return {};
+    }
     // The degree sign follows the number; other units after a space.
     return unit_ == degreeText() || unit_.isEmpty() ? unit_ : QStringLiteral(" ") + unit_;
 }
 
 QString UnitSpinBox::textFromValue(double value) const {
-    return QDoubleSpinBox::textFromValue(value) + unitSuffix();
+    QString number = QDoubleSpinBox::textFromValue(value);
+    const QString point = locale().decimalPoint();
+    if (!trailingZeros_ && number.contains(point)) {
+        while (number.endsWith(u'0')) {
+            number.chop(1);
+        }
+        if (number.endsWith(point)) {
+            number.chop(point.size());
+        }
+    }
+    return number + unitSuffix();
+}
+
+void UnitSpinBox::commitTyped() {
+    // What is typed is in the document when this returns: Save writes it right after.
+    const QPointer<UnitSpinBox> self(this);
+    if (!finishFormula(true) && self) {
+        interpretText();
+    }
 }
 
 void UnitSpinBox::fixup(QString& input) const {
@@ -312,7 +339,7 @@ void UnitSpinBox::showFormulaMark() {
     lineEdit()->addAction(action, QLineEdit::LeadingPosition);
 }
 
-bool UnitSpinBox::finishFormula() {
+bool UnitSpinBox::finishFormula(bool now) {
     if (!formulas_) {
         return false;
     }
@@ -320,7 +347,14 @@ bool UnitSpinBox::finishFormula() {
         completer_->popup()->hide(); // the list of variables is done with too
     }
     const QString text = lineEdit()->text().trimmed();
-    const auto later = [this](std::optional<std::string> value) {
+    const auto later = [this, now](std::optional<std::string> value) {
+        if (now) {
+            // Before a save: set now, last (setting it may rebuild the page this field is on).
+            if (const auto set = formula_.set) {
+                set(value);
+            }
+            return;
+        }
         // From the event loop: setting it may rebuild the page this field is on.
         QTimer::singleShot(0, this, [set = formula_.set, value = std::move(value)] {
             if (set) {
@@ -337,6 +371,7 @@ bool UnitSpinBox::finishFormula() {
     }
     const TypedValue typed = read(text);
     if (typed.state == TypedState::Acceptable) {
+        const QPointer<UnitSpinBox> self(this);
         // A number replaces the formula. Another value than the field's is a change its owner
         // makes (and removes the formula with); the same one removes it here.
         if (hasFormula() && std::abs(typed.value - value()) < 1e-12) {
@@ -344,6 +379,9 @@ bool UnitSpinBox::finishFormula() {
             formula_.problem.clear();
             showFormulaMark();
             later(std::nullopt);
+        }
+        if (self) {
+            emit numberEntered(typed.value);
         }
         return false;
     }

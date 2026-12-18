@@ -43,6 +43,11 @@ public:
     static Uuid addSetup(Document& doc, const std::optional<Uuid>& modelId) {
         return doc.addSetup(modelId);
     }
+    /// The values formulas give `next`, settled as an edit of `baseline` settles them
+    /// (applyChange's check).
+    static void settleFormulas(Document& doc, Project& next, const Project& baseline) {
+        doc.settleFormulas(next, baseline);
+    }
 };
 
 } // namespace ocam::document

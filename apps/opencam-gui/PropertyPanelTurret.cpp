@@ -453,6 +453,12 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
                     edit("Change a tool's stickout",
                          [&](document::Setup& st) { entryOf(st, tool).overhang = v; });
                 });
+                // A formula (DL-0126) sets the stickout the setup's own, from the block's.
+                enableSetupFormula(overhang, setup, "turret." + tool.toString() + ".overhang",
+                                   [entryOf, tool, now = s.overhang](document::Setup& st) {
+                                       document::TurretEntry& e = entryOf(st, tool);
+                                       e.overhang = e.overhang.value_or(now);
+                                   });
                 grid->addWidget(overhang, row, 1);
                 auto* tip = new QLabel(
                     tr("Tip %1, %2")
@@ -485,6 +491,13 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
                                     e.tip = now;
                                 });
                             });
+                    enableSetupFormula(box, setup,
+                                       "turret." + tool.toString() +
+                                           (towardsSpindle ? ".tip_x" : ".tip_z"),
+                                       [entryOf, tool, from](document::Setup& st) {
+                                           document::TurretEntry& e = entryOf(st, tool);
+                                           e.tip = e.tip.value_or(from);
+                                       });
                     grid->addWidget(box, row, column);
                 };
                 tipBox(1, s.tip.x(), true, toSpindle);
@@ -577,6 +590,13 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
             p.offset.z() = v;
             st.placement = p;
         });
+    });
+    enableSetupFormula(along, setup, "placement_offset_z", [](document::Setup& st) {
+        document::SetupPlacement p = st.placement.value_or(document::SetupPlacement{});
+        if (p.carrier.empty()) {
+            p.carrier = "C";
+        }
+        st.placement = p;
     });
     form->addRow(tr("Work along the spindle"), along);
 }

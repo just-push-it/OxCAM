@@ -26,7 +26,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -85,6 +87,7 @@ struct NotOriginInputs {
     std::string name;
     std::vector<Operation> operations;
     std::vector<OperationFolder> folders;
+    std::map<std::string, std::string> formulas; // their values are compared
     double clearanceHeight = 0.0;
     double retractHeight = 0.0;
     int workOffset = 0;
@@ -96,6 +99,7 @@ struct NotOriginInputs {
         std::swap(name, s.name);
         std::swap(operations, s.operations);
         std::swap(folders, s.folders);
+        std::swap(formulas, s.formulas);
         std::swap(clearanceHeight, s.clearanceHeight);
         std::swap(retractHeight, s.retractHeight);
         std::swap(workOffset, s.workOffset);
@@ -112,6 +116,7 @@ bool sameMeasuredModels(const std::vector<ModelEntry>& a, const std::vector<Mode
                           ModelEntry named = y;
                           named.name = x.name;
                           named.sourcePath = x.sourcePath;
+                          named.variableName = x.variableName;
                           return x == named;
                       });
 }
@@ -147,7 +152,9 @@ Document::Document(Project project)
     }
     keepLinkedWorkholdings(project_);
     keepStockAxes(project_);
-    (void)applyFormulas(project_);
+    Project next = project_;
+    settleFormulas(next, project_);
+    project_ = std::move(next);
 }
 
 Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
@@ -207,8 +214,13 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
     }
     // Files of earlier versions: the stock stays along the WCS axes it was saved with (DL-0103).
     keepStockAxes(doc.project_);
-    // Formula values as they are now (issue #191): the same as saved unless an input changed.
-    (void)applyFormulas(doc.project_);
+    // Formula values as they are now (issue #191): the same as saved unless an input changed;
+    // settled as an edit is, the saved values kept where they do not (DL-0126).
+    {
+        Project next = doc.project_;
+        doc.settleFormulas(next, doc.project_);
+        doc.project_ = std::move(next);
+    }
     // Files of earlier versions: a turning operation at a constant rpm gets the Spindle speed
     // it turned at, in its field and said here; none is made up where it cannot be told.
     for (const EarlierSpindleSpeed& e : earlierSpindleSpeeds(doc, cancel)) {
@@ -335,7 +347,16 @@ void Document::modify(const std::string& label, const std::function<void(Project
     keepLinkedWorkholdings(next, &project_);
     keepStockAxes(next, &project_);
     keepWcsOrigins(next);
+    // Values set by formulas follow what changed, in the same undo step (issue #191).
+    settleFormulas(next, project_);
     keepPlacementsInPlace(next);
+    // A placement kept in place may move from a value its formula gives: the formula's again.
+    if (std::any_of(next.setups.begin(), next.setups.end(), [](const Setup& s) {
+            return std::any_of(s.formulas.begin(), s.formulas.end(),
+                               [](const auto& f) { return f.first.starts_with("placement_"); });
+        })) {
+        (void)applyFormulasTo(next);
+    }
     // Each folder's operations follow one another (#194).
     for (Setup& setup : next.setups) {
         if (const Setup* was = project_.findSetup(setup.id)) {
@@ -343,8 +364,6 @@ void Document::modify(const std::string& label, const std::function<void(Project
         }
         normalizeFolders(setup);
     }
-    // Values set by formulas follow what changed, in the same undo step (issue #191).
-    (void)applyFormulas(next);
     if (next == project_) {
         return;
     }
@@ -444,6 +463,116 @@ void Document::keepWcsOrigins(Project& next) {
             next.setups[i].wcs.origin = *origin;
         }
     }
+}
+
+void Document::settleFormulas(Project& next, const Project& baseline) {
+    keepModelVariableNames(next);
+    // Values as plain numbers, NaN for none (an optional copied here trips GCC's
+    // maybe-uninitialized); two differ when both are set and apart.
+    constexpr double none = std::numeric_limits<double>::quiet_NaN();
+    const auto differ = [](double a, double b) {
+        return !std::isnan(a) && !std::isnan(b) &&
+               std::abs(a - b) > 1e-9 * std::max(1.0, std::abs(a));
+    };
+    // A setup's value may move its WCS origin, which the part's sides in it are measured from:
+    // evaluated and measured again until the values settle, four passes at most (DL-0126). A
+    // setup value whose formula then fails, or would still move, is no value of its formula: it
+    // goes back to its baseline value and is held there (its formula left out of the passes)
+    // while the others settle again with it. So every value that follows it (the setup's other
+    // values, linked workholdings, WCS origins, operations) is evaluated from the value kept.
+    std::map<Uuid, std::map<std::string, std::string, std::less<>>> held; // setup -> key, formula
+    std::vector<ProjectFormulaProblem> problems;
+    for (;;) {
+        bool moves = true;
+        for (int pass = 0; pass < 4 && moves; ++pass) {
+            moves = applyFormulasTo(next, &problems);
+            if (moves) {
+                keepWcsOrigins(next);
+            }
+        }
+        // Not settled: one more evaluation, on a copy, tells which would still move, and its
+        // problems are those of the values as they now are.
+        std::optional<Project> probe;
+        if (moves) {
+            probe = next;
+            (void)applyFormulasTo(*probe, &problems);
+        }
+        std::vector<std::pair<Uuid, std::string>> failing;
+        for (const Setup& setup : next.setups) {
+            const Setup* then = probe ? probe->findSetup(setup.id) : nullptr;
+            for (const auto& [key, formula] : setup.formulas) {
+                const auto field = findSetupField(next, setup, key);
+                const bool failed = std::any_of(
+                    problems.begin(), problems.end(), [&](const ProjectFormulaProblem& p) {
+                        return !p.operation && p.setup == setup.id && p.problem.field == key;
+                    });
+                const bool unsettled =
+                    field && then &&
+                    differ(setupFieldValue(next, setup, *field).value_or(none),
+                           setupFieldValue(*probe, *then, *field).value_or(none));
+                if (failed || unsettled) {
+                    failing.emplace_back(setup.id, key);
+                }
+            }
+        }
+        if (failing.empty()) {
+            if (probe) {
+                next = std::move(*probe); // settled at the last pass: its operations read it
+            }
+            break;
+        }
+        for (const auto& [id, key] : failing) {
+            Setup& setup = *next.findSetup(id);
+            const Setup* was = baseline.findSetup(id);
+            const auto field = findSetupField(next, setup, key);
+            const auto before = was ? findSetupField(baseline, *was, key) : std::nullopt;
+            const double stored =
+                before ? setupFieldValue(baseline, *was, *before).value_or(none) : none;
+            if (field && !std::isnan(stored)) {
+                (void)setSetupFieldValue(next, setup, *field, stored);
+            }
+            const auto f = setup.formulas.find(key);
+            held[id].emplace(f->first, f->second);
+            setup.formulas.erase(f);
+        }
+        keepWcsOrigins(next);
+    }
+    for (const auto& [id, formulas] : held) {
+        next.findSetup(id)->formulas.insert(formulas.begin(), formulas.end());
+    }
+    // An operation value that cannot be evaluated then keeps its baseline value too, not one an
+    // earlier pass gave it.
+    for (const ProjectFormulaProblem& p : problems) {
+        Operation* op = p.operation ? next.findOperation(*p.operation) : nullptr;
+        const Operation* was = p.operation ? baseline.findOperation(*p.operation) : nullptr;
+        const auto field = op ? findOperationField(next, *op, p.problem.field) : std::nullopt;
+        const auto before =
+            field && was ? findOperationField(baseline, *was, p.problem.field) : std::nullopt;
+        const double stored =
+            before ? operationFieldValue(baseline, *was, *before).value_or(none) : none;
+        const double now = field ? operationFieldValue(next, *op, *field).value_or(none) : none;
+        if (differ(now, stored)) {
+            (void)setOperationFieldValue(next, *op, *field, stored);
+        }
+    }
+}
+
+bool Document::applyFormulasTo(Project& next, std::vector<ProjectFormulaProblem>* problems) {
+    // Measured on the project being made, as keepWcsOrigins does.
+    bool changed = false;
+    std::swap(project_, next);
+    try {
+        std::vector<ProjectFormulaProblem> found =
+            applyFormulas(project_, formulaGeometry(*this), &changed);
+        if (problems) {
+            *problems = std::move(found);
+        }
+    } catch (...) {
+        std::swap(project_, next);
+        throw;
+    }
+    std::swap(project_, next);
+    return changed;
 }
 
 void Document::keepPlacementsInPlace(Project& next) {

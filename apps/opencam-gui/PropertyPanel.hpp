@@ -13,6 +13,7 @@
 #include <ocam/document/ModelPlacement.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/strategies/Common.hpp>
+#include <ocam/tooling/Formulas.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 #include <ocam/view/Scene.hpp>
 
@@ -22,6 +23,7 @@
 #include <QScrollArea>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -34,6 +36,7 @@ class QVBoxLayout;
 class QPushButton;
 class QLabel;
 class QTabWidget;
+class QTableWidget;
 
 namespace ocam::gui {
 
@@ -380,6 +383,30 @@ private:
     /// Lets `box` take the formula of the operation's field `key` (operationFormula).
     void enableOperationFormula(UnitSpinBox* box, const document::Operation& op,
                                 const std::string& key, std::vector<std::string> siblings = {});
+    /// Lets `box` take the formula of the setup's field `key` (DL-0126), one of
+    /// document::setupFormulaFields; nothing when the setup has no such field, unless `prepare`
+    /// makes it (a turret tool's value the setup does not set yet): it runs on the setup in the
+    /// edit that sets the formula.
+    void enableSetupFormula(UnitSpinBox* box, const document::Setup& setup, const std::string& key,
+                            std::function<void(document::Setup&)> prepare = {});
+    /// Lets `box` take the formula of project variable `name` (DL-0126).
+    void enableVariableFormula(UnitSpinBox* box, const std::string& name);
+    /// What the value field of a variable not made yet holds: a number or a formula.
+    struct NewVariableValue {
+        std::string value;
+        std::string formula;
+        /// Variables its formula's unknown-variable prompt made (name, value), made with it.
+        std::vector<std::pair<std::string, std::string>> variables;
+    };
+    UnitSpinBox* newVariableValue(QTableWidget* table, int row,
+                                  std::shared_ptr<NewVariableValue> pending);
+    /// What a field needs to take a formula: its formula and problem, the variables of its scope
+    /// for the '#' list, and `put`, which sets the formula in the project being changed (or
+    /// removes it, nullopt), false when the field is gone.
+    FieldFormula
+    formulaField(const std::string& key, const std::string* formula, const QString& problem,
+                 std::function<std::vector<tooling::FormulaVariable>()> variables,
+                 std::function<bool(document::Project&, const std::optional<std::string>&)> put);
     std::vector<view::LimitRing> limitRings_; ///< Of the operation shown (buildLimits).
     /// Of the operation shown (buildHeightPlanes), and the height row each one is ("clearance").
     std::vector<std::pair<QString, view::HeightPlane>> heightPlanes_;

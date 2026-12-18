@@ -225,6 +225,7 @@ bool ObstacleField::isEmpty() const noexcept {
 struct KeepOutMap::Impl {
     const ObstacleField* field = nullptr;
     geom2d::ScalarGrid grid; ///< The safe height; empty: nothing in reach.
+    double tolerance = 0.0;  ///< How exactly the edges are located [mm].
     double margin = 0.0;
 };
 
@@ -272,10 +273,12 @@ KeepOutMap::KeepOutMap(const ObstacleField& field, const geom2d::Aabb2& area, do
         }
     });
     cancel.throwIfCancelled();
-    // The regions' edges are interpolated between samples, so off by up to a cell's diagonal
-    // (a sample in reach next to one out of it puts the edge at the first; a chord between two
-    // edge points cuts into a curved edge by less): they grow by that, and the margin asked.
-    m.margin = std::max(margin, 0.0) + std::sqrt(2.0) * spacing;
+    // The grid finds the edges; each edge point is then located on the field to the tolerance,
+    // on the outside, and where the region bulges past a chord between two by more, the point
+    // across it is added (#317). So the edges are off by no more than about the tolerance:
+    // they grow by twice that, and the margin asked.
+    m.tolerance = std::clamp(spacing / 32.0, 0.002, 0.01);
+    m.margin = std::max(margin, 0.0) + 2.0 * m.tolerance;
 }
 
 KeepOutMap::~KeepOutMap() = default;
@@ -288,9 +291,15 @@ geom2d::Regions KeepOutMap::at(double z) const {
         *std::max_element(m.grid.values.begin(), m.grid.values.end()) <= z) {
         return {};
     }
-    // (Located on the field itself, the edges cost minutes a level with a holder over a fine
-    // part: the grid's interpolation and a wider margin instead.)
-    return geom2d::offset(geom2d::isoRegions(m.grid, z), m.margin, geom2d::ClipOptions{1e-3});
+    // Only the edge points are located on the field (bisection along the grid's edges where the
+    // safe height crosses z, a test at each chord): interpolating instead put every edge on a
+    // grid point where nothing is in reach on one side, a staircase along round obstacles.
+    const ObstacleField& field = *m.field;
+    const auto above = [&field, z](const Vec2& p) {
+        return field.safeHeight(p) > z;
+    };
+    return geom2d::offset(geom2d::isoRegions(m.grid, z, above, m.tolerance, true), m.margin,
+                          geom2d::ClipOptions{1e-3});
 }
 
 AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& field,

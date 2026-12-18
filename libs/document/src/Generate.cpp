@@ -4407,7 +4407,7 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
         return insertToolpath(doc.project(), op);
     }
     // A field whose formula cannot be evaluated has no value to cut with (ADR-0004, #191).
-    checkFormulas(doc.project(), op);
+    checkFormulas(doc.project(), op, formulaGeometry(doc));
     if (!op.orientation) {
         toolpath::Toolpath tp =
             withCutterWarnings(doc, setup, op, generateIn(doc, setup, setup, op, cancel, progress));
@@ -5385,29 +5385,75 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             scanned.push_back(&o);
         }
     }
+    // And those of the setups' formulas (DL-0126), and the variables those variables' own
+    // formulas use in turn.
+    std::vector<const std::string*> texts;
     for (const Operation* o : scanned) {
         for (const auto& [key, text] : o->formulas) {
-            std::vector<std::string> names;
-            try {
-                names = Formula(text).variables();
-            } catch (const FormulaError&) {
-                continue; // generating refuses it whatever the variables
-            }
-            for (std::string& name : names) {
-                std::ranges::transform(name, name.begin(), [](unsigned char c) {
-                    return static_cast<char>(std::tolower(c));
-                });
-                const auto has = [&](const ProjectVariable& v) {
-                    return v.name == name;
-                };
-                const auto it = std::ranges::find_if(p.variables, has);
-                if (it != p.variables.end() && std::ranges::none_of(subset.variables, has)) {
-                    subset.variables.push_back(*it);
+            texts.push_back(&text);
+        }
+    }
+    for (const Setup& in : subset.setups) {
+        for (const auto& [key, text] : in.formulas) {
+            texts.push_back(&text);
+        }
+    }
+    std::set<std::string> others; // names no project variable has: a model's, or none's
+    for (std::size_t next = 0; next < texts.size(); ++next) {
+        std::vector<std::string> names;
+        try {
+            names = Formula(*texts[next]).variables();
+        } catch (const FormulaError&) {
+            continue; // generating refuses it whatever the variables
+        }
+        for (std::string& name : names) {
+            std::ranges::transform(name, name.begin(), [](unsigned char c) {
+                return static_cast<char>(std::tolower(c));
+            });
+            const auto has = [&](const ProjectVariable& v) {
+                return v.name == name;
+            };
+            const auto it = std::ranges::find_if(p.variables, has);
+            if (it == p.variables.end()) {
+                if (!isBuiltinVariable(name)) {
+                    others.insert(name);
+                }
+            } else if (std::ranges::none_of(subset.variables, has)) {
+                subset.variables.push_back(*it);
+                if (!it->formula.empty()) {
+                    texts.push_back(&it->formula);
                 }
             }
         }
     }
     h.update(fmt::format("opencam {} toolpaths r{}|", kVersionString, kToolpathRevision));
+    // What each of the other names reads (DL-0126): the model whose variable it is (by its name,
+    // which the key leaves out otherwise, and its file and placement), or nothing. A model
+    // renamed, replaced or moved changes the value, or leaves the formula unable to be evaluated.
+    if (!others.empty()) {
+        const auto stems = modelVariableNames(p);
+        for (const std::string& name : others) {
+            std::string bound = "-";
+            for (const auto& [id, stem] : stems) {
+                for (const char* kind : {"_size_", "_min_", "_max_"}) {
+                    for (const char* axis : {"x", "y", "z"}) {
+                        if (name == stem + kind + axis) {
+                            const ModelEntry* m = p.findModel(id);
+                            const Frame& f = m ? m->placement : Frame{};
+                            bound = m ? fmt::format("{} {} {:.9g} {:.9g} {:.9g} {:.9g} {:.9g} "
+                                                    "{:.9g} {:.9g} {:.9g} {:.9g}",
+                                                    id.toString(), m->sha256, f.origin.x(),
+                                                    f.origin.y(), f.origin.z(), f.xAxis.x(),
+                                                    f.xAxis.y(), f.xAxis.z(), f.zAxis.x(),
+                                                    f.zAxis.y(), f.zAxis.z())
+                                      : "-";
+                        }
+                    }
+                }
+            }
+            h.update(fmt::format("name {}={}|", name, bound));
+        }
+    }
     // The machine's rapid rate, for the one clearing that plans its travel with it (DL-0093);
     // no other toolpath depends on it, so no other key changes with it.
     if (plansTravelOnTime(op)) {
@@ -5489,7 +5535,8 @@ cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& 
     // A toolpath kept from before is refused as well: without a machine, or with a coolant it
     // does not have (the machine is not part of the key).
     const machine::Machine& onMachine = machineFor(doc.project(), setup);
-    checkFormulas(doc.project(), op);        // and one whose formulas cannot be evaluated
+    checkFormulas(doc.project(), op,
+                  formulaGeometry(doc));     // and one whose formulas cannot be evaluated
     checkSpindleLimit(onMachine, setup, op); // and one turning faster than the machine can
     const std::string key = toolpathInputKey(doc, setup, op);
     ToolpathCache& cache = doc.toolpathCache();
