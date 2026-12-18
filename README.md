@@ -24,10 +24,9 @@ model, set it up, generate toolpaths, simulate the stock and post a program.
 
 ## What it does
 
-The [documentation](https://just-push-it.github.io/OxCAM/) is new.
-[Getting started](https://just-push-it.github.io/OxCAM/getting-started/) takes you from a model to
-a G-code program, and formulas and post processors have full pages. The pages on setups,
-operations, simulation, tool libraries and workholding are not written yet.
+The [documentation](https://just-push-it.github.io/OxCAM/) describes the program and each
+operation. Start with [Getting started](https://just-push-it.github.io/OxCAM/getting-started/),
+which takes you from a model to a G-code program.
 
 ### Projects, tools and workholding
 
@@ -42,11 +41,11 @@ OxCAM never fills one in for you. If a feed is left at zero, it refuses to gener
 you where to set it ([ADR-0004](docs/adr/0004-output-is-what-the-user-sees.md)).
 
 You place vises, dovetails, plates, chucks, collets and soft jaws on the stock. For 3-axis
-milling, an operation's Collision detection decides what happens near them: Avoid / trim, the
-default, trims the toolpath to keep clear; Fail refuses it; Disabled checks nothing. Multi-axis and
-wrapped toolpaths are not trimmed: where they reach a fixture, OxCAM shows the place and does not
-post them there ([DL-0034](docs/design-log/0034-fixtures-and-holders.md)). Machines come from a machine library, with their models imported from STEP
-or STL.
+milling, an operation's Collisions setting decides what happens near them: Avoid / trim, the
+default, trims the toolpath to keep clear; Fail refuses it; Disabled checks nothing.
+Multi-axis and wrapped toolpaths are not trimmed: where they reach a fixture, OxCAM shows the
+place and does not post them there ([DL-0034](docs/design-log/0034-fixtures-and-holders.md)).
+Machines come from a machine library, with their models imported from STEP or STL.
 
 Most numeric fields take a formula. A formula can use the tool, the cutting values, the part's
 size, the setup's fields and variables you define for the project.
