@@ -799,6 +799,24 @@ bool PostsDialog::renameMine(const Row& row, const std::string& id, const std::s
         *why = qs(e.what());
         return false;
     }
+    // Your defaults go with the post to its new id (#315), unless the new id has some already,
+    // before anything uses the new id. The old id keeps them too: projects that have the post
+    // under it still use them. A post not loaded for its built-in post's id has none: those
+    // are the built-in post's.
+    if (!row.builtinId && id != oldId && PostLibrary::hasUserDefaults(oldId) &&
+        !PostLibrary::hasUserDefaults(id)) {
+        try {
+            PostLibrary::setUserDefaults(id, PostLibrary::userDefaults(oldId));
+        } catch (const Error& e) {
+            std::error_code ec;
+            if (!std::filesystem::equivalent(oldFile, newFile, ec)) {
+                std::filesystem::remove(newFile, ec);
+            }
+            *why = tr("Your defaults for the post could not be copied to its new id (%1).")
+                       .arg(qs(e.what()));
+            return false;
+        }
+    }
     // The machines next; the old file goes last, so that every machine names a post that is
     // there, whatever fails.
     if (updateMachines && id != oldId) {
@@ -824,20 +842,6 @@ bool PostsDialog::renameMine(const Row& row, const std::string& id, const std::s
                    .arg(qs(fileName(newFile)), qs(fileName(oldFile)), qs(ec.message()));
         reload(QStringLiteral("mine:") + pathText(newFile));
         return false;
-    }
-    // Your defaults go with the post to its new id (#315), unless the new id has some already.
-    // A post not loaded for its built-in post's id has none: those are the built-in post's.
-    if (!row.builtinId && id != oldId && PostLibrary::hasUserDefaults(oldId) &&
-        !PostLibrary::hasUserDefaults(id)) {
-        try {
-            PostLibrary::setUserDefaults(id, PostLibrary::userDefaults(oldId));
-            PostLibrary::setUserDefaults(oldId, Json::object());
-        } catch (const Error& e) {
-            *why = tr("The post was renamed, but your defaults for it were not moved (%1).")
-                       .arg(qs(e.what()));
-            reload(QStringLiteral("mine:") + pathText(newFile));
-            return false;
-        }
     }
     reload(QStringLiteral("mine:") + pathText(newFile));
     return true;

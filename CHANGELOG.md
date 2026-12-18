@@ -75,7 +75,7 @@ the GitHub release takes its notes from it, so every release needs its section b
   post library folder as `<post id>.defaults.json`, so they go with your posts; the ones earlier
   versions kept in the settings move there when OxCAM starts. `oxcam-cli project post
   --post-library <folder>` reads them from another folder (`""`: none); a renamed post takes
-  its defaults along
+  a copy of its defaults along
 - **Formulas in the setup's fields, with variables by scope** (#311). A setup's numeric
   fields take a formula too: the stock's sizes, offsets and position, the WCS offsets, the
   fixture clearance, the lathe supports, the turret's overhang and tips, and a pattern's counts,

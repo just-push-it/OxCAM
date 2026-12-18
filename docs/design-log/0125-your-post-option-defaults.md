@@ -28,7 +28,9 @@ defaults again. A missing or unreadable file, or one that is not an object, is n
 The folder's `*.js` loader does not see these files. When OxCAM's window starts, the values of
 `postDefaults/<id>` in the settings are written to their files, unless the post has a file
 already (it is newer), and the settings entries removed
-(`PostLibrary::moveDefaultsOutOfSettings`).
+(`PostLibrary::moveDefaultsOutOfSettings`). An entry stays in the settings when its file could
+not be written, or when something at the file's path does not read as defaults (a folder, a
+file that is not an object).
 
 **The order on every path.** `postOptionsFor(project, setup, machine, post, yourDefaults)` starts
 the program values from `yourDefaults`, keeping only the values the post takes (an option it
@@ -46,6 +48,10 @@ values of the folder they know:
   Python's `post_library` name another folder, or none (`""`). `agent::PostArgs::postLibrary`
   empty means none, so the library code reads nothing the caller did not name.
 
+A post given as a file (`--post <file.js>`, MCP `post`) gets the folder's defaults only when it
+is that folder's own file for its id (`<post library>/<id>.js`) and its id is not a built-in
+post's: a file elsewhere that claims a post's id does not get the values saved for that post.
+
 Values given for one post (`--option`, MCP `options`, Python `options`) stay over all of these.
 
 **Setting them.** Libraries > Posts shows, under the details of a built-in post or one of My
@@ -53,8 +59,10 @@ posts that loads, its program options in the same `PostOptionsForm` as Post Proc
 user's defaults as the one layer. **Save as My Defaults** writes every program option's value;
 **Use Post's Defaults** removes the file. A value changed and not saved stays while the folder
 is read again (the manager watches it, and saving writes to it). A project's post has no form:
-defaults are by post id, for the posts of the library. Renaming a post of My posts moves its
-defaults file to the new id, unless that id has one. Post Process's **Save as my defaults**
+defaults are by post id, for the posts of the library. Renaming a post of My posts copies its
+defaults to the new id, unless that id has some, before the machines are repointed and the old
+file removed; a copy that fails leaves the rename undone. The old id keeps its defaults: projects
+that have the post under the old id still use them. Post Process's **Save as my defaults**
 writes the same file.
 
 **Operation options.** Not covered: the defaults are program options only, as before. An
@@ -77,12 +85,20 @@ None.
   not take (an unknown option, an operation option, a refused value) left out; the setup's own
   post with a library folder posts with them.
 - `tests/unit/agent/ReportsTest.cpp`: the CLI/MCP post reads the folder of `PostArgs`, and the
-  call's own values are over it.
-- `oxcam-gui-test --post-defaults-test` (PostDefaultsCheck): moving out of the settings, the
-  manager's form, saving, dropping, a change kept over a reload, and a rename.
+  call's own values are over it; a post file gets them only as the library's own file for an id
+  that is not a built-in post's.
+- `oxcam-gui-test --post-defaults-test` (PostDefaultsCheck): moving out of the settings (a
+  folder at a file's path keeps the settings' value), the manager's form, saving, dropping, a
+  change kept over a reload, and a rename (the old id keeps its defaults).
 
 ## Known limitations
 
 - The CLI, Python and the standalone MCP server do not see the window's `postLibraryFolder`
   setting; they read the default folder unless given another.
 - Deleting a post of My posts leaves its defaults file; a post with that id later takes them.
+  So does renaming: the old id keeps its file.
+- Moving the settings' values to files is one way: a build from before it reads only the
+  settings, and a value saved there after going back is not moved again where a file exists.
+- Two windows starting at once against one post library can both move the settings' values;
+  the second could write over a save the first made in between. Both start from the same
+  settings, so this needs a save in the moment between the two starts.

@@ -14,6 +14,7 @@
 
 #include <QSettings>
 #include <QString>
+#include <QStringList>
 #include <filesystem>
 #include <string>
 
@@ -39,8 +40,12 @@ int checkPostDefaults(MainWindow& window, const QString& directory) {
 
     // Defaults kept in the settings move to their files; a file that is there stays.
     post::writePostDefaults(folder, "fanuc-generic-mill", {{"optionalStop", true}});
+    // Something at a file's path that is not defaults keeps the settings' value.
+    std::filesystem::create_directories(post::postDefaultsFile(folder, "masso-g3-lathe"));
     {
         QSettings settings;
+        settings.setValue(QStringLiteral("postDefaults/masso-g3-lathe"),
+                          QStringLiteral(R"({"lineNumbers": true})"));
         settings.setValue(QStringLiteral("postDefaults/haas-classic-mill"),
                           QStringLiteral(R"({"lineNumbers": true})"));
         settings.setValue(QStringLiteral("postDefaults/fanuc-generic-mill"),
@@ -55,9 +60,12 @@ int checkPostDefaults(MainWindow& window, const QString& directory) {
     {
         QSettings settings;
         settings.beginGroup(QStringLiteral("postDefaults"));
-        check.expect(settings.childKeys().isEmpty(),
-                     QStringLiteral("and the settings have none left"));
+        check.expect(settings.childKeys() == QStringList{QStringLiteral("masso-g3-lathe")},
+                     QStringLiteral("and the settings have none left but the one with a folder "
+                                    "at its file's path"));
+        settings.remove(QStringLiteral("masso-g3-lathe"));
     }
+    std::filesystem::remove(post::postDefaultsFile(folder, "masso-g3-lathe"));
 
     // Saving defaults drops a value the settings kept (one that could not be moved), which
     // would otherwise come back at the next start.
@@ -113,9 +121,11 @@ int checkPostDefaults(MainWindow& window, const QString& directory) {
                  QStringLiteral("its defaults saved %1").arg(why));
     check.expect(probe.renameSelected("shop-b", "Shop B", false, &why),
                  QStringLiteral("renamed to shop-b %1").arg(why));
-    check.expect(PostLibrary::userDefaults("shop-b").value("lineNumbers", false) &&
-                     !std::filesystem::exists(post::postDefaultsFile(folder, "shop-a")),
+    check.expect(PostLibrary::userDefaults("shop-b").value("lineNumbers", false),
                  QStringLiteral("its defaults go with it"));
+    // Projects that have the post under its old id keep using them.
+    check.expect(PostLibrary::userDefaults("shop-a").value("lineNumbers", false),
+                 QStringLiteral("and the old id keeps them"));
 
     dialog.close();
     return check.finish();

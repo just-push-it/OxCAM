@@ -362,9 +362,17 @@ void PostLibrary::moveDefaultsOutOfSettings() {
     for (const QString& id : ids) {
         const std::string postId = id.toStdString();
         try {
-            // A file that is there already is newer than the settings: it stays.
+            // A file that is there already is newer than the settings: it stays. Something else
+            // at its path (a folder, a file that does not read as defaults) keeps the settings'
+            // value where it is.
+            const std::filesystem::path file = post::postDefaultsFile(library, postId);
             std::error_code ec;
-            if (!std::filesystem::exists(post::postDefaultsFile(library, postId), ec)) {
+            if (std::filesystem::exists(file, ec)) {
+                if (!std::filesystem::is_regular_file(file, ec) ||
+                    !parseJson(readFileBytes(file), "post defaults").is_object()) {
+                    continue;
+                }
+            } else {
                 const Json values =
                     parseJson(settings.value(id).toString().toStdString(), "post defaults");
                 if (values.is_object()) {
