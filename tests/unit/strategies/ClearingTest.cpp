@@ -284,7 +284,7 @@ TEST_CASE("links between passes stay as low as is safe", "[strategies][clearing]
     const auto onlyLinks = [&](const toolpath::Toolpath& tp) {
         return !tp.moves.empty() &&
                std::all_of(tp.moves.begin(), tp.moves.end(), [&](const toolpath::Move& m) {
-                   return m.feedClass == FeedClass::Link && m.feedRate == h.feeds.cut &&
+                   return m.feedClass == FeedClass::Link && m.feedRate == h.feeds.link &&
                           std::abs(m.end.z()) < 1e-12;
                });
     };
@@ -486,7 +486,8 @@ TEST_CASE("Z-level roughing of a large open area stays down between passes",
             liftedAt.reset();
             if (m.feedClass == FeedClass::Link) {
                 ++links;
-                CHECK(m.feedRate == h.feeds.cut);
+                // At the link feed; a short feed-over that cuts at the cutting feed (#331).
+                CHECK((m.feedRate == h.feeds.link || m.feedRate == h.feeds.cut));
             }
         }
         from = m.end;
