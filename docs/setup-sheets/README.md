@@ -22,7 +22,8 @@ last is chosen) and the file. Choose **PDF** or **HTML** in the file dialog's ty
 2. It runs the generator, which returns the sheet as HTML and asks for the pictures it wants.
 3. It draws the pictures with the same renderer as `oxcam-cli render`.
 4. It writes the PDF (Qt's text engine lays the HTML out on pages) or the HTML file with the
-   pictures inside it.
+   pictures inside it. The HTML file starts its head with a Content-Security-Policy that lets a
+   browser show its pictures and styles but run no scripts and load nothing else.
 
 A progress dialog shows each step and can cancel. A generator's error names its file and line.
 

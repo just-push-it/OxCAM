@@ -13,6 +13,7 @@
 #include <QLocale>
 #include <QMarginsF>
 #include <QPdfWriter>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QTextDocument>
 #include <QVariant>
@@ -216,6 +217,25 @@ void writeHtmlPdf(const QString& path, const QString& html, const std::vector<Ht
     if (!file.commit()) {
         fail();
     }
+}
+
+QString withContentPolicy(const QString& html) {
+    static const QRegularExpression head(
+        QStringLiteral(
+            R"(^(?:\s|<!--.*?-->|<!doctype[^>]*>|<html(?:\s[^>]*)?>)*<head(?:\s[^>]*)?>)"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression prolog(
+        QStringLiteral(R"(^(?:\s*(?:<!--.*?-->|<!doctype[^>]*>))*)"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    const QString meta =
+        QStringLiteral("<meta http-equiv=\"Content-Security-Policy\" content=\"%1\">")
+            .arg(QString::fromLatin1(kSheetContentPolicy));
+    QRegularExpressionMatch m = head.match(html);
+    if (!m.hasMatch()) {
+        m = prolog.match(html);
+    }
+    QString out = html;
+    return out.insert(m.hasMatch() ? m.capturedEnd() : 0, meta);
 }
 
 QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images) {

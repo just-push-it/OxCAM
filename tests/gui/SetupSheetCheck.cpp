@@ -171,6 +171,36 @@ export default (sheet) => {
         expect(!written && said.contains(QStringLiteral("megapixels")),
                "pictures over the limit in all are refused");
     }
+    // A standalone sheet runs no scripts and loads nothing: its policy comes before them.
+    {
+        CancelToken cancel;
+        const post::SheetGenerator active = post::SheetGenerator::load(R"js(
+export const manifest = { id: "active", name: "Active", version: "1", engine: 1 };
+export default () => '<!DOCTYPE html><html><head><title>A</title>' +
+  '<script>fetch("https://example.invalid/")</script></head>' +
+  '<body><img src="https://example.invalid/a.png"></body></html>';
+)js",
+                                                                       "active.js", cancel);
+        const QString path = QDir(dir).filePath(QStringLiteral("active.html"));
+        std::vector<std::string> none;
+        const bool written = writeSetupSheet(&window, doc, active, path, true, none);
+        QFile file(path);
+        const QString out =
+            file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+        const QString meta = QStringLiteral("<meta http-equiv=\"Content-Security-Policy\" "
+                                            "content=\"%1\">")
+                                 .arg(QString::fromLatin1(kSheetContentPolicy));
+        expect(written &&
+                   out.contains(QStringLiteral("<head>") + meta + QStringLiteral("<title>")) &&
+                   out.indexOf(meta) < out.indexOf(QStringLiteral("<script")) &&
+                   out.indexOf(meta) < out.indexOf(QStringLiteral("<img")),
+               "the policy is first in the head, before a script and an external image");
+        expect(withContentPolicy(QStringLiteral("<!doctype html><p>x</p>")) ==
+                       QStringLiteral("<!doctype html>") + meta + QStringLiteral("<p>x</p>") &&
+                   withContentPolicy(QStringLiteral("<p>x</p>")) ==
+                       meta + QStringLiteral("<p>x</p>"),
+               "without a head the policy follows the doctype, or starts the sheet");
+    }
     // Libraries > Setup Sheets, for pull requests' pictures.
     {
         SetupSheetsDialog dialog(&window);

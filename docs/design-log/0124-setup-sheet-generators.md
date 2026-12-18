@@ -75,6 +75,10 @@ the run's list: an equal request gets its earlier index. A new one is passed to 
 caller's validation: `view::renderOptionsFromJson` in the GUI), whose `Error` becomes a TypeError
 at the generator's line, then appended. It returns `"oxcam-picture:<index>"`.
 
+The HTML file gets `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`
+first in its `<head>` (else after the doctype, else first): a browser runs none of a generator's
+scripts and makes no requests (`withContentPolicy`, approved by the maintainer on #314).
+
 `escape(text)` replaces `&`, `<`, `>`, `"` and `'` by entities; anything but a string is an error,
 so `undefined` does not reach the sheet as text by accident.
 
