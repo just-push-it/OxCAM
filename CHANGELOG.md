@@ -8,6 +8,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
+  area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
+  or any curved edge, in steps of the 0.1 to 0.5 mm grid the keep-out was sampled on. The
+  keep-out's edge is now located on the fixture itself, so the passes follow a smooth offset of
+  it, and they keep about 0.7 mm less extra distance from it (still the fixture clearance and
+  more)
 - **Turning: a constant rpm is the Spindle speed you set** (#266 follow-up). With **Constant
   surface speed** off, a turning operation's Cutting tab has a **Spindle speed (rpm)** in place
   of the Spindle limit, and the spindle turns at exactly that (G97), the feeds per revolution at
@@ -63,6 +69,19 @@ the GitHub release takes its notes from it, so every release needs its section b
   vendor, part number, comment or ISO designation has the text in it, in any case. Delete,
   Duplicate and Copy to Project act on the holders shown; a new or imported holder is shown and
   selected even when the search does not match it.
+- **Formulas in the setup's fields, with variables by scope** (#311). A setup's numeric
+  fields take a formula too: the stock's sizes, offsets and position, the WCS offsets, the
+  fixture clearance, the lathe supports, the turret's overhang and tips, and a pattern's counts,
+  spacings, centre and angle. A setup's formulas see the part in the setup's frame
+  (`#part_size_x`, `#part_min_z`, `#part_max_y`, and `#part_length`, `#part_diameter` on a
+  lathe) and the project's variables; an operation's see its setup's fields as well
+  (`#stock_length`, `#wcs_offset_z`). A project variable's value may be a formula of the part,
+  each model (`#bracket_size_x`) and the other variables. `#` lists exactly the variables of the
+  field's scope. Values are recomputed from the project's variables through the setups to the
+  operations when anything they use changes, a model reload included; a formula that cannot be
+  evaluated, or variables that use each other, is refused when generating, naming the field.
+  Agents and the CLI give `formulas` to `setup.set` and `formula` to `variable.add` and
+  `variable.set`
 - **Rename in the project tree** (#322). F2 or Rename edits the name of the project, a model, a
   setup, a folder, an operation or a sketch in its line, as a file manager does, instead of in
   a dialog. The editor holds the name alone (not an operation's time or a setup's total), all

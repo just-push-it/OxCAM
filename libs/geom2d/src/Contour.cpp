@@ -19,7 +19,7 @@ Regions isoRegions(const ScalarGrid& g, double level) {
 }
 
 Regions isoRegions(const ScalarGrid& g, double level, const std::function<bool(const Vec2&)>& exact,
-                   double tolerance) {
+                   double tolerance, bool cover) {
     const int nx = g.nx, ny = g.ny;
     if (nx <= 0 || ny <= 0 || g.values.size() < static_cast<std::size_t>(nx) * ny) {
         return {};
@@ -203,7 +203,54 @@ Regions isoRegions(const ScalarGrid& g, double level, const std::function<bool(c
         while (clean.size() > 1 && (clean.front() - clean.back()).norm() <= 1e-12) {
             clean.pop_back();
         }
-        if (exact && clean.size() >= 3) {
+        if (exact && cover && clean.size() >= 3) {
+            // Where the set bulges past a chord between two boundary points by more than the
+            // tolerance (a curved or cornered edge within the cell), add the boundary point
+            // found across its midpoint. One test where it does not; chords that cut into the
+            // outside are left.
+            const double h = std::min(g.spacing.x(), g.spacing.y());
+            std::vector<Vec2> refined;
+            std::function<void(const Vec2&, const Vec2&, int)> refine =
+                [&](const Vec2& a, const Vec2& b, int depth) {
+                    const Vec2 d = b - a;
+                    const double len = d.norm();
+                    if (depth >= 8 || len < 2.0 * tolerance) {
+                        refined.push_back(b);
+                        return;
+                    }
+                    // Inside lies to the right of the chord (see the segment table).
+                    const Vec2 toOutside = Vec2(-d.y(), d.x()) / len;
+                    const Vec2 m = 0.5 * (a + b);
+                    Vec2 pin = m + toOutside * tolerance;
+                    if (!exact(pin)) {
+                        refined.push_back(b);
+                        return;
+                    }
+                    for (int k = 1; k <= 16; ++k) {
+                        Vec2 pout = m + toOutside * (tolerance + k * h / 8.0);
+                        if (exact(pout)) {
+                            pin = pout;
+                            continue;
+                        }
+                        for (int it = 0; it < 60 && (pin - pout).norm() > tolerance; ++it) {
+                            const Vec2 mm = 0.5 * (pin + pout);
+                            if (exact(mm)) {
+                                pin = mm;
+                            } else {
+                                pout = mm;
+                            }
+                        }
+                        refine(a, pout, depth + 1);
+                        refine(pout, b, depth + 1);
+                        return;
+                    }
+                    refined.push_back(b);
+                };
+            for (std::size_t k = 0; k < clean.size(); ++k) {
+                refine(clean[k], clean[(k + 1) % clean.size()], 0);
+            }
+            clean.swap(refined);
+        } else if (exact && clean.size() >= 3) {
             // Where a chord between two boundary points cuts into the outside (a corner of the
             // outside within the cell), add the boundary point found across its midpoint.
             const double h = std::min(g.spacing.x(), g.spacing.y());

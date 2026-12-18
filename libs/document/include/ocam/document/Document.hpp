@@ -40,6 +40,7 @@ namespace ocam::document {
 class DocumentEditor; // the command layer's access to the editing functions (src/)
 class ToolpathCache;
 struct WorkholdingPackage;
+struct ProjectFormulaProblem;
 
 /// A STEP file read and imported but not yet added to a document (lets the expensive import run
 /// on a worker thread).
@@ -279,6 +280,16 @@ private:
     /// Moves the WCS origins kept at a reference (Setup::originFrom) there, in `next`: those whose
     /// inputs changed from the current project (#205). Any other keeps its origin exactly.
     void keepWcsOrigins(Project& next);
+    /// Evaluates the formulas of `next` (applyFormulas), its models measured as it places them;
+    /// true when a setup's value changed.
+    bool applyFormulasTo(Project& next, std::vector<ProjectFormulaProblem>* problems = nullptr);
+    /// Evaluates the formulas of `next` until its values settle, measuring the WCS origins again
+    /// between passes (DL-0126). A setup value whose formula then fails or would still move goes
+    /// back to its value in `baseline`, and what follows from it is evaluated from that; an
+    /// operation value whose formula fails goes back to its value in `baseline` too. Edits, open
+    /// and the check of applyChange all settle with it. `baseline` must not be the project
+    /// measured on only while it is swapped (project_ itself is fine).
+    void settleFormulas(Project& next, const Project& baseline);
     /// Keeps a setup placed by its WCS origin on the machine through a change of the WCS
     /// (keepPlacementsInPlace in Wcs.hpp), measured on `next`.
     void keepPlacementsInPlace(Project& next);

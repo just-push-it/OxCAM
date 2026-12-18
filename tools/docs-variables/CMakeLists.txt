@@ -5,7 +5,8 @@
 # code. The file is committed: `docs_variables` writes it again, and the test fails while it is
 # out of date, so the page lists every variable the code has.
 add_executable(oxcam-docs-variables main.cpp)
-target_link_libraries(oxcam-docs-variables PRIVATE ocam::document ocam::strategies ocam::tooling)
+target_link_libraries(oxcam-docs-variables PRIVATE ocam::document ocam::machine ocam::strategies
+                                                   ocam::tooling)
 target_compile_features(oxcam-docs-variables PRIVATE cxx_std_20)
 ocam_set_warnings(oxcam-docs-variables)
 ocam_enable_sanitizers(oxcam-docs-variables)
