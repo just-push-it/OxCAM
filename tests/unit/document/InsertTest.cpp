@@ -476,7 +476,8 @@ TEST_CASE("a project whose snippets have machine_specific still opens", "[insert
     }
     const Project after = projectFromJson(old);
     CHECK(after.snippets == f.doc.project().snippets);
-    for (const Json& s : toJson(after).at("snippets")) {
+    const Json written = toJson(after);
+    for (const Json& s : written.at("snippets")) {
         CHECK_FALSE(s.contains("machine_specific"));
     }
 }
