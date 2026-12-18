@@ -18,6 +18,7 @@
 #include <ocam/foundation/Version.hpp>
 #include <ocam/post/Engine.hpp>
 #include <ocam/post/Post.hpp>
+#include <ocam/post/PostFolder.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
 #include <ocam/view/Render.hpp>
 
@@ -350,7 +351,8 @@ public:
 
     std::string post(const std::optional<std::string>& setupName,
                      const std::optional<std::string>& postName,
-                     const std::optional<std::string>& machinePath, nb::handle options) const {
+                     const std::optional<std::string>& machinePath, nb::handle options,
+                     const std::optional<std::string>& postLibrary) const {
         // Worked out without the GIL: on a snapshot, which another thread's edit() cannot
         // change meanwhile.
         const ocam::document::Document snap = doc_.snapshot();
@@ -378,9 +380,13 @@ public:
             }
             const ocam::post::PostScript& post =
                 loaded ? *loaded : ocam::post::builtinPost(*postName);
-            // The setup's and the machine's option values, with the given program options over
-            // them.
-            Json values = ocam::document::postOptionsFor(snap.project(), setup, machine, post);
+            // The setup's and the machine's option values over the user's defaults (#315), with
+            // the given program options over them.
+            const std::filesystem::path library =
+                postLibrary ? std::filesystem::u8path(*postLibrary) : ocam::post::userPostFolder();
+            Json values = ocam::document::postOptionsFor(
+                snap.project(), setup, machine, post,
+                ocam::post::readPostDefaults(library, post.manifest().id));
             for (const auto& [id, value] : optionValues.items()) {
                 values["program"][id] = value;
             }
@@ -532,8 +538,10 @@ NB_MODULE(_oxcam, m) {
         .def("simulate", &PyDocument::simulate, "setup"_a = nb::none(), "resolution"_a = 0.0,
              "tolerance"_a = 0.02, "Simulates a setup and compares the result with the part.")
         .def("post", &PyDocument::post, "setup"_a = nb::none(), "post"_a = nb::none(),
-             "machine"_a = nb::none(), "options"_a = nb::none(),
-             "Posts a setup to G-code with the built-in or a JSON post configuration.")
+             "machine"_a = nb::none(), "options"_a = nb::none(), "post_library"_a = nb::none(),
+             "Posts a setup to G-code with a built-in post or a JavaScript post file, with your "
+             "defaults for its options from a post library folder (post_library; default: "
+             "OxCAM's posts folder; \"\": none).")
         .def("nc_program", &PyDocument::ncProgram, "setup"_a = nb::none(), "canned_cycles"_a = true,
              "machine"_a = nb::none(), "tcp"_a = true,
              "The setup lowered to the NC program form (post API) for custom post processors. "

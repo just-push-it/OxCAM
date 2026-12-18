@@ -140,6 +140,10 @@ std::vector<std::pair<Uuid, std::string>> modelVariableNames(const Project& proj
 /// Stores in each model the numbered name it was given (ModelEntry::variableName), so it keeps it
 /// when another model is renamed or removed; a plain name is not stored.
 void keepModelVariableNames(Project& project);
+/// As above, after a change from `before`: a model added whose variables' name another model had
+/// in `before` and the formulas still read (that model renamed or removed) gets a numbered one, so
+/// those formulas keep failing rather than read the model added (DL-0126).
+void keepModelVariableNames(Project& project, const Project& before);
 
 /// Project variables (issue #302): names of the project's own, which its operations' formulas use
 /// like the built-in ones (#wall). Not in the tools' preset formulas.

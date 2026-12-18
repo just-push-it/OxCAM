@@ -82,6 +82,10 @@ void PostOptionsForm::show(const post::PostScript* post, const std::vector<Layer
     }
 }
 
+void PostOptionsForm::wrapLongRows() {
+    form_->setRowWrapPolicy(QFormLayout::WrapLongRows);
+}
+
 void PostOptionsForm::markAll(const Layer& layer) {
     for (const auto& [id, label] : sources_) {
         label->setText(layer.name);

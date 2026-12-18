@@ -97,14 +97,19 @@ starting from, in order of precedence:
 1. **this setup**: the value the setup was last posted with;
 2. **machine**: the machine's value for its default post, set in the machine library
    (*Configure...* next to *Default post*);
-3. **your default**: saved with *Save as my defaults* in the dialog, per post, for you on this
-   computer;
+3. **your default**: per post, set in *Libraries > Posts* under the post's details (*Save as My
+   Defaults*; *Use Post's Defaults* drops them) or with *Save as my defaults* in the dialog. They
+   are kept next to your posts, in the post library folder, as `<post id>.defaults.json`;
 4. **post default**: the post's own.
 
 Each option says which one it shows; *Use defaults* drops the setup's values. Posting saves the
-values with the setup, so the project posts the same anywhere (the CLI and Python read the
-setup's and the machine's values too). Choosing another post drops the old post's values.
-Per-operation options are on each operation's page.
+values with the setup. The same order applies wherever a setup is posted: the window, agents,
+`oxcam-cli project post` and Python read the setup's and the machine's values and your
+defaults. The CLI and Python read your defaults from OxCAM's default post library folder, not
+from a folder set with the window's `postLibraryFolder` setting: `--post-library <folder>`
+(Python: `post_library`) names another folder (`""`: none). Choosing another post drops the old
+post's values. Your defaults hold program options only; per-operation options are on each
+operation's page.
 
 ### Work offsets
 
@@ -131,7 +136,8 @@ names; the machine list shows only the posts for 3-axis, 4-axis or 5-axis mills 
 details pane shows the selected post's description, file, machines, canned cycles, multi-axis
 mode (for 4- and 5-axis posts), options with their defaults, and the machines of your machine
 library that use it as their default post, including those set to the built-in post for their
-kinematics.
+kinematics. Under them, a built-in post or one of yours shows its program options, where you
+set and save your defaults for it (see [Post options](#post-options)).
 
 What the buttons do:
 
@@ -141,7 +147,8 @@ What the buttons do:
   it was. This is how you customize a built-in post.
 - **Rename** (My posts) changes the post's name and id in its manifest, and its file to
   `<id>.js`. When machines in your library use the old id as their default post, OxCAM offers
-  to change them to the new one, or says which ones still name the old id.
+  to change them to the new one, or says which ones still name the old id. Your defaults for
+  the post are copied to the new id; the old id keeps them for projects that use it.
 - **Delete** (My posts) moves the file to the system's trash or recycle bin after asking,
   naming the machines that use it. Where there is no trash for it, OxCAM asks before deleting
   it for good. Projects that carry a copy keep it and post the same.

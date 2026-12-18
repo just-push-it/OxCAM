@@ -4409,11 +4409,12 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
 toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& setup,
                                            const Operation& op, CancelToken& cancel,
                                            ProgressSink& progress) {
+    // A field whose formula cannot be evaluated has no value to cut with (ADR-0004, #191), and
+    // a setup with one makes no output, an insert's included (DL-0126).
+    checkFormulas(doc.project(), op, formulaGeometry(doc));
     if (isNcInsert(op.type)) {
         return insertToolpath(doc.project(), op);
     }
-    // A field whose formula cannot be evaluated has no value to cut with (ADR-0004, #191).
-    checkFormulas(doc.project(), op, formulaGeometry(doc));
     if (!op.orientation) {
         toolpath::Toolpath tp =
             withCutterWarnings(doc, setup, op, generateIn(doc, setup, setup, op, cancel, progress));
