@@ -242,6 +242,27 @@ int checkCopyHolders(MainWindow& window, const QString& directory) {
         check.expect(probe.currentHolderName() == kC,
                      QStringLiteral("after Delete, the holder shown is current"));
 
+        // Deleting two rows: the rows after them move up, and are not selected with them.
+        for (int i = 0; i < 4; ++i) {
+            probe.duplicateCurrentHolder(); // C, then each copy in turn
+        }
+        const QString c1 = kC + QStringLiteral(" (copy)");
+        const QString c2 = c1 + QStringLiteral(" (copy)");
+        const QString c3 = c2 + QStringLiteral(" (copy)");
+        const QString c4 = c3 + QStringLiteral(" (copy)");
+        check.expect(probe.shownHolderNames() == QStringList({kC, c1, c2, c3, c4}),
+                     QStringLiteral("Duplicate: each copy is shown"));
+        check.expect(probe.selectHoldersNamed({c1, c2}), QStringLiteral("two copies selected"));
+        probe.deleteSelectedHolders();
+        check.expect(probe.selectedHolderNames() == QStringList{probe.currentHolderName()} &&
+                         probe.currentHolderName() == c4,
+                     QStringLiteral("after Delete, the current holder only is selected"));
+        check.expect(probe.selectHoldersNamed({c3, c4}),
+                     QStringLiteral("the other copies selected"));
+        probe.deleteSelectedHolders();
+        check.expect(probe.holderNames() == QStringList({kA, kB, kBroken, kC}),
+                     QStringLiteral("the copies are deleted"));
+
         probe.setHolderSearch(QStringLiteral("no such holder"));
         check.expect(probe.shownHolderNames().isEmpty() && probe.currentHolderName().isEmpty(),
                      QStringLiteral("a search matching nothing shows no holder, none current"));

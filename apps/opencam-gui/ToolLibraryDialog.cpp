@@ -3208,6 +3208,14 @@ void ToolLibraryDialog::deleteHolders() {
     currentHolder_ = std::min(currentHolder_, static_cast<int>(lib_.holders.size()) - 1);
     rebuildHolderTable();
     applyHolderFilter(false); // the next holder may be one the search hides
+    {
+        // The selected rows now hold the holders after the deleted ones: only the current stays.
+        const QSignalBlocker block(holderTable_);
+        holderTable_->clearSelection();
+        if (currentHolder_ >= 0) {
+            holderTable_->selectRow(currentHolder_);
+        }
+    }
     selectHolder(currentHolder_);
 }
 

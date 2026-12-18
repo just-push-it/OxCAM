@@ -1752,6 +1752,18 @@ void ToolLibraryDialogProbe::deleteSelectedHolders() {
     d_.deleteHolders();
 }
 
+void ToolLibraryDialogProbe::duplicateCurrentHolder() {
+    d_.duplicateHolder();
+}
+
+QStringList ToolLibraryDialogProbe::selectedHolderNames() const {
+    QStringList names;
+    for (const tooling::Holder& h : d_.selectedHolders()) {
+        names << QString::fromStdString(h.name);
+    }
+    return names;
+}
+
 std::vector<int> ToolProfileViewProbe::highlighted() const {
     return v_.highlighted_;
 }

@@ -735,6 +735,10 @@ public:
     void addMillingHolder();
     /// Clicks the Holders tab's Delete.
     void deleteSelectedHolders();
+    /// Clicks the Holders tab's Duplicate.
+    void duplicateCurrentHolder();
+    /// The holders that the Holders tab's buttons act on, by name.
+    QStringList selectedHolderNames() const;
 
 private:
     ToolLibraryDialog& d_;
