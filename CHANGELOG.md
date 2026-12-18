@@ -8,6 +8,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D roughing: a Smallest path radius** (#332). The adaptive clearing's tool centre turns no
+  tighter than this at depth: in the clearing, the pass along the walls, the leads and the links
+  (a link that cannot keep to it lifts). The material it leaves in sharp corners is reported, and
+  the helix into a closed area is no smaller than it. 0, the default, keeps today's paths
 - **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
   area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
   or any curved edge, in steps of the 0.1 to 0.5 mm grid the keep-out was sampled on. The

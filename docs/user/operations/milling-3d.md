@@ -131,6 +131,7 @@ outline.
 | **Helix radius** | 80% of the tool radius | Shown with Helix. |
 | **Direction** | **Climb** | |
 | **Lead radius** | 1.27 mm | Arcs into and out of each cut, tangent to it. Smaller where this size does not fit. 0: none. |
+| **Smallest path radius** | 0 | The tightest turn of the tool's centre at depth, in the clearing, the pass along the walls, the leads and the links. Material left in sharp corners is reported. Links that cannot keep to it lift. 0: no limit. |
 | **Maximum stay-down distance** | 20 mm | Longest link at depth, at the cutting feed, from one cut to the next. A longer one lifts, and so does any link that would cut material. 0: always lift. |
 | **Retract type** | **Minimum** | **Minimum** lifts the lowest that is safe. **Full (retract height)** always goes over the retract height. |
 | **Fine step down** | 1.25 mm | Extra levels this far apart between the step-down levels, cutting only next to sloped and rounded walls, so the stairs left on fillets, chamfers and drafts are at most about this tall. 0: none. |

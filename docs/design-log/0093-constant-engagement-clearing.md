@@ -239,6 +239,24 @@ left within reach is reported as DL-0018 does (pieces over r²/2), and all that 
 and the pieces and films not worth an entry) goes in `ClearingReport::uncut`, so the levels under
 it keep their links and rapids clear of it.
 
+**Smallest path radius (#332).** A user setting R, 0 by default (no limit: the paths above).
+Above 0, the tool centre turns no tighter than R at depth:
+
+- *Traces:* a step turns into the material by at most ds / max(r/4, R) and away from it by at
+  most ds / R (60° unless less).
+- *Wall pass:* the line along the walls is opened by R (shrunk by R and grown back), so its
+  corners are arcs of R or wider; the run stops at a point the estimate of its turn (from the
+  chords to the points a step away) finds under R, and at a corner sharper than a step allows.
+  The material left in the corners is reported as other left material.
+- *Leads:* entry arcs and lead-outs under R are not used (one of half the lead radius, or none).
+- *Links at depth:* only turn-straight-turn ways of arcs of R or wider (`LevelLinks::turningWay`);
+  no straight way with corners and no way round the material: where none fits the tool lifts.
+  The short feed-over between traces stays down only when it turns no tighter than R, and a lift
+  comes down behind the next start, so the tool arrives along it.
+- *Closed areas:* the helix keeps its own radius setting, but is no smaller than R where R fits:
+  the trace starts along the helix's last lap and spirals out from it, which it cannot do from a
+  circle tighter than it may turn.
+
 ## Sources
 
 - A. Jacsó, G. Matyasi, T. Szalay, "The fast constant engagement offsetting method for generating

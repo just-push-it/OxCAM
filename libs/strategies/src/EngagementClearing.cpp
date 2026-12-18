@@ -59,6 +59,66 @@ std::vector<Vec2> resample(const std::vector<Vec2>& pts, double spacing) {
     return out;
 }
 
+/// `resample` of a path whose points carry flags: the points put in between are unflagged.
+std::pair<std::vector<Vec2>, std::vector<char>>
+resample(const std::vector<Vec2>& pts, const std::vector<char>& flags, double spacing) {
+    std::vector<Vec2> out;
+    std::vector<char> outFlags;
+    for (std::size_t i = 0; i < pts.size(); ++i) {
+        if (i > 0) {
+            const Vec2 a = pts[i - 1];
+            const Vec2 d = pts[i] - a;
+            const int n = static_cast<int>(std::ceil(d.norm() / spacing));
+            for (int k = 1; k < n; ++k) {
+                out.push_back(a + d * (static_cast<double>(k) / n));
+                outFlags.push_back(0);
+            }
+        }
+        out.push_back(pts[i]);
+        outFlags.push_back(flags[i]);
+    }
+    return {std::move(out), std::move(outFlags)};
+}
+
+/// For each point of a closed path (its last point repeating the first), whether the path turns
+/// tighter there than `radius`: the turn between the chords to the points at least `reach`
+/// before and after it, against their lengths (on an arc of radius ρ, ρ; at a corner between
+/// steps of `reach`, `reach` over the corner's angle).
+std::vector<char> tighterThan(const std::vector<Vec2>& pts, double radius, double reach) {
+    std::vector<char> tight(pts.size(), 0);
+    const std::size_t n = pts.size() - 1;
+    if (radius <= 0.0 || n < 3) {
+        return tight;
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        const Vec2& p = pts[i];
+        std::size_t back = i;
+        std::size_t ahead = i;
+        for (std::size_t k = 1; k < n; ++k) {
+            back = (i + n - k) % n;
+            if ((pts[back] - p).norm() >= reach) {
+                break;
+            }
+        }
+        for (std::size_t k = 1; k < n; ++k) {
+            ahead = (i + k) % n;
+            if ((pts[ahead] - p).norm() >= reach) {
+                break;
+            }
+        }
+        const Vec2 a = p - pts[back];
+        const Vec2 b = pts[ahead] - p;
+        if (a.norm() < 1e-9 || b.norm() < 1e-9) {
+            continue;
+        }
+        const double turn = std::acos(std::clamp(a.normalized().dot(b.normalized()), -1.0, 1.0));
+        // (5% short of it: the offsets' arcs are polygons.)
+        tight[i] = turn > 1e-9 && 0.5 * (a.norm() + b.norm()) / turn < 0.95 * radius ? 1 : 0;
+    }
+    tight[n] = tight[0];
+    return tight;
+}
+
 /// Douglas-Peucker simplification (keeps both ends).
 std::vector<Vec2> simplify(const std::vector<Vec2>& pts, double eps) {
     if (pts.size() < 3) {
@@ -242,8 +302,19 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     const double thetaMax = thetaStar - std::min(degToRad(1.0), 0.25 * thetaStar);
     const double ds = std::max(cell, std::min(0.5, 0.1 * r));
     // The tightest turn: a radius of a quarter of the tool's, so the tool wraps round the tip of
-    // a corner of material without zigzagging along an edge.
-    const double maxTurn = std::min(degToRad(45.0), ds / (0.25 * r));
+    // a corner of material without zigzagging along an edge; or the user's smallest path radius
+    // where that is larger (#332).
+    const double minRadius = in.minPathRadius;
+    const double maxTurn = std::min(degToRad(45.0), ds / std::max(0.25 * r, minRadius));
+    // Whether a corner from heading `from` into `to` (unit vectors) between moves at least `length`
+    // long turns no tighter than the smallest path radius, as a step of a trace may: by at most
+    // `length` / R. Without a heading to turn from, no.
+    const auto gentle = [&](const std::optional<Vec2>& from, const Vec2& to, double length) {
+        if (minRadius <= 0.0) {
+            return true;
+        }
+        return from && std::acos(std::clamp(from->dot(to), -1.0, 1.0)) <= length / minRadius + 1e-9;
+    };
     const double sense = in.climb ? -1.0 : 1.0; // turning into the material (it is on the right)
     // Getting from one cut to the next: a way at depth cutting nothing (at the cutting feed,
     // round what stands in the way) when it is no longer than the user's limit, else a lift.
@@ -396,7 +467,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         std::vector<std::uint32_t> workLog; ///< What the trace cleared, to undo it.
         std::vector<std::uint32_t> gridLog;
     };
-    const double maxAway = degToRad(60.0);
+    const double maxAway =
+        minRadius > 0.0 ? std::min(degToRad(60.0), ds / minRadius) : degToRad(60.0);
     const auto trace = [&](const Vec2& start, double heading0) {
         Trace out;
         out.pts.push_back(start);
@@ -545,6 +617,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             if (rho <= 0.0) {
                 break;
             }
+            if (rho < minRadius) {
+                continue; // tighter than the user allows
+            }
             const Vec2 c = p + rho * n;
             const double a0 = std::atan2((p - c).y(), (p - c).x());
             const double sweep = (in.climb ? 0.5 : -0.5) * std::numbers::pi;
@@ -570,8 +645,17 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // (A cell inside the area's edge: any point of the pass then lies in a cell the links' grid of
     // the area holds; on the traces' own edge, half a cell in, a point's cell could read as
     // outside, and a move to it lifted and fed down the level's depth.)
+    // Under a smallest path radius (#332) the line is rounded to it in the area's inside corners
+    // (opened by it), and where it goes round an outside corner tighter than that (round the
+    // part's corners it turns on an arc of the tool's radius) its points are marked (`wallTight`):
+    // the pass and the moves along the wall stop short of them.
     std::vector<std::vector<Vec2>> wallLoops;
-    for (const Region& region : geom2d::offset(whole, -cell, clip)) {
+    std::vector<std::vector<char>> wallTight;
+    Regions wallLine = geom2d::offset(whole, -cell, clip);
+    if (minRadius > 0.0) {
+        wallLine = geom2d::offset(geom2d::offset(wallLine, -minRadius, clip), minRadius, clip);
+    }
+    for (const Region& region : wallLine) {
         std::vector<const Polyline*> boundary{&region.outer};
         for (const Polyline& hole : region.holes) {
             boundary.push_back(&hole);
@@ -585,7 +669,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             if (!in.climb) {
                 std::reverse(pts.begin(), pts.end());
             }
-            wallLoops.push_back(resample(pts, ds));
+            auto [line, tight] = resample(pts, tighterThan(pts, minRadius, ds), ds);
+            wallLoops.push_back(std::move(line));
+            wallTight.push_back(std::move(tight));
         }
     }
     // A trace that ends against a wall (no lead-out fits: its arc would run into the wall) goes on
@@ -593,17 +679,22 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // while each step is within the limit: it takes the scallop its end leaves in the wall, and
     // the tool, heading along the wall, can lead out away from it. None where the end is not on
     // that line or the first step is not within the limit.
-    const auto alongWall = [&](const Vec2& p) {
+    // (`from`: the trace's heading at its end; under a smallest path radius the first step along
+    // the wall turns from it no tighter, and the way stops short of a bend tighter than that.)
+    const auto alongWall = [&](const Vec2& p, const Vec2& from) {
         std::vector<Vec2> way;
         const std::vector<Vec2>* best = nullptr;
+        const std::vector<char>* tight = nullptr;
         std::size_t at = 0;
         double nearest = 2.0 * cell;
-        for (const auto& loop : wallLoops) {
+        for (std::size_t l = 0; l < wallLoops.size(); ++l) {
+            const auto& loop = wallLoops[l];
             for (std::size_t i = 0; i + 1 < loop.size(); ++i) {
                 const double d = (loop[i] - p).norm();
                 if (d < nearest) {
                     nearest = d;
                     best = &loop;
+                    tight = &wallTight[l];
                     at = i;
                 }
             }
@@ -614,6 +705,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         const std::size_t n = best->size() - 1; // the last point repeats the first
         way.push_back(p);
         double length = 0.0;
+        Vec2 heading = from;
         for (std::size_t k = 1; k <= n && length < r; ++k) {
             const Vec2& q = (*best)[(at + k) % n];
             const Vec2 d = q - way.back();
@@ -622,6 +714,11 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             if (d.norm() < 0.5 * ds) {
                 continue;
             }
+            if ((*tight)[(at + k) % n] ||
+                !gentle(heading, d.normalized(), std::min(ds, d.norm()))) {
+                break;
+            }
+            heading = d.normalized();
             if (!within(way.back(), d.normalized(), q, false)) {
                 break;
             }
@@ -654,7 +751,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         if (heading && t.cut) {
             std::vector<Vec2> out = leadOut(t.pts.back(), *heading, allowed);
             if (out.size() < 2) {
-                const std::vector<Vec2> along = alongWall(t.pts.back());
+                const std::vector<Vec2> along = alongWall(t.pts.back(), *heading);
                 if (!along.empty()) {
                     b.follow(geom2d::fitArcs(along, false, 2.0 * tol), z, FeedClass::Cut,
                              ctx.feeds.cut);
@@ -703,7 +800,20 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             const std::vector<Vec2> line = resample({from, to}, 0.5 * cell);
             return std::all_of(line.begin(), line.end(), open);
         };
-        if (atDepth && (e - here).norm() <= 2.0 * ds && openLine(here, e)) {
+        // (Under a smallest path radius only where neither end turns tighter than it.)
+        const auto straightOn = [&](const Vec2& from, const Vec2& to) {
+            const double length = (to - from).norm();
+            if (minRadius <= 0.0) {
+                return true;
+            }
+            if (length < 1e-9) {
+                return into && gentle(heading, *into, ds);
+            }
+            const Vec2 d = (to - from) / length;
+            return gentle(heading, d, std::min(ds, length)) &&
+                   (!into || gentle(d, *into, std::min(ds, length)));
+        };
+        if (atDepth && (e - here).norm() <= 2.0 * ds && openLine(here, e) && straightOn(here, e)) {
             // Where the tool stands, to a step or two (the next cut starts where the last one
             // ended): it feeds over. Standing against the material it has just cut, no way from
             // there counts as clear, and it retracted and fed down the level's depth on the spot.
@@ -715,8 +825,14 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             return;
         }
         if (atDepth) {
-            if ((e - here).norm() <= maxStayDown &&
-                (links.clearLine(here, e) || !links.clearWay(here, e, maxStayDown).empty())) {
+            // (Under a smallest path radius, only a way of turns of it or wider stays at depth.)
+            const bool linked =
+                minRadius > 0.0
+                    ? heading && into && !links.turningWay(here, *heading, e, *into).empty()
+                    : (e - here).norm() <= maxStayDown &&
+                          (links.clearLine(here, e) ||
+                           !links.clearWay(here, e, maxStayDown).empty());
+            if (linked) {
                 swept(links.moveTo(b, e, heading, into));
                 cutDisk(e);
                 return;
@@ -743,7 +859,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             }
             return ok;
         };
-        if (atDepth && (e - here).norm() <= maxStayDown && cutOver(here, e, true)) {
+        if (atDepth && (e - here).norm() <= maxStayDown && straightOn(here, e) &&
+            cutOver(here, e, true)) {
             b.feed(Vec3(e.x(), e.y(), z), FeedClass::Cut, ctx.feeds.cut);
             cutPaths.push_back({here, e});
             return;
@@ -755,11 +872,14 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         // 13 s of the titanium part's 102).
         std::optional<Vec2> down;
         bool cutting = false; // the way over from there cuts (within the limit)
+        // (Under a smallest path radius only behind the entry, so the way over runs on into it.)
         for (const bool allowCut : {false, true}) {
             for (double rho = 0.0; rho <= 4.0 * r && !down; rho += 0.25 * r) {
-                const int n = rho > 0.0 ? 16 : 1;
+                const bool behind = minRadius > 0.0 && into;
+                const int n = rho > 0.0 && !behind ? 16 : 1;
                 for (int k = 0; k < n && !down; ++k) {
-                    const Vec2 d = e + rho * unit(kTwoPi * k / n);
+                    const Vec2 d =
+                        behind ? Vec2(e - rho * *into) : Vec2(e + rho * unit(kTwoPi * k / n));
                     if (!lifter.clearLine(d, d, true)) {
                         continue;
                     }
@@ -820,6 +940,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             if (rho <= 0.0) {
                 break;
             }
+            if (rho < minRadius) {
+                continue; // tighter than the user allows
+            }
             const Vec2 c = p0 + rho * n;
             const int k =
                 std::max(4, static_cast<int>(std::ceil(0.5 * std::numbers::pi * rho / ds)));
@@ -865,7 +988,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             return std::nullopt;
         }
         const Vec2 c = geom2d::interiorPoint(deepest.front(), tol);
-        const double rh = std::min(in.helixRadius.value_or(kHelixRadiusShare * r), lo - cell);
+        const double rh = std::min(
+            std::max(in.helixRadius.value_or(kHelixRadiusShare * r), minRadius), lo - cell);
         // The height the entry comes down to at rapid: within the feed clearance of the part's
         // allowance, material over the part may stand above the approach height (rest roughing),
         // and the tool comes down from `nearPartZ` as a link's entry does (DL-0018).
@@ -1025,7 +1149,16 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             // Not under material above the level unless the tool can get there at depth.
             // (A way at depth that exists, not just a distance one would fit in: without one
             // the tool would be fed down there through the material above.)
+            // (Under a smallest path radius, a way of turns of it or wider, as goTo takes.)
             const auto linkable = [&] {
+                if (minRadius > 0.0) {
+                    if (!atDepth || !heading) {
+                        return false;
+                    }
+                    const std::vector<Vec2> arc = entryArc(q, c.t, allowed);
+                    const Vec2 into = arc.size() >= 2 ? Vec2(-clearedSide(c.t)) : c.t;
+                    return !links.turningWay(here, *heading, arc.front(), into).empty();
+                }
                 return atDepth && (q - here).norm() <= maxStayDown &&
                        (links.clearLine(here, q) || !links.clearWay(here, q, maxStayDown).empty());
             };
@@ -1132,7 +1265,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         };
         std::vector<Run> runs;
         const int widen = static_cast<int>(std::ceil(r / ds));
-        for (const auto& loop : loops) {
+        for (std::size_t l = 0; l < loops.size(); ++l) {
+            const auto& loop = loops[l];
             const std::size_t n = loop.size() - 1; // the last point repeats the first
             std::vector<char> near(n, 0);
             bool any = false;
@@ -1175,6 +1309,12 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                         }
                     }
                     j += len;
+                }
+            }
+            // Never round a bend tighter than the smallest path radius: the runs end before it.
+            for (std::size_t i = 0; i < n; ++i) {
+                if (wallTight[l][i]) {
+                    wide[i] = 0;
                 }
             }
             if (std::all_of(wide.begin(), wide.end(), [](char c) { return c != 0; })) {

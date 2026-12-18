@@ -192,6 +192,9 @@ struct ZLevelRoughParams {
     bool byArea = false;
     /// Radius of the arcs into and out of each cut [mm]; 0: none.
     double leadRadius = 0.0;
+    /// The tightest turn of the tool's centre at depth [mm] (#332): the cuts, the pass along the
+    /// walls, the leads and the links turn no tighter; 0: no limit.
+    double minPathRadius = 0.0;
     /// Fine levels this far apart (0: none) between the step-down levels, each taking only the
     /// band next to sloped and rounded walls that the level under it cannot reach, so the stairs
     /// left there are at most about this tall. (The operation's parameter defaults to 1.25 mm.)

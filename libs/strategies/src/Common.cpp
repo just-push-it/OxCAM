@@ -735,6 +735,8 @@ std::vector<StrategyInfo> buildStrategies() {
           length("lead_radius", "Lead radius", 1.27, 0.0, 100.0,
                  "Radius of the arcs that bring the tool into each cut and take it out again, "
                  "tangent to the cut; smaller where one this size does not fit; 0 = none"),
+          length("min_path_radius", "Smallest path radius", 0.0, 0.0, 1000.0,
+                 "Tightest turn of the tool's centre at depth; 0 = no limit"),
           length("max_stay_down", "Maximum stay-down distance", 20.0, 0.0, 1000.0,
                  "Longest move at depth, at the cutting feed, from one cut to the next; a "
                  "longer one lifts. A move that would cut material lifts whatever its length. "

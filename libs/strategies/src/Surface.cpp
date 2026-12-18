@@ -714,6 +714,7 @@ ZLevelRoughParams zLevelParams(const char* strategy, const Json& values, const t
     const ParamReader r(*findStrategy(strategy), values);
     ZLevelRoughParams p;
     p.leadRadius = r.number("lead_radius");
+    p.minPathRadius = r.number("min_path_radius");
     p.fineStepDown = r.number("fine_step_down");
     p.maxStayDown = r.number("max_stay_down");
     p.fullRetract = r.choice("retract_type") == "full";
