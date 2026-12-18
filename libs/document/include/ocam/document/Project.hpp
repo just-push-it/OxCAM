@@ -1189,16 +1189,21 @@ struct Setup {
     std::vector<Operation> operations;
     /// Folders of its operations in the project tree (Operation::folder), in no particular order.
     std::vector<OperationFolder> folders;
+    /// Formulas of its numeric fields (DL-0126), by field key (setupFormulaFields, Formulas.hpp).
+    /// A field's value is what its formula computed, kept where the value always is.
+    std::map<std::string, std::string> formulas;
 
     bool operator==(const Setup&) const = default;
 };
 
-/// A project variable (issue #302): a name the operations' formulas use after '#', and its value
-/// as typed, read like a constant in a formula: a number in the project's display unit, or with a
-/// length unit right after it ("0.2mm", "0.01in").
+/// A project variable (issue #302): a name the formulas use after '#', and its value as typed,
+/// read like a constant in a formula: a number in the project's display unit, or with a length
+/// unit right after it ("0.2mm", "0.01in").
 struct ProjectVariable {
     std::string name; ///< Without '#', lower case.
     std::string value;
+    /// Its formula (DL-0126); empty: none. With one, `value` is what it computed, a plain number.
+    std::string formula;
 
     bool operator==(const ProjectVariable&) const = default;
 };

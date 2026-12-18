@@ -3,14 +3,20 @@
 
 #include "ocam/document/Formulas.hpp"
 
+#include "ocam/document/Document.hpp"
+#include "ocam/document/PostSetup.hpp"
+
 #include <ocam/foundation/Error.hpp>
+#include <ocam/machine/Machine.hpp>
 #include <ocam/strategies/Common.hpp>
 
 #include <fmt/format.h>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <map>
+#include <set>
 #include <utility>
 
 namespace ocam::document {
@@ -83,15 +89,23 @@ struct Context {
     const tooling::Tool* tool = nullptr;
     const tooling::CuttingPreset* preset = nullptr;
     const strategies::StrategyInfo* info = nullptr;
-    std::vector<FormulaVariable> project; ///< The project's variables (issue #302).
+    /// Its setup's variables and the project's (DL-0126), after the operation's own.
+    std::vector<FormulaVariable> outer;
 };
 
-Context contextOf(const Project& project, const Operation& op) {
+/// The operation's tool, preset and strategy; with `geometry`, also the variables of the scopes
+/// around it (`outer`).
+Context contextOf(const Project& project, const Operation& op,
+                  const FormulaGeometry* geometry = nullptr, const Setup* in = nullptr) {
     Context c;
-    // A name the program has as a built-in (a file from before it had it keeps the variable)
-    // is not the project's: as unknown as a name the project does not have.
-    c.project = projectVariables(project);
-    std::erase_if(c.project, [](const FormulaVariable& v) { return isBuiltinVariable(v.name); });
+    if (geometry) {
+        const Setup* setup = nullptr;
+        if (!project.findOperation(op.id, &setup)) {
+            setup = in; // one being added to it
+        }
+        c.outer = setup ? setupVariables(project, *setup, *geometry)
+                        : projectScopeVariables(project, *geometry);
+    }
     c.tool = op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
     c.preset = c.tool && op.presetId ? c.tool->findPreset(*op.presetId) : nullptr;
     c.info = strategies::findStrategy(op.type);
@@ -420,9 +434,9 @@ std::vector<FormulaVariable> variablesOf(const Context& c, const Operation& op, 
             }
         }
     }
-    // The project's own after the built-in ones, which a name of the project's cannot be
-    // (checkProjectVariableName): a strategy's parameter of the same name is the one used.
-    for (const FormulaVariable& v : c.project) {
+    // The setup's and the project's after the operation's own (DL-0126): a strategy's parameter
+    // of the same name is the one used.
+    for (const FormulaVariable& v : c.outer) {
         if (std::none_of(out.begin(), out.end(),
                          [&](const FormulaVariable& o) { return o.name == v.name; })) {
             out.push_back(v);
@@ -439,8 +453,9 @@ constexpr std::string_view kCuttingNames[] = {"spindle_rpm", "surface_speed", "f
 /// Evaluates one operation's formulas in dependency order, storing each value in `op`.
 class OperationEvaluator {
 public:
-    OperationEvaluator(const Project& project, Operation& op)
-        : op_(op), unit_(project.displayUnit), context_(contextOf(project, op)),
+    OperationEvaluator(const Project& project, Operation& op, const FormulaGeometry& geometry,
+                       const Setup* setup = nullptr)
+        : op_(op), unit_(project.displayUnit), context_(contextOf(project, op, &geometry, setup)),
           fields_(fieldsOf(context_, op, unit_)) {}
 
     std::vector<FormulaProblem> run() {
@@ -562,6 +577,725 @@ private:
     std::vector<FormulaProblem> problems_;
 };
 
+// -- Scopes (DL-0126) ---------------------------------------------------------------------------
+
+constexpr const char* kAxes[] = {"x", "y", "z"};
+constexpr const char* kAxesUpper[] = {"X", "Y", "Z"};
+constexpr int kVariableDecimals = 6; ///< A project variable's value computed by its formula.
+
+FormulaVariable lengthVariable(std::string name, std::string description,
+                               std::optional<double> value, const std::string& missing) {
+    FormulaVariable v{std::move(name), std::move(description), FieldQuantity::Length, value, {}};
+    if (!value) {
+        v.missing = missing;
+    }
+    return v;
+}
+
+/// <prefix>_size_x … <prefix>_max_z of `box` (in its own coordinates, mm), in `unit`.
+void addBoxVariables(std::vector<FormulaVariable>& out, const std::string& prefix,
+                     const std::string& what, const std::optional<geom3d::Aabb3>& box,
+                     LengthUnit unit, const std::string& missing) {
+    const auto value = [&](auto get) -> std::optional<double> {
+        return box ? std::optional(fromMm(get(*box), unit)) : std::nullopt;
+    };
+    for (int a = 0; a < 3; ++a) {
+        out.push_back(lengthVariable(fmt::format("{}_size_{}", prefix, kAxes[a]),
+                                     fmt::format("{}: its size along {}", what, kAxesUpper[a]),
+                                     value([a](const geom3d::Aabb3& b) { return b.size()[a]; }),
+                                     missing));
+    }
+    for (int a = 0; a < 3; ++a) {
+        out.push_back(lengthVariable(fmt::format("{}_min_{}", prefix, kAxes[a]),
+                                     fmt::format("{}: its lowest {}", what, kAxesUpper[a]),
+                                     value([a](const geom3d::Aabb3& b) { return b.min[a]; }),
+                                     missing));
+    }
+    for (int a = 0; a < 3; ++a) {
+        out.push_back(lengthVariable(fmt::format("{}_max_{}", prefix, kAxes[a]),
+                                     fmt::format("{}: its highest {}", what, kAxesUpper[a]),
+                                     value([a](const geom3d::Aabb3& b) { return b.max[a]; }),
+                                     missing));
+    }
+}
+
+/// A model's bounds in its own frame (its file's coordinates).
+std::optional<geom3d::Aabb3> localBounds(const ModelEntry& model, const FormulaGeometry& g) {
+    if (!g.bounds) {
+        return std::nullopt;
+    }
+    const Transform3 toProject = model.placement.toParent();
+    const Mat3 axes = toProject.linear();
+    std::optional<geom3d::Aabb3> box = g.bounds(model.id, axes);
+    if (!box || box->isEmpty()) {
+        return std::nullopt;
+    }
+    // In the model's axes the box is offset by its origin: take that off.
+    const Vec3 shift = axes.transpose() * toProject.translation();
+    box->min -= shift;
+    box->max -= shift;
+    return box;
+}
+
+/// The project's part (DL-0126): the model every setup with a part takes, else the only model.
+std::optional<Uuid> projectPart(const Project& project) {
+    std::optional<Uuid> part;
+    for (const Setup& s : project.setups) {
+        if (s.modelId) {
+            if (part && *part != *s.modelId) {
+                return std::nullopt;
+            }
+            part = s.modelId;
+        }
+    }
+    if (!part && project.models.size() == 1) {
+        part = project.models.front().id;
+    }
+    return part;
+}
+
+/// The model variables' names a project's models give (without the variables' own suffixes).
+std::vector<std::string> modelVariableStems(const Project& project) {
+    std::vector<std::string> out;
+    for (const auto& [id, name] : modelVariableNames(project)) {
+        out.push_back(name);
+    }
+    return out;
+}
+
+bool isModelVariable(const Project& project, std::string_view name) {
+    for (const std::string& stem : modelVariableStems(project)) {
+        for (const char* kind : {"_size_", "_min_", "_max_"}) {
+            for (const char* a : kAxes) {
+                if (name == stem + kind + a) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+/// The part's and the models' variables at project scope.
+std::vector<FormulaVariable> modelScopeVariables(const Project& project, const FormulaGeometry& g) {
+    std::vector<FormulaVariable> out;
+    const LengthUnit unit = project.displayUnit;
+    const std::optional<Uuid> part = projectPart(project);
+    const ModelEntry* partModel = part ? project.findModel(*part) : nullptr;
+    addBoxVariables(out, "part", "The part", partModel ? localBounds(*partModel, g) : std::nullopt,
+                    unit,
+                    !partModel ? "the project has several parts: use a model's own variables"
+                               : "the part's model is not loaded");
+    for (const auto& [id, name] : modelVariableNames(project)) {
+        const ModelEntry* model = project.findModel(id);
+        std::vector<FormulaVariable> own;
+        addBoxVariables(own, name, fmt::format("Model '{}'", model->name), localBounds(*model, g),
+                        unit, "the model is not loaded");
+        for (FormulaVariable& v : own) {
+            if (std::none_of(out.begin(), out.end(),
+                             [&](const FormulaVariable& o) { return o.name == v.name; })) {
+                out.push_back(std::move(v));
+            }
+        }
+    }
+    return out;
+}
+
+/// Evaluates the project variables' formulas in dependency order (DL-0126).
+class VariableEvaluator {
+public:
+    VariableEvaluator(const Project& project, const FormulaGeometry& geometry)
+        : project_(project), unit_(project.displayUnit),
+          models_(modelScopeVariables(project, geometry)), state_(project.variables.size()),
+          results_(project.variables.size()), missing_(project.variables.size()) {
+        for (std::size_t i = 0; i < project.variables.size(); ++i) {
+            (void)evaluate(i);
+        }
+    }
+
+    const std::vector<FormulaProblem>& problems() const { return problems_; }
+    /// What each variable's formula computed (nullopt: none, or it cannot be evaluated).
+    std::optional<double> computed(std::size_t i) const {
+        return project_.variables[i].formula.empty() ? std::nullopt : results_[i];
+    }
+
+    /// The project scope's variables: the part's and the models', then the project's own (one
+    /// with a built-in's name is not the project's: as unknown as a name it does not have).
+    std::vector<FormulaVariable> variables() const {
+        std::vector<FormulaVariable> out = models_;
+        for (std::size_t i = 0; i < project_.variables.size(); ++i) {
+            const ProjectVariable& pv = project_.variables[i];
+            if (hidden(pv.name) || std::any_of(out.begin(), out.end(),
+                                               [&](const auto& v) { return v.name == pv.name; })) {
+                continue;
+            }
+            FormulaVariable v{pv.name, {}, FieldQuantity::Number, results_[i], {}};
+            if (!v.value) {
+                v.missing = missing_[i];
+            }
+            out.push_back(std::move(v));
+        }
+        return out;
+    }
+
+private:
+    enum class State { Pending, Running, Done, Failed };
+
+    bool hidden(std::string_view name) const {
+        return isBuiltinVariable(name) ||
+               std::any_of(models_.begin(), models_.end(),
+                           [&](const FormulaVariable& v) { return v.name == name; });
+    }
+
+    std::optional<std::size_t> indexOf(std::string_view name) const {
+        if (hidden(name)) {
+            return std::nullopt;
+        }
+        for (std::size_t i = 0; i < project_.variables.size(); ++i) {
+            if (project_.variables[i].name == name) {
+                return i;
+            }
+        }
+        return std::nullopt;
+    }
+
+    bool evaluate(std::size_t i) {
+        if (state_[i] == State::Done || state_[i] == State::Failed) {
+            return state_[i] == State::Done;
+        }
+        const ProjectVariable& v = project_.variables[i];
+        if (v.formula.empty()) {
+            results_[i] = projectVariableValue(v.value, unit_);
+            if (!results_[i]) {
+                missing_[i] = fmt::format("'{}' is not a number", v.value);
+            }
+            state_[i] = results_[i] ? State::Done : State::Failed;
+            return results_[i].has_value();
+        }
+        state_[i] = State::Running;
+        FormulaProblem problem{v.name, "#" + v.name, v.formula, {}, 0};
+        try {
+            const Formula formula(v.formula);
+            const double raw = formula.evaluate(
+                [&](std::string_view name) -> double {
+                    if (const std::optional<std::size_t> j = indexOf(name)) {
+                        if (state_[*j] == State::Running) {
+                            throw Error(
+                                ErrorCode::InvalidArgument,
+                                *j == i ? fmt::format("#{} is this variable itself", name)
+                                        : fmt::format("#{} depends on #{}: a cycle", name, v.name));
+                        }
+                        if (!evaluate(*j)) {
+                            throw Error(ErrorCode::InvalidArgument,
+                                        fmt::format("#{} has no value: {}", name, missing_[*j]));
+                        }
+                        return *results_[*j];
+                    }
+                    return tooling::variableValue(models_, name);
+                },
+                tooling::lengthConstants(unit_));
+            results_[i] = roundToDecimals(raw, kVariableDecimals);
+            state_[i] = State::Done;
+            return true;
+        } catch (const FormulaError& e) {
+            problem.message = e.what();
+            problem.position = e.position();
+        } catch (const Error& e) {
+            problem.message = e.what();
+        }
+        results_[i].reset();
+        missing_[i] = "its formula cannot be evaluated";
+        state_[i] = State::Failed;
+        problems_.push_back(std::move(problem));
+        return false;
+    }
+
+    const Project& project_;
+    LengthUnit unit_;
+    std::vector<FormulaVariable> models_;
+    std::vector<State> state_;
+    std::vector<std::optional<double>> results_;
+    std::vector<std::string> missing_;
+    std::vector<FormulaProblem> problems_;
+};
+
+/// A setup field: as shown, and how its stored value is read and written (mm, degrees, counts).
+struct SetupAccess {
+    SetupField field;
+    std::function<std::optional<double>(const Setup&)> get;
+    std::function<void(Setup&, double)> set;
+};
+
+/// A setup's fields that can hold a formula (setupFormulaFields), with their access.
+std::vector<SetupAccess> setupAccess(const Setup& setup, LengthUnit unit) {
+    std::vector<SetupAccess> out;
+    const int len = lengthFieldDecimals(unit);
+    using Get = std::function<std::optional<double>(const Setup&)>;
+    using Set = std::function<void(Setup&, double)>;
+    const auto length = [&](std::string key, std::string label, double minMm, double maxMm, Get get,
+                            Set set) {
+        out.push_back({{std::move(key), std::move(label), FieldQuantity::Length, len,
+                        fromMm(minMm, unit), fromMm(maxMm, unit)},
+                       std::move(get),
+                       std::move(set)});
+    };
+    constexpr double big = 100000.0;
+
+    const Stock& stock = setup.stock;
+    const bool sized = stock.kind != StockKind::FromSetup && stock.kind != StockKind::Model;
+    // Stock of earlier files placed in the project frame has no such fields until it is edited.
+    const bool legacy = stock.boxCorners || stock.cylinderPlacement;
+    if (sized && !legacy) {
+        const bool round = stock.kind != StockKind::Box;
+        if (stock.size == StockSize::Fixed && !round) {
+            const char* keys[] = {"stock_width", "stock_length", "stock_height"};
+            const char* labels[] = {"Width (X)", "Length (Y)", "Height (Z)"};
+            for (int a = 0; a < 3; ++a) {
+                length(
+                    keys[a], labels[a], 0.0, big,
+                    [a](const Setup& s) { return s.stock.boxSize[a]; },
+                    [a](Setup& s, double v) { s.stock.boxSize[a] = v; });
+            }
+        } else if (stock.size == StockSize::Fixed) {
+            length(
+                "stock_diameter", stock.kind == StockKind::Hex ? "Across flats" : "Diameter", 0.0,
+                big, [](const Setup& s) { return s.stock.diameter; },
+                [](Setup& s, double v) { s.stock.diameter = v; });
+            length(
+                "stock_length", "Length", 0.0, big, [](const Setup& s) { return s.stock.length; },
+                [](Setup& s, double v) { s.stock.length = v; });
+        }
+        if (stock.kind == StockKind::Tube) {
+            length(
+                "stock_inner_diameter", "Inner diameter", 0.0, big,
+                [](const Setup& s) { return s.stock.innerDiameter; },
+                [](Setup& s, double v) { s.stock.innerDiameter = v; });
+        }
+        if (stock.size == StockSize::OffsetFromPart) {
+            length(
+                "stock_offset_side", "Side offset", 0.0, big,
+                [](const Setup& s) { return s.stock.offsetSide; },
+                [](Setup& s, double v) { s.stock.offsetSide = v; });
+            length(
+                "stock_offset_top", "Top offset", 0.0, big,
+                [](const Setup& s) { return s.stock.offsetTop; },
+                [](Setup& s, double v) { s.stock.offsetTop = v; });
+            length(
+                "stock_offset_bottom", "Bottom offset", 0.0, big,
+                [](const Setup& s) { return s.stock.offsetBottom; },
+                [](Setup& s, double v) { s.stock.offsetBottom = v; });
+            length(
+                "stock_round_to", "Round up to", 0.0, big,
+                [](const Setup& s) { return s.stock.roundTo; },
+                [](Setup& s, double v) { s.stock.roundTo = v; });
+        }
+        for (int a = 0; a < 3; ++a) {
+            if (stockPositionUse(stock, a) == StockPositionUse::None) {
+                continue;
+            }
+            const auto i = static_cast<std::size_t>(a);
+            length(
+                fmt::format("stock_position_{}", kAxes[a]),
+                fmt::format("Position {}", kAxesUpper[a]), -big, big,
+                [i](const Setup& s) { return s.stock.position[i].offset; },
+                [i](Setup& s, double v) { s.stock.position[i].offset = v; });
+        }
+    }
+    for (int a = 0; a < 3; ++a) {
+        if (setup.originFrom) {
+            length(
+                fmt::format("wcs_offset_{}", kAxes[a]), fmt::format("Offset {}", kAxesUpper[a]),
+                -big, big,
+                [a](const Setup& s) {
+                    return s.originFrom ? std::optional(s.originFrom->offset[a]) : std::nullopt;
+                },
+                [a](Setup& s, double v) { s.originFrom->offset[a] = v; });
+        } else {
+            length(
+                fmt::format("wcs_origin_{}", kAxes[a]),
+                fmt::format("Origin {} (part frame)", kAxesUpper[a]), -big, big,
+                [a](const Setup& s) { return s.wcs.origin[a]; },
+                [a](Setup& s, double v) { s.wcs.origin[a] = v; });
+        }
+    }
+    length(
+        "fixture_clearance", "Clearance", 0.0, 1000.0,
+        [](const Setup& s) { return s.fixtureClearance; },
+        [](Setup& s, double v) { s.fixtureClearance = v; });
+    if (const auto& t = setup.tailstock) {
+        length(
+            "tailstock_tip_z", "Centre's point at Z", -big, big,
+            [](const Setup& s) { return s.tailstock->tipZ; },
+            [](Setup& s, double v) { s.tailstock->tipZ = v; });
+        if (!t->centre) {
+            length(
+                "tailstock_centre_diameter", "Centre diameter", 0.01, 10000.0,
+                [](const Setup& s) { return s.tailstock->centreDiameter; },
+                [](Setup& s, double v) { s.tailstock->centreDiameter = v; });
+        }
+        length(
+            "tailstock_quill_diameter", "Quill diameter", 0.01, 10000.0,
+            [](const Setup& s) { return s.tailstock->quillDiameter; },
+            [](Setup& s, double v) { s.tailstock->quillDiameter = v; });
+        length(
+            "tailstock_quill_length", "Quill length", 0.01, 10000.0,
+            [](const Setup& s) { return s.tailstock->quillLength; },
+            [](Setup& s, double v) { s.tailstock->quillLength = v; });
+    }
+    if (setup.steadyRest) {
+        length(
+            "steady_rest_z", "Steady rest at Z", -big, big,
+            [](const Setup& s) { return s.steadyRest->z; },
+            [](Setup& s, double v) { s.steadyRest->z = v; });
+        length(
+            "steady_rest_width", "Steady rest width", 0.01, 10000.0,
+            [](const Setup& s) { return s.steadyRest->width; },
+            [](Setup& s, double v) { s.steadyRest->width = v; });
+        length(
+            "steady_rest_grip_diameter", "Steady rest grips", 0.0, 10000.0,
+            [](const Setup& s) { return s.steadyRest->gripDiameter; },
+            [](Setup& s, double v) { s.steadyRest->gripDiameter = v; });
+        length(
+            "steady_rest_outer_diameter", "Steady rest outer diameter", 0.01, 10000.0,
+            [](const Setup& s) { return s.steadyRest->outerDiameter; },
+            [](Setup& s, double v) { s.steadyRest->outerDiameter = v; });
+    }
+    if (const auto& w = setup.workholding) {
+        if (w->jaws == JawSetting::Opening) {
+            length(
+                "workholding_opening", "Jaw opening", 0.0, big,
+                [](const Setup& s) { return s.workholding->opening; },
+                [](Setup& s, double v) { s.workholding->opening = v; });
+        }
+        length(
+            "workholding_shift", "Shift along the jaws", -big, big,
+            [](const Setup& s) { return s.workholding->shift; },
+            [](Setup& s, double v) { s.workholding->shift = v; });
+        if (w->jawSet) {
+            length(
+                "workholding_stop_offset", "From the stop", -big, big,
+                [](const Setup& s) { return s.workholding->stopOffset; },
+                [](Setup& s, double v) { s.workholding->stopOffset = v; });
+        }
+        if (w->gripDepth) {
+            length(
+                "workholding_grip_depth", "Grip depth", 0.0, big,
+                [](const Setup& s) { return s.workholding->gripDepth; },
+                [](Setup& s, double v) { s.workholding->gripDepth = v; });
+        }
+    }
+    if (setup.placement) {
+        for (int a = 0; a < 3; ++a) {
+            length(
+                fmt::format("placement_offset_{}", kAxes[a]),
+                fmt::format("Placement offset {}", kAxesUpper[a]), -big, big,
+                [a](const Setup& s) { return s.placement->offset[a]; },
+                [a](Setup& s, double v) { s.placement->offset[a] = v; });
+        }
+    }
+    for (const TurretEntry& e : setup.turret) {
+        const Uuid tool = e.tool;
+        const auto entry = [tool](auto& s) {
+            return std::find_if(s.turret.begin(), s.turret.end(),
+                                [&](const TurretEntry& t) { return t.tool == tool; });
+        };
+        const std::string key = "turret." + tool.toString();
+        if (e.overhang) {
+            length(
+                key + ".overhang", "Stickout", 0.0, 5000.0,
+                [entry](const Setup& s) { return entry(s)->overhang; },
+                [entry](Setup& s, double v) { entry(s)->overhang = v; });
+        }
+        if (e.tip) {
+            length(
+                key + ".tip_x", "Tip towards the spindle", -5000.0, 5000.0,
+                [entry](const Setup& s) { return entry(s)->tip->x(); },
+                [entry](Setup& s, double v) { entry(s)->tip->x() = v; });
+            length(
+                key + ".tip_z", "Tip along Z", -5000.0, 5000.0,
+                [entry](const Setup& s) { return entry(s)->tip->y(); },
+                [entry](Setup& s, double v) { entry(s)->tip->y() = v; });
+        }
+    }
+    for (const OperationFolder& f : setup.folders) {
+        if (!f.pattern) {
+            continue;
+        }
+        const Uuid id = f.id;
+        const auto pattern = [id](auto& s) -> auto& {
+            return *std::find_if(s.folders.begin(), s.folders.end(), [&](const auto& g) {
+                        return g.id == id;
+                    })->pattern;
+        };
+        const std::string key = "pattern." + id.toString();
+        const auto count = [&](std::string k, std::string label, Get get, Set set) {
+            out.push_back(
+                {{key + "." + k, std::move(label), FieldQuantity::Integer, 0, 1.0, 10000.0},
+                 std::move(get),
+                 std::move(set)});
+        };
+        if (f.pattern->kind == PatternKind::Linear) {
+            for (int d = 1; d <= (f.pattern->second ? 2 : 1); ++d) {
+                const auto direction = [pattern, d](auto& s) -> auto& {
+                    auto& p = pattern(s);
+                    return d == 1 ? p.first : *p.second;
+                };
+                count(
+                    fmt::format("count_{}", d), fmt::format("Count (direction {})", d),
+                    [direction](const Setup& s) { return direction(s).count; },
+                    [direction](Setup& s, double v) {
+                        direction(s).count = static_cast<int>(std::llround(v));
+                    });
+                length(
+                    fmt::format("{}.spacing_{}", key, d), fmt::format("Spacing (direction {})", d),
+                    -big, big, [direction](const Setup& s) { return direction(s).spacing; },
+                    [direction](Setup& s, double v) { direction(s).spacing = v; });
+            }
+        } else {
+            count(
+                "count", "Count", [pattern](const Setup& s) { return pattern(s).count; },
+                [pattern](Setup& s, double v) {
+                    pattern(s).count = static_cast<int>(std::llround(v));
+                });
+            out.push_back({{key + ".angle", "Angle", FieldQuantity::Angle, 3, -360.0, 360.0},
+                           [pattern](const Setup& s) { return pattern(s).angle; },
+                           [pattern](Setup& s, double v) {
+                               pattern(s).angle = v;
+                           }});
+            if (f.pattern->axis == CircularAxis::SetupZ) {
+                for (int a = 0; a < 2; ++a) {
+                    length(
+                        fmt::format("{}.centre_{}", key, kAxes[a]),
+                        fmt::format("Centre {}", kAxesUpper[a]), -big, big,
+                        [pattern, a](const Setup& s) { return pattern(s).centre[a]; },
+                        [pattern, a](Setup& s, double v) { pattern(s).centre[a] = v; });
+                }
+            }
+        }
+    }
+    return out;
+}
+
+/// A setup field's stored value as shown, and back.
+std::optional<double> shownValue(const SetupAccess& a, const Setup& s, LengthUnit unit) {
+    const std::optional<double> stored = a.get(s);
+    if (!stored) {
+        return std::nullopt;
+    }
+    return a.field.quantity == FieldQuantity::Length ? fromMm(*stored, unit) : *stored;
+}
+
+double storedValue(const SetupField& f, double shown, LengthUnit unit) {
+    switch (f.quantity) {
+    case FieldQuantity::Length:
+        return toMm(shown, unit);
+    case FieldQuantity::Integer:
+        return static_cast<double>(std::llround(shown));
+    default:
+        return shown;
+    }
+}
+
+/// Every name a setup field can have as a variable (isBuiltinVariable).
+const std::set<std::string, std::less<>>& setupVariableNames() {
+    static const std::set<std::string, std::less<>> names = [] {
+        std::set<std::string, std::less<>> out{"stock_width",
+                                               "stock_length",
+                                               "stock_height",
+                                               "stock_diameter",
+                                               "stock_inner_diameter",
+                                               "stock_offset_side",
+                                               "stock_offset_top",
+                                               "stock_offset_bottom",
+                                               "stock_round_to",
+                                               "fixture_clearance",
+                                               "tailstock_tip_z",
+                                               "tailstock_centre_diameter",
+                                               "tailstock_quill_diameter",
+                                               "tailstock_quill_length",
+                                               "steady_rest_z",
+                                               "steady_rest_width",
+                                               "steady_rest_grip_diameter",
+                                               "steady_rest_outer_diameter",
+                                               "workholding_opening",
+                                               "workholding_shift",
+                                               "workholding_stop_offset",
+                                               "workholding_grip_depth",
+                                               "part_length",
+                                               "part_diameter"};
+        for (const char* a : kAxes) {
+            for (const char* stem : {"stock_position_", "wcs_offset_", "wcs_origin_",
+                                     "placement_offset_", "part_size_", "part_min_", "part_max_"}) {
+                out.insert(std::string(stem) + a);
+            }
+        }
+        return out;
+    }();
+    return names;
+}
+
+/// The part's variables in a setup: measured along its WCS axes from its WCS origin; on a lathe
+/// also its length and diameter. Then the project scope's.
+std::vector<FormulaVariable> setupOuterVariables(const Project& project, const Setup& setup,
+                                                 const FormulaGeometry& g) {
+    std::vector<FormulaVariable> out;
+    const LengthUnit unit = project.displayUnit;
+    std::optional<geom3d::Aabb3> box;
+    std::optional<double> radius;
+    std::string missing =
+        !setup.modelId ? "the setup has no part" : "the part's model is not loaded";
+    std::optional<Frame> wcs;
+    try {
+        wcs = setup.wcs.normalized();
+    } catch (const Error&) {
+        missing = "the setup's WCS axes are not valid";
+    }
+    if (setup.modelId && wcs && g.bounds) {
+        Mat3 axes;
+        axes.col(0) = wcs->xAxis;
+        axes.col(1) = wcs->yAxis();
+        axes.col(2) = wcs->zAxis;
+        box = g.bounds(*setup.modelId, axes);
+        if (box && !box->isEmpty()) {
+            const Vec3 origin = axes.transpose() * wcs->origin;
+            box->min -= origin;
+            box->max -= origin;
+        } else {
+            box.reset();
+        }
+        if (box && g.radius) {
+            radius = g.radius(*setup.modelId, wcs->origin, wcs->zAxis);
+        }
+    }
+    addBoxVariables(out, "part", "The part in the setup's WCS", box, unit, missing);
+    const machine::Machine* m = findMachineFor(project, setup);
+    if (m && m->isLathe()) {
+        out.push_back(lengthVariable(
+            "part_length", "The part's length along the spindle (WCS Z)",
+            box ? std::optional(fromMm(box->size().z(), unit)) : std::nullopt, missing));
+        out.push_back(lengthVariable(
+            "part_diameter", "The part's largest diameter about the spindle axis",
+            radius ? std::optional(fromMm(2.0 * *radius, unit)) : std::nullopt, missing));
+    }
+    for (FormulaVariable& v : projectScopeVariables(project, g)) {
+        if (std::none_of(out.begin(), out.end(),
+                         [&](const FormulaVariable& o) { return o.name == v.name; })) {
+            out.push_back(std::move(v));
+        }
+    }
+    return out;
+}
+
+/// Evaluates a setup's formulas in dependency order, storing each value in `setup`.
+class SetupEvaluator {
+public:
+    SetupEvaluator(const Project& project, Setup& setup, const FormulaGeometry& geometry)
+        : setup_(setup), unit_(project.displayUnit), access_(setupAccess(setup, unit_)),
+          outer_(setupOuterVariables(project, setup, geometry)) {}
+
+    /// Removes the formulas of fields the setup does not have, then evaluates the others.
+    std::vector<FormulaProblem> run(bool* changed) {
+        std::erase_if(setup_.formulas, [&](const auto& f) { return !find(f.first); });
+        for (const SetupAccess& a : access_) {
+            if (setup_.formulas.contains(a.field.key)) {
+                (void)evaluate(a, changed);
+            }
+        }
+        return std::move(problems_);
+    }
+
+private:
+    enum class State { Pending, Running, Done, Failed };
+
+    const SetupAccess* find(std::string_view key) const {
+        const auto it = std::find_if(access_.begin(), access_.end(),
+                                     [&](const SetupAccess& a) { return a.field.key == key; });
+        return it == access_.end() ? nullptr : &*it;
+    }
+
+    double lookup(std::string_view name, const SetupAccess& asking, bool* changed) {
+        if (const SetupAccess* a = find(name)) {
+            if (setup_.formulas.contains(a->field.key)) {
+                const State s = state_[a->field.key];
+                if (s == State::Running) {
+                    throw Error(ErrorCode::InvalidArgument,
+                                a == &asking ? fmt::format("#{} is this field itself", name)
+                                             : fmt::format("#{} depends on this field: a cycle "
+                                                           "through {}",
+                                                           name, a->field.label));
+                }
+                if (!evaluate(*a, changed)) {
+                    throw Error(ErrorCode::InvalidArgument,
+                                fmt::format("#{} has no value: the formula of {} cannot be "
+                                            "evaluated",
+                                            name, a->field.label));
+                }
+            }
+            if (const auto v = shownValue(*a, setup_, unit_)) {
+                return *v;
+            }
+            throw Error(ErrorCode::InvalidArgument, fmt::format("#{} has no value", name));
+        }
+        return tooling::variableValue(outer_, name);
+    }
+
+    bool evaluate(const SetupAccess& a, bool* changed) {
+        State& s = state_[a.field.key];
+        if (s == State::Done || s == State::Failed) {
+            return s == State::Done;
+        }
+        s = State::Running;
+        const SetupField& f = a.field;
+        const std::string& text = setup_.formulas.at(f.key);
+        FormulaProblem problem{f.key, f.label, text, {}, 0};
+        try {
+            const Formula formula(text);
+            const double raw =
+                formula.evaluate([&](std::string_view name) { return lookup(name, a, changed); },
+                                 tooling::lengthConstants(unit_));
+            const double value = roundToDecimals(raw, f.decimals);
+            if (value < f.min - 1e-9 || value > f.max + 1e-9) {
+                throw Error(ErrorCode::InvalidArgument,
+                            fmt::format("{} is outside the field's range ({} to {})", number(value),
+                                        number(f.min), number(f.max)));
+            }
+            const double stored = storedValue(f, value, unit_);
+            const std::optional<double> was = a.get(setup_);
+            if (changed && (!was || std::abs(*was - stored) > 1e-12)) {
+                *changed = true;
+            }
+            a.set(setup_, stored);
+            state_[f.key] = State::Done;
+            return true;
+        } catch (const FormulaError& e) {
+            problem.message = e.what();
+            problem.position = e.position();
+        } catch (const Error& e) {
+            problem.message = e.what();
+        }
+        state_[f.key] = State::Failed;
+        problems_.push_back(std::move(problem));
+        return false;
+    }
+
+    Setup& setup_;
+    LengthUnit unit_;
+    std::vector<SetupAccess> access_;
+    std::vector<FormulaVariable> outer_;
+    std::map<std::string, State, std::less<>> state_;
+    std::vector<FormulaProblem> problems_;
+};
+
+std::string lowerName(std::string_view name) {
+    std::string out(name);
+    for (char& c : out) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 bool isVariableName(std::string_view name) noexcept {
@@ -583,7 +1317,8 @@ bool isBuiltinVariable(std::string_view name) {
         }
     }
     if (std::find(std::begin(kCuttingNames), std::end(kCuttingNames), name) !=
-        std::end(kCuttingNames)) {
+            std::end(kCuttingNames) ||
+        setupVariableNames().contains(name)) {
         return true;
     }
     for (const strategies::StrategyInfo& info : strategies::strategies()) {
@@ -651,15 +1386,73 @@ std::optional<double> projectVariableValue(std::string_view text, LengthUnit uni
     }
 }
 
-std::vector<FormulaVariable> projectVariables(const Project& project) {
+std::vector<FormulaVariable> projectVariables(const Project& project,
+                                              const FormulaGeometry& geometry) {
+    const VariableEvaluator evaluated(project, geometry);
+    std::vector<FormulaVariable> all = evaluated.variables();
     std::vector<FormulaVariable> out;
     for (const ProjectVariable& pv : project.variables) {
-        FormulaVariable v{pv.name, {}, FieldQuantity::Number, std::nullopt, {}};
-        v.value = projectVariableValue(pv.value, project.displayUnit);
-        if (!v.value) {
-            v.missing = fmt::format("'{}' is not a number", pv.value);
+        const auto it = std::find_if(all.begin(), all.end(),
+                                     [&](const FormulaVariable& v) { return v.name == pv.name; });
+        if (it != all.end()) {
+            out.push_back(*it);
+        } else {
+            // Hidden by a built-in of the same name: its value as it reads, for the lists.
+            FormulaVariable v{pv.name,
+                              {},
+                              FieldQuantity::Number,
+                              projectVariableValue(pv.value, project.displayUnit),
+                              {}};
+            if (!v.value) {
+                v.missing = fmt::format("'{}' is not a number", pv.value);
+            }
+            out.push_back(std::move(v));
         }
-        out.push_back(std::move(v));
+    }
+    return out;
+}
+
+std::vector<FormulaProblem> variableFormulaProblems(const Project& project,
+                                                    const FormulaGeometry& geometry) {
+    return VariableEvaluator(project, geometry).problems();
+}
+
+std::vector<FormulaVariable> projectScopeVariables(const Project& project,
+                                                   const FormulaGeometry& geometry) {
+    return VariableEvaluator(project, geometry).variables();
+}
+
+std::vector<std::pair<Uuid, std::string>> modelVariableNames(const Project& project) {
+    std::vector<std::pair<Uuid, std::string>> out;
+    std::map<std::string, int> seen;
+    for (const ModelEntry& m : project.models) {
+        std::string stem = lowerName(m.name);
+        for (const char* ext : {".step", ".stp"}) {
+            const std::string_view e(ext);
+            if (stem.size() > e.size() && stem.ends_with(e)) {
+                stem.erase(stem.size() - e.size());
+            }
+        }
+        std::string name;
+        for (const char c : stem) {
+            const bool keep = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+            if (keep) {
+                name += c;
+            } else if (!name.empty() && name.back() != '_') {
+                name += '_';
+            }
+        }
+        while (!name.empty() && name.back() == '_') {
+            name.pop_back();
+        }
+        if (name.empty() || (name.front() >= '0' && name.front() <= '9')) {
+            name = "model_" + name;
+            if (name.back() == '_') {
+                name.pop_back();
+            }
+        }
+        const int n = ++seen[name];
+        out.emplace_back(m.id, n == 1 ? name : fmt::format("{}_{}", name, n));
     }
     return out;
 }
@@ -672,14 +1465,13 @@ std::string checkProjectVariableName(const Project& project, std::string_view na
                                 "digits and '_'",
                                 name));
     }
-    std::string lower(name);
-    for (char& c : lower) {
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-    }
+    const std::string lower = lowerName(name);
     if (isBuiltinVariable(lower)) {
         throw Error(ErrorCode::InvalidArgument, fmt::format("#{} is a built-in variable", lower));
+    }
+    if (isModelVariable(project, lower)) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("#{} is a variable of one of the project's models", lower));
     }
     for (const ProjectVariable& v : project.variables) {
         if (v.name == lower && v.name != renaming) {
@@ -729,11 +1521,74 @@ std::optional<double> operationFieldValue(const Project& project, const Operatio
     return fieldValue(contextOf(project, op), op, field, project.displayUnit);
 }
 
-std::vector<FormulaVariable> operationVariables(const Project& project, const Operation& op) {
-    return variablesOf(contextOf(project, op), op, project.displayUnit);
+std::vector<FormulaVariable> operationVariables(const Project& project, const Operation& op,
+                                                const FormulaGeometry& geometry) {
+    return variablesOf(contextOf(project, op, &geometry), op, project.displayUnit);
 }
 
-std::vector<ProjectFormulaProblem> applyFormulas(Project& project) {
+std::vector<SetupField> setupFormulaFields(const Project& project, const Setup& setup) {
+    std::vector<SetupField> out;
+    for (SetupAccess& a : setupAccess(setup, project.displayUnit)) {
+        out.push_back(std::move(a.field));
+    }
+    return out;
+}
+
+std::optional<SetupField> findSetupField(const Project& project, const Setup& setup,
+                                         std::string_view key) {
+    for (SetupField& f : setupFormulaFields(project, setup)) {
+        if (f.key == key) {
+            return std::move(f);
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<double> setupFieldValue(const Project& project, const Setup& setup,
+                                      const SetupField& field) {
+    for (const SetupAccess& a : setupAccess(setup, project.displayUnit)) {
+        if (a.field.key == field.key) {
+            return shownValue(a, setup, project.displayUnit);
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<FormulaVariable> setupVariables(const Project& project, const Setup& setup,
+                                            const FormulaGeometry& geometry) {
+    std::vector<FormulaVariable> out;
+    for (const SetupAccess& a : setupAccess(setup, project.displayUnit)) {
+        if (!isVariableName(a.field.key)) {
+            continue; // a turret tool's, a folder's: named by its item
+        }
+        FormulaVariable v{a.field.key,
+                          a.field.label,
+                          a.field.quantity,
+                          shownValue(a, setup, project.displayUnit),
+                          {}};
+        if (!v.value) {
+            v.missing = "the setup does not have it";
+        }
+        out.push_back(std::move(v));
+    }
+    for (FormulaVariable& v : setupOuterVariables(project, setup, geometry)) {
+        if (std::none_of(out.begin(), out.end(),
+                         [&](const FormulaVariable& o) { return o.name == v.name; })) {
+            out.push_back(std::move(v));
+        }
+    }
+    return out;
+}
+
+FormulaGeometry formulaGeometry(const Document& doc) {
+    return {[&doc](const Uuid& id, const Mat3& axes) { return doc.modelBounds(id, axes); },
+            [&doc](const Uuid& id, const Vec3& point, const Vec3& direction) {
+                return doc.modelRadius(id, point, direction);
+            }};
+}
+
+std::vector<ProjectFormulaProblem> applyFormulas(Project& project, const FormulaGeometry& geometry,
+                                                 bool* setupsChanged) {
     std::vector<ProjectFormulaProblem> out;
     for (tooling::Tool& tool : project.tools.tools) {
         for (tooling::CuttingPreset& preset : tool.presets) {
@@ -741,18 +1596,46 @@ std::vector<ProjectFormulaProblem> applyFormulas(Project& project) {
                 continue;
             }
             for (FormulaProblem& p : tooling::presetFormulaProblems(tool, preset)) {
-                out.push_back({std::nullopt, tool.id, preset.id, std::move(p)});
+                out.push_back({std::nullopt, tool.id, preset.id, std::move(p), std::nullopt});
             }
         }
         (void)tooling::applyPresetFormulas(tool);
+    }
+    // The project variables, which the setups and operations see (DL-0126).
+    if (std::any_of(project.variables.begin(), project.variables.end(),
+                    [](const ProjectVariable& v) { return !v.formula.empty(); })) {
+        const VariableEvaluator evaluated(project, geometry);
+        std::vector<std::string> values;
+        for (std::size_t i = 0; i < project.variables.size(); ++i) {
+            const std::optional<double> v = evaluated.computed(i);
+            values.push_back(v ? number(*v) : project.variables[i].value);
+        }
+        for (const FormulaProblem& p : evaluated.problems()) {
+            out.push_back({std::nullopt, std::nullopt, std::nullopt, p, std::nullopt});
+        }
+        for (std::size_t i = 0; i < project.variables.size(); ++i) {
+            project.variables[i].value = std::move(values[i]);
+        }
+    }
+    bool changed = false;
+    for (Setup& setup : project.setups) {
+        if (setup.formulas.empty()) {
+            continue;
+        }
+        for (FormulaProblem& p : SetupEvaluator(project, setup, geometry).run(&changed)) {
+            out.push_back({std::nullopt, std::nullopt, std::nullopt, std::move(p), setup.id});
+        }
+    }
+    if (setupsChanged) {
+        *setupsChanged = changed;
     }
     for (Setup& setup : project.setups) {
         for (Operation& op : setup.operations) {
             if (op.formulas.empty()) {
                 continue;
             }
-            for (FormulaProblem& p : OperationEvaluator(project, op).run()) {
-                out.push_back({op.id, std::nullopt, std::nullopt, std::move(p)});
+            for (FormulaProblem& p : OperationEvaluator(project, op, geometry).run()) {
+                out.push_back({op.id, std::nullopt, std::nullopt, std::move(p), std::nullopt});
             }
         }
     }
@@ -760,7 +1643,9 @@ std::vector<ProjectFormulaProblem> applyFormulas(Project& project) {
 }
 
 std::vector<FormulaProblem> operationFormulaProblems(const Project& project, const Operation& op,
-                                                     bool withPreset) {
+                                                     bool withPreset,
+                                                     const FormulaGeometry& geometry,
+                                                     const Setup* setup) {
     std::vector<FormulaProblem> out;
     const Context c = contextOf(project, op);
     if (withPreset && c.tool && c.preset) {
@@ -773,15 +1658,63 @@ std::vector<FormulaProblem> operationFormulaProblems(const Project& project, con
     }
     if (!op.formulas.empty()) {
         Operation copy = op;
-        std::vector<FormulaProblem> own = OperationEvaluator(project, copy).run();
+        std::vector<FormulaProblem> own = OperationEvaluator(project, copy, geometry, setup).run();
         out.insert(out.end(), std::make_move_iterator(own.begin()),
                    std::make_move_iterator(own.end()));
     }
     return out;
 }
 
-void checkFormulas(const Project& project, const Operation& op) {
-    const std::vector<FormulaProblem> problems = operationFormulaProblems(project, op);
+std::vector<FormulaProblem> setupFormulaProblems(const Project& project, const Setup& setup,
+                                                 const FormulaGeometry& geometry, bool settled) {
+    if (setup.formulas.empty()) {
+        return {};
+    }
+    Setup copy = setup;
+    std::vector<FormulaProblem> out = SetupEvaluator(project, copy, geometry).run(nullptr);
+    if (!settled) {
+        return out;
+    }
+    // A value its formula does not give again has not settled: it moves the WCS origin its
+    // formula measures from (DL-0126).
+    for (const SetupAccess& a : setupAccess(setup, project.displayUnit)) {
+        const auto formula = setup.formulas.find(a.field.key);
+        if (formula == setup.formulas.end() ||
+            std::any_of(out.begin(), out.end(),
+                        [&](const FormulaProblem& p) { return p.field == a.field.key; })) {
+            continue;
+        }
+        const std::optional<double> stored = shownValue(a, setup, project.displayUnit);
+        const std::optional<double> again = shownValue(a, copy, project.displayUnit);
+        if (stored && again &&
+            std::abs(*stored - *again) > 1e-9 * std::max(1.0, std::abs(*stored))) {
+            out.push_back({a.field.key, a.field.label, formula->second,
+                           fmt::format("its value does not settle ({} then {}): it depends on the "
+                                       "WCS origin, which depends on it",
+                                       number(*stored), number(*again)),
+                           0});
+        }
+    }
+    return out;
+}
+
+void checkFormulas(const Project& project, const Operation& op, const FormulaGeometry& geometry) {
+    const Setup* setup = nullptr;
+    (void)project.findOperation(op.id, &setup);
+    if (setup) {
+        const std::vector<FormulaProblem> problems =
+            setupFormulaProblems(project, *setup, geometry);
+        if (!problems.empty()) {
+            const FormulaProblem& p = problems.front();
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the formula of {} in setup '{}' cannot be evaluated: {} (at "
+                                    "character {} of '{}'); correct it or type a value",
+                                    p.label.empty() ? p.field : p.label, setup->name, p.message,
+                                    p.position + 1, p.formula));
+        }
+    }
+    const std::vector<FormulaProblem> problems =
+        operationFormulaProblems(project, op, true, geometry);
     if (problems.empty()) {
         return;
     }

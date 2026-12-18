@@ -837,6 +837,9 @@ Json setupJson(const Setup& s) {
     if (!s.postOptions.empty()) {
         j["post_options"] = s.postOptions;
     }
+    if (!s.formulas.empty()) {
+        j["formulas"] = s.formulas;
+    }
     return j;
 }
 
@@ -1015,6 +1018,9 @@ Setup setupFrom(const Json& j) {
         s.post = PostChoice{pj.at("id").get<std::string>(), pj.value("source", "") == "project"};
     }
     s.postOptions = j.value("post_options", Json::object());
+    if (j.contains("formulas")) {
+        s.formulas = j.at("formulas").get<std::map<std::string, std::string>>();
+    }
     for (const Json& op : j.value("operations", Json::array())) {
         s.operations.push_back(operationFrom(op));
     }
@@ -1673,7 +1679,11 @@ Json toJson(const Project& project) {
     if (!project.variables.empty()) {
         Json variables = Json::array();
         for (const ProjectVariable& v : project.variables) {
-            variables.push_back({{"name", v.name}, {"value", v.value}});
+            Json vj{{"name", v.name}, {"value", v.value}};
+            if (!v.formula.empty()) {
+                vj["formula"] = v.formula;
+            }
+            variables.push_back(std::move(vj));
         }
         doc["variables"] = std::move(variables);
     }
@@ -1758,7 +1768,8 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
                             fmt::format("{}: variable '{}' is not a name or is there twice",
                                         sourceName, name));
             }
-            p.variables.push_back({name, v.at("value").get<std::string>()});
+            p.variables.push_back(
+                {name, v.at("value").get<std::string>(), v.value("formula", std::string())});
         }
         adoptStepParameters(p);
         adoptStepDowns(p);

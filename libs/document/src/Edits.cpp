@@ -785,7 +785,8 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
         applyFormulaArgs(p, op, args.at("formulas"), command);
         // A formula given must give its field a value (a cycle, an unknown variable or one
         // without a value is refused); one an input breaks later is the field's problem.
-        for (const tooling::FormulaProblem& problem : operationFormulaProblems(p, op)) {
+        for (const tooling::FormulaProblem& problem :
+             operationFormulaProblems(p, op, true, formulaGeometry(doc), &setup)) {
             const Json& formulas = args.at("formulas");
             if (formulas.contains(problem.field) && !formulas.at(problem.field).is_null()) {
                 refuse(command, "/formulas/" + problem.field, problem.text());
@@ -1283,6 +1284,32 @@ std::string variableValueArg(const Project& p, const Json& value, std::string_vi
     return text;
 }
 
+/// Gives `v` the formula, refused unless it can be evaluated with the project's variables (`v` in
+/// place of the variable at `index`, or added).
+void checkVariableFormula(const Document& doc, ProjectVariable& v, const std::string& formula,
+                          std::string_view command,
+                          std::size_t index = static_cast<std::size_t>(-1)) {
+    try {
+        (void)Formula(formula);
+    } catch (const FormulaError& e) {
+        refuse(command, "/formula",
+               fmt::format("{} (at character {} of '{}')", e.what(), e.position() + 1, formula));
+    }
+    v.formula = formula;
+    Project probe = doc.project();
+    if (index < probe.variables.size()) {
+        probe.variables[index] = v;
+    } else {
+        probe.variables.push_back(v);
+    }
+    for (const tooling::FormulaProblem& problem :
+         variableFormulaProblems(probe, formulaGeometry(doc))) {
+        if (problem.field == v.name) {
+            refuse(command, "/formula", problem.text());
+        }
+    }
+}
+
 std::string variableNameArg(const Project& p, const Json& value, std::string_view command,
                             std::string_view path, std::string_view renaming = {}) {
     std::string name = value.get<std::string>();
@@ -1301,8 +1328,17 @@ std::string variableNameArg(const Project& p, const Json& value, std::string_vie
 Json variableAdd(Document& doc, const Json& args) {
     constexpr std::string_view command = "variable.add";
     const Project& p = doc.project();
-    ProjectVariable v{variableNameArg(p, args.at("name"), command, "/name"),
-                      variableValueArg(p, args.at("value"), command, "/value")};
+    ProjectVariable v{variableNameArg(p, args.at("name"), command, "/name"), {}, {}};
+    const std::string formula = args.value("formula", std::string());
+    if (args.contains("value")) {
+        v.value = variableValueArg(p, args.at("value"), command, "/value");
+    } else if (formula.empty()) {
+        refuse(command, "/value", "give a value or a formula");
+    }
+    if (!formula.empty()) {
+        v.value = "0"; // what it computes, once it is there
+        checkVariableFormula(doc, v, formula, command);
+    }
     DocumentEditor::modify(doc, "Add variable #" + v.name,
                            [&](Project& pr) { pr.variables.push_back(v); });
     return queries::variableList(doc, Json::object());
@@ -1312,8 +1348,8 @@ Json variableSet(Document& doc, const Json& args) {
     constexpr std::string_view command = "variable.set";
     const Project& p = doc.project();
     const std::size_t index = findVariableArg(p, args.at("variable"), command, "/variable");
-    if (!args.contains("name") && !args.contains("value")) {
-        refuse(command, "/value", "give name or value");
+    if (!args.contains("name") && !args.contains("value") && !args.contains("formula")) {
+        refuse(command, "/value", "give name, value or formula");
     }
     ProjectVariable v = p.variables[index];
     const std::string was = v.name;
@@ -1322,6 +1358,13 @@ Json variableSet(Document& doc, const Json& args) {
     }
     if (args.contains("value")) {
         v.value = variableValueArg(p, args.at("value"), command, "/value");
+        v.formula.clear(); // a value replaces the formula
+    }
+    if (args.contains("formula")) {
+        v.formula.clear();
+        if (const std::string formula = args.at("formula").get<std::string>(); !formula.empty()) {
+            checkVariableFormula(doc, v, formula, command, index);
+        }
     }
     // A formula with the old name keeps it: it is its field's problem, not rewritten.
     DocumentEditor::modify(doc, "Edit variable #" + was,
@@ -1632,6 +1675,55 @@ Json modelSet(Document& doc, const Json& args) {
 
 namespace {
 
+/// The setup's formulas after a setup.set (DL-0126): a value given for a field with a formula
+/// replaces the formula unless the formula is given too; a formula given must be of a field the
+/// setup has and give it a value.
+void applySetupFormulaArgs(const Document& doc, const Setup& was, Setup& next, const Json& given,
+                           std::string_view command, std::string_view path) {
+    const Project& p = doc.project();
+    const auto isGiven = [&](const std::string& key) {
+        return given.is_object() && given.contains(key);
+    };
+    for (auto it = next.formulas.begin(); it != next.formulas.end();) {
+        const auto before = findSetupField(p, was, it->first);
+        const auto after = findSetupField(p, next, it->first);
+        const bool replaced = !isGiven(it->first) && before && after &&
+                              setupFieldValue(p, was, *before) != setupFieldValue(p, next, *after);
+        it = replaced ? next.formulas.erase(it) : std::next(it);
+    }
+    if (!given.is_object()) {
+        return;
+    }
+    for (const auto& [key, value] : given.items()) {
+        if (value.is_null()) {
+            continue;
+        }
+        const std::string at = fmt::format("{}/{}", path, key);
+        if (!findSetupField(p, next, key)) {
+            std::string known;
+            for (const SetupField& f : setupFormulaFields(p, next)) {
+                known += known.empty() ? f.key : ", " + f.key;
+            }
+            refuse(command, at, fmt::format("the setup has no field '{}' (it has {})", key, known));
+        }
+        const std::string text = value.get<std::string>();
+        try {
+            (void)Formula(text);
+        } catch (const FormulaError& e) {
+            refuse(command, at,
+                   fmt::format("{} (at character {} of '{}')", e.what(), e.position() + 1, text));
+        }
+    }
+    Project probe = p;
+    *probe.findSetup(next.id) = next;
+    for (const tooling::FormulaProblem& problem :
+         setupFormulaProblems(probe, next, formulaGeometry(doc), false)) {
+        if (given.contains(problem.field) && !given.at(problem.field).is_null()) {
+            refuse(command, fmt::format("{}/{}", path, problem.field), problem.text());
+        }
+    }
+}
+
 /// setup.set, and setup.stock (its stock alone) under its own name in errors.
 Json setSetup(Document& doc, const Json& args, std::string_view command) {
     const Project& p = doc.project();
@@ -1665,8 +1757,12 @@ Json setSetup(Document& doc, const Json& args, std::string_view command) {
     if (args.contains("stock")) {
         patch["stock"] = args.at("stock");
     }
-    const Setup next =
-        patchedSetup(setup, patch, command, args.contains("fields") ? "/fields" : "");
+    if (args.contains("formulas")) {
+        patch["formulas"] = args.at("formulas");
+    }
+    Setup next = patchedSetup(setup, patch, command, args.contains("fields") ? "/fields" : "");
+    applySetupFormulaArgs(doc, setup, next, patch.value("formulas", Json::object()), command,
+                          args.contains("formulas") ? "/formulas" : "/fields/formulas");
     if (next.machine != setup.machine) {
         Project probe = p;
         *probe.findSetup(id) = next;

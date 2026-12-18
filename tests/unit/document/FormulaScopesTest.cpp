@@ -1,0 +1,189 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Formulas by scope (issue #311, DL-0126): project variables see the part and the models, a
+// setup's fields see the part in its frame and the project's variables, an operation sees its
+// setup's fields too. Results are stored as values; a formula that cannot be evaluated blocks
+// generation and names the field.
+
+#include "DocumentProbe.hpp"
+#include "FixtureSpecs.hpp"
+
+#include <ocam/document/Commands.hpp>
+#include <ocam/document/Document.hpp>
+#include <ocam/document/Formulas.hpp>
+#include <ocam/document/ProjectIo.hpp>
+#include <ocam/foundation/Error.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <algorithm>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+using namespace ocam;
+using namespace ocam::document;
+namespace cmd = ocam::document::commands;
+namespace hl = ocam::fixtures::hole_levels;
+using Catch::Matchers::WithinAbs;
+
+namespace {
+
+/// hole_levels.step (80 x 40 x 20) with a setup on it, a 6 mm drill and a drilling "Drill".
+struct ScopeProject {
+    Document doc;
+    Uuid setupId;
+
+    ScopeProject() {
+        CancelToken cancel;
+        NullProgress progress;
+        const Uuid modelId = ::ocam::test::edit(doc).importModel(
+            std::filesystem::path(OCAM_FIXTURE_DIR) / "hole_levels.step", cancel, progress);
+        setupId = ::ocam::test::edit(doc).addSetup(modelId);
+        (void)cmd::run(doc, "tool.add", Json{{"type", "drill"}, {"diameter", 6.0}});
+        (void)cmd::run(doc, "operation.add",
+                       Json{{"setup", setupId.toString()},
+                            {"type", "drill"},
+                            {"name", "Drill"},
+                            {"tool", "T1"}});
+    }
+
+    const Setup& setup() const { return *doc.project().findSetup(setupId); }
+    const Operation& drill() const { return setup().operations.front(); }
+    double dwell() const { return drill().parameters.at("dwell").get<double>(); }
+    const ProjectVariable& variable(const std::string& name) const {
+        const auto& vs = doc.project().variables;
+        return *std::find_if(vs.begin(), vs.end(),
+                             [&](const ProjectVariable& v) { return v.name == name; });
+    }
+};
+
+std::optional<double> valueOf(const std::vector<tooling::FormulaVariable>& vars,
+                              const std::string& name) {
+    for (const tooling::FormulaVariable& v : vars) {
+        if (v.name == name) {
+            return v.value;
+        }
+    }
+    return std::nullopt;
+}
+
+bool listed(const std::vector<tooling::FormulaVariable>& vars, const std::string& name) {
+    return std::any_of(vars.begin(), vars.end(),
+                       [&](const tooling::FormulaVariable& v) { return v.name == name; });
+}
+
+} // namespace
+
+TEST_CASE("each scope lists its own variables", "[document][formula][scopes]") {
+    ScopeProject f;
+    const FormulaGeometry geometry = formulaGeometry(f.doc);
+    const Project& p = f.doc.project();
+
+    const auto project = projectScopeVariables(p, geometry);
+    CHECK_THAT(valueOf(project, "part_size_x").value_or(-1), WithinAbs(hl::kLength, 1e-6));
+    CHECK_THAT(valueOf(project, "part_size_y").value_or(-1), WithinAbs(hl::kWidth, 1e-6));
+    CHECK_THAT(valueOf(project, "hole_levels_size_x").value_or(-1), WithinAbs(hl::kLength, 1e-6));
+    CHECK_FALSE(listed(project, "stock_offset_side"));
+    CHECK_FALSE(listed(project, "tool_diameter"));
+
+    const auto setup = setupVariables(p, f.setup(), geometry);
+    CHECK(listed(setup, "stock_offset_side"));
+    CHECK(listed(setup, "part_size_z"));
+    CHECK_FALSE(listed(setup, "tool_diameter"));
+
+    const auto op = operationVariables(p, f.drill(), geometry);
+    CHECK(listed(op, "stock_offset_side"));
+    CHECK(listed(op, "tool_diameter"));
+}
+
+TEST_CASE("formulas follow from project variables through setups to operations",
+          "[document][formula][scopes]") {
+    ScopeProject f;
+    (void)cmd::run(f.doc, "variable.add",
+                   Json{{"name", "margin"}, {"formula", "#part_size_y / 20"}});
+    CHECK(f.variable("margin").formula == "#part_size_y / 20");
+    CHECK_THAT(std::stod(f.variable("margin").value), WithinAbs(hl::kWidth / 20, 1e-6));
+
+    (void)cmd::run(f.doc, "setup.set",
+                   Json{{"setup", f.setupId.toString()},
+                        {"formulas", {{"stock_offset_side", "#margin * 2"}}}});
+    CHECK_THAT(f.setup().stock.offsetSide, WithinAbs(4.0, 1e-9));
+    CHECK(f.setup().formulas.at("stock_offset_side") == "#margin * 2");
+
+    (void)cmd::run(f.doc, "operation.set",
+                   Json{{"operation", "Drill"}, {"formulas", {{"dwell", "#stock_offset_side"}}}});
+    CHECK_THAT(f.dwell(), WithinAbs(4.0, 1e-9));
+    CHECK_NOTHROW(checkFormulas(f.doc.project(), f.drill(), formulaGeometry(f.doc)));
+
+    // A new value at the top recomputes every scope below, in one undo step.
+    (void)cmd::run(f.doc, "variable.set", Json{{"variable", "margin"}, {"value", "3"}});
+    CHECK(f.variable("margin").formula.empty()); // a value replaces the formula
+    CHECK_THAT(f.setup().stock.offsetSide, WithinAbs(6.0, 1e-9));
+    CHECK_THAT(f.dwell(), WithinAbs(6.0, 1e-9));
+    f.doc.undo();
+    CHECK(f.variable("margin").formula == "#part_size_y / 20");
+    CHECK_THAT(f.setup().stock.offsetSide, WithinAbs(4.0, 1e-9));
+    CHECK_THAT(f.dwell(), WithinAbs(4.0, 1e-9));
+
+    // Saved and read back: the formulas and their values.
+    const Project loaded = projectFromJson(toJson(f.doc.project()));
+    const Setup& s = *loaded.findSetup(f.setupId);
+    CHECK(s.formulas.at("stock_offset_side") == "#margin * 2");
+    CHECK(loaded.variables.front().formula == "#part_size_y / 20");
+    CHECK_THAT(s.stock.offsetSide, WithinAbs(4.0, 1e-9));
+
+    // A value typed in the field replaces its formula.
+    Json fields = setupToJson(f.setup());
+    fields["stock"]["offset_side"] = 5.0;
+    (void)cmd::run(f.doc, "setup.set",
+                   Json{{"setup", f.setupId.toString()}, {"fields", {{"stock", fields["stock"]}}}});
+    CHECK(f.setup().formulas.count("stock_offset_side") == 0);
+    CHECK_THAT(f.setup().stock.offsetSide, WithinAbs(5.0, 1e-9));
+}
+
+TEST_CASE("formulas that cannot be evaluated are refused or block generation",
+          "[document][formula][scopes]") {
+    ScopeProject f;
+
+    // Refused at the command: an unknown name, a cycle between variables.
+    CHECK_THROWS_AS(cmd::run(f.doc, "setup.set",
+                             Json{{"setup", f.setupId.toString()},
+                                  {"formulas", {{"stock_offset_side", "#nothing"}}}}),
+                    Error);
+    CHECK_THROWS_AS(
+        cmd::run(f.doc, "setup.set",
+                 Json{{"setup", f.setupId.toString()}, {"formulas", {{"no_such_field", "1"}}}}),
+        Error);
+    (void)cmd::run(f.doc, "variable.add", Json{{"name", "a"}, {"value", "1"}});
+    (void)cmd::run(f.doc, "variable.add", Json{{"name", "b"}, {"formula", "#a + 1"}});
+    CHECK(f.variable("b").value == "2");
+    CHECK_THROWS_AS(cmd::run(f.doc, "variable.set", Json{{"variable", "a"}, {"formula", "#b"}}),
+                    Error);
+
+    // Made otherwise (a variable deleted): the problem names the field, generation refuses it,
+    // and the stored value stays as it was.
+    (void)cmd::run(
+        f.doc, "setup.set",
+        Json{{"setup", f.setupId.toString()}, {"formulas", {{"stock_offset_side", "#a * 3"}}}});
+    CHECK_THAT(f.setup().stock.offsetSide, WithinAbs(3.0, 1e-9));
+    (void)cmd::run(f.doc, "variable.remove", Json{{"variable", "a"}});
+    const FormulaGeometry geometry = formulaGeometry(f.doc);
+    const auto problems = setupFormulaProblems(f.doc.project(), f.setup(), geometry);
+    REQUIRE(problems.size() == 1);
+    CHECK(problems.front().field == "stock_offset_side");
+    CHECK_THAT(f.setup().stock.offsetSide, WithinAbs(3.0, 1e-9));
+    CHECK_THROWS_AS(checkFormulas(f.doc.project(), f.drill(), geometry), Error);
+    CHECK_FALSE(variableFormulaProblems(f.doc.project(), geometry).empty()); // b uses #a too
+}
+
+TEST_CASE("a cycle between project variables names each of them", "[document][formula][scopes]") {
+    Project p;
+    p.variables.push_back({"a", "0", "#b + 1"});
+    p.variables.push_back({"b", "0", "#a + 1"});
+    const auto problems = variableFormulaProblems(p);
+    CHECK(problems.size() == 2);
+}

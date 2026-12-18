@@ -59,6 +59,19 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Formulas in the setup's fields, with variables by scope** (#311). A setup's numeric
+  fields take a formula too: the stock's sizes, offsets and position, the WCS offsets, the
+  fixture clearance, the lathe supports, the turret's overhang and tips, and a pattern's counts,
+  spacings, centre and angle. A setup's formulas see the part in the setup's frame
+  (`#part_size_x`, `#part_min_z`, `#part_max_y`, and `#part_length`, `#part_diameter` on a
+  lathe) and the project's variables; an operation's see its setup's fields as well
+  (`#stock_length`, `#wcs_offset_z`). A project variable's value may be a formula of the part,
+  each model (`#bracket_size_x`) and the other variables. `#` lists exactly the variables of the
+  field's scope. Values are recomputed from the project's variables through the setups to the
+  operations when anything they use changes, a model reload included; a formula that cannot be
+  evaluated, or variables that use each other, is refused when generating, naming the field.
+  Agents and the CLI give `formulas` to `setup.set` and `formula` to `variable.add` and
+  `variable.set`
 - **Project variables for formulas** (#302). A project keeps its own variables, a name and a
   value each, that its operations' formulas use like the built-in ones (`#wall * 2`), listed by
   `#` with their values. Press Enter on a formula with a variable the project does not have, and

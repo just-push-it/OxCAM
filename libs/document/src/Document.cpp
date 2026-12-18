@@ -85,6 +85,7 @@ struct NotOriginInputs {
     std::string name;
     std::vector<Operation> operations;
     std::vector<OperationFolder> folders;
+    std::map<std::string, std::string> formulas; // their values are compared
     double clearanceHeight = 0.0;
     double retractHeight = 0.0;
     int workOffset = 0;
@@ -96,6 +97,7 @@ struct NotOriginInputs {
         std::swap(name, s.name);
         std::swap(operations, s.operations);
         std::swap(folders, s.folders);
+        std::swap(formulas, s.formulas);
         std::swap(clearanceHeight, s.clearanceHeight);
         std::swap(retractHeight, s.retractHeight);
         std::swap(workOffset, s.workOffset);
@@ -147,7 +149,7 @@ Document::Document(Project project)
     }
     keepLinkedWorkholdings(project_);
     keepStockAxes(project_);
-    (void)applyFormulas(project_);
+    (void)applyFormulas(project_, formulaGeometry(*this));
 }
 
 Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
@@ -208,7 +210,7 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
     // Files of earlier versions: the stock stays along the WCS axes it was saved with (DL-0103).
     keepStockAxes(doc.project_);
     // Formula values as they are now (issue #191): the same as saved unless an input changed.
-    (void)applyFormulas(doc.project_);
+    (void)applyFormulas(doc.project_, formulaGeometry(doc));
     // Files of earlier versions: a turning operation at a constant rpm gets the Spindle speed
     // it turned at, in its field and said here; none is made up where it cannot be told.
     for (const EarlierSpindleSpeed& e : earlierSpindleSpeeds(doc, cancel)) {
@@ -335,7 +337,23 @@ void Document::modify(const std::string& label, const std::function<void(Project
     keepLinkedWorkholdings(next, &project_);
     keepStockAxes(next, &project_);
     keepWcsOrigins(next);
+    // Values set by formulas follow what changed, in the same undo step (issue #191). A setup's
+    // value may move its WCS origin, which the part's sides in it are measured from: measured
+    // again until they settle (DL-0126); one that does not is its field's problem.
+    for (int pass = 0; pass < 4; ++pass) {
+        if (!applyFormulasTo(next)) {
+            break;
+        }
+        keepWcsOrigins(next);
+    }
     keepPlacementsInPlace(next);
+    // A placement kept in place may move from a value its formula gives: the formula's again.
+    if (std::any_of(next.setups.begin(), next.setups.end(), [](const Setup& s) {
+            return std::any_of(s.formulas.begin(), s.formulas.end(),
+                               [](const auto& f) { return f.first.starts_with("placement_"); });
+        })) {
+        (void)applyFormulasTo(next);
+    }
     // Each folder's operations follow one another (#194).
     for (Setup& setup : next.setups) {
         if (const Setup* was = project_.findSetup(setup.id)) {
@@ -343,8 +361,6 @@ void Document::modify(const std::string& label, const std::function<void(Project
         }
         normalizeFolders(setup);
     }
-    // Values set by formulas follow what changed, in the same undo step (issue #191).
-    (void)applyFormulas(next);
     if (next == project_) {
         return;
     }
@@ -444,6 +460,20 @@ void Document::keepWcsOrigins(Project& next) {
             next.setups[i].wcs.origin = *origin;
         }
     }
+}
+
+bool Document::applyFormulasTo(Project& next) {
+    // Measured on the project being made, as keepWcsOrigins does.
+    bool changed = false;
+    std::swap(project_, next);
+    try {
+        (void)applyFormulas(project_, formulaGeometry(*this), &changed);
+    } catch (...) {
+        std::swap(project_, next);
+        throw;
+    }
+    std::swap(project_, next);
+    return changed;
 }
 
 void Document::keepPlacementsInPlace(Project& next) {

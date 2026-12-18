@@ -110,6 +110,11 @@ public:
     /// lists the variables with their values.
     void enableFormulas(FieldFormula formula);
     bool hasFormula() const { return !formula_.formula.isEmpty(); }
+    /// Shows the value without zeros after its last digit ("0.2" with 6 decimals), as a plain
+    /// number reads.
+    void setTrailingZeros(bool shown) { trailingZeros_ = shown; }
+    /// Takes what is typed in the field now, as leaving it does (a formula from the event loop).
+    void commitTyped();
     const FieldFormula& fieldFormula() const { return formula_; }
 
     QValidator::State validate(QString& text, int& pos) const override;
@@ -145,6 +150,7 @@ private:
     /// Focused with a click: the number is selected when the button is released.
     bool selectOnRelease_ = false;
     bool formulas_ = false;
+    bool trailingZeros_ = true;
     FieldFormula formula_;
     bool asking_ = false; ///< A new variable's value is being asked for.
     QCompleter* completer_ = nullptr;

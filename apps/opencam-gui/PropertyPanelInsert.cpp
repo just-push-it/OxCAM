@@ -8,6 +8,7 @@
 #include "SnippetLibrary.hpp"
 #include "SnippetLibraryDialog.hpp"
 #include "Translations.hpp"
+#include "Units.hpp"
 
 #include <ocam/document/Document.hpp>
 #include <ocam/document/Snippets.hpp>
@@ -68,6 +69,13 @@ void PropertyPanel::commitTyping() {
     // A cell being typed in a list (the project's variables) keeps its text as leaving it does:
     // its editor is on the list's viewport.
     QWidget* focus = QApplication::focusWidget();
+    // A field of a value (a project variable's, in the list's cell) takes it as leaving it does.
+    for (QWidget* w = focus; w && isAncestorOf(w); w = w->parentWidget()) {
+        if (auto* field = qobject_cast<UnitSpinBox*>(w)) {
+            field->commitTyped();
+            return;
+        }
+    }
     QWidget* viewport = focus ? focus->parentWidget() : nullptr;
     if (auto* view =
             qobject_cast<QAbstractItemView*>(viewport ? viewport->parentWidget() : nullptr);

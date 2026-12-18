@@ -248,7 +248,23 @@ QString UnitSpinBox::unitSuffix() const {
 }
 
 QString UnitSpinBox::textFromValue(double value) const {
-    return QDoubleSpinBox::textFromValue(value) + unitSuffix();
+    QString number = QDoubleSpinBox::textFromValue(value);
+    const QString point = locale().decimalPoint();
+    if (!trailingZeros_ && number.contains(point)) {
+        while (number.endsWith(u'0')) {
+            number.chop(1);
+        }
+        if (number.endsWith(point)) {
+            number.chop(point.size());
+        }
+    }
+    return number + unitSuffix();
+}
+
+void UnitSpinBox::commitTyped() {
+    if (!finishFormula()) {
+        interpretText();
+    }
 }
 
 void UnitSpinBox::fixup(QString& input) const {

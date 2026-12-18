@@ -71,7 +71,12 @@
         "required": ["name", "value"],
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z_][a-z0-9_]*$" },
-          "value": { "type": "string" }
+          "value": { "type": "string" },
+          "formula": {
+            "description": "Its formula (DL-0126); 'value' is then what it computed.",
+            "type": "string",
+            "minLength": 1
+          }
         },
         "additionalProperties": false
       }
@@ -638,6 +643,11 @@
           "additionalProperties": false
         },
         "operations": { "type": "array", "items": { "$ref": "#/definitions/operation" } },
+        "formulas": {
+          "description": "Formulas of the setup's numeric fields (DL-0126), by field key: stock_width, wcs_offset_x, turret.<tool>.overhang, pattern.<folder>.count_1 and the others. Evaluated in the project's display unit; the field's value is what the formula computed.",
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
         "folders": {
           "description": "Folders of its operations in the project tree. They only group the operations, whose order is the machining order; a folder's operations follow one another. Absent: no folders.",
           "type": "array",

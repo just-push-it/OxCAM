@@ -4407,7 +4407,7 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
         return insertToolpath(doc.project(), op);
     }
     // A field whose formula cannot be evaluated has no value to cut with (ADR-0004, #191).
-    checkFormulas(doc.project(), op);
+    checkFormulas(doc.project(), op, formulaGeometry(doc));
     if (!op.orientation) {
         toolpath::Toolpath tp =
             withCutterWarnings(doc, setup, op, generateIn(doc, setup, setup, op, cancel, progress));
@@ -5385,24 +5385,38 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             scanned.push_back(&o);
         }
     }
+    // And those of the setups' formulas (DL-0126), and the variables those variables' own
+    // formulas use in turn.
+    std::vector<const std::string*> texts;
     for (const Operation* o : scanned) {
         for (const auto& [key, text] : o->formulas) {
-            std::vector<std::string> names;
-            try {
-                names = Formula(text).variables();
-            } catch (const FormulaError&) {
-                continue; // generating refuses it whatever the variables
-            }
-            for (std::string& name : names) {
-                std::ranges::transform(name, name.begin(), [](unsigned char c) {
-                    return static_cast<char>(std::tolower(c));
-                });
-                const auto has = [&](const ProjectVariable& v) {
-                    return v.name == name;
-                };
-                const auto it = std::ranges::find_if(p.variables, has);
-                if (it != p.variables.end() && std::ranges::none_of(subset.variables, has)) {
-                    subset.variables.push_back(*it);
+            texts.push_back(&text);
+        }
+    }
+    for (const Setup& in : subset.setups) {
+        for (const auto& [key, text] : in.formulas) {
+            texts.push_back(&text);
+        }
+    }
+    for (std::size_t next = 0; next < texts.size(); ++next) {
+        std::vector<std::string> names;
+        try {
+            names = Formula(*texts[next]).variables();
+        } catch (const FormulaError&) {
+            continue; // generating refuses it whatever the variables
+        }
+        for (std::string& name : names) {
+            std::ranges::transform(name, name.begin(), [](unsigned char c) {
+                return static_cast<char>(std::tolower(c));
+            });
+            const auto has = [&](const ProjectVariable& v) {
+                return v.name == name;
+            };
+            const auto it = std::ranges::find_if(p.variables, has);
+            if (it != p.variables.end() && std::ranges::none_of(subset.variables, has)) {
+                subset.variables.push_back(*it);
+                if (!it->formula.empty()) {
+                    texts.push_back(&it->formula);
                 }
             }
         }
@@ -5489,7 +5503,8 @@ cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& 
     // A toolpath kept from before is refused as well: without a machine, or with a coolant it
     // does not have (the machine is not part of the key).
     const machine::Machine& onMachine = machineFor(doc.project(), setup);
-    checkFormulas(doc.project(), op);        // and one whose formulas cannot be evaluated
+    checkFormulas(doc.project(), op,
+                  formulaGeometry(doc));     // and one whose formulas cannot be evaluated
     checkSpindleLimit(onMachine, setup, op); // and one turning faster than the machine can
     const std::string key = toolpathInputKey(doc, setup, op);
     ToolpathCache& cache = doc.toolpathCache();

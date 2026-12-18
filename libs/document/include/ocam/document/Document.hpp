@@ -279,6 +279,9 @@ private:
     /// Moves the WCS origins kept at a reference (Setup::originFrom) there, in `next`: those whose
     /// inputs changed from the current project (#205). Any other keeps its origin exactly.
     void keepWcsOrigins(Project& next);
+    /// Evaluates the formulas of `next` (applyFormulas), its models measured as it places them;
+    /// true when a setup's value changed.
+    bool applyFormulasTo(Project& next);
     /// Keeps a setup placed by its WCS origin on the machine through a change of the WCS
     /// (keepPlacementsInPlace in Wcs.hpp), measured on `next`.
     void keepPlacementsInPlace(Project& next);
