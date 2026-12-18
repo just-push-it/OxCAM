@@ -376,6 +376,11 @@ def main():
                 ours = bool(published and started and published >= started)
                 detail = "no attestation yet (uploaded during this run)" if ours else "no attestation"
                 return package_id, "miss", detail, version, not ours
+            # It has attestations: verify again, in case one was made since (by the job of this
+            # run that uploaded the package). Only a second "no" fails the job.
+            state, detail = verify(path, repo)
+            if state == "unavailable":
+                return package_id, "miss", f"{UNVERIFIED} {detail}", version, False
             return package_id, state, detail, version, False
 
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
