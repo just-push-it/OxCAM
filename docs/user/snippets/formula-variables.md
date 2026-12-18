@@ -214,6 +214,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#ramp_angle` | Ramp angle | Settings | ° | Angle of the ramp or helix entry; the cutting preset's ramp angle when not set here |
 | `#helix_radius` | Helix radius | Settings | mm or in | Radius of the helical entry; while not set, 80% of the tool radius |
 | `#lead_radius` | Lead radius | Settings | mm or in | Radius of the arcs that bring the tool into each cut and take it out again, tangent to the cut; smaller where one this size does not fit; 0 = none |
+| `#min_path_radius` | Smallest path radius | Settings | mm or in | Tightest turn of the tool's centre at depth; 0 = no limit |
 | `#max_stay_down` | Maximum stay-down distance | Settings | mm or in | Longest move at depth, at the cutting feed, from one cut to the next; a longer one lifts. A move that would cut material lifts whatever its length. 0 = always lift |
 | `#fine_step_down` | Fine step down | Settings | mm or in | Extra levels this far apart between the step-down levels, cutting only next to sloped and rounded walls (fillets, chamfers, drafts), so the stairs left on them are at most about this tall; 0 = none |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |

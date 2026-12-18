@@ -254,6 +254,8 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Surface resolution"),
     QT_TRANSLATE_NOOP("Strategies", "Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size"),
     QT_TRANSLATE_NOOP("Strategies", "Radius of the arcs that bring the tool into each cut and take it out again, tangent to the cut; smaller where one this size does not fit; 0 = none"),
+    QT_TRANSLATE_NOOP("Strategies", "Smallest path radius"),
+    QT_TRANSLATE_NOOP("Strategies", "Tightest turn of the tool's centre at depth; 0 = no limit"),
     QT_TRANSLATE_NOOP("Strategies", "Maximum stay-down distance"),
     QT_TRANSLATE_NOOP("Strategies", "Longest move at depth, at the cutting feed, from one cut to the next; a longer one lifts. A move that would cut material lifts whatever its length. 0 = always lift"),
     QT_TRANSLATE_NOOP("Strategies", "Retract type"),
