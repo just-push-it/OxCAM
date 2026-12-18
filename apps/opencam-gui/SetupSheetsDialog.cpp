@@ -167,6 +167,11 @@ void SetupSheetsDialog::showSelected() {
 
 void SetupSheetsDialog::copySelected() {
     const Row* row = selected();
+    if (row && !row->file.empty()) {
+        const std::filesystem::path edited = row->file; // reload() replaces the rows
+        reload(edited); // as it is now: it may have been edited outside
+        row = selected();
+    }
     if (!row || !row->generator) {
         return;
     }

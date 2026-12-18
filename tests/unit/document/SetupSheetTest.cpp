@@ -172,6 +172,51 @@ TEST_CASE("setup sheet: operations that are off have no time and no tool use",
     CHECK(setup.at("totals").at("tool_changes") == 0);
 }
 
+TEST_CASE("setup sheet: a dwell counts in the time, not as a tool", "[document][setup-sheet]") {
+    Sheet s;
+    s.addOperation("facing");
+    ::ocam::test::edit(s.doc).modify("dwell", [&](Project& p) {
+        Operation wait;
+        wait.name = "Wait";
+        wait.type = std::string(kNcInsertType);
+        wait.parameters = Json{{"kind", "dwell"}, {"seconds", 30.0}};
+        p.findSetup(s.setupId)->operations.push_back(wait);
+    });
+    const Json d = s.data();
+    const Json& setup = d.at("setups")[0];
+    REQUIRE(opNamed(setup, "Wait").at("time").is_number());
+    CHECK_THAT(opNamed(setup, "Wait").at("time").get<double>(), WithinAbs(30.0, 1e-9));
+    const double facing = opNamed(setup, "facing").at("time").get<double>();
+    CHECK_THAT(setup.at("totals").at("operations_time").get<double>(),
+               WithinAbs(facing + 30.0, 1e-9));
+    CHECK(setup.at("tools").size() == 1);
+    CHECK(setup.at("totals").at("tool_changes") == 1);
+}
+
+TEST_CASE("setup sheet: turning at a constant rpm shows its Spindle speed",
+          "[document][setup-sheet]") {
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft_project.ocam");
+    const Uuid opId = doc.project().setups.front().operations.front().id;
+    REQUIRE(doc.project().setups.front().operations.front().type == "turn_face");
+    const auto spindleOf = [&] {
+        const Json d = setupSheetData(doc, {.time = "2026-01-02T03:04:05Z"}, cancel, progress);
+        return d.at("setups")[0].at("operations")[0];
+    };
+    ::ocam::test::edit(doc).modify("rpm", [&](Project& p) {
+        p.findOperation(opId)->parameters.update(Json{{"css", false}, {"spindle_rpm", 1234}});
+    });
+    const Json fixed = spindleOf();
+    REQUIRE(fixed.contains("spindle"));
+    CHECK(fixed.at("spindle").at("text") == "1234");
+    ::ocam::test::edit(doc).modify(
+        "css", [&](Project& p) { p.findOperation(opId)->parameters.update(Json{{"css", true}}); });
+    const Json css = spindleOf();
+    CHECK_FALSE(css.contains("spindle"));
+    CHECK(css.contains("surface_speed"));
+}
+
 TEST_CASE("setup sheet: the part, material and programmer are saved", "[document][setup-sheet]") {
     Project p = testing::sampleProject();
     p.part = "P-1";

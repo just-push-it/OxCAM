@@ -15,11 +15,11 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QMessageBox>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStringList>
 #include <memory>
@@ -73,15 +73,16 @@ PdfPage pageOf(const post::SheetManifest& m) {
     return page;
 }
 
-} // namespace
+/// A copy of the project whose models no window draws meanwhile (as the agents' render does):
+/// the data, the generator and the pictures are made on a worker.
+std::shared_ptr<const document::Document> snapshotOf(const document::Document& doc) {
+    return std::make_shared<const document::Document>(doc.drawingSnapshot());
+}
 
-bool writeSetupSheet(QWidget* parent, const document::Document& doc,
-                     const post::SheetGenerator& generator, const QString& path, bool html,
-                     std::vector<std::string>& warnings) {
+bool writeSnapshot(QWidget* parent, const std::shared_ptr<const document::Document>& snapshot,
+                   const post::SheetGenerator& generator, const QString& path, bool html,
+                   std::vector<std::string>& warnings) {
     const QString title = tr("Export Setup Sheet");
-    // The data, the generator and the pictures on a worker: on copies of the project whose
-    // models no window draws meanwhile (as the agents' render does).
-    auto snapshot = std::make_shared<const document::Document>(doc.drawingSnapshot());
     view::sendMessagesToStderr(); // before rendering on another thread (Render.hpp)
     post::SheetResult result;
     std::vector<HtmlImage> images;
@@ -117,9 +118,10 @@ bool writeSetupSheet(QWidget* parent, const document::Document& doc,
     try {
         const QString sheet = QString::fromStdString(result.html);
         if (html) {
-            QFile file(path);
-            if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
-                file.write(withDataUrls(sheet, images).toUtf8()) < 0) {
+            const QByteArray bytes = withDataUrls(sheet, images).toUtf8();
+            QSaveFile file(path);
+            if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() ||
+                !file.commit()) {
                 throw Error(ErrorCode::Io, QStringLiteral("cannot write %1: %2")
                                                .arg(path, file.errorString())
                                                .toStdString());
@@ -134,8 +136,19 @@ bool writeSetupSheet(QWidget* parent, const document::Document& doc,
     return true;
 }
 
-QString exportSetupSheet(QWidget* parent, const document::Document& doc) {
+} // namespace
+
+bool writeSetupSheet(QWidget* parent, const document::Document& doc,
+                     const post::SheetGenerator& generator, const QString& path, bool html,
+                     std::vector<std::string>& warnings) {
+    return writeSnapshot(parent, snapshotOf(doc), generator, path, html, warnings);
+}
+
+QString exportSetupSheet(QWidget* parent, const document::Document& current) {
     const QString title = tr("Export Setup Sheet");
+    // The project as it is now: another can be opened while the dialogs below are up.
+    const std::shared_ptr<const document::Document> snapshot = snapshotOf(current);
+    const document::Document& doc = *snapshot;
     std::vector<std::string> problems;
     const std::vector<SetupSheetLibrary::Entry> all = SetupSheetLibrary::load(&problems);
     if (all.empty()) {
@@ -181,7 +194,7 @@ QString exportSetupSheet(QWidget* parent, const document::Document& doc) {
     SetupSheetLibrary::setLastUsed(chosen->generator.manifest().id);
 
     std::vector<std::string> warnings;
-    if (!writeSetupSheet(parent, doc, chosen->generator, path, html, warnings)) {
+    if (!writeSnapshot(parent, snapshot, chosen->generator, path, html, warnings)) {
         return {};
     }
     if (!warnings.empty()) {

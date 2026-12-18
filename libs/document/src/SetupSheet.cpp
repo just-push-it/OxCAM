@@ -8,12 +8,15 @@
 
 #include "Queries.hpp"
 #include "ocam/document/Generate.hpp"
+#include "ocam/document/LatheMachine.hpp"
 #include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Stock.hpp"
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/machine/Machine.hpp>
+#include <ocam/strategies/Common.hpp>
+#include <ocam/strategies/Turning.hpp>
 #include <ocam/tooling/Tool.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
@@ -305,11 +308,18 @@ Json effectivePreset(const Json& op) {
 
 /// Speeds and feeds of an operation: operation.get's derived values (strategies::feedsFor on
 /// the preset with the overrides, as generation) and the preset values the editors show.
-void cuttingJson(Json& out, const Json& op, const Shown& shown) {
+void cuttingJson(Json& out, const Json& op, const std::string& type, const Json& parameters,
+                 const Shown& shown) {
     const Json effective = effectivePreset(op);
     const Json derived = op.value("derived", Json::object());
     if (const auto v = number(derived, "spindle_rpm")) {
         out["spindle"] = Shown::rpm(*v);
+    } else if (const strategies::StrategyInfo* info = strategies::findStrategy(type);
+               info && info->find("spindle_rpm") &&
+               !strategies::constantSurfaceSpeed(type, parameters)) {
+        // Turning at a constant rpm (G97): the Spindle speed as set, as generation uses it.
+        out["spindle"] = Shown::rpm(
+            static_cast<double>(strategies::ParamReader(*info, parameters).integer("spindle_rpm")));
     }
     if (const auto v = number(effective, "surface_speed_m_min")) {
         out["surface_speed"] = shown.surfaceSpeed(*v);
@@ -399,7 +409,20 @@ Json setupSheetData(const Document& doc, const SetupSheetOptions& options, Cance
         } else {
             setup["part"] = nullptr;
         }
-        setup["program"] = Json{{"name", programName(p, s)}, {"number", programNumber(index)}};
+        // A sub-spindle setup a transfer hands its part to runs in the program of the setup it
+        // comes from (ADR-0007), as posting has it.
+        const Setup* programSetup = &s;
+        std::size_t programIndex = index;
+        if (const Setup* from = nullptr; transferInto(p, s, &from) && from) {
+            programSetup = from;
+            for (std::size_t i = 0; i < p.setups.size(); ++i) {
+                if (&p.setups[i] == from) {
+                    programIndex = i;
+                }
+            }
+        }
+        setup["program"] =
+            Json{{"name", programName(p, *programSetup)}, {"number", programNumber(programIndex)}};
 
         const machine::Machine* m = findMachineFor(p, s);
         if (m) {
@@ -470,7 +493,7 @@ Json setupSheetData(const Document& doc, const SetupSheetOptions& options, Cance
                 o["coolant"] = nullptr;
             }
             if (preset.is_object()) {
-                cuttingJson(o, got, shown);
+                cuttingJson(o, got, op.type, op.parameters, shown);
             } else {
                 o["feeds"] = Json::object();
             }
@@ -493,9 +516,10 @@ Json setupSheetData(const Document& doc, const SetupSheetOptions& options, Cance
             o["heights"] = std::move(heights);
 
             o["time"] = nullptr;
-            const bool counts = op.enabled && !isNcInsert(op.type);
-            if (counts) {
-                if (tool) {
+            // An NC insert uses no tool, but a dwell's time counts (DL-0122).
+            const bool insert = isNcInsert(op.type);
+            if (op.enabled) {
+                if (tool && !insert) {
                     if (std::ranges::find(toolOrder, tool->id) == toolOrder.end()) {
                         toolOrder.push_back(tool->id);
                     }
@@ -509,7 +533,7 @@ Json setupSheetData(const Document& doc, const SetupSheetOptions& options, Cance
                     o["time"] = num(each * static_cast<double>(times));
                     o["times_machined"] = times;
                     operationsTime += each * static_cast<double>(times);
-                    if (!tp->moves.empty()) {
+                    if (!tp->moves.empty() && !insert) {
                         timed.push_back(op.id);
                     }
                 } catch (const OperationCancelled&) {

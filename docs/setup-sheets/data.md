@@ -56,12 +56,13 @@ milling and hole tools: `diameter`, `corner_radius`, `flutes`, `flute_length`; t
 | `tool` | The tool's number |
 | `preset` | The cutting preset's name |
 | `coolant` | `id` and `name` |
-| `spindle` | rpm |
+| `spindle` | rpm: as generation derives it, or a turning operation's Spindle speed when it turns at a constant rpm; absent at a constant surface speed |
 | `surface_speed` | The cutting speed set in the preset |
-| `feed_per_tooth`, `feed_per_rev` | As the preset sets them (drilling: per revolution) |
+| `feed_per_tooth` | Milling: as the preset sets it |
+| `feed_per_rev` | Drilling: the feed per revolution generation derives (per tooth times flutes), as the drilling editor shows it; turning: as the preset sets it |
 | `feeds` | `cut`, `plunge`, `ramp`, `lead`, `pull` (as the operation has them), `lead_per_rev`, `part_off_end_per_rev` |
 | `axial_depth`, `radial_depth` | The preset's step down and stepover |
-| `parameters` | The parameters that apply to the operation: `key`, `label`, `kind`, `value`, `text` (as its field shows it), `unit` |
+| `parameters` | The parameters that apply to the operation: `key`, `label`, `kind`, `value`; a `boolean` has no `text` and no `unit`; a `choice` has `text` (the choice's label) and no `unit`; every other kind (numbers: `length`, `feed`, `angle`, ...) has `text` (as its field shows it) and `unit` (empty when it has none) |
 | `heights` | `clearance`, `retract`, `feed`, `top`, `bottom`, ... as values |
 | `time` | Estimated time [s], its pattern's instances included; `null` when off or when it does not generate (`time_problem` says why) |
 | `times_machined` | How many times a pattern machines it |

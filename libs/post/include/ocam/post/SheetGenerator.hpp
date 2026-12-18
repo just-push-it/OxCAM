@@ -73,8 +73,9 @@ public:
 
     /// Calls the generator with `data` (read-only to it) and returns its HTML and the pictures it
     /// asked for. `check` validates each new picture request (none: any object). Throws
-    /// Error(InvalidArgument) naming the generator's file and line when it fails or calls
-    /// error(), and OperationCancelled when `cancel` is set.
+    /// Error(InvalidArgument) naming the generator's file and line when it fails, naming the file
+    /// only ("sheet.js: message") when it calls error(), and OperationCancelled when `cancel` is
+    /// set.
     SheetResult run(const Json& data, CancelToken& cancel, const PictureCheck& check = {}) const;
 
 private:

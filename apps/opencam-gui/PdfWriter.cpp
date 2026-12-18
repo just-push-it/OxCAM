@@ -8,11 +8,12 @@
 #include <QAbstractTextDocumentLayout>
 #include <QBuffer>
 #include <QByteArray>
-#include <QFile>
 #include <QLocale>
 #include <QMarginsF>
 #include <QPdfWriter>
+#include <QSaveFile>
 #include <QTextDocument>
+#include <QVariant>
 #include <algorithm>
 
 namespace ocam::gui {
@@ -21,6 +22,13 @@ namespace {
 /// The resolution the document is laid out at: CSS pixels, so an image `width="300"` is 300/96
 /// of an inch on paper, as in a browser.
 constexpr int kLayoutDpi = 96;
+
+/// A document that draws only the images it is given: an <img> of a file, a resource or the web
+/// draws nothing, so the HTML (a generator's, which may read no files) cannot put one in the PDF.
+class GivenImagesDocument : public QTextDocument {
+protected:
+    QVariant loadResource(int /*type*/, const QUrl& /*name*/) override { return {}; }
+};
 
 } // namespace
 
@@ -32,15 +40,17 @@ QPageSize PdfPage::defaultSize() {
 
 void writeHtmlPdf(const QString& path, const QString& html, const std::vector<HtmlImage>& images,
                   const PdfPage& page) {
-    QFile probe(path);
-    if (!probe.open(QIODevice::WriteOnly)) {
+    QSaveFile file(path);
+    const auto fail = [&] {
         throw Error(
             ErrorCode::Io,
-            QStringLiteral("cannot write %1: %2").arg(path, probe.errorString()).toStdString());
+            QStringLiteral("cannot write %1: %2").arg(path, file.errorString()).toStdString());
+    };
+    if (!file.open(QIODevice::WriteOnly)) {
+        fail();
     }
-    probe.close();
 
-    QPdfWriter writer(path);
+    QPdfWriter writer(&file);
     writer.setCreator(QStringLiteral("OxCAM"));
     writer.setResolution(kLayoutDpi);
     writer.setPageLayout(
@@ -48,7 +58,7 @@ void writeHtmlPdf(const QString& path, const QString& html, const std::vector<Ht
                     QMarginsF(page.marginMm, page.marginMm, page.marginMm, page.marginMm),
                     QPageLayout::Millimeter));
 
-    QTextDocument doc;
+    GivenImagesDocument doc;
     doc.documentLayout()->setPaintDevice(&writer);
     doc.setDocumentMargin(0.0);
     for (const auto& [url, image] : images) {
@@ -56,7 +66,10 @@ void writeHtmlPdf(const QString& path, const QString& html, const std::vector<Ht
     }
     doc.setHtml(html);
     doc.setPageSize(writer.pageLayout().paintRectPixels(kLayoutDpi).size());
-    doc.print(&writer);
+    doc.print(&writer); // ends its painter: the PDF is complete in `file`
+    if (!file.commit()) {
+        fail();
+    }
 }
 
 QString withDataUrls(QString html, const std::vector<HtmlImage>& images) {

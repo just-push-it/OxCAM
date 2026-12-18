@@ -16,6 +16,7 @@
 #include <quickjs.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <new>
 #include <utility>
 
@@ -41,7 +42,7 @@ public:
     SheetSandbox(std::string name, const EngineLimits& limits, CancelToken& cancel,
                  const PictureCheck* check = nullptr)
         : detail::Sandbox(std::move(name), limits.memory, limits.stack, cancel, kSheetWords),
-          check_(check) {}
+          check_(check), budget_(limits.memory) {}
 
     static SheetSandbox& of(JSContext* ctx) {
         return static_cast<SheetSandbox&>(detail::Sandbox::of(ctx));
@@ -50,6 +51,20 @@ public:
     std::vector<Json> pictures;
     std::vector<std::string> warnings;
     const PictureCheck* check_ = nullptr;
+
+    /// Counts `bytes` kept outside the JavaScript heap (warnings, picture requests) against the
+    /// run's memory limit; false, keeping nothing, when they would go over it.
+    bool keep(std::size_t bytes) {
+        if (bytes > budget_ - kept_) {
+            return false;
+        }
+        kept_ += bytes;
+        return true;
+    }
+
+private:
+    std::size_t budget_;
+    std::size_t kept_ = 0;
 
 protected:
     bool importable(std::string_view name, std::string& refusal) const override {
@@ -99,6 +114,9 @@ JSValue jsPicture(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
                 } catch (const Error& e) {
                     return JS_ThrowTypeError(ctx, "picture: %s", e.what());
                 }
+            }
+            if (!box.keep(request.dump().size())) {
+                return JS_ThrowRangeError(ctx, "picture: out of memory");
             }
             box.pictures.push_back(request);
             it = box.pictures.end() - 1;
@@ -151,7 +169,11 @@ JSValue jsWarning(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
         if (!text) {
             return JS_EXCEPTION;
         }
-        SheetSandbox::of(ctx).warnings.push_back(*text);
+        SheetSandbox& box = SheetSandbox::of(ctx);
+        if (!box.keep(text->size())) {
+            return JS_ThrowRangeError(ctx, "warning: out of memory");
+        }
+        box.warnings.push_back(*text);
         return JS_UNDEFINED;
     });
 }
@@ -280,13 +302,15 @@ SheetGenerator SheetGenerator::load(std::string source, std::string name, Cancel
         m.name = j.at("name").get<std::string>();
         m.version = j.at("version").get<std::string>();
         m.description = j.value("description", std::string());
-        m.engine = j.at("engine").get<int>();
-        if (m.engine > kSheetEngineVersion) {
+        // Compared before it is narrowed to an int, which could wrap a large one round.
+        const auto engine = j.at("engine").get<std::int64_t>();
+        if (engine > kSheetEngineVersion) {
             throw Error(ErrorCode::Unsupported,
                         fmt::format("{}: the generator needs setup sheet engine version {}; this "
                                     "OxCAM has version {}",
-                                    generator.name_, m.engine, kSheetEngineVersion));
+                                    generator.name_, engine, kSheetEngineVersion));
         }
+        m.engine = static_cast<int>(engine);
         if (const auto page = j.find("page"); page != j.end()) {
             m.pageSize = page->value("size", std::string());
             m.landscape = page->value("orientation", std::string("portrait")) == "landscape";
