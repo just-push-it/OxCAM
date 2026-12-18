@@ -129,8 +129,12 @@ outline.
 | **Entry** | **Helix (circular)** | **Helix (circular)**, **Ramp along path** or **Plunge**. Plunge needs a centre-cutting tool or a pre-drilled hole. |
 | **Ramp angle** | The preset's ramp angle | Angle of the ramp or helix. Shown with Helix and Ramp. |
 | **Helix radius** | 80% of the tool radius | Shown with Helix. |
+| **Smallest helix radius** | 30% of the tool radius | Where the helix or ramp does not fit a closed area, it shrinks down to this radius. An area too small for it is left uncut. Shown with Helix and Ramp. |
 | **Direction** | **Climb** | |
 | **Lead radius** | 1.27 mm | Arcs into and out of each cut, tangent to it. Smaller where this size does not fit. 0: none. |
+| **Largest engagement angle** | 0 (from the stepover) | The most of the tool's edge in the material at any point. 0 holds it to the angle of a straight cut one stepover wide. A set angle replaces that; the feeds stay as set. |
+| **Pass along walls** | On | A last pass along the walls at the radial stock to leave, taking what the clearing left on them. Off is faster; what stays on the walls is reported as left material. |
+| **Ignore pieces smaller than** | 0.3 mm² | Pieces of material smaller than this are left, not entered. Larger means fewer lifts; smaller leaves less for the finishing tool. |
 | **Maximum stay-down distance** | 20 mm | Longest link at depth, at the cutting feed, from one cut to the next. A longer one lifts, and so does any link that would cut material. 0: always lift. |
 | **Retract type** | **Minimum** | **Minimum** lifts the lowest that is safe. **Full (retract height)** always goes over the retract height. |
 | **Fine step down** | 1.25 mm | Extra levels this far apart between the step-down levels, cutting only next to sloped and rounded walls, so the stairs left on fillets, chamfers and drafts are at most about this tall. 0: none. |

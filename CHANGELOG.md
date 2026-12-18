@@ -8,6 +8,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D roughing: four new settings for the adaptive clearing** (#333, #334, #335, #336). Their
+  defaults cut as before. **Smallest helix radius** replaces the fixed 30% of the tool radius a
+  helix or ramp into a closed area could shrink to. **Pass along walls** turns off the last pass
+  along the walls, for faster bulk roughing before a rest pass; the stock it leaves is reported
+  as left material. **Ignore pieces smaller than** replaces the fixed 0.3 mm² smallest piece
+  worth entering. **Largest engagement angle** holds the cuts to an angle of its own instead of
+  the one the stepover gives; no feed changes with it
 - **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
   area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
   or any curved edge, in steps of the 0.1 to 0.5 mm grid the keep-out was sampled on. The

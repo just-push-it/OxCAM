@@ -14,6 +14,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -25,6 +26,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <string_view>
 
 using namespace ocam;
 using namespace ocam::strategies;
@@ -443,8 +445,28 @@ struct Run {
 
 void draw(const Scenario& s, const char* engine, const Run& r, const geom2d::Regions& material);
 
+/// How a scenario is roughed: the operation's settings (its parameters' defaults unless given),
+/// the limit the replay holds the cuts to (the stepover's unless given) and the name of its
+/// picture.
+struct Options {
+    double maxStayDown = 20.0;
+    bool fullRetract = false;
+    std::function<void(ZLevelRoughParams&)> tweak;
+    std::optional<double> limit;
+    const char* tag = "constant";
+};
+
+Run runWith(const Scenario& s, const Options& o);
+
 /// `maxStayDown`, `fullRetract`: the operation's (its parameters' defaults unless given).
 Run run(const Scenario& s, double maxStayDown = 20.0, bool fullRetract = false) {
+    Options o;
+    o.maxStayDown = maxStayDown;
+    o.fullRetract = fullRetract;
+    return runWith(s, o);
+}
+
+Run runWith(const Scenario& s, const Options& o) {
     Harness h(tooling::makeFlatEndMill(1, s.toolDiameter, 25.0, 60.0));
     const double r = 0.5 * s.toolDiameter;
     ZLevelRoughParams p;
@@ -455,8 +477,11 @@ Run run(const Scenario& s, double maxStayDown = 20.0, bool fullRetract = false) 
     p.fineStepDown = 0.0;
     p.stepoverRatio = s.stepoverRatio;
     p.leadRadius = 1.27; // the parameter's default
-    p.maxStayDown = maxStayDown;
-    p.fullRetract = fullRetract;
+    p.maxStayDown = o.maxStayDown;
+    p.fullRetract = o.fullRetract;
+    if (o.tweak) {
+        o.tweak(p);
+    }
     const int n = static_cast<int>(std::ceil(std::max(s.x1 - s.x0, s.y1 - s.y0) / 0.2));
     const auto part = heightMesh([&](double x, double y) { return s.inside(x, y) ? 10.0 : 0.0; },
                                  s.x0, s.x1, s.y0, s.y1, n, -1);
@@ -491,9 +516,9 @@ Run run(const Scenario& s, double maxStayDown = 20.0, bool fullRetract = false) 
                        clip),
         clip);
     const double ae = s.stepoverRatio * s.toolDiameter;
-    out.m = replay(out.tp, 5.0, touchable, reach, ext, r, engagementAngle(ae, r));
+    out.m = replay(out.tp, 5.0, touchable, reach, ext, r, o.limit.value_or(engagementAngle(ae, r)));
     out.m.seconds = seconds;
-    draw(s, "constant", out, material);
+    draw(s, o.tag, out, material);
     return out;
 }
 
@@ -681,6 +706,148 @@ TEST_CASE("constant-engagement clearing: the user's stay-down distance and retra
         10.0 + Harness(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0)).heights.feedClearance;
     CHECK(lowestLift(full.tp) >= retract - 1e-6);
     CHECK(lowestLift(shortLinks.tp) < retract - 1e-6);
+}
+
+const Scenario& scenario(const std::vector<Scenario>& all, std::string_view name) {
+    const auto it = std::find_if(all.begin(), all.end(), [&](const Scenario& s) {
+        return s.name.find(name) != std::string::npos;
+    });
+    REQUIRE(it != all.end());
+    return *it;
+}
+
+/// The cutting moves at the level (z = 5), as the toolpath has them.
+std::size_t cutsAtLevel(const toolpath::Toolpath& tp) {
+    return static_cast<std::size_t>(
+        std::count_if(tp.moves.begin(), tp.moves.end(), [](const toolpath::Move& m) {
+            return m.kind != MoveKind::Rapid && m.feedClass == FeedClass::Cut &&
+                   std::abs(m.end.z() - 5.0) < 1e-9;
+        }));
+}
+
+bool sameMoves(const toolpath::Toolpath& a, const toolpath::Toolpath& b) {
+    if (a.moves.size() != b.moves.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.moves.size(); ++i) {
+        if (a.moves[i].kind != b.moves[i].kind || a.moves[i].end != b.moves[i].end ||
+            a.moves[i].feedClass != b.moves[i].feedClass) {
+            return false;
+        }
+    }
+    return true;
+}
+
+TEST_CASE("constant-engagement clearing: the operation's defaults are today's limits",
+          "[strategies][clearing][engagement]") {
+    // Set to the values they had before they were settings (#333, #335, #336, #334), the
+    // operation's settings cut exactly as when they are left unset.
+    const std::vector<Scenario> all = scenarios();
+    for (const char* name : {"L boss", "square pocket"}) {
+        const Scenario& s = scenario(all, name);
+        const double r = 0.5 * s.toolDiameter;
+        Options o;
+        o.tweak = [&](ZLevelRoughParams& p) {
+            p.minHelixRadius = 0.3 * r;
+            p.minPieceArea = 0.3;
+            p.wallPass = true;
+            p.maxEngagement = engagementAngle(s.stepoverRatio * s.toolDiameter, r);
+        };
+        CHECK(sameMoves(run(s).tp, runWith(s, o).tp));
+    }
+    // And the operation's parameters left unset read as those values.
+    const tooling::Tool mill = tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0);
+    tooling::CuttingPreset preset = tooling::defaultPreset(mill);
+    preset.axialDepth = 2.0;
+    const ZLevelRoughParams unset = zLevelRoughParams(Json::object(), mill, &preset);
+    REQUIRE(unset.minHelixRadius.has_value());
+    CHECK(*unset.minHelixRadius == 0.3 * 3.0);
+    CHECK(unset.minPieceArea == 0.3);
+    CHECK(unset.wallPass);
+    CHECK_FALSE(unset.maxEngagement.has_value());
+    const ZLevelRoughParams set = zLevelRoughParams(Json{{"min_helix_radius", 2.0},
+                                                         {"min_piece_area", 5.0},
+                                                         {"wall_pass", false},
+                                                         {"max_engagement", 40.0}},
+                                                    mill, &preset);
+    CHECK(*set.minHelixRadius == 2.0);
+    CHECK(set.minPieceArea == 5.0);
+    CHECK_FALSE(set.wallPass);
+    REQUIRE(set.maxEngagement.has_value());
+    CHECK(std::abs(*set.maxEngagement - degToRad(40.0)) < 1e-12);
+}
+
+TEST_CASE("constant-engagement clearing: the user's largest engagement angle",
+          "[strategies][clearing][engagement]") {
+    // A set angle replaces the one the stepover gives (#336): the cuts are held to it, under the
+    // stepover's (60° at a quarter of the diameter), and all the material within reach is taken.
+    const std::vector<Scenario> all = scenarios();
+    for (const char* name : {"L boss", "star boss", "square pocket"}) {
+        const Scenario& s = scenario(all, name);
+        const double limit = degToRad(40.0);
+        Options o;
+        o.tweak = [&](ZLevelRoughParams& p) {
+            p.maxEngagement = limit;
+        };
+        o.limit = limit;
+        o.tag = "engagement40";
+        const Run r = runWith(s, o);
+        print(s, "40 deg", r, limit);
+        CHECK(r.m.largest <= limit + degToRad(3.0));
+        CHECK(r.m.overLength < 1.0);
+        CHECK(r.m.reachLeft < 2.0);
+    }
+}
+
+TEST_CASE("constant-engagement clearing: the pass along the walls off",
+          "[strategies][clearing][engagement]") {
+    // Off (#334): no last pass along the walls; what the traces left on them is reported as
+    // left material.
+    const std::vector<Scenario> all = scenarios();
+    const Scenario& s = scenario(all, "square pocket");
+    const Run on = run(s);
+    Options o;
+    o.tweak = [](ZLevelRoughParams& p) {
+        p.wallPass = false;
+    };
+    o.tag = "nowallpass";
+    const Run off = runWith(s, o);
+    const double limit = engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
+    print(s, "no walls", off, limit);
+    CHECK(off.m.largest <= limit + degToRad(3.0));
+    CHECK(cutsAtLevel(off.tp) < cutsAtLevel(on.tp));
+    const auto leftWarning = [](const toolpath::Toolpath& tp) {
+        return std::any_of(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+            return w.find("was left") != std::string::npos;
+        });
+    };
+    CHECK_FALSE(leftWarning(on.tp));
+    CHECK(leftWarning(off.tp));
+}
+
+TEST_CASE("constant-engagement clearing: the smallest piece and the smallest helix",
+          "[strategies][clearing][engagement]") {
+    const std::vector<Scenario> all = scenarios();
+    const Scenario& s = scenario(all, "square pocket");
+    REQUIRE(cutsAtLevel(run(s).tp) > 0);
+    // Pieces smaller than the user's smallest are not entered (#335): with it over the
+    // pocket's area, nothing is.
+    Options large;
+    large.tweak = [](ZLevelRoughParams& p) {
+        p.minPieceArea = 1000.0;
+    };
+    CHECK(cutsAtLevel(runWith(s, large).tp) == 0);
+    // A helix that would have to shrink under the user's smallest helix radius is not made
+    // (#333): the 2.4 mm helix fits the pocket, under a smallest of 2.5 mm the area is left.
+    Options helix;
+    helix.tweak = [](ZLevelRoughParams& p) {
+        p.minHelixRadius = 2.5;
+    };
+    CHECK(cutsAtLevel(runWith(s, helix).tp) == 0);
+    helix.tweak = [](ZLevelRoughParams& p) {
+        p.minHelixRadius = 2.3;
+    };
+    CHECK(cutsAtLevel(runWith(s, helix).tp) > 0);
 }
 
 TEST_CASE("clearing benchmark", "[.benchmark]") {
