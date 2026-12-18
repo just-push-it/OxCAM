@@ -2,8 +2,8 @@
 
 A post processor turns OxCAM's toolpaths into the program one machine control reads. In OxCAM a
 post is a **JavaScript module** that OxCAM runs in an engine built into the program
-([ADR-0006](../adr/0006-javascript-post-processors.md),
-[DL-0039](../design-log/0039-javascript-post-engine.md)). This folder documents how posts work
+([ADR-0006](https://github.com/just-push-it/OxCAM/blob/main/docs/adr/0006-javascript-post-processors.md),
+[DL-0039](https://github.com/just-push-it/OxCAM/blob/main/docs/design-log/0039-javascript-post-engine.md)). This folder documents how posts work
 and how to write one.
 
 | Page | What it covers |
@@ -14,7 +14,7 @@ and how to write one.
 | [fanuc-base.md](fanuc-base.md) | `oxcam:fanuc`: the generic Fanuc-style base posts and their settings |
 | [nc-program.md](nc-program.md) | The NC program (version 10): what a post receives, field by field |
 
-A complete example post is in [examples/posts/example-vmc.js](../../examples/posts/example-vmc.js).
+A complete example post is in [examples/posts/example-vmc.js](https://github.com/just-push-it/OxCAM/blob/main/examples/posts/example-vmc.js).
 
 ## How posting works
 
@@ -58,7 +58,7 @@ the program to fit before the post sees it, so the post never has to undo what O
 | `masso-g3-mill` | 3-axis, 4-axis (A) and 5-axis trunnion mills | MASSO G3: no G43 (the length applies at M06), G54.1 offsets, G81-G83, G93 machine positions with the axes as A and B, G38.7 bore centring ([details](masso-g3.md)) |
 | `masso-g3-lathe` | 2-axis lathes | MASSO G3 lathe mode: diameters, G96 with D, G95, G32 straight threads, holes as moves; no live tooling, tapping or sub-spindle ([details](masso-g3.md)) |
 
-They are written in JavaScript like any other post ([data/posts](../../data/posts)) on the
+They are written in JavaScript like any other post ([data/posts](https://github.com/just-push-it/OxCAM/tree/main/data/posts)) on the
 `oxcam:fanuc` base, and installed with OxCAM in its data folder (`share/oxcam/posts`).
 
 ## Choosing a post
@@ -222,7 +222,7 @@ control takes means ([writing-posts.md](writing-posts.md#reading-the-program-bac
 
 A post declaring `verify: null` cannot be checked this way. **Always dry-run a new post on the
 machine** (single block, feed override low, raised Z) before cutting, and record controller dry
-runs in [docs/validation/controller-dry-runs.md](../validation/controller-dry-runs.md).
+runs in [docs/validation/controller-dry-runs.md](https://github.com/just-push-it/OxCAM/blob/main/docs/validation/controller-dry-runs.md).
 
 ## Speeds, feeds and ADR-0004
 
@@ -240,7 +240,7 @@ Posts run in an interpreter: about 5 s per million NC instructions with the gene
 
 Take G-code syntax facts only from controller programming manuals and public standards. Never
 copy or adapt a vendor's post-processor files, even publicly downloadable ones
-([CONTRIBUTING.md](../../CONTRIBUTING.md), [IP policy](../ip/IP-POLICY.md)). JavaScript is the
+([CONTRIBUTING.md](https://github.com/just-push-it/OxCAM/blob/main/CONTRIBUTING.md), [IP policy](https://github.com/just-push-it/OxCAM/blob/main/docs/ip/IP-POLICY.md)). JavaScript is the
 language of commercial CAM posts too; that does not make their posts a source. Name posts
 descriptively ("Fanuc-style", "for Haas-style controls"), never after a vendor's product, and
 list the manuals a post was written from in its header comment.

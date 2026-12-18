@@ -8,7 +8,7 @@
 - **Author(s):** OxCAM contributors
 
 User documentation of the NC program, post configurations and Python posts:
-[docs/posts](../posts/README.md).
+[docs/user/posts](../user/posts/README.md).
 
 ## Problem
 

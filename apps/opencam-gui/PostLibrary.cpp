@@ -258,7 +258,7 @@ std::string PostLibrary::templateSource(const std::string& id, const std::string
                                        R"("tap_left", "bore"])";
     const std::string verify = lathe ? "fanuc-lathe" : "fanuc-mill";
     return fmt::format(
-        R"js(// {name}: a post of my own, on OxCAM's Fanuc-style {kind} base (docs/posts/fanuc-base.md).
+        R"js(// {name}: a post of my own, on OxCAM's Fanuc-style {kind} base (docs/user/posts/fanuc-base.md).
 // Change what your control does differently by overriding the base's settings and handlers,
 // and dry-run the post on the machine before cutting.
 

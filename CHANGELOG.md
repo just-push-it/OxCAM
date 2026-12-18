@@ -70,6 +70,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   versions kept in the settings move there when OxCAM starts. `oxcam-cli project post
   --post-library <folder>` reads them from another folder (`""`: none); a renamed post takes
   its defaults along
+- **User documentation site** (#310), on GitHub Pages and written in `docs/user`: getting
+  started, formulas and variables (the syntax, the `#` list, project variables and every
+  built-in variable) and the post processor pages, which moved from `docs/posts` to
+  `docs/user/posts`
 - **Project variables for formulas** (#302). A project keeps its own variables, a name and a
   value each, that its operations' formulas use like the built-in ones (`#wall * 2`), listed by
   `#` with their values. Press Enter on a formula with a variable the project does not have, and

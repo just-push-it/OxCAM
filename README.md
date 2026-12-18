@@ -1,6 +1,7 @@
 <p align="center"><img src="docs/branding/oxcam-logo.png" alt="OxCAM, with its ox mascot" width="420"></p>
 
 OxCAM is a clean-room, open-source computer-aided manufacturing (CAM) application.
+Its user documentation is at [just-push-it.github.io/OxCAM](https://just-push-it.github.io/OxCAM/).
 
 ![A part held in a vise on a milling machine table, with its toolpaths shown under the spindle and tool](docs/images/readme-image.png)
 
@@ -85,7 +86,7 @@ links below point to them.
 - JavaScript post engine ([ADR-0006](docs/adr/0006-javascript-post-processors.md),
   [DL-0039](docs/design-log/0039-javascript-post-engine.md)). Built-in posts in
   [data/posts](data/posts): generic Fanuc-style mill, 4-axis mill and lathe, and Haas-style mill
-  and lathe. See [docs/posts](docs/posts/README.md) to write your own.
+  and lathe. See [docs/user/posts](docs/user/posts/README.md) to write your own.
 - G-code inserts between operations: stops, dwells, messages, raw G-code and snippets from a
   library of your own templates ([DL-0122](docs/design-log/0122-g-code-inserts-and-snippets.md)).
 
@@ -206,7 +207,8 @@ values are generic starting points, so always check your tool vendor's data.
 | `docs/adr/` | Architecture decision records. |
 | `docs/design-log/` | One entry per algorithm, with citations. |
 | `docs/ip/` | Clean-room IP policy and patent-review records. |
-| `docs/posts/` | Writing and configuring post processors. |
+| `docs/user/` | The user documentation site ([mkdocs.yml](mkdocs.yml)), post processors included. |
+| `tools/` | Build tools: the generated tables of the user documentation. |
 
 Library layering is enforced at configure time by [cmake/ModuleGraph.cmake](cmake/ModuleGraph.cmake).
 

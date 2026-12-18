@@ -4,7 +4,7 @@
 // Probing with a spindle probe (DL-0090): cycles that measure a surface, a web or pocket, a bore
 // or boss, or a corner, and set a work offset from it or check it against the model. Each cycle
 // is one toolpath::ProbeCycle with its protected positioning and measuring moves
-// (MoveKind::Probe); what the control does with the measurement is the post's (docs/posts).
+// (MoveKind::Probe); what the control does with the measurement is the post's (docs/user/posts).
 
 #pragma once
 

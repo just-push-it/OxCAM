@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: OxCAM contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The user documentation site (mkdocs.yml): pip install -r docs/requirements.txt
+mkdocs==1.6.1
+mkdocs-material==9.8.3
+pymdown-extensions==14.0
