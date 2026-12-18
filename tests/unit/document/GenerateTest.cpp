@@ -406,6 +406,18 @@ TEST_CASE("peck tapping, where the setup's post takes it", "[document][generate]
         p.findSetup(f.setupId)->postOptions = Json{{"program", {{"lineNumbers", true}}}};
     });
     CHECK(key() == before);
+    // Another post that takes it, with other cycles in another order: the same key.
+    ::ocam::test::edit(f.doc).modify("peck tapping too", [&](Project& p) {
+        p.posts.push_back({"peck-too.js", R"js(
+import { FanucMill } from "oxcam:fanuc";
+export const manifest = { id: "peck-too", name: "Peck tapping too", version: "1", engine: 1,
+                          machines: ["mill3"], cycles: ["tap_peck", "drill"] };
+export const options = [];
+export default class extends FanucMill {}
+)js"});
+        p.findSetup(f.setupId)->post = PostChoice{"peck-too", true};
+    });
+    CHECK(key() == before);
 
     // A post that does not take it: refused when generating, not only when posting.
     ::ocam::test::edit(f.doc).modify("no peck tapping", [&](Project& p) {
