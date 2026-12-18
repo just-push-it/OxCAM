@@ -118,7 +118,7 @@ std::string formulaOf(const std::map<std::string, std::string>& formulas, const 
     return it == formulas.end() ? std::string() : it->second;
 }
 
-bool near(double a, double b) {
+bool about(double a, double b) {
     return std::abs(a - b) < 1e-6;
 }
 
@@ -170,7 +170,7 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
             enter(x, QStringLiteral("#w"));
             const document::ModelEntry& m = *doc->project().findModel(modelId);
             check.expect(formulaOf(m.formulas, "origin_x") == "#w" &&
-                             near(m.placement.origin.x(), 12.0),
+                             about(m.placement.origin.x(), 12.0),
                          QStringLiteral("the model's X position takes #w (%1 mm)")
                              .arg(m.placement.origin.x()));
             settle(800); // the page built again
@@ -192,7 +192,7 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
                          QStringLiteral("the operation's Spin takes #w"));
             if (auto* shown = findIn<UnitSpinBox>(panel, QStringLiteral("opSpin"))) {
                 reveal(shown);
-                check.expect(near(shown->value(), 12.0),
+                check.expect(about(shown->value(), 12.0),
                              QStringLiteral("and shows 12 degrees (%1)").arg(shown->value()));
             }
             settle(800);
@@ -231,7 +231,7 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
             if (start) {
                 enter(start, QStringLiteral("#w / 4"));
                 check.expect(
-                    near(start->value(), 3.0),
+                    about(start->value(), 3.0),
                     QStringLiteral("it shows the formula's value (%1 mm)").arg(start->value()));
                 save(dialog->grab().toImage(), "contour.png");
                 dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
@@ -239,7 +239,7 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
                 const document::Operation& op = *doc->project().findOperation(opId);
                 check.expect(
                     formulaOf(op.formulas, "contour.1.extend_start") == "#w / 4" &&
-                        !op.geometry.empty() && near(op.geometry.front().extendStart, 3.0),
+                        !op.geometry.empty() && about(op.geometry.front().extendStart, 3.0),
                     QStringLiteral("OK sets Extend start to #w / 4 (%1 mm)")
                         .arg(op.geometry.empty() ? -1.0 : op.geometry.front().extendStart));
             }
@@ -256,7 +256,7 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
         settle(500);
         const document::Setup& s = *doc->project().findSetup(setupId);
         check.expect(formulaOf(s.formulas, "placement_offset_x") == "#w" && s.placement &&
-                         near(s.placement->offset.x(), 12.0),
+                         about(s.placement->offset.x(), 12.0),
                      QStringLiteral("Place on machine's offset X takes #w (%1 mm)")
                          .arg(s.placement ? s.placement->offset.x() : -1.0));
     } else {
@@ -276,7 +276,7 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
             settle(500);
             const document::Setup& s = *doc->project().findSetup(setupId);
             check.expect(formulaOf(s.formulas, "workholding_shift") == "#w / 6" && s.workholding &&
-                             near(s.workholding->shift, 2.0),
+                             about(s.workholding->shift, 2.0),
                          QStringLiteral("OK sets Shift along jaws to #w / 6 (%1 mm)")
                              .arg(s.workholding ? s.workholding->shift : -1.0));
         }
