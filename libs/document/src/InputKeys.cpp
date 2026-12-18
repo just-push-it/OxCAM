@@ -35,6 +35,7 @@ void leaveOutOfKey(Project& subset) {
     for (ModelEntry& m : subset.models) {
         m.name.clear();
         m.sourcePath.clear();
+        m.variableName.clear(); // what formulas read by it is in the key (Generate.cpp)
     }
     // Folders only group operations in the project tree (#194): nothing generated depends on
     // them, so adding, renaming or nesting one, or moving an operation into one, keeps the keys

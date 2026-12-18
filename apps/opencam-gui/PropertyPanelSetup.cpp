@@ -328,6 +328,7 @@ void PropertyPanel::buildSetup(const Setup& setup) {
     connect(fixtureClearance, &LengthSpinBox::mmChanged, this, [edit](double v) {
         edit("Change fixture clearance", [&](Setup& s) { s.fixtureClearance = v; });
     });
+    enableSetupFormula(fixtureClearance, setup, "fixture_clearance");
     form->addRow(tr("Clearance"), fixtureClearance);
 
     if (current) {
@@ -336,6 +337,9 @@ void PropertyPanel::buildSetup(const Setup& setup) {
 }
 
 namespace {
+
+/// The axes as setup fields' keys end (DL-0126).
+constexpr const char* kAxisKeys[] = {"x", "y", "z"};
 
 /// The sides of the stock along its X, Y and Z axes: at −axis, at +axis.
 constexpr const char* kStockSides[3][2] = {
@@ -527,61 +531,71 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
             form->addRow(tr("Flats"), flats);
         }
 
-        auto stockLength = [&](const QString& label, double value, double min, auto setter) {
+        auto stockLength = [&](const QString& label, double value, double min, auto setter,
+                               const char* key) {
             auto* spin = new LengthSpinBox(value, unit_, min);
             connect(spin, &LengthSpinBox::mmChanged, this, [edit, setter](double v) {
                 edit("Edit stock", [&](document::Stock& st) { setter(st, v); });
             });
+            enableSetupFormula(spin, setup, key); // DL-0126
             form->addRow(label, spin);
             return spin;
         };
         if (stock.size == StockSize::Fixed && !round) {
             const char* sizeNames[] = {QT_TR_NOOP("Width (X)"), QT_TR_NOOP("Length (Y)"),
                                        QT_TR_NOOP("Height (Z)")};
+            const char* sizeKeys[] = {"stock_width", "stock_length", "stock_height"};
             for (int a = 0; a < 3; ++a) {
-                stockLength(tr(sizeNames[a]), shown.boxSize[a], 0.0,
-                            [a](document::Stock& st, double v) { st.boxSize[a] = v; })
+                stockLength(
+                    tr(sizeNames[a]), shown.boxSize[a], 0.0,
+                    [a](document::Stock& st, double v) { st.boxSize[a] = v; }, sizeKeys[a])
                     ->setToolTip(
                         tr("The stock's size along %1 %2").arg(axesName, QLatin1String(names[a])));
             }
         } else if (stock.size == StockSize::Fixed) {
             const bool hex = stock.kind == StockKind::Hex;
-            auto* across = stockLength(hex ? tr("Across flats") : tr("Diameter"), shown.diameter,
-                                       0.0, [](document::Stock& st, double v) { st.diameter = v; });
+            auto* across = stockLength(
+                hex ? tr("Across flats") : tr("Diameter"), shown.diameter, 0.0,
+                [](document::Stock& st, double v) { st.diameter = v; }, "stock_diameter");
             if (hex) {
                 across->setToolTip(tr("The bar's size across its flats (its nominal size)"));
             }
-            stockLength(tr("Length"), shown.length, 0.0, [](document::Stock& st, double v) {
-                st.length = v;
-            })->setToolTip(tr("The stock's length along its axis"));
+            stockLength(
+                tr("Length"), shown.length, 0.0,
+                [](document::Stock& st, double v) { st.length = v; }, "stock_length")
+                ->setToolTip(tr("The stock's length along its axis"));
         }
         if (stock.kind == StockKind::Tube) {
-            stockLength(tr("Inner diameter"), shown.innerDiameter, 0.0,
-                        [](document::Stock& st, double v) { st.innerDiameter = v; })
+            stockLength(
+                tr("Inner diameter"), shown.innerDiameter, 0.0,
+                [](document::Stock& st, double v) { st.innerDiameter = v; }, "stock_inner_diameter")
                 ->setToolTip(tr("The diameter of the tube's bore"));
         }
         if (stock.size == StockSize::OffsetFromPart) {
             // Across the stock, then at its ends: along Z (and for a box) top and bottom.
             const int along = round ? std::clamp(shown.axis, 0, 2) : 2;
             const QString axisName = QLatin1String(names[along]);
-            stockLength(tr("Side offset"), stock.offsetSide, 0.0,
-                        [](document::Stock& st, double v) { st.offsetSide = v; })
+            stockLength(
+                tr("Side offset"), stock.offsetSide, 0.0,
+                [](document::Stock& st, double v) { st.offsetSide = v; }, "stock_offset_side")
                 ->setToolTip(
                     stock.kind == StockKind::Hex
                         ? tr("Added to the part's extent from the stock's axis towards "
                              "each flat")
                     : round ? tr("Added to the part's radius about the stock's axis")
                             : tr("Added to the part in %1 X and Y on every side").arg(axesName));
-            stockLength(along == 2 ? tr("Top offset") : tr("End offset +%1").arg(axisName),
-                        stock.offsetTop, 0.0,
-                        [](document::Stock& st, double v) { st.offsetTop = v; })
+            stockLength(
+                along == 2 ? tr("Top offset") : tr("End offset +%1").arg(axisName), stock.offsetTop,
+                0.0, [](document::Stock& st, double v) { st.offsetTop = v; }, "stock_offset_top")
                 ->setToolTip(tr("Added to the part at its %2 +%1 end").arg(axisName, axesName));
-            stockLength(along == 2 ? tr("Bottom offset") : tr("End offset −%1").arg(axisName),
-                        stock.offsetBottom, 0.0,
-                        [](document::Stock& st, double v) { st.offsetBottom = v; })
+            stockLength(
+                along == 2 ? tr("Bottom offset") : tr("End offset −%1").arg(axisName),
+                stock.offsetBottom, 0.0, [](document::Stock& st, double v) { st.offsetBottom = v; },
+                "stock_offset_bottom")
                 ->setToolTip(tr("Added to the part at its %2 −%1 end").arg(axisName, axesName));
-            stockLength(tr("Round up to"), stock.roundTo, 0.0,
-                        [](document::Stock& st, double v) { st.roundTo = v; })
+            stockLength(
+                tr("Round up to"), stock.roundTo, 0.0,
+                [](document::Stock& st, double v) { st.roundTo = v; }, "stock_round_to")
                 ->setToolTip(stock.kind == StockKind::Hex
                                  ? tr("Rounds the stock's size across flats and its length up "
                                       "to a multiple of this value; 0 = no rounding")
@@ -734,6 +748,7 @@ void PropertyPanel::buildStockPosition(QFormLayout* form, const Setup& setup,
             edit("Move stock",
                  [&](document::Stock& st) { st.position[static_cast<std::size_t>(a)].offset = v; });
         });
+        enableSetupFormula(offset, setup, "stock_position_" + axis.toLower().toStdString());
         if (use == StockPositionUse::Shift) {
             // Moved from where it is placed, by a file of an earlier version ("Base X"): shown
             // until it is 0, so nothing moves the stock unseen.
@@ -851,13 +866,14 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
             }
         });
     };
-    const auto spin = [&](double value, double lo, double hi, const QString& label,
+    const auto spin = [&](const char* key, double value, double lo, double hi, const QString& label,
                           const QString& tip, auto set) {
         auto* box = new LengthSpinBox(value, unit_, lo, hi);
         box->setToolTip(tip);
         connect(box, &LengthSpinBox::mmChanged, this, [edit, set](double v) {
             edit("Change lathe support", [&](document::Setup& s) { set(s, v); });
         });
+        enableSetupFormula(box, setup, key); // DL-0126
         form->addRow(label, box);
     };
 
@@ -965,16 +981,17 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
             });
         });
         form->addRow(tr("Centre fitted"), centreBox);
-        spin(t->tipZ, -100000.0, 100000.0, tr("Centre's point at Z"),
+        spin("tailstock_tip_z", t->tipZ, -100000.0, 100000.0, tr("Centre's point at Z"),
              tr("In the setup's WCS: where the point sits in the part's centre hole"),
              [](document::Setup& s, double v) { s.tailstock->tipZ = v; });
         if (!t->centre) {
-            spin(t->centreDiameter, 0.01, 10000.0, tr("Centre diameter"), QString(),
+            spin("tailstock_centre_diameter", t->centreDiameter, 0.01, 10000.0,
+                 tr("Centre diameter"), QString(),
                  [](document::Setup& s, double v) { s.tailstock->centreDiameter = v; });
         }
-        spin(t->quillDiameter, 0.01, 10000.0, tr("Quill diameter"), QString(),
-             [](document::Setup& s, double v) { s.tailstock->quillDiameter = v; });
-        spin(t->quillLength, 0.01, 10000.0, tr("Quill length"),
+        spin("tailstock_quill_diameter", t->quillDiameter, 0.01, 10000.0, tr("Quill diameter"),
+             QString(), [](document::Setup& s, double v) { s.tailstock->quillDiameter = v; });
+        spin("tailstock_quill_length", t->quillLength, 0.01, 10000.0, tr("Quill length"),
              onMachine && onMachine->lathe && onMachine->lathe->tailstock &&
                      onMachine->lathe->tailstock->quillTravel > 0.0
                  ? tr("How far the quill is out of the tailstock. Machine '%1''s quill goes "
@@ -1005,10 +1022,10 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
     });
     form->addRow(QString(), steady);
     if (const auto& r = setup.steadyRest) {
-        spin(r->z, -100000.0, 100000.0, tr("At Z"),
+        spin("steady_rest_z", r->z, -100000.0, 100000.0, tr("At Z"),
              tr("The middle of its jaws, in the setup's WCS"),
              [](document::Setup& s, double v) { s.steadyRest->z = v; });
-        spin(r->width, 0.01, 10000.0, tr("Width"), tr("Of its jaws, along Z"),
+        spin("steady_rest_width", r->width, 0.01, 10000.0, tr("Width"), tr("Of its jaws, along Z"),
              [](document::Setup& s, double v) { s.steadyRest->width = v; });
         auto* grip = new LengthSpinBox(r->gripDiameter, unit_, 0.0, 10000.0);
         grip->setSpecialValueText(tr("Stock diameter"));
@@ -1017,9 +1034,10 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
             edit("Change lathe support",
                  [&](document::Setup& s) { s.steadyRest->gripDiameter = v; });
         });
+        enableSetupFormula(grip, setup, "steady_rest_grip_diameter");
         form->addRow(tr("Grips"), grip);
-        spin(r->outerDiameter, 0.01, 10000.0, tr("Outer diameter"), QString(),
-             [](document::Setup& s, double v) { s.steadyRest->outerDiameter = v; });
+        spin("steady_rest_outer_diameter", r->outerDiameter, 0.01, 10000.0, tr("Outer diameter"),
+             QString(), [](document::Setup& s, double v) { s.steadyRest->outerDiameter = v; });
     }
 }
 
@@ -1461,6 +1479,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
             connect(spin, &LengthSpinBox::mmChanged, this, [edit, a](double v) {
                 edit("Move WCS origin", [&](Setup& s) { s.wcs.origin[a] = v; });
             });
+            enableSetupFormula(spin, setup, std::string("wcs_origin_") + kAxisKeys[a]);
             form->addRow(tr("Origin %1 (part frame)").arg(QLatin1String(names[a])), spin);
         }
         return;
@@ -1551,6 +1570,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
                 }
             });
         });
+        enableSetupFormula(spin, setup, std::string("wcs_offset_") + kAxisKeys[a]);
         form->addRow(tr("Offset %1").arg(QLatin1String(names[a])), spin);
     }
     // Why it cannot be found, if it cannot (the view shows where it is).
