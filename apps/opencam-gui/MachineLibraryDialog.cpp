@@ -446,6 +446,8 @@ void MachineLibraryDialog::buildUi() {
     axes_ = new QTableWidget(0, 5);
     axes_->setHorizontalHeaderLabels(
         {tr("Axis"), tr("Min"), tr("Max"), tr("Max rate"), tr("Continuous")});
+    // Shown next to the axis's name, before the limits it takes away.
+    axes_->horizontalHeader()->moveSection(kAxisContinuous, 1);
     axes_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     axes_->verticalHeader()->hide();
     axes_->setMinimumHeight(170);
