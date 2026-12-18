@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: OxCAM contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The user documentation site (issue #310), published to GitHub Pages by
+# .github/workflows/docs.yml. Its pages are docs/user/; the developer docs (docs/adr,
+# docs/design-log, docs/ip) are not part of it. Build it with:
+#   pip install -r docs/requirements.txt
+#   mkdocs build --strict
+
+site_name: OxCAM
+site_description: User documentation for OxCAM, an open-source CAM program
+site_url: https://just-push-it.github.io/OxCAM/
+repo_url: https://github.com/just-push-it/OxCAM
+repo_name: just-push-it/OxCAM
+edit_uri: edit/main/docs/user/
+docs_dir: docs/user
+site_dir: site
+
+# Written by tools/docs-variables and included in a page, not pages of their own.
+exclude_docs: |
+  snippets/
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - search.highlight
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.keys
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      base_path: docs/user/snippets
+      check_paths: true
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Formulas and variables: formulas.md
+  - Setups: setups.md
+  - Stock and workholding: stock-and-workholding.md
+  - Operations: operations.md
+  - Simulation: simulation.md
+  - Tool library: tool-library.md
+  - Post processors:
+      - posts/README.md
+      - Writing a post: posts/writing-posts.md
+      - The output library: posts/output-library.md
+      - Fanuc-style base posts: posts/fanuc-base.md
+      - The NC program: posts/nc-program.md
+      - Haas-style mill: posts/haas-classic-mill.md
+      - Centroid CNC12: posts/centroid-cnc12.md
+      - MASSO G3: posts/masso-g3.md

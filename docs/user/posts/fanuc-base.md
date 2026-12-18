@@ -6,9 +6,9 @@ import { FanucMill, FanucLathe } from "oxcam:fanuc";
 
 `FanucMill` and `FanucLathe` write generic Fanuc-style G-code. The three `fanuc-generic-*`
 built-in posts are these classes with nothing changed but their manifests; `haas-classic-mill`
-subclasses `FanucMill` ([its source](../../data/posts/haas-classic-mill.js) is a worked example). A post for a Fanuc-style control
+subclasses `FanucMill` ([its source](https://github.com/just-push-it/OxCAM/blob/main/data/posts/haas-classic-mill.js) is a worked example). A post for a Fanuc-style control
 subclasses one, changes settings in its constructor and overrides the handlers that differ.
-Source: [libs/post/js/fanuc.js](../../libs/post/js/fanuc.js).
+Source: [libs/post/js/fanuc.js](https://github.com/just-push-it/OxCAM/blob/main/libs/post/js/fanuc.js).
 
 ## Settings
 
@@ -121,7 +121,7 @@ come first before calling it, the rest after.
 
 ## Probing
 
-A probing cycle (DL-0090, [ADR-0008](../adr/0008-probing-in-the-post-api.md)) is one `probe`
+A probing cycle (DL-0090, [ADR-0008](https://github.com/just-push-it/OxCAM/blob/main/docs/adr/0008-probing-in-the-post-api.md)) is one `probe`
 instruction ([NC program](nc-program.md#probing)). `FanucMill.probe` writes it through hooks:
 
 | Hook | Called | Writes by default |

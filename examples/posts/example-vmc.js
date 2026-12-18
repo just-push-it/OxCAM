@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// An example post processor for a Fanuc-style vertical machining centre (docs/posts). It starts
+// An example post processor for a Fanuc-style vertical machining centre (docs/user/posts). It starts
 // from the generic base and changes what this imaginary control does differently:
 //
 //   - a program header with the program number in five digits and a tool list;
