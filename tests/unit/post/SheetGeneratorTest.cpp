@@ -239,6 +239,25 @@ export default () => { warning("no pictures"); warning("second"); return ""; };
     CHECK(run(g, Json::object()).warnings == std::vector<std::string>{"no pictures", "second"});
 }
 
+TEST_CASE("warnings and picture requests count against the memory limit", "[sheet]") {
+    // Kept outside the JavaScript heap, they still count, each one at least its own storage: an
+    // empty warning repeated cannot grow without bound.
+    CancelToken cancel;
+    const EngineLimits limits{.memory = std::size_t{8} << 20};
+    const SheetGenerator warnings = SheetGenerator::load(sheetSource(R"js(
+import { warning } from "oxcam:sheet";
+export default () => { for (let i = 0; i < 1000000; ++i) warning(); return ""; };
+)js"),
+                                                         "sheet.js", cancel, limits);
+    CHECK_THROWS_WITH(warnings.run(Json::object(), cancel), ContainsSubstring("out of memory"));
+    const SheetGenerator pictures = SheetGenerator::load(sheetSource(R"js(
+import { picture } from "oxcam:sheet";
+export default () => { for (let i = 0; i < 1000000; ++i) picture({ n: i, pad: "x".repeat(1000) }); return ""; };
+)js"),
+                                                         "sheet.js", cancel, limits);
+    CHECK_THROWS_WITH(pictures.run(Json::object(), cancel), ContainsSubstring("out of memory"));
+}
+
 TEST_CASE("a folder of generators loads; built-in ids are reserved", "[sheet]") {
     const std::vector<std::string> builtin = builtinSheetGeneratorIds();
     REQUIRE(std::ranges::find(builtin, std::string(kDefaultSheetGenerator)) != builtin.end());

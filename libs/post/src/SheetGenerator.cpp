@@ -37,6 +37,25 @@ constexpr detail::SandboxWords kSheetWords{
     "same sheet"};
 
 /// The sandbox of one load or run of a generator: oxcam:sheet, and what its functions collect.
+/// What a JSON value keeps in native memory, at least: each value, each object entry's key and
+/// node, each string's characters. An estimate for the memory budget, not an exact count.
+std::size_t retainedBytes(const Json& j) {
+    constexpr std::size_t kNode = 64; // a map node's own pointers and colour, rounded up
+    std::size_t bytes = sizeof(Json);
+    if (j.is_string()) {
+        bytes += j.get_ref<const std::string&>().capacity();
+    } else if (j.is_object()) {
+        for (const auto& [key, value] : j.items()) {
+            bytes += kNode + sizeof(std::string) + key.size() + retainedBytes(value);
+        }
+    } else if (j.is_array()) {
+        for (const Json& value : j) {
+            bytes += retainedBytes(value);
+        }
+    }
+    return bytes;
+}
+
 class SheetSandbox final : public detail::Sandbox {
 public:
     SheetSandbox(std::string name, const EngineLimits& limits, CancelToken& cancel,
@@ -52,8 +71,9 @@ public:
     std::vector<std::string> warnings;
     const PictureCheck* check_ = nullptr;
 
-    /// Counts `bytes` kept outside the JavaScript heap (warnings, picture requests) against the
-    /// run's memory limit; false, keeping nothing, when they would go over it.
+    /// Counts `bytes` kept outside the JavaScript heap (warnings, picture requests: each entry's
+    /// own storage too) against the run's memory limit; false, keeping nothing, when they would
+    /// go over it.
     bool keep(std::size_t bytes) {
         if (bytes > budget_ - kept_) {
             return false;
@@ -115,7 +135,7 @@ JSValue jsPicture(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
                     return JS_ThrowTypeError(ctx, "picture: %s", e.what());
                 }
             }
-            if (!box.keep(request.dump().size())) {
+            if (!box.keep(retainedBytes(request))) {
                 return JS_ThrowRangeError(ctx, "picture: out of memory");
             }
             box.pictures.push_back(request);
@@ -170,7 +190,7 @@ JSValue jsWarning(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
             return JS_EXCEPTION;
         }
         SheetSandbox& box = SheetSandbox::of(ctx);
-        if (!box.keep(text->size())) {
+        if (!box.keep(sizeof(std::string) + text->capacity())) {
             return JS_ThrowRangeError(ctx, "warning: out of memory");
         }
         box.warnings.push_back(*text);
