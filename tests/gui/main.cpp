@@ -6533,8 +6533,9 @@ int workholdingEditorTest(QApplication& app, const QString& step, const QString&
     probe.setType(document::FixtureType::Dovetail);
     check(probe.typeNote().isEmpty() && probe.shownSections() == dovetailSections &&
               probe.roleLabels() == QStringList{QStringLiteral("Flank A"),
-                                                QStringLiteral("Flank B"), QStringLiteral("Seat")},
-          "a dovetail has its flanks, the seat, the tenon and the pins");
+                                                QStringLiteral("Flank B"), QStringLiteral("Seat"),
+                                                QStringLiteral("Centre")},
+          "a dovetail has its flanks, the seat, its centre, the tenon and the pins");
     check(probe.pickRole(QStringLiteral("Flank A"), names[3], T::Face, face(3, round))
               .contains(QStringLiteral("flat face")),
           "a round face is refused as a flank");
