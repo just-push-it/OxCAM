@@ -1,118 +1,157 @@
 <p align="center"><img src="docs/branding/oxcam-logo.png" alt="OxCAM, with its ox mascot" width="420"></p>
 
-OxCAM is a clean-room, open-source computer-aided manufacturing (CAM) application.
-Its user documentation is at [just-push-it.github.io/OxCAM](https://just-push-it.github.io/OxCAM/).
+OxCAM is an open-source CAM program for milling machines and lathes. You give it a STEP model,
+and it makes the toolpaths, simulates the cut and posts the G-code. It is written from scratch
+under clean-room rules and licensed under the GPL.
+
+[Documentation](https://just-push-it.github.io/OxCAM/) ·
+[Discord](https://discord.gg/kUUKaJesYF) ·
+[Downloads](https://github.com/just-push-it/OxCAM/releases) ·
+[Contributing](CONTRIBUTING.md)
 
 ![A part held in a vise on a milling machine table, with its toolpaths shown under the spindle and tool](docs/images/readme-image.png)
 
 ## Status
 
-In active development. 2.5D and 3D milling, turning and much of multi-axis
-milling work end-to-end: STEP import, setups, toolpaths, stock simulation and posting.
+OxCAM is in active development, and the latest release is on
+[GitHub Releases](https://github.com/just-push-it/OxCAM/releases). Milling in 2.5D and 3D,
+turning, and a good part of multi-axis milling work from start to finish: you can import a
+model, set it up, generate toolpaths, simulate the stock and post a program.
 
 > **The G-code has not been validated on a physical controller yet.** Dry-run every program,
 > and help by recording results in
 > [docs/validation/controller-dry-runs.md](docs/validation/controller-dry-runs.md).
 
-Each feature has a design log entry with the algorithm, its references and its limits; the
-links below point to them.
+## What it does
 
-### Implemented
+How to use each of these is in the [documentation](https://just-push-it.github.io/OxCAM/),
+starting with [Getting started](https://just-push-it.github.io/OxCAM/getting-started/).
 
-**Foundation**
+### Projects, tools and workholding
 
-- STEP import (AP203/AP214/AP242), tessellation, planar sections, and recognition of holes and
-  flat faces ([DL-0001](docs/design-log/0001-arc-polylines-and-sections.md)–[DL-0003](docs/design-log/0003-point-ordering.md)).
-- Projects (`*.ocam`) with embedded models, setups, stock, WCS, persistent face references, undo
-  and redo ([ADR-0002](docs/adr/0002-file-formats-and-undo.md)); saved toolpaths
-  ([ADR-0003](docs/adr/0003-toolpath-cache.md)).
-- Tool libraries (`*.ocamtools`): milling, drilling, turning and probe tools, holders (from
-  dimensions or a vendor STEP) and cutting-data presets. Speeds, feeds, step down and stepover
-  come only from the presets; nothing is filled in behind your back
-  ([ADR-0004](docs/adr/0004-output-is-what-the-user-sees.md), [DL-0029](docs/design-log/0029-cutting-data-from-presets.md)).
-- Fixtures and workholding templates (vises, dovetails, plates, chucks, collets, soft jaws)
-  placed on the stock and avoided by the toolpaths
-  ([DL-0034](docs/design-log/0034-fixtures-and-holders.md), [DL-0035](docs/design-log/0035-workholding-templates.md)).
-- Machine definitions and a machine library, with machine models imported from STEP or STL and
-  work placed on the machine ([DL-0037](docs/design-log/0037-machine-models.md)).
+OxCAM reads STEP files (AP203, AP214 and AP242) and finds the holes and flat faces in them. A
+project (`*.ocam`) holds the models, setups, stock, work offsets and toolpaths, with undo and
+redo. Setups can carry sketches drawn on a face or on the setup's plane.
 
-**Milling operations**
+Tool libraries (`*.ocamtools`) hold milling, drilling, turning and probe tools, their holders
+(made from dimensions or from a vendor's STEP file) and cutting-data presets. Speeds, feeds,
+step-downs and stepovers come from those presets, or from values you override in the operation.
+OxCAM never fills one in for you. If a feed is left at zero, it refuses to generate and tells
+you where to set it ([ADR-0004](docs/adr/0004-output-is-what-the-user-sees.md)).
 
-- 2.5D: facing, pocket (with optional rest machining), contour with leads and holding tabs,
-  chamfer, 2D trace, plunge roughing.
-- Holes: drill, tap, thread milling (internal and external), bore, back bore.
-- 3D: Z-level roughing and rest roughing (medial-axis clearing), parallel, waterline, contour,
-  flat area, pencil and steep/shallow finishing, 3D edge break.
-- Arc smoothing (G2/G3) on operations that don't arc by themselves
-  ([DL-0032](docs/design-log/0032-arc-smoothing.md)).
-- Probing cycles with a spindle probe: surface, width, circle and corner
-  ([DL-0090](docs/design-log/0090-probing-cycles.md), first pass).
+You place vises, dovetails, plates, chucks, collets and soft jaws on the stock, and the toolpaths
+keep clear of them. Machines come from a machine library, with their models imported from STEP
+or STL.
 
-**Multi-axis milling**
+Most numeric fields take a formula. A formula can use the tool, the cutting values, the part's
+size, the setup's fields and variables you define for the project.
 
-- 3+2 indexed setups and a tool orientation per operation
-  ([DL-0019](docs/design-log/0019-indexed-3plus2-setups.md), [DL-0036](docs/design-log/0036-operation-tool-orientation.md)).
-- 4th-axis wrapping: wrapped pockets and contours ([DL-0024](docs/design-log/0024-wrapping-and-5axis-finishing.md),
-  [DL-0084](docs/design-log/0084-wrapped-contour.md)).
-- Simultaneous 5-axis ball finishing and swarf milling ([DL-0085](docs/design-log/0085-swarf-milling.md)).
-- Kinematics for 4-axis and table-table, head-table and head-head 5-axis machines, posted with
-  tool centre point control (G43.4) or inverse-time feeds (G93)
-  ([DL-0023](docs/design-log/0023-multi-axis-kinematics-and-posting.md)).
+### Milling
 
-**Turning**
+- 2.5D: facing, pocketing (with rest machining), contours with leads and holding tabs,
+  chamfers, 2D trace and plunge roughing.
+- Holes: drilling, tapping, thread milling inside and out, boring and back boring.
+- 3D: Z-level roughing and rest roughing, then parallel, waterline, contour, flat area, pencil
+  and steep/shallow finishing, and a 3D edge break.
+- Probing with a spindle probe (surface, width, circle and corner), as a first pass.
+- Arcs (G2/G3) fitted on operations that don't make arcs on their own.
+- Folders that repeat their operations over a linear or circular pattern, the 4th axis
+  included.
 
-- Lathe setups on bar stock; facing, OD/ID roughing and finishing with nose-radius compensation,
-  grooving (OD, ID, face), threading (G32, multi-start, tapered), parting off
-  ([DL-0020](docs/design-log/0020-turning-strategies.md), [DL-0047](docs/design-log/0047-turning-threads.md)).
-- Holes on the spindle axis, second-side setups, tailstock and steady rest.
-- Live tools: holes, milling and wrapped pockets by C, Y and polar or cylindrical interpolation
-  ([DL-0063](docs/design-log/0063-live-tools-on-a-lathe.md), [DL-0066](docs/design-log/0066-milling-with-a-live-tool.md)).
-- Bar pull and a transfer to the sub-spindle, posted as one program
-  ([DL-0091](docs/design-log/0091-bar-pull.md), [ADR-0007](docs/adr/0007-sub-spindle-transfer.md)).
+### Multi-axis milling
 
-**Simulation and verification**
+- 3+2 indexed setups, and a tool orientation per operation.
+- 4th-axis wrapped pockets and contours, a barrel cam's track included.
+- Simultaneous 5-axis ball finishing and swarf milling.
+- 4-axis machines and table-table, head-table and head-head 5-axis machines, posted with tool
+  centre point control (G43.4) or inverse-time feeds (G93).
 
-- Tri-dexel stock simulation for every rotating tool, tilted and turning tools included, with
-  in-process stock per operation ([DL-0012](docs/design-log/0012-dexel-stock-simulation.md),
-  [DL-0026](docs/design-log/0026-tilted-tool-sweeps.md)); axisymmetric stock for turning
-  ([DL-0021](docs/design-log/0021-axisymmetric-stock.md)).
-- Part comparison (gouge, at size, excess) and collision checks for holders, shanks, rapids,
-  fixtures and the machine itself ([DL-0025](docs/design-log/0025-machine-collision-checks.md),
-  [DL-0067](docs/design-log/0067-lathe-machine-simulation.md)).
-- Back-plotter: posted programs are verified against their toolpaths.
+### Turning
 
-**Post processing**
+- Lathe setups on bar stock: facing, OD and ID roughing and finishing with nose-radius
+  compensation, grooving (OD, ID and face), threading (G32, multi-start and tapered) and
+  parting off.
+- Holes on the spindle axis, second-side setups, a tailstock and a steady rest.
+- Live tools for holes, milling and wrapped pockets, using C, Y and polar or cylindrical
+  interpolation.
+- A bar pull and a transfer to the sub-spindle, posted as one program.
 
-- JavaScript post engine ([ADR-0006](docs/adr/0006-javascript-post-processors.md),
-  [DL-0039](docs/design-log/0039-javascript-post-engine.md)). Built-in posts in
-  [data/posts](data/posts): generic Fanuc-style mill, 4-axis mill and lathe, and Haas-style mill
-  and lathe. See [docs/user/posts](docs/user/posts/README.md) to write your own.
-- G-code inserts between operations: stops, dwells, messages, raw G-code and snippets from a
-  library of your own templates ([DL-0122](docs/design-log/0122-g-code-inserts-and-snippets.md)).
+### Simulation and checks
 
-**Applications**
+The stock simulation covers every rotating tool, tilted and turning tools too, and keeps the
+in-process stock of each operation. It compares the result with the part (gouges, at size,
+excess) and checks the holders, shanks, rapids, fixtures and the machine itself for collisions.
+OxCAM also reads each posted program back and checks it against its toolpaths.
 
-- `oxcam-gui`: Qt 6 desktop application with a 3D view, project tree, tool, workholding and
-  machine libraries, simulation playback, preferences (units, shortcuts, toolbar, colours) and
-  translations ([docs/translations.md](docs/translations.md)).
-- `oxcam-cli`: headless `toollib check`, `project info | toolpaths | post | simulate` and
-  `backplot`.
-- `oxcam` Python package (nanobind): open projects, generate, simulate and post
-  ([DL-0015](docs/design-log/0015-python-bindings-and-post-api.md)).
+### Posting
+
+Post processors are JavaScript programs
+([ADR-0006](docs/adr/0006-javascript-post-processors.md)). [data/posts](data/posts) has
+built-in posts for a generic Fanuc-style mill, 4-axis mill and lathe, a Haas-style mill and
+lathe, Centroid CNC12 mills and lathes, and MASSO G3 mills and lathes. Libraries > Posts lists
+them next to your own posts and the project's, and has an editor. To customize a built-in post,
+copy it to My Posts. The documentation explains
+[how posting works and how to write a post](https://just-push-it.github.io/OxCAM/posts/).
+
+Between operations you can insert stops, dwells, messages, raw G-code, or snippets from a
+library of your own G-code templates.
+
+### Programs
+
+- `oxcam-gui` is the desktop application (Qt 6). It has the 3D view, the project tree, the
+  libraries, simulation playback and preferences, and it can be translated
+  ([docs/translations.md](docs/translations.md)).
+- `oxcam-cli` works on projects without a window: it can create, query, edit, generate,
+  simulate, post and render them. `oxcam-cli mcp` lets an AI agent do the same over the Model
+  Context Protocol, either on its own or attached to an open OxCAM window
+  ([ADR-0010](docs/adr/0010-agent-access.md)).
+- The `oxcam` Python package opens, edits, generates, simulates and posts projects.
+
+Every algorithm has an entry in [docs/design-log](docs/design-log) with its references and its
+limits.
 
 ### Planned
 
-- Mill-turn with multiple channels (phase 10): synchronised spindles and several turrets.
-  Sub-spindle transfer and live tooling exist; multi-channel output does not yet.
+- Mill-turn with several channels: synchronised spindles and more than one turret. The
+  sub-spindle transfer and live tools are there, but OxCAM can't write multi-channel programs
+  yet.
 - Swiss-type machines.
-- Controller validation of the built-in posts on real machines.
+- Checking the built-in posts on real controllers.
 
-## Building
+## Downloads
 
-Requirements: CMake 3.25+, Ninja, a C++20 compiler (MSVC 19.3x+, GCC 12+, Clang 16+), and
+[GitHub Releases](https://github.com/just-push-it/OxCAM/releases) has ready-built archives.
+Each one contains `oxcam-gui`, `oxcam-cli`, the built-in posts and tool libraries, and the
+licence. Unpack it and run `bin/oxcam-gui`. The warning under [Status](#status) applies to
+these programs as well.
+
+On Linux, `oxcam-cli` and the `oxcam` Python module need OpenGL and X11 to load
+(`libGL.so.1` and `libX11.so.6`, from the `libgl1` and `libx11-6` packages on Debian and
+Ubuntu), just as `oxcam-gui` does. They need them for every subcommand, because one of them,
+`render`, draws the project. On a server without a display, run `render` under `xvfb-run`.
+
+OxCAM checks GitHub for a newer release at startup, at most once a day, and says when there is
+one (in the start hub and the status bar). Only the newest release's version is read; nothing
+about you or your projects is sent. Turn it off in Edit > Preferences; Help > Check for Updates
+asks at any time.
+
+## Community
+
+The [OxCAM Discord server](https://discord.gg/kUUKaJesYF) is the place for questions, ideas and
+showing what you've cut. Bugs and feature requests go in the
+[issue tracker](https://github.com/just-push-it/OxCAM/issues).
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Every commit needs a DCO `Signed-off-by` line,
+and the clean-room rules are mandatory.
+
+## Building from source
+
+You need CMake 3.25 or later, Ninja, a C++20 compiler (MSVC 19.3x+, GCC 12+ or Clang 16+) and
 [vcpkg](https://github.com/microsoft/vcpkg) with `VCPKG_ROOT` set. vcpkg installs the
-dependencies listed in [vcpkg.json](vcpkg.json) (OpenCASCADE, Clipper2, Eigen, oneTBB,
-QuickJS-ng, Qt 6 for the GUI, and others).
+dependencies listed in [vcpkg.json](vcpkg.json), among them OpenCASCADE, Clipper2, Eigen,
+oneTBB, QuickJS-ng and Qt 6.
 
 ```bash
 cmake --preset linux-gcc-headless
@@ -120,56 +159,27 @@ cmake --build --preset linux-gcc-headless
 ctest --preset linux-gcc-headless
 ```
 
-On Windows, run from an "x64 Native Tools" developer prompt (or after `vcvars64.bat`) and use
-`msvc-headless`. `cmake --list-presets` shows every preset.
+On Windows, build from an "x64 Native Tools" developer prompt (or after `vcvars64.bat`) with
+the `msvc-headless` preset. `cmake --list-presets` shows them all.
 
 | Presets | What they build |
 |---|---|
 | `*-headless` | Libraries, CLI and tests (Debug) |
-| `*-gui` | Also the Qt 6 desktop application (Debug) |
-| `*-release` | GUI build, optimized (RelWithDebInfo); use these for real work, about 100× faster simulation |
-| `ci-*` | Optimized, assertions kept, warnings as errors |
+| `*-gui` | The same plus the Qt 6 desktop application (Debug) |
+| `*-release` | The GUI build, optimized (RelWithDebInfo). Use these for real work: the simulation is about 100× faster |
+| `ci-*` | Optimized, with assertions kept and warnings as errors |
 | `linux-clang-asan`, `linux-clang-fuzz` | Sanitizers and libFuzzer targets |
 
-The first GUI build is long: vcpkg compiles OpenCASCADE and Qt from source, and later builds
-reuse its binary cache. Tests run in parallel with `ctest --preset <preset> -j N`.
+The first GUI build takes a long time because vcpkg compiles OpenCASCADE and Qt from source.
+Later builds reuse its binary cache. Run the tests in parallel with
+`ctest --preset <preset> -j N`.
 
-**Package:** `cmake --build --preset msvc-release --target package` writes a relocatable
-ZIP (Windows) or TGZ named `OxCAM-<version>-<system>-<arch>`.
+To make a package, run `cmake --build --preset msvc-release --target package`. It writes a
+relocatable ZIP (Windows) or TGZ named `OxCAM-<version>-<system>-<arch>`.
 
-## Downloads
+### Python bindings
 
-Prebuilt archives are published on
-[GitHub Releases](https://github.com/just-push-it/OxCAM/releases) by
-[.github/workflows/release.yml](.github/workflows/release.yml). Each archive contains
-`oxcam-gui`, `oxcam-cli`, the bundled posts and tool libraries, and the licence. Unpack
-it and run `bin/oxcam-gui`.
-
-On Linux, `oxcam-cli` and the `oxcam` Python module need OpenGL and X11 to load
-(`libGL.so.1` and `libX11.so.6`; on Debian and Ubuntu the `libgl1` and `libx11-6` packages),
-as `oxcam-gui` does, because they can `render` a project. Every subcommand needs them, not only
-`render`. On a server without a display, run `render` under `xvfb-run`.
-
-The same warning in [Status](#status) applies to these binaries.
-
-OxCAM checks GitHub for a newer release at startup, at most once a day, and says when there is
-one (in the start hub and the status bar). Only the newest release's version is read; nothing
-about you or your projects is sent. Turn it off in Edit > Preferences; Help > Check for Updates
-asks at any time.
-
-### Releasing
-
-1. Bump the version in `CMakeLists.txt` and `vcpkg.json`.
-2. In [CHANGELOG.md](CHANGELOG.md), rename the `## Unreleased` heading to `## <version>` (for
-   example `## 0.3.0`) and check that it describes every change users will notice. The start hub
-   shows this section as "What's new" and the GitHub release uses it as its notes. The
-   `release.changelog_describes_version` test fails while it is missing.
-3. Merge that, then push a tag that matches the version (`v0.3.0` for version 0.3.0). The
-   release workflow refuses a tag without its changelog section, builds the archives and
-   publishes the release. Running copies of OxCAM find it on their next daily check.
-4. Start a new `## Unreleased` section for the next release.
-
-**Python bindings** (optional, needs nanobind):
+The bindings are optional and need nanobind:
 
 ```bash
 python -m pip install nanobind
@@ -179,7 +189,7 @@ cmake --preset msvc-release -DOCAM_BUILD_PYTHON=ON -DPython_EXECUTABLE=/path/to/
 The package is written to `build/<preset>/python/oxcam`. Add `build/<preset>/python` to
 `PYTHONPATH`; on Windows also set `OXCAM_DLL_DIR=build/<preset>/bin`.
 
-## Running
+### Running a build
 
 ```bash
 build/msvc-gui/bin/oxcam-gui path/to/part.step     # GUI; without a file it opens the start hub
@@ -187,12 +197,25 @@ oxcam-cli project post build/<preset>/fixtures/sample_project.ocam -o part.nc --
 oxcam-cli project simulate build/<preset>/fixtures/sample_project.ocam --resolution 0.5
 ```
 
-Test fixtures (STEP files and sample projects such as `plate32_project`, `shaft_project` and
-`rotary_project`) are generated at build time into `build/<preset>/fixtures/`. A sample tool
-library is in [data/tool-libraries](data/tool-libraries/sample-metric.ocamtools); its cutting
-values are generic starting points, so always check your tool vendor's data.
+The build generates test fixtures in `build/<preset>/fixtures/`: STEP files and sample projects
+such as `plate32_project`, `shaft_project` and `rotary_project`. There is a sample tool library
+in [data/tool-libraries](data/tool-libraries/sample-metric.ocamtools). Its cutting values are
+generic starting points, so check them against your tool vendor's data.
 
-## Repository layout
+### Releasing
+
+1. Bump the version in `CMakeLists.txt` and `vcpkg.json`.
+2. In [CHANGELOG.md](CHANGELOG.md), rename the `## Unreleased` heading to `## <version>` (for
+   example `## 0.3.0`) and check that it describes every change users will notice. The start hub
+   shows this section as "What's new" and the GitHub release uses it as its notes. The
+   `release.changelog_describes_version` test fails while it is missing.
+3. Merge that, then push a tag that matches the version (`v0.3.0` for version 0.3.0). The
+   [release workflow](.github/workflows/release.yml) refuses a tag without its changelog
+   section, builds the archives and publishes the release. Running copies of OxCAM find it on
+   their next daily check.
+4. Start a new `## Unreleased` section for the next release.
+
+### Repository layout
 
 | Path | Contents |
 |---|---|
@@ -210,17 +233,8 @@ values are generic starting points, so always check your tool vendor's data.
 | `docs/user/` | The user documentation site ([mkdocs.yml](mkdocs.yml)), post processors included. |
 | `tools/` | Build tools: the generated tables of the user documentation. |
 
-Library layering is enforced at configure time by [cmake/ModuleGraph.cmake](cmake/ModuleGraph.cmake).
-
-## Community
-
-Questions, ideas and show-and-tell: join the official
-[OxCAM Discord server](https://discord.gg/kUUKaJesYF).
-
-## Contributing
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Every commit needs a DCO `Signed-off-by` line,
-and the clean-room rules are mandatory.
+[cmake/ModuleGraph.cmake](cmake/ModuleGraph.cmake) enforces the library layering when CMake
+configures the build.
 
 ## License
 
