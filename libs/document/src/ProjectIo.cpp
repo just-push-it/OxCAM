@@ -1353,7 +1353,6 @@ void adoptExplicitFeeds(Project& p, const Json& doc) {
         std::optional<double> plungeShare; ///< The preset's plunge feed was this share.
         bool rampAtFeed = false;           ///< The preset ramped at the cutting feed.
         bool leadAtFeed = false;           ///< The preset led in and out at the cutting feed.
-        bool linkAtFeed = false;           ///< 3D roughing linked at the cutting feed (#331).
         bool endAtHalf = false;            ///< A part-off with it ended at half its feed.
         bool leadRevAtFeed = false;        ///< Turning with it led at the feed per revolution.
     };
@@ -1366,11 +1365,9 @@ void adoptExplicitFeeds(Project& p, const Json& doc) {
             }
             o.rampAtFeed = !pj.contains("ramp_feed");
             o.leadAtFeed = !pj.contains("lead_feed");
-            o.linkAtFeed = !pj.contains("link_feed");
             o.endAtHalf = !pj.contains("part_off_end_feed");
             o.leadRevAtFeed = !pj.contains("lead_feed_per_rev");
-            if (o.plungeShare || o.rampAtFeed || o.leadAtFeed || o.linkAtFeed || o.endAtHalf ||
-                o.leadRevAtFeed) {
+            if (o.plungeShare || o.rampAtFeed || o.leadAtFeed || o.endAtHalf || o.leadRevAtFeed) {
                 old[uuidFrom(pj.at("id"))] = o;
             }
         }
@@ -1426,9 +1423,6 @@ void adoptExplicitFeeds(Project& p, const Json& doc) {
             }
             if (was != old.end() && was->second.leadAtFeed && ownFeed && !po.leadFeed) {
                 po.leadFeed = vf;
-            }
-            if (was != old.end() && was->second.linkAtFeed && ownFeed && !po.linkFeed) {
-                po.linkFeed = vf;
             }
         }
     }

@@ -352,11 +352,6 @@ struct Reader {
                 // Files written before leads had their own feed: they led at the cutting feed.
                 p.leadFeed = p.feedRate(t.mill.diameter, t.mill.flutes);
             }
-            if (!pj.contains("link_feed") && !isTurningTool(t.type)) {
-                // Files written before links had their own feed (#331): 3D roughing linked at
-                // the cutting feed.
-                p.linkFeed = p.feedRate(t.mill.diameter, t.mill.flutes);
-            }
             if (!pj.contains("part_off_end_feed") &&
                 (t.type == ToolType::PartingInsert || t.type == ToolType::GroovingInsert)) {
                 // Files written before the end of a part-off had its own feed: it ran at half.

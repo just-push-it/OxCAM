@@ -550,19 +550,30 @@ TEST_CASE("older files keep the ramp and plunge feeds their operations had", "[d
     const tooling::CuttingPreset& preset = back.tools.tools.front().presets.front();
     CHECK_THAT(preset.rampFeed, WithinAbs(presetFeed, 1e-9));
     CHECK_THAT(preset.leadFeed, WithinAbs(presetFeed, 1e-9));
-    // 3D roughing linked at the cutting feed before links had their own (#331).
-    CHECK_THAT(preset.linkFeed, WithinAbs(presetFeed, 1e-9));
+    // No link feed is made up for them (#331): 0, and 3D roughing refuses until it is set.
+    CHECK(preset.linkFeed == 0.0);
     CHECK_THAT(preset.plungeFeed, WithinAbs(0.4 * presetFeed, 1e-9));
     const PresetOverrides& own = back.setups[0].operations[0].presetOverrides;
     CHECK_THAT(*own.rampFeed, WithinAbs(0.1 * 3 * n, 1e-9));
     CHECK_THAT(*own.leadFeed, WithinAbs(0.1 * 3 * n, 1e-9));
-    CHECK_THAT(*own.linkFeed, WithinAbs(0.1 * 3 * n, 1e-9));
+    CHECK_FALSE(own.linkFeed.has_value());
     CHECK_THAT(*own.plungeFeed, WithinAbs(0.4 * 0.1 * 3 * n, 1e-9));
     const PresetOverrides& pocket = back.setups[0].operations[1].presetOverrides;
     CHECK_FALSE(pocket.rampFeed.has_value());
     CHECK_FALSE(pocket.leadFeed.has_value());
     CHECK_FALSE(pocket.linkFeed.has_value());
     CHECK_FALSE(pocket.plungeFeed.has_value());
+}
+
+TEST_CASE("a link feed of 0 saves and opens again", "[document][io]") {
+    // Zero means zero (ADR-0004): it is kept, and generation refuses it, naming the link feed.
+    Project p = testing::sampleProject();
+    p.tools.tools.front().presets.front().linkFeed = 0.0;
+    p.setups[0].operations[0].presetOverrides.linkFeed = 0.0;
+    const Project back = projectFromJson(toJson(p));
+    CHECK(back.tools.tools.front().presets.front().linkFeed == 0.0);
+    REQUIRE(back.setups[0].operations[0].presetOverrides.linkFeed.has_value());
+    CHECK(*back.setups[0].operations[0].presetOverrides.linkFeed == 0.0);
 }
 
 TEST_CASE("the trial roughing types load as 3D roughing", "[document][io]") {

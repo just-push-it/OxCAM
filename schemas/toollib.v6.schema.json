@@ -243,7 +243,7 @@
           "minimum": 0
         },
         "link_feed": {
-          "description": "Feed rate of 3D roughing's links at depth that cut nothing, in mm/min (mm files) or in/min (inch files). Older files without it linked at the cutting feed.",
+          "description": "Feed rate of 3D roughing's links at depth that cut nothing, in mm/min (mm files) or in/min (inch files). Older files without it get 0: 3D roughing refuses to generate until it is set.",
           "type": "number",
           "minimum": 0
         },

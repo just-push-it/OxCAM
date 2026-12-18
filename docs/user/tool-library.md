@@ -237,7 +237,7 @@ coolant groups.
 | **Plunge feed** | The feed of plunges straight down into material. |
 | **Ramp feed** | The feed of ramps and helixes into material. |
 | **Lead feed** | The feed of the lead-in and lead-out moves on and off the wall. |
-| **Link feed** | The feed of 3D roughing's links at depth from one cut to the next that cut nothing. A tool library or project saved before it existed gets the preset's feed rate, as its links ran at that. |
+| **Link feed** | The feed of 3D roughing's links at depth from one cut to the next that cut nothing. In a tool library or project saved before it existed it is 0, and 3D roughing refuses to generate until you set it. |
 | **Ramp angle** | The steepest ramp or helix entry. |
 
 Cutting speed and spindle speed are one value shown two ways, and so are feed per tooth and feed
