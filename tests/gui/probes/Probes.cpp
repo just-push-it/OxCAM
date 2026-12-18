@@ -785,8 +785,9 @@ void MachineLibraryDialogProbe::showModelSection() {
 
 void MachineLibraryDialogProbe::showAxesSection() {
     if (d_.scroll_ && d_.axesBox_) {
-        d_.scroll_->ensureWidgetVisible(d_.axesBox_, 0, 0);
-        d_.scroll_->verticalScrollBar()->setValue(d_.axesBox_->y());
+        d_.scroll_->verticalScrollBar()->setValue(
+            d_.axesBox_->mapTo(d_.scroll_->widget(), QPoint(0, 0)).y());
+        d_.scroll_->horizontalScrollBar()->setValue(0);
     }
 }
 
