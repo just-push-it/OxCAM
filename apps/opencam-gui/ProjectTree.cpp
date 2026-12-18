@@ -11,6 +11,8 @@
 
 #include <QDropEvent>
 #include <QHeaderView>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -18,6 +20,7 @@
 #include <QScopeGuard>
 #include <QSet>
 #include <QStyle>
+#include <QStyledItemDelegate>
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -173,6 +176,67 @@ bool isUnder(const QTreeWidgetItem* item, const QTreeWidgetItem* ancestor) {
     return false;
 }
 
+/// The editor of a name in its line (#322). It shows the name it is given, not the line's text
+/// (an operation's time, a setup's total), and hands the text typed back to `commit` instead of
+/// writing it into the line: the rename is a command, and the tree is rebuilt after it.
+class NameDelegate : public QStyledItemDelegate {
+public:
+    NameDelegate(QObject* parent, std::function<QString()> name,
+                 std::function<void(const QString&)> commit)
+        : QStyledItemDelegate(parent), name_(std::move(name)), commit_(std::move(commit)) {}
+
+    QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem& /*option*/,
+                          const QModelIndex& /*index*/) const override {
+        return new QLineEdit(parent);
+    }
+
+    void setEditorData(QWidget* editor, const QModelIndex& /*index*/) const override {
+        // Once: the line's icon and time change while it is edited (a toolpath generating), and
+        // each change would put the name back over what was typed.
+        if (editor->property(kFilled).toBool()) {
+            return;
+        }
+        editor->setProperty(kFilled, true);
+        auto* line = static_cast<QLineEdit*>(editor);
+        line->setText(name_());
+        line->selectAll();
+    }
+
+    void setModelData(QWidget* editor, QAbstractItemModel* /*model*/,
+                      const QModelIndex& /*index*/) const override {
+        commit_(static_cast<QLineEdit*>(editor)->text());
+    }
+
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override {
+        // Esc and Enter are the editor's, not the window's shortcuts (cancel a pick, end a
+        // contour).
+        if (event->type() == QEvent::ShortcutOverride) {
+            const int key = static_cast<QKeyEvent*>(event)->key();
+            if (key == Qt::Key_Escape || key == Qt::Key_Return || key == Qt::Key_Enter) {
+                event->accept();
+                return true;
+            }
+        }
+        // Tab ends the edit as Enter does; it would go on to edit the next line's name.
+        if (event->type() == QEvent::KeyPress) {
+            const int key = static_cast<QKeyEvent*>(event)->key();
+            if (auto* editor = qobject_cast<QWidget*>(object);
+                editor && (key == Qt::Key_Tab || key == Qt::Key_Backtab)) {
+                emit commitData(editor);
+                emit closeEditor(editor, QAbstractItemDelegate::NoHint);
+                return true;
+            }
+        }
+        return QStyledItemDelegate::eventFilter(object, event);
+    }
+
+private:
+    static constexpr const char* kFilled = "ocamNameFilled";
+    std::function<QString()> name_;
+    std::function<void(const QString&)> commit_;
+};
+
 } // namespace
 
 QString formatRunTime(double seconds) {
@@ -200,6 +264,23 @@ ProjectTree::ProjectTree(QWidget* parent) : QTreeWidget(parent) {
     setDefaultDropAction(Qt::MoveAction);
     setDropIndicatorShown(true);
     invisibleRootItem()->setFlags(Qt::ItemIsEnabled);
+    // Names are edited in their line by editName() alone (F2, Rename; #322), never by a click or
+    // a key of the tree's own.
+    setEditTriggers(QAbstractItemView::NoEditTriggers);
+    setItemDelegateForColumn(
+        0, new NameDelegate(
+               this, [this] { return renameFrom_; },
+               [this](const QString& text) {
+                   const QString name = text.trimmed();
+                   if (name.isEmpty() || name == renameFrom_) {
+                       return;
+                   }
+                   // Once the editor has closed: the rename rebuilds the tree, the edited line
+                   // with it.
+                   QMetaObject::invokeMethod(
+                       this, [this, item = renaming_, name] { emit renameRequested(item, name); },
+                       Qt::QueuedConnection);
+               }));
     setContextMenuPolicy(Qt::CustomContextMenu);
     connect(this, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
         QTreeWidgetItem* item = itemAt(pos);
@@ -485,6 +566,9 @@ QTreeWidgetItem* ProjectTree::addItem(QTreeWidgetItem* parent, const QString& te
                                       Selection::Kind kind, const Uuid& id, const QString& detail) {
     auto* item = new QTreeWidgetItem(parent, {text, detail});
     Qt::ItemFlags flags = Qt::ItemIsSelectable | Qt::ItemIsEnabled;
+    if (kind != Selection::Kind::Tool) {
+        flags |= Qt::ItemIsEditable; // its name, by editName()
+    }
     if (kind == Selection::Kind::Operation) {
         flags |= Qt::ItemIsDragEnabled;
     } else if (kind == Selection::Kind::Setup || kind == Selection::Kind::Folder) {
@@ -511,7 +595,7 @@ void ProjectTree::rebuild(const document::Project& project) {
     const QSignalBlocker block(this);
     clear();
     auto* root = new QTreeWidgetItem(this, {qs(project.name), tr("project")});
-    root->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
+    root->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsEditable);
     root->setData(0, kKindRole, static_cast<int>(Selection::Kind::Project));
     root->setData(0, kIdRole, QString::fromStdString(project.id.toString()));
 
@@ -660,6 +744,17 @@ void ProjectTree::rebuild(const document::Project& project) {
     emitted_ = selection();
 }
 
+void ProjectTree::editName(const Selection& item, const QString& name) {
+    QTreeWidgetItem* line = findItem(item);
+    if (!line) {
+        return;
+    }
+    renaming_ = Selection{item.kind, item.id};
+    renameFrom_ = name;
+    scrollToItem(line);
+    editItem(line, 0);
+}
+
 void ProjectTree::setReorderEnabled(bool enabled) {
     setDragDropMode(enabled ? QAbstractItemView::InternalMove : QAbstractItemView::NoDragDrop);
 }
@@ -791,14 +886,6 @@ void ProjectTree::mouseDoubleClickEvent(QMouseEvent* event) {
         if (const auto id = Uuid::parse(item->data(0, kIdRole).toString().toStdString())) {
             event->accept();
             emit setupDoubleClicked(*id);
-            return;
-        }
-    }
-    // A folder's line: rename it (#194); its arrow still expands and collapses it.
-    if (item && kindOf(item) == Selection::Kind::Folder && pos.x() >= visualItemRect(item).left()) {
-        if (const auto id = idOf(item)) {
-            event->accept();
-            emit folderDoubleClicked(*id);
             return;
         }
     }

@@ -101,6 +101,10 @@ public:
     void select(const Selection& selection);
     /// Operations and setups can be dragged to a new place (off while simulating).
     void setReorderEnabled(bool enabled);
+    /// Edits an item's name in its line (F2, Rename; #322): the editor holds `name` alone (the
+    /// line may show more, as an operation's time), all of it selected. Enter or leaving the
+    /// editor asks for the rename (renameRequested) when the name changed; Esc does not.
+    void editName(const Selection& item, const QString& name);
 
 signals:
     void currentSelectionChanged(const ocam::gui::Selection& selection);
@@ -118,8 +122,9 @@ signals:
     void folderMoveRequested(const ocam::Uuid& folder, const ocam::Uuid& setup,
                              const std::optional<ocam::Uuid>& before,
                              const std::optional<ocam::Uuid>& parent);
-    /// A folder's line was double-clicked (it is current already): rename it.
-    void folderDoubleClicked(const ocam::Uuid& folder);
+    /// An item's name was edited in its line (editName): `name` is trimmed, not empty and not
+    /// the name it had. The tree itself does not change.
+    void renameRequested(const ocam::gui::Selection& item, const QString& name);
     /// A setup was dropped in front of position `index` of the setups (counted before the move;
     /// the count appends).
     void setupMoveRequested(const ocam::Uuid& setup, int index);
@@ -178,7 +183,9 @@ private:
                              const Uuid& id, const QString& detail = {});
     bool dragging_ = false;
     bool trimming_ = false;
-    Selection emitted_; ///< The selection last announced.
+    Selection renaming_; ///< The item whose name editName() edits.
+    QString renameFrom_; ///< Its name when the edit began.
+    Selection emitted_;  ///< The selection last announced.
 };
 
 } // namespace ocam::gui

@@ -287,6 +287,10 @@
 //                                   a background run; after an edit only the operations it
 //                                   changed go back (#251). With --screenshot-window <png>, the
 //                                   window and the tree are saved next to it at each state
+//   --tree-rename-test              with --smoke-test of the sample project: F2 edits a tree
+//                                   item's name in its line; Enter or leaving it renames, Esc
+//                                   does not (#322, TreeRenameCheck). With --screenshot-window
+//                                   <png>, saves the tree with the editor open there
 //   --library-holder-test <dir>     with --smoke-test of the sample project: a project tool takes
 //                                   a holder from a tool library, "From library…" (#257)
 //                                   (LibraryHolderCheck)
@@ -463,6 +467,7 @@
 #include "ToolTips.hpp"
 #include "ToolpathDataDialog.hpp"
 #include "Translations.hpp"
+#include "TreeRenameCheck.hpp"
 #include "TreeStockCheck.hpp"
 #include "TurningSpindleCheck.hpp"
 #include "TurretPreview.hpp"
@@ -7811,6 +7816,12 @@ int main(int argc, char** argv) {
                        "each operation's in-process stock has got and the setup's progress "
                        "(#251); with --screenshot-window, saves each state next to it."));
     parser.addOption(treeStockTestOption);
+    const QCommandLineOption treeRenameTestOption(
+        QStringLiteral("tree-rename-test"),
+        QStringLiteral("With --smoke-test of the sample project: F2 edits a tree item's name in "
+                       "its line; Enter or leaving it renames, Esc does not (#322); with "
+                       "--screenshot-window, saves the tree with the editor open there."));
+    parser.addOption(treeRenameTestOption);
     // #257: each check is in its own file.
     const QCommandLineOption libraryHolderTestOption(
         QStringLiteral("library-holder-test"),
@@ -10334,6 +10345,12 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(treeStockTestOption)) {
                     QApplication::exit(ocam::gui::checkTreeStock(
+                        window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                               : QString()));
+                    return;
+                }
+                if (parser.isSet(treeRenameTestOption)) {
+                    QApplication::exit(ocam::gui::checkTreeRename(
                         window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
                                                                : QString()));
                     return;
