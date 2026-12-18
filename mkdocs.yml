@@ -61,12 +61,23 @@ validation:
 nav:
   - Home: index.md
   - Getting started: getting-started.md
-  - Formulas and variables: formulas.md
+  - The main window: main-window.md
   - Setups: setups.md
+  - Machines: machines.md
   - Stock and workholding: stock-and-workholding.md
-  - Operations: operations.md
-  - Simulation: simulation.md
+  - Keep-outs and collisions: keep-outs.md
   - Tool library: tool-library.md
+  - Operations:
+      - operations.md
+      - 2D milling: operations/milling-2d.md
+      - Holes: operations/holes.md
+      - 3D milling: operations/milling-3d.md
+      - Multi-axis and rotary: operations/multi-axis.md
+      - Turning and live tools: operations/turning.md
+      - Probing: operations/probing.md
+      - G-code inserts and snippets: operations/gcode-inserts.md
+  - Formulas and variables: formulas.md
+  - Simulation: simulation.md
   - Post processors:
       - posts/README.md
       - Writing a post: posts/writing-posts.md
@@ -76,3 +87,4 @@ nav:
       - Haas-style mill: posts/haas-classic-mill.md
       - Centroid CNC12: posts/centroid-cnc12.md
       - MASSO G3: posts/masso-g3.md
+  - Troubleshooting: troubleshooting.md
