@@ -100,6 +100,7 @@ public:
         asked.emplace_back(what, path);
         return allowWrites;
     }
+    std::filesystem::path postLibraryFolder() override { return {}; }
 
     std::string blocked;
     bool allowWrites = false;

@@ -46,6 +46,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Formulas by scope (#311): an NC insert is refused, when generating and posting, while its
+  setup has a formula that cannot be evaluated, as the setup's other operations are. A setup
+  with a placement formula keeps a value that does not settle at its value from before the edit,
+  with the WCS origin measured from it. A model added whose name another model had, and that
+  formulas still read, gets a numbered name, so those formulas keep failing rather than read
+  it. A milling setup's formulas no longer measure the part's diameter
 - Posting a setup whose toolpaths are ready no longer generates them all again, nor those of
   later setups or the simulation. The setup's post and its option values, program and operation
   options both, are read only when posting and are no longer part of what decides whether a
@@ -74,6 +80,17 @@ the GitHub release takes its notes from it, so every release needs its section b
   vendor, part number, comment or ISO designation has the text in it, in any case. Delete,
   Duplicate and Copy to Project act on the holders shown; a new or imported holder is shown and
   selected even when the search does not match it.
+- **Your defaults for a post's options, set in Libraries > Posts** (#315). A built-in post or
+  one of My posts shows its program options under its details, each with where its value comes
+  from; **Save as My Defaults** keeps them as your defaults for that post, and **Use Post's
+  Defaults** drops them. Every setup posted with the post now starts from them, under the
+  setup's and the machine's values: from the window, from agents (MCP) and from
+  `oxcam-cli project post` and Python's `Document.post`, also for setups never opened in Post
+  Process. **Save as my defaults** in Post Process saves the same values. They are kept in the
+  post library folder as `<post id>.defaults.json`, so they go with your posts; the ones earlier
+  versions kept in the settings move there when OxCAM starts. `oxcam-cli project post
+  --post-library <folder>` reads them from another folder (`""`: none); a renamed post takes
+  a copy of its defaults along
 - **User documentation: the whole app** (#310 follow-up). The site now has pages on the main
   window and its keyboard shortcuts, setups, machines, stock and workholding, keep-outs and
   collisions, the tool library, simulation, troubleshooting, and every operation: 2D milling,
