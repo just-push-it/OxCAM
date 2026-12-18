@@ -21,7 +21,8 @@ void leaveOutOfKey(tooling::ToolLibrary& tools);
 
 /// Clears, in a copy of (parts of) a project made for a cache key, what the keys leave out:
 /// the names of the setups, operations and models, the operations' comments, where a model was
-/// imported from and the folders of the project tree (#219), and in its tools what
+/// imported from, the folders of the project tree (#219), the setups' posts and post options
+/// (#316), and in its tools what
 /// leaveOutOfKey(ToolLibrary&) does. Everything else stays, the workholding, fittings and
 /// machines whole: their part names are how members and datums are found, and their colours are
 /// drawn in the simulation.

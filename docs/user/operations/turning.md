@@ -1,0 +1,283 @@
+# Turning
+
+A lathe setup (a setup whose machine is a lathe, see [Machines](../machines.md) and
+[Setups](../setups.md)) takes its operations from **Setup > Add Operation > Turning**, or the
+**Turning** button on the toolbar:
+
+| Menu entry | What it does |
+| --- | --- |
+| **Face** | Faces the front of the part, from the outside to the centre. |
+| **Rough** | Removes the bulk of the material along the turned profile, outside or in a bore, leaving an allowance. |
+| **Finish** | Finishes the profile in one pass along it, outside or in a bore. |
+| **Groove** | Plunges the grooves in the outside diameter, a bore or the front face. |
+| **Thread** | Single-point threads in several passes to full depth. |
+| **Part off** | Cuts the finished part off the bar. |
+| **Bar pull** | Pulls the bar out of the open chuck with a puller on the turret. |
+| **Sub-spindle transfer** | Hands the part to the sub-spindle, on a machine that has one. |
+| **Bore soft jaws** | Bores the setup's soft jaws to fit the part. |
+
+Under a separator the same menu has **Drilling**, **Tapping** and **Bore**: the hole operations,
+which a lathe runs on the spindle axis (see [Holes on a lathe](#holes-on-a-lathe)).
+
+The turning operations take no geometry: they work from the part's turned profile and the stock
+the earlier operations left. A typical job on a Ø50 mm 6061 bar, on an XZ+C lathe:
+
+1. **Face** with a CNMG 80° insert, 0.8 mm nose.
+2. **Rough** with the same insert, **Stock to leave** 0.3 mm.
+3. **Finish** with a VNMG 35° insert, 0.4 mm nose.
+4. **Groove** and **Thread** where the part has them.
+5. **Part off** with a 3 mm parting blade.
+
+The tabs every operation has are described in [Operations](../operations.md).
+
+## Inserts and holders
+
+Each operation takes one kind of tool, and refuses to generate with another:
+
+| Operation | Tool |
+| --- | --- |
+| Face, Rough, Finish, Bore soft jaws | Turning insert |
+| Groove | Grooving insert or parting insert |
+| Thread | Threading insert |
+| Part off | Parting insert or grooving insert |
+| Bar pull | Bar puller |
+
+The tool's **Hand**, **Orientation** and cutting edge angle (in the tool library, set by an ISO
+holder when the tool has one) decide where the insert sits and which way it may cut. A right-hand
+tool cuts towards the chuck; a left-hand tool cuts away from it, and an operation whose
+**Direction** disagrees with the tool's hand refuses, naming both. A shank holder cuts outside and
+a boring bar inside: set the operation's **Side** to match. A solid boring bar also refuses a
+depth of cut above its stated maximum, or a reach past its overhang. See
+[Tool library](../tool-library.md).
+
+Facing and roughing across Z need a cutting edge angle of at least 90°: a 93° or 95° holder faces,
+a 75° or 45° holder is refused.
+
+## Speeds and feeds
+
+A turning insert's cutting preset has a **Cutting speed** (vc), a **Feed per revolution** and a
+**Depth of cut**, and for some tools a **Lead feed per revolution** and a **Part-off end feed**.
+Roughing and facing step in by the depth of cut. As everywhere in OxCAM, a value the operation
+needs left at 0 stops the toolpath with a message naming it.
+
+How the spindle turns is set on the operation's **Cutting** tab, under the cutting speed:
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| **Constant surface speed** | On | G96: the spindle holds the preset's cutting speed as the diameter changes. Off: G97 at the **Spindle speed (rpm)** you set. |
+| **Spindle limit (rpm)** | 3000 | With constant surface speed, the highest speed the spindle reaches as the tool nears the axis. |
+| **Spindle speed (rpm)** | 0 | With constant surface speed off, the speed it turns at, exactly as set. 0 refuses to generate. |
+
+With constant surface speed the spindle starts at the cutting speed on the stock's diameter: 200
+m/min on a Ø50 mm bar is 1273 rpm. With it off, the **Cutting speed** field shows what the spindle
+speed gives at the stock's diameter (a thread's major diameter for **Thread**), and typing a
+cutting speed there sets the spindle speed to the whole rpm it comes to.
+
+A spindle limit or spindle speed above the machine's **Spindle max** (**Sub-spindle highest
+speed** for a setup on the sub-spindle) refuses to generate. OxCAM does not lower it to the
+machine's.
+
+The built-in lathe posts write turning feeds per revolution, as the preset has them. See
+[Post processors](../posts/README.md).
+
+**Clearance** (default 1 mm, on every turning operation) is the air gap the tool keeps for its
+approaches and retracts.
+
+## Face
+
+Faces from the stock's front back to the part's front plus **Stock to leave**, one pass per depth
+of cut, each from outside the stock to just past the axis.
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| **Stock to leave** | 0 mm | Left on the face for a finishing pass. |
+| **Past the axis** | 0.5 mm | How far the passes go past the centreline, so no pip is left. The nose radius is added. On tube stock the passes stop this far inside the bore. |
+
+## Rough
+
+Level passes, each a depth of cut deeper, then a profile pass along the allowance. Roughing does
+not face: material in front of the part's front face is left to a **Face** operation.
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| **Side** | Outside (OD) | The outside diameter, or a bore (**Inside (ID)**). Inside roughing needs a bore in the stock: tube stock, or a drilling operation before it. |
+| **Pattern** | Along Z (turning) | **Along Z (turning)**: passes along the spindle axis. **Across Z (facing)**: radial passes stepping along it, for parts wider than they are long. |
+| **Direction** | Towards the chuck | **Away from the chuck** is back turning: it needs a left-hand or neutral tool and room to start behind what it cuts. |
+| **Z range** | Whole profile | **Between two Z** limits the passes to **Z front** and **Z back**, in the setup's WCS. |
+| **Stock to leave** | 0.3 mm | Left on the profile for the finishing operation. |
+| **Pull-off** | 0.5 mm | How far the tool pulls off at 45° after each pass. |
+| **Run past the part's back end** | 0 mm | How far beyond the part's back end the passes may run. |
+| **Profile pass** | On | A last pass along the allowance that takes off the steps the level passes left. |
+
+![A shaft part way through rough turning, in the simulation](../images/simulation-lathe.png){ width="420" }
+
+## Finish
+
+One pass along the profile, from the front back, outside or in a bore.
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| **Side** | Outside (OD) | As for roughing. |
+| **Compensation** | In computer | **In computer**: the program is the nose path, already offset. **In control (G41/G42)**: the program is the profile, and the control offsets the nose, so wear and a different nose radius are set on the machine. |
+| **Direction** | Towards the chuck | As for roughing. |
+| **Z range** | Whole profile | As for roughing. |
+| **Stock to leave** | 0 mm | Left on the profile. Negative cuts under it. |
+| **Run past the part's back end** | 0 mm | How far beyond the part's back end the pass may run. |
+
+With **In control (G41/G42)**, the control needs the tool's nose radius and tip orientation on its
+offset page, and the tool's **Orientation** in OxCAM must be the one the cut needs: generation
+refuses otherwise and says which.
+
+## Groove
+
+Finds the part's grooves by itself: recesses below the profile seen from the front (or, on the
+face, dips in the front between higher faces). Each groove is cut with side-by-side plunges
+across its width, each down to the floor.
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| **Side** | Outside (OD) | **Outside (OD)**, **Inside (ID)** (needs a bore in the stock), or **Face**: grooves in the front face, plunging along Z. |
+| **Stock to leave** | 0 mm | Left on the groove's walls and floor. |
+| **Plunge step** | 80% of the insert width | Sideways step between plunges, at most the insert width. |
+| **Peck depth** | 0 mm | Depth of each peck; the tool backs off 0.5 mm between pecks. 0 is one plunge. |
+
+A groove narrower than the insert is skipped with a warning.
+
+## Thread
+
+Single-point threading, in passes that get shallower as they go deeper, then spring passes at full
+depth. Threading always turns at a constant rpm: set **Spindle speed (rpm)** on the **Cutting**
+tab. The feed is the lead (pitch times starts) per revolution.
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| **Side** | Outside (OD) | Outside thread, or inside (needs a bore in the stock). |
+| **Hand** | Right hand | Right hand cuts towards the chuck. Left hand cuts away from it, with its run-up behind the thread. |
+| **Pitch** | 0 mm | 0 is the insert's pitch. |
+| **Starts** | 1 | Each start a pitch from the next. The lead, and with it the feed, is the pitch times this. |
+| **Taper (radial)** | 0 mm | The thread's radius at its end minus at its start. 0 is parallel. |
+| **Major diameter** | 0 mm | 0 is the part's diameter at the thread start (outside: the major; inside: the bore's, the minor). |
+| **Start behind front face** | 0 mm | Where the thread starts, from the part's front face. |
+| **Thread length** | 10 mm | Length along Z. |
+| **Thread depth (radial)** | 0 mm | 0 is 0.6134 × pitch outside, 0.5413 × pitch inside: 0.920 mm for an M20 × 1.5 outside. |
+| **Radial passes** | 6 | Cutting passes to full depth. |
+| **Spring passes** | 1 | Extra passes at full depth for what deflection left. |
+| **Run-up** | 0 mm | Distance before the thread where the tool starts, so the axis is up to speed. 0 is 3 leads (3 pitches on a single-start thread). |
+
+If the run-up crosses material, generation warns: start the thread at the front or after a relief
+groove (behind the thread, for a left-hand one).
+
+## Part off
+
+A plunge at the part's back face with a parting or grooving insert, the insert's leading face on
+the back face.
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| **Behind the part's back face** | 0 mm | Moves the cut this far behind the back face, for a facing allowance on the next part. |
+| **End radius** | -0.5 mm | Radius where the cut ends. Below 0 goes past the centreline, so the part comes off. |
+| **Peck depth** | 0 mm | Depth of each peck; 0 is one plunge. |
+| **End feed over the last** | 2 mm | The last radial distance runs at the preset's **Part-off end feed**, as the part comes off. 0 runs the feed per revolution all the way. |
+
+With **End feed over the last** above 0 and a part-off end feed of 0, the operation refuses.
+
+## Bar pull
+
+For bar work: a bar puller on the turret goes over the bar, the chuck opens, the puller draws the
+bar out by the pull length, the chuck closes, and the puller lets go. The spindle stands still
+throughout. The puller's cutting preset gives two feeds: **Feed onto the bar** and **Pull feed**.
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| **Pull length** | 0 mm | How far the bar comes out: the next part's length with its part-off and facing allowances. 0 refuses: it is yours to set. |
+| **Grip** | The puller's jaw depth | How far the puller goes over the bar from its front face. |
+| **Clearance** | 2 mm | In front of the bar, where the puller's rapid stops and where it lets go. |
+| **Dwell** | 0 s | Pause after the chuck opens and after it closes. |
+| **Bar feeder pushes** | Off | The bar feeder pushes while the chuck is open: the post writes its codes before the chuck opens and after it closes. |
+
+The bar at the grip must fit the puller, and the grip must be no deeper than its jaws. The post
+writes the chuck codes; `fanuc-generic-lathe` refuses until you set them in its options (see
+[The Fanuc-style base posts](../posts/fanuc-base.md)).
+
+## Sub-spindle transfer
+
+For a lathe with a sub-spindle. The operation has no tool: the sub-spindle's chuck comes up along
+Z2, closes on the part, and then a part-off cuts it free or the main chuck opens. It needs a second
+setup whose **Spindle** is **Sub-spindle** and whose stock is **From earlier setup**, this one.
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| **Grip** | 0 mm | How far the sub-spindle's jaws go over the part. 0 is the machine's sub-spindle grip. |
+| **Clearance** | 2 mm | In front of the part, where Z2's rapid stops and its feed starts. |
+| **Z2 feed** | 0 | Z2's feed over the last stretch onto the part. 0 refuses. |
+| **Spindles** | Synchronised | **Synchronised**, **Synchronised, at an angle** (with **Angle**, for a part that is not round), or **Both stopped**. |
+| **Speed (rpm)** | 0 | The spindles' speed while the part is taken, when synchronised. 0 refuses. |
+| **Then** | Part off | **Part off**: a part-off operation after this one in the setup cuts the part off, both spindles holding it. **Open the main chuck**: for a part that is not on a bar. |
+| **Dwell** | 0 s | Pause after the sub-spindle's chuck closes. |
+
+## Bore soft jaws
+
+When the setup's workholding is a soft jaw set with a bore, the setup's page has **Add the boring
+operation**, which puts **Bore soft jaws** at the start of the setup. It bores the jaws to the size
+and depth the workholding gives (a bore into the jaws for an outside grip, a step on their outside
+for an inside one), roughing in passes of the preset's depth of cut. Its warning says what to
+clamp in the jaws while they are bored. See [Stock and workholding](../stock-and-workholding.md).
+
+| Parameter | Default | What it does |
+| --- | --- | --- |
+| **Stock to leave** | 0 mm | Left on the bore (or step) for a later pass. |
+| **Pull-off** | 0.5 mm | How far the tool pulls off at 45° after each pass. |
+| **Profile pass** | On | A last pass along the bore's wall and floor, to size. |
+
+## The chuck
+
+Outside passes stop clear of the chuck and the jaws, by the setup's fixture clearance. When the
+part reaches behind that, the passes stop short and generation warns: the part behind is not
+turned. A move that would still reach the chuck refuses the toolpath. Grip the bar shorter, or
+limit the operation with **Run past the part's back end** or a **Z range**.
+
+## Holes on a lathe
+
+**Drilling**, **Tapping** and **Bore** at the bottom of the Turning menu are the same operations as
+on a mill ([Holes](holes.md)). What turns is the tool's own **Live tool** setting, in the tool
+library:
+
+- **Live tool** off: the tool stands still in the turret and the spindle turns the part. It drills
+  on the spindle axis only, with nothing to pick, from the front of the stock the earlier
+  operations left, down to the operation's bottom height. Selected faces or a tool orientation are
+  refused.
+- **Live tool** on: the part stands still and the tool turns, as a drill on a mill does. It drills
+  the holes you pick: in the face, by C and X, or across the part with a tool orientation on the
+  operation. A cross hole off the spindle's centre needs a Y axis.
+
+A turret tool goes along the spindle axis or square across it: a tool at another angle is
+refused.
+
+**Bore** with an end mill on a lathe is helical milling, so it needs a live tool; with a reamer or
+boring bar it is a boring cycle, and goes either way.
+
+## Milling with live tools
+
+On a machine with **Live tooling** (machine library), the milling operations work on a lathe with a
+live tool: 2D pockets and contours on the face, flats, slots, thread milling and 3D finishing. A
+milling cutter is always a live tool; 5-axis finishing and 5-axis swarf are refused on a lathe.
+Each of these operations has **Live tool axes** on its page, on lathes only:
+
+| Live tool axes | On the face | Across the part |
+| --- | --- | --- |
+| **C and X: polar interpolation** (default) | Any machine with a C axis | Refused |
+| **Y axis: C held still** | C at **C held at**; without a Y axis, refused if the tool leaves Y 0 | C from the tool orientation; without a Y axis, refused if the tool leaves Y 0 |
+
+On an XZ+C lathe with no Y axis, a pocket on the face goes by polar interpolation, and a keyway
+along the part at Y 0 goes with **Y axis: C held still** and a tool orientation across the part.
+A live tool does not use the control's cutter compensation: set **Compensation** to the computer's.
+
+Wrapped pockets and contours around the part with the C axis are on
+[Multi-axis and rotary work](multi-axis.md).
+
+## The turret
+
+A lathe setup's page has **Turret: tools and blocks**: which tool and tooling block is on each
+station. **Turret setup...** opens a window with the turret drawn beside its list, where you choose
+each station's block and tool and their stickout. A tool's number is its station (T0303 for
+station 3). See [Machines](../machines.md).

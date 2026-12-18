@@ -46,6 +46,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Posting a setup whose toolpaths are ready no longer generates them all again, nor those of
+  later setups or the simulation. The setup's post and its option values, program and operation
+  options both, are read only when posting and are no longer part of what decides whether a
+  toolpath is up to date. Choosing a post that takes no peck tapping still regenerates the
+  operations that peck-tap. Projects saved before generate once when opened (#316).
 - Lathe simulation: a thread turned before a live tool mills no longer shows as gouged from that
   operation on, and no longer counts in the final comparison's gouge volume. A real gouge the
   milling makes still shows (#292).
@@ -69,6 +74,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   vendor, part number, comment or ISO designation has the text in it, in any case. Delete,
   Duplicate and Copy to Project act on the holders shown; a new or imported holder is shown and
   selected even when the search does not match it.
+- **User documentation: the whole app** (#310 follow-up). The site now has pages on the main
+  window and its keyboard shortcuts, setups, machines, stock and workholding, keep-outs and
+  collisions, the tool library, simulation, troubleshooting, and every operation: 2D milling,
+  holes, 3D milling, 4th axis and multi-axis, turning and live tools, probing, and G-code inserts
+  and snippets
 - **Formulas in the setup's fields, with variables by scope** (#311). A setup's numeric
   fields take a formula too: the stock's sizes, offsets and position, the WCS offsets, the
   fixture clearance, the lathe supports, the turret's overhang and tips, and a pattern's counts,
