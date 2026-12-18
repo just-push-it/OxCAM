@@ -14,6 +14,7 @@
 #include <ocam/post/Post.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -155,9 +156,11 @@ std::string projectPostId(const ProjectPost& post);
 
 /// The option values a setup is posted with by `post`: the setup's (Setup::postOptions, when
 /// `post` is the setup's post) over the machine's (Machine::postOptions, when `post` is the
-/// machine's default post), in the shape postSetup takes.
+/// machine's default post) over `yourDefaults`, the user's defaults for `post`'s program options
+/// ({id: value}, post::readPostDefaults; #315), in the shape postSetup takes. Of `yourDefaults`,
+/// values the post does not take are left out; the post's own defaults fill the rest.
 Json postOptionsFor(const Project& project, const Setup& setup, const machine::Machine& machine,
-                    const post::PostScript& post);
+                    const post::PostScript& post, const Json& yourDefaults = Json::object());
 
 /// The highest work offset a setup can use with a post on a machine: the last the post declares
 /// (post::lastWorkOffset), at most the machine's count (Machine::workOffsets; 0: no limit).
@@ -217,10 +220,12 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
                      const post::PostScript& post, CancelToken& cancel, ProgressSink& progress,
                      const Json& options = Json::object(), const std::vector<Uuid>& only = {});
 
-/// The same with the setup's own post (postFor) and option values (postOptionsFor). Work
-/// offsets the post does not declare or beyond the machine's count are errors.
+/// The same with the setup's own post (postFor) and option values (postOptionsFor), with the
+/// user's defaults of the post library folder `postLibrary` (post::readPostDefaults; empty:
+/// none). Work offsets the post does not declare or beyond the machine's count are errors.
 PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Machine& machine,
                      CancelToken& cancel, ProgressSink& progress,
-                     const std::vector<Uuid>& only = {});
+                     const std::vector<Uuid>& only = {},
+                     const std::filesystem::path& postLibrary = {});
 
 } // namespace ocam::document

@@ -76,6 +76,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Your defaults for a post's options, set in Libraries > Posts** (#315). A built-in post or
+  one of My posts shows its program options under its details, each with where its value comes
+  from; **Save as My Defaults** keeps them as your defaults for that post, and **Use Post's
+  Defaults** drops them. Every setup posted with the post now starts from them, under the
+  setup's and the machine's values: from the window, from agents (MCP) and from
+  `oxcam-cli project post` and Python's `Document.post`, also for setups never opened in Post
+  Process. **Save as my defaults** in Post Process saves the same values. They are kept in the
+  post library folder as `<post id>.defaults.json`, so they go with your posts; the ones earlier
+  versions kept in the settings move there when OxCAM starts. `oxcam-cli project post
+  --post-library <folder>` reads them from another folder (`""`: none); a renamed post takes
+  a copy of its defaults along
 - **User documentation: the whole app** (#310 follow-up). The site now has pages on the main
   window and its keyboard shortcuts, setups, machines, stock and workholding, keep-outs and
   collisions, the tool library, simulation, troubleshooting, and every operation: 2D milling,

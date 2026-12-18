@@ -6,6 +6,7 @@
 #include "AppStyle.hpp"
 #include "OpenCamSettings.hpp"
 #include "OperationDefaults.hpp"
+#include "PostLibrary.hpp"
 #include "ToolTips.hpp"
 #include "Translations.hpp"
 #include "WheelGuard.hpp"
@@ -57,6 +58,7 @@ void configureApplication(QApplication& app, const AppOptions& options) {
         ocam::document::setStepMeshCacheFolder(std::filesystem::path(cache.toStdU16String()));
     }
     migrateOperationDefaults();
+    PostLibrary::moveDefaultsOutOfSettings();
     installTranslations();
     installToolTipFormatting(app);
     if (options.colorScheme) {

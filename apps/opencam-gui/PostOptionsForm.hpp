@@ -44,6 +44,9 @@ public:
     /// Marks every value as coming from `layer` (after the values were saved there).
     void markAll(const Layer& layer);
 
+    /// Puts the editor under its label when the label is too long for both on one line.
+    void wrapLongRows();
+
     /// Whether the post shown has per-operation options too.
     bool hasOperationOptions() const { return operationOptions_; }
 
