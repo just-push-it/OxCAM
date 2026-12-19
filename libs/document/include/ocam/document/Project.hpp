@@ -971,8 +971,6 @@ struct Snippet {
     std::string description;
     std::string text; ///< The G-code, one block per line, with its placeholders.
     std::vector<SnippetParameter> parameters;
-    /// It is for one machine or control (its codes are not common to Fanuc-style controls).
-    bool machineSpecific = false;
     /// When it was last saved in the library (ISO 8601 UTC): a project's copy is out of date
     /// when the library's is later.
     std::string modified;

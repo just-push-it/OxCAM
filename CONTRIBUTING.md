@@ -111,6 +111,13 @@ taking the machine with it. Set `OCAM_MEMORY_CAP_GB` in the environment to chang
 shipped programs never do (ADR-0009): their tests run them through the `oxcam-capped-run`
 launcher, which applies the same cap from outside (`ocam_capped_command`).
 
+**Toolpath changes: run the performance suite.** The tests don't time the toolpaths. After a
+change to the toolpaths, run the performance suite
+([tests/perf/README.md](tests/perf/README.md)) on a test VM: `bash ~/.oxcam/vm-test.sh --perf`,
+or `tests/perf/run.sh <build folder>` on any build with the tests. It generates every operation of
+the reference projects, checks them in the simulation and fails any that takes longer than its
+budget. Put its table in the pull request. CI doesn't run it.
+
 **CI caches.** CI gets OpenCASCADE, Qt and the other vcpkg ports from a NuGet feed on
 GitHub Packages (the owner's Packages page, one package per `<port>_<triplet>`). Packages are
 versioned by ABI hash, so a change rebuilds only what it affects. Only CI on main uploads, and
