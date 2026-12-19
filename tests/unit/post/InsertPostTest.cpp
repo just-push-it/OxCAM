@@ -188,7 +188,7 @@ TEST_CASE("inserts are instructions in their place, named for messages", "[post]
 TEST_CASE("inserts in the NC program's JSON", "[post][inserts]") {
     const NcProgram program = lower(everyKind(false), "P", 1000);
     const Json doc = toJson(program);
-    CHECK(doc.at("version") == 10);
+    CHECK(doc.at("version") == 11);
     bool stop = false;
     bool raw = false;
     for (const Json& i : doc.at("instructions")) {

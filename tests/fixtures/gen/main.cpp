@@ -340,7 +340,7 @@ machine::Machine trunnionMachine(const std::filesystem::path& out) {
               {"Y", -300, 300, 30000 / 60.0},
               {"Z", -560, 0, 24000 / 60.0},
               {"A", -110, 110, 15000 / 60.0},
-              {"C", -360, 360, 30000 / 60.0}};
+              {"C", 0, 0, 30000 / 60.0, true}};
     m.components.clear();
     m.model = machine::defaultModel(m);
     m.model.spindlePoint = Vec3(0, 0, kSpindleZ);

@@ -1413,8 +1413,7 @@ TEST_CASE("custom machines travel with the project", "[document][project][machin
     machine::Machine custom = machine::genericMill4A();
     custom.id = "shop-haas-vf2-trt";
     custom.name = "Shop VF-2 with a rotary table";
-    custom.axes.back().min = -720;
-    custom.axes.back().max = 720;
+    custom.axes.back() = {"A", -720, 720, 300.0};
     p.machines.push_back(custom);
     p.setups[0].machine = custom.id;
     CHECK(p.validate().empty());

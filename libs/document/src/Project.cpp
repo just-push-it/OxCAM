@@ -3,6 +3,7 @@
 
 #include "ocam/document/Project.hpp"
 
+#include "ocam/document/Inspection.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -1029,6 +1030,30 @@ std::vector<std::string> Project::validate() const {
         }
         for (std::string& issue : validateSketch(sk)) {
             issues.push_back(std::move(issue));
+        }
+    }
+
+    // The inspection plan and its parts (DL-0124).
+    for (const Characteristic& c : inspection.characteristics) {
+        const std::string label = fmt::format("characteristic {}", c.number);
+        unique(c.id, label);
+        if (c.number < 1) {
+            issues.push_back(label + ": its number must be at least 1");
+        }
+        if (static_cast<int>(c.features.size()) > maxFeatures(c.type)) {
+            issues.push_back(label + ": too many features for its type");
+        }
+        for (const ShapeRef& f : c.features) {
+            if (!findModel(f.modelId)) {
+                issues.push_back(label + ": a feature references a missing model");
+            }
+        }
+    }
+    for (const InspectedPart& part : inspection.parts) {
+        const std::string label = "inspected part '" + part.serial + "'";
+        unique(part.id, label);
+        if (const std::string problem = partProblem(inspection, part); !problem.empty()) {
+            issues.push_back(label + ": " + problem);
         }
     }
 

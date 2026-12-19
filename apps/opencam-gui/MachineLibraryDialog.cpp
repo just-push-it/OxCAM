@@ -52,6 +52,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace ocam::gui {
 namespace {
@@ -186,6 +187,11 @@ bool rotaryAxisName(const std::string& name) {
     return name == "A" || name == "B" || name == "C";
 }
 
+/// The axes table's column of a rotary axis's continuous flag.
+constexpr int kAxisContinuous = 4;
+/// A rotary axis's limit cell: the last limit it showed (kept while the axis is continuous).
+constexpr int kLastLimitRole = Qt::UserRole + 3;
+
 } // namespace
 
 MachineLengthBox* MachineLibraryDialog::lengthBox(double minMm, double maxMm, bool rate) {
@@ -196,17 +202,50 @@ MachineLengthBox* MachineLibraryDialog::lengthBox(double minMm, double maxMm, bo
 }
 
 void MachineLibraryDialog::setAxisCells(int row, const std::string& name, double min, double max,
-                                        double rate) {
+                                        double rate, bool continuous) {
     const QSignalBlocker block(axes_);
+    auto* turns = new QTableWidgetItem;
     if (rotaryAxisName(name)) {
-        axes_->setItem(row, 1, numberItem(min));
-        axes_->setItem(row, 2, numberItem(max));
+        setLimitCells(row, min, max, continuous);
         axes_->setItem(row, 3, numberItem(rate));
+        turns->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+        turns->setCheckState(continuous ? Qt::Checked : Qt::Unchecked);
     } else {
-        axes_->setItem(row, 1, new LengthItem(min, unit_));
-        axes_->setItem(row, 2, new LengthItem(max, unit_));
+        axes_->setItem(row, 1, new LengthItem(std::isnan(min) ? 0.0 : min, unit_));
+        axes_->setItem(row, 2, new LengthItem(std::isnan(max) ? 0.0 : max, unit_));
         axes_->setItem(row, 3, new LengthItem(rate, unit_));
+        turns->setFlags(Qt::NoItemFlags);
     }
+    axes_->setItem(row, kAxisContinuous, turns);
+}
+
+void MachineLibraryDialog::setLimitCells(int row, double min, double max, bool continuous) {
+    const QSignalBlocker block(axes_);
+    for (const auto& [column, value] : {std::pair{1, min}, std::pair{2, max}}) {
+        QTableWidgetItem* limit = numberItem(std::isnan(value) ? 0.0 : value);
+        // A continuous axis has no limits: its cells keep the last ones for unticking it, if it
+        // has shown any.
+        if (!std::isnan(value)) {
+            limit->setData(kLastLimitRole, value);
+        }
+        if (continuous) {
+            limit->setText(QString());
+            limit->setFlags(Qt::NoItemFlags);
+        }
+        axes_->setItem(row, column, limit);
+    }
+}
+
+double MachineLibraryDialog::lastLimit(int row, int column) const {
+    const QTableWidgetItem* limit = axes_->item(row, column);
+    const QVariant last = limit ? limit->data(kLastLimitRole) : QVariant();
+    return last.isValid() ? last.toDouble() : std::numeric_limits<double>::quiet_NaN();
+}
+
+bool MachineLibraryDialog::axisContinuous(int row) const {
+    const QTableWidgetItem* turns = axes_->item(row, kAxisContinuous);
+    return turns && (turns->flags() & Qt::ItemIsUserCheckable) &&
+           turns->checkState() == Qt::Checked;
 }
 
 void MachineLibraryDialog::applyUnit() {
@@ -409,8 +448,11 @@ void MachineLibraryDialog::buildUi() {
     auto* axesBox = new QGroupBox;
     axesBox_ = axesBox;
     auto* axesLayout = new QVBoxLayout(axesBox);
-    axes_ = new QTableWidget(0, 4);
-    axes_->setHorizontalHeaderLabels({tr("Axis"), tr("Min"), tr("Max"), tr("Max rate")});
+    axes_ = new QTableWidget(0, 5);
+    axes_->setHorizontalHeaderLabels(
+        {tr("Axis"), tr("Min"), tr("Max"), tr("Max rate"), tr("Continuous")});
+    // Shown next to the axis's name, before the limits it takes away.
+    axes_->horizontalHeader()->moveSection(kAxisContinuous, 1);
     axes_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     axes_->verticalHeader()->hide();
     axes_->setMinimumHeight(170);
@@ -716,8 +758,23 @@ void MachineLibraryDialog::buildUi() {
         if (item && item->column() == 0) {
             // Renamed: X, Y and Z have lengths, A, B and C degrees.
             const int r = item->row();
-            setAxisCells(r, ss(item->text().toUpper()), cellMm(axes_, r, 1), cellMm(axes_, r, 2),
-                         cellMm(axes_, r, 3));
+            const std::string name = ss(item->text().toUpper());
+            const bool continuous = axisContinuous(r);
+            setAxisCells(r, name, continuous ? lastLimit(r, 1) : cellMm(axes_, r, 1),
+                         continuous ? lastLimit(r, 2) : cellMm(axes_, r, 2), cellMm(axes_, r, 3),
+                         continuous && rotaryAxisName(name));
+        } else if (item && item->column() == kAxisContinuous) {
+            // Ticked: the limits go; unticked: the last ones come back.
+            const int r = item->row();
+            const bool continuous = axisContinuous(r);
+            double min = continuous ? cellNumber(axes_, r, 1) : lastLimit(r, 1);
+            double max = continuous ? cellNumber(axes_, r, 2) : lastLimit(r, 2);
+            if (!continuous && (std::isnan(min) || std::isnan(max))) {
+                min = -180.0;
+                max = 180.0;
+            }
+            setLimitCells(r, min, max, continuous);
+            rebuildJog(); // the Motion Preview's slider takes the axis's new range
         }
         markDirty();
     });
@@ -959,7 +1016,10 @@ void MachineLibraryDialog::loadEditor(const Item& item) {
             const int row = axes_->rowCount();
             axes_->insertRow(row);
             axes_->setItem(row, 0, new QTableWidgetItem(qs(a.name)));
-            setAxisCells(row, a.name, a.min, a.max, a.maxRate * kPerMinute);
+            // A continuous axis read from a file has no limits to bring back when unticked.
+            constexpr double none = std::numeric_limits<double>::quiet_NaN();
+            setAxisCells(row, a.name, a.continuous ? none : a.min, a.continuous ? none : a.max,
+                         a.maxRate * kPerMinute, a.continuous);
         }
     }
     minRpm_->setValue(m.minSpindle * kPerMinute);
@@ -1163,9 +1223,11 @@ machine::Machine MachineLibraryDialog::editedMachine() const {
     m.postOptions = postOptions_;
     for (int r = 0; r < axes_->rowCount(); ++r) {
         const QTableWidgetItem* nameItem = axes_->item(r, 0);
+        const bool continuous = axisContinuous(r);
         m.axes.push_back({nameItem ? ss(nameItem->text().toUpper()) : std::string(),
-                          cellMm(axes_, r, 1), cellMm(axes_, r, 2),
-                          cellMm(axes_, r, 3) / kPerMinute});
+                          continuous ? 0.0 : cellMm(axes_, r, 1),
+                          continuous ? 0.0 : cellMm(axes_, r, 2), cellMm(axes_, r, 3) / kPerMinute,
+                          continuous});
     }
     m.minSpindle = minRpm_->value() / kPerMinute;
     m.maxSpindle = maxRpm_->value() / kPerMinute;
@@ -1826,8 +1888,8 @@ void MachineLibraryDialog::ensureRotaryAxes() {
         const int row = axes_->rowCount();
         axes_->insertRow(row);
         axes_->setItem(row, 0, new QTableWidgetItem(qs(name)));
-        setAxisCells(row, name, rotary ? (rotating ? -9999 : -120) : -300,
-                     rotary ? (rotating ? 9999 : 120) : 300, rotary ? 10000 : 30000);
+        setAxisCells(row, name, rotary ? (rotating ? -180 : -120) : -300,
+                     rotary ? (rotating ? 180 : 120) : 300, rotary ? 10000 : 30000, rotating);
     }
 }
 
@@ -2485,8 +2547,9 @@ void MachineLibraryDialog::rebuildJog() {
     for (const auto& name : names) {
         const machine::Axis* axis = m.axis(name);
         const bool rotary = machine::isRotaryAxis(name);
-        const double lo = axis ? axis->min : (rotary ? -180.0 : -500.0);
-        const double hi = axis ? axis->max : (rotary ? 180.0 : 500.0);
+        const bool limited = axis && !axis->continuous;
+        const double lo = limited ? axis->min : (rotary ? (axis ? -360.0 : -180.0) : -500.0);
+        const double hi = limited ? axis->max : (rotary ? (axis ? 360.0 : 180.0) : 500.0);
         // A step of a linear axis's slider: 1 mm, or 0.01 in.
         const double step = rotary ? 1.0 : jogStep();
         jogSteps_[name] = step;

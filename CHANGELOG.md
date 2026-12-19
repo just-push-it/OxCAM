@@ -83,6 +83,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- A rotary axis can be continuous, and a limited one is checked (#328). The machine library's
+  axes have a **Continuous** column for A, B and C. The built-in 4-axis A and 5-axis C tables
+  are continuous, and machines saved with a rotary axis of ±9999° or wider open with it ticked
+  (machine file version 20, NC program version 11). A 4- or 5-axis toolpath that winds a limited
+  rotary axis past its limits is refused with the move, the angle it reaches and the limit; it
+  used to jump a whole turn back in the middle of a cut. A toolpath that fits when it starts a
+  whole turn earlier or later starts there. A lathe's live tool in polar interpolation is checked
+  the same way, with C followed along each feed and arc.
 - **A dovetail locates the stock from its fixed flank** (#338). A dovetail fixture can now set
   which flank stays put (**Fixed flank**: Flank A, Flank B, or Self-centring as before) and a
   centre: a picked bore, pin or mount circle, or on a 4th axis its mount axis. With a fixed flank
@@ -136,6 +144,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   **Machine** field is gone: the tool always stays inside the boundary. A project whose operation
   machined outside its boundary opens with a note naming the operation, which does not generate
   until you choose its Containment. Operations that machined inside cut as before
+- **Manual inspections** (#307): an **Inspection** item in the project tree holds the plan, a
+  numbered list of characteristics on faces and edges picked on the model. Each is a diameter,
+  radius, distance, depth, angle, position, flatness or a note, with a nominal read from the
+  model (and editable), a ±, +/− or limits tolerance, and a method. **Record Part** takes a
+  part's serial, date, inspector and measured values, and shows each value pass or fail as you
+  type it. Every recorded part stays in the project. **Export PDF** and **Export CSV** write the
+  plan and the results. Agents use `characteristic.*`, `inspected_part.*` and `inspection.get`
 - Tool library: the **Holders** tab has a search field (#320). Type part of a holder's name,
   vendor, part number, comment or ISO designation, in any case, and the list shows only the
   holders that match. Delete, Duplicate and Copy to Project act only on the selected holders the
@@ -169,6 +184,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   evaluated, or variables that use each other, is refused when generating, naming the field.
   Agents and the CLI give `formulas` to `setup.set` and `formula` to `variable.add` and
   `variable.set`
+- **Formulas in the rest of the numeric fields** (#345). More fields take a formula: the
+  workholding dialog's jaw opening, shift, stop offset, grip depth, soft jaw bore and member
+  travel; Place on machine's offsets and rotations; a model's position and rotation; an open
+  contour's Extend start and Extend end; and an operation's Tilt, Lean and Spin. A model's
+  formulas can use the project variables and the models' variables. Agents and the CLI set them
+  with `formulas` in `model.set`
 - **Rename in the project tree** (#322). F2 or Rename edits the name of the project, a model, a
   setup, a folder, an operation or a sketch in its line, as a file manager does, instead of in
   a dialog. The editor holds the name alone (not an operation's time or a setup's total), all

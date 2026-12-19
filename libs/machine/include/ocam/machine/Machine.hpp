@@ -44,9 +44,16 @@ struct Axis {
     double min = 0.0; ///< Travel limits: mm for X Y Z, degrees for A B C (machine coordinates).
     double max = 0.0;
     double maxRate = 0.0; ///< [mm/s]; 0 = unspecified.
+    /// A rotary axis that turns without end (machine file version 20): it has no limits, and
+    /// `min` and `max` mean nothing.
+    bool continuous = false;
 
     double travel() const noexcept { return max - min; }
     bool rotary() const noexcept { return name == "A" || name == "B" || name == "C"; }
+    /// Whether `value` (mm, or degrees for a rotary axis) is within its limits.
+    bool within(double value, double tolerance = 1e-9) const noexcept {
+        return continuous || (value >= min - tolerance && value <= max + tolerance);
+    }
     bool operator==(const Axis&) const = default;
 };
 
@@ -415,11 +422,13 @@ struct Machine {
 /// values stay in mm).
 /// Version 19 added its coolants: the basic coolants it has and its custom groups (`coolant`,
 /// DL-0116). Older files have legacyMachineCoolants() and no groups.
+/// Version 20 added continuous rotary axes (an axis's `continuous`, without `min` and `max`);
+/// older rotary axes with limits of -9999 and 9999 degrees or wider are read as continuous.
 /// Whether two names of a mount or an interface are the same: ignoring case and spacing, so
 /// "VDI 40", "vdi40" and "VDI  40" are one.
 bool sameMountName(std::string_view a, std::string_view b);
 
-inline constexpr int kMachineVersion = 19;
+inline constexpr int kMachineVersion = 20;
 const FormatSpec& machineFormat();
 const SchemaValidator& machineSchema();
 
