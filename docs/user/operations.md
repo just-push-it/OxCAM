@@ -13,6 +13,10 @@ The new operation goes into the current setup, with the parameters you saved for
 (see [Your own defaults](#your-own-defaults)). With no setup in the project, OxCAM adds one first.
 The project tree selects the new operation and its page opens in the property panel.
 
+It starts with the tool and cutting preset of the setup's last operation, when that tool
+suits its type. Otherwise it takes the first tool in the project that suits it, with that
+tool's first preset.
+
 Hold the pointer over an operation in the menu to see what it is for.
 
 | Group | Operations | Page |
@@ -40,20 +44,21 @@ command a key.
 ### Your own defaults
 
 **Edit > Preferences > Operation Defaults** keeps the values new operations of each type start
-with: say every 2D contour with **Spring pass** on and a 0.5 mm **Lead radius**. Only the values
-you change there are kept. The others follow the strategy's defaults and the tool's cutting
-preset.
+with: say every 2D contour with **Spring pass** on and a 0.5 mm **Lead radius**. Select the
+operation type in the list and set its values. Only the values you change there are kept. The
+others follow the strategy's defaults and the tool's cutting preset. **Restore Built-in Values**
+puts every value of the selected type back.
 
 ## The operation page
 
-Select an operation in the project tree. Its page starts with:
+Select an operation in the project tree. Its page starts with four fields:
 
-- **Name**: the name in the project tree. The posted program names the operation with it in a
-  comment.
-- **Comment**: a note of your own, kept with the project.
-- **Type**: the kind of operation.
-- **Enabled**: a disabled operation generates no toolpath and is left out of the simulation and
-  the posted program.
+| Field | What it is |
+|---|---|
+| **Name** | The name in the project tree. The posted program names the operation with it in a comment. |
+| **Comment** | A note of your own, kept with the project. |
+| **Type** | The kind of operation. Choose another type in the list to change it. |
+| **Enabled** | A disabled operation generates no toolpath and is left out of the simulation and the posted program. |
 
 The rest is on five tabs: **Cutting**, **Geometry**, **Orientation**, **Heights** and
 **Settings**. A tab shows only the fields that matter for the values set on the others: a ramp
@@ -68,6 +73,7 @@ in the project's unit: inches in an inch project.
 **Tool** lists the project's tools of the operation's kind: milling tools for milling
 operations, turning tools for turning, probes for probing. **Select from library…** opens the
 tool library; the tool you choose there is copied into the project and the operation uses it.
+**(none)** leaves the operation without a tool, and it generates no toolpath until you choose one.
 See [Tool library](tool-library.md).
 
 **Cutting preset** is the tool's cutting data for a material or a process. Choosing a tool picks
@@ -80,7 +86,7 @@ For a milling tool:
 | Field | What it is |
 |---|---|
 | **Cutting speed** | Surface speed of the cutting edge (vc). |
-| **Spindle speed** | The cutting speed at the tool's diameter, in rpm. It is the same value as the cutting speed: change either. |
+| **Spindle speed** | The cutting speed at the tool's diameter, in rpm. It is the same value as the cutting speed: change either. On a lathe with a live tool the field is **Live tool speed**. |
 | **Feed per tooth** | Chip load (fz). |
 | **Feed rate** | Feed per tooth × flutes × spindle speed. The same value as the feed per tooth. |
 | **Axial depth (ap)** | The step down. The 2D operations show it on the Settings tab instead, as **Step down**, when **Multiple step downs** is on. |
@@ -93,6 +99,8 @@ For a milling tool:
 Drilling and boring cycles show **Feed per revolution** and **Plunge feed rate** in place of
 the feed per tooth and feed rate. A tap shows its **Feed**, its thread pitch × the spindle
 speed, as a value you read: change the spindle speed, or the tap's pitch in the tool library.
+A tap with no thread pitch or no diameter, or a spindle speed of 0, shows **None** there with
+what to set.
 Turning tools show feeds per revolution and the spindle settings of
 [Turning](operations/turning.md).
 
@@ -119,7 +127,7 @@ What a click takes depends on the operation:
 | Operation | Takes |
 |---|---|
 | 2D pocket, Plunge roughing | Floor faces. |
-| 2D contour | Faces (their outline) or edges. Under **Contour mode**, **Closed** takes an edge's whole outline with one click, and a face's outline with its holes; ++shift++-click takes one edge. **Open** builds an open contour: click edges one after another, each joining an end of the last, then ++enter++, a double-click or **Finish**. |
+| 2D contour | Faces (their outline) or edges. Under **Contour mode**, **Closed** takes an edge's whole outline with one click, and a face's outline with its holes; ++shift++-click takes one edge. **Open** builds an open contour: click edges one after another, each joining an end of the last, then ++enter++, a double-click or **Finish**. An edge farther along is joined by the edges between, as long as the contour stays open. Clicking the first or last edge again takes it off, and ++esc++ drops the contour. |
 | Chamfer | Horizontal edges, one outline per click, with the same **Contour mode**. |
 | 2D trace | Edges, one at a time. Edges that meet run on as one chain, open or closed. |
 | Holes and the helical 2D hole operations | Hole faces (bosses for an external thread). See [Holes](operations/holes.md#selecting-the-holes). |
@@ -130,7 +138,8 @@ side toward the part, and an open contour has **Extend start** and **Extend end*
 cut runs on past its ends. The view shows the side and the way the tool goes.
 
 2D contour and 2D trace have a **Start point**: **Pick** a vertex or a vertical edge, and the cut
-starts next to it. **Automatic** lets OxCAM choose. The ✕ button goes back to automatic.
+starts next to it. The field then shows the vertex or edge. **Automatic** lets OxCAM choose,
+and the ✕ button goes back to it.
 
 The 3D operations take a machining boundary here instead (selected faces, contours, a sketch,
 the part silhouette or a bounding box): see [3D milling](operations/milling-3d.md).
@@ -146,43 +155,45 @@ operation. See [Setups](setups.md) and [Multi-axis](operations/multi-axis.md).
 
 ## Heights
 
-Each height is a reference plus an offset. Choose the reference in the list, type the offset
-next to it (added along the WCS Z), or choose **Picked face / edge…** or click **Pick** to
-measure it from a face or edge: the selected one, or the next one you click. A picked height
-shows its feature under the row (*Face 12 · Z -8.000*); hover it to see it in the view, and ✕
-goes back to the usual reference with the offset kept. With the Heights tab open, the view
-shows the heights as planes; hovering a row picks out its plane.
+Each height is a reference plus an offset. Choose the reference in the list and type the offset
+next to it. The offset is added to the reference along the WCS Z. To measure a height from a
+face or an edge, choose **Picked face / edge…** or click **Pick**: it takes the selected face or
+edge, or the next one you click, at the Z of its centre. A picked height shows its feature under
+the row (*Face 12 · Z -8.000*). Hover it to see it in the view. ✕ goes back to the usual
+reference and keeps the offset. When the model no longer has the feature, the row reads *Picked
+face is missing: pick it again*.
 
-| Height | What it is | Default |
-|---|---|---|
-| **Clearance** | Safe height for rapids between regions and to and from the operation. | Retract height + 5.08 mm |
-| **Retract** | The height the tool rapids to between cuts within the operation. | Top of stock + 5.08 mm |
-| **Feed** | Where the rapid down to the operation's top ends and feeding starts. Lower levels start just above the level before. | Retract height + 0 |
-| **Top** | Top of the material the operation cuts. | Top of stock for Facing, 2D pocket, Plunge roughing and 3D roughing; top of part for the others |
-| **Bottom** | The final depth. | Top of part for Facing; the selected geometry (the floor or the outline) for 2D pocket, Plunge roughing and 2D contour; bottom of part for the others |
+With the Heights tab open, the view shows the heights as planes, and hovering a row picks out
+its plane.
 
-The references are **Top of stock**, **Bottom of stock**, **Top of part**, **Bottom of part**,
-**Selected geometry** (the floor or edges on the Geometry tab), **WCS zero**, the other heights
-(**Clearance height**, **Retract height**, **Top height**) and a **Picked face / edge**. Each row
-offers the ones that make sense for it.
+| Height | What it is | Default | Measured from |
+|---|---|---|---|
+| **Clearance** | Safe height for rapids between regions and to and from the operation. | Retract height + 5.08 mm | **Retract height**, **Top of stock**, **Top of part**, **WCS zero** |
+| **Retract** | The height the tool rapids to between cuts within the operation. | Top of stock + 5.08 mm | **Top of stock**, **Top of part**, **Clearance height**, **Top height**, **WCS zero** |
+| **Feed** | Where the rapid down to the operation's top ends and feeding starts. Lower levels start just above the level before. | Retract height + 0 | **Retract height**, **Top height**, **Top of stock**, **Top of part**, **WCS zero** |
+| **Top** | Top of the material the operation cuts. | Top of stock for Facing, 2D pocket, Plunge roughing and 3D roughing; top of part for the others | **Top of stock**, **Top of part**, **Selected geometry**, **WCS zero** |
+| **Bottom** | The final depth. | Top of part for Facing; the selected geometry (the floor or the outline) for 2D pocket, Plunge roughing and 2D contour; bottom of part for the others | **Bottom of part**, **Selected geometry**, **Bottom of stock**, **Top height**, **Top of part**, **WCS zero** |
+
+Every row also offers **Picked face / edge**. **Selected geometry** is the floor or the edges on
+the Geometry tab, and is offered only on operations that select geometry.
 
 Not every operation has a Top and a Bottom: a chamfer goes as deep as its width, a trace as
 deep as its **Depth**. Hole operations have a **Feed (R plane)** and a Bottom measured from each
 hole: see [Holes](operations/holes.md#heights-for-holes).
 
-The Heights tab also holds:
+A problem with the heights shows in red under the rows.
 
-- **Entry gap** (default 1 mm) on the operations that ramp, helix or plunge into the material
-  level by level: how far above the material each entry starts. The Feed height is where the
-  rapid ends; the tool feeds on down from there to the entry gap and enters. An entry gap above
-  the retract height is lowered to it, with a warning.
-- **Collisions**, what OxCAM does where the tool, its shank or its holder would come within the
-  setup's fixture clearance of the fixtures or workholding, or the shank or holder within the
-  holder gap of the part. **Avoid / trim** (default) leaves those stretches out of a 3-axis
-  toolpath and lifts over them. **Fail** refuses the toolpath and names the
-  place. **Disabled** checks nothing. **Holder gap** (default 1 mm) is the closest the holder,
-  and a shank wider than the flutes, may come to the part. **Shank / neck** (on by default) also
-  keeps the neck, and a shank no wider than the flutes, off the part.
+The Heights tab also holds the entry gap and the collision settings:
+
+| Field | Default | What it does |
+|---|---|---|
+| **Entry gap** | 1 mm | On the operations that ramp, helix or plunge into the material level by level: how far above the material each entry starts. The Feed height is where the rapid ends; the tool feeds on down from there to the entry gap and enters. An entry gap above the retract height is lowered to it, with a warning. |
+| **Collisions** | Avoid / trim | What OxCAM does where the tool, its shank or its holder would come within the setup's fixture clearance of the fixtures or workholding, or the shank or holder within the holder gap of the part. **Avoid / trim** leaves those stretches out of a 3-axis toolpath and lifts over them. Multi-axis and wrapped toolpaths keep those places, shown on the operation, and a contact is not posted. **Fail** refuses the toolpath and names the place. **Disabled** checks nothing. |
+| **Holder gap** | 1 mm | Shown unless collisions are disabled. The closest the holder, and a shank wider than the flutes, may come to the part. |
+| **Shank / neck** | On | Shown unless collisions are disabled. Also keeps the neck, and a shank no wider than the flutes, off the part. |
+
+The collision check does not compare the holder with the stock earlier operations left. The
+[simulation](simulation.md) checks that.
 
 ## Settings
 
@@ -201,13 +212,14 @@ negative radial value, which cuts past the outline.
 
 How the tool gets into the material is a choice on each operation that needs one:
 
-- **Helix (circular)**: down on a helix of the **Helix radius** (80% of the tool radius while not
-  set) at the **Ramp angle**.
-- **Ramp along path**: down along the cut at the ramp angle.
-- **Plunge**: straight down at the plunge feed. Use it with a centre-cutting tool or over a
-  pre-drilled hole.
+| Entry | What the tool does |
+|---|---|
+| **Helix (circular)** | Goes down on a helix of the **Helix radius** (80% of the tool radius while not set) at the **Ramp angle**. |
+| **Ramp along path** | Goes down along the cut at the ramp angle. |
+| **Plunge** | Goes straight down at the plunge feed. Use it with a centre-cutting tool or over a pre-drilled hole. |
 
-The **Ramp angle** is the cutting preset's ramp angle while you leave it unset here, else 2°.
+The **Ramp angle** is the cutting preset's ramp angle while you leave it unset here, else 2° (3° on
+the wrapped operations). It takes 0.1° to 45°.
 
 Contours and chamfers lead on to the wall and off it on arcs: the **Lead radius** in the plane of
 the cut, and a **Vertical lead-in radius** and **Vertical lead-out radius** that sweep the tool
@@ -218,9 +230,9 @@ part is taken out, with a warning.
 ### Smoothing
 
 **Smoothing (arcs)**, on by default on the 2D pocket, contour, chamfer and trace and on the 3D
-roughing and finishing operations, writes arcs (G2/G3) and long lines in place of runs of short moves, within the
-**Smoothing tolerance** (default 0.005 mm). Turn it off for a control without arc moves: arcs
-then go out as short lines.
+roughing and finishing operations, writes arcs (G2/G3) and long lines in place of runs of short
+moves, within the **Smoothing tolerance** (default 0.005 mm, from 0.0005 to 1). Turn it off for
+a control without arc moves: arcs then go out as short lines.
 
 ### Post options
 
@@ -238,40 +250,50 @@ To generate again, right-click the operation and choose **Regenerate Toolpath**,
 **Setup > Regenerate Toolpaths** for the whole setup. Projects save their toolpaths, so a
 project you reopen shows them without generating them again.
 
-Right-click an operation and choose **Show Toolpath Data** to read its moves in program order,
-with their feeds as the toolpath holds them. A canned cycle is one row, its depths and pecks in
-the row's details.
+Right-click one operation and choose **Show Toolpath Data** to read its moves in program order.
+The top of the window gives the number of moves, the tool, the spindle speed and where the
+toolpath starts. Each row is a move: its **Type** (rapid, linear, arc, dwell or a cycle), its
+**Purpose** (rapid, cut, plunge, ramp, lead-in, lead-out or link), where the tool tip ends, and
+its feed as the toolpath holds it. The positions are in the setup's work coordinates, before the
+post processor. A canned cycle is one row, with its depths and pecks under **Details**. The arc
+columns show when the toolpath has arcs, and the tool axis columns when the axis tilts.
 
 ### Toolpath messages
 
-The box at the top of the operation's page says what went wrong or what to look at:
+The box at the top of the operation's page says what went wrong or what to look at.
 
-- **No toolpath**, in red, with the reason, such as *choose a tool for this operation*, a feed
-  at 0 or no holes selected. The operation has no toolpath until you fix it.
-- **Runs into …: not posted**, in red, or **Closer to … than its clearance**: where the tool
-  reaches the fixtures or the workholding. Click a place in the list to see it in the
-  simulation.
-- **N warning(s)**, in amber: the toolpath is there, with something to check, such as *the tool
-  does not fit in the pocket*, *lead-in/out removed where it would gouge the part* or *a hole is
-  deeper than the tool's flute length*.
+| Message | What it means |
+|---|---|
+| **No toolpath**, in red | The operation has no toolpath until you fix the reason given, such as *choose a tool for this operation*, a feed at 0 or no holes selected. |
+| **Runs into …: not posted**, in red | The tool reaches the fixtures or the workholding. Click a place in the list to see it in the simulation. |
+| **Closer to … than its clearance** | The tool comes nearer the fixtures or the workholding than the setup's clearance. Click a place in the list to see it in the simulation. |
+| **N warning(s)**, in amber | The toolpath is there, with something to check, such as *the tool does not fit in the pocket*, *lead-in/out removed where it would gouge the part* or *a hole is deeper than the tool's flute length*. |
 
 ## Managing operations
 
 Right-click an operation in the project tree:
 
-- **Enabled** turns it on and off, as the checkbox on its page does.
-- **Duplicate** adds a copy after it.
-- **Copy** (++ctrl+c++) and **Paste** (++ctrl+v++) copy operations to another place in the same
-  project: after the selected operation, at the end of the selected folder, or at the end of the
-  selected setup. Toolpaths copied from another project do not paste.
-- **New Folder** and **Group in Folder** keep operations together, for example all the work on
-  one face. On a mill, **Group in Pattern** puts them in a pattern folder: they are machined at
-  every instance of the pattern its page sets.
-- **Simulate** (++f5++) simulates the setup, starting where the operation starts. **Post
-  Selected** posts the selected operations as a program.
-- **Delete** (++del++).
+| Entry | What it does |
+|---|---|
+| **Enabled** | Turns the operation on and off, as the checkbox on its page does. |
+| **Regenerate Toolpath** | Generates the toolpath again. |
+| **Show Toolpath Data** | Lists the toolpath's moves. Shown with one operation selected. |
+| **Rename** (++f2++) | Changes the name. Shown with one operation selected. |
+| **Duplicate** | Adds a copy after it. |
+| **Copy** (++ctrl+c++), **Paste** (++ctrl+v++) | Copy operations to another place in the same project: after the selected operation, at the end of the selected folder, or at the end of the selected setup. Toolpaths copied from another project do not paste. |
+| **New Folder** | Adds an empty folder after the operation. |
+| **Group in Folder** | Puts the selected operations in a new folder, for example all the work on one face. |
+| **Group in Pattern** | On a mill: puts them in a pattern folder, which machines them at every instance of the pattern its page sets. |
+| **Simulate** (++f5++) | Simulates the setup, starting where the operation starts. |
+| **Post Selected** | Posts the selected operations as a program. |
+| **Delete** (++del++) | Removes the operation. |
 
 With several operations selected, the menu applies to all of them.
+
+A folder's menu does the same for all the operations in it: **Enabled**, **Regenerate
+Toolpaths**, **New Folder**, **Rename**, **Duplicate**, **Copy**, **Paste**, **Simulate**,
+**Post** and **Delete**. **Make Pattern** turns a plain folder into a pattern folder and **Make
+Plain Folder** turns it back ([Setups](setups.md)).
 
 Drag an operation up or down the project tree to change where it runs, or into another folder or
 setup. The order also sets what rest machining cuts: an operation with **Rest machining** on
