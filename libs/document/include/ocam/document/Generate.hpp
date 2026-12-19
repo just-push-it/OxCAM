@@ -246,8 +246,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // degrees off the middle of an edge's chord (was up to half a grid cell's diagonal short), and
 // grow by 4.73 times the tolerance instead of twice it (#340); 54: a lathe setup holding its part
 // in the machine's own chuck keeps turning and holes on the spindle's axis clear of that chuck as
-// of a chuck of its own, and live-tool milling under its Collision detection (#327)
-inline constexpr int kToolpathRevision = 54;
+// of a chuck of its own, and live-tool milling under its Collision detection (#327); 55: Z-level
+// roughing thins each level's outline of the part and its pieces of tool centres to the chord
+// tolerance, so its paths move by up to twice that (#371)
+inline constexpr int kToolpathRevision = 55;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

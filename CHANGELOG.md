@@ -40,6 +40,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   with their ramp feed as the link feed, and the sample library's presets have one. Tool library
   files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
   version 6 files open as before.
+- **3D roughing generates much faster on parts with posts and holes** (#371). Each level's
+  outline of the part carried a point every step of the sampling grid, and every area built from
+  it took more, so a pocket with two posts and a hole took minutes. The outlines are now thinned
+  to the chord tolerance first: that pocket now generates in seconds. The
+  paths move by at most twice the chord tolerance, and never closer to the part
 - **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
   turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
   A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can
