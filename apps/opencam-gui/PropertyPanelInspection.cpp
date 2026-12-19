@@ -303,14 +303,18 @@ void PropertyPanel::buildInspection() {
                                              bool wide = false) {
                 const double most =
                     document::isAngle(c.type) ? (wide ? 1e5 : 360.0) : (wide ? 1e7 : 100000.0);
+                // A value stored past that range (a limit converted from another form, one an
+                // agent gave) is shown as it is, never clamped.
+                const double low = std::min(lowest < 0 ? -most : 0.0, v);
+                const double high = std::max(most, v);
                 UnitSpinBox* box = nullptr;
                 if (document::isAngle(c.type)) {
                     box = new UnitSpinBox(Quantity::Angle, degreeText());
                     box->setDecimals(4);
-                    box->setRange(lowest < 0 ? -most : 0.0, most);
+                    box->setRange(low, high);
                     box->setValue(v);
                 } else {
-                    box = new LengthSpinBox(v, unit_, lowest < 0 ? -most : 0.0, most);
+                    box = new LengthSpinBox(v, unit_, low, high);
                 }
                 box->setObjectName(name);
                 box->setKeyboardTracking(false);

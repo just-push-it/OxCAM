@@ -19,6 +19,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
 #include <cmath>
 #include <filesystem>
@@ -192,9 +193,13 @@ TEST_CASE("tolerance forms give their limits, and a value passes inside them",
                          toMm(0.3935, LengthUnit::Inch)};
     centred.nominal = toMm(0.394, LengthUnit::Inch);
     CHECK(toleranceInForm(centred, ToleranceForm::Symmetric));
-    // A limit off by less than the judge's margin is still moved: no ± of it.
-    const Characteristic nearly = sized(10.0, {ToleranceForm::Limits, 0.0, 10.02, 9.9800000005});
-    CHECK_FALSE(toleranceInForm(nearly, ToleranceForm::Symmetric));
+    // A limit moved however little is moved: no ± or deviations that round it.
+    for (double lower : {9.9800000005, 9.9800000000005}) {
+        const Characteristic nearly = sized(10.0, {ToleranceForm::Limits, 0.0, 10.02, lower});
+        CHECK_FALSE(toleranceInForm(nearly, ToleranceForm::Symmetric));
+    }
+    const Characteristic wide = sized(10.0, {ToleranceForm::Limits, 0.0, 12.0, 0.1});
+    CHECK_FALSE(toleranceInForm(wide, ToleranceForm::Deviations)); // 10 + (0.1 - 10) != 0.1
     // A deviation from a huge nominal loses the limit to rounding: no deviations of it.
     const Characteristic huge = sized(1e16, {ToleranceForm::Limits, 0.0, 2.0, 1.0});
     CHECK_FALSE(toleranceInForm(huge, ToleranceForm::Deviations));
@@ -448,11 +453,15 @@ TEST_CASE("the inspection is saved in the project file", "[document][inspection]
     Project inches = doc.project();
     inches.displayUnit = LengthUnit::Inch;
     CHECK_THAT(inspectionCsv(inches),
-               ContainsSubstring(",0.3937008,0.3929134,0.3956693,in,0.396063,fail"));
-    // More digits than shown: a value just past a limit reads past it.
+               ContainsSubstring(",0.3937007874015748,0.3929133858267717,0.39566929133858275,in,"
+                                 "0.3960629921259843,fail"));
+    // Every digit the value has: a value just past a limit reads past it.
     Project past = doc.project();
-    past.inspection.parts.front().values.front().value = 10.05004;
-    CHECK_THAT(inspectionCsv(past), ContainsSubstring(",10.050,mm,10.05004,fail"));
+    for (const double value : {10.05004, 10.05000004}) {
+        past.inspection.parts.front().values.front().value = value;
+        CHECK_THAT(inspectionCsv(past),
+                   ContainsSubstring(",10.050,mm," + fmt::format("{}", value) + ",fail"));
+    }
     // A text a spreadsheet would read as a formula is written as text.
     past.inspection.parts.front().serial = "=HYPERLINK(\"x\")";
     past.inspection.parts.front().inspector = "-AL";

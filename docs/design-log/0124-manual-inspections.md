@@ -119,9 +119,9 @@ A free-form surface or curve has no model nominal.
 limits themselves, kept when the nominal changes. The limits of every form are computed by one
 function (`toleranceLimits`), which the pass/fail, the GUI, the PDF and the CSV use. Changing the
 form in the GUI keeps the zone: the new form's values are made from the old limits
-(`toleranceInForm`), and a form that cannot give the same limits (within 1e-12 mm) is not
-offered: a ± of a zone that is not centred on the nominal, or deviations from a nominal so large
-that a limit is lost to rounding. Changing the form never changes which values pass.
+(`toleranceInForm`), and a form that cannot give back the same limits, to the last bit, is not
+offered: a ± of a zone that is not centred on the nominal, or deviations that round a limit (a
+nominal far from its limits). Changing the form never changes which values pass.
 
 ### Units
 
@@ -209,8 +209,9 @@ part,date,inspector,number,type,method,nominal,lower,upper,unit,measured,result
 ```
 
 Numbers in the display unit (`mm` or `in`, `deg` for an angle) with a `.` decimal point,
-whatever the locale, with more digits than the PDF shows (6 decimals in mm and degrees, 7 in
-inches, trailing zeros dropped down to 3, 2 and 4), so a value just past a limit reads past it.
+whatever the locale, with every digit the value has: the shortest decimal that reads back as the
+same number, with at least 3 decimals in mm, 4 in inches and 2 in degrees. So two values that
+differ read differently, and a value just past a limit reads past it.
 `result` is `pass`, `fail` or empty when no value was recorded. The part, inspector and method
 start with a `'` when they would start with `=`, `+`, `-`, `@`, a tab or a return, which a
 spreadsheet would run as a formula; spreadsheets read the `'` as "this is text" (the OWASP advice

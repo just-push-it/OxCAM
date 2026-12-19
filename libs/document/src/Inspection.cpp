@@ -42,9 +42,6 @@ constexpr std::array<std::pair<ToleranceForm, std::string_view>, 3> kForms{{
 
 /// The margin a value may be past a limit and still pass: rounding of a value typed in inches.
 constexpr double kJudgeMargin = 1e-9;
-/// Limits closer than this are the same limit (rounding of values typed in inches, of a
-/// deviation added to its nominal): below what judge() tells apart (kJudgeMargin).
-constexpr double kSameLimit = 1e-12;
 /// A characteristic's highest number, as the file form takes it.
 constexpr int kMostNumber = 1000000;
 /// Two directions closer than this (their cross product) are parallel.
@@ -278,12 +275,39 @@ std::string csvText(const std::string& text) {
     return text;
 }
 
-/// A value in the CSV: more digits than shown, so a value just past a limit reads past it.
+/// A value in the CSV: the shortest decimal that reads back as the same number (so two values
+/// that differ read differently, a value just past a limit reads past it), with at least
+/// `atLeast` decimals.
+std::string shortestText(double value, int atLeast) {
+    std::string text = fmt::format("{}", value);
+    if (text.find_first_of("eE") != std::string::npos) {
+        text = fmt::format("{:.17f}", value);
+        while (text.back() == '0') {
+            text.pop_back();
+        }
+    }
+    std::size_t point = text.find('.');
+    if (point == std::string::npos) {
+        point = text.size();
+        text += '.';
+    }
+    while (text.size() - point - 1 < static_cast<std::size_t>(atLeast)) {
+        text += '0';
+    }
+    if (text.back() == '.') {
+        text.pop_back();
+    }
+    if (text.find_first_not_of("-0.") == std::string::npos) {
+        text.erase(0, text.front() == '-' ? 1 : 0); // no "-0.000"
+    }
+    return text;
+}
+
 std::string csvNumber(MeasurementType type, double value, LengthUnit unit) {
     if (isAngle(type)) {
-        return trimmed(value, 6, 2);
+        return shortestText(value, 2);
     }
-    return unit == LengthUnit::Inch ? trimmed(fromMm(value, unit), 7, 4) : trimmed(value, 6, 3);
+    return unit == LengthUnit::Inch ? shortestText(fromMm(value, unit), 4) : shortestText(value, 3);
 }
 
 std::string csvField(const std::string& field) {
@@ -398,13 +422,13 @@ std::optional<CharacteristicTolerance> toleranceInForm(const Characteristic& c,
         t.lower = limits.lower;
         break;
     }
-    // The same zone or none: a limit moved (a zone off the nominal as a ±, or rounding of a
-    // deviation from a large nominal) would change which values pass.
+    // The same limits, to the last bit, or none: a limit moved however little (a zone off the
+    // nominal as a ±, a deviation rounded) would change which values pass. A deviation near its
+    // nominal is computed exactly (Sterbenz), so it gives its limit back exactly.
     Characteristic converted = c;
     converted.tolerance = t;
     const ToleranceLimits now = toleranceLimits(converted);
-    if (std::abs(now.lower - limits.lower) > kSameLimit ||
-        std::abs(now.upper - limits.upper) > kSameLimit) {
+    if (now.lower != limits.lower || now.upper != limits.upper) {
         return std::nullopt;
     }
     return t;
