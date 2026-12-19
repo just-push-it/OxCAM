@@ -46,8 +46,10 @@ struct ToleranceLimits {
     double upper = 0.0;
 };
 ToleranceLimits toleranceLimits(const Characteristic& c) noexcept;
-/// The characteristic's tolerance given in `form`, with the same limits.
-CharacteristicTolerance toleranceInForm(const Characteristic& c, ToleranceForm form) noexcept;
+/// The characteristic's tolerance given in `form`, with the same limits; none as a ± (Symmetric)
+/// when the zone is not centred on the nominal.
+std::optional<CharacteristicTolerance> toleranceInForm(const Characteristic& c,
+                                                       ToleranceForm form) noexcept;
 
 enum class Verdict { None, Pass, Fail };
 /// A value against its characteristic: Pass when lower ≤ value ≤ upper (a margin of 1e-9 for

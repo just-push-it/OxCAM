@@ -173,18 +173,25 @@ TEST_CASE("tolerance forms give their limits, and a value passes inside them",
     CHECK(judge(note, &accepted) == Verdict::Fail);
 
     // Another form, the same zone.
-    for (ToleranceForm form :
-         {ToleranceForm::Symmetric, ToleranceForm::Deviations, ToleranceForm::Limits}) {
+    for (ToleranceForm form : {ToleranceForm::Deviations, ToleranceForm::Limits}) {
         Characteristic c = deviations;
-        c.tolerance = toleranceInForm(deviations, ToleranceForm::Limits);
-        c.tolerance = toleranceInForm(c, form);
-        if (form != ToleranceForm::Symmetric) {
-            CHECK(toleranceLimits(c).lower == Approx(9.98));
-            CHECK(toleranceLimits(c).upper == Approx(10.05));
-        } else {
-            CHECK(c.tolerance.plus == Approx(0.05)); // the larger deviation
-        }
+        c.tolerance = *toleranceInForm(deviations, ToleranceForm::Limits);
+        c.tolerance = *toleranceInForm(c, form);
+        CHECK(toleranceLimits(c).lower == Approx(9.98));
+        CHECK(toleranceLimits(c).upper == Approx(10.05));
     }
+    // A zone off the nominal is no ±: it would widen (a 9.96 failing would pass) or narrow.
+    CHECK_FALSE(toleranceInForm(deviations, ToleranceForm::Symmetric));
+    CHECK_FALSE(toleranceInForm(fit, ToleranceForm::Symmetric));
+    // A centred one is, with the same limits, also from limits typed in inches.
+    Characteristic centred = sized(10.0, {ToleranceForm::Limits, 0.0, 10.02, 9.98});
+    const auto plus = toleranceInForm(centred, ToleranceForm::Symmetric);
+    REQUIRE(plus);
+    CHECK(plus->plus == Approx(0.02));
+    centred.tolerance = {ToleranceForm::Limits, 0.0, toMm(0.3945, LengthUnit::Inch),
+                         toMm(0.3935, LengthUnit::Inch)};
+    centred.nominal = toMm(0.394, LengthUnit::Inch);
+    CHECK(toleranceInForm(centred, ToleranceForm::Symmetric));
 }
 
 TEST_CASE("a part passes when every characteristic passes", "[document][inspection]") {
@@ -305,6 +312,41 @@ TEST_CASE("characteristics and parts by command, undone exactly", "[document][in
     CHECK_THAT(
         refused(doc, "inspected_part.add", Json{{"fields", {{"date", "17/12/2026"}}}}).what(),
         ContainsSubstring("yyyy-mm-dd"));
+    // A date in the calendar: the days of its month, February in a leap year.
+    for (const char* date :
+         {"2026-02-29", "2026-02-31", "2026-04-31", "1900-02-29", "2026-13-01"}) {
+        CAPTURE(date);
+        CHECK_THAT(refused(doc, "inspected_part.add", Json{{"fields", {{"date", date}}}}).what(),
+                   ContainsSubstring("yyyy-mm-dd"));
+    }
+    for (const char* date : {"2026-02-28", "2028-02-29", "2000-02-29", "2026-12-31"}) {
+        CAPTURE(date);
+        CHECK_NOTHROW(
+            inspectedPartFromJson(Json{{"id", Uuid::generate().toString()}, {"date", date}}));
+    }
+    // A misspelt field is refused, naming it, not dropped.
+    CHECK_THAT(refused(doc, "characteristic.add", Json{{"fields", {{"nomnial", 3.0}}}}).what(),
+               ContainsSubstring("nomnial"));
+    CHECK_THAT(refused(doc, "characteristic.set",
+                       Json{{"characteristic", "1"},
+                            {"fields", {{"tolerance", {{"form", "symmetric"}, {"plsu", 0.1}}}}}})
+                   .what(),
+               ContainsSubstring("plsu"));
+    CHECK_THAT(refused(doc, "inspected_part.add", Json{{"fields", {{"inspecter", "AL"}}}}).what(),
+               ContainsSubstring("inspecter"));
+    CHECK_THAT(refused(doc, "inspected_part.add",
+                       Json{{"fields", {{"values", {{{"characteristic", id}, {"valeu", 5.0}}}}}}})
+                   .what(),
+               ContainsSubstring("valeu"));
+    // A tolerance changed to another form keeps the keys of both (a merge patch): they are its own.
+    (void)exactly(
+        doc, "characteristic.set",
+        Json{{"characteristic", "1"},
+             {"fields",
+              {{"tolerance", {{"form", "deviations"}, {"upper", 0.02}, {"lower", -0.02}}}}}});
+    (void)exactly(doc, "characteristic.set",
+                  Json{{"characteristic", "1"},
+                       {"fields", {{"tolerance", {{"form", "symmetric"}, {"plus", 0.02}}}}}});
     CHECK_THAT(
         refused(doc, "inspected_part.add",
                 Json{{"fields",
@@ -387,7 +429,7 @@ TEST_CASE("the panel's inspection changes run as commands", "[document][inspecti
     both("Edit characteristic", [&](Project& p) {
         Characteristic& c = p.inspection.characteristics.front();
         c.number = 3;
-        c.tolerance = toleranceInForm(c, ToleranceForm::Limits);
+        c.tolerance = *toleranceInForm(c, ToleranceForm::Limits);
         c.method = "pin gauge";
     });
     both("Record part", [&](Project& p) {

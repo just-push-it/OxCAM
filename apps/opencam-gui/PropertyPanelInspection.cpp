@@ -22,6 +22,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QTableWidget>
 #include <QToolButton>
 #include <algorithm>
@@ -135,6 +136,8 @@ void PropertyPanel::buildInspection() {
             inspectionRow_ == rowIds[static_cast<std::size_t>(row)]) {
             return;
         }
+        // A feature pick waiting is for the characteristic shown: it does not go to another.
+        cancelPick();
         inspectionRow_ = rowIds[static_cast<std::size_t>(row)];
         refreshLater();
     });
@@ -143,6 +146,7 @@ void PropertyPanel::buildInspection() {
     auto* add = new QPushButton(tr("Add"));
     add->setObjectName(QStringLiteral("inspectionAdd"));
     connect(add, &QPushButton::clicked, this, [this] {
+        cancelPick();
         Characteristic c;
         c.number = document::nextCharacteristicNumber(doc_->project().inspection);
         inspectionRow_ = c.id;
@@ -157,6 +161,7 @@ void PropertyPanel::buildInspection() {
             return;
         }
         const Uuid id = *inspectionRow_;
+        cancelPick();
         inspectionRow_.reset();
         // Its values go with it, as characteristic.remove takes them.
         commit("Delete characteristic", [&](Project& pr) {
@@ -228,8 +233,9 @@ void PropertyPanel::buildInspection() {
                 type->setCurrentIndex(type->count() - 1);
             }
         }
-        connect(type, &QComboBox::activated, this, [edit, fromModel, type](int index) {
+        connect(type, &QComboBox::activated, this, [this, edit, fromModel, type](int index) {
             const auto t = static_cast<MeasurementType>(type->itemData(index).toInt());
+            cancelPick(); // the type may take fewer features than the one waiting
             edit("Edit characteristic", [&](Characteristic& changed) {
                 changed.type = t;
                 const auto most = static_cast<std::size_t>(document::maxFeatures(t));
@@ -322,11 +328,20 @@ void PropertyPanel::buildInspection() {
                 if (f == c.tolerance.form) {
                     form->setCurrentIndex(form->count() - 1);
                 }
+                // A form that cannot give the same zone (a ± of a zone off the nominal) is
+                // not offered: changing the form never changes which values pass.
+                if (f != c.tolerance.form && !document::toleranceInForm(c, f)) {
+                    if (auto* model = qobject_cast<QStandardItemModel*>(form->model())) {
+                        model->item(form->count() - 1)->setEnabled(false);
+                    }
+                }
             }
             connect(form, &QComboBox::activated, this, [edit, form](int index) {
                 const auto f = static_cast<ToleranceForm>(form->itemData(index).toInt());
                 edit("Edit tolerance", [&](Characteristic& changed) {
-                    changed.tolerance = document::toleranceInForm(changed, f); // the same zone
+                    if (const auto same = document::toleranceInForm(changed, f)) {
+                        changed.tolerance = *same; // the same zone
+                    }
                 });
             });
             plan->addRow(tr("Tolerance"), form);
@@ -345,8 +360,8 @@ void PropertyPanel::buildInspection() {
                              c.tolerance.plus, 0,
                              [](Characteristic& changed, double v) { changed.tolerance.plus = v; });
             } else {
-                // Upper first, as on a drawing; deviations may be either sign.
-                const double lowest = c.tolerance.form == ToleranceForm::Deviations ? -1 : 0;
+                // Upper first, as on a drawing; deviations and limits may be either sign.
+                const double lowest = -1;
                 toleranceRow(tr("Upper"), QStringLiteral("inspectionUpper"), c.tolerance.upper,
                              lowest, [](Characteristic& changed, double v) {
                                  changed.tolerance.upper = v;

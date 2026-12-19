@@ -35,18 +35,22 @@ QString qs(const std::string& s) {
 
 enum Column { Number, Type, Nominal, Lower, Upper, Unit, Measured, Result, Columns };
 
-/// A number typed in the user's locale or with a '.' point.
+/// A number typed in the user's locale or with a '.' point. Without group separators: in a
+/// locale whose decimal point is ',', "1.234" is 1.234, not 1234.
 std::optional<double> typedNumber(const QString& text) {
     const QString t = text.trimmed();
     if (t.isEmpty()) {
         return std::nullopt;
     }
     bool ok = false;
-    double v = QLocale().toDouble(t, &ok);
-    if (!ok) {
-        v = QLocale::c().toDouble(t, &ok);
+    for (QLocale locale : {QLocale(), QLocale::c()}) {
+        locale.setNumberOptions(locale.numberOptions() | QLocale::RejectGroupSeparator);
+        const double v = locale.toDouble(t, &ok);
+        if (ok) {
+            return v;
+        }
     }
-    return ok ? std::optional(v) : std::nullopt;
+    return std::nullopt;
 }
 
 QTableWidgetItem* fixedItem(const QString& text, bool right = false) {
@@ -134,7 +138,7 @@ InspectionPartDialog::InspectionPartDialog(const document::Project& project,
     layout->addWidget(table_, 1);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::accepted, this, &InspectionPartDialog::acceptIfNumbers);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
     resize(760, 420);
@@ -149,7 +153,11 @@ MeasuredValue InspectionPartDialog::rowValue(int row) const {
             v.accepted = choice->currentIndex() == 1;
         }
     } else if (auto* edit = qobject_cast<QLineEdit*>(table_->cellWidget(row, Measured))) {
-        if (const auto typed = typedNumber(edit->text())) {
+        // A value recorded before and not edited is kept as it was, not as it is shown.
+        const MeasuredValue* had = document::findValue(part_, c.id);
+        if (!edit->isModified() && had && had->value) {
+            v.value = had->value;
+        } else if (const auto typed = typedNumber(edit->text())) {
             v.value = document::isAngle(c.type) ? *typed : toMm(*typed, unit_);
         }
     }
@@ -172,6 +180,20 @@ void InspectionPartDialog::judgeRow(int row) {
     QFont bold = item->font();
     bold.setBold(true);
     item->setFont(bold);
+}
+
+void InspectionPartDialog::acceptIfNumbers() {
+    // A measurement that is not a number is not dropped: the dialog stays, at that field. An
+    // empty one is no value.
+    for (int row = 0; row < table_->rowCount(); ++row) {
+        auto* edit = qobject_cast<QLineEdit*>(table_->cellWidget(row, Measured));
+        if (edit && !edit->text().trimmed().isEmpty() && !typedNumber(edit->text())) {
+            edit->setFocus();
+            edit->selectAll();
+            return;
+        }
+    }
+    accept();
 }
 
 document::InspectedPart InspectionPartDialog::part() const {

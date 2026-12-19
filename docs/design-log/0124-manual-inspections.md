@@ -99,10 +99,13 @@ circle's centre and normal, a line edge) or a **point** (a sphere's centre, a ve
 `cad::subShapeGeometry`. Then:
 
 - **Distance** between two planes: along the first one's normal, when they are parallel (within
-  1e-6 in their normals' cross product); between a plane and an axis or a point: from the plane
-  to the axis's point (or the point) along its normal; between two parallel axes: the distance
-  between the lines; between an axis and a point: from the point to the line; between two points:
-  their distance. Anything else (two planes or axes at an angle, axes that cross) has no nominal.
+  1e-6 in their normals' cross product); between a plane and a point, or a circle's centre: from
+  the plane to the point along its normal; between a plane and an axis or line parallel to it:
+  from the plane to the line along its normal; between two parallel axes: the distance between
+  the lines; between an axis and a point: from the point to the line; between two points: their
+  distance. Anything else (two planes or axes at an angle, an axis that crosses the plane, axes
+  that cross) has no nominal: a line that crosses a plane is at no one distance from it, and the
+  axis's point is only where the face happens to start.
 - **Angle** between two planes: the angle between the faces as on the part, 180° minus the angle
   between their outward normals; between two axes or lines, or a plane and an axis: the acute
   angle between their directions (for a plane, between the axis and the plane). Degrees.

@@ -34,6 +34,8 @@ private:
     document::MeasuredValue rowValue(int row) const;
     /// Shows the row's pass or fail.
     void judgeRow(int row);
+    /// OK: accepts unless a measurement typed is not a number.
+    void acceptIfNumbers();
 
     document::InspectedPart part_;
     LengthUnit unit_ = LengthUnit::Millimeter;

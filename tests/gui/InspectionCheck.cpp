@@ -18,10 +18,12 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDialogButtonBox>
 #include <QEvent>
 #include <QEventLoop>
 #include <QFile>
 #include <QLineEdit>
+#include <QLocale>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -31,7 +33,9 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace ocam::gui {
 
@@ -152,6 +156,36 @@ int checkInspections(MainWindow& window, const QString& screenshots) {
            "a second characteristic is made a note");
     expect(panel->findChild<UnitSpinBox*>(QStringLiteral("inspectionNominal")) == nullptr,
            "a note has no nominal");
+    // A feature pick waiting for the first one stops when the second is shown: it never lands
+    // on a characteristic other than the one it was started for.
+    if (auto* table = panel->findChild<QTableWidget*>(QStringLiteral("inspectionPlanTable"))) {
+        table->setCurrentCell(0, 0);
+        settle();
+        const std::vector<document::Characteristic> before = inspection.characteristics;
+        probe.view()->selectShapes({});
+        settle();
+        if (auto* pickFirst =
+                panel->findChild<QPushButton*>(QStringLiteral("inspectionFeature1"))) {
+            pickFirst->click();
+            settle();
+        }
+        expect(panel->waitingForPick(), "a feature pick with nothing selected waits");
+        if (auto* again = panel->findChild<QTableWidget*>(QStringLiteral("inspectionPlanTable"))) {
+            again->setCurrentCell(1, 0);
+            settle();
+        }
+        expect(!panel->waitingForPick(), "showing another characteristic stops the pick");
+        int other = 1;
+        while (other == wall) {
+            ++other;
+        }
+        probe.view()->selectShapes({{model.id, cad::SubShapeType::Face, other}});
+        settle();
+        probe.view()->selectShapes({});
+        settle();
+        expect(inspection.characteristics == before,
+               "a face picked afterwards changes no characteristic");
+    }
     // The first one selected again, for the picture.
     if (auto* table = panel->findChild<QTableWidget*>(QStringLiteral("inspectionPlanTable"))) {
         table->setCurrentCell(0, 0);
@@ -220,6 +254,73 @@ int checkInspections(MainWindow& window, const QString& screenshots) {
     settle();
     expect(inspection.parts.size() == 1, "redo brings it back");
     shot(window, QStringLiteral("_parts"));
+
+    // A part edited: a value not touched keeps its digits; one that is not a number keeps the
+    // dialog open; a '.' point is read as a point in a locale whose point is ','.
+    const std::string firstId = inspection.characteristics.front().id.toString();
+    probe.modify("Record a precise value", [&](document::Project& p) {
+        for (document::MeasuredValue& v : p.inspection.parts.front().values) {
+            if (v.characteristic.toString() == firstId) {
+                v.value = 2 * radius + 0.01234;
+            }
+        }
+    });
+    settle();
+    const auto firstValue = [&]() -> std::optional<double> {
+        const document::MeasuredValue* v =
+            document::findValue(inspection.parts.front(), inspection.characteristics.front().id);
+        return v ? v->value : std::nullopt;
+    };
+    const auto editPart = [&](const std::function<void(InspectionPartDialog&, QLineEdit&)>& act) {
+        bool opened = false;
+        auto step = std::make_shared<std::function<void()>>();
+        *step = [&, step] {
+            auto* dialog = qobject_cast<InspectionPartDialog*>(QApplication::activeModalWidget());
+            if (!dialog) {
+                QTimer::singleShot(50, *step);
+                return;
+            }
+            opened = true;
+            auto* measured = dialog->findChild<QLineEdit*>(QStringLiteral("inspectionMeasured_1"));
+            if (measured) {
+                act(*dialog, *measured);
+            }
+            if (dialog->isVisible()) {
+                dialog->reject();
+            }
+        };
+        QTimer::singleShot(0, *step);
+        if (auto* edit = panel->findChild<QPushButton*>(QStringLiteral("inspectionEditPart"))) {
+            edit->click();
+        }
+        settle();
+        return opened;
+    };
+    const auto ok = [](InspectionPartDialog& dialog) {
+        if (auto* box = dialog.findChild<QDialogButtonBox*>()) {
+            box->button(QDialogButtonBox::Ok)->click();
+        }
+    };
+    expect(editPart([&](InspectionPartDialog& dialog, QLineEdit&) { ok(dialog); }),
+           "Edit opens the part");
+    expect(firstValue() && std::abs(*firstValue() - (2 * radius + 0.01234)) < 1e-12,
+           "a value not edited is kept as recorded, not as shown");
+    const QLocale was;
+    QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));
+    bool stayed = false;
+    (void)editPart([&](InspectionPartDialog& dialog, QLineEdit& measured) {
+        measured.setText(QStringLiteral("16..01"));
+        measured.setModified(true);
+        ok(dialog);
+        stayed = dialog.isVisible();
+        measured.setText(QStringLiteral("16.25"));
+        measured.setModified(true);
+        ok(dialog);
+    });
+    QLocale::setDefault(was);
+    expect(stayed, "OK with a measurement that is not a number keeps the dialog open");
+    expect(firstValue() && std::abs(*firstValue() - 16.25) < 1e-12,
+           "16.25 is 16.25 in a German locale, not 1625");
 
     // The exports.
     QTemporaryDir dir;

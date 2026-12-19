@@ -3,8 +3,11 @@
 
 #include "PdfReport.hpp"
 
+#include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Json.hpp>
+
 #include <QAbstractTextDocumentLayout>
-#include <QFile>
+#include <QBuffer>
 #include <QFont>
 #include <QLocale>
 #include <QMarginsF>
@@ -13,6 +16,8 @@
 #include <QPdfWriter>
 #include <QTextDocument>
 #include <cmath>
+#include <filesystem>
+#include <string_view>
 
 namespace ocam::gui {
 
@@ -36,16 +41,20 @@ QString htmlEscaped(const QString& text) {
 
 bool writePdfReport(const QString& path, const QString& html, const PdfReportOptions& options,
                     QString* error) {
-    QFile probe(path);
-    if (!probe.open(QIODevice::WriteOnly)) {
+    const auto fail = [&] {
         if (error) {
-            *error = probe.errorString();
+            *error = QStringLiteral("cannot write a PDF to %1").arg(path);
         }
         return false;
+    };
+    // Drawn in memory, then written in one go: a page that cannot be drawn or a file that
+    // cannot be written is an error, and no half-written file is left.
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    if (!buffer.open(QIODevice::WriteOnly)) {
+        return fail();
     }
-    probe.close();
-
-    QPdfWriter writer(path);
+    QPdfWriter writer(&buffer);
     writer.setResolution(kResolution);
     writer.setTitle(options.title);
     writer.setCreator(QStringLiteral("OxCAM"));
@@ -56,10 +65,7 @@ bool writePdfReport(const QString& path, const QString& html, const PdfReportOpt
 
     QPainter painter;
     if (!painter.begin(&writer)) {
-        if (error) {
-            *error = QStringLiteral("cannot write a PDF to %1").arg(path);
-        }
-        return false;
+        return fail();
     }
     const QRectF page = writer.pageLayout().paintRectPixels(kResolution);
     QFont footerFont = painter.font();
@@ -78,8 +84,9 @@ bool writePdfReport(const QString& path, const QString& html, const PdfReportOpt
     const int pages = std::max(1, document.pageCount());
 
     for (int i = 0; i < pages; ++i) {
-        if (i > 0) {
-            writer.newPage();
+        if (i > 0 && !writer.newPage()) {
+            painter.end();
+            return fail();
         }
         painter.save();
         const QRectF shown(0, i * bodySize.height(), bodySize.width(), bodySize.height());
@@ -97,9 +104,16 @@ bool writePdfReport(const QString& path, const QString& html, const PdfReportOpt
                          QStringLiteral("%1 / %2").arg(i + 1).arg(pages));
         painter.restore();
     }
-    if (!painter.end()) {
+    if (!painter.end() || bytes.isEmpty()) {
+        return fail();
+    }
+    try {
+        writeFileAtomic(
+            std::filesystem::path(path.toStdU16String()),
+            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())));
+    } catch (const Error& e) {
         if (error) {
-            *error = QStringLiteral("cannot write a PDF to %1").arg(path);
+            *error = QString::fromUtf8(e.what());
         }
         return false;
     }

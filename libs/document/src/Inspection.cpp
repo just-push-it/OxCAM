@@ -14,7 +14,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <set>
+#include <string_view>
 #include <utility>
 
 namespace ocam::document {
@@ -40,6 +42,9 @@ constexpr std::array<std::pair<ToleranceForm, std::string_view>, 3> kForms{{
 
 /// The margin a value may be past a limit and still pass: rounding of a value typed in inches.
 constexpr double kJudgeMargin = 1e-9;
+/// A zone whose deviations differ by less than this is centred on its nominal (rounding of
+/// values typed in inches).
+constexpr double kCentred = 1e-9;
 /// Two directions closer than this (their cross product) are parallel.
 constexpr double kParallel = 1e-6;
 
@@ -189,7 +194,7 @@ std::string trimmed(double value, int decimals, int atLeast) {
     return text;
 }
 
-/// A date of the form yyyy-mm-dd with a month 1-12 and a day 1-31.
+/// A date of the form yyyy-mm-dd that is in the calendar.
 bool isDate(const std::string& text) {
     if (text.size() != 10 || text[4] != '-' || text[7] != '-') {
         return false;
@@ -199,9 +204,30 @@ bool isDate(const std::string& text) {
             return false;
         }
     }
+    const int year = std::stoi(text.substr(0, 4));
     const int month = std::stoi(text.substr(5, 2));
     const int day = std::stoi(text.substr(8, 2));
-    return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+    if (month < 1 || month > 12) {
+        return false;
+    }
+    const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    constexpr std::array<int, 12> kDays{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    const int days = month == 2 && leap ? 29 : kDays[static_cast<std::size_t>(month - 1)];
+    return day >= 1 && day <= days;
+}
+
+/// Refuses a key of object `j` that is not one of `keys`: a misspelt field is not dropped.
+void onlyKeys(const Json& j, std::initializer_list<std::string_view> keys, std::string_view what) {
+    for (const auto& [key, value] : j.items()) {
+        if (std::find(keys.begin(), keys.end(), key) == keys.end()) {
+            std::string known;
+            for (std::string_view k : keys) {
+                known += known.empty() ? "" : ", ";
+                known += k;
+            }
+            invalid(fmt::format("{} has no '{}' ({})", what, key, known));
+        }
+    }
 }
 
 double number(const Json& j, const char* key, double fallback = 0.0) {
@@ -333,15 +359,22 @@ ToleranceLimits toleranceLimits(const Characteristic& c) noexcept {
     return {c.nominal, c.nominal};
 }
 
-CharacteristicTolerance toleranceInForm(const Characteristic& c, ToleranceForm form) noexcept {
+std::optional<CharacteristicTolerance> toleranceInForm(const Characteristic& c,
+                                                       ToleranceForm form) noexcept {
     const ToleranceLimits limits = toleranceLimits(c);
     CharacteristicTolerance t;
     t.form = form;
     switch (form) {
-    case ToleranceForm::Symmetric:
-        // The larger of the two deviations either way: the zone about the nominal.
-        t.plus = std::max(std::abs(limits.upper - c.nominal), std::abs(c.nominal - limits.lower));
+    case ToleranceForm::Symmetric: {
+        // Only a zone centred on the nominal is a ±: another would widen or narrow it.
+        const double above = limits.upper - c.nominal;
+        const double below = c.nominal - limits.lower;
+        if (above < 0.0 || std::abs(above - below) > kCentred) {
+            return std::nullopt;
+        }
+        t.plus = above;
         break;
+    }
     case ToleranceForm::Deviations:
         t.upper = limits.upper - c.nominal;
         t.lower = limits.lower - c.nominal;
@@ -521,6 +554,8 @@ Characteristic characteristicFromJson(const Json& j) {
     if (!j.is_object()) {
         invalid("a characteristic is an object");
     }
+    onlyKeys(j, {"id", "number", "type", "features", "nominal", "tolerance", "method"},
+             "a characteristic");
     Characteristic c;
     c.id = uuid(j, "id");
     if (j.contains("number")) {
@@ -560,6 +595,7 @@ Characteristic characteristicFromJson(const Json& j) {
         if (!t.is_object()) {
             invalid("'tolerance' is an object");
         }
+        onlyKeys(t, {"form", "plus", "upper", "lower"}, "a tolerance");
         const std::string form = text(t, "form");
         const auto f = parseToleranceForm(form.empty() ? "symmetric" : form);
         if (!f) {
@@ -607,6 +643,7 @@ InspectedPart inspectedPartFromJson(const Json& j) {
     if (!j.is_object()) {
         invalid("a part is an object");
     }
+    onlyKeys(j, {"id", "serial", "date", "inspector", "values"}, "a part");
     InspectedPart part;
     part.id = uuid(j, "id");
     part.serial = text(j, "serial");
@@ -623,6 +660,7 @@ InspectedPart inspectedPartFromJson(const Json& j) {
             if (!v.is_object()) {
                 invalid("a value is an object");
             }
+            onlyKeys(v, {"characteristic", "value", "accepted"}, "a value");
             MeasuredValue m;
             m.characteristic = uuid(v, "characteristic");
             if (v.contains("value") && !v.at("value").is_null()) {
@@ -661,6 +699,7 @@ Inspection inspectionFromJson(const Json& j) {
     if (!j.is_object()) {
         invalid("the inspection is an object");
     }
+    onlyKeys(j, {"characteristics", "parts"}, "the inspection");
     Inspection inspection;
     for (const Json& c : j.value("characteristics", Json::array())) {
         inspection.characteristics.push_back(characteristicFromJson(c));
