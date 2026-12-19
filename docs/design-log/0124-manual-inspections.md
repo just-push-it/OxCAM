@@ -145,8 +145,9 @@ removes the features on that model from the characteristics (their nominals stay
 
 ### Project file
 
-`"inspection"` at the top of `project.json` (project format 3, the schema extended as snippets
-were), written only when the plan has a characteristic or a part:
+`"inspection"` at the top of `project.json` (project format 4, `project.v4.schema.json`: the
+version 0.5.0 raised for the fields added since 0.4.0, ADR-0002's amendment), written only when
+the plan has a characteristic or a part:
 
 ```json
 "inspection": {
