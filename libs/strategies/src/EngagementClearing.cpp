@@ -172,10 +172,14 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     geom2d::Aabb2 box = in.area.bounds();
     box.min -= Vec2::Constant(r + 1.0);
     box.max += Vec2::Constant(r + 1.0);
-    // The grid's cell: the tool's (DL-0018), and a twelfth of the stepover at most, so the
+    // The width of a straight cut at the engagement limit: the stepover, or the width a set
+    // largest engagement angle gives (#336).
+    const double width =
+        in.maxEngagement ? r * (1.0 - std::cos(std::min(*in.maxEngagement, std::numbers::pi))) : ae;
+    // The grid's cell: the tool's (DL-0018), and a twelfth of that width at most, so the
     // engagement of a thin cut is read as finely as a thick one's (at a tenth of the diameter the
     // tool's cell is an eighth of the cut, and entries into corners read 10° under).
-    const double cell = std::clamp(std::min(clearingCell(r), ae / 12.0), 0.03, 0.15);
+    const double cell = std::clamp(std::min(clearingCell(r), width / 12.0), 0.03, 0.15);
     // The material any allowed position reaches, less a rim of two cells (the part and its
     // allowance lie beyond it: the grid's resolution). Taken as the material less the forbidden
     // area shrunk by the same (as DL-0018 does), the acute corners of a pocket were closed: the
@@ -185,6 +189,14 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     std::erase_if(remaining, [](const Region& piece) { return piece.area() < 1e-3; });
     if (remaining.empty()) {
         return report;
+    }
+    // Without the pass along the walls (#334), that rim too, as the traces leave it: it stays on
+    // the walls, reported and left standing for the levels under it.
+    Regions walls;
+    if (!in.wallPass) {
+        walls =
+            geom2d::subtract(geom2d::intersect(in.material, geom2d::offset(whole, r, clip), clip),
+                             geom2d::offset(whole, r - 2.0 * cell, clip), clip);
     }
     // The engagement is read on all the material a tool position can touch, up to the part's
     // allowance (the rim included: in an acute corner the tool meets it on both sides, and left
@@ -228,7 +240,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     wallAllowed.fill(geom2d::offset(whole, -0.5 * cell, clip), true, tol);
 
     // The engagement limit is the angle of a straight cut one stepover wide: the stepover the
-    // user set is the radial depth no move exceeds. The tool runs at it wherever the material
+    // user set is the radial depth no move exceeds. A largest engagement angle the user set
+    // replaces it (#336). The tool runs at it wherever the material
     // allows, and below it only where there is less to take (a thin band at a wall, the tip of a
     // corner). (Read on a ring a cell outside the tool, the measured angle is the larger, so the
     // cut is a little narrower than that.)
@@ -238,7 +251,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // place; reading the edge as the engagement grid now does, the scenarios' worst is under it.)
     // (At most a quarter of the angle: at a stepover whose angle is under 4° the 1° would be most
     // of it, or all, and no step could be taken.)
-    const double thetaStar = engagementAngle(ae, r);
+    const double thetaStar = in.maxEngagement.value_or(engagementAngle(ae, r));
     const double thetaMax = thetaStar - std::min(degToRad(1.0), 0.25 * thetaStar);
     const double ds = std::max(cell, std::min(0.5, 0.1 * r));
     // The tightest turn: a radius of a quarter of the tool's, so the tool wraps round the tip of
@@ -888,7 +901,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             report.cutAnything = true;
             return std::make_pair(c, 0.0);
         }
-        if (rh < 0.3 * r) {
+        if (rh < in.minHelixRadius.value_or(kMinHelixRadiusShare * r)) {
             report.noEntry = c;
             return std::nullopt;
         }
@@ -920,8 +933,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
 
     // Material within reach of some allowed position, and where fronts may start.
     const Regions reachable = geom2d::offset(whole, r - 2.0 * cell, coarse);
-    // What a start or a slice must take to be worth its link and lead-in.
-    const double minTake = 0.3;
+    // What a start or a slice must take to be worth its link and lead-in: the user's smallest
+    // piece (#335).
+    const double minTake = in.minPieceArea;
     const Regions wellInside = geom2d::offset(whole, r - 6.0 * cell, coarse);
     const Regions frontArea = geom2d::offset(whole, -cell, coarse);
     std::vector<Vec2> failed; // starts whose trace took nothing: not tried again
@@ -935,21 +949,25 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             // Simplified after each trace, the outline does not grow with every trace's sweep:
             // without it, the polygon operations on the whole of it each round were nearly all
             // the time spent (the grid, not these polygons, decides the engagement).
-            remaining =
-                simplified(geom2d::subtract(remaining, geom2d::sweep(cutPaths, r, coarse), coarse),
-                           0.5 * coarse.chordTolerance, coarse.chordTolerance);
+            const Regions swept = geom2d::sweep(cutPaths, r, coarse);
+            remaining = simplified(geom2d::subtract(remaining, swept, coarse),
+                                   0.5 * coarse.chordTolerance, coarse.chordTolerance);
+            if (!walls.empty()) {
+                walls = geom2d::subtract(walls, swept, coarse);
+            }
             std::erase_if(remaining, [](const Region& piece) { return piece.area() < 1e-3; });
             cutPaths.clear();
         }
         // The material some allowed position reaches and worth an entry: less films under two
-        // cells (the in-process stock's resolution at the allowance) and specks under 0.3 mm²
-        // (at r²/20 the crescents a thin cut leaves between passes on a face stood).
+        // cells (the in-process stock's resolution at the allowance) and specks under the
+        // smallest piece, 0.3 mm² unless the user sets it (at r²/20 the crescents a thin cut
+        // leaves between passes on a face stood).
         // (A film away from the edge of what the tool reaches is no artefact of the allowance:
         // the web two cuts meeting leave between them stands the level's full height.)
         Regions reach = geom2d::intersect(remaining, reachable, coarse);
         reach = geom2d::unite(geom2d::offset(geom2d::offset(reach, -cell, coarse), cell, coarse),
                               geom2d::intersect(reach, wellInside, coarse), coarse);
-        std::erase_if(reach, [&](const Region& piece) { return piece.area() < 0.3; });
+        std::erase_if(reach, [&](const Region& piece) { return piece.area() < minTake; });
         if (reach.empty()) {
             break;
         }
@@ -1080,7 +1098,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             break;
         }
         // Tried first on the grids alone: a start whose trace takes next to nothing (under the
-        // 0.3 mm² a piece must have to be entered) costs no move, and is not tried again, nor one
+        // smallest piece that is entered) costs no move, and is not tried again, nor one
         // within a quarter of the tool's radius of it: at a wedge against a wall each entry took
         // less than the one before (447 cells, 291, 134, 79, 22, 10, 7, 4, 1), each with its link
         // and lead-in. What is left there is the pass along the wall's.
@@ -1125,8 +1143,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // leave (pieces too thin or small to be worth an entry), taken in one contour with a lead in
     // and out, round the outside corners and into the inside ones as far as the tool goes. Each
     // step is held to the limit like any other; where one is not (a thicker piece against the
-    // wall), the pass stops there with a lead-out and goes on past it.
-    if (report.cutAnything) {
+    // wall), the pass stops there with a lead-out and goes on past it. Unless the user turns it
+    // off (#334): what the traces left on the walls is then reported as left below.
+    if (report.cutAnything && in.wallPass) {
         const std::vector<std::vector<Vec2>>& loops = wallLoops;
         // The runs of each loop next to material, widened by a tool radius each way (the way in
         // and out along the wall).
@@ -1350,26 +1369,35 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // What stands at the end (pieces too small or thin to enter, material the traces could not
     // take): reported as uncut, so the levels under it keep their links and rapids clear of it.
     if (!cutPaths.empty()) {
-        remaining = geom2d::subtract(remaining, geom2d::sweep(cutPaths, r, coarse), coarse);
+        const Regions swept = geom2d::sweep(cutPaths, r, coarse);
+        remaining = geom2d::subtract(remaining, swept, coarse);
+        if (!walls.empty()) {
+            walls = geom2d::subtract(walls, swept, coarse);
+        }
         cutPaths.clear();
     }
-    report.uncut = remaining;
-    // What the traces could not take (reported).
+    report.uncut = walls.empty() ? remaining : geom2d::unite(remaining, walls, coarse);
+    // What the traces could not take (reported). Without the pass along the walls, the films
+    // and wedges the traces left on the walls as well, however thin.
     {
         Regions left =
             geom2d::intersect(remaining, geom2d::offset(whole, r - 2.0 * cell, clip), clip);
         left = geom2d::offset(geom2d::offset(left, -cell, clip), cell, clip);
-        for (const Region& piece : left) {
-            // A closed area no entry fits in is left without a word (the tool was the user's
-            // choice), as `noEntry` says.
-            if (report.noEntry && piece.contains(*report.noEntry, tol)) {
-                continue;
+        const auto add = [&](const Regions& pieces, double smallest) {
+            for (const Region& piece : pieces) {
+                // A closed area no entry fits in is left without a word (the tool was the user's
+                // choice), as `noEntry` says.
+                if (report.noEntry && piece.contains(*report.noEntry, tol)) {
+                    continue;
+                }
+                if (piece.area() > smallest) {
+                    report.leftover.push_back(geom2d::interiorPoint(piece, tol));
+                    report.leftoverArea += piece.area();
+                }
             }
-            if (piece.area() > 0.5 * r * r) {
-                report.leftover.push_back(geom2d::interiorPoint(piece, tol));
-                report.leftoverArea += piece.area();
-            }
-        }
+        };
+        add(left, 0.5 * r * r);
+        add(walls, minTake);
         if (!report.leftover.empty()) {
             ++report.stalled;
         }

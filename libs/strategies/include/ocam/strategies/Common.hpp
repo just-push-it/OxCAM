@@ -105,6 +105,7 @@ enum class ParamKind {
     Time,         ///< seconds
     SurfaceSpeed, ///< m/min in the parameter object, mm/s in code
     Feed,         ///< mm/min in the parameter object, mm/s in code (no tool holds it, ADR-0007)
+    Area,         ///< mm²
 };
 
 /// When a parameter matters: always, or only for some values of another parameter of the same

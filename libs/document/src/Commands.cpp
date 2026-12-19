@@ -1078,6 +1078,9 @@ Json parameterSchema(const strategies::ParamDef& d) {
     case strategies::ParamKind::Feed:
         unit = "mm/min";
         break;
+    case strategies::ParamKind::Area:
+        unit = "mm2";
+        break;
     }
     if (!s.contains("type")) {
         s["type"] = "number";

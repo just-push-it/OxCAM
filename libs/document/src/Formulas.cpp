@@ -55,6 +55,8 @@ std::optional<FieldQuantity> quantityOf(strategies::ParamKind kind) {
         return FieldQuantity::Integer;
     case strategies::ParamKind::Time:
         return FieldQuantity::Time;
+    case strategies::ParamKind::Area:
+        return FieldQuantity::Area;
     case strategies::ParamKind::SurfaceSpeed:
         return FieldQuantity::SurfaceSpeed;
     case strategies::ParamKind::Feed:
@@ -76,6 +78,8 @@ double parameterScale(FieldQuantity quantity, LengthUnit unit) {
     case FieldQuantity::Length:
     case FieldQuantity::Feed:
         return kMmPerInch; // mm per inch, mm/min per in/min
+    case FieldQuantity::Area:
+        return kMmPerInch * kMmPerInch; // mm² per in²
     case FieldQuantity::SurfaceSpeed:
         return 0.3048; // m/min per ft/min
     default:
@@ -1750,6 +1754,8 @@ int parameterDecimals(FieldQuantity quantity, LengthUnit unit) noexcept {
         return 2;
     case FieldQuantity::Feed:
         return inch ? 2 : 0;
+    case FieldQuantity::Area:
+        return inch ? 6 : 3;
     case FieldQuantity::SurfaceSpeed:
     case FieldQuantity::SpindleSpeed:
     case FieldQuantity::Integer:

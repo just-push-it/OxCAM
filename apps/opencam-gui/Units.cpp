@@ -180,6 +180,10 @@ QString surfaceSpeedUnitText(LengthUnit unit) {
     return unit == LengthUnit::Inch ? QStringLiteral("ft/min") : QStringLiteral("m/min");
 }
 
+QString areaUnitText(LengthUnit unit) {
+    return lengthUnitText(unit) + QChar(0x00B2);
+}
+
 QString degreeText() {
     return QString(QChar(0x00B0));
 }

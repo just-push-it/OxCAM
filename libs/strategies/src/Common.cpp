@@ -7,6 +7,7 @@
 #include "ocam/strategies/EdgeBreak.hpp"
 #include "ocam/strategies/Probing.hpp"
 #include "ocam/strategies/Strategies.hpp"
+#include "ocam/strategies/Surface.hpp"
 #include "ocam/strategies/Turning.hpp"
 
 #include <ocam/foundation/Error.hpp>
@@ -732,10 +733,33 @@ std::vector<StrategyInfo> buildStrategies() {
                             return kHelixRadiusShare * 0.5 * toolDiameter(t);
                         }),
                "entry", {"helix"}),
+          when(fromTool(length("min_helix_radius", "Smallest helix radius", 0.0, 0.01, 1000.0,
+                               "Smallest radius the helix or ramp into a closed area shrinks to "
+                               "where its own does not fit; an area too small for it is left. "
+                               "While not set, 30% of the tool radius"),
+                        [](const tooling::Tool& t) {
+                            return kMinHelixRadiusShare * (toolDiameter(t) / 2.0);
+                        }),
+               "entry", {"helix", "ramp"}),
           choice("direction", "Direction", kDirections, "climb", kDirection),
           length("lead_radius", "Lead radius", 1.27, 0.0, 100.0,
                  "Radius of the arcs that bring the tool into each cut and take it out again, "
                  "tangent to the cut; smaller where one this size does not fit; 0 = none"),
+          angle("max_engagement", "Largest engagement angle", 0.0, 0.0, 180.0,
+                "Largest angle of the tool's edge in the material; 0 = the angle of a straight "
+                "cut one stepover wide"),
+          flag("wall_pass", "Pass along walls", true,
+               "A last pass along the walls at the radial stock to leave, taking what the "
+               "clearing left on them"),
+          {"min_piece_area",
+           "Ignore pieces smaller than",
+           ParamKind::Area,
+           kMinPieceArea,
+           0.0,
+           10000.0,
+           {},
+           {},
+           "Material in pieces smaller than this is left, not entered"},
           length("max_stay_down", "Maximum stay-down distance", 20.0, 0.0, 1000.0,
                  "Longest move at depth, at the link feed, from one cut to the next; a "
                  "longer one lifts. A move that would cut material lifts whatever its length. "

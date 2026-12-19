@@ -58,6 +58,8 @@ std::string quantityUnit(FieldQuantity quantity, LengthUnit unit) {
         return "\xC2\xB0";
     case FieldQuantity::Time:
         return "s";
+    case FieldQuantity::Area:
+        return inch ? "in\xC2\xB2" : "mm\xC2\xB2";
     case FieldQuantity::Integer:
     case FieldQuantity::Number:
         break;
@@ -77,6 +79,8 @@ double toShown(FieldQuantity quantity, double internal, LengthUnit unit) noexcep
         return internal * 60.0;
     case FieldQuantity::Angle:
         return radToDeg(internal);
+    case FieldQuantity::Area:
+        return unit == LengthUnit::Inch ? internal / (kMmPerInch * kMmPerInch) : internal;
     case FieldQuantity::Time:
     case FieldQuantity::Integer:
     case FieldQuantity::Number:
@@ -97,6 +101,8 @@ double fromShown(FieldQuantity quantity, double shown, LengthUnit unit) noexcept
         return shown / 60.0;
     case FieldQuantity::Angle:
         return degToRad(shown);
+    case FieldQuantity::Area:
+        return unit == LengthUnit::Inch ? shown * kMmPerInch * kMmPerInch : shown;
     case FieldQuantity::Time:
     case FieldQuantity::Integer:
     case FieldQuantity::Number:
