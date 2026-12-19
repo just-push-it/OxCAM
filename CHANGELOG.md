@@ -8,6 +8,22 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Turning leaves the stock along a clear path** (#385). Finish turning ended each profile with
+  a rapid straight out, which could go through material. Inside a bore it went out through the
+  wall of a smaller hole behind it. Outside, past the part's back end, it went through the bar
+  left for parting off. A finished bore is now left along Z first. Outside, the tool feeds up the
+  face of the stock behind it until it is clear, then rapids. Roughing's profile pass ends the
+  same way. A finish pass down a hole drilled past the bore stops where the bore's stock ends. The
+  simulation now gives a lathe rapid collision a depth: how far the rapid ran through material
+- **Roughing says what it cannot reach, and finishing says when it would rough** (#393).
+  Roughing warns, with the Z range and the thickness, where its tool cannot reach stock thicker
+  than its depth of cut, for example behind a collar. Finishing and grooving now work on the
+  stock the earlier operations left. Finishing warns where its pass would cut stock more than
+  1 mm thick
+- **Grooving starts each plunge at the stock** (#394). A plunge used to start at the bar's
+  diameter and feed through the air down to the turned part. It now starts just clear of the
+  stock the earlier operations left
+
 - **Avoid / trim keeps clear of a fixture's corners when planning** (#340). When 3D roughing,
   2D pockets, flat area finishing and chamfers were planned around the fixtures, a pass could run
   up to half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner,
