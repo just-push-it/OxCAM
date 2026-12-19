@@ -4,6 +4,7 @@
 #include "PropertyPanel.hpp"
 
 #include "ComboLists.hpp"
+#include "FieldFormulas.hpp"
 #include "FoldSection.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "ParamEditors.hpp"
@@ -676,77 +677,32 @@ PropertyPanel::formulaField(const std::string& key, const std::string* shown,
                             const QString& problem,
                             std::function<std::vector<tooling::FormulaVariable>()> listed,
                             std::function<bool(Project&, const std::optional<std::string>&)> put) {
-    FieldFormula f;
-    f.unit = unit_;
-    if (shown) {
-        f.formula = qs(*shown);
-        f.problem = problem;
-    }
-    f.variables = std::move(listed);
-    f.set = [this, key, put](const std::optional<std::string>& formula) {
-        commit(formula ? "Set formula of " + key : "Remove formula of " + key,
-               [&](Project& pr) { (void)put(pr, formula); });
-    };
-    // A variable the formula uses that the project does not have (issue #302): made with it.
-    f.create = [this, key, put](const std::string& formula,
-                                const FieldFormula::NewVariables& variables) {
-        commit("Set formula of " + key, [&](Project& pr) {
-            Project made = pr;
-            for (const auto& [name, value] : variables) {
-                const std::string checked = document::checkProjectVariableName(made, name);
-                if (!document::projectVariableValue(value, made.displayUnit)) {
-                    throw Error(ErrorCode::InvalidArgument, "'" + value + "' is not a number");
-                }
-                made.variables.push_back({checked, value, {}});
-            }
-            if (put(made, formula)) {
-                pr = std::move(made); // nothing made for a field gone since it asked
-            }
-        });
-    };
-    f.canCreate = [this](const std::string& name) {
-        try {
-            (void)document::checkProjectVariableName(doc_->project(), name);
-            return true;
-        } catch (const Error&) {
-            return false;
-        }
-    };
-    f.readsAsValue = [this](const std::string& value) {
-        return document::projectVariableValue(value, doc_->project().displayUnit).has_value();
-    };
-    return f;
+    return gui::formulaField([this] { return doc_; }, unit_, key, shown, problem, std::move(listed),
+                             std::move(put), formulaCommit());
 }
 
-namespace {
-
-/// "Division by zero (at character 4)", the problem of field `key` among `problems`.
-QString problemOf(const std::vector<tooling::FormulaProblem>& problems, const std::string& key) {
-    for (const tooling::FormulaProblem& problem : problems) {
-        if (problem.field == key) {
-            return PropertyPanel::tr("%1 (at character %2)")
-                .arg(qs(problem.message))
-                .arg(static_cast<qulonglong>(problem.position + 1));
-        }
-    }
-    return {};
+std::function<void(const std::string&, const std::function<void(Project&)>&)>
+PropertyPanel::formulaCommit() {
+    return [this](const std::string& label, const std::function<void(Project&)>& change) {
+        commit(label, change);
+    };
 }
 
-} // namespace
-
-std::optional<FieldFormula> PropertyPanel::operationFormula(const document::Operation& op,
-                                                            const std::string& key,
-                                                            std::vector<std::string> siblings) {
-    if (!doc_ || !document::findOperationField(doc_->project(), op, key)) {
+std::optional<FieldFormula>
+PropertyPanel::operationFormula(const document::Operation& op, const std::string& key,
+                                std::vector<std::string> siblings,
+                                std::function<void(document::Operation&)> prepare) {
+    if (!doc_ || (!prepare && !document::findOperationField(doc_->project(), op, key))) {
         return std::nullopt;
     }
     const auto it = op.formulas.find(key);
     QString problem;
     if (it != op.formulas.end()) {
         // Its own problem only: the preset's formulas are the preset editor's.
-        problem = problemOf(document::operationFormulaProblems(doc_->project(), op, false,
-                                                               document::formulaGeometry(*doc_)),
-                            key);
+        problem =
+            formulaProblemOf(document::operationFormulaProblems(doc_->project(), op, false,
+                                                                document::formulaGeometry(*doc_)),
+                             key);
     }
     const Uuid id = op.id;
     // The values when the list is shown: the page may be older than the project.
@@ -759,12 +715,16 @@ std::optional<FieldFormula> PropertyPanel::operationFormula(const document::Oper
                                                 document::formulaGeometry(*doc_))
                  : std::vector<tooling::FormulaVariable>{};
     };
-    auto put = [id, key, siblings](Project& pr, const std::optional<std::string>& formula) {
+    auto put = [id, key, siblings, prepare](Project& pr,
+                                            const std::optional<std::string>& formula) {
         document::Operation* o = pr.findOperation(id);
         if (!o) {
             return false;
         }
         if (formula) {
+            if (prepare) {
+                prepare(*o);
+            }
             for (const std::string& other : siblings) {
                 o->formulas.erase(other); // one value, one formula
             }
@@ -780,46 +740,55 @@ std::optional<FieldFormula> PropertyPanel::operationFormula(const document::Oper
 
 void PropertyPanel::enableOperationFormula(UnitSpinBox* box, const document::Operation& op,
                                            const std::string& key,
-                                           std::vector<std::string> siblings) {
-    if (std::optional<FieldFormula> f = operationFormula(op, key, std::move(siblings))) {
+                                           std::vector<std::string> siblings,
+                                           std::function<void(document::Operation&)> prepare) {
+    if (std::optional<FieldFormula> f =
+            operationFormula(op, key, std::move(siblings), std::move(prepare))) {
         box->enableFormulas(std::move(*f));
     }
 }
 
 void PropertyPanel::enableSetupFormula(UnitSpinBox* box, const Setup& setup, const std::string& key,
                                        std::function<void(Setup&)> prepare) {
-    if (!doc_ || (!prepare && !document::findSetupField(doc_->project(), setup, key))) {
+    if (std::optional<FieldFormula> f = setupFieldFormula(
+            [this] { return doc_; }, unit_, setup, key, formulaCommit(), std::move(prepare))) {
+        box->enableFormulas(std::move(*f));
+    }
+}
+
+void PropertyPanel::enableModelFormula(UnitSpinBox* box, const document::ModelEntry& model,
+                                       const std::string& key) {
+    if (!doc_ || !document::findModelField(doc_->project(), key)) {
         return;
     }
-    const auto it = setup.formulas.find(key);
+    const auto it = model.formulas.find(key);
     const QString problem =
-        it == setup.formulas.end()
+        it == model.formulas.end()
             ? QString()
-            : problemOf(document::setupFormulaProblems(doc_->project(), setup,
-                                                       document::formulaGeometry(*doc_)),
-                        key);
-    const Uuid id = setup.id;
-    auto variables = [this, id]() -> std::vector<tooling::FormulaVariable> {
-        const Setup* s = doc_ ? doc_->project().findSetup(id) : nullptr;
-        return s ? document::setupVariables(doc_->project(), *s, document::formulaGeometry(*doc_))
-                 : std::vector<tooling::FormulaVariable>{};
+            : formulaProblemOf(document::modelFormulaProblems(doc_->project(), model,
+                                                              document::formulaGeometry(*doc_)),
+                               key);
+    // The project scope's, as a project variable's.
+    auto variables = [this]() -> std::vector<tooling::FormulaVariable> {
+        return doc_ ? document::projectScopeVariables(doc_->project(),
+                                                      document::formulaGeometry(*doc_))
+                    : std::vector<tooling::FormulaVariable>{};
     };
-    auto put = [id, key, prepare](Project& pr, const std::optional<std::string>& formula) {
-        Setup* s = pr.findSetup(id);
-        if (!s) {
-            return false;
-        }
-        if (formula) {
-            if (prepare) {
-                prepare(*s);
+    const Uuid id = model.id;
+    auto put = [id, key](Project& pr, const std::optional<std::string>& formula) {
+        for (document::ModelEntry& m : pr.models) {
+            if (m.id == id) {
+                if (formula) {
+                    m.formulas[key] = *formula;
+                } else {
+                    m.formulas.erase(key);
+                }
+                return true;
             }
-            s->formulas[key] = *formula;
-        } else {
-            s->formulas.erase(key);
         }
-        return true;
+        return false;
     };
-    box->enableFormulas(formulaField(key, it == setup.formulas.end() ? nullptr : &it->second,
+    box->enableFormulas(formulaField(key, it == model.formulas.end() ? nullptr : &it->second,
                                      problem, std::move(variables), std::move(put)));
 }
 
@@ -836,8 +805,8 @@ void PropertyPanel::enableVariableFormula(UnitSpinBox* box, const std::string& n
     const QString problem =
         v->formula.empty()
             ? QString()
-            : problemOf(document::variableFormulaProblems(p, document::formulaGeometry(*doc_)),
-                        name);
+            : formulaProblemOf(
+                  document::variableFormulaProblems(p, document::formulaGeometry(*doc_)), name);
     // The project scope's, but for the variable itself.
     auto variables = [this, name]() -> std::vector<tooling::FormulaVariable> {
         if (!doc_) {

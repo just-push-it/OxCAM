@@ -57,6 +57,8 @@ ocam_add_executable(oxcam-gui-test
         ToolFoldersCheck.hpp
         ProjectVariablesCheck.cpp
         ProjectVariablesCheck.hpp
+        FormulaPlacesCheck.cpp
+        FormulaPlacesCheck.hpp
         TreeRenameCheck.cpp
         TreeRenameCheck.hpp
         TreeStockCheck.cpp
@@ -1362,6 +1364,16 @@ add_test(NAME gui.project_variables
 set_tests_properties(gui.project_variables PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "project variables check: all ok")
 file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/project_variables)
+# Formulas in the model's position, an operation's orientation, an open contour's extends,
+# Place on machine and the workholding dialog (#345): what the check does is in
+# FormulaPlacesCheck.cpp.
+add_test(NAME gui.formula_places
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-formula_places
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/vise_project.ocam
+            --formula-places-test ${PROJECT_BINARY_DIR}/formula_places)
+set_tests_properties(gui.formula_places PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "formula places: ok")
+file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/formula_places)
 # Holders and the Libraries menu (#257): what the checks do is in LibraryHolderCheck.cpp,
 # CopyHoldersCheck.cpp and LibrariesMenuCheck.cpp.
 add_test(NAME gui.library_holder

@@ -105,6 +105,9 @@ struct ModelEntry {
     /// The numbered name its formula variables were given ("plate_2", DL-0126), kept so another
     /// model renamed never takes it over; empty: its name made a variable name.
     std::string variableName;
+    /// Formulas of its placement's fields (DL-0126, #345), by field key (origin_x, origin_y,
+    /// origin_z, rotation_x, rotation_y, rotation_z): `placement` is what they computed.
+    std::map<std::string, std::string> formulas;
 
     bool operator==(const ModelEntry&) const = default;
 };

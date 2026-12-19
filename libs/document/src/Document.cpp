@@ -117,6 +117,7 @@ bool sameMeasuredModels(const std::vector<ModelEntry>& a, const std::vector<Mode
                           named.name = x.name;
                           named.sourcePath = x.sourcePath;
                           named.variableName = x.variableName;
+                          named.formulas = x.formulas; // what they computed is the placement
                           return x == named;
                       });
 }
@@ -1000,7 +1001,24 @@ void Document::takeWorkholding(const Document& from, const Uuid& setupId) {
                 p.workholdings.push_back(*w);
             }
         }
-        p.findSetup(setupId)->workholding = source->workholding;
+        Setup& setup = *p.findSetup(setupId);
+        setup.workholding = source->workholding;
+        // Its fields' formulas as set up there (#345), and the variables they were made with.
+        const auto workholdingKey = [](const std::string& key) {
+            return key.starts_with("workholding_") || key.starts_with("workholding.");
+        };
+        std::erase_if(setup.formulas, [&](const auto& f) { return workholdingKey(f.first); });
+        for (const auto& [key, formula] : source->formulas) {
+            if (workholdingKey(key)) {
+                setup.formulas[key] = formula;
+            }
+        }
+        for (const ProjectVariable& v : from.project_.variables) {
+            if (std::none_of(p.variables.begin(), p.variables.end(),
+                             [&](const ProjectVariable& o) { return o.name == v.name; })) {
+                p.variables.push_back(v);
+            }
+        }
         removeUnusedWorkholdings(p);
     });
 }

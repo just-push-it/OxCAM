@@ -1378,6 +1378,10 @@ QImage SetupPlacementPanelProbe::snapshot() {
     return grabWithView(*p_.window(), *p_.view_);
 }
 
+UnitSpinBox* SetupPlacementPanelProbe::offsetField(int axis) const {
+    return p_.offset_[static_cast<std::size_t>(axis)];
+}
+
 // -- MachinePartsImportDialog -----------------------------------------------------------------
 
 void MachinePartsImportDialogProbe::setLevel(int level) {

@@ -5454,6 +5454,12 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             texts.push_back(&text);
         }
     }
+    // And the models' placements' (#345).
+    for (const ModelEntry& m : subset.models) {
+        for (const auto& [key, text] : m.formulas) {
+            texts.push_back(&text);
+        }
+    }
     std::set<std::string> others; // names no project variable has: a model's, or none's
     for (std::size_t next = 0; next < texts.size(); ++next) {
         std::vector<std::string> names;

@@ -282,12 +282,19 @@ void addEdits(std::vector<Entry>& r) {
         e::modelSetDovetailBlank);
     addEdit(r, "model.set", "Edit model",
             "Renames a model or moves it in the project frame: its placement (origin and axes, "
-            "mm; axes not unit or square to each other are made so).",
+            "mm; axes not unit or square to each other are made so). formulas sets its "
+            "placement's fields from formulas, which can use the project variables and the "
+            "models' variables: origin_x, origin_y, origin_z in the display unit, and "
+            "rotation_x, rotation_y, rotation_z in degrees (turns about the project X, then Y, "
+            "then Z). A field whose value the given origin or axes change loses its formula, "
+            "unless that formula is given too.",
             {arg("model", ArgType::String, true, "The model's id or unique name."),
              arg("name", ArgType::String, false, "Its name."),
              arg("origin", ArgType::Point, false, "Where the model's origin goes."),
              arg("x_axis", ArgType::Point, false, "The direction of the model's X axis."),
-             arg("z_axis", ArgType::Point, false, "The direction of the model's Z axis.")},
+             arg("z_axis", ArgType::Point, false, "The direction of the model's Z axis."),
+             arg("formulas", ArgType::Object, false,
+                 "Formulas of its placement's fields, by field key; null removes one.")},
             e::modelSet);
 
     const std::vector<Arg> setupFields{
