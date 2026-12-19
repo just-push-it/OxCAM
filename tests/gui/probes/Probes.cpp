@@ -1717,6 +1717,53 @@ QPushButton* ToolLibraryDialogProbe::copyHoldersButton() const {
     return d_.copyHoldersToProject_;
 }
 
+void ToolLibraryDialogProbe::setHolderSearch(const QString& text) {
+    d_.holderFilterText_->setText(text);
+}
+
+QStringList ToolLibraryDialogProbe::shownHolderNames() const {
+    QStringList names;
+    for (int r = 0; r < d_.holderTable_->rowCount(); ++r) {
+        if (!d_.holderTable_->isRowHidden(r)) {
+            names << d_.holderTable_->item(r, 0)->text();
+        }
+    }
+    return names;
+}
+
+QStringList ToolLibraryDialogProbe::holderNames() const {
+    QStringList names;
+    for (const tooling::Holder& h : d_.lib_.holders) {
+        names << QString::fromStdString(h.name);
+    }
+    return names;
+}
+
+QString ToolLibraryDialogProbe::currentHolderName() const {
+    const tooling::Holder* h = d_.currentHolder();
+    return h ? QString::fromStdString(h->name) : QString();
+}
+
+void ToolLibraryDialogProbe::addMillingHolder() {
+    d_.addHolder();
+}
+
+void ToolLibraryDialogProbe::deleteSelectedHolders() {
+    d_.deleteHolders();
+}
+
+void ToolLibraryDialogProbe::duplicateCurrentHolder() {
+    d_.duplicateHolder();
+}
+
+QStringList ToolLibraryDialogProbe::selectedHolderNames() const {
+    QStringList names;
+    for (const tooling::Holder& h : d_.selectedHolders()) {
+        names << QString::fromStdString(h.name);
+    }
+    return names;
+}
+
 std::vector<int> ToolProfileViewProbe::highlighted() const {
     return v_.highlighted_;
 }

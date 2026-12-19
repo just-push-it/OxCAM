@@ -90,6 +90,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Tool library: the **Holders** tab has a search field (#320). Type part of a holder's name,
+  vendor, part number, comment or ISO designation, in any case, and the list shows only the
+  holders that match. Delete, Duplicate and Copy to Project act only on the selected holders the
+  list shows. A new or imported holder stays shown and selected even when it does not match.
 - **Your defaults for a post's options, set in Libraries > Posts** (#315). A built-in post or
   one of My posts shows its program options under its details, each with where its value comes
   from; **Save as My Defaults** keeps them as your defaults for that post, and **Use Post's
