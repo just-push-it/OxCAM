@@ -5,7 +5,7 @@ find_package(CLI11 CONFIG REQUIRED)
 
 ocam_add_executable(oxcam-cli
     SOURCES main.cpp
-    DEPS ocam::agent ocam::document ocam::view CLI11::CLI11)
+    DEPS ocam::agent ocam::document ocam::post ocam::view CLI11::CLI11)
 
 if(OCAM_BUILD_TESTS)
     # The tests run oxcam-cli under the test memory cap; the program itself has none (ADR-0009).
