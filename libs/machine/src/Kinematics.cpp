@@ -352,17 +352,21 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
             if (k < unwind.size() && unwind[k]) {
                 // Clear of the part the table may change branch and turn whole turns back: the
                 // nearest branch of those after which the stretch up to the next clear rapid fits
-                // the rotating axis's limits by whole turns, else the nearest (#328).
+                // the rotating axis's limits by whole turns, else the nearest (#328). Nearest as
+                // solved, before the whole turns back.
                 bool chosen = false;
                 bool chosenFits = false;
-                for (IndexAngles sol : sols) {
-                    sol = unwound(sol);
-                    const bool solFits = stretchFits(k, sol);
+                double chosenStep = 0.0;
+                for (const IndexAngles& sol : sols) {
+                    const IndexAngles back = unwound(sol);
+                    const bool solFits = stretchFits(k, back);
+                    const double step = jointStep(prev, sol);
                     if (!chosen || (solFits && !chosenFits) ||
-                        (solFits == chosenFits && jointStep(prev, sol) < jointStep(prev, next))) {
-                        next = sol;
+                        (solFits == chosenFits && step < chosenStep)) {
+                        next = back;
                         chosen = true;
                         chosenFits = solFits;
+                        chosenStep = step;
                     }
                 }
             } else {
