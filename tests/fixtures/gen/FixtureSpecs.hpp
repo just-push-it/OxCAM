@@ -83,6 +83,24 @@ inline constexpr double kHoleDiameter = 8;
 inline constexpr double kTopHole[2] = {15, 20}, kSlotHole[2] = {60, 20};
 } // namespace slot_plate
 
+/// corner_holes.step: a block with its vertical outside edges rounded and a pocket with rounded
+/// corners (the size of the blind hole), among real holes (#406): a blind hole, a through hole
+/// whose wall is two half cylinders, and a half hole through the block's front side (y = 0).
+/// The fillets are not holes or bosses; the holes are.
+namespace corner_holes {
+inline constexpr double kLength = 100, kWidth = 70, kHeight = 20;
+inline constexpr double kOutsideRadius = 6;
+inline constexpr double kPocketX = 20, kPocketY = 15; // pocket min corner
+inline constexpr double kPocketLength = 60, kPocketWidth = 40, kPocketDepth = 8;
+inline constexpr double kCornerRadius = 5;
+inline constexpr double kBlindDiameter = 10, kBlindDepth = 12; // = the corners' 2 x radius
+inline constexpr double kBlind[2] = {10, 35};
+inline constexpr double kSplitDiameter = 6; // through, two half-cylinder faces
+inline constexpr double kSplit[2] = {90, 35};
+inline constexpr double kHalfDiameter = 8; // through, its axis on the front side
+inline constexpr double kHalf[2] = {50, 0};
+} // namespace corner_holes
+
 /// boss_plate.step: a plate with a cylindrical boss (must not be recognized as a hole) and one
 /// small through hole.
 namespace boss_plate {

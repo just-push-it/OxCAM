@@ -10,6 +10,7 @@ ocam_add_test(document
         CentroidPostTest.cpp
         CollisionTest.cpp
         CommandsTest.cpp
+        CornerHolesTest.cpp
         DocumentTest.cpp
         EditsTest.cpp
         ItemCommandsTest.cpp
