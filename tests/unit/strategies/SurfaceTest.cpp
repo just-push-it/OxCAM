@@ -9,6 +9,7 @@
 #include <ocam/strategies/Strategies.hpp>
 #include <ocam/strategies/Surface.hpp>
 #include <ocam/toolpath/Smoothing.hpp>
+#include <ocam/toolpath/Toolpath.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -2113,6 +2114,36 @@ TEST_CASE("waterline leads on to and off each loop", "[strategies][surface][lead
     }
 }
 
+TEST_CASE("parallel finishing links never cross between two machining regions",
+          "[strategies][surface][boundary]") {
+    // Two regions 0.3 apart, closer than the stepover: a pass in one and the next in the other
+    // are near enough to link along the surface, but the link would leave the machining
+    // boundary, so the tool lifts between them (#373).
+    const auto plate = heightMesh([](double, double) { return 5.0; }, -20, 20, -20, 20, 4, -5);
+    Harness h(tooling::makeBallEndMill(1, 6.0, 20.0, 50.0));
+    ParallelParams p;
+    p.stepover = 1.0;
+    p.zigzag = true;
+    p.boundary = {{geom2d::Polyline::rectangle(Vec2(-10, -10), Vec2(-0.15, 10)), {}},
+                  {geom2d::Polyline::rectangle(Vec2(0.15, -10), Vec2(10, 10)), {}}};
+    p.machiningBoundary = p.boundary;
+    const auto tp = parallelFinish(plate, 0.0, p, h.context());
+    bool left = false, right = false;
+    for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+        if (run.feedClass == FeedClass::Rapid) {
+            continue;
+        }
+        for (const Vec3& q : run.points) {
+            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
+            CHECK(std::abs(q.x()) >= 0.15 - 1e-3);
+            left = left || q.x() < 0.0;
+            right = right || q.x() > 0.0;
+        }
+    }
+    CHECK(left);
+    CHECK(right);
+}
+
 TEST_CASE("contour, parallel, pencil and steep and shallow finishing lead on and off",
           "[strategies][surface][pencil][steep][leads]") {
     const auto part = heightMesh(dome(18.0, 6.0, 0.0), -25, 25, -25, 25, 100, -5);
@@ -2152,6 +2183,27 @@ TEST_CASE("contour, parallel, pencil and steep and shallow finishing lead on and
         CHECK(leads.out == leads.in);
         p.leads = FinishLeads{0.0, 0.0, 0.0, 0.0};
         CHECK_FALSE(hasLeads(parallelFinish(part, 0.0, p, h.context())));
+    }
+    SECTION("parallel finishing in a boundary: no lead leaves it (#373)") {
+        // The passes run from edge to edge of the machining boundary: a lead on to or off one
+        // would leave it, so none is made, with a warning.
+        ParallelParams p;
+        p.stepover = 3.0;
+        p.zigzag = false;
+        p.boundary = {{geom2d::Polyline::rectangle(Vec2(-12, -12), Vec2(12, 12)), {}}};
+        p.machiningBoundary = p.boundary;
+        const auto tp = parallelFinish(part, 0.0, p, h.context());
+        REQUIRE(tp.warnings.size() == 1);
+        CHECK(tp.warnings.front() == "leads removed where they would leave the machining boundary");
+        const FinishLeadCount leads = checkFinishLeads(tp, h, tipAt);
+        CHECK(leads.in == 0);
+        CHECK(leads.out == 0);
+        for (const auto& m : tp.moves) {
+            if (m.end.z() < 12.0) {
+                CHECK(std::abs(m.end.x()) <= 12.0 + 1e-3);
+                CHECK(std::abs(m.end.y()) <= 12.0 + 1e-3);
+            }
+        }
     }
     SECTION("steep and shallow finishing") {
         SteepShallowParams p;

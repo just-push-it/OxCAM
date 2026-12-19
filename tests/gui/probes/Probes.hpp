@@ -387,8 +387,9 @@ public:
     QImage snapshot();
     /// Puts a machine axis of the preview at `value` (mm or degrees).
     void jogPreview(const std::string& axis, double value);
-    /// Scrolls the editor to the machine model.
+    /// Scrolls the editor to the machine model, or to the axes.
     void showModelSection();
+    void showAxesSection();
     /// Selects a part or component row by name; the selected part's name; clicks the preview
     /// and returns the part selected.
     void selectPartByName(const std::string& name);
@@ -411,6 +412,10 @@ public:
     /// whether the machine edited stayed the same through the switches and what the fields
     /// show: the X axis's travel, the rapid rate, the gauge point and the mesh tolerance.
     std::string chooseUnit(const QString& unit);
+    /// Unticks rotary axis `axis`'s Continuous as a user would, then ticks it again, and says
+    /// after each what its Min and Max cells show (and whether they can be edited) and whether
+    /// the machine edited has it continuous (#328).
+    std::string toggleContinuous(const QString& axis);
 
 private:
     MachineLibraryDialog& d_;
@@ -539,6 +544,8 @@ public:
     std::string statusText() const;
     /// The window with its 3D view drawn in.
     QImage snapshot();
+    /// The offset field along machine X, Y or Z (0, 1, 2).
+    UnitSpinBox* offsetField(int axis) const;
 
 private:
     SetupPlacementPanel& p_;

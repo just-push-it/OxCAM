@@ -9,6 +9,7 @@
 #include "ocam/document/Commands.hpp"
 #include "ocam/document/Folders.hpp"
 #include "ocam/document/Formulas.hpp"
+#include "ocam/document/Inspection.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Snippets.hpp"
@@ -88,6 +89,7 @@ bool expressible(const Project& before, const Project& after) {
         }
         a.name = b.name;
         a.placement = b.placement;
+        a.formulas = b.formulas;
         if (!(a == b)) {
             return false; // its file
         }
@@ -312,6 +314,26 @@ void applyChange(Document& doc, const std::string& label,
                 before.workholdings, after.workholdings, "workholding",
                 uuidKey<WorkholdingTemplate>,
                 [](const WorkholdingTemplate& w) { return toJson(w); }, exec, &removes);
+            // The inspection plan, then the parts (their values name its characteristics); a
+            // characteristic removed goes last, with what is left of its values (DL-0124).
+            std::vector<std::pair<std::string, Json>> characteristicRemoves;
+            diffItems(
+                before.inspection.characteristics, after.inspection.characteristics,
+                "characteristic", uuidKey<Characteristic>,
+                [](const Characteristic& c) { return toJson(c); }, exec, &characteristicRemoves);
+            diffItems(
+                before.inspection.parts, after.inspection.parts, "inspected_part",
+                uuidKey<InspectedPart>, [](const InspectedPart& part) { return toJson(part); },
+                exec, &removes);
+            removes.insert(removes.end(), characteristicRemoves.begin(),
+                           characteristicRemoves.end());
+            // As the file's form gives them back: a tolerance keeps only its form's values.
+            for (Characteristic& c : expected.inspection.characteristics) {
+                c = characteristicFromJson(toJson(c));
+            }
+            for (InspectedPart& part : expected.inspection.parts) {
+                part = inspectedPartFromJson(toJson(part));
+            }
             if (after.name != before.name || after.displayUnit != before.displayUnit ||
                 after.notes != before.notes || after.part != before.part ||
                 after.material != before.material || after.programmer != before.programmer) {
@@ -350,6 +372,22 @@ void applyChange(Document& doc, const std::string& label,
                     a.placement.zAxis != b.placement.zAxis) {
                     args["x_axis"] = vec(a.placement.xAxis);
                     args["z_axis"] = vec(a.placement.zAxis);
+                }
+                // Its placement's formulas (#345): those set or changed, null for one removed.
+                Json formulas = Json::object();
+                for (const auto& [key, formula] : a.formulas) {
+                    const auto was = b.formulas.find(key);
+                    if (was == b.formulas.end() || was->second != formula) {
+                        formulas[key] = formula;
+                    }
+                }
+                for (const auto& [key, formula] : b.formulas) {
+                    if (!a.formulas.contains(key)) {
+                        formulas[key] = nullptr;
+                    }
+                }
+                if (!formulas.empty()) {
+                    args["formulas"] = std::move(formulas);
                 }
                 if (args.size() > 1) {
                     exec("model.set", args);
@@ -477,6 +515,21 @@ void applyChange(Document& doc, const std::string& label,
             }
             // And the values formulas set, from the change's inputs (issue #191). A value the
             // change gives a field with a formula it keeps replaces the formula (operation.set).
+            // A model's as well (model.set, #345).
+            for (ModelEntry& m : expected.models) {
+                const ModelEntry* was = before.findModel(m.id);
+                const ModelEntry* now = doc.project().findModel(m.id);
+                if (!was || !now) {
+                    continue;
+                }
+                for (auto it = m.formulas.begin(); it != m.formulas.end();) {
+                    const auto kept = was->formulas.find(it->first);
+                    const bool dropped = kept != was->formulas.end() &&
+                                         kept->second == it->second &&
+                                         !now->formulas.contains(it->first);
+                    it = dropped ? m.formulas.erase(it) : std::next(it);
+                }
+            }
             for (Setup& s : expected.setups) {
                 // A setup's as well (setup.set, DL-0126).
                 const Setup* wasSetup = before.findSetup(s.id);

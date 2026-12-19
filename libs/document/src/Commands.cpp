@@ -124,7 +124,7 @@ std::vector<Arg> operationArgs() {
             "Formulas of the operation's numeric fields, {field: formula}; null removes one "
             "(issue #191). A field is a parameter's key, preset_overrides.<surface_speed|"
             "spindle_rpm|feed_per_tooth|feed_per_rev|feed_rate|plunge_feed|ramp_feed|lead_feed|"
-            "pull_feed|lead_feed_per_rev|part_off_end_feed|axial_depth|radial_depth>, "
+            "link_feed|pull_feed|lead_feed_per_rev|part_off_end_feed|axial_depth|radial_depth>, "
             "heights.<clearance|retract|feed|top|bottom> or limits.<front|back> (the offsets). "
             "A formula has numbers, + - * / ^, parentheses, min max abs sqrt round floor ceil "
             "sin cos tan atan (degrees), pi, lengths with a unit (0.01in), and variables: "
@@ -288,12 +288,19 @@ void addEdits(std::vector<Entry>& r) {
         e::modelSetDovetailBlank);
     addEdit(r, "model.set", "Edit model",
             "Renames a model or moves it in the project frame: its placement (origin and axes, "
-            "mm; axes not unit or square to each other are made so).",
+            "mm; axes not unit or square to each other are made so). formulas sets its "
+            "placement's fields from formulas, which can use the project variables and the "
+            "models' variables: origin_x, origin_y, origin_z in the display unit, and "
+            "rotation_x, rotation_y, rotation_z in degrees (turns about the project X, then Y, "
+            "then Z). A field whose value the given origin or axes change loses its formula, "
+            "unless that formula is given too.",
             {arg("model", ArgType::String, true, "The model's id or unique name."),
              arg("name", ArgType::String, false, "Its name."),
              arg("origin", ArgType::Point, false, "Where the model's origin goes."),
              arg("x_axis", ArgType::Point, false, "The direction of the model's X axis."),
-             arg("z_axis", ArgType::Point, false, "The direction of the model's Z axis.")},
+             arg("z_axis", ArgType::Point, false, "The direction of the model's Z axis."),
+             arg("formulas", ArgType::Object, false,
+                 "Formulas of its placement's fields, by field key; null removes one.")},
             e::modelSet);
 
     const std::vector<Arg> setupFields{
@@ -467,6 +474,54 @@ void addEdits(std::vector<Entry>& r) {
                "A fitting (id or name) to add, from library, else from the built-in examples."),
            arg("library", ArgType::String, false, "A folder of lathe fittings.")},
           e::fittingAdd, e::fittingSet, e::fittingRemove);
+    {
+        // The inspection plan and the parts measured against it (DL-0124).
+        const std::string form =
+            "{number (from 1; a new one takes the highest + 1), type (diameter, radius, distance, "
+            "depth, angle, position, flatness or note), nominal (mm, degrees for an angle), "
+            "tolerance: {form: symmetric|deviations|limits, plus (symmetric), upper and lower "
+            "(signed deviations, or the limits)}, method}";
+        const Arg features =
+            arg("features", ArgType::StringList, false,
+                "The features measured, as geometry ids (faces, edges or vertices; a hole by its "
+                "wall): one, or two for a distance, a depth or an angle. With features or type "
+                "changed and no nominal in fields, the nominal is taken from the model where the "
+                "type gives one.");
+        addEdit(r, "characteristic.add", "Add characteristic",
+                "Adds a characteristic to the project's inspection plan. Its fields: " + form + ".",
+                {arg("fields", ArgType::Object, false, "Its fields."), features},
+                e::characteristicAdd);
+        addEdit(r, "characteristic.set", "Edit characteristic",
+                "Sets fields of a characteristic of the inspection plan, merged in (RFC 7386): " +
+                    form + ".",
+                {arg("characteristic", ArgType::String, true,
+                     "The characteristic (id or unique number)."),
+                 arg("fields", ArgType::Object, false, "Fields to merge in."), features},
+                e::characteristicSet);
+        addEdit(r, "characteristic.remove", "Delete characteristic",
+                "Deletes a characteristic of the inspection plan, and the parts' values for it.",
+                {arg("characteristic", ArgType::String, true,
+                     "The characteristic (id or unique number).")},
+                e::characteristicRemove);
+        const std::string partForm =
+            "{serial, date (yyyy-mm-dd), inspector, values: [{characteristic: its id, value "
+            "(mm, degrees for an angle)} or {characteristic, accepted: true|false} for a note]}";
+        addEdit(
+            r, "inspected_part.add", "Add inspected part",
+            "Records a part measured against the inspection plan. Its fields: " + partForm + ".",
+            {arg("fields", ArgType::Object, true, "Its fields (an id is made when it has none).")},
+            e::inspectedPartAdd);
+        addEdit(r, "inspected_part.set", "Edit inspected part",
+                "Sets fields of a recorded part, merged in (RFC 7386; values is replaced as a "
+                "whole): " +
+                    partForm + ".",
+                {arg("inspected_part", ArgType::String, true, "The part (id or unique serial)."),
+                 arg("fields", ArgType::Object, false, "Fields to merge in.")},
+                e::inspectedPartSet);
+        addEdit(r, "inspected_part.remove", "Delete inspected part", "Deletes a recorded part.",
+                {arg("inspected_part", ArgType::String, true, "The part (id or unique serial).")},
+                e::inspectedPartRemove);
+    }
     {
         const std::string what = "the project file's sketches";
         const Arg face = arg("face", ArgType::String, false,
@@ -774,6 +829,15 @@ std::vector<Entry> makeRegistry() {
                   {arg("sketch", ArgType::String, true, "The sketch's id or unique name.")},
                   {}},
                  queries::sketchGet});
+    r.push_back({{"inspection.get",
+                  "Inspection",
+                  "The inspection plan (DL-0124) in its file form, each characteristic with its "
+                  "lower and upper limits, and the recorded parts with each value's result and the "
+                  "part's (pass, fail, or null while values are missing).",
+                  Kind::Query,
+                  {},
+                  {}},
+                 queries::inspectionGet});
     r.push_back({{"setup.get",
                   "Setup",
                   "A setup: machine, work offset, WCS, stock, part, fixtures, workholding and "

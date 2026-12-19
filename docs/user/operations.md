@@ -64,8 +64,9 @@ The rest is on five tabs: **Cutting**, **Geometry**, **Orientation**, **Heights*
 **Settings**. A tab shows only the fields that matter for the values set on the others: a ramp
 angle only with a ramp or helix entry, the tab fields only with **Holding tabs** on.
 
-The numeric parameters, the speeds and feeds and the height offsets take a formula in place of
-a number, such as `#tool_diameter * 0.4` ([Formulas and variables](formulas.md)). Lengths show
+The numeric parameters, speeds and feeds, height offsets, orientation turns and an open
+contour's extensions take a formula instead of a number, such as `#tool_diameter * 0.4`
+([Formulas and variables](formulas.md)). Lengths show
 in the project's unit: inches in an inch project.
 
 ## Cutting
@@ -94,6 +95,7 @@ For a milling tool:
 | **Plunge feed rate** | Feed for plunges straight down into the material. |
 | **Ramp feed rate** | Feed for ramps and helixes into the material. |
 | **Lead feed rate** | Feed for the leads on to and off the wall. |
+| **Link feed rate** | 3D roughing only: feed for the moves at depth from one cut to the next, where they cut nothing. Where they cut, they run at the feed rate. |
 | **Coolant** | The machine's coolants and coolant groups. The preset gives it; a choice here applies to this operation. |
 
 Drilling and boring cycles show **Feed per revolution** and **Plunge feed rate** in place of
@@ -188,7 +190,7 @@ The Heights tab also holds the entry gap and the collision settings:
 | Field | Default | What it does |
 |---|---|---|
 | **Entry gap** | 1 mm | On the operations that ramp, helix or plunge into the material level by level: how far above the material each entry starts. The Feed height is where the rapid ends; the tool feeds on down from there to the entry gap and enters. An entry gap above the retract height is lowered to it, with a warning. |
-| **Collisions** | Avoid / trim | What OxCAM does where the tool, its shank or its holder would come within the setup's fixture clearance of the fixtures or workholding, or the shank or holder within the holder gap of the part. **Avoid / trim** leaves those stretches out of a 3-axis toolpath and lifts over them, with a warning. **Fail** refuses the toolpath and names the place. **Disabled** checks nothing. |
+| **Collisions** | Avoid / trim | What OxCAM does where the tool, its shank or its holder would come within the setup's fixture clearance of the fixtures or workholding, or the shank or holder within the holder gap of the part. **Avoid / trim** leaves those stretches out of a 3-axis toolpath and lifts over them. Multi-axis and wrapped toolpaths keep those places and show them on the operation. An operation with a contact is not posted. **Fail** refuses the toolpath and names the place. **Disabled** checks nothing. |
 | **Holder gap** | 1 mm | Shown unless collisions are disabled. The closest the holder, and a shank wider than the flutes, may come to the part. |
 | **Shank / neck** | On | Shown unless collisions are disabled. Also keeps the neck, and a shank no wider than the flutes, off the part. |
 

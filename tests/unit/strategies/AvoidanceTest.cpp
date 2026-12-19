@@ -38,6 +38,26 @@ geom3d::Mesh boxMesh(const Vec3& lo, const Vec3& hi) {
     return m;
 }
 
+/// A closed vertical prism over the convex outline `pts` (counter-clockwise), z0 to z1.
+geom3d::Mesh prismMesh(const std::vector<Vec2>& pts, double z0, double z1) {
+    geom3d::Mesh m;
+    for (const Vec2& p : pts) {
+        m.vertices.emplace_back(p.x(), p.y(), z0);
+        m.vertices.emplace_back(p.x(), p.y(), z1);
+    }
+    const auto n = static_cast<std::uint32_t>(pts.size());
+    for (std::uint32_t k = 0; k < n; ++k) {
+        const std::uint32_t b0 = 2 * k, t0 = b0 + 1, b1 = 2 * ((k + 1) % n), t1 = b1 + 1;
+        m.triangles.push_back({b0, b1, t1});
+        m.triangles.push_back({b0, t1, t0});
+    }
+    for (std::uint32_t k = 1; k + 1 < n; ++k) {
+        m.triangles.push_back({0, 2 * (k + 1), 2 * k});
+        m.triangles.push_back({1, 2 * k + 1, 2 * (k + 1) + 1});
+    }
+    return m;
+}
+
 /// A closed vertical cylinder (a bolt head), `n` sides round its axis at `c`.
 geom3d::Mesh cylinderMesh(const Vec2& c, double r, double z0, double z1, int n = 128) {
     geom3d::Mesh m;
@@ -446,7 +466,7 @@ TEST_CASE("keep-out map: where the tool cannot be at each height", "[strategies]
     CancelToken cancel;
     const KeepOutMap map(field, box2(0, 0, 100, 60), 0.05, cancel);
     // Below the clamp's top: the clamp grown by the radius and the clearance (6 mm), the 0.05 mm
-    // asked and twice the tolerance the edges are located to (0.01 mm here).
+    // asked and 4.73 times the tolerance the edges are located to (0.01 mm here).
     const geom2d::Regions at0 = map.at(0.0);
     REQUIRE(at0.size() == 1);
     for (const Vec2& in :
@@ -520,6 +540,83 @@ TEST_CASE("keep-outs follow a round obstacle, not the sampling grid (#317)",
         toolpath::Toolpath trimmed = tp;
         CHECK(avoidObstacles(trimmed, bolt, reEntryParams(h, EntryKind::Ramp, 1.0, 0.0), h.cancel)
                   .trimmedSections == 0);
+    }
+}
+
+TEST_CASE("keep-outs hold corners off the middle of the grid's chords (#340)",
+          "[strategies][avoid]") {
+    // A ball end mill kept off two shapes, just under the height it may pass over their tops
+    // at: it reaches them only a little beyond their outline, so the keep-out's corners are
+    // all but sharp. Both shapes stand on a block whose edge runs between two rows of samples
+    // and stay below the next row, and are moved across a cell in eighths:
+    // - a square corner where the outline steps (a second block standing proud of the first);
+    // - a 30-degree spike on the block's edge.
+    // Where the corner is near a cell's side, the chord across the cell runs under it and its
+    // midpoint is clear of it: a test there alone left the corner outside. At each grid spacing
+    // the keep-outs use (0.1 to 0.5 mm: half the tool's reach and its clearance).
+    struct Case {
+        double diameter, flutes, clearance, spacing;
+    };
+    const double spikeSlope = std::tan(15.0 * kPi / 180.0); // half-width per unit of height
+    for (const Case c :
+         {Case{10.0, 22.0, 1.0, 0.5}, Case{0.6, 2.0, 0.2, 0.25}, Case{0.2, 1.0, 0.0, 0.1}}) {
+        const tooling::Tool tool = tooling::makeBallEndMill(1, c.diameter, c.flutes, 40.0);
+        constexpr double top = 10.0;
+        const double h = c.spacing, ball = c.diameter / 2.0 + c.clearance;
+        // The grid's rows: its first sample a cell beyond the blocks' reach (see KeepOutMap).
+        const double reach =
+            ObstacleField(boxMesh({40, 20, -20}, {60, 30, top}), tool, nullptr, c.clearance)
+                .reach();
+        const double first = 20.0 - reach - h;
+        const double row = first + h * std::ceil((30.0 - first) / h);
+        for (const bool spike : {false, true}) {
+            // How far beyond the outline the tool reaches at z: a 30-degree spike's tip
+            // reaches it by that over sin(15 degrees), and must stay below the next row.
+            const double rounding = (spike ? 0.02 : 0.1) * h;
+            const double z =
+                top + c.clearance - (ball - std::sqrt(ball * ball - rounding * rounding));
+            const double edge = row + 0.1 * h - rounding; // the block's
+            for (int k = 0; k < 8; ++k) {
+                const double at = 50.0 + k * h / 8.0;
+                geom3d::Mesh shapes = boxMesh({40, 20, -20}, {60, edge, top});
+                const geom3d::Mesh extra =
+                    spike ? prismMesh({{at - 0.6 * h * spikeSlope, 20.0},
+                                       {at + 0.6 * h * spikeSlope, 20.0},
+                                       {at + 0.6 * h * spikeSlope, edge},
+                                       {at, edge + 0.6 * h},
+                                       {at - 0.6 * h * spikeSlope, edge}},
+                                      -20.0, top)
+                          : boxMesh({40, 20, -20}, {at, row + 0.7 * h - rounding, top});
+                const auto base = static_cast<std::uint32_t>(shapes.vertices.size());
+                shapes.vertices.insert(shapes.vertices.end(), extra.vertices.begin(),
+                                       extra.vertices.end());
+                for (auto t : extra.triangles) {
+                    for (auto& v : t) {
+                        v += base;
+                    }
+                    shapes.triangles.push_back(t);
+                }
+                const ObstacleField field(shapes, tool, nullptr, c.clearance);
+                CancelToken cancel;
+                const geom2d::Regions keepOut =
+                    KeepOutMap(field, box2(0, 0, 100, 60), 0.0, cancel).at(z);
+                INFO("spacing " << h << (spike ? ", spike" : ", step") << " at x = " << at);
+                REQUIRE(keepOut.size() == 1);
+                // Every place round the corner the tool would touch a shape at z is kept out.
+                int touching = 0, missed = 0;
+                for (int i = -40; i <= 120; ++i) {
+                    for (int j = -20; j <= 100; ++j) {
+                        const Vec2 p = Vec2(at, row) + Vec2(i, j) * (h / 100.0);
+                        if (field.safeHeight(p) > z) {
+                            ++touching;
+                            missed += keepOut.front().contains(p, 1e-9) ? 0 : 1;
+                        }
+                    }
+                }
+                CHECK(touching > 0);
+                CHECK(missed == 0);
+            }
+        }
     }
 }
 

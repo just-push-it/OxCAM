@@ -113,6 +113,10 @@ struct ParallelParams {
     bool byArea = false;
     /// Tool-centre area to cover; empty = the part's XY bounds.
     geom2d::Regions boundary;
+    /// The operation's machining boundary (DL-0103), the tool centre's: the leads and the links
+    /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
+    /// shallow finishing.)
+    geom2d::Regions machiningBoundary;
     /// On to the passes where they start from above and off them before a retract (DL-0094).
     FinishLeads leads;
 };
@@ -132,6 +136,10 @@ struct WaterlineParams {
     CutDirection direction = CutDirection::Climb;
     /// Tool-centre containment: the passes are clipped to it; empty = everywhere.
     geom2d::Regions boundary;
+    /// The operation's machining boundary (DL-0103), the tool centre's: the leads and the links
+    /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
+    /// shallow finishing.)
+    geom2d::Regions machiningBoundary;
     FinishLeads leads; ///< On to and off each loop (DL-0094).
 };
 
@@ -152,6 +160,10 @@ struct ContourFinishParams {
     /// Tool-centre containment (selected faces, rest stock): the passes are clipped to it;
     /// empty = everywhere.
     geom2d::Regions boundary;
+    /// The operation's machining boundary (DL-0103), the tool centre's: the leads and the links
+    /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
+    /// shallow finishing.)
+    geom2d::Regions machiningBoundary;
     /// On to the loops entered from above and off them before a retract (DL-0094).
     FinishLeads leads;
 };
@@ -306,6 +318,10 @@ struct PencilParams {
     double resolution = 0.0; ///< Height-field spacing; 0 = automatic.
     /// Tool-centre containment (selected faces, rest stock); empty = everywhere.
     geom2d::Regions boundary;
+    /// The operation's machining boundary (DL-0103), the tool centre's: the leads and the links
+    /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
+    /// shallow finishing.)
+    geom2d::Regions machiningBoundary;
     /// On to the passes entered from above and off them before a retract (DL-0094).
     FinishLeads leads;
 };
@@ -351,6 +367,10 @@ struct SteepShallowParams {
     bool steepFirst = true;
     /// Tool-centre containment (selected faces, rest stock); empty = everywhere.
     geom2d::Regions boundary;
+    /// The operation's machining boundary (DL-0103), the tool centre's: the leads and the links
+    /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
+    /// shallow finishing.)
+    geom2d::Regions machiningBoundary;
     FinishLeads leads; ///< Of both kinds of passes (DL-0094).
 };
 

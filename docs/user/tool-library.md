@@ -99,7 +99,7 @@ The types, by family:
 | Family | Types |
 |---|---|
 | **Milling** | Flat end mill, Ball end mill, Bull-nose end mill, Face mill, Chamfer mill, Engraver, Thread mill, Slot cutter, Dovetail cutter, Lollipop cutter, Form tool |
-| **Hole making** | Drill, Spot drill, Center drill, Reamer, Boring bar, Tap |
+| **Hole making** | Drill, Spot drill, Centre drill, Reamer, Boring bar, Tap |
 | **Turning** | Turning insert, Grooving insert, Threading insert, Parting insert, Bar puller |
 | **Probing** | Probe |
 
@@ -131,7 +131,7 @@ diameter. The other fields depend on the type:
 | Dovetail cutter | **Corner radius**, **Dovetail angle**, **Neck diameter**, **Neck length**; **Flute length** is **Cutting height** |
 | Chamfer mill, Engraver | **Point angle**, **Tip diameter** |
 | Drill, Spot drill | **Point angle** |
-| Center drill | **Point angle**, **Tip diameter**, **Pilot length** |
+| Centre drill | **Point angle**, **Tip diameter**, **Pilot length** |
 | Tap | **Thread pitch**, **Thread hand** |
 | Thread mill | **Thread form**; **Thread pitch** for a multi-form cutter, **Finest pitch** and **Coarsest pitch** for a single-point one |
 | Slot cutter, Lollipop cutter | **Neck diameter**, **Neck length** |
@@ -370,13 +370,14 @@ coolant, or that set as one of its coolant groups.
 | **Plunge feed** | The feed of plunges straight down into material. |
 | **Ramp feed** | The feed of ramps and helixes into material. |
 | **Lead feed** | The feed of the lead-in and lead-out moves on and off the wall. |
+| **Link feed** | The feed of 3D roughing's moves at depth from one cut to the next, where they cut nothing. Tool libraries and projects saved before this field existed have 0 here, and until you set it 3D roughing refuses to generate a toolpath that links at depth. |
 | **Ramp angle** | The steepest ramp or helix entry. |
 
 Cutting speed and spindle speed are one value shown two ways, and so are feed per tooth and feed
-rate. The plunge, ramp and lead feeds are values of their own. OxCAM shows each as a percentage
+rate. The plunge, ramp, lead and link feeds are values of their own. OxCAM shows each as a percentage
 of the feed rate beside it ("50 % of the feed") and never works them out from it.
 
-A turning tool has no spindle speed, feed rate, plunge, ramp or lead feed and no ramp angle in
+A turning tool has no spindle speed, feed rate, plunge, ramp, lead or link feed and no ramp angle in
 its preset, because a lathe holds the cutting speed constant at the surface. What it has depends
 on its type:
 
