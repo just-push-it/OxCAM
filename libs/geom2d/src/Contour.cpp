@@ -224,8 +224,12 @@ Regions isoRegions(const ScalarGrid& g, double level, const std::function<bool(c
             // tolerance; a sharper one of angle t by at most tolerance (1 + 1 / tan(t / 2)).
             const auto bulges = [&](const Vec2& a, const Vec2& d, const Vec2& n, Vec2& m) {
                 // 2 half - 1 points, at a + d i / (2 half); the midpoint is i = half.
-                const int half =
-                    std::max(1, static_cast<int>(std::ceil(d.norm() / (4.0 * tolerance))));
+                const double count = std::ceil(d.norm() / (4.0 * tolerance));
+                if (!(count <= 1e6)) {
+                    throw Error(ErrorCode::InvalidArgument,
+                                "the tolerance is too fine for the grid's spacing");
+                }
+                const int half = std::max(1, static_cast<int>(count));
                 for (int off = 0; off < half; ++off) {
                     for (const int i : {half - off, half + off}) {
                         m = a + d * (static_cast<double>(i) / (2.0 * half));
