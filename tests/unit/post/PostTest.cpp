@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <numbers>
 #include <sstream>
 
 using namespace ocam;
@@ -741,6 +742,148 @@ TEST_CASE("Haas peck tapping repeats G84 or G74 a peck deeper, with Setting 133 
         for (std::size_t k = 0; k < depths.size(); ++k) {
             CHECK_THAT(back.cycles[k].bottomZ, WithinAbs(depths[k], 1e-9));
             CHECK_THAT(back.cycles[k].retractZ, WithinAbs(5.0, 1e-9));
+        }
+    }
+}
+
+namespace {
+
+/// One tap at (10, 10) of `diameter` and `pitch` [mm] at a surface speed [m/min], fed at the
+/// speed times the pitch from the unrounded rpm, as strategies::tappingFeed gives it.
+PostJob tapAt(double diameter, double pitch, double metresPerMinute,
+              toolpath::CycleType type = toolpath::CycleType::Tap) {
+    PostJob job = leftHandTap();
+    job.name = "Tap";
+    const bool left =
+        type == toolpath::CycleType::TapLeft || type == toolpath::CycleType::TapLeftPeck;
+    job.path.spindleReverse = left;
+    job.path.spindleSpeed = metresPerMinute * 1000.0 / (std::numbers::pi * diameter) / 60.0;
+    toolpath::DrillCycle& c = job.path.cycles[0];
+    c.type = type;
+    c.pitch = pitch;
+    c.feedRate = job.path.spindleSpeed * pitch;
+    if (type == toolpath::CycleType::TapPeck || type == toolpath::CycleType::TapLeftPeck) {
+        c.peck = 4.0;
+    }
+    return job;
+}
+
+/// The number after `letter` in the first block holding `code` (from `from` on).
+double wordIn(const std::string& gcode, const std::string& code, char letter,
+              std::size_t from = 0) {
+    const auto at = gcode.find(code, from);
+    REQUIRE(at != std::string::npos);
+    const auto start = gcode.rfind('\n', at) + 1;
+    const std::string block = gcode.substr(start, gcode.find('\n', at) - start);
+    INFO(block);
+    const auto w = block.find(std::string(" ") + letter);
+    REQUIRE(w != std::string::npos);
+    return std::stod(block.substr(w + 2));
+}
+
+/// The S word of the program's spindle start.
+double spindleWord(const std::string& gcode) {
+    const auto m = gcode.find(" M03") != std::string::npos ? gcode.find(" M03") : gcode.find(" M3");
+    REQUIRE(m != std::string::npos);
+    const auto s = gcode.rfind('S', m);
+    REQUIRE(s != std::string::npos);
+    return std::stod(gcode.substr(s + 1));
+}
+
+std::string tapProgram(const PostScript& post, const PostJob& job, const Json& options = {}) {
+    CancelToken cancel;
+    return post
+        .run(lower({job}, "tap", 1000, lowerOptionsFor(post.manifest())),
+             post.optionValues(options.is_null() ? Json::object() : options), cancel)
+        .text;
+}
+
+const PostScript& exampleVmc() {
+    static const PostScript post = [] {
+        CancelToken cancel;
+        const auto file =
+            std::filesystem::path(OCAM_SOURCE_DIR) / "examples" / "posts" / "example-vmc.js";
+        return PostScript::load(readFileBytes(file), "example-vmc.js", cancel);
+    }();
+    return post;
+}
+
+} // namespace
+
+TEST_CASE("a tap's F over S is its pitch: M10 x 1.5 at 10.01 m/min (#396)",
+          "[post][tap][tap-feed]") {
+    // 318.63 rpm: S319, and the toolpath's 477.94 mm/min would round to F478 (1.4984 mm/rev).
+    const PostJob job = tapAt(10.0, 1.5, 10.01);
+    const std::string gcode = tapProgram(builtinPost("fanuc-generic-mill"), job);
+    INFO(gcode);
+    CHECK_THAT(gcode, ContainsSubstring("S319 M03"));
+    CHECK_THAT(gcode, ContainsSubstring("G99 G84 X10. Y10. Z-10. R5. F478.5\n"));
+    CHECK(wordIn(gcode, "G84", 'F') / spindleWord(gcode) == 1.5);
+    // The verification takes the tap's F as the post writes it.
+    CHECK(compareBackplot({job.path}, backplot(gcode).path, 2e-3).value_or("") == "");
+}
+
+TEST_CASE("a tap's F over S is its pitch: M30 x 3.5 at 5 m/min on CNC12 (#396)",
+          "[post][tap][tap-feed]") {
+    // 53.05 rpm: S53, and the toolpath's 185.68 mm/min would round to F186 (3.509 mm/rev).
+    const PostJob job = tapAt(30.0, 3.5, 5.0);
+    const PostScript& centroid = builtinPost("centroid-cnc12-mill");
+    for (const bool rigid : {false, true}) {
+        CAPTURE(rigid);
+        const std::string gcode = tapProgram(centroid, job, {{"rigidTapping", rigid}});
+        INFO(gcode);
+        CHECK(spindleWord(gcode) == 53.0);
+        CHECK(wordIn(gcode, "G84", 'F') == 185.5);
+        CHECK(wordIn(gcode, "G84", 'F') / spindleWord(gcode) == 3.5);
+    }
+}
+
+TEST_CASE("every built-in mill post writes a tap's F as S times the pitch (#396)",
+          "[post][tap][tap-feed]") {
+    struct Case {
+        const PostScript* post;
+        Json options;
+        toolpath::CycleType type;
+        bool inch;
+    };
+    using toolpath::CycleType;
+    const Json haasPeck{{"repeatRigidTap", true}};
+    const std::vector<Case> cases{
+        {&builtinPost("fanuc-generic-mill"), {}, CycleType::TapLeft, false},
+        {&builtinPost("fanuc-generic-mill"), {}, CycleType::TapPeck, false},
+        {&builtinPost("fanuc-generic-mill-4axis"), {}, CycleType::TapLeftPeck, false},
+        {&builtinPost("haas-classic-mill"), {}, CycleType::Tap, false},
+        {&builtinPost("haas-classic-mill"), {{"units", "inch"}}, CycleType::Tap, true},
+        {&builtinPost("haas-classic-mill"), haasPeck, CycleType::TapPeck, false},
+        {&builtinPost("haas-classic-mill"),
+         {{"repeatRigidTap", true}, {"units", "inch"}},
+         CycleType::TapLeftPeck,
+         true},
+        {&builtinPost("centroid-cnc12-mill"), {{"units", "inch"}}, CycleType::TapLeft, true},
+        {&exampleVmc(), {}, CycleType::Tap, false},
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.post->manifest().id, c.options.dump(), toolpath::toString(c.type));
+        // M8 x 1.25 at 7.3 m/min: 290.46 rpm, S290.
+        const PostJob job = tapAt(8.0, 1.25, 7.3, c.type);
+        const std::string gcode = tapProgram(*c.post, job, c.options);
+        INFO(gcode);
+        const std::string code =
+            c.type == CycleType::TapLeft || c.type == CycleType::TapLeftPeck ? "G74" : "G84";
+        const auto m = gcode.find(code == "G74" ? " M04" : " M03");
+        const auto m3 = gcode.find(code == "G74" ? " M4\n" : " M3\n");
+        const auto start = m != std::string::npos ? m : m3;
+        REQUIRE(start != std::string::npos);
+        const double s = std::stod(gcode.substr(gcode.rfind('S', start) + 1));
+        CHECK(s == 290.0);
+        const double f = wordIn(gcode, code, 'F');
+        if (c.inch) {
+            // 1.25 mm is 0.04921... in: F to 4 decimals, 14.2717 in/min.
+            CHECK(f == 14.2717);
+            CHECK_THAT(f / s, WithinAbs(1.25 / 25.4, 0.5e-4 / s));
+        } else {
+            CHECK(f == 362.5);
+            CHECK(f / s == 1.25);
         }
     }
 }

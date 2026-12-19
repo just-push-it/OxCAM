@@ -866,7 +866,18 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
     };
 
     for (std::size_t k = 0; k < expected.size(); ++k) {
-        const toolpath::Toolpath e = toolpath::expandCycles(expected[k]);
+        std::vector<std::size_t> firstOf;
+        const toolpath::Toolpath e = toolpath::expandCycles(expected[k], {}, &firstOf);
+        // The pitch of the tapping cycle expanded move `mi` comes from, else 0.
+        const auto tapPitch = [&](std::size_t mi) {
+            const Move& source = expected[k].moves[toolpath::moveBeforeExpansion(firstOf, mi)];
+            if (source.kind != MoveKind::Cycle || source.cycle < 0) {
+                return 0.0;
+            }
+            const toolpath::DrillCycle& c =
+                expected[k].cycles.at(static_cast<std::size_t>(source.cycle));
+            return toolpath::isTap(c.type) ? c.pitch : 0.0;
+        };
         const bool multiAxis = toolpath::isMultiAxis(e);
         // A toolpath of dwells only (a dwell insert, DL-0122) does not move the tool: it is found
         // as the program's next dwell wherever the tool is, also after raw code the back-plot
@@ -965,6 +976,9 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                 }
             }
             double feedTol = std::max(0.51 / 60.0, 1e-6 * em.feedRate);
+            // A tap's F is the whole rpm S times its pitch: the rpm rounds by up to half a turn
+            // per minute.
+            feedTol += 0.5 * tapPitch(mi) / 60.0;
             if (multiAxis) {
                 // Inverse-time feeds of short moves: rounding of the positions shows in the feed
                 // along them.

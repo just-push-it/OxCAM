@@ -72,7 +72,8 @@ Settings, read and written as properties:
 | `out.upperComments` | `false` | Upper-case comment text. |
 
 Comment text is cleaned before it is written: `Ø` and `ø` become `D`, `°` becomes `DEG`, and
-`(`, `)`, `;`, line breaks and other non-ASCII characters are removed.
+`(`, `)`, `;`, `%` (which ends the program where a Fanuc-style control reads it in), line
+breaks and other non-ASCII characters are removed.
 
 The finished program is checked. It may hold only printable ASCII and tabs, in lines ending in
 `\n`. Anything else stops posting with the line and the byte.
