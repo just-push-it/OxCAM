@@ -245,9 +245,37 @@ cad::FaceOutline selectedFaces(const Document& doc, const Setup& setup, const Op
                 throw userError("selected faces must lie at the same height");
             }
             combined.regions = geom2d::unite(combined.regions, face.regions, {tol});
+            combined.facesUp = combined.facesUp && face.facesUp;
         }
     }
     return combined;
+}
+
+/// Refuses a floor that faces away from the tool (#404): cleared from the top down to it, its
+/// area goes through the part. Names the operation's orientation and the one that faces it.
+void requireFloorFacesTool(const cad::FaceOutline& floor, const Operation& op) {
+    if (floor.facesUp) {
+        return;
+    }
+    if (!op.orientation) {
+        throw userError("the selected floor faces away from the tool: machine it from the other "
+                        "side (Tool orientation Tilt 180°, or another setup)");
+    }
+    const auto degrees = [](double a) {
+        const double d = std::remainder(radToDeg(a), 360.0);
+        return std::abs(d) < 1e-6 ? 0.0 : std::round(d * 1e3) / 1e3;
+    };
+    const auto angles = [&](double tilt, double lean) {
+        const double t = degrees(tilt) <= -180.0 + 1e-9 ? 180.0 : degrees(tilt);
+        const double l = degrees(lean);
+        return l == 0.0 ? fmt::format("Tilt {:g}°", t)
+                        : fmt::format("Tilt {:g}°, Lean {:g}°", t, l);
+    };
+    // The tool axis turned round: Tilt by half a turn, Lean the other way.
+    const OrientationAngles now = op.orientation->angles();
+    throw userError(
+        fmt::format("the selected floor faces away from the tool at Tool orientation {}: use {}",
+                    angles(now.tilt, now.lean), angles(now.tilt + kPi, -now.lean)));
 }
 
 /// A mesh seen from above: the union of its triangles' projections, hairline gaps closed. Only
@@ -3345,6 +3373,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                 strategies::facingParams(op.parameters, *tool, preset), ctx);
     } else if (op.type == "pocket2d") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
+        requireFloorFacesTool(floor, op);
         strategies::PocketParams params = strategies::pocketParams(op.parameters, *tool, preset);
         if (restStock) {
             const double minThickness = restStock->minThickness;
@@ -3359,6 +3388,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                 hv.bottom.value_or(floor.z), params, cutCtx);
     } else if (op.type == "plunge_rough") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
+        requireFloorFacesTool(floor, op);
         tp = strategies::plungeRough(floor.regions, hv.top.value_or(stock.top),
                                      hv.bottom.value_or(floor.z),
                                      strategies::plungeParams(op.parameters, *tool, preset), ctx);
