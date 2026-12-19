@@ -271,7 +271,86 @@ TEST_CASE("a lathe's live tool keeps a limited C within its limits (#328)",
     lathe.axes.back() = {"C", 0, 90, 0};
     const SolveResult refused = solve(lathe, tp, Transform3::Identity(), SolveOptions{});
     REQUIRE(refused.errors.size() == 1);
-    CHECK_THAT(refused.errors.front(), ContainsSubstring("C reaches 270°"));
+    CHECK_THAT(refused.errors.front(), ContainsSubstring("C reaches -90°"));
+    CHECK_THAT(refused.errors.front(), ContainsSubstring("below the machine's C min 0°"));
+}
+
+TEST_CASE("polar interpolation checks the C the control turns, feeds and arcs too (#328)",
+          "[machine][kinematics][rotary]") {
+    // On the face, 10 mm out at `degrees` around the spindle.
+    const auto at = [](double degrees) {
+        const double a = degToRad(degrees);
+        return Vec3(10.0 * std::cos(a), 10.0 * std::sin(a), 5.0);
+    };
+    const auto polar = [&](double from, toolpath::MoveKind kind, double to) {
+        toolpath::Toolpath tp;
+        tp.live = true;
+        tp.liveAxes = toolpath::LiveAxes::Polar;
+        tp.start = at(from);
+        toolpath::Move m;
+        m.kind = kind;
+        m.end = at(to);
+        m.center = Vec3(0, 0, 5);
+        m.feedRate = kind == toolpath::MoveKind::Rapid ? 0.0 : 10.0;
+        tp.moves.push_back(m);
+        return tp;
+    };
+    const auto cOn = [](double min, double max) {
+        Machine lathe = genericLatheLive();
+        lathe.axes.push_back({"C", min, max, 0});
+        return lathe;
+    };
+    const auto solved = [](const Machine& m, const toolpath::Toolpath& tp) {
+        return solve(m, tp, Transform3::Identity(), SolveOptions{});
+    };
+
+    // Across +X, a rapid from 351.5 to 8.5 degrees turns C 17 degrees: -8.5 to 8.5.
+    const SolveResult seam = solved(cOn(-180, 180), polar(351.5, toolpath::MoveKind::Rapid, 8.5));
+    CHECK(seam.errors.empty());
+    REQUIRE(seam.rotary);
+    CHECK_THAT(seam.rotary->start.c, WithinAbs(degToRad(-8.5), 1e-9));
+    CHECK_THAT(seam.rotary->angles.back().c, WithinAbs(degToRad(8.5), 1e-9));
+    // From -30 to 30 degrees on C +-90.
+    const SolveResult across = solved(cOn(-90, 90), polar(-30, toolpath::MoveKind::Rapid, 30));
+    CHECK(across.errors.empty());
+    REQUIRE(across.rotary);
+    CHECK_THAT(across.rotary->start.c, WithinAbs(degToRad(-30.0), 1e-9));
+
+    // A feed or an arc from 0 to 90 degrees: the control turns C to 90, beyond C +-45. The
+    // program's feed itself stays in X and Y.
+    for (const toolpath::MoveKind kind : {toolpath::MoveKind::Linear, toolpath::MoveKind::ArcCCW}) {
+        const SolveResult over = solved(cOn(-45, 45), polar(0, kind, 90));
+        REQUIRE(over.errors.size() == 1);
+        CHECK_THAT(over.errors.front(), ContainsSubstring("move 1: C reaches 90°"));
+        CHECK_THAT(over.errors.front(), ContainsSubstring("above the machine's C max 45°"));
+        CHECK(over.path.moves.back().kind == kind);
+        CHECK(solved(cOn(-180, 180), polar(0, kind, 90)).errors.empty());
+    }
+    // 0 to 90 degrees on C 300 to 400: a turn earlier, 360 to 450, does not fit either; on C
+    // 300 to 460 it does.
+    CHECK_FALSE(solved(cOn(300, 400), polar(0, toolpath::MoveKind::Linear, 90)).errors.empty());
+    const SolveResult later = solved(cOn(300, 460), polar(0, toolpath::MoveKind::Linear, 90));
+    CHECK(later.errors.empty());
+    REQUIRE(later.rotary);
+    CHECK_THAT(later.rotary->start.c, WithinAbs(2.0 * kPi, 1e-9));
+
+    // The whole turns fit within what the check allows: at 0 degrees exactly C max 0 needs no
+    // turn; 1e-7 degrees past it, a turn back. Limits of any size turn nothing.
+    const auto held = [&](double degrees) {
+        return polar(degrees, toolpath::MoveKind::Linear, degrees);
+    };
+    const SolveResult atMax = solved(cOn(-400, 0), held(0.0));
+    CHECK(atMax.errors.empty());
+    REQUIRE(atMax.rotary);
+    CHECK(atMax.rotary->start.c == 0.0);
+    const SolveResult past = solved(cOn(-400, 0), held(1e-7));
+    CHECK(past.errors.empty());
+    REQUIRE(past.rotary);
+    CHECK_THAT(past.rotary->start.c, WithinAbs(degToRad(1e-7) - 2.0 * kPi, 1e-12));
+    const SolveResult wide = solved(cOn(-1e12, 1e12), held(30.0));
+    CHECK(wide.errors.empty());
+    REQUIRE(wide.rotary);
+    CHECK_THAT(wide.rotary->start.c, WithinAbs(degToRad(30.0), 1e-12));
 }
 
 TEST_CASE("the rotary table unwinds on rapids clear above the part", "[machine][kinematics]") {

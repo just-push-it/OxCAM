@@ -172,7 +172,8 @@ private:
     void setLimitCells(int row, double min, double max, bool continuous);
     /// Whether the axes table's row is a rotary axis ticked continuous.
     bool axisContinuous(int row) const;
-    /// The last limit a rotary axis's limit cell showed (column 1 min, 2 max).
+    /// The last limit a rotary axis's limit cell showed (column 1 min, 2 max); NaN if it has shown
+    /// none (a continuous axis as read from a file).
     double lastLimit(int row, int column) const;
     /// Its orientation (Machine::orientation, DL-0077): the axis up (the first item: as its
     /// kinematics) and the one towards the operator.

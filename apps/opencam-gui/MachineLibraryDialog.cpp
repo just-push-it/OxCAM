@@ -52,6 +52,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace ocam::gui {
 namespace {
@@ -210,8 +211,8 @@ void MachineLibraryDialog::setAxisCells(int row, const std::string& name, double
         turns->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
         turns->setCheckState(continuous ? Qt::Checked : Qt::Unchecked);
     } else {
-        axes_->setItem(row, 1, new LengthItem(min, unit_));
-        axes_->setItem(row, 2, new LengthItem(max, unit_));
+        axes_->setItem(row, 1, new LengthItem(std::isnan(min) ? 0.0 : min, unit_));
+        axes_->setItem(row, 2, new LengthItem(std::isnan(max) ? 0.0 : max, unit_));
         axes_->setItem(row, 3, new LengthItem(rate, unit_));
         turns->setFlags(Qt::NoItemFlags);
     }
@@ -221,9 +222,12 @@ void MachineLibraryDialog::setAxisCells(int row, const std::string& name, double
 void MachineLibraryDialog::setLimitCells(int row, double min, double max, bool continuous) {
     const QSignalBlocker block(axes_);
     for (const auto& [column, value] : {std::pair{1, min}, std::pair{2, max}}) {
-        QTableWidgetItem* limit = numberItem(value);
-        // A continuous axis has no limits: its cells keep the last ones for unticking it.
-        limit->setData(kLastLimitRole, value);
+        QTableWidgetItem* limit = numberItem(std::isnan(value) ? 0.0 : value);
+        // A continuous axis has no limits: its cells keep the last ones for unticking it, if it
+        // has shown any.
+        if (!std::isnan(value)) {
+            limit->setData(kLastLimitRole, value);
+        }
         if (continuous) {
             limit->setText(QString());
             limit->setFlags(Qt::NoItemFlags);
@@ -234,7 +238,8 @@ void MachineLibraryDialog::setLimitCells(int row, double min, double max, bool c
 
 double MachineLibraryDialog::lastLimit(int row, int column) const {
     const QTableWidgetItem* limit = axes_->item(row, column);
-    return limit ? limit->data(kLastLimitRole).toDouble() : 0.0;
+    const QVariant last = limit ? limit->data(kLastLimitRole) : QVariant();
+    return last.isValid() ? last.toDouble() : std::numeric_limits<double>::quiet_NaN();
 }
 
 bool MachineLibraryDialog::axisContinuous(int row) const {
@@ -764,7 +769,7 @@ void MachineLibraryDialog::buildUi() {
             const bool continuous = axisContinuous(r);
             double min = continuous ? cellNumber(axes_, r, 1) : lastLimit(r, 1);
             double max = continuous ? cellNumber(axes_, r, 2) : lastLimit(r, 2);
-            if (!continuous && max <= min) {
+            if (!continuous && (std::isnan(min) || std::isnan(max))) {
                 min = -180.0;
                 max = 180.0;
             }
@@ -1011,7 +1016,10 @@ void MachineLibraryDialog::loadEditor(const Item& item) {
             const int row = axes_->rowCount();
             axes_->insertRow(row);
             axes_->setItem(row, 0, new QTableWidgetItem(qs(a.name)));
-            setAxisCells(row, a.name, a.min, a.max, a.maxRate * kPerMinute, a.continuous);
+            // A continuous axis read from a file has no limits to bring back when unticked.
+            constexpr double none = std::numeric_limits<double>::quiet_NaN();
+            setAxisCells(row, a.name, a.continuous ? none : a.min, a.continuous ? none : a.max,
+                         a.maxRate * kPerMinute, a.continuous);
         }
     }
     minRpm_->setValue(m.minSpindle * kPerMinute);

@@ -622,10 +622,10 @@ const FormatSpec& machineFormat() {
                 return;
             }
             for (Json& a : doc["axes"]) {
-                if (!a.is_object()) {
+                if (!a.is_object() || !a.contains("name") || !a["name"].is_string()) {
                     continue; // the schema refuses it
                 }
-                const std::string name = a.value("name", std::string());
+                const std::string name = a["name"].get<std::string>();
                 const bool rotary = name == "A" || name == "B" || name == "C";
                 if (rotary && a.contains("min") && a.contains("max") && a["min"].is_number() &&
                     a["max"].is_number() && a["min"].get<double>() <= -9999.0 &&
@@ -1278,6 +1278,19 @@ SolveResult solve(const Machine& machine, const toolpath::Toolpath& path) {
     return result;
 }
 
+std::optional<std::pair<double, double>> detail::wholeTurns(double lo, double hi, double min,
+                                                            double max) {
+    const double turn = 2.0 * kPi;
+    // Half the tolerance the check allows, so that a track turned here passes it.
+    const double tolerance = 0.5 * kRotaryLimitTolerance * kPi / 180.0;
+    const double least = std::ceil((min - tolerance - lo) / turn);
+    const double most = std::floor((max + tolerance - hi) / turn);
+    if (!(least <= most)) {
+        return std::nullopt;
+    }
+    return std::pair{least, most};
+}
+
 std::vector<std::string> detail::rotaryLimitErrors(const Machine& machine, std::string_view axes,
                                                    const IndexAngles& start,
                                                    const std::vector<IndexAngles>& angles) {
@@ -1298,7 +1311,7 @@ std::vector<std::string> detail::rotaryLimitErrors(const Machine& machine, std::
         for (std::size_t k = 0; k <= angles.size(); ++k) {
             const double v = value(k == 0 ? start : angles[k - 1]);
             const double beyond = std::max(v - a->max, a->min - v);
-            if (beyond > 1e-9 && beyond > worst) {
+            if (beyond > kRotaryLimitTolerance && beyond > worst) {
                 worst = beyond;
                 reached = v;
                 at = k;
@@ -1352,13 +1365,9 @@ void detail::applyLimits(const Machine& machine, SolveResult& result) {
                 lo = std::min(lo, value(q));
                 hi = std::max(hi, value(q));
             }
-            const double turn = 2.0 * kPi;
-            const int least =
-                static_cast<int>(std::ceil((a->min * kPi / 180.0 - lo) / turn - 1e-9));
-            const int most =
-                static_cast<int>(std::floor((a->max * kPi / 180.0 - hi) / turn + 1e-9));
-            if (least <= most && std::clamp(0, least, most) != 0) {
-                const double by = turn * std::clamp(0, least, most);
+            const auto turns = wholeTurns(lo, hi, a->min * kPi / 180.0, a->max * kPi / 180.0);
+            if (turns && std::clamp(0.0, turns->first, turns->second) != 0.0) {
+                const double by = 2.0 * kPi * std::clamp(0.0, turns->first, turns->second);
                 value(r.start) += by;
                 for (IndexAngles& q : r.angles) {
                     value(q) += by;
