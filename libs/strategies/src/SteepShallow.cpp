@@ -124,6 +124,7 @@ toolpath::Toolpath steepShallowFinish(const geom3d::Mesh& part, const SteepShall
             cp.bottomZ = p.bottomZ;
             cp.direction = p.direction;
             cp.boundary = steepZone;
+            cp.machiningBoundary = p.machiningBoundary;
             cp.leads = p.leads;
             toolpath::Toolpath steep = contourFinish(part, cp, sub);
             // Contour finishing comes down by rapid to just above each level it enters. Here
@@ -161,6 +162,7 @@ toolpath::Toolpath steepShallowFinish(const geom3d::Mesh& part, const SteepShall
         wp.bottomZ = p.bottomZ;
         wp.direction = p.direction;
         wp.boundary = steepZone;
+        wp.machiningBoundary = p.machiningBoundary;
         wp.leads = p.leads;
         return waterline(part, wp, sub);
     };
@@ -179,6 +181,7 @@ toolpath::Toolpath steepShallowFinish(const geom3d::Mesh& part, const SteepShall
         pp.zigzag = p.zigzag;
         pp.byArea = true; // the shallow areas one by one, not line by line across them
         pp.boundary = shallowZone;
+        pp.machiningBoundary = p.machiningBoundary;
         pp.leads = p.leads; // its own lead-in has no horizontal arc
         return parallelFinish(part, bounds.min.z(), pp, sub);
     };

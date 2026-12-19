@@ -5,6 +5,7 @@
 
 #include "ocam/document/Folders.hpp"
 #include "ocam/document/Formulas.hpp"
+#include "ocam/document/Inspection.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Snippets.hpp"
@@ -1609,6 +1610,9 @@ Json toJson(const Project& project) {
         if (!m.variableName.empty()) {
             model["variable_name"] = m.variableName; // DL-0126
         }
+        if (!m.formulas.empty()) {
+            model["formulas"] = m.formulas; // #345
+        }
         if (m.blank) {
             // Generated from these values (DL-0113); the file above is what they give.
             const DovetailTenon& t = m.blank->tenon;
@@ -1682,6 +1686,9 @@ Json toJson(const Project& project) {
         }
         doc["snippets"] = std::move(snippets);
     }
+    if (!project.inspection.empty()) {
+        doc["inspection"] = toJson(project.inspection);
+    }
     if (!project.sketches.empty()) {
         Json sketches = Json::array();
         for (const Sketch& s : project.sketches) {
@@ -1720,6 +1727,9 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
             e.sourcePath = m.value("source_path", "");
             e.sha256 = m.at("sha256").get<std::string>();
             e.variableName = m.value("variable_name", "");
+            if (m.contains("formulas")) {
+                e.formulas = m.at("formulas").get<std::map<std::string, std::string>>();
+            }
             if (m.contains("placement")) {
                 e.placement = frameFrom(m.at("placement"));
             }
@@ -1766,6 +1776,14 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         }
         for (const Json& s : doc.value("sketches", Json::array())) {
             p.sketches.push_back(sketchFromJson(s));
+        }
+        if (doc.contains("inspection")) {
+            try {
+                p.inspection = inspectionFromJson(doc.at("inspection"));
+            } catch (const Error& e) {
+                throw Error(ErrorCode::Parse,
+                            fmt::format("{} (inspection): {}", sourceName, e.what()));
+            }
         }
         for (const Json& v : doc.value("variables", Json::array())) {
             std::string name = v.at("name").get<std::string>();
@@ -1892,6 +1910,14 @@ ArchiveContents readArchive(std::string_view bytes, std::string_view sourceName)
         throw Error(ErrorCode::Parse, fmt::format("{}: archive has no project.json", sourceName));
     }
     return out;
+}
+
+Json shapeRefToJson(const ShapeRef& ref) {
+    return shapeRefJson(ref);
+}
+
+ShapeRef shapeRefFromJson(const Json& json) {
+    return shapeRefFrom(json);
 }
 
 } // namespace ocam::document

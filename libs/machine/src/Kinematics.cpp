@@ -13,6 +13,9 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
+#include <optional>
+#include <utility>
 
 namespace ocam::machine {
 namespace {
@@ -28,7 +31,8 @@ double degrees(double rad) {
     return rad * 180.0 / kPi;
 }
 
-/// Limits of a rotary axis [rad]; an axis the machine does not list is fixed at 0.
+/// Limits of a rotary axis [rad]; an axis the machine does not list is fixed at 0, and a
+/// continuous one has none.
 struct Range {
     double lo = 0.0;
     double hi = 0.0;
@@ -37,10 +41,18 @@ struct Range {
 
 Range rangeOf(const Machine& m, const char* name) {
     if (const Axis* a = m.axis(name)) {
+        if (a->continuous) {
+            constexpr double inf = std::numeric_limits<double>::infinity();
+            return {-inf, inf};
+        }
         return {a->min * kPi / 180.0, a->max * kPi / 180.0};
     }
     return {};
 }
+
+/// Without limits: how planRotary follows the rotating axis before it fits it in its limits.
+const Range kEndless{-std::numeric_limits<double>::infinity(),
+                     std::numeric_limits<double>::infinity()};
 
 /// The value r + 2 pi k within `range` nearest to `target`, if any.
 std::optional<double> unwrapNear(double r, double target, const Range& range) {
@@ -88,8 +100,11 @@ Vec3 toolAxis(const Machine& machine, const IndexAngles& angles) {
            (headRotation(machine, angles) * Vec3::UnitZ());
 }
 
-std::vector<IndexAngles> axisSolutions(const Machine& machine, const Vec3& axis,
-                                       const IndexAngles* near) {
+namespace {
+
+/// axisSolutions with the rotating axis within `rot` (its limits, or none).
+std::vector<IndexAngles> solutionsWithin(const Machine& machine, const Vec3& axis,
+                                         const IndexAngles* near, const Range& rot) {
     std::vector<IndexAngles> out;
     if (!machine.hasRotary()) {
         if ((axis.normalized() - Vec3::UnitZ()).norm() < 1e-9) {
@@ -106,7 +121,6 @@ std::vector<IndexAngles> axisSolutions(const Machine& machine, const Vec3& axis,
         }
         return v;
     }();
-    const Range rot = rangeOf(machine, names.back().c_str());
     const Range tilt = names.size() > 1 ? rangeOf(machine, names.front().c_str()) : Range{};
     const double target = near ? rotating(*near, k) : 0.0;
 
@@ -183,6 +197,71 @@ std::vector<IndexAngles> axisSolutions(const Machine& machine, const Vec3& axis,
     return out;
 }
 
+/// The numbers of whole turns, least to most, that bring the rotating axis's positions from
+/// `lo` to `hi` [rad] within the limits of `range`: none on a continuous axis; nullopt when no
+/// number of turns does.
+std::optional<std::pair<double, double>> turnsWithin(double lo, double hi, const Range& range) {
+    if (std::isinf(range.lo) || std::isinf(range.hi)) {
+        return std::pair{0.0, 0.0}; // continuous
+    }
+    return detail::wholeTurns(lo, hi, range.lo, range.hi);
+}
+
+/// Turns the rotating axis of `plan` by whole turns into `range` (#328). Each stretch between
+/// the clear rapids marked in `unwind` (where the table may turn whole turns, clear of the part)
+/// turns on its own: the first the fewest turns, each later one the turns that leave the table
+/// nearest where the stretch before it ended. False when a stretch fits in no number of turns;
+/// it is left as it is.
+bool fitTurns(RotaryPlan& plan, Kinematics k, const std::vector<char>& unwind, const Range& range) {
+    bool fits = true;
+    double before = 0.0; // where the stretch before ended
+    std::size_t begin = 0;
+    for (bool firstStretch = true;; firstStretch = false) {
+        // [begin, end) of plan.angles; the first stretch also holds the start.
+        std::size_t end = begin + (firstStretch ? 0 : 1);
+        while (end < plan.angles.size() && !(end < unwind.size() && unwind[end])) {
+            ++end;
+        }
+        double lo = firstStretch ? rotating(plan.start, k) : rotating(plan.angles[begin], k);
+        double hi = lo;
+        for (std::size_t i = begin; i < end; ++i) {
+            lo = std::min(lo, rotating(plan.angles[i], k));
+            hi = std::max(hi, rotating(plan.angles[i], k));
+        }
+        const auto turns = turnsWithin(lo, hi, range);
+        if (!turns) {
+            fits = false;
+        } else {
+            const auto [least, most] = *turns;
+            const double wanted =
+                firstStretch ? 0.0
+                             : std::round((before - rotating(plan.angles[begin], k)) / (2.0 * kPi));
+            const double by = 2.0 * kPi * std::clamp(wanted, least, most);
+            if (firstStretch) {
+                rotating(plan.start, k) += by;
+            }
+            for (std::size_t i = begin; i < end; ++i) {
+                rotating(plan.angles[i], k) += by;
+            }
+        }
+        before = end > 0 ? rotating(plan.angles[end - 1], k) : rotating(plan.start, k);
+        if (end >= plan.angles.size()) {
+            break;
+        }
+        begin = end;
+    }
+    return fits;
+}
+
+} // namespace
+
+std::vector<IndexAngles> axisSolutions(const Machine& machine, const Vec3& axis,
+                                       const IndexAngles* near) {
+    const std::string rotaries = machine.rotaryAxes();
+    const char rotatingName[2] = {rotaries.empty() ? '\0' : rotaries.back(), '\0'};
+    return solutionsWithin(machine, axis, near, rangeOf(machine, rotatingName));
+}
+
 Vec3 machinePosition(const Machine& machine, const IndexAngles& angles, const Vec3& tip,
                      double toolLength) {
     const Vec3 d = headRotation(machine, angles) * Vec3::UnitZ();
@@ -206,7 +285,10 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
     if (axisInTable.empty()) {
         return best;
     }
-    std::vector<IndexAngles> starts = axisSolutions(machine, axisInTable.front());
+    // The rotating axis is followed without limits, then turned by whole turns into them (#328):
+    // within them it would jump a turn in the middle of a cut instead.
+    std::vector<IndexAngles> starts =
+        solutionsWithin(machine, axisInTable.front(), nullptr, kEndless);
     if (starts.empty()) {
         best.errors.push_back(
             fmt::format("move 1: the tool axis ({:.4f}, {:.4f}, {:.4f}) cannot be reached within "
@@ -215,15 +297,47 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
         best.angles.assign(axisInTable.size(), IndexAngles{});
         return best;
     }
+    const auto nearest = [](const std::vector<IndexAngles>& sols, const IndexAngles& from) {
+        return *std::min_element(sols.begin(), sols.end(),
+                                 [&](const IndexAngles& x, const IndexAngles& y) {
+                                     return jointStep(from, x) < jointStep(from, y);
+                                 });
+    };
+    // At a clear rapid: whole turns back towards zero, the tool axis unchanged.
+    const auto unwound = [&](IndexAngles q) {
+        double& c = rotating(q, machine.kinematics);
+        c = std::remainder(c, 2.0 * kPi);
+        return q;
+    };
+    // Whether the stretch from move k, at `at`, up to the next clear rapid reaches every tool axis
+    // and fits the rotating axis's limits by whole turns.
+    const auto stretchFits = [&](std::size_t k, const IndexAngles& at) {
+        double lo = rotating(at, machine.kinematics);
+        double hi = lo;
+        IndexAngles p = at;
+        for (std::size_t j = k + 1; j < axisInTable.size() && !(j < unwind.size() && unwind[j]);
+             ++j) {
+            const std::vector<IndexAngles> sols =
+                solutionsWithin(machine, axisInTable[j], &p, kEndless);
+            if (sols.empty()) {
+                return false;
+            }
+            p = nearest(sols, p);
+            lo = std::min(lo, rotating(p, machine.kinematics));
+            hi = std::max(hi, rotating(p, machine.kinematics));
+        }
+        return turnsWithin(lo, hi, rot).has_value();
+    };
     double bestTravel = std::numeric_limits<double>::infinity();
+    bool bestFits = false;
     bool first = true;
     for (const IndexAngles& start : starts) {
         RotaryPlan plan;
         plan.start = start;
         IndexAngles prev = start;
-        double travel = 0.0;
         for (std::size_t k = 0; k < axisInTable.size(); ++k) {
-            const std::vector<IndexAngles> sols = axisSolutions(machine, axisInTable[k], &prev);
+            const std::vector<IndexAngles> sols =
+                solutionsWithin(machine, axisInTable[k], &prev, kEndless);
             if (sols.empty()) {
                 if (plan.errors.size() < 5) {
                     plan.errors.push_back(fmt::format(
@@ -234,31 +348,57 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
                 plan.angles.push_back(prev);
                 continue;
             }
-            IndexAngles next = *std::min_element(sols.begin(), sols.end(),
-                                                 [&](const IndexAngles& x, const IndexAngles& y) {
-                                                     return jointStep(prev, x) < jointStep(prev, y);
-                                                 });
+            IndexAngles next;
             if (k < unwind.size() && unwind[k]) {
-                // Clear of the part: whole turns back towards zero, the tool axis unchanged.
-                double& c = rotating(next, machine.kinematics);
-                while (c > kPi + 1e-9 && rot.contains(c - 2.0 * kPi)) {
-                    c -= 2.0 * kPi;
+                // Clear of the part the table may change branch and turn whole turns back: the
+                // nearest branch of those after which the stretch up to the next clear rapid fits
+                // the rotating axis's limits by whole turns, else the nearest (#328). Nearest as
+                // solved, before the whole turns back.
+                bool chosen = false;
+                bool chosenFits = false;
+                double chosenStep = 0.0;
+                for (const IndexAngles& sol : sols) {
+                    const IndexAngles back = unwound(sol);
+                    const bool solFits = stretchFits(k, back);
+                    const double step = jointStep(prev, sol);
+                    if (!chosen || (solFits && !chosenFits) ||
+                        (solFits == chosenFits && step < chosenStep)) {
+                        next = back;
+                        chosen = true;
+                        chosenFits = solFits;
+                        chosenStep = step;
+                    }
                 }
-                while (c < -kPi - 1e-9 && rot.contains(c + 2.0 * kPi)) {
-                    c += 2.0 * kPi;
-                }
+            } else {
+                next = nearest(sols, prev);
             }
-            travel += jointStep(prev, next);
             plan.angles.push_back(next);
             prev = next;
         }
-        const bool better =
-            first || plan.errors.size() < best.errors.size() ||
-            (plan.errors.size() == best.errors.size() && travel < bestTravel - 1e-9);
+        // Whole turns that bring the rotating axis within its limits, if any do.
+        const bool fits = fitTurns(plan, machine.kinematics, unwind, rot);
+        // The rotary travel of the track as it is posted: after the whole turns.
+        double travel = 0.0;
+        for (std::size_t k = 0; k < plan.angles.size(); ++k) {
+            travel += jointStep(k == 0 ? plan.start : plan.angles[k - 1], plan.angles[k]);
+        }
+        const bool better = first || plan.errors.size() < best.errors.size() ||
+                            (plan.errors.size() == best.errors.size() &&
+                             (fits != bestFits ? fits : travel < bestTravel - 1e-9));
         if (better) {
             best = std::move(plan);
             bestTravel = travel;
+            bestFits = fits;
             first = false;
+        }
+    }
+    if (best.errors.empty() && !bestFits) {
+        best.errors = detail::rotaryLimitErrors(machine, rotaries, best.start, best.angles);
+        if (best.errors.empty() && !machine.axis(rotatingName)) {
+            // The machine does not list the axis: it stays at 0.
+            best.errors.push_back(
+                fmt::format("the toolpath turns {} and the machine has no {} axis", rotatingName,
+                            rotatingName));
         }
     }
     return best;
@@ -449,6 +589,69 @@ SolveResult solveLiveWrap(const Machine& machine, const toolpath::Toolpath& path
     return result;
 }
 
+/// The points of an arc along which to follow C (polar interpolation, #328): its samples and,
+/// in order along it, the points between them where C can turn back. In any plane, where the arc
+/// is furthest along X or Y (a quarter turn of its own), which is where C turns back on an arc in
+/// ZX or YZ: there the tool moves along a line in XY. In XY, also where the line from the
+/// spindle's axis touches a circle that leaves the axis out.
+std::vector<Vec3> polarArcPoints(const Vec3& from, const toolpath::Move& arc, double tolerance) {
+    const std::vector<Vec3> samples = toolpath::sampleArc(from, arc, tolerance);
+    const Vec2 c = toolpath::planeCoords(arc.center, arc.plane);
+    const Vec2 s = toolpath::planeCoords(from, arc.plane) - c;
+    const double r = s.norm();
+    const double sweep = toolpath::arcSweep(from, arc);
+    if (samples.size() < 2 || r < 1e-12 || std::abs(sweep) < 1e-12) {
+        return samples;
+    }
+    const double a0 = std::atan2(s.y(), s.x());
+    std::vector<double> turnsBack{0.0, 0.5 * kPi, kPi, 1.5 * kPi};
+    if (arc.plane == toolpath::ArcPlane::XY && c.norm() > r) {
+        const double towards = std::atan2(-c.y(), -c.x()); // from the centre to the axis
+        const double half = std::acos(r / c.norm());
+        turnsBack.push_back(towards + half);
+        turnsBack.push_back(towards - half);
+    }
+    // Positions along the arc, 0 to 1: the samples evenly, then the points where C turns back.
+    std::vector<std::pair<double, Vec3>> along;
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        along.emplace_back(static_cast<double>(i) / static_cast<double>(samples.size() - 1),
+                           samples[i]);
+    }
+    const double n0 = toolpath::planeNormal(from, arc.plane);
+    const double n1 = toolpath::planeNormal(arc.end, arc.plane);
+    for (const double a : turnsBack) {
+        double turn = sweep > 0.0 ? a - a0 : a0 - a;
+        turn -= 2.0 * kPi * std::floor(turn / (2.0 * kPi));
+        if (turn <= std::abs(sweep)) {
+            const double t = turn / std::abs(sweep);
+            along.emplace_back(t, toolpath::fromPlaneCoords(c + r * Vec2(std::cos(a), std::sin(a)),
+                                                            n0 + (n1 - n0) * t, arc.plane));
+        }
+    }
+    std::stable_sort(along.begin(), along.end(),
+                     [](const auto& p, const auto& q) { return p.first < q.first; });
+    std::vector<Vec3> points;
+    points.reserve(along.size());
+    for (const auto& [t, p] : along) {
+        points.push_back(p);
+    }
+    return points;
+}
+
+/// The way C turns along an arc in XY whose circle encloses the spindle's axis: always the arc's
+/// own way, +1 counterclockwise and -1 clockwise; 0 for any other arc (#328).
+int enclosingArcTurn(const Vec3& from, const toolpath::Move& arc) {
+    if (arc.plane != toolpath::ArcPlane::XY) {
+        return 0;
+    }
+    const Vec2 c = arc.center.head<2>();
+    if (!(c.norm() < (from.head<2>() - c).norm())) {
+        return 0;
+    }
+    const double sweep = toolpath::arcSweep(from, arc);
+    return sweep > 0.0 ? 1 : sweep < 0.0 ? -1 : 0;
+}
+
 /// A live tool on the part's face by polar interpolation (DL-0066): rapids in X and C, with the
 /// control's polar mode off, and feed moves in the WCS's X and Y for the control to turn into X and
 /// C. A helix becomes lines, as controls differ on moving Z with an arc in that mode.
@@ -461,35 +664,64 @@ SolveResult solveLivePolar(const Machine& machine, const toolpath::Toolpath& pat
     RotaryMotion motion;
     motion.axes = "C";
     motion.tcp = false;
-    double c = 0.0;
+    // A limited C goes the shortest way from each position to the next, as the control turns it,
+    // and is checked against its limits (#328); a continuous one stays within a turn.
+    const Axis* cAxis = machine.axis("C");
+    const bool limitedC = cAxis && !cAxis->continuous;
+    double turned = 0.0; // where C is, unwrapped
+    double c = 0.0;      // C in the program: at the start and on each rapid
+    const auto turnTo = [&](const Vec3& p) {
+        if (p.head<2>().norm() > 1e-9) {
+            turned += std::remainder(std::atan2(p.y(), p.x()) - turned, 2.0 * kPi);
+        }
+    };
     const auto angles = [&] {
         IndexAngles q;
-        q.c = c < 0.0 ? c + 2.0 * kPi : c;
+        q.c = limitedC ? c : c - 2.0 * kPi * std::floor(c / (2.0 * kPi));
         return q;
     };
     const auto polarOf = [&](const Vec3& p) {
-        const double r = p.head<2>().norm();
-        if (r > 1e-9) {
-            c = std::atan2(p.y(), p.x());
-        }
-        return Vec3(r, 0.0, p.z());
+        turnTo(p);
+        c = turned;
+        return Vec3(p.head<2>().norm(), 0.0, p.z());
     };
     out.start = polarOf(src.start);
     motion.start = angles();
-    const auto add = [&](toolpath::Move m) {
+    // Each move's least and most C: in polar mode the control turns C along the feeds too.
+    std::vector<std::pair<double, double>> sweep;
+    const auto add = [&](toolpath::Move m, const Vec3& from) {
+        double lo = turned;
+        double hi = turned;
+        if (m.kind == toolpath::MoveKind::Rapid) {
+            m.end = polarOf(m.end);
+        } else if (m.kind != toolpath::MoveKind::Dwell) {
+            const std::vector<Vec3> points =
+                m.isArc() ? polarArcPoints(from, m, tolerance) : std::vector<Vec3>{m.end};
+            // Round the spindle's axis C turns the arc's way, though a step between two samples
+            // would be shorter the other way.
+            const int way = m.isArc() ? enclosingArcTurn(from, m) : 0;
+            for (const Vec3& p : points) {
+                const double before = turned;
+                turnTo(p);
+                if (way != 0 && (turned - before) * way < -1e-12) {
+                    turned += 2.0 * kPi * way;
+                }
+                lo = std::min(lo, turned);
+                hi = std::max(hi, turned);
+            }
+        }
+        lo = std::min(lo, turned);
+        hi = std::max(hi, turned);
         const IndexAngles q = angles();
         m.axis = Vec3(std::cos(q.c), std::sin(q.c), 0.0);
         out.moves.push_back(m);
         motion.angles.push_back(q);
+        sweep.emplace_back(lo, hi);
     };
     Vec3 pos = src.start;
     for (const toolpath::Move& m : src.moves) {
-        if (m.kind == toolpath::MoveKind::Rapid) {
-            toolpath::Move rapid = m;
-            rapid.end = polarOf(m.end);
-            add(rapid);
-        } else if (m.isArc() && std::abs(toolpath::planeNormal(m.end, m.plane) -
-                                         toolpath::planeNormal(pos, m.plane)) > 1e-9) {
+        if (m.isArc() && std::abs(toolpath::planeNormal(m.end, m.plane) -
+                                  toolpath::planeNormal(pos, m.plane)) > 1e-9) {
             const std::vector<Vec3> points = toolpath::sampleArc(pos, m, tolerance);
             for (std::size_t k = 1; k < points.size(); ++k) {
                 toolpath::Move line = m;
@@ -497,10 +729,10 @@ SolveResult solveLivePolar(const Machine& machine, const toolpath::Toolpath& pat
                 line.plane = toolpath::ArcPlane::XY;
                 line.center = Vec3::Zero();
                 line.end = points[k];
-                add(line);
+                add(line, points[k - 1]);
             }
         } else {
-            add(m);
+            add(m, pos);
         }
         if (m.kind != toolpath::MoveKind::Dwell) {
             pos = m.end;
@@ -518,6 +750,31 @@ SolveResult solveLivePolar(const Machine& machine, const toolpath::Toolpath& pat
     detail::applyLimits(machine, limits);
     result.errors = limits.errors;
     result.warnings = limits.warnings;
+    if (limitedC) {
+        // The fewest whole turns that keep all C turns within its limits; then each move's C
+        // furthest beyond them, if any is, refuses it.
+        double lo = motion.start.c;
+        double hi = lo;
+        for (const auto& [least, most] : sweep) {
+            lo = std::min(lo, least);
+            hi = std::max(hi, most);
+        }
+        const double min = cAxis->min * kPi / 180.0;
+        const double max = cAxis->max * kPi / 180.0;
+        const auto turns = detail::wholeTurns(lo, hi, min, max);
+        const double by = turns ? 2.0 * kPi * std::clamp(0.0, turns->first, turns->second) : 0.0;
+        motion.start.c += by;
+        std::vector<IndexAngles> reached(motion.angles.size());
+        for (std::size_t i = 0; i < motion.angles.size(); ++i) {
+            motion.angles[i].c += by;
+            const double least = sweep[i].first + by;
+            const double most = sweep[i].second + by;
+            reached[i].c = most - max > min - least ? most : least;
+        }
+        for (std::string& e : detail::rotaryLimitErrors(machine, "C", motion.start, reached)) {
+            result.errors.push_back(std::move(e));
+        }
+    }
     result.path = std::move(out);
     result.rotary = std::move(motion);
     return result;

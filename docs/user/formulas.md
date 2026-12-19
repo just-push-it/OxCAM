@@ -11,14 +11,18 @@ it.
 - **An operation's fields:** its strategy's numeric parameters, on whichever tab they are; the
   cutting values it sets for itself, such as its speeds, feeds and step down (with a tool and a
   cutting preset); the offsets of its heights; and the offsets of its front and back limits, on
-  the operations that have them.
+  the operations that have them. **Tilt**, **Lean** and **Spin** on the Orientation tab take a
+  formula too, as do **Extend start** and **Extend end** in an open contour's settings.
   [Other fields that take a formula](#other-fields-that-take-a-formula) lists the ones that are
   not strategy parameters.
 - **A setup's fields:** the stock's sizes, offsets and position, the WCS origin's offsets, the
-  fixture clearance, the workholding's jaw opening, shift, stop offset and grip depth, the
-  lathe's tailstock and steady rest, the turret's stickouts and tips, and a pattern folder's
-  counts, spacings, angle and centre. [Setup variables](#setup-variables) lists the fields a
-  setup can have by their names.
+  fixture clearance, the lathe's tailstock and steady rest, the turret's stickouts and tips, and
+  a pattern folder's counts, spacings, angle and centre. In the workholding dialog, the jaw
+  opening, shift, stop offset, grip depth, the soft jaws' bore and a member's travel take one.
+  In Place on machine, the offsets and rotations do. [Setup variables](#setup-variables) lists
+  the fields a setup can have by their names.
+- **A model's position and rotation**, on the model's page. [Model fields](#model-fields) lists
+  them.
 - **A project variable's value**, on the project's page: see
   [Project variables](#project-variables).
 - **A cutting preset's fields** in the [tool library](tool-library.md#cutting-presets):
@@ -36,6 +40,7 @@ What a formula can use depends on where its field is:
 | Field | Variables |
 |---|---|
 | A project variable's value | The other project variables, the [project's part and its models](#the-part-and-the-models-in-the-project) |
+| A model's position or rotation | The project variables, the [project's part and its models](#the-part-and-the-models-in-the-project) |
 | A setup's field | The setup's fields by name, the [part in the setup](#the-part-in-a-setup), the models, the project variables |
 | An operation's field | The tool's, the cutting values, its strategy's parameters, and all a setup's field can use, of its setup |
 | A cutting preset's field | The tool's |
@@ -59,6 +64,9 @@ To remove a formula, type a number in its place. The number becomes the field's 
 Some fields are one value shown two ways, and a value has one formula. **Cutting speed** and
 **Spindle speed** are one value, and **Feed per tooth**, **Feed per revolution** and **Feed
 rate** are another: a formula in one of them removes the formula of the others.
+
+In an open contour's settings, the workholding dialog and Place on machine, a formula you enter
+takes effect when you press **OK** or **Done**, like a typed number. **Cancel** discards it.
 
 ### When a formula cannot be worked out
 

@@ -31,6 +31,7 @@ class QVBoxLayout;
 namespace ocam::gui {
 
 class OcctView;
+class UnitSpinBox;
 
 namespace test {
 class WorkholdingSetupDialogProbe;
@@ -65,6 +66,10 @@ private:
     /// Changes the setup's workholding in the snapshot, then rebuilds; false when refused (said).
     bool place(const std::string& label,
                const std::function<void(document::SetupWorkholding&)>& change);
+    /// Lets `box` take the formula of the setup's field `key` (DL-0126, #345), set in the snapshot;
+    /// `prepare` makes a field the setup has not yet (setupFieldFormula).
+    void takeFormula(UnitSpinBox* box, const std::string& key,
+                     std::function<void(document::Setup&)> prepare = {});
     /// Changes the soft jaws' bore. The project file needs its depth and clamping diameter (and a
     /// typed diameter) more than 0, so until they are the bore is kept here (softDraft_), shown in
     /// the fields, and the setup has none.

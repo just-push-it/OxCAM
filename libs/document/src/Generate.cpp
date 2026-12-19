@@ -3651,6 +3651,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             if (limit.centres) {
                 pp.boundary =
                     rest ? geom2d::intersect(pp.boundary, *limit.centres, clip) : *limit.centres;
+                pp.machiningBoundary = *limit.centres;
             }
             if ((rest || limit.centres) && pp.boundary.empty()) {
                 tp = strategies::beginToolpath(cutCtx, "parallel3d", pb.center().head<2>());
@@ -3711,6 +3712,9 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 if (boundary) {
                     pp.boundary = *boundary;
                 }
+                if (limit.centres) {
+                    pp.machiningBoundary = *limit.centres;
+                }
                 tp = strategies::pencilFinish(part, pp, cutCtx);
             } else {
                 strategies::SteepShallowParams sp =
@@ -3719,6 +3723,9 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 sp.bottomZ = hv.bottom.value_or(bottom);
                 if (boundary) {
                     sp.boundary = *boundary;
+                }
+                if (limit.centres) {
+                    sp.machiningBoundary = *limit.centres;
                 }
                 tp = strategies::steepShallowFinish(part, sp, cutCtx);
             }
@@ -3746,6 +3753,9 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 if (boundary) {
                     cp.boundary = *boundary;
                 }
+                if (limit.centres) {
+                    cp.machiningBoundary = *limit.centres;
+                }
                 tp = strategies::contourFinish(part, cp, cutCtx);
             }
         } else {
@@ -3754,6 +3764,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             wp.bottomZ = hv.bottom.value_or(pb.min.z());
             if (limit.centres) {
                 wp.boundary = *limit.centres;
+                wp.machiningBoundary = *limit.centres;
             }
             if (onFaces) {
                 wp.topZ = hv.top.value_or(limit.surface.mesh.bounds().max.z());
@@ -5451,6 +5462,12 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     }
     for (const Setup& in : subset.setups) {
         for (const auto& [key, text] : in.formulas) {
+            texts.push_back(&text);
+        }
+    }
+    // And the models' placements' (#345).
+    for (const ModelEntry& m : subset.models) {
+        for (const auto& [key, text] : m.formulas) {
             texts.push_back(&text);
         }
     }

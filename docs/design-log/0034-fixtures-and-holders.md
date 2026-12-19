@@ -321,4 +321,4 @@ roughing in a vise 62.3 s both, the strategy's vise jaw 14.1 s to 13.8 s. Tests:
 within `tolerance (1 + 1 / tan(a / 2))`) and `AvoidanceTest.cpp` (a step in two blocks' outline,
 and a 30-degree spike on a block, moved across a cell at the 0.1, 0.25 and 0.5 mm grids, every
 place the tool would touch kept out).
-`kToolpathRevision` 52.
+`kToolpathRevision` 53.

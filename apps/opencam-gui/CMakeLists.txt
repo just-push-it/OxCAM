@@ -22,12 +22,18 @@ add_library(oxcam_gui_lib STATIC
     Commands.hpp
     CuttingPresetDialog.cpp
     CuttingPresetDialog.hpp
+    FieldFormulas.cpp
+    FieldFormulas.hpp
     FoldSection.cpp
     FoldSection.hpp
     HolderImportDialog.cpp
     HolderImportDialog.hpp
     ImportReportDialog.cpp
     ImportReportDialog.hpp
+    InspectionPartDialog.cpp
+    InspectionPartDialog.hpp
+    InspectionReport.cpp
+    InspectionReport.hpp
     LatheFittingsDialog.cpp
     LatheFittingsDialog.hpp
     MachineLibrary.cpp
@@ -49,6 +55,8 @@ add_library(oxcam_gui_lib STATIC
     ParamEditors.hpp
     PartTable.cpp
     PartTable.hpp
+    PdfReport.cpp
+    PdfReport.hpp
     PostChoices.cpp
     PostChoices.hpp
     PostDialog.cpp
@@ -72,6 +80,7 @@ add_library(oxcam_gui_lib STATIC
     PropertyPanelGeometry.cpp
     PropertyPanelHeights.cpp
     PropertyPanelInsert.cpp
+    PropertyPanelInspection.cpp
     PropertyPanelInternal.hpp
     PropertyPanelOperation.cpp
     PropertyPanelProject.cpp

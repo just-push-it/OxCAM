@@ -573,6 +573,7 @@ toolpath::Toolpath pencilFinish(const geom3d::Mesh& part, const PencilParams& p,
     // fits the larger arc.
     detail::FinishLeadFitter leads(detail::finishLeadSizes(p.leads, 2.0 * r, false), tipAt, 1e-6,
                                    0.5 * h);
+    leads.containTo(p.machiningBoundary, std::max(tol, 1e-3));
     std::optional<detail::LeadEnd> exitAt; // the pass just cut, until its next move is known
     const auto leave = [&] {
         if (exitAt) {
