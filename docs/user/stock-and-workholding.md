@@ -244,6 +244,10 @@ When the library's copy changes after the project took it, the setup page says "
 A dovetail fixture shows **Tenon** in place of **Jaw position**: **The holding's tenon width**, or
 **A tenon width of** with a typed **Tenon width**, the tenon's width at its shoulder.
 
+If a dovetail holds the stock more than 0.01 mm off the fixture's centre (on a 4th axis, off
+the rotary axis that turns it), the setup page gives the offset in mm. See
+[Which flank locates](#which-flank-locates).
+
 Members that do not close on the stock (a clamp that moves on its own) get a **travel** row each:
 where the member stands, from where it is modelled.
 
@@ -298,7 +302,7 @@ The editor's fields:
 | **Name**, **Description** | What the lists show. |
 | **Kind** | **Standard vise**, **Self-centring vise**, **Dovetail fixture**, **Plate or custom seat**, **Chuck**, **Collet chuck** or **Something else, set up by hand**. It decides which settings the editor shows and changes nothing a setup computes. |
 | **Set up with the wizard...** | Sets up the jaws, their motion and where the stock sits from a few questions (below). |
-| **What holds the stock** | The faces of the kind, each with a list of datums and a **Pick** button to click it on the model. A vise has its two jaw faces and **Jaw tops**; a dovetail **Flank A**, **Flank B** and **Seat**; a plate **Seat face**, **Stock's X along** and **Stock point**; a chuck **Axis**, **Gripping face** and **Jaw front**; a collet **Bore axis**, **Bore face** and **Front**. |
+| **What holds the stock** | The faces of the kind, each with a list of datums and a **Pick** button to click it on the model. A vise has its two jaw faces and **Jaw tops**; a dovetail **Flank A**, **Flank B**, **Seat** and **Centre**; a plate **Seat face**, **Stock's X along** and **Stock point**; a chuck **Axis**, **Gripping face** and **Jaw front**; a collet **Bore axis**, **Bore face** and **Front**. |
 | **Opening range** (**Diameters gripped** for a chuck or collet) | The smallest and largest opening the jaws take. |
 | **Grip depth** | How far the stock reaches below the jaw tops. A setup can change it. |
 | **Model axis up** | The axis of the STEP model that points up, out of the fixture towards the spindle. It is the model's axis: a vise drawn Y-up in its CAD system is **Model +Y**. **Pick** takes it from a face whose outward normal points up (the jaw tops), or from a straight edge or round face along up. **Flip** reverses it. |
@@ -309,7 +313,7 @@ exact direction or take the nearest axis. If up does not agree with the jaw tops
 a setup would hold the stock on its side, and **Use the jaw tops' direction** corrects it.
 
 A dovetail fixture has a **Tenon** box in place of the opening: **Width** (0 shows **As
-modelled**, between the flanks as they are modelled), **Depth** (0 shows **To the floor**, down to
+modelled**, between the flanks as they are modelled), **Fixed flank**, **Depth** (0 shows **To the floor**, down to
 the fixture's floor less the floor clearance) and **Floor clearance**. **Locating pins** lists one
 row per round pin, with its place **Along** and **Across** the dovetail and the side its slot
 opens to. **Pick pins** takes them from the model, **Add by position** adds a row to type, and
@@ -346,10 +350,33 @@ The other kinds ask for their own faces:
 | Kind | What the wizard asks |
 |---|---|
 | **Self-centring vise** | Each jaw's parts and clamping face, and the top of the jaws. Both jaws move together and keep the stock centred. |
-| **Dovetail fixture** | Both flanks, the seat the stock's shoulder sits on, and each locating pin. The tenon is made to the flanks as modelled. **Tenon depth** at 0 goes down to the fixture's floor less **Floor clearance** (0.5 mm by default); **Slot width** at 0 is the thickest pin's diameter. **Stock is cut to** shows the tenon and slots that result. |
+| **Dovetail fixture** | Both flanks, the seat the stock's shoulder sits on, each locating pin and, if it has one, the fixture's centre (a bore, a pin or the mount circle). The tenon is made to the flanks as modelled. **Tenon depth** at 0 goes down to the fixture's floor less **Floor clearance** (0.5 mm by default); **Slot width** at 0 is the thickest pin's diameter. **Fixed flank** says which flank locates the stock (see [Which flank locates](#which-flank-locates)). **Stock is cut to** shows the tenon and slots that result. |
 | **Plate or custom fixture** | The face the stock sits on and, optionally, an edge the stock's X runs along. Then **The stock's point on the face**: its bottom centre or one of its bottom corners. |
 | **Chuck** | Every jaw, a round face on the chuck's axis, one jaw's gripping face and the front of the jaws, then the back of the chuck, the face it mounts by (**Skip** uses the centre of its back). Its range is **Diameters gripped**, and it has a **Grip length**. |
 | **Collet or collet chuck** | The collet's bore and its front, then its back as for a chuck. |
+
+
+### Which flank locates
+
+A dovetail's **Fixed flank** is set in the wizard and in the fixture's **Tenon** box:
+
+- **Self-centring**: both flanks move, and the stock's middle is midway between them. Fixtures
+  set up before this setting existed are self-centring.
+- **Flank A** or **Flank B**: that flank stays put and the tenon rests on it, while the other
+  flank closes onto the tenon. The stock's middle is half the tenon's width from the fixed flank,
+  wherever the other flank is modelled. The other flank must open at least as wide as the tenon.
+
+One-piece fixtures are often modelled with the clamp flank a little open, and self-centring then
+puts the stock off-centre. Set the flank that does not move as the fixed flank.
+
+A dovetail can also have a **Centre**, the round face it is centred on: a bore, a pin or the
+mount circle. Pick it in the wizard or in the fixture's **What holds the stock** box. A fixture
+on a 4th axis's faceplate uses its mount axis when no centre is picked. With a fixed flank and a
+centre, the tenon width defaults to twice the fixed flank's distance from the centre at the
+shoulder, which puts the stock's middle on the centre. A typed width overrides it.
+
+When the stock's middle is off the centre, the wizard's result and the setup page give the
+offset in mm.
 
 ### Setting up a workholding by hand
 

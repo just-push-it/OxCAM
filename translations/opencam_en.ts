@@ -1097,6 +1097,14 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Smallest path radius</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tightest turn of the tool&apos;s centre at depth, at most half the tool radius; 0 = no limit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Largest engagement angle</source>
         <translation type="unfinished"></translation>
     </message>
@@ -14636,7 +14644,19 @@ It cannot be evaluated: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Self-centring</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Flank B</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fixed flank</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Centre</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -14665,6 +14685,10 @@ It cannot be evaluated: %2</source>
     </message>
     <message>
         <source>(the fixture&apos;s X)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(none)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -14700,6 +14724,10 @@ It cannot be evaluated: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source> The stock&apos;s middle is %1 mm off the centre.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Choose what kind of workholding this is, to see its settings.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -14721,6 +14749,10 @@ It cannot be evaluated: %2</source>
     </message>
     <message>
         <source>The axis is a round face&apos;s or a circular edge&apos;s: click one.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The centre is a round face&apos;s or a circular edge&apos;s: click one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -15669,6 +15701,22 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Self-centring</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Flank A</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Flank B</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fixed flank</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>What the stock is prepared to: the tenon between the flanks as modelled, and a slot for each locating pin, round about the pin and open through the nearer side of the stock</source>
         <translation type="unfinished"></translation>
     </message>
@@ -15869,6 +15917,18 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Click the fixture&apos;s centre</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A bore, a pin or the mount circle the fixture is centred on. Skip when it has none: on a rotary mount its mount axis is its centre.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click a round face or a circular edge.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Click the round side of a pin (a cylinder).</source>
         <translation type="unfinished"></translation>
     </message>
@@ -15898,6 +15958,10 @@ Keep this exact direction as up? No takes %4.</source>
     </message>
     <message>
         <source>. Slots for the pins, %1 mm wide and as deep as the tenon: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>. The stock&apos;s middle is %1 mm off the centre</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

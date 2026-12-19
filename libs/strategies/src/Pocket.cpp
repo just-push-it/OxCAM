@@ -1357,6 +1357,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         in.helixRadius = zp.helixRadius;
         in.minHelixRadius = zp.minHelixRadius;
         in.leadRadius = zp.leadRadius;
+        in.minPathRadius = zp.minPathRadius;
         in.maxEngagement = zp.maxEngagement;
         in.wallPass = zp.wallPass;
         in.minPieceArea = zp.minPieceArea;

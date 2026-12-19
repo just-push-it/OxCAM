@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -79,6 +80,25 @@ TEST_CASE("version 2 workholding templates open", "[document][io][legacy]") {
     CHECK(dovetail.workholding.validate().empty());
     REQUIRE(dovetail.workholding.holdings.size() == 1);
     CHECK(dovetail.workholding.holdings.front().kind == HoldingKind::Dovetail);
+}
+
+TEST_CASE("version 4 workholding templates open", "[document][io][legacy]") {
+    // The version 2 dovetail as version 4 has it (its kind and two locating slots), made for
+    // #338 before version 5 added a fixed flank and a centre; never regenerate it.
+    const auto dir = std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/workholding-v4";
+    const WorkholdingPackage dovetail = loadWorkholdingFile(dir / "dovetail.ocamhold");
+    CHECK(dovetail.workholding.validate().empty());
+    REQUIRE(dovetail.workholding.holdings.size() == 1);
+    const StockHolding& h = dovetail.workholding.holdings.front();
+    CHECK(h.kind == HoldingKind::Dovetail);
+    CHECK(h.slotOffsets == std::vector<double>{-20.0, 20.0});
+    // Self-centring, with no centre: the tenon's middle between the flanks, as before.
+    CHECK(h.fixedFlank == FixedFlank::None);
+    CHECK(h.centre.empty());
+    const Json written = toJson(dovetail.workholding);
+    CHECK(written.at("version") == kWorkholdingVersion);
+    CHECK_FALSE(written.at("holdings").at(0).contains("fixed_flank"));
+    CHECK_FALSE(written.at("holdings").at(0).contains("centre"));
 }
 
 TEST_CASE("an OpenCAM tool library and machine load", "[document][io][legacy]") {
