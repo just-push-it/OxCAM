@@ -30,7 +30,7 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Overrun past edge"),
     QT_TRANSLATE_NOOP("Strategies", "How far the tool edge travels past the stock outline, so the edges are faced cleanly"),
     QT_TRANSLATE_NOOP("Strategies", "Collisions"),
-    QT_TRANSLATE_NOOP("Strategies", "Collision detection: what is done where the tool, its shank or its holder would come within the setup's fixture clearance of the fixtures or workholding, or the shank or holder within the holder gap of the part. Avoid / trim: 3-axis toolpaths leave those stretches out and lift over; multi-axis and wrapped toolpaths keep the places, shown on the operation, and a contact is not posted. Fail: any such place refuses the toolpath, naming it. Disabled: nothing is checked. The stock left by earlier operations is not checked against the holder: the simulation checks it"),
+    QT_TRANSLATE_NOOP("Strategies", "Collision detection: what OxCAM does where the tool, its shank or its holder would come within the setup's fixture clearance of the fixtures or workholding, or the shank or holder within the holder gap of the part. Avoid / trim: 3-axis toolpaths leave those stretches out and lift over them; multi-axis and wrapped toolpaths keep those places and show them on the operation, and an operation with a contact is not posted. Fail: refuses the toolpath at any such place and names it. Disabled: checks nothing. The holder is not checked against the stock that earlier operations left; the simulation checks that"),
     QT_TRANSLATE_NOOP("Strategies", "Disabled"),
     QT_TRANSLATE_NOOP("Strategies", "Avoid / trim"),
     QT_TRANSLATE_NOOP("Strategies", "Fail"),

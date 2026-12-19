@@ -322,14 +322,14 @@ std::vector<ParamDef> collisionParams() {
         on(ParamPlace::Heights,
            choice(key, "Collisions",
                   {{"disabled", "Disabled"}, {"avoid", "Avoid / trim"}, {"fail", "Fail"}}, "avoid",
-                  "Collision detection: what is done where the tool, its shank or its holder "
-                  "would come within the setup's fixture clearance of the fixtures or "
-                  "workholding, or the shank or holder within the holder gap of the part. Avoid "
-                  "/ trim: 3-axis toolpaths leave those stretches out and lift over; multi-axis "
-                  "and wrapped toolpaths keep the places, shown on the operation, and a contact "
-                  "is not posted. Fail: any such place refuses the toolpath, naming it. "
-                  "Disabled: nothing is checked. The stock left by earlier operations is not "
-                  "checked against the holder: the simulation checks it")),
+                  "Collision detection: what OxCAM does where the tool, its shank or its holder "
+                  "would come within the setup's fixture clearance of the fixtures or workholding, "
+                  "or the shank or holder within the holder gap of the part. Avoid / trim: 3-axis "
+                  "toolpaths leave those stretches out and lift over them; multi-axis and wrapped "
+                  "toolpaths keep those places and show them on the operation, and an operation "
+                  "with a contact is not posted. Fail: refuses the toolpath at any such place and "
+                  "names it. Disabled: checks nothing. The holder is not checked against the stock "
+                  "that earlier operations left; the simulation checks that")),
         on(ParamPlace::Heights,
            when(length(std::string(kHolderClearanceKey), "Holder gap", 1.0, 0.0, 50.0,
                        "The closest the tool's shank (where it is wider than the cutting part) "
