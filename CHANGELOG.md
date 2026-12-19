@@ -153,6 +153,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Snippet Library: no intro text and no "For one machine or control" option** (#357). The
+  dialog no longer opens with a paragraph of text. The checkbox is gone, along with the "(for one
+  machine)" it added to names in the list and the note it put on an insert's page. Snippet files
+  and projects saved with the option still open.
 - **Manual inspections** (#307): an **Inspection** item in the project tree holds the plan, a
   numbered list of characteristics on faces and edges picked on the model. Each is a diameter,
   radius, distance, depth, angle, position, flatness or a note, with a nominal read from the

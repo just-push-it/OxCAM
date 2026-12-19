@@ -6,6 +6,8 @@
 
 #pragma once
 
+class QString;
+
 namespace ocam::gui {
 
 class MainWindow;
@@ -21,5 +23,12 @@ class MainWindow;
 ///   From Library, which puts the library's copy in the project.
 /// Returns the exit code: 0 when every check passed; each check is printed.
 int checkInserts(MainWindow& window);
+
+/// --screenshot-snippets <prefix>, on the sample project, for reviews: with a snippet library in
+/// a new folder (the examples), saves the Snippet Library showing the chip conveyor on example as
+/// <prefix>_library.png, then adds an insert from that example after the last operation and saves
+/// its page in the Properties panel as <prefix>_insert.png. Returns the exit code: 0 when both
+/// were saved.
+int screenshotSnippets(MainWindow& window, const QString& prefix);
 
 } // namespace ocam::gui

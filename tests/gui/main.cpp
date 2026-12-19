@@ -250,6 +250,9 @@
 //                                   it waits; Done and Esc show what was shown before; with
 //                                   View > Stock Outline While Picking on, the box shows as its
 //                                   outline while a pick waits (#225)
+//   --screenshot-snippets <prefix>  with --smoke-test of the sample project: save the Snippet
+//                                   Library and an insert's page (from the chip conveyor on
+//                                   example) as <prefix>_library.png and <prefix>_insert.png
 //   --inspection-test               with --smoke-test of hole_plate.step: an inspection plan,
 //                                   a part recorded, undo, the PDF and CSV (InspectionCheck.cpp);
 //                                   with --screenshot-window, pictures of the steps
@@ -7815,6 +7818,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --smoke-test of the sample project: G-code inserts added from the "
                        "G-code menu and from a snippet, shown, posted and updated (#247)."));
     parser.addOption(insertTestOption);
+    const QCommandLineOption screenshotSnippetsOption(
+        QStringLiteral("screenshot-snippets"),
+        QStringLiteral("With --smoke-test of the sample project: save the Snippet Library and an "
+                       "insert's page as <prefix>_library.png and <prefix>_insert.png."),
+        QStringLiteral("prefix"));
+    parser.addOption(screenshotSnippetsOption);
     const QCommandLineOption inspectionTestOption(
         QStringLiteral("inspection-test"),
         QStringLiteral("With --smoke-test of hole_plate.step: an inspection plan made on the "
@@ -10498,6 +10507,11 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(insertTestOption)) {
                     QApplication::exit(ocam::gui::checkInserts(window));
+                    return;
+                }
+                if (parser.isSet(screenshotSnippetsOption)) {
+                    QApplication::exit(ocam::gui::screenshotSnippets(
+                        window, parser.value(screenshotSnippetsOption)));
                     return;
                 }
                 if (parser.isSet(inspectionTestOption)) {
