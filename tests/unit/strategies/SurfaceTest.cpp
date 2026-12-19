@@ -2143,22 +2143,24 @@ TEST_CASE("contour, parallel, pencil and steep and shallow finishing lead on and
         ParallelParams p;
         p.stepover = 3.0;
         p.zigzag = false;
+        p.boundary = {{geom2d::Polyline::rectangle(Vec2(-12, -12), Vec2(12, 12)), {}}};
         const auto tp = parallelFinish(part, 0.0, p, h.context());
         INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
         CHECK(tp.warnings.empty());
         const FinishLeadCount leads = checkFinishLeads(tp, h, tipAt);
-        CHECK(leads.in >= 16); // a pass every 3 across 50
+        CHECK(leads.in >= 8); // a pass every 3 across 24
         CHECK(leads.out == leads.in);
         p.leads = FinishLeads{0.0, 0.0, 0.0, 0.0};
         CHECK_FALSE(hasLeads(parallelFinish(part, 0.0, p, h.context())));
     }
     SECTION("parallel finishing in a boundary: no lead leaves it (#373)") {
-        // The passes run from edge to edge of the boundary: a lead on to or off one would
-        // leave it, so none is made, with a warning.
+        // The passes run from edge to edge of the machining boundary: a lead on to or off one
+        // would leave it, so none is made, with a warning.
         ParallelParams p;
         p.stepover = 3.0;
         p.zigzag = false;
         p.boundary = {{geom2d::Polyline::rectangle(Vec2(-12, -12), Vec2(12, 12)), {}}};
+        p.machiningBoundary = p.boundary;
         const auto tp = parallelFinish(part, 0.0, p, h.context());
         REQUIRE(tp.warnings.size() == 1);
         CHECK(tp.warnings.front() == "leads removed where they would leave the machining boundary");
@@ -2209,7 +2211,7 @@ TEST_CASE("a 3D lead that does not fit is left out, with a warning",
     // A valley along Y, its flanks at 45 degrees: parallel passes along X start at its bottom
     // and climb the flank. Coming down on to the start from behind would cut into the other
     // flank at any size, so each pass is entered straight down; the lead-outs, on the flank's
-    // plane past the boundary, are left out.
+    // plane, fit.
     const auto valley = heightMesh([](double x, double) { return 10.0 + std::abs(x - 10.0); }, 0,
                                    20, -10, 10, 80, -5);
     Harness h(tooling::makeBallEndMill(1, 6.0, 20.0, 50.0));
@@ -2222,13 +2224,14 @@ TEST_CASE("a 3D lead that does not fit is left out, with a warning",
     p.zigzag = false;
     p.boundary = {{geom2d::Polyline::rectangle(Vec2(10, -4), Vec2(14, 4)), {}}};
     const auto tp = parallelFinish(valley, 0.0, p, h.context());
-    // The lead-outs, past the boundary's edge, are left out for the boundary (#373).
-    REQUIRE(tp.warnings.size() == 2);
+    REQUIRE(tp.warnings.size() == 1);
     CHECK(tp.warnings.front() == "vertical lead-in removed where it would gouge the part");
-    CHECK(tp.warnings.back() == "leads removed where they would leave the machining boundary");
     const FinishLeadCount leads = checkFinishLeads(tp, h, tipAt);
     CHECK(leads.in == 0);
-    CHECK(leads.out == 0);
+    CHECK(leads.out >= 4); // a pass every 2 across 8
+    for (const double d : leads.outRises) {
+        CHECK(d > 3.0); // up the flank on the arc, then the vertical arc
+    }
     int plunges = 0;
     for (const auto& m : tp.moves) {
         if (m.feedClass == FeedClass::Plunge) {
@@ -2237,5 +2240,5 @@ TEST_CASE("a 3D lead that does not fit is left out, with a warning",
             ++plunges;
         }
     }
-    CHECK(plunges >= 4); // a pass every 2 across 8
+    CHECK(plunges == leads.out);
 }
