@@ -745,6 +745,16 @@ std::vector<StrategyInfo> buildStrategies() {
           length("lead_radius", "Lead radius", 1.27, 0.0, 100.0,
                  "Radius of the arcs that bring the tool into each cut and take it out again, "
                  "tangent to the cut; smaller where one this size does not fit; 0 = none"),
+          [] {
+              // At most half the tool radius (#332): closed areas then always clear.
+              ParamDef d = length("min_path_radius", "Smallest path radius", 0.0, 0.0, 1000.0,
+                                  "Tightest turn of the tool's centre at depth, at most half the "
+                                  "tool radius; 0 = no limit");
+              d.toolMax = [](const tooling::Tool& t) {
+                  return kMaxPathRadiusShare * (toolDiameter(t) / 2.0);
+              };
+              return d;
+          }(),
           angle("max_engagement", "Largest engagement angle", 0.0, 0.0, 180.0,
                 "Largest angle of the tool's edge in the material; 0 = the angle of a straight "
                 "cut one stepover wide"),
@@ -1695,6 +1705,21 @@ double ParamReader::number(std::string_view key) const {
         return v / 60.0;
     }
     return d.kind == ParamKind::Angle ? degToRad(v) : v;
+}
+
+double ParamReader::number(std::string_view key, const tooling::Tool& tool) const {
+    const double v = number(key);
+    const ParamDef& d = def(key);
+    if (d.toolMax) {
+        const double most = d.toolMax(tool);
+        if (v > most + 1e-9) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the {} is {:g} mm, more than the {:g} mm this tool allows: "
+                                    "set it to {:g} mm or less",
+                                    d.label, v, most, most));
+        }
+    }
+    return v;
 }
 
 int ParamReader::integer(std::string_view key) const {

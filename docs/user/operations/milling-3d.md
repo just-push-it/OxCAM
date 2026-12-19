@@ -198,6 +198,7 @@ outline.
 | **Smallest helix radius** | 30% of the tool radius | Where the helix or ramp does not fit a closed area, it shrinks, down to this radius. An area too small for it is left uncut. Shown with Helix and Ramp. |
 | **Direction** | **Climb** | **Climb** or **Conventional**. |
 | **Lead radius** | 1.27 mm | Arcs that bring the tool into each cut and take it out again, tangent to the cut. Smaller where this size does not fit. 0: none. |
+| **Smallest path radius** | 0 | The tightest turn the tool's centre makes at depth: in the clearing, the pass along the walls, the leads and the links. Material it leaves in sharp corners is reported, and a link that cannot keep to it lifts instead. At most half the tool radius; a larger value is refused when generating. 0: no limit. |
 | **Largest engagement angle** | 0 (from the stepover) | How much of the tool's edge may be in the material at any point. At 0 it is the angle of a straight cut one stepover wide. The feeds stay as you set them. |
 | **Pass along walls** | On | A last pass along the walls at the radial stock to leave, which takes what the clearing left on them. Off is faster, and what stays on the walls is reported as left material. |
 | **Ignore pieces smaller than** | 0.3 mm² | Pieces of material smaller than this are left uncut. A larger value means fewer lifts; a smaller one leaves less for the finishing tool. |

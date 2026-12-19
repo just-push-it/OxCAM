@@ -16,6 +16,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   with their ramp feed as the link feed, and the sample library's presets have one. Tool library
   files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
   version 6 files open as before.
+- **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
+  turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
+  A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can
+  be at most half the tool radius, and generating refuses a larger value. At 0, the default, the
+  paths are as before
 - **3D roughing: four new settings for the adaptive clearing** (#333, #334, #335, #336). At
   their defaults it cuts as before. **Smallest helix radius** replaces the fixed 30% of the tool
   radius that a helix or ramp into a closed area could shrink to. Turning off **Pass along
@@ -61,6 +66,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- **A dovetail locates the stock from its fixed flank** (#338). A dovetail fixture can now set
+  which flank stays put (**Fixed flank**: Flank A, Flank B, or Self-centring as before) and a
+  centre: a picked bore, pin or mount circle, or on a 4th axis its mount axis. With a fixed flank
+  the stock sits half the tenon's width from that flank. With a centre as well, the tenon width
+  defaults to the one that centres the stock, so a one-piece fixture modelled with its clamp
+  flank open no longer puts the stock off the A axis. Fixtures set up before keep their placement
+  until you set a fixed flank
+- **Off-centre stock and pattern copies are reported** (#338). A setup whose stock's middle is off
+  its dovetail's centre, or off the rotary axis that turns it on a 4th axis, gives the offset in
+  mm. A Rotary circular pattern copy that does not land the part on itself is a warning on the
+  operation ("instance 2 lands the part 0.566 mm from the first")
 - A project with an operation's cutting speed, plunge, ramp, lead or pull feed set to 0 failed
   to open; it opens now (#368). `operation.set` also accepts 0 for these values. Generation still
   refuses the 0 and names the value, and the refusal for a cutting speed of 0 now says where to

@@ -631,3 +631,83 @@ TEST_CASE("time estimates count every instance", "[document][patterns]") {
         CHECK(timesMachined(f.doc, f.setup(), f.op("B")) == 1);
     }
 }
+
+TEST_CASE("a copy about the 4th axis that does not land the part on itself is a warning (#338)",
+          "[document][patterns]") {
+    Program f;
+    test::edit(f.doc).modify("4th axis",
+                             [](Project& p) { p.setups.front().machine = "generic-4axis-vmc"; });
+    (void)f.run("folder.add",
+                Json{{"setup", "Op 1"},
+                     {"name", "Turned"},
+                     {"operations", {"B"}},
+                     {"pattern", {{"type", "circular"}, {"axis", "rotary"}, {"count", 2}}}});
+    // The part's centre of mass `off` mm off the A axis (WCS X), along WCS Y.
+    const auto offAxis = [&](double off) {
+        const ModelEntry& entry = *f.doc.project().findModel(*f.setup().modelId);
+        const Vec3 c = modelToWcs(entry, f.setup()) * f.doc.model(entry.id)->info().centreOfMass;
+        test::edit(f.doc).modify("WCS", [&](Project& p) {
+            Setup& s = p.setups.front();
+            s.originFrom.reset(); // kept where it is put
+            s.wcs.origin += s.wcs.toParent().linear() * Vec3(0.0, c.y() - off, c.z());
+        });
+    };
+    CancelToken cancel;
+    NullProgress progress;
+    const auto warnings = [&] {
+        return generateToolpath(f.doc, f.setup(), f.op("B"), cancel, progress).warnings;
+    };
+    const auto landsIt = [](const std::string& w) {
+        return w.find("lands the part") != w.npos;
+    };
+    offAxis(0.0);
+    std::vector<std::string> said = warnings();
+    CHECK(std::none_of(said.begin(), said.end(), landsIt));
+    // 0.283 mm off: turned 180°, instance 2 is 0.566 mm from it.
+    offAxis(0.283);
+    said = warnings();
+    INFO(fmt::format("{}", fmt::join(said, "\n")));
+    CHECK(std::count(said.begin(), said.end(),
+                     std::string("instance 2 lands the part 0.566 mm from the first")) == 1);
+}
+
+TEST_CASE("a turned copy inside a linear pattern lands the part off itself too (#338)",
+          "[document][patterns]") {
+    Program f;
+    test::edit(f.doc).modify("4th axis",
+                             [](Project& p) { p.setups.front().machine = "generic-4axis-vmc"; });
+    // Two along the A axis (WCS X), each turned 180° about it.
+    (void)f.run("folder.add",
+                Json{{"setup", "Op 1"},
+                     {"name", "Along"},
+                     {"operations", {"B"}},
+                     {"pattern",
+                      {{"type", "linear"},
+                       {"direction1", {{"axis", "x"}, {"count", 2}, {"spacing", 20.0}}}}}});
+    (void)f.run("folder.add",
+                Json{{"setup", "Op 1"},
+                     {"name", "Turned"},
+                     {"operations", {"B"}},
+                     {"pattern", {{"type", "circular"}, {"axis", "rotary"}, {"count", 2}}}});
+    REQUIRE(patternCopies(f.doc, f.setup(), f.op("B")).size() == 4);
+    // The part's centre of mass 0.283 mm off the A axis, along WCS Y.
+    const ModelEntry& entry = *f.doc.project().findModel(*f.setup().modelId);
+    const Vec3 c = modelToWcs(entry, f.setup()) * f.doc.model(entry.id)->info().centreOfMass;
+    test::edit(f.doc).modify("WCS", [&](Project& p) {
+        Setup& s = p.setups.front();
+        s.originFrom.reset();
+        s.wcs.origin += s.wcs.toParent().linear() * Vec3(0.0, c.y() - 0.283, c.z());
+    });
+    CancelToken cancel;
+    NullProgress progress;
+    const std::vector<std::string> said =
+        generateToolpath(f.doc, f.setup(), f.op("B"), cancel, progress).warnings;
+    INFO(fmt::format("{}", fmt::join(said, "\n")));
+    // Both turned copies, the one moved along X too; not the copy only moved along X.
+    CHECK(std::count_if(said.begin(), said.end(), [](const std::string& w) {
+              return w.find("lands the part 0.566 mm from the first") != w.npos;
+          }) == 2);
+    CHECK(std::count_if(said.begin(), said.end(), [](const std::string& w) {
+              return w.find("lands the part") != w.npos;
+          }) == 2);
+}

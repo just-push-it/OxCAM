@@ -105,6 +105,11 @@ struct LevelClearing {
     std::optional<double> minHelixRadius;
     /// Radius of the arcs into and out of each cut [mm]; 0: none.
     double leadRadius = 0.0;
+    /// The tightest turn of the tool's centre at depth [mm]; 0: no limit. The traces turn no
+    /// tighter, the pass along the walls goes round inside corners on arcs of it and stops at a
+    /// tighter outside one, leads and links are arcs of it or wider, and a way that would turn
+    /// tighter (a straight with corners, a feed over at an angle) lifts instead.
+    double minPathRadius = 0.0;
     /// The largest engagement angle [rad]; unset: that of a straight cut one stepover wide.
     std::optional<double> maxEngagement;
     /// The last pass along the walls (the edge of the area) after the traces.
@@ -154,10 +159,15 @@ public:
     /// Moves the tool to `e` as above. Returns the way at depth (empty when it lifted). Given
     /// the tool's heading (`from`) and the direction it leaves `e` in (`into`), a way at depth
     /// is a turn, a straight and a turn, tangent to both, when one is clear: the tool does not
-    /// stop and turn on the spot at either end.
+    /// stop and turn on the spot at either end. With a smallest path radius only such a way
+    /// stays at depth (its turns of that radius or wider); else the tool lifts.
     std::vector<Vec2> moveTo(toolpath::PathBuilder& b, const Vec2& e,
                              const std::optional<Vec2>& from = std::nullopt,
                              const std::optional<Vec2>& into = std::nullopt) const;
+    /// The clear way at depth from `a` heading `from` to `c` heading `into` of a turn, a straight
+    /// and a turn (see moveTo), at most the longest link long; empty when there is none.
+    std::vector<Vec2> turningWay(const Vec2& a, const Vec2& from, const Vec2& c,
+                                 const Vec2& into) const;
     /// Whether the tool can feed straight from `a` to `c` at depth cutting nothing; with
     /// `rapid`, whether it keeps the feed clearance from everything to the side as well.
     bool clearLine(const Vec2& a, const Vec2& c, bool rapid = false) const;

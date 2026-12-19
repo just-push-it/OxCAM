@@ -239,6 +239,31 @@ left within reach is reported as DL-0018 does (pieces over r²/2), and all that 
 and the pieces and films not worth an entry) goes in `ClearingReport::uncut`, so the levels under
 it keep their links and rapids clear of it.
 
+**Smallest path radius (#332).** A user setting R, 0 by default (no limit: the paths above).
+Above 0, the tool centre turns no tighter than R at depth:
+
+- *Traces:* a step turns into the material by at most ds / max(r/4, R) and away from it by at
+  most ds / R (60° unless less).
+- *Wall pass:* the line along the walls is opened by R (shrunk by R and grown back), so its
+  corners are arcs of R or wider; the run stops at a point the estimate of its turn (from the
+  chords to the points a step away) finds under R, and at a corner sharper than a step allows.
+  The material left in the corners is reported as other left material.
+- *Leads:* entry arcs and lead-outs under R are not used (one of half the lead radius, or none).
+- *Links at depth:* only turn-straight-turn ways of arcs of R or wider (`LevelLinks::turningWay`);
+  no straight way with corners and no way round the material: where none fits the tool lifts.
+  The short feed-over between traces stays down only when it turns no tighter than R, and a lift
+  comes down behind the next start, so the tool arrives along it.
+- *Traces, looking ahead:* a heading is taken only if the next three steps, turning back out of
+  the material as fast as R allows, stay within the limit. Taking the deepest heading within the
+  limit, a trace ran into the material faster than it could turn back out and ended.
+- *At most r/2* (the maintainer's choice of four, 2026-12-19): the parameter's largest value
+  with the tool (`ParamDef::toolMax`), and a larger one is refused, naming it and the limit,
+  never cut down to it (ADR-0004). The helix keeps its own radius. On its last lap the
+  engagement already reads about 50° of a 59° limit (in a hole little wider than the tool the
+  wall wraps round it), and spiralling out from there needs turns tighter than the lap: with R
+  near the tool's radius (2.5 mm with a 6 mm tool) no trace could leave the helix, and the closed
+  area was left. A helix 1.5 R wide did not help. Up to r/2 the closed scenarios clear.
+
 **The user's settings** (#333 to #336). Four of the fixed numbers above are the operation's
 parameters, each defaulting to the number it replaces, so the default cuts as before:
 

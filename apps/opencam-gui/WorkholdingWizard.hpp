@@ -68,7 +68,7 @@ public:
 
 private:
     enum class Ask { Type, Parts, Face, Edge, Finish };
-    enum class Slot { None, Moving, Opposite, Axis, FaceA, FaceB, Top, Pins, XEdge, Mount };
+    enum class Slot { None, Moving, Opposite, Axis, FaceA, FaceB, Top, Pins, XEdge, Mount, Centre };
     struct Step {
         Ask ask = Ask::Type;
         Slot slot = Slot::None;
@@ -143,7 +143,8 @@ private:
     QDoubleSpinBox* tenonDepth_ = nullptr;
     QDoubleSpinBox* floorClearance_ = nullptr;
     QDoubleSpinBox* slotWidth_ = nullptr;
-    QLabel* asRead_ = nullptr; ///< A dovetail's tenon and slots as they come out.
+    QLabel* asRead_ = nullptr;        ///< A dovetail's tenon and slots as they come out.
+    QComboBox* fixedFlank_ = nullptr; ///< A dovetail's flank that locates (DL-0127).
     QPushButton* clear_ = nullptr;
     QComboBox* anchor_ = nullptr;
     QSlider* opening_ = nullptr;
