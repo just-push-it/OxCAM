@@ -38,17 +38,17 @@ export default function (sheet) {
 | `description` | | Shown in the library |
 | `page` | | The PDF page: `size` `"a4"` or `"letter"` (default: Letter where the system measures in US units, else A4), `orientation` `"portrait"` (default) or `"landscape"`, `margin` in mm (default 12, 0 to 50) |
 
-Anything else in the manifest is refused, so a misspelt key is not silently ignored.
+OxCAM refuses any other key, so a misspelt key is an error.
 
 ## The function
 
-The default export is called once per export with the sheet's data ([data.md](data.md)) and must
+OxCAM calls the default export once per export with [the sheet's data](data.md), and it must
 return the HTML as text. The data is frozen: changing it throws a TypeError. Each export runs the
 module afresh, so nothing carries over from one export to the next.
 
 ## oxcam:sheet
 
-The only module a generator can import.
+This is the only module a generator can import.
 
 | Export | |
 |---|---|
@@ -71,12 +71,14 @@ file is the same HTML, so a browser shows it as the PDF does, or better.
 - No `Date` and no `Math.random`: the same project gives the same sheet. The export time is
   `sheet.time`.
 - No network, files or other modules.
-- Memory is limited (1 GiB) and a generator that loops too long can be cancelled from the
+- Memory is limited to 1 GiB. A generator that loops too long can be cancelled from the
   progress dialog.
+- One sheet's pictures come to 64 megapixels at most, and the HTML file with its pictures inside
+  to 256 MB. A sheet over either limit is not written.
 
 ## Errors
 
 A syntax error, a failing top-level statement, a manifest that is not valid or a default export
 that is not a function is reported when the generator loads, so **Libraries > Setup Sheets**
 lists it with the reason. An exception in the function stops the export with
-`<file>:<line>:<column>: <error>`, `error(text)` with `<file>: <text>`.
+`<file>:<line>:<column>: <error>`, and `error(text)` stops it with `<file>: <text>`.

@@ -7,8 +7,8 @@ set is `null` or left out.
 
 Speeds and feeds are objects `{ value, text }`: `value` the number in the unit of `units`, `text`
 the number as the operation's editor shows it (the decimals of its field). They are the values the
-toolpath is generated with: operation.get's (`oxcam-cli query operation.get`). Write `text` on a
-sheet so it reads as the screen does.
+toolpath is generated with, the same ones `oxcam-cli query operation.get` reports. Write `text`
+on a sheet so it reads as the screen does.
 
 ## Top level
 

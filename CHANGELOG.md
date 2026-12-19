@@ -82,8 +82,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Setup sheets** (#308). **File > Export Setup Sheet** writes a PDF or HTML sheet for the shop
   floor: the project's part, material and programmer (new fields on the project's page), each
   setup's program, machine, work offset, stock, workholding and pictures, its tools, and its
-  operations with the speeds and feeds they run at and their times. The sheet is made by a
-  JavaScript generator; copy the built-in one in **Libraries > Setup Sheets** to make your own
+  operations with the speeds and feeds they run at and their times. A JavaScript generator makes
+  the sheet; copy the built-in one in **Libraries > Setup Sheets** to make your own
   ([docs/user/setup-sheets](docs/user/setup-sheets/README.md))
 - **Your defaults for a post's options, set in Libraries > Posts** (#315). A built-in post or
   one of My posts shows its program options under its details, each with where its value comes
