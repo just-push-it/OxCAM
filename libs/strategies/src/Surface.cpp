@@ -11,6 +11,7 @@
 #include "Internal.hpp"
 #include "Leads.hpp"
 
+#include <ocam/geom2d/Clip.hpp>
 #include <ocam/geom2d/PathOps.hpp>
 
 #include <tbb/blocked_range.h>
@@ -135,6 +136,7 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
     detail::FinishLeadFitter leads(
         detail::finishLeadSizes(p.leads, 2.0 * r, false),
         [&](const Vec2& xy) { return dc.drop(xy, floorZ - allowance) + allowance; }, 1e-6, step);
+    leads.containTo(p.machiningBoundary, std::max(tol, 1e-3));
     const Vec2 cutSide = fromRaster(Vec2(0.0, -1.0));
     std::optional<detail::LeadEnd> exitAt; // the run just cut, until its next move is known
     const auto leave = [&] {
@@ -158,14 +160,32 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
         }
         return true;
     };
+    // And one that stays inside the machining boundary (within the tolerance of its edge): the
+    // whole segment, clipped to it, comes back as one piece from end to end.
+    const double edgeTol = std::max(tol, 1e-3);
+    const geom2d::Regions contained =
+        p.machiningBoundary.empty()
+            ? geom2d::Regions{}
+            : geom2d::offset(p.machiningBoundary, edgeTol, geom2d::ClipOptions{tol});
+    const auto linkContained = [&](const Vec2& from, const Vec2& to) {
+        if (p.machiningBoundary.empty()) {
+            return true;
+        }
+        const auto pieces =
+            geom2d::clipPaths({{from, to}}, contained, true, geom2d::ClipOptions{tol});
+        return pieces.size() == 1 && pieces.front().size() >= 2 &&
+               (pieces.front().front() - from).norm() <= edgeTol &&
+               (pieces.front().back() - to).norm() <= edgeTol;
+    };
     // `sameArea`: the next line of the same area (byArea), which may be linked further along the
     // surface while the link stays inside the boundary.
     const auto cutRun = [&](const std::vector<Vec3>& run, bool sameArea) {
         const Vec3& s = run.front();
         const double gap = (b.position().head<2>() - s.head<2>()).norm();
         const bool near =
-            gap <= 2.5 * stepover ||
-            (sameArea && gap <= 20.0 * stepover && linkInside(b.position().head<2>(), s.head<2>()));
+            (gap <= 2.5 * stepover || (sameArea && gap <= 20.0 * stepover &&
+                                       linkInside(b.position().head<2>(), s.head<2>()))) &&
+            linkContained(b.position().head<2>(), s.head<2>());
         if (!first && p.zigzag && near) {
             // Step over along the surface: the dropped connecting line cannot gouge.
             const Vec2 from = b.position().head<2>();
@@ -359,6 +379,7 @@ toolpath::Toolpath waterline(const geom3d::Mesh& part, const WaterlineParams& p,
     detail::FinishLeadFitter leads(
         detail::finishLeadSizes(p.leads, 2.0 * r, true),
         [&](const Vec2& xy) { return dc.drop(xy, floor) + allowance; }, 1e-6, res);
+    leads.containTo(p.machiningBoundary, std::max(tol, 1e-3));
     bool any = false;
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
@@ -591,6 +612,7 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
     detail::FinishLeadFitter leads(
         detail::finishLeadSizes(p.leads, 2.0 * r, true),
         [&](const Vec2& xy) { return dc.drop(xy, floor) + allowance; }, 1e-6, res);
+    leads.containTo(p.machiningBoundary, std::max(tol, 1e-3));
     std::optional<detail::LeadEnd> exitAt; // the loop just cut, until its next move is known
     const auto leave = [&] {
         if (exitAt) {
