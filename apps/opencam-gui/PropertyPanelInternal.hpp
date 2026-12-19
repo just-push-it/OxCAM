@@ -10,6 +10,7 @@
 #include "FoldSection.hpp"
 #include "PropertyPanel.hpp"
 #include "Translations.hpp"
+#include "Units.hpp"
 
 #include <ocam/document/Probing.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -48,6 +49,15 @@ inline QHBoxLayout* fieldRow(QWidget* parent = nullptr) {
         row->setContentsMargins(0, 0, 0, 0);
     }
     return row;
+}
+
+/// A length on an operation's page (#372): 3 decimals in mm, 4 in inches, as its strategy's
+/// own lengths. Made before anything is connected to it: the value it rounds to sends nothing.
+inline LengthSpinBox* operationLength(double mm, LengthUnit unit, double minMm,
+                                      double maxMm = 100000.0) {
+    auto* box = new LengthSpinBox(mm, unit, minMm, maxMm);
+    box->setDecimals(lengthDecimals(unit));
+    return box;
 }
 
 /// Whether a combo box shows its current entry cut short (elided): the box is narrower than it.

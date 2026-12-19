@@ -64,7 +64,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#ramp_angle` | Ramp angle | Settings | ° | Angle of the ramp or helix entry; the cutting preset's ramp angle when not set here |
 | `#helix_radius` | Helix radius | Settings | mm or in | Radius of the helical entry; while not set, 80% of the tool radius |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
-| `#rest_min_thickness` | Ignore rest thinner than | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
+| `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
 | `#smoothing_tolerance` | Smoothing tolerance | Settings | mm or in | How far the arcs and lines may stray from the moves they replace |
 | `#entry_clearance` | Entry gap | Heights | mm or in | How far above the material each entry starts: the ramp, helix or plunge feeds down from this height into the material it enters (the top on the first level, the level above on the others, the in-process stock's top with rest machining), and the tool hops between entries at it. 0 = at the material. The Feed height is different: one height above the top, where the tool stops rapiding down and starts to feed; it feeds on down to this gap and enters. Where this gap is the higher, the entry starts at it. Lowered to the retract height, with a warning, when above it |
 | `#holder_clearance` | Holder gap | Heights | mm or in | The closest the tool's shank (where it is wider than the cutting part) and its holder may come to the part. The cutting part is meant to touch it and is not checked |
@@ -174,7 +174,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#chamfer_width` | Chamfer width | Settings | mm or in | Across the far side, from the hole's edge |
 | `#shift` | Shift | Settings | mm or in | How far the oriented bar moves off the hole's axis, away from its cutting edge, to pass the hole; while not set, half the difference between the head and the neck |
 | `#orient_angle` | Spindle orientation | Settings | ° | The angle the spindle stops at (M19) before the bar shifts: where its cutting edge points against the shift direction |
-| `#clearance_below` | Clearance below the far side | Settings | mm or in | How far below the far side the head comes before it moves out or starts turning |
+| `#clearance_below` | Clearance below | Settings | mm or in | How far below the far side the head comes before it moves out or starts turning |
 | `#dwell` | Dwell | Settings | s | Pause at the top of the cut (a clean spot face) |
 | `#holder_clearance` | Holder gap | Heights | mm or in | The closest the tool's shank (where it is wider than the cutting part) and its holder may come to the part. The cutting part is meant to touch it and is not checked |
 
@@ -187,7 +187,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#diameter` | Counterbore diameter | Settings | mm or in | The counterbore's diameter (a back-boring bar cuts its own) |
 | `#chamfer_width` | Chamfer width | Settings | mm or in | Across the far side, from the hole's edge |
 | `#chamfer_angle` | Chamfer angle | Settings | ° | The chamfer's angle from the hole's axis (a back-boring bar cuts its own) |
-| `#clearance_below` | Clearance below the far side | Settings | mm or in | How far below the far side the head comes before it moves out or starts turning |
+| `#clearance_below` | Clearance below | Settings | mm or in | How far below the far side the head comes before it moves out or starts turning |
 | `#helix_pitch` | Helix pitch | Settings | mm or in | Rise per turn around a counterbore |
 | `#holder_clearance` | Holder gap | Heights | mm or in | The closest the tool's shank (where it is wider than the cutting part) and its holder may come to the part. The cutting part is meant to touch it and is not checked |
 
@@ -200,7 +200,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#tip_offset` | Tip below the edge | Settings | mm or in | Chamfer mills: how far the tip goes below the break's lower edge, so the flank cuts it rather than the tip |
 | `#lead_length` | Lead line length | Settings | mm or in | Horizontal lead onto and off each edge, away from the part, where the tool is clear along it (else it comes straight down); while not set, a quarter of the tool diameter |
 | `#gouge_tolerance` | Gouge tolerance | Settings | mm or in | How far the tool may reach into the part beyond the break before an edge is skipped |
-| `#point_spacing` | Point spacing | Settings | mm or in | Largest distance between the points along each edge |
+| `#point_spacing` | Sample spacing | Settings | mm or in | Largest distance between the points along each edge |
 | `#holder_clearance` | Holder gap | Heights | mm or in | The closest the tool's shank (where it is wider than the cutting part) and its holder may come to the part. The cutting part is meant to touch it and is not checked |
 
 #### 3D roughing
@@ -216,12 +216,12 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#min_helix_radius` | Smallest helix radius | Settings | mm or in | Smallest radius the helix or ramp into a closed area shrinks to where its own does not fit; an area too small for it is left. While not set, 30% of the tool radius |
 | `#lead_radius` | Lead radius | Settings | mm or in | Radius of the arcs that bring the tool into each cut and take it out again, tangent to the cut; smaller where one this size does not fit; 0 = none |
 | `#min_path_radius` | Smallest path radius | Settings | mm or in | Tightest turn of the tool's centre at depth, at most half the tool radius; 0 = no limit |
-| `#max_engagement` | Largest engagement angle | Settings | ° | Largest angle of the tool's edge in the material; 0 = the angle of a straight cut one stepover wide |
-| `#min_piece_area` | Ignore pieces smaller than | Settings | mm² or in² | Material in pieces smaller than this is left, not entered |
-| `#max_stay_down` | Maximum stay-down distance | Settings | mm or in | Longest move at depth, at the cutting feed, from one cut to the next; a longer one lifts. A move that would cut material lifts whatever its length. 0 = always lift |
+| `#max_engagement` | Largest engagement | Settings | ° | Largest angle of the tool's edge in the material; 0 = the angle of a straight cut one stepover wide |
+| `#min_piece_area` | Smallest piece | Settings | mm² or in² | Material in pieces smaller than this is left, not entered |
+| `#max_stay_down` | Longest stay-down | Settings | mm or in | Longest move at depth, at the cutting feed, from one cut to the next; a longer one lifts. A move that would cut material lifts whatever its length. 0 = always lift |
 | `#fine_step_down` | Fine step down | Settings | mm or in | Extra levels this far apart between the step-down levels, cutting only next to sloped and rounded walls (fillets, chamfers, drafts), so the stairs left on them are at most about this tall; 0 = none |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
-| `#rest_min_thickness` | Ignore rest thinner than | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
+| `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
 | `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
 | `#smoothing_tolerance` | Smoothing tolerance | Settings | mm or in | How far the arcs and lines may stray from the moves they replace |
 | `#entry_clearance` | Entry gap | Heights | mm or in | How far above the material each entry starts: the ramp, helix or plunge feeds down from this height into the material it enters (the top on the first level, the level above on the others, the in-process stock's top with rest machining), and the tool hops between entries at it. 0 = at the material. The Feed height is different: one height above the top, where the tool stops rapiding down and starts to feed; it feeds on down to this gap and enters. Where this gap is the higher, the entry starts at it. Lowered to the retract height, with a warning, when above it |
@@ -237,7 +237,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#sample_step` | Sample spacing | Settings | mm or in | Spacing of the points along each pass: smaller follows small details and takes longer; 0 = from the tool size |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the surface; negative cuts below it (an electrode's spark gap, say) |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
-| `#rest_min_thickness` | Ignore rest thinner than | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
+| `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
 | `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
 | `#vertical_lead_in` | Vertical lead-in radius | Settings | mm or in | Radius of the arc in the vertical plane that sweeps the tool down on to the start of the cut from above, so it does not plunge there; 0 = straight down. While not set, it follows the tool's size |
 | `#lead_out_radius` | Horizontal lead-out radius | Settings | mm or in | Radius of the arc that turns the tool sideways off the end of each pass, level (rising with a pass that climbs there), before the vertical lead-out; 0 = none. While not set, it follows the tool's size |
@@ -255,10 +255,10 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#max_slope` | Flat within | Settings | ° | Faces tilted at most this much from horizontal are flat |
 | `#resolution` | Surface resolution | Settings | mm or in | Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size |
 | `#ramp_angle` | Ramp angle | Settings | ° | Angle of the ramp or helix entry; the cutting preset's ramp angle when not set here |
-| `#bridge_max` | Max empty travel | Settings | mm or in | With machining over openings: the widest opening crossed (the largest circle that fits in it) |
+| `#bridge_max` | Longest empty travel | Settings | mm or in | With machining over openings: the widest opening crossed (the largest circle that fits in it) |
 | `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
-| `#rest_min_thickness` | Ignore rest thinner than | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
+| `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
 | `#smoothing_tolerance` | Smoothing tolerance | Settings | mm or in | How far the arcs and lines may stray from the moves they replace |
 | `#entry_clearance` | Entry gap | Heights | mm or in | How far above the material each entry starts: the ramp, helix or plunge feeds down from this height into the material it enters (the top on the first level, the level above on the others, the in-process stock's top with rest machining), and the tool hops between entries at it. 0 = at the material. The Feed height is different: one height above the top, where the tool stops rapiding down and starts to feed; it feeds on down to this gap and enters. Where this gap is the higher, the entry starts at it. Lowered to the retract height, with a warning, when above it |
 | `#holder_clearance` | Holder gap | Heights | mm or in | The closest the tool's shank (where it is wider than the cutting part) and its holder may come to the part. The cutting part is meant to touch it and is not checked |
@@ -284,13 +284,13 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 |---|---|---|---|---|
 | `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#scallop_height` | Scallop height | Settings | mm or in | Sets the step down between the passes from the wall's slope: steeper walls get larger steps, curved blends (fillets) as many as the scallop height needs |
-| `#max_step_down` | Max step down | Settings | mm or in | Caps the step on steep walls; 0 = as the scallop height allows |
+| `#max_step_down` | Largest step down | Settings | mm or in | Caps the step on steep walls; 0 = as the scallop height allows |
 | `#min_slope` | Shallowest wall | Settings | ° | Walls shallower than this do not set the step (leave them to flat or parallel finishing) |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the surface; negative cuts below it (an electrode's spark gap, say) |
 | `#resolution` | Surface resolution | Settings | mm or in | Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size |
 | `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
-| `#rest_min_thickness` | Ignore rest thinner than | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
+| `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
 | `#lead_in_radius` | Horizontal lead-in radius | Settings | mm or in | Radius of the arc that brings the tool on to the start of each loop from the air beside it, at the loop's height, after the vertical lead-in; 0 = none. While not set, it follows the tool's size |
 | `#vertical_lead_in` | Vertical lead-in radius | Settings | mm or in | Radius of the arc in the vertical plane that sweeps the tool down on to the start of the cut from above, so it does not plunge there; 0 = straight down. While not set, it follows the tool's size |
 | `#lead_out_radius` | Horizontal lead-out radius | Settings | mm or in | Radius of the arc that turns the tool sideways off the end of each pass, level (rising with a pass that climbs there), before the vertical lead-out; 0 = none. While not set, it follows the tool's size |
@@ -311,7 +311,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#resolution` | Surface resolution | Settings | mm or in | Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size |
 | `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
-| `#rest_min_thickness` | Ignore rest thinner than | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
+| `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
 | `#vertical_lead_in` | Vertical lead-in radius | Settings | mm or in | Radius of the arc in the vertical plane that sweeps the tool down on to the start of the cut from above, so it does not plunge there; 0 = straight down. While not set, it follows the tool's size |
 | `#lead_out_radius` | Horizontal lead-out radius | Settings | mm or in | Radius of the arc that turns the tool sideways off the end of each pass, level (rising with a pass that climbs there), before the vertical lead-out; 0 = none. While not set, it follows the tool's size |
 | `#vertical_lead_out` | Vertical lead-out radius | Settings | mm or in | Radius of the arc in the vertical plane that lifts the tool off the end of the cut, so it leaves no mark there; 0 = straight up. While not set, it follows the tool's size |
@@ -325,7 +325,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#threshold_angle` | Steep from | Settings | ° | Surfaces steeper than this (from horizontal) get passes around the part at constant heights, shallower ones parallel passes |
 | `#overlap` | Overlap | Settings | mm or in | Width of the band, about the line where the slope crosses the threshold, that both kinds of passes cover, so no line is left between them |
-| `#steep_scallop` | Steep cusp height | Settings | mm or in | Spaces the constant-height passes by the wall's slope to leave this cusp; 0 = the cutting preset's axial depth (ap) apart |
+| `#steep_scallop` | Steep scallop height | Settings | mm or in | Spaces the constant-height passes by the wall's slope to leave this cusp; 0 = the cutting preset's axial depth (ap) apart |
 | `#shallow_scallop` | Shallow scallop height | Settings | mm or in | Sets the stepover of the parallel passes; 0 = the cutting preset's radial depth (ae) |
 | `#angle` | Pass angle | Settings | ° | Direction of the passes, measured from the X axis |
 | `#sample_step` | Sample spacing | Settings | mm or in | Spacing of the points along each pass: smaller follows small details and takes longer; 0 = from the tool size |
@@ -333,7 +333,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#resolution` | Surface resolution | Settings | mm or in | Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size |
 | `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
-| `#rest_min_thickness` | Ignore rest thinner than | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
+| `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
 | `#lead_in_radius` | Horizontal lead-in radius | Settings | mm or in | Radius of the arc that brings the tool on to the start of each loop from the air beside it, at the loop's height, after the vertical lead-in; 0 = none. While not set, it follows the tool's size |
 | `#vertical_lead_in` | Vertical lead-in radius | Settings | mm or in | Radius of the arc in the vertical plane that sweeps the tool down on to the start of the cut from above, so it does not plunge there; 0 = straight down. While not set, it follows the tool's size |
 | `#lead_out_radius` | Horizontal lead-out radius | Settings | mm or in | Radius of the arc that turns the tool sideways off the end of each pass, level (rising with a pass that climbs there), before the vertical lead-out; 0 = none. While not set, it follows the tool's size |
@@ -347,8 +347,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 |---|---|---|---|---|
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the face for a finishing pass |
 | `#overshoot` | Past the axis | Settings | mm or in | How far the facing passes go past the centreline, so no pip is left |
-| `#max_rpm` | Spindle limit (rpm) | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
-| `#spindle_rpm` | Spindle speed (rpm) | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
+| `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
+| `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
 | `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
 
 #### Turning: rough
@@ -359,9 +359,9 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#z_back` | Z back | Settings | mm or in | Where the range ends, towards the chuck |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the profile for the finishing operation |
 | `#retract` | Pull-off | Settings | mm or in | Distance the tool pulls off at 45° after each pass |
-| `#back_limit` | Run past the part's back end | Settings | mm or in | How far beyond the part's back end the passes may run |
-| `#max_rpm` | Spindle limit (rpm) | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
-| `#spindle_rpm` | Spindle speed (rpm) | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
+| `#back_limit` | Past back end | Settings | mm or in | How far beyond the part's back end the passes may run |
+| `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
+| `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
 | `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
 
 #### Turning: bore soft jaws
@@ -370,8 +370,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 |---|---|---|---|---|
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the jaws' bore (or step) for a later pass |
 | `#retract` | Pull-off | Settings | mm or in | Distance the tool pulls off at 45° after each pass |
-| `#max_rpm` | Spindle limit (rpm) | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
-| `#spindle_rpm` | Spindle speed (rpm) | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
+| `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
+| `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
 | `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
 
 #### Turning: finish
@@ -381,9 +381,9 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#z_front` | Z front | Settings | mm or in | Where the range starts, towards the front of the part |
 | `#z_back` | Z back | Settings | mm or in | Where the range ends, towards the chuck |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the profile; negative cuts under it |
-| `#back_limit` | Run past the part's back end | Settings | mm or in | How far beyond the part's back end the pass may run |
-| `#max_rpm` | Spindle limit (rpm) | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
-| `#spindle_rpm` | Spindle speed (rpm) | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
+| `#back_limit` | Past back end | Settings | mm or in | How far beyond the part's back end the pass may run |
+| `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
+| `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
 | `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
 
 #### Turning: groove
@@ -393,8 +393,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the groove's walls and floor |
 | `#plunge_step` | Plunge step | Settings | mm or in | Sideways step between plunges, at most the insert width; while not set, 80% of it |
 | `#peck` | Peck depth | Settings | mm or in | 0 = single plunge |
-| `#max_rpm` | Spindle limit (rpm) | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
-| `#spindle_rpm` | Spindle speed (rpm) | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
+| `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
+| `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
 | `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
 
 #### Turning: thread
@@ -411,19 +411,19 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#passes` | Radial passes | Settings | whole number | Cutting passes to the full thread depth (smaller depth per pass as it goes) |
 | `#spring_passes` | Spring passes | Settings | whole number | Extra passes at full depth that clean up what deflection left |
 | `#lead_in` | Run-up | Settings | mm or in | 0 = 3 pitches |
-| `#spindle_rpm` | Spindle speed (rpm) | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
+| `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
 | `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
 
 #### Turning: part off
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#z_offset` | Behind the part's back face | Settings | mm or in | Where the cut is, measured behind the part's back face |
+| `#z_offset` | Behind back face | Settings | mm or in | Where the cut is, measured behind the part's back face |
 | `#x_end` | End radius | Settings | mm or in | Radius where the cut ends; below 0 goes past the centreline so the part comes off |
 | `#peck` | Peck depth | Settings | mm or in | 0 = single plunge |
-| `#slow_distance` | End feed over the last | Settings | mm or in | The cutting preset's part-off end feed runs over this last radial distance, as the part comes off; 0 = the feed per revolution all the way |
-| `#max_rpm` | Spindle limit (rpm) | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
-| `#spindle_rpm` | Spindle speed (rpm) | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
+| `#slow_distance` | End feed distance | Settings | mm or in | The cutting preset's part-off end feed runs over this last radial distance, as the part comes off; 0 = the feed per revolution all the way |
+| `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
+| `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
 | `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
 
 #### Bar pull
@@ -443,7 +443,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#clearance` | Clearance | Settings | mm or in | In front of the part, where Z2's rapid stops and its feed starts |
 | `#z2_feed` | Z2 feed | Settings | mm/min or in/min | Z2's feed over the last stretch onto the part. Yours to set: 0 refuses |
 | `#angle` | Angle | Settings | ° | The sub-spindle's angle to the main spindle |
-| `#rpm` | Speed (rpm) | Settings | whole number | The spindles' speed while the part is taken. Yours to set: 0 refuses |
+| `#rpm` | Spindle speed | Settings | whole number | The spindles' speed while the part is taken. Yours to set: 0 refuses |
 | `#dwell` | Dwell | Settings | s | Pause after the sub-spindle's chuck closes; 0 = none |
 
 #### Wrapped pocket
@@ -452,7 +452,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 |---|---|---|---|---|
 | `#stock_to_leave_xy` | Radial stock to leave | Settings | mm or in | Material left on the walls for a later finishing operation |
 | `#stock_to_leave_z` | Axial stock to leave | Settings | mm or in | Material left on the floors for a later finishing operation |
-| `#resolution` | Height map resolution | Settings | mm or in | 0 = from the tool size |
+| `#resolution` | Surface resolution | Settings | mm or in | 0 = from the tool size |
 | `#ramp_angle` | Ramp angle | Settings | ° | Angle of the ramp or helix entry; the cutting preset's ramp angle when not set here |
 | `#entry_clearance` | Entry gap | Heights | mm or in | How far above the material each entry starts: the ramp, helix or plunge feeds down from this height into the material it enters (the top on the first level, the level above on the others, the in-process stock's top with rest machining), and the tool hops between entries at it. 0 = at the material. The Feed height is different: one height above the top, where the tool stops rapiding down and starts to feed; it feeds on down to this gap and enters. Where this gap is the higher, the entry starts at it. Lowered to the retract height, with a warning, when above it |
 | `#holder_clearance` | Holder gap | Heights | mm or in | The closest the tool's shank (where it is wider than the cutting part) and its holder may come to the part. The cutting part is meant to touch it and is not checked |
@@ -498,7 +498,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the walls for a later finishing operation |
 | `#tolerance` | Ruling tolerance | Settings | mm or in | How far a wall may stray from straight rulings, and the side of the tool from a twisted wall between the ends of its rulings; walls beyond it are refused |
 | `#max_tilt` | Largest tilt from Z | Settings | ° | Walls whose rulings lean further than this from the Z axis are refused: the tool axis is never tilted away from a ruling |
-| `#lead_distance` | Lead distance | Settings | mm or in | The tool comes down the axis this far off the wall, along its normal, leads onto the wall and off it again at the lead feed |
+| `#lead_distance` | Lead line length | Settings | mm or in | The tool comes down the axis this far off the wall, along its normal, leads onto the wall and off it again at the lead feed |
 | `#clearance` | Shank clearance | Settings | mm or in | Gap the flutes and shank must keep from the part; positions that come closer are reported |
 | `#holder_clearance` | Holder gap | Heights | mm or in | The closest the tool's shank (where it is wider than the cutting part) and its holder may come to the part. The cutting part is meant to touch it and is not checked |
 

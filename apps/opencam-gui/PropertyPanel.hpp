@@ -240,6 +240,11 @@ private:
     /// page's rows and the sections added before it. It stays open or closed as it was last left
     /// (by `key`, while the program runs), else as `open` says.
     QFormLayout* addSection(const QString& key, const QString& title, bool open);
+    /// A group of rows in `form` (a tab's) that folds, drawn as addSection's (#372): its title
+    /// on a button over rows of its own. Folded or open as it was last left in any operation
+    /// (by `id`, kept for the next session), else open. `tip` on its title, if any.
+    QFormLayout* addFoldGroup(QFormLayout* form, const QString& id, const QString& title,
+                              const QString& tip = {});
     /// A jaw set as the setup lists it: its name, and the way it goes on when it has more than one
     /// ("HB10A1 (reversed)").
     QString jawEntryName(const document::WorkholdingTemplate& set, const std::string& option) const;

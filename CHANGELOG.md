@@ -106,6 +106,16 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Operation settings are easier to read** (#372). Operations with many settings now group them
+  under headings on the Settings tab, such as Stock to leave, Levels, Clearing, Entry, Linking
+  and Accuracy. Click a heading to fold its group. OxCAM remembers which groups are folded. On
+  the Heights tab, each height's offset and **Pick** sit on a line under its reference, so the
+  reference's name is no longer cut short. The rotary axis limits and the collision settings
+  each get a heading that folds. The Cutting tab lists the depths of cut after the feeds. Lengths
+  show 3 decimals in mm and 4 in inches. Long labels are shorter now. For example, **Ignore
+  pieces smaller than** is now **Smallest piece**, and **End feed over the last** is now **End
+  feed distance**. Spindle speeds show "rpm" in the field instead of in the label. Saved values
+  and toolpaths do not change.
 - Tool library: the **Holders** tab has a search field (#320). Type part of a holder's name,
   vendor, part number, comment or ISO designation, in any case, and the list shows only the
   holders that match. Delete, Duplicate and Copy to Project act only on the selected holders the

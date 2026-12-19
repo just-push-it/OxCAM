@@ -45,7 +45,7 @@ names the value and where to set it:
 | "the spindle speed of T3 is 0: set the cutting preset's cutting speed" | The spindle speed. |
 | "the cutting speed of the cutting preset 'Alu roughing' of T3 is 0: set it in the preset or in the operation's speeds and feeds" | The cutting speed (the preset's or the operation's). |
 | "the cutting preset 'Alu roughing' of T3 has no feed per tooth" | The preset's feed per tooth (per revolution on a turning tool). |
-| "the Spindle speed (rpm) is 0: set it on the operation's Cutting tab" | A lathe operation's spindle speed at constant rpm. |
+| "the Spindle speed is 0: set it on the operation's Cutting tab" | A lathe operation's spindle speed at constant rpm. |
 | "the operation's positioning feed is 0: set it on the operation" | A probing operation's positioning feed. The measuring feed has the same message. |
 | "the dwell's time is 0: set its seconds on the insert's page" | A dwell insert's time. |
 
