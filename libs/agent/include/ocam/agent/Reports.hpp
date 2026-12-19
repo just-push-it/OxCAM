@@ -82,7 +82,9 @@ struct PostArgs {
     std::string output;
     std::string ir;
     bool verify = false;
-    double tolerance = 0.0015;
+    /// The largest deviation --verify accepts [mm]. Unset: post::defaultVerifyTolerance, from
+    /// the units the program is read in.
+    std::optional<double> tolerance;
     bool includeProgram = false; ///< Put the NC program in the report.
     /// `output` must end in the post's own extension (an attached agent's).
     bool outputOfPost = false;

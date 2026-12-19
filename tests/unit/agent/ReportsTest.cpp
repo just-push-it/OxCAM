@@ -17,6 +17,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 
 using namespace ocam;
@@ -154,4 +155,31 @@ TEST_CASE("a post file gets your defaults only as the library's post for its id 
     CHECK_FALSE(numbered(elsewhere / "shop-mill.js"));
     CHECK_FALSE(numbered(library / "haas-classic-mill.js"));
     std::filesystem::remove_all(root);
+}
+
+TEST_CASE("the CLI's --verify takes the tolerance of the program's units (#399)",
+          "[agent][post][verify]") {
+    const document::Document doc =
+        document::Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "holes_project.ocam");
+    auto verify = [&](const char* units, std::optional<double> tolerance) {
+        agent::PostArgs args;
+        args.post = "haas-classic-mill";
+        args.optionValues = {{"units", units}};
+        args.verify = true;
+        args.tolerance = tolerance;
+        return agent::projectPost(doc, args);
+    };
+    // Inches to 4 decimals: within 0.00015 in.
+    const agent::Report inch = verify("inch", std::nullopt);
+    CHECK(inch.exitCode == agent::kExitOk);
+    CHECK(inch.json.at("verified").get<bool>());
+    CHECK(inch.json.at("tolerance").get<double>() == Catch::Approx(0.00381));
+    // Millimetres to 3 decimals: within 0.0015 mm, as before.
+    const agent::Report mm = verify("mm", std::nullopt);
+    CHECK(mm.exitCode == agent::kExitOk);
+    CHECK(mm.json.at("tolerance").get<double>() == 0.0015);
+    // A tolerance given is the one used.
+    const agent::Report given = verify("inch", 0.0015);
+    CHECK(given.exitCode != agent::kExitOk);
+    CHECK_FALSE(given.json.at("verified").get<bool>());
 }

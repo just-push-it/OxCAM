@@ -78,8 +78,8 @@ function codeKeys(codes = {}) {
   return out;
 }
 
-/// `base` with `changes`: `diameter` and `toolWord` as `changes` gives them, and its `codes` over
-/// the base's (a code set to null is taken out). "G1", "1" and "01" are the same code.
+/// `base` with `changes`: `diameter`, `toolWord` and `axes` as `changes` gives them, and its
+/// `codes` over the base's (a code set to null is taken out). "G1", "1" and "01" are the same code.
 export function verifyDialect(base, changes = {}) {
   return { ...base, ...changes, codes: { ...codeKeys(base.codes), ...codeKeys(changes.codes) } };
 }
