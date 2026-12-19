@@ -15,6 +15,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   level can then take that material from there instead of with extra entries and links later.
   The pass along the walls also comes in facing the way it goes on. Before, it could come in
   sideways and turn sharply where it met the wall
+- **Avoid / trim keeps clear of a fixture's corners when planning** (#340). When 3D roughing,
+  2D pockets, flat area finishing and chamfers were planned around the fixtures, a pass could run
+  up to half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner,
+  and the trim then cut that part out. The keep-out now covers corners down to 30 degrees, so
+  those passes go round them, and the passes keep up to 0.03 mm more from the fixtures
 - **3D finishing leads stay inside the machining boundary** (#373). The leads of parallel,
   waterline, 3D contour, pencil and steep and shallow finishing ignored the boundary and could
   reach past it by the lead's radius, whatever the containment. A lead now shrinks to fit inside
