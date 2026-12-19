@@ -215,6 +215,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#helix_radius` | Helix radius | Settings | mm or in | Radius of the helical entry; while not set, 80% of the tool radius |
 | `#min_helix_radius` | Smallest helix radius | Settings | mm or in | Smallest radius the helix or ramp into a closed area shrinks to where its own does not fit; an area too small for it is left. While not set, 30% of the tool radius |
 | `#lead_radius` | Lead radius | Settings | mm or in | Radius of the arcs that bring the tool into each cut and take it out again, tangent to the cut; smaller where one this size does not fit; 0 = none |
+| `#min_path_radius` | Smallest path radius | Settings | mm or in | Tightest turn of the tool's centre at depth, at most half the tool radius; 0 = no limit |
 | `#max_engagement` | Largest engagement angle | Settings | ° | Largest angle of the tool's edge in the material; 0 = the angle of a straight cut one stepover wide |
 | `#min_piece_area` | Ignore pieces smaller than | Settings | mm² or in² | Material in pieces smaller than this is left, not entered |
 | `#max_stay_down` | Maximum stay-down distance | Settings | mm or in | Longest move at depth, at the cutting feed, from one cut to the next; a longer one lifts. A move that would cut material lifts whatever its length. 0 = always lift |

@@ -8,6 +8,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
+  turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
+  A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can
+  be at most half the tool radius, and generating refuses a larger value. At 0, the default, the
+  paths are as before
 - **3D roughing: four new settings for the adaptive clearing** (#333, #334, #335, #336). At
   their defaults it cuts as before. **Smallest helix radius** replaces the fixed 30% of the tool
   radius that a helix or ramp into a closed area could shrink to. Turning off **Pass along
