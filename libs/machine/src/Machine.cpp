@@ -1281,8 +1281,8 @@ SolveResult solve(const Machine& machine, const toolpath::Toolpath& path) {
 std::optional<std::pair<double, double>> detail::wholeTurns(double lo, double hi, double min,
                                                             double max) {
     const double turn = 2.0 * kPi;
-    // Half the tolerance the check allows, so that a track turned here passes it.
-    const double tolerance = 0.5 * kRotaryLimitTolerance * kPi / 180.0;
+    // The tolerance the check allows (rotaryLimitErrors), which decides at the very edge.
+    const double tolerance = kRotaryLimitTolerance * kPi / 180.0;
     const double least = std::ceil((min - tolerance - lo) / turn);
     const double most = std::floor((max + tolerance - hi) / turn);
     if (!(least <= most)) {

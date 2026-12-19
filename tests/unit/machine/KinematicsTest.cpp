@@ -351,6 +351,49 @@ TEST_CASE("polar interpolation checks the C the control turns, feeds and arcs to
     CHECK(wide.errors.empty());
     REQUIRE(wide.rotary);
     CHECK_THAT(wide.rotary->start.c, WithinAbs(degToRad(30.0), 1e-12));
+
+    // A circle that passes close to the spindle's axis, leaving it out: C turns back at about
+    // +-89.92 degrees, where the line from the axis touches it, between the arc's samples.
+    toolpath::Toolpath near;
+    near.live = true;
+    near.liveAxes = toolpath::LiveAxes::Polar;
+    near.start = Vec3(0.02000001, 0, 5);
+    toolpath::Move circle;
+    circle.kind = toolpath::MoveKind::ArcCCW;
+    circle.end = near.start;
+    circle.center = Vec3(0.01000001, 0, 5);
+    circle.feedRate = 10.0;
+    near.moves.push_back(circle);
+    const SolveResult tight = solved(cOn(-89, 89), near);
+    REQUIRE(tight.errors.size() == 1);
+    CHECK_THAT(tight.errors.front(), ContainsSubstring("move 1: C reaches 89.9"));
+    CHECK(solved(cOn(-90, 90), near).errors.empty());
+}
+
+TEST_CASE("a rotary axis within the limit check's tolerance of a limit is within it (#328)",
+          "[machine][kinematics][rotary]") {
+    // A held at 0.75e-9 degrees past A max 120, within the 1e-9 the check allows.
+    const double a = degToRad(120.0 + 0.75e-9);
+    const Vec3 axis(0.0, std::sin(a), std::cos(a));
+    toolpath::Toolpath tp;
+    tp.spindleSpeed = 100;
+    tp.start = Vec3(0, 0, 40);
+    for (const toolpath::MoveKind kind : {toolpath::MoveKind::Rapid, toolpath::MoveKind::Linear}) {
+        toolpath::Move m;
+        m.kind = kind;
+        m.feedClass = kind == toolpath::MoveKind::Rapid ? toolpath::FeedClass::Rapid
+                                                        : toolpath::FeedClass::Cut;
+        m.end = 20.0 * axis + Vec3(kind == toolpath::MoveKind::Rapid ? 0.0 : 5.0, 0, 0);
+        m.axis = axis;
+        m.feedRate = kind == toolpath::MoveKind::Rapid ? 0.0 : 10.0;
+        tp.moves.push_back(m);
+    }
+    Machine m = testMachine(Kinematics::Mill4A);
+    m.axes.back() = {"A", -120, 120, 0};
+    const SolveResult r = solve(m, tp, Transform3::Identity(), SolveOptions{});
+    CHECK(r.errors.empty());
+    REQUIRE(r.rotary);
+    CHECK_THAT(r.rotary->angles.back().a, WithinAbs(a, 1e-12));
 }
 
 TEST_CASE("the rotary table unwinds on rapids clear above the part", "[machine][kinematics]") {

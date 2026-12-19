@@ -350,7 +350,8 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
     }
     if (best.errors.empty() && !bestFits) {
         best.errors = detail::rotaryLimitErrors(machine, rotaries, best.start, best.angles);
-        if (best.errors.empty()) { // the machine does not list the axis: it stays at 0
+        if (best.errors.empty() && !machine.axis(rotatingName)) {
+            // The machine does not list the axis: it stays at 0.
             best.errors.push_back(
                 fmt::format("the toolpath turns {} and the machine has no {} axis", rotatingName,
                             rotatingName));
@@ -544,6 +545,50 @@ SolveResult solveLiveWrap(const Machine& machine, const toolpath::Toolpath& path
     return result;
 }
 
+/// The points of an arc along which to follow C (polar interpolation, #328): its samples and, on
+/// an arc in XY whose circle leaves out the spindle's axis, the points where C turns back (where
+/// the line from the axis touches the circle) that lie on the arc, in order along it.
+std::vector<Vec3> polarArcPoints(const Vec3& from, const toolpath::Move& arc, double tolerance) {
+    const std::vector<Vec3> samples = toolpath::sampleArc(from, arc, tolerance);
+    if (arc.plane != toolpath::ArcPlane::XY || samples.size() < 2) {
+        return samples;
+    }
+    const Vec2 c = arc.center.head<2>();
+    const Vec2 s = from.head<2>() - c;
+    const double r = s.norm();
+    const double d = c.norm();
+    const double sweep = toolpath::arcSweep(from, arc);
+    if (!(d > r) || r < 1e-12 || std::abs(sweep) < 1e-12) {
+        return samples;
+    }
+    // Positions along the arc, 0 to 1: the samples evenly, then the turning points.
+    std::vector<std::pair<double, Vec3>> along;
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        along.emplace_back(static_cast<double>(i) / static_cast<double>(samples.size() - 1),
+                           samples[i]);
+    }
+    const double a0 = std::atan2(s.y(), s.x());
+    const double towards = std::atan2(-c.y(), -c.x()); // from the centre to the axis
+    const double half = std::acos(r / d);
+    for (const double a : {towards + half, towards - half}) {
+        double turn = sweep > 0.0 ? a - a0 : a0 - a;
+        turn -= 2.0 * kPi * std::floor(turn / (2.0 * kPi));
+        if (turn <= std::abs(sweep)) {
+            const double t = turn / std::abs(sweep);
+            const double z = from.z() + (arc.end.z() - from.z()) * t;
+            along.emplace_back(t, Vec3(c.x() + r * std::cos(a), c.y() + r * std::sin(a), z));
+        }
+    }
+    std::stable_sort(along.begin(), along.end(),
+                     [](const auto& p, const auto& q) { return p.first < q.first; });
+    std::vector<Vec3> points;
+    points.reserve(along.size());
+    for (const auto& [t, p] : along) {
+        points.push_back(p);
+    }
+    return points;
+}
+
 /// A live tool on the part's face by polar interpolation (DL-0066): rapids in X and C, with the
 /// control's polar mode off, and feed moves in the WCS's X and Y for the control to turn into X and
 /// C. A helix becomes lines, as controls differ on moving Z with an arc in that mode.
@@ -588,7 +633,7 @@ SolveResult solveLivePolar(const Machine& machine, const toolpath::Toolpath& pat
             m.end = polarOf(m.end);
         } else if (m.kind != toolpath::MoveKind::Dwell) {
             const std::vector<Vec3> points =
-                m.isArc() ? toolpath::sampleArc(from, m, tolerance) : std::vector<Vec3>{m.end};
+                m.isArc() ? polarArcPoints(from, m, tolerance) : std::vector<Vec3>{m.end};
             for (const Vec3& p : points) {
                 turnTo(p);
                 lo = std::min(lo, turned);
