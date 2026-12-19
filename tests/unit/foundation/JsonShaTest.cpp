@@ -106,6 +106,13 @@ TEST_CASE("format migrations", "[json]") {
         return ErrorCode::Internal;
     };
     CHECK(codeOf(Json{{"format", "oxcam.test"}, {"version", 4}}) == ErrorCode::Unsupported);
+    // Versions beyond int's range do not wrap to a supported one: 2^32 + 3 is not version 3.
+    CHECK(codeOf(Json{{"format", "oxcam.test"}, {"version", 4294967299LL}}) ==
+          ErrorCode::Unsupported);
+    CHECK(codeOf(Json{{"format", "oxcam.test"}, {"version", 18446744073709551615ULL}}) ==
+          ErrorCode::Unsupported);
+    CHECK(codeOf(Json{{"format", "oxcam.test"}, {"version", -4294967293LL}}) == ErrorCode::Parse);
+    CHECK(codeOf(Json{{"format", "oxcam.test"}, {"version", 0}}) == ErrorCode::Parse);
     CHECK(codeOf(Json{{"format", "other"}, {"version", 1}}) == ErrorCode::Parse);
     CHECK(codeOf(Json{{"format", "oxcam.test"}, {"version", "1"}}) == ErrorCode::Parse);
     CHECK(codeOf(Json::array()) == ErrorCode::Parse);

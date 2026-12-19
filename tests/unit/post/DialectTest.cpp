@@ -331,3 +331,28 @@ export default class {}
         CHECK_THROWS_WITH(loadPostFolder(dir / "nowhere"), ContainsSubstring("nowhere"));
     }
 }
+
+TEST_CASE("your defaults for a post's options are a file of its library folder (#315)",
+          "[post][data]") {
+    const TempFolder temp("oxcam-test-post-defaults");
+    const std::filesystem::path dir = temp.path / "posts";
+    CHECK(postDefaultsFile(dir, "my-post") == dir / "my-post.defaults.json");
+    // None saved: an empty object, a folder of none too.
+    CHECK(readPostDefaults(dir, "my-post") == Json::object());
+    CHECK(readPostDefaults({}, "my-post") == Json::object());
+    // Saved (the folder made), read back, and not taken for a post.
+    const Json values = {{"lineNumbers", true}, {"units", "inch"}};
+    writePostDefaults(dir, "my-post", values);
+    CHECK(readPostDefaults(dir, "my-post") == values);
+    CHECK(readPostDefaults(dir, "other") == Json::object());
+    CHECK(loadPostFolder(dir).empty());
+    // Not an object, or not JSON: as if none were saved.
+    write(postDefaultsFile(dir, "list"), "[1, 2]");
+    write(postDefaultsFile(dir, "broken"), "{");
+    CHECK(readPostDefaults(dir, "list") == Json::object());
+    CHECK(readPostDefaults(dir, "broken") == Json::object());
+    // Empty values remove the file.
+    writePostDefaults(dir, "my-post", Json::object());
+    CHECK_FALSE(std::filesystem::exists(postDefaultsFile(dir, "my-post")));
+    writePostDefaults(dir, "my-post", Json::object()); // none to remove: fine
+}

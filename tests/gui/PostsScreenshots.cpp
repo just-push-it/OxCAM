@@ -89,6 +89,15 @@ int savePostsScreenshots(MainWindow& window, const QString& directory) {
     ok = save(dialog, directory + QStringLiteral("/posts_manager.png")) && ok;
     probe.select(QStringLiteral("Built in"), "haas-classic-mill");
     ok = save(dialog, directory + QStringLiteral("/posts_details.png")) && ok;
+    // Its options with a value saved as your default (#315), then the post's own again.
+    QString why;
+    if (probe.setOption(QStringLiteral("Line numbers"), true) && probe.saveDefaults(&why)) {
+        ok = save(dialog, directory + QStringLiteral("/posts_your_defaults.png")) && ok;
+        ok = probe.usePostDefaults(&why) && ok;
+    } else {
+        std::printf("your defaults are not saved: %s\n", why.toUtf8().constData());
+        ok = false;
+    }
     probe.select(QStringLiteral("Built in"), document::defaultPostFor(vmc).manifest().id);
     ok = save(dialog, directory + QStringLiteral("/posts_default_of.png")) && ok;
 

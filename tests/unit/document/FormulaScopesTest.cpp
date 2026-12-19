@@ -357,3 +357,176 @@ TEST_CASE("a value whose formula fails only once the passes are done keeps its v
     CHECK_THAT(f.setup().stock.offsetTop, WithinAbs(1.0, 1e-9));
     CHECK_FALSE(setupFormulaProblems(f.doc.project(), f.setup(), formulaGeometry(f.doc)).empty());
 }
+
+TEST_CASE("a placement formula does not undo a value kept from before the edit",
+          "[document][formula][scopes]") {
+    ScopeProject f;
+    REQUIRE(f.setup().originFrom);
+    (void)cmd::run(f.doc, "variable.add", Json{{"name", "gain"}, {"value", "0"}});
+    ::ocam::test::edit(f.doc).modify(
+        "placed", [&](Project& p) { p.findSetup(f.setupId)->placement = SetupPlacement{}; });
+    (void)cmd::run(f.doc, "setup.set",
+                   Json{{"setup", f.setupId.toString()},
+                        {"formulas",
+                         {{"stock_offset_top", "1 + #gain * (1 - #part_max_z)"},
+                          {"placement_offset_x", "0"}}}});
+    REQUIRE_THAT(f.setup().stock.offsetTop, WithinAbs(1.0, 1e-9));
+    const Vec3 origin = f.setup().wcs.origin;
+
+    // The offset does not settle: it keeps 1, and the placement's formula, evaluated again
+    // after the placement is kept in place, leaves it so; the origin is the one measured at 1.
+    ::ocam::test::edit(f.doc).modify("gain", [](Project& p) { p.variables.front().value = "1"; });
+    CHECK_THAT(f.setup().stock.offsetTop, WithinAbs(1.0, 1e-9));
+    CHECK((f.setup().wcs.origin - origin).norm() < 1e-9);
+    CHECK_FALSE(setupFormulaProblems(f.doc.project(), f.setup(), formulaGeometry(f.doc)).empty());
+}
+
+TEST_CASE("a project opened measures the WCS origin again when a formula moves what it is "
+          "measured from",
+          "[document][formula][scopes]") {
+    ScopeProject f;
+    REQUIRE(f.setup().originFrom);
+    (void)cmd::run(
+        f.doc, "setup.set",
+        Json{{"setup", f.setupId.toString()}, {"formulas", {{"stock_offset_top", "2"}}}});
+    const Vec3 atTwo = f.setup().wcs.origin;
+    // Saved with the value 5 and the origin measured at 5, as a file of another version could
+    // be: opened, the formula gives 2 again and the origin follows it.
+    ::ocam::test::edit(f.doc).modify("five", [&](Project& p) {
+        Setup& s = *p.findSetup(f.setupId);
+        s.formulas.erase("stock_offset_top");
+        s.stock.offsetTop = 5.0;
+    });
+    REQUIRE((f.setup().wcs.origin - atTwo).norm() > 1.0);
+    Project stale = f.doc.project();
+    stale.findSetup(f.setupId)->formulas["stock_offset_top"] = "2";
+    ::ocam::test::edit(f.doc).putProject(stale);
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "oxcam-formula-open-origin.ocam";
+    f.doc.save(path);
+    CancelToken cancel;
+    NullProgress progress;
+    const Document opened = Document::open(path, cancel, progress);
+    std::filesystem::remove(path);
+    const Setup& setup = *opened.project().findSetup(f.setupId);
+    CHECK_THAT(setup.stock.offsetTop, WithinAbs(2.0, 1e-9));
+    CHECK((setup.wcs.origin - atTwo).norm() < 1e-6);
+}
+
+TEST_CASE("a model added never takes the name of another's variables that formulas still read",
+          "[document][formula][scopes]") {
+    Project p;
+    ModelEntry bracket;
+    bracket.name = "Bracket.step";
+    bracket.sha256 = std::string(64, 'a'); // no file: a name to read, no geometry
+    p.models.push_back(bracket);
+    ProjectVariable width;
+    width.name = "width";
+    width.formula = "#bracket_size_x";
+    width.value = "0";
+    p.variables.push_back(width);
+    Document doc(p);
+    // The model renamed: #bracket_size_x reads no model.
+    ::ocam::test::edit(doc).modify("rename", [](Project& pr) { pr.models.front().name = "Base"; });
+    // Another bracket.step added: numbered, so the formula still reads none.
+    ::ocam::test::edit(doc).modify("add", [&](Project& pr) {
+        ModelEntry added;
+        added.name = "bracket.step";
+        added.sha256 = std::string(64, 'b');
+        pr.models.push_back(added);
+    });
+    const auto names = modelVariableNames(doc.project());
+    REQUIRE(names.size() == 2);
+    CHECK(names[0].second == "base");
+    CHECK(names[1].second == "bracket_2");
+    CHECK(doc.project().models.back().variableName == "bracket_2"); // kept, and saved
+    // A model added with a name no formula reads keeps its plain name.
+    ::ocam::test::edit(doc).modify("add", [&](Project& pr) {
+        ModelEntry added;
+        added.name = "Clamp.step";
+        added.sha256 = std::string(64, 'c');
+        pr.models.push_back(added);
+    });
+    CHECK(modelVariableNames(doc.project()).back().second == "clamp");
+}
+
+namespace {
+
+/// A project with a model Bracket.step and a variable reading #bracket_size_x.
+Project bracketProject() {
+    Project p;
+    ModelEntry bracket;
+    bracket.name = "Bracket.step";
+    bracket.sha256 = std::string(64, 'a'); // no file: a name to read, no geometry
+    p.models.push_back(bracket);
+    ProjectVariable width;
+    width.name = "width";
+    width.formula = "#bracket_size_x";
+    width.value = "0";
+    p.variables.push_back(width);
+    return p;
+}
+
+ModelEntry addedBracket() {
+    ModelEntry added;
+    added.name = "bracket.step";
+    added.sha256 = std::string(64, 'b');
+    return added;
+}
+
+} // namespace
+
+TEST_CASE("a model renamed and another added in one edit leaves the old name's formulas reading "
+          "none",
+          "[document][formula][scopes]") {
+    Document doc(bracketProject());
+    ::ocam::test::edit(doc).modify("rename and add", [](Project& pr) {
+        pr.models.front().name = "Base";
+        pr.models.push_back(addedBracket());
+    });
+    const auto names = modelVariableNames(doc.project());
+    REQUIRE(names.size() == 2);
+    CHECK(names[0].second == "base");
+    CHECK(names[1].second == "bracket_2");
+    // The model still named Bracket: one added with its name is numbered as before.
+    Document kept(bracketProject());
+    ::ocam::test::edit(kept).modify("add",
+                                    [](Project& pr) { pr.models.push_back(addedBracket()); });
+    const auto keptNames = modelVariableNames(kept.project());
+    REQUIRE(keptNames.size() == 2);
+    CHECK(keptNames[0].second == "bracket");
+    CHECK(keptNames[1].second == "bracket_2");
+}
+
+TEST_CASE("a model added is not given a number whose variables are a project variable's",
+          "[document][formula][scopes]") {
+    Project p = bracketProject();
+    ProjectVariable taken;
+    taken.name = "bracket_2_size_x";
+    taken.value = "4";
+    p.variables.push_back(taken);
+    Document doc(p);
+    ::ocam::test::edit(doc).modify("rename", [](Project& pr) { pr.models.front().name = "Base"; });
+    ::ocam::test::edit(doc).modify("add", [](Project& pr) { pr.models.push_back(addedBracket()); });
+    const auto names = modelVariableNames(doc.project());
+    REQUIRE(names.size() == 2);
+    CHECK(names[0].second == "base");
+    CHECK(names[1].second == "bracket_3");
+    CHECK(doc.project().models.back().variableName == "bracket_3");
+}
+
+TEST_CASE("a milling setup's formulas do not measure the part's diameter",
+          "[document][formula][scopes]") {
+    ScopeProject f;
+    int radii = 0;
+    FormulaGeometry geometry = formulaGeometry(f.doc);
+    const auto radius = geometry.radius;
+    geometry.radius = [&](const Uuid& id, const Vec3& point, const Vec3& direction) {
+        ++radii;
+        return radius(id, point, direction);
+    };
+    const auto vars = setupVariables(f.doc.project(), f.setup(), geometry);
+    CHECK(listed(vars, "part_size_x"));
+    CHECK_FALSE(listed(vars, "part_diameter"));
+    CHECK(radii == 0);
+}
