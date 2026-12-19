@@ -253,7 +253,8 @@ TEST_CASE("face, rough and finish turning bring a bar to the part", "[sim][lathe
     CHECK(excess < 0.3 * (80.0 + 5.0) + 2.0 * 17.0 + 5.0);
 
     strategies::TurnFinishParams finish;
-    const auto finished = strategies::turnFinish(g, finish, b.context());
+    // Finishing works on what roughing left.
+    const auto finished = strategies::turnFinish({part, stock.profile()}, finish, b.context());
     CHECK(finished.warnings.empty());
     run(stock, b.tool, finished);
     std::tie(gouge, excess) = deviation(stock, part);
