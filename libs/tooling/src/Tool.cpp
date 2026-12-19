@@ -779,7 +779,21 @@ Tool makeChamferMill(int number, double diameter, double tipDiameter, double inc
     return t;
 }
 
-Tool makeDefaultTool(ToolType type, int number, double d) {
+double typicalDiameter(ToolType type) {
+    switch (type) {
+    case ToolType::FaceMill:
+        return 50.0;
+    case ToolType::SlotCutter:
+        return 30.0;
+    case ToolType::Dovetail:
+        return 20.0;
+    default:
+        return 10.0;
+    }
+}
+
+Tool makeDefaultTool(ToolType type, int number, std::optional<double> diameter) {
+    const double d = diameter ? *diameter : typicalDiameter(type);
     const double oal = std::max(50.0, 6.0 * d);
     Tool t;
     switch (type) {
@@ -806,26 +820,29 @@ Tool makeDefaultTool(ToolType type, int number, double d) {
         t.mill.tipLength = d / 2.0;
         break;
     case ToolType::FaceMill:
-        // An arbor-mounted cutter five times the size: a 45 degree edge, as most face mills have.
-        t = makeFlatEndMill(number, 5.0 * d, d / 2.0, std::max(oal, 5.0 * d));
+        // An arbor-mounted cutter: a 45 degree edge, as most face mills have, an edge a tenth of
+        // the diameter tall, the body 0.8 and the arbor 0.4 of it.
+        t = makeFlatEndMill(number, d, d / 10.0, std::max(50.0, 1.2 * d));
         t.mill.taperAngle = degToRad(45.0);
-        t.mill.bodyLength = 4.0 * d;
-        t.mill.shankDiameter = 2.0 * d;
+        t.mill.bodyLength = 0.8 * d;
+        t.mill.shankDiameter = 0.4 * d;
         t.mill.flutes = 5;
         break;
     case ToolType::Dovetail:
-        // 60 degrees between its bottom and its edge: 30 from the axis.
-        t = makeFlatEndMill(number, 2.0 * d, d / 2.0, oal);
+        // 60 degrees between its bottom and its edge: 30 from the axis. The neck and the shank
+        // are half the diameter, under the cutter's top.
+        t = makeFlatEndMill(number, d, d / 4.0, std::max(50.0, 3.0 * d));
         t.mill.taperAngle = degToRad(30.0);
-        t.mill.neckDiameter = d;
-        t.mill.neckLength = 2.0 * d;
-        t.mill.shankDiameter = d;
+        t.mill.neckDiameter = d / 2.0;
+        t.mill.neckLength = d;
+        t.mill.shankDiameter = d / 2.0;
         break;
     case ToolType::SlotCutter:
-        t = makeFlatEndMill(number, 3.0 * d, d / 3.0, oal);
-        t.mill.neckDiameter = d;
-        t.mill.neckLength = 2.0 * d;
-        t.mill.shankDiameter = d;
+        // A disc on a neck and a shank a third of its diameter.
+        t = makeFlatEndMill(number, d, d / 9.0, std::max(50.0, 2.0 * d));
+        t.mill.neckDiameter = d / 3.0;
+        t.mill.neckLength = 2.0 * d / 3.0;
+        t.mill.shankDiameter = d / 3.0;
         break;
     case ToolType::Lollipop:
         t = makeFlatEndMill(number, d, d, oal);

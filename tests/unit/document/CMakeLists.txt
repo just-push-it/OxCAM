@@ -47,6 +47,7 @@ ocam_add_test(document
         SmoothStockBench.cpp
         StockDependentTest.cpp
         StockResumeBench.cpp
+        ToolDiameterTest.cpp
         TransferTest.cpp
         TurningBench.cpp
         WcsChangeTest.cpp

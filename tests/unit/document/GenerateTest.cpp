@@ -194,7 +194,7 @@ TEST_CASE("a face mill with a lead angle is laid out by its theoretical corner",
     // DL-0111: the corner where its bottom and its leaning edge meet is at its diameter, so
     // every operation lays it out as a sharp-cornered end mill of that diameter.
     using namespace fixtures::block_pocket;
-    tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::FaceMill, 1, 4.0);
+    tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::FaceMill, 1, 20.0);
     REQUIRE(mill.mill.taperAngle > 0.0);
     REQUIRE(mill.validate().empty());
     tooling::Tool flat =

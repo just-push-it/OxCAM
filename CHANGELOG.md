@@ -136,6 +136,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   per revolution
 - A wrapped pocket or contour on a lathe generates anew when an earlier operation of its setup
   changes: it kept the toolpath it had cut from the stock as it was (#305)
+- A face mill, slot cutter or dovetail cutter added with a diameter (tool.add, toollib.add, or a
+  type changed in the tool library) has that cutting diameter, its neck, shank and body sized
+  from it: a face mill came out at five times the diameter given, a slot cutter three times and a
+  dovetail cutter twice (#407)
 
 ### UX Improvements
 
