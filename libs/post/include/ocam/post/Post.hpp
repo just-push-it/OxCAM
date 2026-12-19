@@ -299,6 +299,7 @@ struct BackplotResult {
     toolpath::Toolpath path;           ///< Motion in mm (WCS), canned cycles as Cycle moves.
     std::vector<std::string> warnings; ///< Unsupported words, missing feed, ...
     std::vector<int> toolChanges;      ///< Tool numbers in order.
+    bool inch = false;                 ///< Some of it was read in inches (G20).
 };
 
 /// What a G code does, as the back-plot reads it. A post's dialect (BackplotDialect) gives each
@@ -372,12 +373,17 @@ struct BackplotDialect {
     bool toolWord = false; ///< A T word alone changes the tool (T0101: tool 1, offset 1)
     /// Key: the code times ten (G1 -> 10, G12.1 -> 121).
     std::map<int, GCodeRule> codes;
+    /// The rotary words a post writes under another letter on a machine of some kinematics
+    /// (machine::toString: "mill5_table_ac"): written letter -> axis, A B or C both ("B" -> "C":
+    /// a B word moves the C axis). Read so with BackplotOptions::machine of that kinematics.
+    std::map<std::string, std::map<char, char>> axes;
 
     bool operator==(const BackplotDialect&) const = default;
 };
 
 /// A dialect from its JSON (a manifest's `verify` object: `diameter`, `toolWord`, `codes`, the
-/// codes "12.1": "name" | ["name", ...] | {"with": "Z", "then": ..., "else": ...} | null).
+/// codes "12.1": "name" | ["name", ...] | {"with": "Z", "then": ..., "else": ...} | null;
+/// `axes`, {"mill5_table_ac": {"B": "C"}}).
 /// Throws Error(Parse) naming `name` for an unknown meaning or a malformed code.
 BackplotDialect backplotDialectFromJson(const Json& j, const std::string& name);
 Json toJson(const BackplotDialect& dialect);
@@ -400,9 +406,17 @@ struct BackplotOptions {
 };
 BackplotResult backplot(std::string_view gcode, const BackplotOptions& options);
 
+/// The tolerance `oxcam-cli project post --verify` takes unless given one: one and a half units
+/// of the program's last decimal, 0.0015 mm (3 decimals), or 0.00015 in (0.00381 mm, 4 decimals)
+/// when the program was read in inches (`plotted.inch`). Rounding each of an arc's start and
+/// centre words by half a unit puts its centre up to 1.41 units off in its plane.
+double defaultVerifyTolerance(const BackplotResult& plotted);
+
 /// Compares back-plotted motion against the CL toolpaths it was posted from (in order).
 /// Moves before each toolpath's start position (tool changes, safe moves) are skipped; moves
-/// shorter than `tolerance` are ignored on both sides. Returns the first difference, or
+/// shorter than `tolerance` are ignored on both sides, and a move shorter than twice it that one
+/// side has and the other has not, where it leaves the tool within `tolerance` of the other
+/// side's position (rounding to the program's resolution, #405). Returns the first difference, or
 /// nullopt. `maxDeviation` receives the largest endpoint / centre deviation found. A rapid may be
 /// a linear feed move in the program (its feed is not compared), not the other way. Feeds are
 /// compared unless `compareFeeds` is false (lathe programs at constant surface speed give feeds

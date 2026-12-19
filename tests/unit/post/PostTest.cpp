@@ -296,6 +296,107 @@ TEST_CASE("back-plotter handles common G-code forms", "[post][backplot]") {
     CHECK((zx.path.moves.back().center - Vec3(0, 0, 10)).norm() < 1e-12);
 }
 
+TEST_CASE("a cycle's dwell does not outlive its cancel (#397)", "[post][backplot][verify]") {
+    // G80 cancels the cycle and its P: the peck after a bore with dwell has no dwell.
+    const auto g80 = backplot("G21 G90 G17\nG0 X0 Y0 Z10\n"
+                              "G99 G89 X21. Y21. Z-25.004 R1. P300 F446.\nG80\n"
+                              "G99 G83 X21. Y21. Z-25.004 R1. Q3. F446.\nG80\n");
+    CHECK(g80.warnings.empty());
+    REQUIRE(g80.path.cycles.size() == 2);
+    CHECK(g80.path.cycles[0].type == toolpath::CycleType::BoreDwell);
+    CHECK_THAT(g80.path.cycles[0].dwell, WithinAbs(0.3, 1e-12));
+    CHECK(g80.path.cycles[1].type == toolpath::CycleType::Peck);
+    CHECK(g80.path.cycles[1].dwell == 0.0);
+    CHECK_THAT(g80.path.cycles[1].peck, WithinAbs(3.0, 1e-12));
+
+    // G00 and G01 cancel it too: a chip break after a drill with dwell, and a peck after a chip
+    // break with a dwell and pecks getting shallower (I J K).
+    const auto g0 = backplot("G21 G90 G17\nG0 X0 Y0 Z10\n"
+                             "G98 G82 X5 Y5 Z-3 R1 P500 F100\nX15\nG0 Z10\n"
+                             "G98 G73 X5 Y15 Z-8 R1 Q2 P250 I3 J1 K1 F100\nG1 Z10 F100\n"
+                             "G98 G83 X15 Y15 Z-8 R1 Q2 F100\nG80\n");
+    CHECK(g0.warnings.empty());
+    REQUIRE(g0.path.cycles.size() == 3);
+    // Within the cycle P stays: both holes drill the one cycle.
+    CHECK(g0.path.cycles[0].type == toolpath::CycleType::Dwell);
+    CHECK_THAT(g0.path.cycles[0].dwell, WithinAbs(0.5, 1e-12));
+    CHECK(std::ranges::count_if(g0.path.moves, [](const toolpath::Move& m) {
+              return m.kind == toolpath::MoveKind::Cycle && m.cycle == 0;
+          }) == 2);
+    CHECK(g0.path.cycles[1].type == toolpath::CycleType::ChipBreak);
+    CHECK_THAT(g0.path.cycles[1].dwell, WithinAbs(0.25, 1e-12));
+    CHECK_THAT(g0.path.cycles[1].peck, WithinAbs(3.0, 1e-12)); // I: the first peck
+    CHECK(g0.path.cycles[2].type == toolpath::CycleType::Peck);
+    CHECK(g0.path.cycles[2].dwell == 0.0);
+    CHECK_THAT(g0.path.cycles[2].peck, WithinAbs(2.0, 1e-12));
+    CHECK(g0.path.cycles[2].peckReduction == 0.0);
+
+    // Not cancelled, a cycle takes the P of the one before it (as on a Haas).
+    const auto kept = backplot("G21 G90 G17\nG0 X0 Y0 Z10\n"
+                               "G98 G82 X5 Y5 Z-3 R1 P500 F100\nG83 X15 Z-8 Q2\nG80\n");
+    REQUIRE(kept.path.cycles.size() == 2);
+    CHECK_THAT(kept.path.cycles[1].dwell, WithinAbs(0.5, 1e-12));
+}
+
+namespace {
+
+/// A toolpath from the origin through `moves` (linear, or a CCW arc about the origin in XY when
+/// `arc` is set for it) at 600 mm/min.
+toolpath::Toolpath through(const std::vector<std::pair<Vec3, bool>>& moves) {
+    toolpath::Toolpath path;
+    path.start = Vec3::Zero();
+    for (const auto& [end, arc] : moves) {
+        toolpath::Move m;
+        m.kind = arc ? toolpath::MoveKind::ArcCCW : toolpath::MoveKind::Linear;
+        m.feedClass = toolpath::FeedClass::Cut;
+        m.feedRate = 10.0;
+        m.end = end;
+        m.center = Vec3::Zero();
+        path.moves.push_back(m);
+    }
+    return path;
+}
+
+std::string compareWith(const toolpath::Toolpath& path, const std::string& program) {
+    const auto plotted = backplot("G21 G90 G17\nG0 X0 Y0 Z0\n" + program);
+    return compareBackplot({path}, plotted.path, 0.0015).value_or("");
+}
+
+} // namespace
+
+TEST_CASE("moves near the tolerance keep the comparison in step (#405)",
+          "[post][backplot][verify]") {
+    // Over the tolerance in the toolpath (0.0016 mm there and back), under it at 3 decimals
+    // (0.001 mm): the program has them, and the next pass is compared with the next pass.
+    const toolpath::Toolpath reversing = through({{Vec3(9.9996, 0, 0), false},
+                                                  {Vec3(10.0012, 0, 0), false},
+                                                  {Vec3(9.9996, 0, 0), false},
+                                                  {Vec3(20, 0, 0), false}});
+    CHECK(compareWith(reversing, "G1 X10. F600\nX10.001\nX10.\nX20.\n") == "");
+    // The same with the post leaving the short moves out.
+    CHECK(compareWith(reversing, "G1 X10. F600\nX20.\n") == "");
+    // Under the tolerance in the toolpath (0.0014 mm), over it at 3 decimals (0.002 mm), before
+    // an arc.
+    const toolpath::Toolpath beforeArc = through(
+        {{Vec3(5.0004, 0, 0), false}, {Vec3(5.0018, 0, 0), false}, {Vec3(0, 5.0018, 0), true}});
+    CHECK(compareWith(beforeArc, "G1 X5. F600\nX5.002\nG3 X0. Y5.002 I-5.002 J0.\n") == "");
+
+    // A real difference is still found, at its move.
+    CHECK(compareWith(reversing, "G1 X10. F600\nX10.012\nX10.\nX20.\n") ==
+          "toolpath 1, move 2 (linear): end point differs by 0.010800 mm");
+    CHECK(compareWith(reversing, "G1 X10. F600\nX10.001\nX10.\nX20.01\n") ==
+          "toolpath 1, move 4 (linear): end point differs by 0.010000 mm");
+    CHECK(compareWith(beforeArc, "G1 X5. F600\nX5.002\nG3 X0. Y5.012 I-5.002 J0.\n")
+              .starts_with("toolpath 1, move 3 (arc_ccw): "));
+}
+
+TEST_CASE("verify's default tolerance follows the program's units (#399)",
+          "[post][backplot][verify]") {
+    CHECK(defaultVerifyTolerance(backplot("G21 G90\nG0 X1 Y2 Z0.5\n")) == 0.0015);
+    CHECK_THAT(defaultVerifyTolerance(backplot("G20 G90\nG0 X1 Y2 Z0.5\n")),
+               WithinAbs(0.00381, 1e-12));
+}
+
 TEST_CASE("arcs in the ZX and YZ planes post as G18 and G19 and back-plot", "[post][backplot]") {
     // A finishing profile: a half circle over a dome in the ZX plane, one in the YZ plane, then
     // an XY arc and a canned cycle, which need G17 again.
