@@ -7,12 +7,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <random>
 
 using namespace ocam;
 using namespace ocam::machine;
+using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::WithinAbs;
 
 namespace {
@@ -25,17 +27,17 @@ Machine testMachine(Kinematics k) {
     m.axes = {{"X", -500, 500, 0}, {"Y", -500, 500, 0}, {"Z", -500, 500, 0}};
     switch (k) {
     case Kinematics::Mill4A:
-        m.axes.push_back({"A", -9999, 9999, 0});
+        m.axes.push_back({"A", 0, 0, 0, true});
         break;
     case Kinematics::Mill5TableAC:
         m.axes.push_back({"A", -120, 120, 0});
-        m.axes.push_back({"C", -9999, 9999, 0});
+        m.axes.push_back({"C", 0, 0, 0, true});
         break;
     case Kinematics::Mill5TableBC:
     case Kinematics::Mill5HeadTableBC:
     case Kinematics::Mill5HeadBC:
         m.axes.push_back({"B", -120, 120, 0});
-        m.axes.push_back({"C", -9999, 9999, 0});
+        m.axes.push_back({"C", 0, 0, 0, true});
         break;
     default:
         break;
@@ -152,28 +154,372 @@ TEST_CASE("rotary planning keeps the axes continuous", "[machine][kinematics]") 
     CHECK(maxStep < degToRad(5.01));
     CHECK_THAT(std::abs(plan.angles.back().c - plan.start.c), WithinAbs(4.0 * kPi, 1e-9));
 
-    // With C limited to +-200 degrees the table has to flip to the other solution (A changes
-    // sign, C jumps half a turn) on the way.
+    // With C limited to +-200 degrees two turns do not fit: refused (#328), where it used to
+    // flip to the other solution in the middle of the motion.
     Machine limited = ac;
-    limited.axes.back().min = -200;
-    limited.axes.back().max = 200;
-    const RotaryPlan flipped = planRotary(limited, axes);
-    REQUIRE(flipped.errors.empty());
-    double flip = 0.0;
-    prev = flipped.start;
-    for (const IndexAngles& q : flipped.angles) {
-        flip = std::max(flip, std::abs(q.c - prev.c));
-        prev = q;
+    limited.axes.back() = {"C", -200, 200, 0};
+    const RotaryPlan refused = planRotary(limited, axes);
+    REQUIRE(refused.errors.size() == 1);
+    CHECK_THAT(refused.errors.front(), ContainsSubstring("C reaches") && ContainsSubstring("200°"));
+}
+
+TEST_CASE("a limited rotary axis refuses a wrapped toolpath it cannot follow (#328)",
+          "[machine][kinematics][rotary]") {
+    // A wrapped toolpath round a cylinder of radius 20 about X, the tool radial, from A 0
+    // through `degrees`.
+    const auto wrapped = [](int degrees) {
+        toolpath::Toolpath tp;
+        tp.spindleSpeed = 100;
+        tp.start = Vec3(0, 0, 40);
+        for (int k = 0; k <= degrees; k += 5) {
+            const double a = degToRad(k);
+            const Vec3 axis(0.0, std::sin(a), std::cos(a));
+            toolpath::Move m;
+            m.kind = k == 0 ? toolpath::MoveKind::Rapid : toolpath::MoveKind::Linear;
+            m.feedClass = k == 0 ? toolpath::FeedClass::Rapid : toolpath::FeedClass::Cut;
+            m.end = Vec3(0.1 * k, 0, 0) + 20.0 * axis;
+            m.axis = axis;
+            m.feedRate = k == 0 ? 0.0 : 10.0;
+            tp.moves.push_back(m);
+        }
+        return tp;
+    };
+    const Machine endless = testMachine(Kinematics::Mill4A);
+    Machine limited = endless;
+    limited.axes.back() = {"A", -180, 180, 0};
+    REQUIRE(limited.validate().empty());
+
+    // A turn and a half: on a continuous A, as it is; on A +-180, refused, naming the angle and
+    // the limit. The simulation's track says the same.
+    const toolpath::Toolpath turnAndHalf = wrapped(540);
+    const SolveResult free = solve(endless, turnAndHalf, Transform3::Identity(), SolveOptions{});
+    REQUIRE(free.ok());
+    CHECK_THAT(free.rotary->angles.back().a, WithinAbs(3.0 * kPi, 1e-9));
+    const SolveResult refused = solve(limited, turnAndHalf, Transform3::Identity(), SolveOptions{});
+    REQUIRE(refused.errors.size() == 1);
+    CHECK_THAT(refused.errors.front(),
+               ContainsSubstring("A reaches 540°, above the machine's A max 180°") &&
+                   ContainsSubstring("machine library"));
+    const RotaryTrack track = rotaryTrack(limited, turnAndHalf, Transform3::Identity());
+    CHECK(track.errors == refused.errors);
+
+    // Within the limits it is as on a continuous A.
+    const SolveResult half = solve(limited, wrapped(180), Transform3::Identity(), SolveOptions{});
+    REQUIRE(half.ok());
+    CHECK_THAT(half.rotary->angles.back().a, WithinAbs(kPi, 1e-9));
+
+    // A turn earlier fits: A -400 to -50 takes 0 to 270 as -360 to -90.
+    limited.axes.back() = {"A", -400, -50, 0};
+    const SolveResult earlier =
+        solve(limited, wrapped(270), Transform3::Identity(), SolveOptions{});
+    REQUIRE(earlier.ok());
+    CHECK_THAT(earlier.rotary->start.a, WithinAbs(-2.0 * kPi, 1e-9));
+    CHECK_THAT(earlier.rotary->angles.back().a, WithinAbs(-0.5 * kPi, 1e-9));
+    for (const IndexAngles& q : earlier.rotary->angles) {
+        CHECK(limited.axis("A")->within(q.a * 180.0 / kPi));
     }
-    CHECK(flip > degToRad(90.0));
+
+    // Out clear of the part at 270 degrees and on to 300: the table may turn whole turns on the
+    // way. Unwound towards 0 there, the two stretches together span 360 degrees, more than A
+    // -400 to -50 takes; each turned on its own, they fit: -360 to -90, then -90 to -60.
+    toolpath::Toolpath twice = wrapped(270);
+    twice.start = Vec3(0, 0, -100); // every rapid above it is clear
+    const auto move = [&](toolpath::MoveKind kind, int degrees, double radius) {
+        const double a = degToRad(degrees);
+        const Vec3 axis(0.0, std::sin(a), std::cos(a));
+        toolpath::Move m;
+        m.kind = kind;
+        m.feedClass = kind == toolpath::MoveKind::Rapid ? toolpath::FeedClass::Rapid
+                                                        : toolpath::FeedClass::Cut;
+        m.end = Vec3(27.0, 0, 0) + radius * axis;
+        m.axis = axis;
+        m.feedRate = kind == toolpath::MoveKind::Rapid ? 0.0 : 10.0;
+        twice.moves.push_back(m);
+    };
+    move(toolpath::MoveKind::Rapid, 270, 60.0);
+    move(toolpath::MoveKind::Rapid, 270, 20.0);
+    for (int k = 275; k <= 300; k += 5) {
+        move(toolpath::MoveKind::Linear, k, 20.0);
+    }
+    const SolveResult stretches = solve(limited, twice, Transform3::Identity(), SolveOptions{});
+    REQUIRE(stretches.ok());
+    CHECK_THAT(stretches.rotary->start.a, WithinAbs(-2.0 * kPi, 1e-9));
+    CHECK_THAT(stretches.rotary->angles.back().a, WithinAbs(degToRad(-60.0), 1e-9));
+    for (const IndexAngles& q : stretches.rotary->angles) {
+        CHECK(limited.axis("A")->within(q.a * 180.0 / kPi, 1e-6));
+    }
+}
+
+TEST_CASE("a lathe's live tool keeps a limited C within its limits (#328)",
+          "[machine][kinematics][rotary]") {
+    // Polar interpolation on the face, below the spindle's centre: C -90 degrees.
+    toolpath::Toolpath tp;
+    tp.live = true;
+    tp.liveAxes = toolpath::LiveAxes::Polar;
+    tp.start = Vec3(0, -10, 5);
+    toolpath::Move m;
+    m.kind = toolpath::MoveKind::Linear;
+    m.end = Vec3(0, -5, 5);
+    m.feedRate = 10.0;
+    tp.moves.push_back(m);
+    Machine lathe = genericLatheLive();
+    lathe.axes.push_back({"C", -180, 180, 0});
+    const SolveResult within = solve(lathe, tp, Transform3::Identity(), SolveOptions{});
+    REQUIRE(within.rotary);
+    CHECK(within.errors.empty());
+    CHECK_THAT(within.rotary->angles.back().c, WithinAbs(-0.5 * kPi, 1e-9));
+    lathe.axes.back() = {"C", 0, 90, 0};
+    const SolveResult refused = solve(lathe, tp, Transform3::Identity(), SolveOptions{});
+    REQUIRE(refused.errors.size() == 1);
+    CHECK_THAT(refused.errors.front(), ContainsSubstring("C reaches -90°"));
+    CHECK_THAT(refused.errors.front(), ContainsSubstring("below the machine's C min 0°"));
+}
+
+TEST_CASE("polar interpolation checks the C the control turns, feeds and arcs too (#328)",
+          "[machine][kinematics][rotary]") {
+    // On the face, 10 mm out at `degrees` around the spindle.
+    const auto at = [](double degrees) {
+        const double a = degToRad(degrees);
+        return Vec3(10.0 * std::cos(a), 10.0 * std::sin(a), 5.0);
+    };
+    const auto polar = [&](double from, toolpath::MoveKind kind, double to) {
+        toolpath::Toolpath tp;
+        tp.live = true;
+        tp.liveAxes = toolpath::LiveAxes::Polar;
+        tp.start = at(from);
+        toolpath::Move m;
+        m.kind = kind;
+        m.end = at(to);
+        m.center = Vec3(0, 0, 5);
+        m.feedRate = kind == toolpath::MoveKind::Rapid ? 0.0 : 10.0;
+        tp.moves.push_back(m);
+        return tp;
+    };
+    const auto cOn = [](double min, double max) {
+        Machine lathe = genericLatheLive();
+        lathe.axes.push_back({"C", min, max, 0});
+        return lathe;
+    };
+    const auto solved = [](const Machine& m, const toolpath::Toolpath& tp) {
+        return solve(m, tp, Transform3::Identity(), SolveOptions{});
+    };
+
+    // Across +X, a rapid from 351.5 to 8.5 degrees turns C 17 degrees: -8.5 to 8.5.
+    const SolveResult seam = solved(cOn(-180, 180), polar(351.5, toolpath::MoveKind::Rapid, 8.5));
+    CHECK(seam.errors.empty());
+    REQUIRE(seam.rotary);
+    CHECK_THAT(seam.rotary->start.c, WithinAbs(degToRad(-8.5), 1e-9));
+    CHECK_THAT(seam.rotary->angles.back().c, WithinAbs(degToRad(8.5), 1e-9));
+    // From -30 to 30 degrees on C +-90.
+    const SolveResult across = solved(cOn(-90, 90), polar(-30, toolpath::MoveKind::Rapid, 30));
+    CHECK(across.errors.empty());
+    REQUIRE(across.rotary);
+    CHECK_THAT(across.rotary->start.c, WithinAbs(degToRad(-30.0), 1e-9));
+
+    // A feed or an arc from 0 to 90 degrees: the control turns C to 90, beyond C +-45. The
+    // program's feed itself stays in X and Y.
+    for (const toolpath::MoveKind kind : {toolpath::MoveKind::Linear, toolpath::MoveKind::ArcCCW}) {
+        const SolveResult over = solved(cOn(-45, 45), polar(0, kind, 90));
+        REQUIRE(over.errors.size() == 1);
+        CHECK_THAT(over.errors.front(), ContainsSubstring("move 1: C reaches 90°"));
+        CHECK_THAT(over.errors.front(), ContainsSubstring("above the machine's C max 45°"));
+        CHECK(over.path.moves.back().kind == kind);
+        CHECK(solved(cOn(-180, 180), polar(0, kind, 90)).errors.empty());
+    }
+    // 0 to 90 degrees on C 300 to 400: a turn earlier, 360 to 450, does not fit either; on C
+    // 300 to 460 it does.
+    CHECK_FALSE(solved(cOn(300, 400), polar(0, toolpath::MoveKind::Linear, 90)).errors.empty());
+    const SolveResult later = solved(cOn(300, 460), polar(0, toolpath::MoveKind::Linear, 90));
+    CHECK(later.errors.empty());
+    REQUIRE(later.rotary);
+    CHECK_THAT(later.rotary->start.c, WithinAbs(2.0 * kPi, 1e-9));
+
+    // The whole turns fit within what the check allows: at 0 degrees exactly C max 0 needs no
+    // turn; 1e-7 degrees past it, a turn back. Limits of any size turn nothing.
+    const auto held = [&](double degrees) {
+        return polar(degrees, toolpath::MoveKind::Linear, degrees);
+    };
+    const SolveResult atMax = solved(cOn(-400, 0), held(0.0));
+    CHECK(atMax.errors.empty());
+    REQUIRE(atMax.rotary);
+    CHECK(atMax.rotary->start.c == 0.0);
+    const SolveResult past = solved(cOn(-400, 0), held(1e-7));
+    CHECK(past.errors.empty());
+    REQUIRE(past.rotary);
+    CHECK_THAT(past.rotary->start.c, WithinAbs(degToRad(1e-7) - 2.0 * kPi, 1e-12));
+    const SolveResult wide = solved(cOn(-1e12, 1e12), held(30.0));
+    CHECK(wide.errors.empty());
+    REQUIRE(wide.rotary);
+    CHECK_THAT(wide.rotary->start.c, WithinAbs(degToRad(30.0), 1e-12));
+
+    // A circle that passes close to the spindle's axis, leaving it out: C turns back at about
+    // +-89.92 degrees, where the line from the axis touches it, between the arc's samples.
+    toolpath::Toolpath near;
+    near.live = true;
+    near.liveAxes = toolpath::LiveAxes::Polar;
+    near.start = Vec3(0.02000001, 0, 5);
+    toolpath::Move circle;
+    circle.kind = toolpath::MoveKind::ArcCCW;
+    circle.end = near.start;
+    circle.center = Vec3(0.01000001, 0, 5);
+    circle.feedRate = 10.0;
+    near.moves.push_back(circle);
+    const SolveResult tight = solved(cOn(-89, 89), near);
+    REQUIRE(tight.errors.size() == 1);
+    CHECK_THAT(tight.errors.front(),
+               ContainsSubstring("move 1: C reaches") && ContainsSubstring("89.919°"));
+    CHECK(solved(cOn(-90, 90), near).errors.empty());
+
+    // A circle round the spindle's axis, which lies 0.0001 mm inside it, nearer than the chord
+    // tolerance: C makes a whole turn the arc's way, though between the arc's few samples the
+    // other way is shorter.
+    const auto around = [](toolpath::MoveKind kind) {
+        toolpath::Toolpath tp;
+        tp.live = true;
+        tp.liveAxes = toolpath::LiveAxes::Polar;
+        tp.start = Vec3(0.0199, 0, 5);
+        toolpath::Move circle;
+        circle.kind = kind;
+        circle.end = tp.start;
+        circle.center = Vec3(0.0099, 0, 5);
+        circle.feedRate = 10.0;
+        tp.moves.push_back(circle);
+        return tp;
+    };
+    const toolpath::Toolpath ccw = around(toolpath::MoveKind::ArcCCW);
+    for (const double limit : {90.0, 180.0}) {
+        const SolveResult refused = solved(cOn(-limit, limit), ccw);
+        REQUIRE(refused.errors.size() == 1);
+        CHECK_THAT(refused.errors.front(), ContainsSubstring("move 1: C reaches"));
+    }
+    const SolveResult turn = solved(cOn(-10, 370), ccw);
+    CHECK(turn.errors.empty());
+    REQUIRE(turn.rotary);
+    CHECK_THAT(turn.rotary->start.c, WithinAbs(0.0, 1e-12));
+    const SolveResult back = solved(cOn(-370, 10), around(toolpath::MoveKind::ArcCW));
+    CHECK(back.errors.empty());
+    // An arc in ZX or YZ moves the tool along a line in XY: C is furthest round where the arc is
+    // furthest along X or Y, between the ends of an arc of one segment. Here C reaches 45
+    // degrees halfway along and 44.9986 at the ends.
+    SolveOptions fine;
+    fine.tolerance = 0.0002;
+    const auto offPlane = [](toolpath::ArcPlane plane) {
+        toolpath::Toolpath tp;
+        tp.live = true;
+        tp.liveAxes = toolpath::LiveAxes::Polar;
+        toolpath::Move arc;
+        arc.kind = toolpath::MoveKind::ArcCCW;
+        arc.plane = plane;
+        arc.feedRate = 10.0;
+        // In the arc's plane, from 0.1 rad before to 0.1 rad after where it is furthest.
+        const double mid = plane == toolpath::ArcPlane::ZX ? -0.5 * kPi : 0.0;
+        const Vec3 centre =
+            plane == toolpath::ArcPlane::ZX ? Vec3(1.01, 1.0, 5.0) : Vec3(1.0, 0.99, 5.0);
+        const auto on = [&](double a) {
+            const Vec2 uv =
+                toolpath::planeCoords(centre, plane) + 0.01 * Vec2(std::cos(a), std::sin(a));
+            return toolpath::fromPlaneCoords(uv, toolpath::planeNormal(centre, plane), plane);
+        };
+        tp.start = on(mid - 0.1);
+        arc.center = centre;
+        arc.end = on(mid + 0.1);
+        tp.moves.push_back(arc);
+        return tp;
+    };
+    for (const toolpath::ArcPlane plane : {toolpath::ArcPlane::ZX, toolpath::ArcPlane::YZ}) {
+        const toolpath::Toolpath tp = offPlane(plane);
+        const SolveResult over = solve(cOn(-10, 44.999), tp, Transform3::Identity(), fine);
+        REQUIRE(over.errors.size() == 1);
+        CHECK_THAT(over.errors.front(), ContainsSubstring("move 1: C reaches") &&
+                                            ContainsSubstring("above the machine's C max 44.999°"));
+        CHECK(solve(cOn(-10, 45.001), tp, Transform3::Identity(), fine).errors.empty());
+    }
+
+    // Less than a whole turn of C, either way round.
+    CHECK_FALSE(solved(cOn(-10, 340), ccw).errors.empty());
+    CHECK_FALSE(solved(cOn(-10, 340), around(toolpath::MoveKind::ArcCW)).errors.empty());
+}
+
+TEST_CASE("at a clear rapid the table takes the branch the next stretch fits (#328)",
+          "[machine][kinematics][rotary]") {
+    // A 30, C 100 and A -30, C -80 point the tool the same way. On C -10 to 120 only the first
+    // fits the cut after the rapid, though the second is the nearer from A 30, C 0.
+    Machine ac = testMachine(Kinematics::Mill5TableAC);
+    for (Axis& axis : ac.axes) {
+        if (axis.name == "A") {
+            axis = {"A", -120, 120, 0};
+        } else if (axis.name == "C") {
+            axis = {"C", -10, 120, 0};
+        }
+    }
+    REQUIRE(ac.validate().empty());
+    const auto at = [&](double a, double c) {
+        IndexAngles q;
+        q.a = degToRad(a);
+        q.c = degToRad(c);
+        return toolAxis(ac, q);
+    };
+    const Vec3 first = at(30, 0);
+    const Vec3 second = at(30, 100);
+    REQUIRE((at(-30, -80) - second).norm() < 1e-12);
+    toolpath::Toolpath tp;
+    tp.spindleSpeed = 100;
+    tp.start = Vec3(0, 0, 50);
+    const auto add = [&](toolpath::MoveKind kind, const Vec3& end, const Vec3& axis) {
+        toolpath::Move m;
+        m.kind = kind;
+        m.feedClass = kind == toolpath::MoveKind::Rapid ? toolpath::FeedClass::Rapid
+                                                        : toolpath::FeedClass::Cut;
+        m.end = end;
+        m.axis = axis;
+        m.feedRate = kind == toolpath::MoveKind::Rapid ? 0.0 : 10.0;
+        tp.moves.push_back(m);
+    };
+    add(toolpath::MoveKind::Rapid, Vec3(0, 0, 50), first);
+    add(toolpath::MoveKind::Rapid, Vec3(0, 0, 10), first);
+    add(toolpath::MoveKind::Linear, Vec3(5, 0, 0), first);
+    add(toolpath::MoveKind::Rapid, Vec3(5, 0, 50), first);
+    add(toolpath::MoveKind::Rapid, Vec3(5, 0, 50), second); // clear of the part
+    add(toolpath::MoveKind::Rapid, Vec3(5, 0, 10), second);
+    add(toolpath::MoveKind::Linear, Vec3(10, 0, 0), second);
+    const SolveResult r = solve(ac, tp, Transform3::Identity(), SolveOptions{});
+    CHECK(r.errors.empty());
+    REQUIRE(r.rotary);
+    CHECK_THAT(r.rotary->angles.back().a, WithinAbs(degToRad(30.0), 1e-9));
+    CHECK_THAT(r.rotary->angles.back().c, WithinAbs(degToRad(100.0), 1e-9));
+}
+
+TEST_CASE("a rotary axis within the limit check's tolerance of a limit is within it (#328)",
+          "[machine][kinematics][rotary]") {
+    // A held at 0.75e-9 degrees past A max 120, within the 1e-9 the check allows.
+    const double a = degToRad(120.0 + 0.75e-9);
+    const Vec3 axis(0.0, std::sin(a), std::cos(a));
+    toolpath::Toolpath tp;
+    tp.spindleSpeed = 100;
+    tp.start = Vec3(0, 0, 40);
+    for (const toolpath::MoveKind kind : {toolpath::MoveKind::Rapid, toolpath::MoveKind::Linear}) {
+        toolpath::Move m;
+        m.kind = kind;
+        m.feedClass = kind == toolpath::MoveKind::Rapid ? toolpath::FeedClass::Rapid
+                                                        : toolpath::FeedClass::Cut;
+        m.end = 20.0 * axis + Vec3(kind == toolpath::MoveKind::Rapid ? 0.0 : 5.0, 0, 0);
+        m.axis = axis;
+        m.feedRate = kind == toolpath::MoveKind::Rapid ? 0.0 : 10.0;
+        tp.moves.push_back(m);
+    }
+    Machine m = testMachine(Kinematics::Mill4A);
+    m.axes.back() = {"A", -120, 120, 0};
+    const SolveResult r = solve(m, tp, Transform3::Identity(), SolveOptions{});
+    CHECK(r.errors.empty());
+    REQUIRE(r.rotary);
+    CHECK_THAT(r.rotary->angles.back().a, WithinAbs(a, 1e-12));
 }
 
 TEST_CASE("the rotary table unwinds on rapids clear above the part", "[machine][kinematics]") {
     // Two loops round a boss (swarf, DL-0085): the tool leans 14 degrees towards the boss's axis
     // all the way round, each loop a whole turn of C. C is limited to +-360 degrees.
     Machine ac = testMachine(Kinematics::Mill5TableAC);
-    ac.axes.back().min = -360;
-    ac.axes.back().max = 360;
+    ac.axes.back() = {"C", -360, 360, 0};
     const double tilt = degToRad(14.0);
     const auto axisAt = [&](double az) {
         return Vec3(-std::sin(tilt) * std::cos(az), -std::sin(tilt) * std::sin(az), std::cos(tilt));
@@ -230,9 +576,15 @@ TEST_CASE("the rotary table unwinds on rapids clear above the part", "[machine][
         CHECK_THAT(track.angles[k].c, WithinAbs(clear.rotary->angles[k].c, 1e-12));
     }
     // Between the loops only part of the way up (still near the part): no unwinding, so the
-    // second loop runs out of C and swings within a cut, which the solve reports.
+    // second loop runs out of C. The solve refuses it (#328), where it used to jump a turn back
+    // in the cut; on a continuous C it goes on.
     const SolveResult low = solve(ac, build(30.0), Transform3::Identity(), SolveOptions{});
-    CHECK(swings(low) == 1);
+    REQUIRE(low.errors.size() == 1);
+    CHECK_THAT(low.errors.front(), ContainsSubstring("C reaches") && ContainsSubstring("360°"));
+    const SolveResult endless = solve(testMachine(Kinematics::Mill5TableAC), build(30.0),
+                                      Transform3::Identity(), SolveOptions{});
+    REQUIRE(endless.ok());
+    CHECK(swings(endless) == 0);
 }
 
 TEST_CASE("multi-axis solve with and without tool centre point control", "[machine][kinematics]") {

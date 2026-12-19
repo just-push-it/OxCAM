@@ -1068,6 +1068,7 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
 void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::ModelEntry& model) {
     const Uuid id = model.id;
     const char* axes[] = {"X", "Y", "Z"};
+    const char* axisKeys[] = {"x", "y", "z"}; // the formulas' field keys
     auto place = [this, id](const std::string& label, const document::Frame& placement) {
         commit(label, [&](Project& pr) {
             for (auto& m : pr.models) {
@@ -1092,6 +1093,7 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
         });
         spin->setToolTip(
             tr("The model's origin along the project %1 axis").arg(QLatin1String(axes[a])));
+        enableModelFormula(spin, model, std::string("origin_") + axisKeys[a]); // #345
         if (a == 0) {
             addHeading(form, tr("Origin"));
         }
@@ -1113,6 +1115,7 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
         spin->setToolTip(tr("The model's turn about the project %1 axis, about its origin (the "
                             "turns apply about X, then Y, then Z)")
                              .arg(QLatin1String(axes[a])));
+        enableModelFormula(spin, model, std::string("rotation_") + axisKeys[a]); // #345
         connect(spin, &QDoubleSpinBox::valueChanged, this, [this, id, a, place](double degrees) {
             const document::ModelEntry* m = doc_->project().findModel(id);
             if (!m) {

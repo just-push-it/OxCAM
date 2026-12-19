@@ -31,7 +31,7 @@ constexpr std::array<TypeInfo, 23> kTypes{{
     {ToolType::Engraver, "engraver", "Engraver"},
     {ToolType::Drill, "drill", "Drill"},
     {ToolType::SpotDrill, "spot_drill", "Spot drill"},
-    {ToolType::CenterDrill, "center_drill", "Center drill"},
+    {ToolType::CenterDrill, "center_drill", "Centre drill"},
     {ToolType::Reamer, "reamer", "Reamer"},
     {ToolType::BoringBar, "boring_bar", "Boring bar"},
     {ToolType::Tap, "tap", "Tap"},
@@ -363,8 +363,8 @@ std::vector<std::string> Tool::validate() const {
         require(p.surfaceSpeed >= 0.0 && p.feedPerTooth >= 0.0 && p.axialDepth >= 0.0 &&
                     p.radialDepth >= 0.0,
                 label + ": speeds, feeds and depths must not be negative");
-        require(p.plungeFeed >= 0.0 && p.rampFeed >= 0.0 && p.leadFeed >= 0.0,
-                label + ": plunge, ramp and lead feeds must not be negative");
+        require(p.plungeFeed >= 0.0 && p.rampFeed >= 0.0 && p.leadFeed >= 0.0 && p.linkFeed >= 0.0,
+                label + ": plunge, ramp, lead and link feeds must not be negative");
         require(p.partOffEndFeed >= 0.0, label + ": the part-off end feed must not be negative");
         require(p.leadFeedPerRev >= 0.0, label + ": the lead feed must not be negative");
         require(p.pullFeed >= 0.0, label + ": the pull feed must not be negative");
@@ -979,6 +979,7 @@ CuttingPreset defaultPreset(const Tool& tool) {
         p.plungeFeed = std::round(plungeShare * vf * 60.0) / 60.0;
         p.rampFeed = std::round(vf * 60.0) / 60.0;
         p.leadFeed = p.rampFeed;
+        p.linkFeed = p.rampFeed;
     }
     return p;
 }

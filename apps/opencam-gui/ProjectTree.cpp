@@ -713,6 +713,9 @@ void ProjectTree::rebuild(const document::Project& project) {
         fill(setupItem, document::setupTree(s));
     }
 
+    // The inspection plan (DL-0124): always there, where a plan is started.
+    addItem(root, tr("Inspection"), Selection::Kind::Inspection, Uuid());
+
     // Boundary sketches (DL-0105), shown once there is one: New Sketch is in the menus.
     if (!project.sketches.empty()) {
         auto* sketches = group(tr("Sketches"), QStringLiteral("sketches"), project.sketches.size());

@@ -279,6 +279,7 @@ struct Reader {
         p.plungeFeed = feed("v_f_plunge");
         p.rampFeed = feed("v_f_ramp");
         p.leadFeed = feed("v_f_leadIn");
+        p.linkFeed = feed("v_f_transition"); // the feed of links at depth
         if (const auto out = number(j, "v_f_leadOut");
             out && std::abs(feedPerMinToMmPerSec(*out, unit) - p.leadFeed) > kSame) {
             note(fmt::format(
@@ -511,7 +512,7 @@ ImportedTools importFusionTools(const Json& doc, std::string_view sourceName) {
             const auto unit = unitOf(entry);
             if (!unit) {
                 reader.note(ImportNote::Kind::LeftOut, name,
-                            "its unit '{}' is not millimeters or inches: left out",
+                            "its unit '{}' is not 'millimeters' or 'inches': left out",
                             text(entry, "unit"));
                 continue;
             }

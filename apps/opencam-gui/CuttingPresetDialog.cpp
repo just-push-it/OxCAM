@@ -220,6 +220,9 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
     leadFeed_->setToolTip(tr("Feed rate of the lead-in and lead-out moves on and off the wall"));
     leadShare_ = new QLabel;
     speedForm_->addRow(tr("Lead feed"), withNote(leadFeed_, leadShare_));
+    linkFeed_ = spin(1000000.0, 1, Quantity::Feed, feed);
+    linkShare_ = new QLabel;
+    speedForm_->addRow(tr("Link feed"), withNote(linkFeed_, linkShare_));
     pullFeed_ = spin(1000000.0, 1, Quantity::Feed, feed);
     pullFeed_->setToolTip(tr("Feed rate of a bar pull, the chuck open"));
     speedForm_->addRow(tr("Pull feed"), pullFeed_);
@@ -255,9 +258,10 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
 
     // Turning: the speed is held constant at the surface, so there is no one spindle speed or
     // feed rate, and no stepover, ramp or plunge.
-    for (QWidget* w : {static_cast<QWidget*>(spindle_), static_cast<QWidget*>(feedRate_),
-                       plungeFeed_->parentWidget(), rampFeed_->parentWidget(),
-                       leadFeed_->parentWidget(), static_cast<QWidget*>(rampAngle_)}) {
+    for (QWidget* w :
+         {static_cast<QWidget*>(spindle_), static_cast<QWidget*>(feedRate_),
+          plungeFeed_->parentWidget(), rampFeed_->parentWidget(), leadFeed_->parentWidget(),
+          linkFeed_->parentWidget(), static_cast<QWidget*>(rampAngle_)}) {
         speedForm_->setRowVisible(w, !turning_);
     }
     speedForm_->setRowVisible(leadFeedPerRev_->parentWidget(), leadsPerRev());
@@ -271,7 +275,7 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
         for (QWidget* w : {static_cast<QWidget*>(surfaceSpeed_), static_cast<QWidget*>(spindle_),
                            static_cast<QWidget*>(feedPerTooth_), static_cast<QWidget*>(feedRate_),
                            rampFeed_->parentWidget(), leadFeed_->parentWidget(),
-                           static_cast<QWidget*>(rampAngle_)}) {
+                           linkFeed_->parentWidget(), static_cast<QWidget*>(rampAngle_)}) {
             speedForm_->setRowVisible(w, false);
         }
         if (auto* label =
@@ -405,6 +409,9 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
     connect(leadFeed_, &QDoubleSpinBox::valueChanged, this, [this, edit](double v) {
         edit("lead_feed", [&](auto& p) { p.leadFeed = v * lengthFactor() / 60.0; });
     });
+    connect(linkFeed_, &QDoubleSpinBox::valueChanged, this, [this, edit](double v) {
+        edit("link_feed", [&](auto& p) { p.linkFeed = v * lengthFactor() / 60.0; });
+    });
     connect(pullFeed_, &QDoubleSpinBox::valueChanged, this, [this, edit](double v) {
         edit("pull_feed", [&](auto& p) { p.pullFeed = v * lengthFactor() / 60.0; });
     });
@@ -527,6 +534,7 @@ void CuttingPresetDialog::showFormulas() {
                                                            {plungeFeed_, "plunge_feed"},
                                                            {rampFeed_, "ramp_feed"},
                                                            {leadFeed_, "lead_feed"},
+                                                           {linkFeed_, "link_feed"},
                                                            {pullFeed_, "pull_feed"},
                                                            {leadFeedPerRev_, "lead_feed_per_rev"},
                                                            {partOffEndFeed_, "part_off_end_feed"},
@@ -605,6 +613,7 @@ void CuttingPresetDialog::refreshResults(bool all) {
     set(plungeFeed_, shown.plungeFeed * 60.0 / lengthFactor());
     set(rampFeed_, shown.rampFeed * 60.0 / lengthFactor());
     set(leadFeed_, shown.leadFeed * 60.0 / lengthFactor());
+    set(linkFeed_, shown.linkFeed * 60.0 / lengthFactor());
     set(pullFeed_, shown.pullFeed * 60.0 / lengthFactor());
     set(rampAngle_, radToDeg(shown.rampAngle));
     set(axialDepth_, shown.axialDepth / lengthFactor());
@@ -618,6 +627,9 @@ void CuttingPresetDialog::refreshResults(bool all) {
                             : QString());
     leadShare_->setText(vf > 0.0 && shown.leadFeed > 0.0
                             ? tr("%1 % of the feed").arg(100.0 * shown.leadFeed / vf, 0, 'f', 0)
+                            : QString());
+    linkShare_->setText(vf > 0.0 && shown.linkFeed > 0.0
+                            ? tr("%1 % of the feed").arg(100.0 * shown.linkFeed / vf, 0, 'f', 0)
                             : QString());
     leadPerRevShare_->setText(
         shown.feedPerTooth > 0.0 && shown.leadFeedPerRev > 0.0
