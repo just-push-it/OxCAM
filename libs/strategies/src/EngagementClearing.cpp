@@ -59,27 +59,6 @@ std::vector<Vec2> resample(const std::vector<Vec2>& pts, double spacing) {
     return out;
 }
 
-/// `resample` of a path whose points carry flags: the points put in between are unflagged.
-std::pair<std::vector<Vec2>, std::vector<char>>
-resample(const std::vector<Vec2>& pts, const std::vector<char>& flags, double spacing) {
-    std::vector<Vec2> out;
-    std::vector<char> outFlags;
-    for (std::size_t i = 0; i < pts.size(); ++i) {
-        if (i > 0) {
-            const Vec2 a = pts[i - 1];
-            const Vec2 d = pts[i] - a;
-            const int n = static_cast<int>(std::ceil(d.norm() / spacing));
-            for (int k = 1; k < n; ++k) {
-                out.push_back(a + d * (static_cast<double>(k) / n));
-                outFlags.push_back(0);
-            }
-        }
-        out.push_back(pts[i]);
-        outFlags.push_back(flags[i]);
-    }
-    return {std::move(out), std::move(outFlags)};
-}
-
 /// For each point of a closed path (its last point repeating the first), whether the path turns
 /// tighter there than `radius`: the turn between the chords to the points at least `reach`
 /// before and after it, against their lengths (on an arc of radius ρ, ρ; at a corner between
@@ -703,7 +682,10 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             if (!in.climb) {
                 std::reverse(pts.begin(), pts.end());
             }
-            auto [line, tight] = resample(pts, tighterThan(pts, minRadius, ds), ds);
+            // (Read on the line at steps of ds: on the coarse points, a small arc between long
+            // edges read as one wide turn, and its points were not marked.)
+            std::vector<Vec2> line = resample(pts, ds);
+            std::vector<char> tight = tighterThan(line, minRadius, ds);
             wallLoops.push_back(std::move(line));
             wallTight.push_back(std::move(tight));
         }
