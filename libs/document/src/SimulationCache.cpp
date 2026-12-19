@@ -318,6 +318,7 @@ std::string body(const SetupSimulation& s) {
         for (const Vec2& p : op.holeProfile) {
             w.vec2(p);
         }
+        writeRegions(w, op.threadOverrun);
         w.u64(op.toolParts.size());
         for (const tooling::TurningToolPart& part : op.toolParts) {
             writePolyline(w, part.outline);
@@ -501,6 +502,7 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
         for (Vec2& p : op.holeProfile) {
             p = r.vec2();
         }
+        op.threadOverrun = readRegions(r);
         op.toolParts.resize(r.count(25));
         for (tooling::TurningToolPart& part : op.toolParts) {
             part.outline = readPolyline(r);

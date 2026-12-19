@@ -1559,7 +1559,7 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
         } else {
             g.stock = cad::axialEnvelope(stockModel, stockFrame, 1e-3);
             g.warnings.push_back("the stock model is not round about the spindle axis: its "
-                                 "outline is taken from sections through the axis");
+                                 "outline is what it sweeps turning about the axis");
         }
         if (g.stock.empty()) {
             throw userError("the stock model does not cross the spindle axis plane: place it "

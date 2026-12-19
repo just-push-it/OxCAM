@@ -120,6 +120,14 @@ toolpath::Toolpath turnThread(const TurnGeometry& geometry, const TurnThreadPara
 /// 0. Throws Error(InvalidArgument) where turnThread would find no diameter.
 double threadMajorDiameter(const geom2d::Regions& part, const TurnThreadParams& params,
                            double insertPitch);
+/// The part past the diameter the thread `params` cuts on `part` (#390): at every Z where the part
+/// stands outside the thread's major diameter (outside; inside, inside its minor), tapered along
+/// the thread, all of the part there. The larger of that diameter and the part's at the thread's
+/// start counts (the smaller inside), so a thread cut under a modelled diameter has none along it.
+/// A threading pass that reaches it cuts the part: the relief groove or the room for the thread
+/// is short. Throws Error(InvalidArgument) where turnThread would find no diameter.
+geom2d::Regions threadOverrun(const geom2d::Regions& part, const TurnThreadParams& params,
+                              double insertPitch);
 toolpath::Toolpath turnPartOff(const TurnGeometry& geometry, const TurnPartOffParams& params,
                                const Context& ctx);
 

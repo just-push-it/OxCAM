@@ -1048,6 +1048,44 @@ double threadMajorDiameter(const Regions& part, const TurnThreadParams& p, doubl
     return 2.0 * (od ? crest : crest + depth);
 }
 
+geom2d::Regions threadOverrun(const Regions& part, const TurnThreadParams& p, double insertPitch) {
+    if (part.empty()) {
+        throw Error(ErrorCode::InvalidArgument, "threading needs the part");
+    }
+    const double pitch = p.pitch > 0.0 ? p.pitch : insertPitch;
+    const bool od = p.side == TurningSide::Outside;
+    const double depth = threadDepth(p, pitch);
+    const geom2d::Aabb2 pb = boundsOf(part);
+    const double zFront = pb.max.x() - p.startOffset;
+    const LoopSet loops = loopsOf(part);
+    const double crest = threadCrest(part, p, depth);
+    const double there = od ? outerAt(loops, zFront - 1e-6) : innerAt(loops, zFront - 1e-6);
+    const double rim =
+        std::isfinite(there) ? (od ? std::max(crest, there) : std::min(crest, there)) : crest;
+    // The thread's diameter, tapered as it is cut, a little past it, over all of the part.
+    constexpr double kTol = 1e-3;
+    const double slope = p.length > 0.0 ? p.taper / p.length : 0.0;
+    const double z0 = pb.min.x() - 1.0, z1 = pb.max.x() + 1.0;
+    const auto line = [&](double z) {
+        return rim + slope * (zFront - z) + (od ? kTol : -kTol);
+    };
+    const double outer = od ? pb.max.y() + 1.0 : 0.0;
+    const Regions beyond{
+        {geom2d::Polyline::fromPoints(
+             od ? std::vector<Vec2>{{z0, line(z0)}, {z1, line(z1)}, {z1, outer}, {z0, outer}}
+                : std::vector<Vec2>{{z0, outer}, {z1, outer}, {z1, line(z1)}, {z0, line(z0)}},
+             true),
+         {}}};
+    Regions slabs;
+    for (const geom2d::Region& r : geom2d::intersect(part, beyond)) {
+        const geom2d::Aabb2 b = r.bounds();
+        slabs.push_back({geom2d::Polyline::rectangle(Vec2(b.min.x(), pb.min.y() - 1.0),
+                                                     Vec2(b.max.x(), pb.max.y() + 1.0)),
+                         {}});
+    }
+    return slabs.empty() ? Regions{} : geom2d::intersect(part, slabs);
+}
+
 toolpath::Toolpath turnThread(const TurnGeometry& g, const TurnThreadParams& p,
                               const Context& ctx) {
     requireInsert(ctx.tool, {tooling::ToolType::ThreadingInsert}, "threading");
@@ -1108,6 +1146,20 @@ toolpath::Toolpath turnThread(const TurnGeometry& g, const TurnThreadParams& p,
                                         "the front or after a relief groove");
             break;
         }
+    }
+    // The cut must stay on the diameter it is cut on (#390).
+    double into = kInf; // how far along the cut, from its start, it first meets the part
+    for (const geom2d::Region& r : threadOverrun(g.part, p, ctx.tool.insert.threadPitch)) {
+        const geom2d::Aabb2 b = r.bounds();
+        if (b.max.x() > zBack + 1e-3 && b.min.x() < zFront - 1e-3) {
+            into = std::min(into, p.leftHand ? std::max(b.min.x(), zBack) - zBack
+                                             : zFront - std::min(b.max.x(), zFront));
+        }
+    }
+    if (into < kInf) {
+        tp.warnings.push_back(fmt::format("the thread runs past the diameter it is cut on into "
+                                          "the part at Z{:.3f}",
+                                          p.leftHand ? zBack + into : zFront - into));
     }
     // Clear of the crest all along, tapered or not, and of the stock outside.
     const double zRun = from + along * leadIn;

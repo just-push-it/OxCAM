@@ -244,10 +244,18 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // where it stays inside the boundary (#373); 53: under
 // Avoid / trim, the level-based strategies' keep-outs also hold an obstacle's corners down to 30
 // degrees off the middle of an edge's chord (was up to half a grid cell's diagonal short), and
-// grow by 4.73 times the tolerance instead of twice it (#340); 55: a live tool's holes on a
-// lathe that turns the part by C go from hole to hole round the part as C turns it, not straight
-// across (#388)
-inline constexpr int kToolpathRevision = 55;
+// grow by 4.73 times the tolerance instead of twice it (#340); 54, the lathe fixes for 0.5:
+// - a part that is not round turns to its whole silhouette about the spindle axis (was the
+//   union of 9 sections, #386), and a turned thread that runs past the diameter it is cut on
+//   warns (#390);
+// - a live tool's holes on a lathe that turns the part by C go from hole to hole round the part
+//   as C turns it, not straight across (#388);
+// - finish turning leaves a bore along Z and feeds up the face of the stock behind its end
+//   before the rapid out (as does the rough profile pass), and runs down a hole drilled past the
+//   stock it finishes only as far as that stock (#385); roughing and finishing warn of stock
+//   they leave or cut too thick (#393); grooving feeds from just off the stock earlier
+//   operations left, and finishing and grooving work on that stock (#394)
+inline constexpr int kToolpathRevision = 54;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
