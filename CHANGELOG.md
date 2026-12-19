@@ -15,6 +15,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   would leave the machining boundary". Parallel passes run from edge to edge of their boundary,
   so inside one they now have no leads. A parallel pass also links to the next one along the
   surface only where the link stays inside the boundary
+- **3D roughing: Direction Both** (#337). Beside Climb and Conventional, 3D roughing's
+  Direction has Both: the adaptive clearing runs a cut the other way where that saves a lift, so
+  the tool lifts less. The pass along the walls still climbs. The 2D and wrapped pockets keep
+  only Climb and Conventional, because their passes are closed loops and changing side would
+  save no lift there
 - **3D roughing: a Link feed** (#331). Moves at depth from one cut to the next that cut nothing
   run at the cutting preset's new **Link feed**, shown with the other feeds in the preset and in
   the operation's speeds and feeds. Those that cut keep the feed rate. At 0, 3D roughing refuses
