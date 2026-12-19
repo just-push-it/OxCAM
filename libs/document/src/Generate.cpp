@@ -4288,10 +4288,11 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
             const Vec3 centre = modelToWcs(*entry, setup) * model->info().centreOfMass;
             for (std::size_t c = 1; c < copies.size(); ++c) {
                 const Transform3& t = copies[c].transform;
-                const bool aboutRotary = t.translation().norm() < 1e-9 &&
-                                         (t.linear().col(0) - Vec3::UnitX()).norm() < 1e-9 &&
+                // The turn alone: a linear pattern around the rotary one moves the copy as a
+                // whole, which is not the part landing off itself.
+                const bool aboutRotary = (t.linear().col(0) - Vec3::UnitX()).norm() < 1e-9 &&
                                          !t.linear().isIdentity(1e-12);
-                const double off = (t * centre - centre).norm();
+                const double off = (t.linear() * centre - centre).norm();
                 if (aboutRotary && off > kOffCentreTolerance) {
                     inFrame.warnings.push_back(fmt::format("{} lands the part {:.3f} mm from the "
                                                            "first",

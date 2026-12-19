@@ -1312,17 +1312,36 @@ double tenonMiddle(const WorkholdingTemplate& w, const StockHolding& h, const Ve
     return h.fixedFlank == FixedFlank::FlankA ? fixed + 0.5 * width : fixed - 0.5 * width;
 }
 
-/// The members' travel with a dovetail closed on a tenon `width` wide: the member that moves
-/// flank B closes it; with a fixed flank and no member moving the flanks, they stay as modelled
-/// (the other flank only has to open to the tenon). Nullopt for a self-centring dovetail no member
-/// closes, which travelsForOpening refuses for another width.
+/// The members' travel with a dovetail closed on a tenon `width` wide. Self-centring: the member
+/// that moves flank B closes it (travelsForOpening, which refuses another width when none does).
+/// With a fixed flank, the member that moves the other flank closes it and the fixed flank stays
+/// where it is; refused when closing moves the fixed flank. No member moving the flanks: they stay
+/// as modelled (the other flank only has to open to the tenon).
 std::map<std::string, double> closedOnTenon(const WorkholdingTemplate& w, const StockHolding& h,
                                             double width,
                                             const std::map<std::string, double>& own) {
-    if (h.fixedFlank != FixedFlank::None && !openingRange(w, h, own)) {
+    if (h.fixedFlank == FixedFlank::None) {
+        return travelsForOpening(w, h, width, own);
+    }
+    if (!openingRange(w, h, own)) {
         return memberTravels(w, own);
     }
-    return travelsForOpening(w, h, width, own);
+    const std::map<std::string, double> start = memberTravels(w, own);
+    const Vec3 aT = holdingAxis(w, h, start);
+    const std::string& fixed = fixedFlankDatum(h);
+    const std::string& other = h.fixedFlank == FixedFlank::FlankA ? h.faceB : h.faceA;
+    std::map<std::string, double> closed = closeOn(
+        w, own, width, datumMember(w, other),
+        [&](const std::map<std::string, double>& t) { return openingWith(w, h, aT, t); },
+        "the flanks");
+    const double moved = flankAt(w, h, aT, fixed, closed) - flankAt(w, h, aT, fixed, start);
+    if (std::abs(moved) > kTol) {
+        throw userError(fmt::format("the fixed flank '{}' of '{}' moves {:.3f} mm when the "
+                                    "dovetail closes: make the flank that stays the fixed flank, "
+                                    "or Self-centring",
+                                    fixed, w.name, std::abs(moved)));
+    }
+    return closed;
 }
 
 } // namespace

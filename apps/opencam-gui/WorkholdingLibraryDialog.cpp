@@ -2726,11 +2726,14 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
             combo->addItem(qs(d.name), qs(d.name));
         }
         combo->setCurrentIndex(std::max(0, combo->findData(qs(value))));
-        if (column == kSeat) {
-            // The up arrow starts at the seat and is coloured by whether up agrees with it.
+        if (column == kSeat || column == kCentre) {
+            // The up arrow starts at the seat and is coloured by whether up agrees with it; a
+            // trial stock in a dovetail sits by its centre.
             connect(combo, &QComboBox::currentIndexChanged, this, [this] {
                 markDirty();
-                updatePreview();
+                if (!loading_) {
+                    updatePreview();
+                }
             });
         } else {
             connect(combo, &QComboBox::currentIndexChanged, this,
@@ -2775,7 +2778,13 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
     fixed->addItem(tr("Flank A"), static_cast<int>(document::FixedFlank::FlankA));
     fixed->addItem(tr("Flank B"), static_cast<int>(document::FixedFlank::FlankB));
     fixed->setCurrentIndex(std::max(0, fixed->findData(static_cast<int>(h.fixedFlank))));
-    connect(fixed, &QComboBox::currentIndexChanged, this, &WorkholdingLibraryDialog::markDirty);
+    // A trial stock in the dovetail moves with the flank that locates it.
+    connect(fixed, &QComboBox::currentIndexChanged, this, [this] {
+        markDirty();
+        if (!loading_) {
+            updatePreview();
+        }
+    });
     holdings_->setCellWidget(r, kFixedFlank, fixed);
 }
 

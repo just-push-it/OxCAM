@@ -919,9 +919,25 @@ void WorkholdingWizard::answerPart(const WorkholdingPart& part) {
 void WorkholdingWizard::answerShape(const WorkholdingPart& part, cad::SubShapeType type,
                                     int index) {
     const Step& step = steps_[static_cast<std::size_t>(current_)];
-    if (step.ask == Ask::Face && type != cad::SubShapeType::Face) {
+    // The centre is an axis: a round face's, or a circular edge's (the mount circle).
+    const bool centre = step.slot == Slot::Centre;
+    if (step.ask == Ask::Face && type != cad::SubShapeType::Face &&
+        !(centre && type == cad::SubShapeType::Edge)) {
         problem_->setText(tr("Click a face (not an edge or a corner)."));
         return;
+    }
+    if (centre) {
+        const cad::Model* model = modelOf(part);
+        bool axis = false;
+        try {
+            axis = model &&
+                   cad::datumGeometry(*model, type, index).shape == cad::DatumGeometry::Shape::Axis;
+        } catch (const Error&) {
+        }
+        if (!axis) {
+            problem_->setText(tr("Click a round face or a circular edge."));
+            return;
+        }
     }
     if (step.ask == Ask::Edge && type != cad::SubShapeType::Edge) {
         problem_->setText(tr("Click a straight edge."));

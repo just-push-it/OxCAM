@@ -737,6 +737,56 @@ TEST_CASE("a slot stays at its pin when a fixed flank locates another width (#33
     CHECK_THAT(dovetailTenon(w, h).slotAcross.at(0), WithinAbs(3.0, 1e-9));
 }
 
+TEST_CASE("a dovetail's fixed flank stays put when the other flank closes (#338)",
+          "[document][workholding][dovetail]") {
+    // The one-piece dovetail with a clamp that moves one flank across it.
+    WorkholdingTemplate w = onePieceDovetail();
+    WorkholdingMember clamp;
+    clamp.name = "Clamp";
+    clamp.direction = Vec3::UnitX();
+    clamp.minTravel = -5.0;
+    clamp.maxTravel = 5.0;
+    w.members.push_back(clamp);
+    StockHolding& h = w.holdings.front();
+    SetupWorkholding placement;
+    placement.templateId = w.id;
+    const geom3d::Aabb3 stock{Vec3(-20, -15, -20), Vec3(20, 15, 0)};
+    const auto clampOn = [&](const std::string& flank) {
+        for (WorkholdingDatum& d : w.datums) {
+            d.member = d.name == flank ? "Clamp" : "";
+        }
+    };
+
+    SECTION("the clamp on flank B, flank A fixed: B closes, the stock on the mount axis") {
+        clampOn("Flank B");
+        REQUIRE(w.validate().empty());
+        h.fixedFlank = FixedFlank::FlankA;
+        const WorkholdingPose pose =
+            poseWorkholding(w, placement, stock, nullptr, std::nullopt, false, true);
+        CHECK_THAT(pose.opening, WithinAbs(24.634, 1e-9));
+        CHECK_THAT(heldAcross(pose, stock), WithinAbs(0.0, 1e-9));
+        CHECK(pose.offCentre.empty());
+    }
+    SECTION("the clamp on flank A, flank B fixed: A closes, the stock on the mount axis") {
+        clampOn("Flank A");
+        REQUIRE(w.validate().empty());
+        h.fixedFlank = FixedFlank::FlankB;
+        const WorkholdingPose pose =
+            poseWorkholding(w, placement, stock, nullptr, std::nullopt, false, true);
+        CHECK_THAT(pose.opening, WithinAbs(25.766, 1e-9));
+        CHECK_THAT(heldAcross(pose, stock), WithinAbs(0.0, 1e-9));
+        CHECK(pose.offCentre.empty());
+    }
+    SECTION("the clamp on the fixed flank: refused, it would move the stock off the centre") {
+        clampOn("Flank B");
+        REQUIRE(w.validate().empty());
+        h.fixedFlank = FixedFlank::FlankB;
+        CHECK_THROWS_WITH(
+            poseWorkholding(w, placement, stock, nullptr, std::nullopt, false, true),
+            ContainsSubstring("the fixed flank 'Flank B' of 'One-piece dovetail' moves"));
+    }
+}
+
 TEST_CASE("a dovetail's tenon stays clear of the fixture's floor",
           "[document][workholding][dovetail]") {
     using namespace fixtures::dovetail;

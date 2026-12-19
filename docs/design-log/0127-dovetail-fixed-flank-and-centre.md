@@ -34,8 +34,10 @@ middle is midway between them. With a fixed flank `F`, the tenon's middle across
 flank B), `w` the tenon's width at the shoulder and `flankAt` where the flank's plane crosses the
 seat plane. The other flank only has to take the tenon:
 
-- when a member moves the flanks, it closes them on `w` as before, within its travel (reach
-  refusals as before);
+- when a member moves the flanks, the member that moves the other flank closes them on `w`,
+  within its travel (reach refusals as before). The fixed flank must stay where it is: when
+  closing moves it (its own member drives the opening, or it follows the other flank's), the
+  pose is refused ("the fixed flank '…' of '…' moves … mm when the dovetail closes");
 - when no member moves them (a one-piece model), they stay as modelled and the opening between
   them at the seat must be at least `w` (else the reach refusal "the flanks can't hold a … tenon:
   they open …", with the modelled opening as its range). How far the clamp closes onto the tenon
@@ -75,9 +77,11 @@ rotary axis already had (DL-0100): well below what gouges a wall, well above rou
   the fixture's centre: on a 4th axis what cuts is the rotary axis. The setup page shows pose
   warnings; the wizard's result and the fixture's result line add the offset from the centre
   (`dovetailOffCentre`).
-- *A pattern:* in `checkPatternCopies`, each copy that is a turn about the WCS X axis through the
-  WCS origin (what a Rotary circular pattern makes) must take the part's centre of mass to itself:
-  a part a turn about the 4th axis repeats a feature of lands on itself, so its centre of mass does.
+- *A pattern:* in `checkPatternCopies`, each copy that turns about the WCS X axis (what a Rotary
+  circular pattern makes) must take the part's centre of mass to itself: a part a turn about the
+  4th axis repeats a feature of lands on itself, so its centre of mass does. Only the copy's turn
+  is measured (the linear part of its transform), so a linear pattern around the rotary one, which
+  moves the copy as a whole, does not hide it or count as an offset.
   The centre of mass is the B-rep's exact one (`ModelInfo::centreOfMass`, OpenCASCADE's volume
   properties), not a mesh's. More than the tolerance apart is a warning on the operation's
   toolpath: "instance 2 lands the part 0.566 mm from the first". It catches the problem whatever
