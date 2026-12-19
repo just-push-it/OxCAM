@@ -399,6 +399,10 @@
 //                                   the operation's own (Reset to preset clears it), and a
 //                                   coolant the machine lacks is shown with the refusal (exit 19
 //                                   when not, DL-0116)
+//   --check-box-text-test           with --select-operation of a drilling operation: the text
+//                                   beside the Geometry tab's same-size box follows the box's
+//                                   enabled state, ticks it when clicked, and is destroyed with
+//                                   it when another operation is selected (exit 21 when not)
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
 //   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
@@ -1991,6 +1995,64 @@ int coolantTest(ocam::gui::MainWindow& window) {
     }
     std::fflush(stdout);
     return failures == 0 ? 0 : 19;
+}
+
+/// The drilling operation selected (--select-operation): on its Geometry tab, "Select all holes
+/// of the same size" is a box with its text beside it in a label that wraps. The label follows
+/// the box's enabled state, a click on it ticks the box, and the page goes away (another
+/// operation selected) with the box destroyed before its label: the label watches the box's
+/// events while the box is destroyed (a sanitizer build checks that). 0 when so, 21 when not.
+int checkBoxTextTest(ocam::gui::MainWindow& window) {
+    int failures = 0;
+    auto fail = [&](const char* what) {
+        std::fprintf(stderr, "%s\n", what);
+        ++failures;
+    };
+    showOperationTab(window, QStringLiteral("geometry"));
+    auto* box = window.findChild<QCheckBox*>(QStringLiteral("geometrySameSizeHoles"));
+    QLabel* text = nullptr;
+    if (box && box->parentWidget()) {
+        for (auto* label : box->parentWidget()->findChildren<QLabel*>()) {
+            if (!box->accessibleName().isEmpty() && label->text() == box->accessibleName()) {
+                text = label;
+            }
+        }
+    }
+    if (!box || !text) {
+        std::fprintf(stderr, "no same-size box with its text beside it\n");
+        return 21;
+    }
+    box->setEnabled(false);
+    if (text->isEnabled()) {
+        fail("the text stays enabled with the box disabled");
+    }
+    box->setEnabled(true);
+    if (!text->isEnabled()) {
+        fail("the text stays disabled with the box enabled");
+    }
+    const bool was = box->isChecked();
+    const QPointF at = QRectF(text->rect()).center();
+    const QPointF global = text->mapToGlobal(at);
+    QMouseEvent press(QEvent::MouseButtonPress, at, global, Qt::LeftButton, Qt::LeftButton,
+                      Qt::NoModifier);
+    QApplication::sendEvent(text, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, at, global, Qt::LeftButton, Qt::NoButton,
+                        Qt::NoModifier);
+    QApplication::sendEvent(text, &release);
+    if (box->isChecked() == was) {
+        fail("a click on the text does not tick the box");
+    }
+    box->setChecked(was);
+    const QPointer<QCheckBox> boxGone(box);
+    const QPointer<QLabel> textGone(text);
+    MainWindowProbe(window).selectOperation(1);
+    QApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    if (boxGone || textGone) {
+        fail("the page's box and text are still there after another operation is selected");
+    }
+    std::fflush(stdout);
+    return failures == 0 ? 0 : 21;
 }
 
 /// The tapping operation selected (--select-operation): its Cutting tab's Feed row shows the
@@ -7586,6 +7648,13 @@ int main(int argc, char** argv) {
                        "until Reset to preset, and a coolant the machine lacks is shown with the "
                        "refusal; 19 otherwise."));
     parser.addOption(coolantCheck);
+    const QCommandLineOption checkBoxText(
+        QStringLiteral("check-box-text-test"),
+        QStringLiteral("With --select-operation of a drilling operation, exit 0 when the text "
+                       "beside its Geometry tab's same-size box follows the box's enabled state, "
+                       "ticks the box when clicked, and goes away with the box when another "
+                       "operation is selected; 21 otherwise."));
+    parser.addOption(checkBoxText);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
         QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list (or "
@@ -10312,6 +10381,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(coolantCheck)) {
                     QApplication::exit(coolantTest(window));
+                    return;
+                }
+                if (parser.isSet(checkBoxText)) {
+                    QApplication::exit(checkBoxTextTest(window));
                     return;
                 }
                 if (parser.isSet(toolpathIssues)) {

@@ -403,9 +403,16 @@ add_test(NAME gui.operation_coolant
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 1
             --coolant-test)
+# The text of a long check box beside it (the Geometry tab's same-size box): it follows the box's
+# enabled state, a click ticks the box, and it goes with the box when the page does (a sanitizer
+# build checks the box's destruction).
+add_test(NAME gui.check_box_text
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 0
+            --check-box-text-test)
 set_tests_properties(gui.hole_drill_tabs gui.hole_drill_bottom_from_top gui.hole_tap_peck
-    gui.hole_tap_feed gui.operation_coolant gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui
-    TIMEOUT 300)
+    gui.hole_tap_feed gui.operation_coolant gui.hole_bore_tabs gui.contour_post_smoothing
+    gui.check_box_text PROPERTIES LABELS gui TIMEOUT 300)
 # An edit to a setup's first operation (#200): the operations that work on the stock after it
 # wait (an hourglass) and the setup is generated in its order, each on the latest stock; an
 # edit while the first one runs starts it again and the rest keep waiting.
