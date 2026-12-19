@@ -1,26 +1,27 @@
 # The NC program (version 11)
 
-What every post receives: a setup's toolpaths, solved against the machine and sequenced into
-typed instructions. It contains no G-code. In a post it is `this.program` (without its
-instructions, which come one by one to the handlers); as a file it is what
-`oxcam-cli project post --ir program.json` writes, and in Python `Document.nc_program()`.
+The NC program is what every post receives: a setup's toolpaths, solved against the machine and
+sequenced into typed instructions. It contains no G-code. In a post it is `this.program`, without
+its instructions, which come one by one to the handlers. As a file it is what
+`oxcam-cli project post --ir program.json` writes, and in Python it is `Document.nc_program()`.
 
-Source: `post::NcProgram` ([libs/post/include/ocam/post/Post.hpp](https://github.com/just-push-it/OxCAM/blob/main/libs/post/include/ocam/post/Post.hpp)),
-lowered by `post::lower` and `document::lowerSetup`; the JSON fields are written once in
+Its source is `post::NcProgram` ([libs/post/include/ocam/post/Post.hpp](https://github.com/just-push-it/OxCAM/blob/main/libs/post/include/ocam/post/Post.hpp)),
+lowered by `post::lower` and `document::lowerSetup`. The JSON fields are written once in
 `libs/post/src/NcFields.hpp`, so the file and the post see the same thing.
 
 ## Units and coordinates
 
-- Lengths mm, feeds mm/min, spindle rev/min, time s, angles degrees, surface speed m/min,
-  inverse-time feed 1/min. Convert in the post (the Fanuc base does for `units: "in"`).
-- `x`, `y`, `z` are absolute, in the work offset. **`null` means "this axis does not change"**,
-  not zero.
-- 3-axis and 3+2: the tool tip in the work coordinate system.
-- Multi-axis with tool centre point control (`multiAxis: "tcp"`): the tool tip; rotary positions
-  in `a`/`b`/`c`.
-- Multi-axis without it (`"machine"`): machine axis positions.
-- Lathes: `x` is the **radius**.
-- Values are not rounded (a spindle speed may be `4774.648...`): rounding is the post's job.
+- Lengths are in mm, feeds in mm/min, spindle speeds in rev/min, times in s, angles in degrees,
+  surface speeds in m/min and inverse-time feeds in 1/min. Convert in the post (the Fanuc base
+  does for `units: "in"`).
+- `x`, `y`, `z` are absolute, in the work offset. A `null` coordinate means the axis does not
+  change. It does not mean zero.
+- In 3-axis and 3+2 work, positions are the tool tip in the work coordinate system.
+- In multi-axis work with tool centre point control (`multiAxis: "tcp"`), positions are the tool
+  tip, with the rotary positions in `a`/`b`/`c`.
+- In multi-axis work without it (`"machine"`), positions are machine axis positions.
+- On lathes, `x` is the radius.
+- Values are not rounded (a spindle speed may be `4774.648...`). The post rounds them.
 
 ## The program
 
@@ -41,10 +42,10 @@ lowered by `post::lower` and `document::lowerSetup`; the JSON fields are written
 
 ### Tools
 
-`number`, `name`, `comment`, `type` (`"flat_end_mill"`, `"drill"`, `"tap"`, `"probe"`, ...), `diameter`,
-`corner_radius`, `flutes`, `thread_pitch` (0 for a single-point thread mill: the operation gives the
-pitch), `gauge_length` (tool and holder, tip to gauge line);
-turning tools also `insert`: `{ shape, nose_radius, orientation }`.
+Each tool has `number`, `name`, `comment`, `type` (`"flat_end_mill"`, `"drill"`, `"tap"`,
+`"probe"`, ...), `diameter`, `corner_radius`, `flutes`, `thread_pitch` (0 for a single-point
+thread mill: the operation gives the pitch) and `gauge_length` (tool and holder, tip to gauge
+line). Turning tools also have `insert`: `{ shape, nose_radius, orientation }`.
 
 ### Operations
 
@@ -63,15 +64,15 @@ turning tools also `insert`: `{ shape, nose_radius, orientation }`.
 
 ### Machine
 
-`id`, `name`, `kinematics` (`"mill3"`, `"mill4_a"`, `"mill5_table_ac"`, ...), `axes`
-(`[{ name, min, max }]`, mm and degrees; version 11: a rotary axis that turns without end is
-`{ name, continuous: true }`, with no limits), `rotary_axes` (`"A"`, `"AC"`, `"BC"` or `""`),
-`spindle` (`{ min, max }` rev/min), `max_feed` and `rapid` (mm/min), `tool_capacity`,
+The machine has `id`, `name`, `kinematics` (`"mill3"`, `"mill4_a"`, `"mill5_table_ac"`, ...),
+`axes` (`[{ name, min, max }]`, mm and degrees; version 11: a rotary axis that turns without end
+is `{ name, continuous: true }`, with no limits), `rotary_axes` (`"A"`, `"AC"`, `"BC"` or `""`),
+`spindle` (`{ min, max }` rev/min), `max_feed` and `rapid` (mm/min), `tool_capacity` and
 `work_offsets`.
 
 ## Instructions
 
-Each has `op`; the handler is its camelCase name.
+Each instruction has `op`. Its handler is the camelCase form of that name.
 
 | `op` (handler) | Fields | Meaning |
 |---|---|---|
@@ -109,24 +110,40 @@ Each has `op`; the handler is its camelCase name.
 
 `feed_class`: `"cut"`, `"plunge"`, `"ramp"`, `"lead_in"`, `"lead_out"`, `"link"`.
 
-`cycle`: `type` (`"drill"`, `"dwell"`, `"peck"`, `"chip_break"`, `"tap"`, `"tap_left"`,
-`"tap_peck"`, `"tap_left_peck"`, `"bore"`, `"bore_dwell"`, `"bore_stop"`, `"fine_bore"`,
-`"back_bore"`), `top`, `bottom`, `retract` (the R
-plane; the tool returns there after each hole), `peck`, `chip_break_retract`, `dwell` (s), `feed`
-(mm/min), `pitch` (taps, mm/rev). Peck tapping (`tap_peck`, `tap_left_peck`) feeds the tap in
-`peck` at a time, measured from the R plane, reversing out to it after each peck.
-Version 8 (DL-0115): `peck_reduction` (each peck of a `peck` or `chip_break` that much shallower
-than the one before, the first being `peck`; 0: all equal), `min_peck` (where the reduction
-stops), `cumulative_depth` (a `chip_break` goes back to the R plane once its pecks since the last
-time add up to this; 0: never). A `peck` or `chip_break` dwells `dwell` s at the bottom. A post
-receives a cycle with these only when its manifest's `cycleFeatures` declares them; otherwise the
-cycle arrives as moves.
-Also version 8: `bore_dwell` feeds in, dwells `dwell` s and feeds out; `bore_stop` feeds in,
-stops the spindle and rapids out (as moves: a `spindle` of 0 before the rapid, and the spindle
-again after); `fine_bore` feeds in, dwells, orients the spindle at `orient` and shifts by
-`shift_x`, `shift_y` off the wall, rapids out to `retract` and shifts back (as moves: a
-`spindle_orient` and the shifted rapids, as a back bore's).
-A run of holes with the same `cycle` is one cycle.
+### Canned cycles
+
+A `cycle` instruction's `cycle` object has these fields. A run of holes with the same `cycle` is
+one cycle.
+
+| Field | Content |
+|---|---|
+| `type` | `"drill"`, `"dwell"`, `"peck"`, `"chip_break"`, `"tap"`, `"tap_left"`, `"tap_peck"`, `"tap_left_peck"`, `"bore"`, `"bore_dwell"`, `"bore_stop"`, `"fine_bore"`, `"back_bore"` |
+| `top`, `bottom` | The hole's top and bottom |
+| `retract` | The R plane; the tool returns there after each hole |
+| `peck`, `chip_break_retract` | The peck depth and the chip break retract |
+| `dwell` | Seconds |
+| `feed` | mm/min |
+| `pitch` | Taps: mm/rev |
+| `peck_reduction` | Version 8 (DL-0115): each peck of a `peck` or `chip_break` is that much shallower than the one before, the first being `peck`; 0: all equal |
+| `min_peck` | Version 8: where the reduction stops |
+| `cumulative_depth` | Version 8: a `chip_break` goes back to the R plane once its pecks since the last time add up to this; 0: never |
+| `orient`, `shift_x`, `shift_y` | Fine and back bores: the spindle's angle (degrees) and the shift (mm) |
+
+Peck tapping (`tap_peck`, `tap_left_peck`) feeds the tap in `peck` at a time, measured from the R
+plane, reversing out to it after each peck.
+
+A `peck` or `chip_break` dwells `dwell` s at the bottom. A post receives a cycle with a peck
+reduction, a cumulative depth or such a dwell only when its manifest's `cycleFeatures` declares
+them; otherwise the cycle arrives as moves.
+
+The boring cycles of version 8:
+
+- `bore_dwell` feeds in, dwells `dwell` s and feeds out.
+- `bore_stop` feeds in, stops the spindle and rapids out. As moves it is a `spindle` of 0 before
+  the rapid, and the spindle again after.
+- `fine_bore` feeds in, dwells, orients the spindle at `orient` and shifts by `shift_x`,
+  `shift_y` off the wall, rapids out to `retract` and shifts back. As moves it is a
+  `spindle_orient` and the shifted rapids, as a back bore's.
 
 A `back_bore` (version 5, DL-0083) starts at `retract` above the hole: the spindle orients at
 `orient` (degrees) and the bar shifts by (`shift_x`, `shift_y`) (mm, away from its cutting
@@ -139,27 +156,28 @@ same as `spindle_orient`, `rapid`, `spindle` and `linear` instructions.
 
 For each operation:
 
-1. `operation_begin`;
-2. on a tool change: `coolant` off, `spindle` 0, `tool_change`;
-3. `home_z` if the rotary axes turn without a tool change;
-4. `work_offset`, `index` when they change;
-5. `rapid` to the start X/Y (`z` null), `spindle`, `tool_length` (or `rapid` down), `coolant`;
-6. the motion, with `cycle_cancel`, `compensation_on`/`off`;
-7. `tcp_off` after a multi-axis toolpath with TCP; `operation_end`.
+1. `operation_begin`.
+2. On a tool change: `coolant` off, `spindle` 0, `tool_change`.
+3. `home_z` if the rotary axes turn without a tool change.
+4. `work_offset` and `index`, when they change.
+5. `rapid` to the start X/Y (`z` null), `spindle`, `tool_length` (or `rapid` down), `coolant`.
+6. The motion, with `cycle_cancel` and `compensation_on`/`off`.
+7. `tcp_off` after a multi-axis toolpath with TCP, then `operation_end`.
 
-A live tool's operation has `spindle` 0 and `live_tool` before its first `index`; the next operation that is not has
-`live_tool` 0 first, as does a tool change. After the last operation: `coolant` off, `live_tool` 0, `spindle` 0. Header, safe start, return home and
-program end are the post's. Spindle, coolant, tool, work offset and rotary position appear only
-when they change.
+A live tool's operation has `spindle` 0 and `live_tool` before its first `index`. The next
+operation without a live tool has `live_tool` 0 first, as does a tool change. After the last
+operation come `coolant` off, `live_tool` 0 and `spindle` 0. The post writes the header, safe
+start, return home and program end. Spindle, coolant, tool, work offset and rotary position
+appear only when they change.
 
 ## G-code inserts
 
 Version 10 (issue #247, DL-0122). A G-code insert is something the user puts into the program
 between two operations: an optional or program stop, a dwell, a comment, raw G-code, or a snippet
-from their library (raw G-code with its values filled in). It is not an operation of the program:
-no `operation_begin`, no tool, no entry in `operations`. It is one instruction, at its place
-between the `operation_end` of the operation before it and the `operation_begin` of the next,
-carrying `insert`, the insert's name:
+from their library (raw G-code with its values filled in). An insert has no `operation_begin`, no
+tool and no entry in `operations`. It is one instruction, at its place between the
+`operation_end` of the operation before it and the `operation_begin` of the next, and it carries
+`insert`, the insert's name:
 
 | Insert | Instruction |
 |---|---|
@@ -170,30 +188,30 @@ carrying `insert`, the insert's name:
 
 Around it:
 
-- a canned cycle is cancelled before it, as the next operation would;
-- after the last cutting operation, coolant off and spindle stop come before it;
-- after a `stop` or a `raw`, the spindle, the coolant and a lathe's live tool are stated again by
-  the next operation, even when they did not change: an operator may have stopped them, and raw
-  code may have changed them;
-- after a `raw`, the program does not know the tool, the work offset, the rotary position, the
-  tool length or where the tool is: the next operation goes to the machine's Z reference
+- A canned cycle is cancelled before it, as the next operation would.
+- After the last cutting operation, coolant off and spindle stop come before it.
+- After a `stop` or a `raw`, the next operation states the spindle, the coolant and a lathe's
+  live tool again, even when they did not change. An operator may have stopped them, and raw
+  code may have changed them.
+- After a `raw`, the program does not know the tool, the work offset, the rotary position, the
+  tool length or where the tool is. The next operation goes to the machine's Z reference
   (`home_z`), loads its tool (`tool_change`, also when it is the tool from before), states the
   work offset and the index again, and comes down with `tool_length`.
 
-After the `raw` handler, the engine calls the post's `forgetModes()` when it has one: what the
-post writes there is not part of the raw range that the back-plot verification skips.
+After the `raw` handler, the engine calls the post's `forgetModes()` when it has one. What the
+post writes there is outside the raw range that the back-plot verification skips.
+
+A post that has no handler for an insert's instruction refuses to post, naming the insert and the
+handler to add (`stop`, `raw`). Every post that cuts already handles `comment` and `dwell`.
 
 ## Reading the program back
 
 A program is checked by reading it back into motion and comparing that with the operations'
-toolpaths, move by move. What its G codes mean is the post's to say: the manifest's `verify`
-dialect gives each code the control takes a meaning (`feed_per_rev`, `tap`, `polar`, ...), whether
-X is a diameter and whether a T word alone changes the tool
+toolpaths, move by move. The post says what its G codes mean: the manifest's `verify` dialect
+gives each code the control takes a meaning (`feed_per_rev`, `tap`, `polar`, ...), and says
+whether X is a diameter and whether a T word alone changes the tool
 ([writing-posts.md](writing-posts.md#reading-the-program-back-verify)). The NC program itself
-carries nothing of it: the same program posted by two posts is read back with two dialects.
-
-A post that has no handler for an insert's instruction refuses to post, naming the insert and the
-handler to add (`stop`, `raw`); `comment` and `dwell` are handled by every post that cuts.
+carries none of this, so the same program posted by two posts is read back with two dialects.
 
 ## Coolant
 
@@ -211,18 +229,19 @@ Version 9 (DL-0116). The basic coolants, by the names a post receives:
 
 An operation's coolant is none of them (`"off"`), one, or a set of them (a machine's coolant
 group, such as flood and through the spindle). `coolants` always lists the set in the order
-above, which is the order to turn them on; a post turns them off again when a `coolant`
+above, which is the order to turn them on. A post turns them off again when a `coolant`
 instruction leaves one out, and at the end (`coolants: []`). `coolant` has the same set as one
 string, for posts written before version 9: `"off"`, `"flood"`, or `"flood+through_tool"`.
+
 OxCAM sends only coolants the setup's machine has: generation refuses an operation whose
-coolant is not one of its machine's options. A post with no code for a coolant refuses it (the
-Fanuc base: one without a `coolantCodes` entry); it may also map a coolant to another code
+coolant is not one of its machine's options. A post with no code for a coolant refuses it (in
+the Fanuc base, one without a `coolantCodes` entry). It may also map a coolant to another code
 ([ADR-0004 amendment](https://github.com/just-push-it/OxCAM/blob/main/docs/adr/0004-output-is-what-the-user-sees.md)).
 
 ## Probing
 
 Version 6 (DL-0090, [ADR-0008](https://github.com/just-push-it/OxCAM/blob/main/docs/adr/0008-probing-in-the-post-api.md)). A probing operation's
-tool is a probe (`type: "probe"`); it does not turn, so no `spindle` instruction starts it. Its
+tool is a probe (`type: "probe"`). It does not turn, so no `spindle` instruction starts it. Its
 cycle is one `probe` instruction, between the usual rapids to and from it:
 
 | Field | Content |
@@ -240,7 +259,7 @@ cycle is one `probe` instruction, between the usual rapids to and from it:
 | `stylus_diameter`, `trigger_offset` | The probe's ball and its effective trigger offset |
 | `moves` | The cycle's moves in order: `{ kind, x, y, z, feed }`, `kind` `"position"` (a protected move: stop if the stylus touches anything) or `"measure"`. A measuring move's `x`, `y`, `z` are past the surface by the overtravel, and `expected` `{ x, y, z }` is where it stops on the model's surface |
 
-Coordinates are the tool tip, as everywhere: the ball's centre is half its diameter above. What the
-control does with the measurement (the probe maker's macros) is the post's: the generic posts
-refuse cycles that set a work offset and write checks as moves only
+Coordinates are the tool tip, as everywhere: the ball's centre is half its diameter above. What
+the control does with the measurement (the probe maker's macros) is up to the post. The generic
+posts refuse cycles that set a work offset and write checks as moves only
 ([oxcam:fanuc](fanuc-base.md#probing)).

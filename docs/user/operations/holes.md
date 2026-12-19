@@ -17,11 +17,11 @@ Choose the tool first. For a new hole operation, choosing its tool opens the Geo
 **Select** already on: click a hole's wall in the 3D view to add the hole, click
 it again to take it out, and press **Done** or ++esc++.
 
-- **Select all holes of the same size**: picking one hole also adds every other hole of its
-  diameter (within 0.05 mm) that the tool reaches along its axis in this setup. Each one goes
-  into the list, to keep or remove.
-- **Only on the same Z level**: with the above, only the holes whose top is at exactly the
-  same Z as the one you picked.
+Two checkboxes add more holes with one click. With **Select all holes of the same size** on,
+picking one hole also adds every other hole of its diameter (within 0.05 mm) that the tool
+reaches along its axis in this setup. Each one goes into the list, to keep or remove. **Only on
+the same Z level** narrows that to the holes whose top is at exactly the same Z as the one you
+picked. For an external thread the first checkbox reads **Select all bosses of the same size**.
 
 A hole counts when the tool can go into it along its axis from above. To drill the holes in a
 side face of a part on a 4th axis, turn the operation's tool axis to that face on the
@@ -36,23 +36,27 @@ it goes up to the clearance height; between holes at the same height it stays at
 
 Hole operations have their own rows on the Heights tab:
 
-| Height | What it is | Default |
-|---|---|---|
-| **Clearance** | Safe height between groups of holes at different heights, and to and from the operation. | Retract height + 5.08 mm |
-| **Retract** | The height the tool rapids to between cuts. | Top of stock + 5.08 mm |
-| **Feed (R plane)** | Where the cycles start feeding and where pecks retract to: the R plane. | Each hole's top + 2 mm |
-| **Bottom** | How deep the tool goes. | Each hole's bottom + 0 |
+| Height | What it is | Default | Measured from |
+|---|---|---|---|
+| **Clearance** | Safe height between groups of holes at different heights, and to and from the operation. | Retract height + 5.08 mm | As on [Operations](../operations.md#heights) |
+| **Retract** | The height the tool rapids to between cuts. | Top of stock + 5.08 mm | As on [Operations](../operations.md#heights) |
+| **Feed (R plane)** | Where the cycles start feeding and where pecks retract to: the R plane. | Each hole's top + 2 mm | **Each hole's top**, **Retract height**, **Top height**, **Top of stock**, **Top of part**, **WCS zero** |
+| **Bottom** | How deep the tool goes. | Each hole's bottom + 0 | **Each hole's top**, **Each hole's bottom**, **Bottom of part**, **Bottom of stock**, **Top of part**, **WCS zero** |
 
 **Each hole's top** and **Each hole's bottom** measure from every hole on its own, so holes at
 different heights each get theirs. Choose another reference (**Top of part**, **WCS zero**, a
-picked face) for one height for all.
+picked face) for one height for all. An R plane at one height for all is never below a hole's
+top: such a hole starts at its own top.
 
-**Breakthrough** is extra depth past the bottom of through holes. It shows, and applies, only while the Bottom is measured from **Each hole's bottom**,
-at it or below it: a blind hole, or a Bottom from another reference, goes to the Bottom height
-only. A Bottom above a hole's top is refused.
+**Breakthrough** is extra depth past the bottom of through holes. It shows, and applies, only
+while the Bottom is measured from **Each hole's bottom**, at it or below it: a blind hole, or a
+Bottom from another reference, goes to the Bottom height only. A Bottom above a hole's top is
+refused.
 
 A tap and a thread mill stop at a hole's bottom, with a warning, when the Bottom height is
 below it.
+
+Back boring has no Bottom row: its depth comes from each hole and the operation's parameters.
 
 ## Drilling
 
@@ -81,11 +85,11 @@ The cycle's settings show only with the cycles that use them:
 | Parameter | Default | What it does |
 |---|---|---|
 | **Peck depth** | 1 × tool diameter | Depth of each peck. Automatic, peck, chip break and peck tap. |
-| **Peck depth reduction** | 0 | Each peck this much shallower than the one before, down to the minimum. 0: every peck the peck depth. |
+| **Peck depth reduction** | 0 | Automatic, peck and chip break: each peck this much shallower than the one before, down to the minimum. 0: every peck the peck depth. |
 | **Minimum peck depth** | 0.25 × tool diameter | The shallowest peck. Shown with a reduction. |
 | **Cumulative peck depth** | 0 | Chip break: once the pecks since the last full retract add up to this, the drill goes back to the R plane to clear the chips. 0: never. |
 | **Chip break retract** | 0.5 | Chip break: how far the drill backs off after each peck. |
-| **Dwell** | 0 s | Pause at the bottom of the hole. |
+| **Dwell** | 0 s | Pause at the bottom of the hole, up to 60 s. Automatic, drill with dwell, peck, chip break, boring with dwell and fine boring. |
 | **Shift** | 0.1 | Fine boring: how far the bar moves off the wall before it comes out. |
 | **Shift direction** | -X | Fine boring: away from the bar's cutting edge. |
 | **Spindle orientation** | 0° | Fine boring: the angle the spindle stops at (M19), the cutting edge pointing against the shift. |
@@ -96,6 +100,9 @@ On the Heights tab:
 |---|---|---|
 | **Depth** | Full diameter | Which point of the drill reaches the Bottom height. **Full diameter**: the full drill diameter, so the point goes deeper by its length. **Tip**: the point. |
 | **Breakthrough** | 1 | Extra depth past the bottom of through holes. |
+
+A hole deeper than the tool's flute length gives a warning, once for the operation. A tap
+without a thread pitch is refused: *tapping needs the tap's thread pitch*.
 
 !!! warning "Fine boring: check the shift"
     The **Shift direction** and **Spindle orientation** must match how the bar sits in the
@@ -145,8 +152,8 @@ For a tool that circles the far edge instead, use
 | Parameter | Default | What it does |
 |---|---|---|
 | **Feature** | Counterbore or spot face | Or **Chamfer**, with a back-chamfer cutter. |
-| **Counterbore depth** | 2 | Height of the counterbore above the far side; the top of the head stops there. |
-| **Chamfer width** | 0.5 | Across the far side, from the hole's edge. |
+| **Counterbore depth** | 2 | With a counterbore. Height of the counterbore above the far side; the top of the head stops there. |
+| **Chamfer width** | 0.5 | With a chamfer. Across the far side, from the hole's edge. |
 | **Shift** | From the tool | How far the bar moves off the hole's axis to pass it. While not set, half the difference between the head's and the neck's radius. |
 | **Shift direction** | -X | Away from the bar's cutting edge at the spindle orientation. |
 | **Spindle orientation** | 0° | The angle the spindle stops at (M19) before the bar shifts. |
@@ -182,7 +189,7 @@ on the Geometry tab. Drilling takes a drill, spot drill or centre drill; Tapping
 reamer or a boring bar. The hole starts at the part's front; with the Bottom at **Each hole's
 bottom** it goes as deep as the part's bore on the axis, or to a Bottom height from the front.
 On the spindle axis, Drilling refuses the tap cycles (use Tapping). Fine boring is refused on
-a lathe, live tool or not.
+a lathe, live tool or not, and **Boring (stop + rapid out)** is refused with a live tool.
 
 With **Live tool** set on the tool in the tool library, the same operations drill off-centre
 holes in the face or the side with the spindle stopped, the holes selected as on a mill. See
