@@ -1185,7 +1185,10 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 const double lift = liftTime(d);
                 const double link = ctx.feeds.cut > 0.0 ? d / ctx.feeds.cut : d;
                 const bool down = atDepth && d <= maxStayDown && link <= lift;
-                candidates.push_back(Start{q, t, down ? link : lift, frontClimb, !down});
+                // (Whether it lifts, for Both's choice of side, as goTo has it: within a step or
+                // two of the tool it feeds over, whatever the times.)
+                const bool lifts = !down && !(atDepth && d <= 2.0 * ds);
+                candidates.push_back(Start{q, t, down ? link : lift, frontClimb, lifts});
                 if (!closed) {
                     break;
                 }
@@ -1221,8 +1224,12 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                     if (!atDepth || !heading) {
                         return false;
                     }
+                    // (The entry of the candidate's own side, as the approach takes it.)
+                    const bool was = climb;
+                    cutOnSide(c.climb);
                     const std::vector<Vec2> arc = entryArc(q, c.t, allowed);
                     const Vec2 into = arc.size() >= 2 ? Vec2(-clearedSide(c.t)) : c.t;
+                    cutOnSide(was);
                     return !links.turningWay(here, *heading, arc.front(), into).empty();
                 }
                 return atDepth && (q - here).norm() <= maxStayDown &&
@@ -1299,6 +1306,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         // within a quarter of the tool's radius of it: at a wedge against a wall each entry took
         // less than the one before (447 cells, 291, 134, 79, 22, 10, 7, 4, 1), each with its link
         // and lead-in. What is left there is the pass along the wall's.
+        const bool lastSide = climb;
         cutOnSide(best->climb);
         {
             const Trace probe = trace(best->p, std::atan2(best->t.y(), best->t.x()));
@@ -1313,6 +1321,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 }
 #endif
                 failed.push_back(best->p);
+                cutOnSide(lastSide); // the tool did not go there: the last trace's side stands
                 continue;
             }
         }
