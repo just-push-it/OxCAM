@@ -10180,6 +10180,17 @@ int main(int argc, char** argv) {
                     QApplication::processEvents();
                 }
                 if (parser.isSet(screenshotTooltip)) {
+                    // --run-command first, as for the other screenshots.
+                    if (parser.isSet(runCommand)) {
+                        const ocam::gui::Command* c =
+                            window.commands().find(parser.value(runCommand));
+                        if (!c) {
+                            std::fprintf(stderr, "unknown command\n");
+                            QApplication::exit(7);
+                            return;
+                        }
+                        c->action->trigger();
+                    }
                     // The tooltip a pause of the mouse on the field shows, once the page has
                     // redrawn for the choices above.
                     QTimer::singleShot(500, &app, [&] {
