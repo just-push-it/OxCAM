@@ -4,6 +4,7 @@
 // Formulas in a cutting preset's fields (issue #191): evaluated in the tool's unit with the
 // tool's variables, each value rounded as its field shows it and stored as the preset's value.
 
+#include <ocam/foundation/Error.hpp>
 #include <ocam/tooling/Formulas.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
 
@@ -96,4 +97,58 @@ TEST_CASE("preset formulas are saved in tool libraries", "[tooling][formula]") {
     // None written for a preset without formulas.
     lib.tools.front().presets.front().formulas.clear();
     CHECK(dumpJson(toJson(lib)).find("formulas") == std::string::npos);
+}
+
+namespace {
+
+double toolVar(const Tool& t, std::string_view name, LengthUnit unit = LengthUnit::Millimeter) {
+    return variableValue(toolVariables(t, unit), name);
+}
+
+std::string toolVarError(const Tool& t, std::string_view name) {
+    try {
+        variableValue(toolVariables(t, LengthUnit::Millimeter), name);
+    } catch (const Error& e) {
+        return e.what();
+    }
+    return {};
+}
+
+} // namespace
+
+TEST_CASE("a turning tool's variables are its insert's (issue #395)", "[tooling][formula]") {
+    SECTION("a turning insert's nose radius is its corner radius") {
+        Tool t = makeDefaultTool(ToolType::TurningInsert, 1); // a CNMG 120408
+        t.insert.noseRadius = 0.8;
+        CHECK_THAT(toolVar(t, "tool_corner_radius"), WithinAbs(0.8, 1e-12));
+        CHECK_THAT(toolVar(t, "tool_corner_radius", LengthUnit::Inch),
+                   WithinAbs(0.8 / 25.4, 1e-12));
+        // The milling values it does not have say so, not 0 or a default.
+        CHECK_THAT(toolVarError(t, "tool_flutes"), ContainsSubstring("turning tool"));
+        CHECK_THAT(toolVarError(t, "tool_diameter"), ContainsSubstring("turning tool"));
+        CHECK_THAT(toolVarError(t, "tool_width"),
+                   ContainsSubstring("not a grooving or parting insert"));
+        CHECK_THAT(toolVarError(t, "tool_pitch"), ContainsSubstring("not a tap"));
+    }
+    SECTION("a grooving insert's width") {
+        Tool t = makeDefaultTool(ToolType::GroovingInsert, 2);
+        t.insert.width = 3.0;
+        CHECK_THAT(toolVar(t, "tool_width"), WithinAbs(3.0, 1e-12));
+        t.insert.width = 0.0;
+        CHECK_THAT(toolVarError(t, "tool_width"), ContainsSubstring("has no width"));
+        Tool parting = makeDefaultTool(ToolType::PartingInsert, 3);
+        parting.insert.width = 2.5;
+        CHECK_THAT(toolVar(parting, "tool_width"), WithinAbs(2.5, 1e-12));
+    }
+    SECTION("a threading insert's pitch") {
+        Tool t = makeDefaultTool(ToolType::ThreadingInsert, 4);
+        t.insert.threadPitch = 2.0;
+        CHECK_THAT(toolVar(t, "tool_pitch"), WithinAbs(2.0, 1e-12));
+        t.insert.threadPitch = 0.0;
+        CHECK_THAT(toolVarError(t, "tool_pitch"), ContainsSubstring("has no thread pitch"));
+    }
+    SECTION("an end mill has no width") {
+        CHECK_THAT(toolVarError(endMill(LengthUnit::Millimeter), "tool_width"),
+                   ContainsSubstring("not a grooving or parting insert"));
+    }
 }
