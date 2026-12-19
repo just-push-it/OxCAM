@@ -4,6 +4,7 @@
 ocam_add_test(document
     SOURCES
         AxialLimitsTest.cpp
+        BoundaryContainmentTest.cpp
         BackEdgeDocTest.cpp
         BarPullTest.cpp
         CentroidPostTest.cpp

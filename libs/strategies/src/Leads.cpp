@@ -7,6 +7,8 @@
 
 #include "Internal.hpp"
 
+#include <ocam/geom2d/PathOps.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -245,6 +247,24 @@ std::optional<Vec2> segmentTangent(const geom2d::Polyline& path, std::size_t i, 
 
 } // namespace
 
+bool withinRegions(const geom2d::Regions& regions, const Vec2& p, double tol) {
+    if (anyContains(regions, p, tol)) {
+        return true;
+    }
+    for (const geom2d::Region& region : regions) {
+        if (region.outer.segmentCount() > 0 &&
+            geom2d::closestPoint(region.outer, p).distance <= tol) {
+            return true;
+        }
+        for (const geom2d::Polyline& hole : region.holes) {
+            if (hole.segmentCount() > 0 && geom2d::closestPoint(hole, p).distance <= tol) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 Vec2 startTangentOf(const geom2d::Polyline& path) {
     for (std::size_t i = 0; i < path.segmentCount(); ++i) {
         if (const auto t = segmentTangent(path, i, false)) {
@@ -279,51 +299,74 @@ FinishLeadFitter::FinishLeadFitter(const FinishLeadSizes& sizes,
                                    double step)
     : sizes_(sizes), tipAt_(std::move(tipAt)), slack_(slack), step_(step) {}
 
-bool FinishLeadFitter::clearAt(const Vec3& q) const {
+void FinishLeadFitter::containTo(const geom2d::Regions& boundary, double tolerance) {
+    boundary_ = boundary.empty() ? nullptr : &boundary;
+    boundaryTolerance_ = tolerance;
+}
+
+bool FinishLeadFitter::clearAt(const Vec3& q, bool contained) const {
+    if (contained && boundary_ != nullptr &&
+        !withinRegions(*boundary_, q.head<2>(), boundaryTolerance_)) {
+        return false;
+    }
     return q.z() >= tipAt_(q.head<2>()) - slack_;
 }
 
-LeadShape FinishLeadFitter::in(const LeadEnd& e) {
+double FinishLeadFitter::fit(double wanted,
+                             const std::function<bool(double, const LeadClear&)>& fits) {
     const LeadClear clear = [this](const Vec3& q) {
-        return clearAt(q);
+        return clearAt(q, true);
     };
+    const double size = fitLead(wanted, 1e-6, [&](double s) { return fits(s, clear); });
+    if (size <= 0.0 && wanted > 1e-6 && boundary_ != nullptr) {
+        // Left out: for the boundary alone when the surface has room for it.
+        const LeadClear surface = [this](const Vec3& q) {
+            return clearAt(q, false);
+        };
+        if (fitLead(wanted, 1e-6, [&](double s) { return fits(s, surface); }) > 0.0) {
+            return -1.0;
+        }
+    }
+    return size;
+}
+
+LeadShape FinishLeadFitter::in(const LeadEnd& e) {
     LeadShape s;
     if (sizes_.horizontalIn > 1e-6) {
-        s.arc = fitLead(sizes_.horizontalIn, 1e-6, [&](double rh) {
+        s.arc = fit(sizes_.horizontalIn, [&](double rh, const LeadClear& clear) {
             LeadShape t;
             t.arc = rh;
             return leadFits(leadInPieces(e, t), true, clear, step_);
         });
-        if (s.arc <= 0.0) {
-            removedHorizontalIn_ = true;
-        }
+        removedHorizontalIn_ = removedHorizontalIn_ || s.arc == 0.0;
+        removedForBoundary_ = removedForBoundary_ || s.arc < 0.0;
+        s.arc = std::max(s.arc, 0.0);
     }
-    s.vertical = fitLead(sizes_.verticalIn, 1e-6, [&](double rv) {
+    s.vertical = fit(sizes_.verticalIn, [&](double rv, const LeadClear& clear) {
         LeadShape t = s;
         t.vertical = rv;
         return leadFits(leadInPieces(e, t), true, clear, step_);
     });
-    if (sizes_.verticalIn > 1e-6 && s.vertical <= 0.0) {
-        removedIn_ = true;
-    }
+    removedIn_ = removedIn_ || (sizes_.verticalIn > 1e-6 && s.vertical == 0.0);
+    removedForBoundary_ = removedForBoundary_ || s.vertical < 0.0;
+    s.vertical = std::max(s.vertical, 0.0);
     return s;
 }
 
 LeadShape FinishLeadFitter::out(LeadEnd& e, bool eitherSide) {
-    const LeadClear clear = [this](const Vec3& q) {
-        return clearAt(q);
-    };
     LeadShape s;
     if (sizes_.horizontalOut > 1e-6) {
         Vec2 bestSide = e.side;
+        bool forBoundary = false;
         for (const Vec2& side : {Vec2(e.side), Vec2(-e.side)}) {
             LeadEnd t = e;
             t.side = side;
-            const double rh = fitLead(sizes_.horizontalOut, 1e-6, [&](double r) {
+            const double rh = fit(sizes_.horizontalOut, [&](double r, const LeadClear& clear) {
                 LeadShape u;
                 u.arc = r;
                 return leadFits(leadOutPieces(t, u), false, clear, step_);
             });
+            forBoundary = forBoundary || rh < 0.0;
             if (rh > s.arc + 1e-9) {
                 s.arc = rh;
                 bestSide = side;
@@ -334,17 +377,17 @@ LeadShape FinishLeadFitter::out(LeadEnd& e, bool eitherSide) {
         }
         e.side = bestSide;
         if (s.arc <= 0.0) {
-            removedHorizontalOut_ = true;
+            (forBoundary ? removedForBoundary_ : removedHorizontalOut_) = true;
         }
     }
-    s.vertical = fitLead(sizes_.verticalOut, 1e-6, [&](double rv) {
+    s.vertical = fit(sizes_.verticalOut, [&](double rv, const LeadClear& clear) {
         LeadShape u = s;
         u.vertical = rv;
         return leadFits(leadOutPieces(e, u), false, clear, step_);
     });
-    if (sizes_.verticalOut > 1e-6 && s.vertical <= 0.0) {
-        removedOut_ = true;
-    }
+    removedOut_ = removedOut_ || (sizes_.verticalOut > 1e-6 && s.vertical == 0.0);
+    removedForBoundary_ = removedForBoundary_ || s.vertical < 0.0;
+    s.vertical = std::max(s.vertical, 0.0);
     return s;
 }
 
@@ -360,6 +403,9 @@ void FinishLeadFitter::warn(std::vector<std::string>& warnings) const {
     }
     if (removedOut_) {
         warnings.emplace_back("vertical lead-out removed where it would gouge the part");
+    }
+    if (removedForBoundary_) {
+        warnings.emplace_back("leads removed where they would leave the machining boundary");
     }
 }
 

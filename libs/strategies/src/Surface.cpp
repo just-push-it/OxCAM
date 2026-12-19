@@ -135,6 +135,7 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
     detail::FinishLeadFitter leads(
         detail::finishLeadSizes(p.leads, 2.0 * r, false),
         [&](const Vec2& xy) { return dc.drop(xy, floorZ - allowance) + allowance; }, 1e-6, step);
+    leads.containTo(p.boundary, std::max(tol, 1e-3));
     const Vec2 cutSide = fromRaster(Vec2(0.0, -1.0));
     std::optional<detail::LeadEnd> exitAt; // the run just cut, until its next move is known
     const auto leave = [&] {
@@ -152,7 +153,8 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
         const double len = (to - from).norm();
         const int n = std::max(1, static_cast<int>(std::ceil(len / step)));
         for (int t = 1; t < n; ++t) {
-            if (!detail::anyContains(p.boundary, from + (to - from) * (double(t) / n), tol)) {
+            if (!detail::withinRegions(p.boundary, from + (to - from) * (double(t) / n),
+                                       std::max(tol, 1e-3))) {
                 return false;
             }
         }
@@ -163,9 +165,8 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
     const auto cutRun = [&](const std::vector<Vec3>& run, bool sameArea) {
         const Vec3& s = run.front();
         const double gap = (b.position().head<2>() - s.head<2>()).norm();
-        const bool near =
-            gap <= 2.5 * stepover ||
-            (sameArea && gap <= 20.0 * stepover && linkInside(b.position().head<2>(), s.head<2>()));
+        const bool near = (gap <= 2.5 * stepover || (sameArea && gap <= 20.0 * stepover)) &&
+                          linkInside(b.position().head<2>(), s.head<2>());
         if (!first && p.zigzag && near) {
             // Step over along the surface: the dropped connecting line cannot gouge.
             const Vec2 from = b.position().head<2>();
@@ -359,6 +360,7 @@ toolpath::Toolpath waterline(const geom3d::Mesh& part, const WaterlineParams& p,
     detail::FinishLeadFitter leads(
         detail::finishLeadSizes(p.leads, 2.0 * r, true),
         [&](const Vec2& xy) { return dc.drop(xy, floor) + allowance; }, 1e-6, res);
+    leads.containTo(p.boundary, std::max(tol, 1e-3));
     bool any = false;
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
@@ -591,6 +593,7 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
     detail::FinishLeadFitter leads(
         detail::finishLeadSizes(p.leads, 2.0 * r, true),
         [&](const Vec2& xy) { return dc.drop(xy, floor) + allowance; }, 1e-6, res);
+    leads.containTo(p.boundary, std::max(tol, 1e-3));
     std::optional<detail::LeadEnd> exitAt; // the loop just cut, until its next move is known
     const auto leave = [&] {
         if (exitAt) {

@@ -238,8 +238,11 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // the stock's diameter, at most the Spindle limit), and the Spindle limit is in the toolpath
 // only with constant surface speed (#266 follow-up); 51: under Avoid / trim, the level-based
 // strategies' keep-outs follow round obstacles on the field to 0.01 mm, not the sampling grid's
-// staircase, and grow by twice that instead of a grid cell's diagonal (#317)
-inline constexpr int kToolpathRevision = 51;
+// staircase, and grow by twice that instead of a grid cell's diagonal (#317); 52: 3D finishing
+// leads, and the way down to them, keep within the machining boundary (shrunk, or left out with a
+// warning, where they would leave it), and a parallel pass's link along the surface is made only
+// where it stays inside the boundary (#373)
+inline constexpr int kToolpathRevision = 52;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
