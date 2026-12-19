@@ -265,7 +265,7 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Ignore pieces smaller than"),
     QT_TRANSLATE_NOOP("Strategies", "Material in pieces smaller than this is left, not entered"),
     QT_TRANSLATE_NOOP("Strategies", "Maximum stay-down distance"),
-    QT_TRANSLATE_NOOP("Strategies", "Longest move at depth, at the cutting feed, from one cut to the next; a longer one lifts. A move that would cut material lifts whatever its length. 0 = always lift"),
+    QT_TRANSLATE_NOOP("Strategies", "Longest move at depth from one cut to the next; a longer one lifts. One that cuts nothing runs at the link feed; one that cuts, within the engagement limit, at the cutting feed. 0 = lift, except over the step or two to a cut that starts where the last one ended"),
     QT_TRANSLATE_NOOP("Strategies", "Retract type"),
     QT_TRANSLATE_NOOP("Strategies", "How high the tool lifts between cuts. Minimum: the lowest that is safe (just off the floor, the approach height, or over the retract height). Full: always over the retract height"),
     QT_TRANSLATE_NOOP("Strategies", "Minimum"),
