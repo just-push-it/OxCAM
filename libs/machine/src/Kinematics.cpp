@@ -304,7 +304,6 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
         RotaryPlan plan;
         plan.start = start;
         IndexAngles prev = start;
-        double travel = 0.0;
         for (std::size_t k = 0; k < axisInTable.size(); ++k) {
             const std::vector<IndexAngles> sols =
                 solutionsWithin(machine, axisInTable[k], &prev, kEndless);
@@ -332,12 +331,16 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
                     c += 2.0 * kPi;
                 }
             }
-            travel += jointStep(prev, next);
             plan.angles.push_back(next);
             prev = next;
         }
         // Whole turns that bring the rotating axis within its limits, if any do.
         const bool fits = fitTurns(plan, machine.kinematics, unwind, rot);
+        // The rotary travel of the track as it is posted: after the whole turns.
+        double travel = 0.0;
+        for (std::size_t k = 0; k < plan.angles.size(); ++k) {
+            travel += jointStep(k == 0 ? plan.start : plan.angles[k - 1], plan.angles[k]);
+        }
         const bool better = first || plan.errors.size() < best.errors.size() ||
                             (plan.errors.size() == best.errors.size() &&
                              (fits != bestFits ? fits : travel < bestTravel - 1e-9));
@@ -589,6 +592,20 @@ std::vector<Vec3> polarArcPoints(const Vec3& from, const toolpath::Move& arc, do
     return points;
 }
 
+/// The way C turns along an arc in XY whose circle encloses the spindle's axis: always the arc's
+/// own way, +1 counterclockwise and -1 clockwise; 0 for any other arc (#328).
+int enclosingArcTurn(const Vec3& from, const toolpath::Move& arc) {
+    if (arc.plane != toolpath::ArcPlane::XY) {
+        return 0;
+    }
+    const Vec2 c = arc.center.head<2>();
+    if (!(c.norm() < (from.head<2>() - c).norm())) {
+        return 0;
+    }
+    const double sweep = toolpath::arcSweep(from, arc);
+    return sweep > 0.0 ? 1 : sweep < 0.0 ? -1 : 0;
+}
+
 /// A live tool on the part's face by polar interpolation (DL-0066): rapids in X and C, with the
 /// control's polar mode off, and feed moves in the WCS's X and Y for the control to turn into X and
 /// C. A helix becomes lines, as controls differ on moving Z with an arc in that mode.
@@ -634,8 +651,15 @@ SolveResult solveLivePolar(const Machine& machine, const toolpath::Toolpath& pat
         } else if (m.kind != toolpath::MoveKind::Dwell) {
             const std::vector<Vec3> points =
                 m.isArc() ? polarArcPoints(from, m, tolerance) : std::vector<Vec3>{m.end};
+            // Round the spindle's axis C turns the arc's way, though a step between two samples
+            // would be shorter the other way.
+            const int way = m.isArc() ? enclosingArcTurn(from, m) : 0;
             for (const Vec3& p : points) {
+                const double before = turned;
                 turnTo(p);
+                if (way != 0 && (turned - before) * way < -1e-12) {
+                    turned += 2.0 * kPi * way;
+                }
                 lo = std::min(lo, turned);
                 hi = std::max(hi, turned);
             }

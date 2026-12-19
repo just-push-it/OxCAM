@@ -369,6 +369,36 @@ TEST_CASE("polar interpolation checks the C the control turns, feeds and arcs to
     CHECK_THAT(tight.errors.front(),
                ContainsSubstring("move 1: C reaches") && ContainsSubstring("89.919°"));
     CHECK(solved(cOn(-90, 90), near).errors.empty());
+
+    // A circle round the spindle's axis, which lies 0.0001 mm inside it, nearer than the chord
+    // tolerance: C makes a whole turn the arc's way, though between the arc's few samples the
+    // other way is shorter.
+    const auto around = [](toolpath::MoveKind kind) {
+        toolpath::Toolpath tp;
+        tp.live = true;
+        tp.liveAxes = toolpath::LiveAxes::Polar;
+        tp.start = Vec3(0.0199, 0, 5);
+        toolpath::Move circle;
+        circle.kind = kind;
+        circle.end = tp.start;
+        circle.center = Vec3(0.0099, 0, 5);
+        circle.feedRate = 10.0;
+        tp.moves.push_back(circle);
+        return tp;
+    };
+    const toolpath::Toolpath ccw = around(toolpath::MoveKind::ArcCCW);
+    for (const double limit : {90.0, 180.0}) {
+        const SolveResult refused = solved(cOn(-limit, limit), ccw);
+        REQUIRE(refused.errors.size() == 1);
+        CHECK_THAT(refused.errors.front(), ContainsSubstring("move 1: C reaches"));
+    }
+    const SolveResult turn = solved(cOn(-10, 370), ccw);
+    CHECK(turn.errors.empty());
+    REQUIRE(turn.rotary);
+    CHECK_THAT(turn.rotary->start.c, WithinAbs(0.0, 1e-12));
+    const SolveResult back = solved(cOn(-370, 10), around(toolpath::MoveKind::ArcCW));
+    CHECK(back.errors.empty());
+    CHECK_FALSE(solved(cOn(-10, 370), around(toolpath::MoveKind::ArcCW)).errors.empty());
 }
 
 TEST_CASE("a rotary axis within the limit check's tolerance of a limit is within it (#328)",
