@@ -21,12 +21,18 @@ class QTreeWidget;
 
 namespace ocam::gui {
 
+namespace test {
+class SetupSheetsDialogProbe;
+}
+
 class SetupSheetsDialog : public QDialog {
     Q_OBJECT
 public:
     explicit SetupSheetsDialog(QWidget* parent = nullptr);
 
 private:
+    friend class test::SetupSheetsDialogProbe;
+
     struct Row {
         std::optional<post::SheetGenerator> generator;
         std::filesystem::path file; ///< Empty for built-in generators.

@@ -13,13 +13,13 @@
 #include <QLocale>
 #include <QMarginsF>
 #include <QPdfWriter>
-#include <QRegularExpression>
 #include <QSaveFile>
 #include <QTextDocument>
 #include <QVariant>
 #include <algorithm>
 #include <iterator>
 #include <utility>
+#include <vector>
 
 namespace ocam::gui {
 namespace {
@@ -27,7 +27,7 @@ namespace {
 /// The resolution the document is laid out at: CSS pixels, so an image `width="300"` is 300/96
 /// of an inch on paper, as in a browser.
 constexpr int kLayoutDpi = 96;
-/// The characters of a sheet with its pictures inside it, at most.
+/// The bytes of a sheet with its pictures inside it (UTF-8), at most.
 constexpr qsizetype kMaxHtmlSize = qsizetype{256} << 20;
 
 /// A document that draws only the images it is given: an <img> of a file, a resource or the web
@@ -101,15 +101,25 @@ QString decodeReferences(QStringView text) {
     return out;
 }
 
-/// Calls `f(name, from, to, quoted)` for each attribute of each tag of `html`, with the range of
-/// its value (inside the quotes when it has them; empty without a value). Comments are skipped,
-/// and so is the text of script, style, textarea and title elements; a quoted value is read to its
-/// closing quote, whatever it holds.
-template <class F> void forEachAttribute(const QString& html, F&& f) {
+/// An attribute of a tag: its name and the range of its value (inside the quotes when it has
+/// them; empty without a value).
+struct Attribute {
+    QStringView name;
+    qsizetype from = 0;
+    qsizetype to = 0;
+    bool quoted = false;
+};
+
+/// Calls `f(tag, from, end, attributes)` for each tag of `html` in order, `tag` in lower case and
+/// [from, end) the tag with its '<' and '>', while `f` returns true. Comments, doctypes and end
+/// tags are not tags here, and the text of script, style, textarea and title elements is
+/// skipped; a quoted value is read to its closing quote, whatever it holds.
+template <class F> void forEachTag(const QString& html, F&& f) {
     const qsizetype n = html.size();
     const auto space = [&](qsizetype k) {
         return k < n && html[k].isSpace();
     };
+    std::vector<Attribute> attributes;
     qsizetype i = 0;
     while ((i = html.indexOf(u'<', i)) >= 0) {
         if (QStringView(html).sliced(i).startsWith(u"<!--")) {
@@ -126,6 +136,7 @@ template <class F> void forEachAttribute(const QString& html, F&& f) {
             ++j;
         }
         const QString tag = html.sliced(i + 1, j - i - 1).toLower();
+        attributes.clear();
         while (j < n && html[j] != u'>') {
             if (space(j) || html[j] == u'/') {
                 ++j;
@@ -140,7 +151,7 @@ template <class F> void forEachAttribute(const QString& html, F&& f) {
                 ++j;
             }
             if (j >= n || html[j] != u'=') {
-                f(name, j, j, false);
+                attributes.push_back({name, j, j, false});
                 continue;
             }
             ++j;
@@ -149,24 +160,27 @@ template <class F> void forEachAttribute(const QString& html, F&& f) {
             }
             if (j < n && (html[j] == u'"' || html[j] == u'\'')) {
                 const qsizetype close = html.indexOf(html[j], j + 1);
-                const qsizetype to = close < 0 ? n : close;
-                f(name, j + 1, to, true);
+                attributes.push_back({name, j + 1, close < 0 ? n : close, true});
                 j = close < 0 ? n : close + 1;
             } else {
                 const qsizetype from = j;
                 while (j < n && !space(j) && html[j] != u'>') {
                     ++j;
                 }
-                f(name, from, j, false);
+                attributes.push_back({name, from, j, false});
             }
         }
-        i = j;
+        const qsizetype end = j < n ? j + 1 : n;
+        if (!f(QStringView(tag), i, end, std::as_const(attributes))) {
+            return;
+        }
+        i = end;
         // Elements whose content is text up to their end tag: "</name" then a space, '/' or '>'.
         if (tag == u"script" || tag == u"style" || tag == u"textarea" || tag == u"title") {
-            const QString end = QStringLiteral("</") + tag;
+            const QString endTag = QStringLiteral("</") + tag;
             qsizetype close = i;
-            while ((close = html.indexOf(end, close, Qt::CaseInsensitive)) >= 0) {
-                const qsizetype after = close + end.size();
+            while ((close = html.indexOf(endTag, close, Qt::CaseInsensitive)) >= 0) {
+                const qsizetype after = close + endTag.size();
                 if (after >= n || space(after) || html[after] == u'/' || html[after] == u'>') {
                     break;
                 }
@@ -175,6 +189,62 @@ template <class F> void forEachAttribute(const QString& html, F&& f) {
             i = close < 0 ? n : close;
         }
     }
+}
+
+/// Where `html`'s prolog ends: its leading spaces, comments and doctype.
+qsizetype prologEnd(const QString& html) {
+    const qsizetype n = html.size();
+    qsizetype i = 0;
+    for (;;) {
+        while (i < n && html[i].isSpace()) {
+            ++i;
+        }
+        const QStringView rest = QStringView(html).sliced(i);
+        if (rest.startsWith(u"<!--")) {
+            const qsizetype close = html.indexOf(u"-->", i + 4);
+            if (close < 0) {
+                return i;
+            }
+            i = close + 3;
+        } else if (rest.startsWith(u"<!doctype", Qt::CaseInsensitive)) {
+            qsizetype j = i + 9;
+            QChar quote;
+            while (j < n && (!quote.isNull() || html[j] != u'>')) {
+                if (quote.isNull() && (html[j] == u'"' || html[j] == u'\'')) {
+                    quote = html[j];
+                } else if (html[j] == quote) {
+                    quote = QChar();
+                }
+                ++j;
+            }
+            if (j >= n) {
+                return i;
+            }
+            i = j + 1;
+        } else {
+            return i;
+        }
+    }
+}
+
+/// The bytes `text` takes in UTF-8.
+qsizetype utf8Size(QStringView text) {
+    qsizetype bytes = 0;
+    for (qsizetype k = 0; k < text.size(); ++k) {
+        const char16_t c = text[k].unicode();
+        if (c < 0x80) {
+            bytes += 1;
+        } else if (c < 0x800) {
+            bytes += 2;
+        } else if (QChar::isHighSurrogate(c) && k + 1 < text.size() &&
+                   QChar::isLowSurrogate(text[k + 1].unicode())) {
+            bytes += 4;
+            ++k;
+        } else {
+            bytes += 3;
+        }
+    }
+    return bytes;
 }
 
 } // namespace
@@ -220,56 +290,95 @@ void writeHtmlPdf(const QString& path, const QString& html, const std::vector<Ht
 }
 
 QString withContentPolicy(const QString& html) {
-    static const QRegularExpression head(
-        QStringLiteral(
-            R"(^(?:\s|<!--.*?-->|<!doctype[^>]*>|<html(?:\s[^>]*)?>)*<head(?:\s[^>]*)?>)"),
-        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
-    static const QRegularExpression prolog(
-        QStringLiteral(R"(^(?:\s*(?:<!--.*?-->|<!doctype[^>]*>))*)"),
-        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
     const QString meta =
         QStringLiteral("<meta http-equiv=\"Content-Security-Policy\" content=\"%1\">")
             .arg(QString::fromLatin1(kSheetContentPolicy));
-    QRegularExpressionMatch m = head.match(html);
-    if (!m.hasMatch()) {
-        m = prolog.match(html);
-    }
+    // A refresh is a navigation the policy does not stop: its meta tags go.
+    std::vector<std::pair<qsizetype, qsizetype>> refreshes;
+    forEachTag(html, [&](QStringView tag, qsizetype from, qsizetype end,
+                         const std::vector<Attribute>& attributes) {
+        if (tag == u"meta" && std::ranges::any_of(attributes, [&](const Attribute& a) {
+                return a.name.compare(u"http-equiv", Qt::CaseInsensitive) == 0 &&
+                       decodeReferences(QStringView(html).sliced(a.from, a.to - a.from))
+                               .trimmed()
+                               .compare(u"refresh", Qt::CaseInsensitive) == 0;
+            })) {
+            refreshes.emplace_back(from, end);
+        }
+        return true;
+    });
     QString out = html;
-    return out.insert(m.hasMatch() ? m.capturedEnd() : 0, meta);
+    for (auto it = refreshes.rbegin(); it != refreshes.rend(); ++it) {
+        out.remove(it->first, it->second - it->first);
+    }
+    // First in the head when nothing but the prolog, spaces and <html> come before it.
+    const qsizetype prolog = prologEnd(out);
+    qsizetype at = prolog;
+    qsizetype seen = prolog;
+    forEachTag(
+        out, [&](QStringView tag, qsizetype from, qsizetype end, const std::vector<Attribute>&) {
+            if (from < prolog || !QStringView(out).sliced(seen, from - seen).trimmed().isEmpty()) {
+                return false;
+            }
+            if (tag == u"head") {
+                at = end;
+                return false;
+            }
+            seen = end;
+            return tag == u"html";
+        });
+    return out.insert(at, meta);
 }
 
 QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images) {
     std::vector<QString> data(images.size()); // each picture encoded once, when first used
     QString out;
-    qsizetype done = 0;
-    forEachAttribute(html, [&](QStringView name, qsizetype from, qsizetype to, bool quoted) {
-        if (name.compare(u"src", Qt::CaseInsensitive) != 0) {
-            return;
-        }
-        const QString url = decodeReferences(QStringView(html).sliced(from, to - from));
-        const auto image = std::ranges::find_if(
-            images, [&](const HtmlImage& i) { return i.first.toString() == url; });
-        if (image == images.end()) {
-            return;
-        }
-        QString& url64 = data[static_cast<std::size_t>(image - images.begin())];
-        if (url64.isEmpty()) {
-            QByteArray png;
-            QBuffer buffer(&png);
-            buffer.open(QIODevice::WriteOnly);
-            image->second.save(&buffer, "PNG");
-            url64 = QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
-        }
-        if (out.size() + (from - done) + url64.size() + 2 > kMaxHtmlSize) {
+    qsizetype bytes = 0; // of `out` in UTF-8, as it is written
+    const auto append = [&](QStringView text) {
+        bytes += utf8Size(text);
+        if (bytes > kMaxHtmlSize) {
             throw Error(ErrorCode::InvalidArgument,
                         fmt::format("the sheet comes to more than {} MB with its pictures",
                                     kMaxHtmlSize >> 20));
         }
-        out += QStringView(html).sliced(done, from - done);
-        out += quoted ? url64 : QLatin1Char('"') + url64 + QLatin1Char('"');
-        done = to;
+        out += text;
+    };
+    qsizetype done = 0;
+    forEachTag(html, [&](QStringView, qsizetype, qsizetype,
+                         const std::vector<Attribute>& attributes) {
+        for (const Attribute& a : attributes) {
+            if (a.name.compare(u"src", Qt::CaseInsensitive) != 0) {
+                continue;
+            }
+            const QString url = decodeReferences(QStringView(html).sliced(a.from, a.to - a.from));
+            const auto image = std::ranges::find_if(
+                images, [&](const HtmlImage& i) { return i.first.toString() == url; });
+            if (image == images.end()) {
+                continue;
+            }
+            QString& url64 = data[static_cast<std::size_t>(image - images.begin())];
+            if (url64.isEmpty()) {
+                QByteArray png;
+                QBuffer buffer(&png);
+                buffer.open(QIODevice::WriteOnly);
+                image->second.save(&buffer, "PNG");
+                url64 =
+                    QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
+            }
+            append(QStringView(html).sliced(done, a.from - done));
+            if (!a.quoted) {
+                append(u"\"");
+            }
+            append(url64);
+            if (!a.quoted) {
+                append(u"\"");
+            }
+            done = a.to;
+        }
+        return true;
     });
-    return out + QStringView(html).sliced(done);
+    append(QStringView(html).sliced(done));
+    return out;
 }
 
 } // namespace ocam::gui

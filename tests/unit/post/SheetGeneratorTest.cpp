@@ -306,6 +306,13 @@ export default () => "";
         REQUIRE(problems.size() == 1);
         CHECK_THAT(problems[0], ContainsSubstring("copy.js"));
     }
+    SECTION("a cancelled load stops as cancelled, not as a problem of a file") {
+        CancelToken cancel;
+        cancel.requestCancel();
+        problems.clear();
+        CHECK_THROWS_AS(loadSheetFolder(dir, &problems, &cancel), OperationCancelled);
+        CHECK(problems.empty());
+    }
     SECTION("a missing folder is an error naming it") {
         CHECK_THROWS_WITH(loadSheetFolder(dir / "nowhere"), ContainsSubstring("nowhere"));
     }

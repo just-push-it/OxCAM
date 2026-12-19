@@ -17,11 +17,12 @@
 #include <QFile>
 #include <QImage>
 #include <QMessageBox>
-#include <QRandomGenerator>
+#include <QSettings>
 #include <QTimer>
 #include <QUrl>
 #include <cstdio>
 #include <exception>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -106,11 +107,15 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
 
     // A picture used again and again has a limit in all as well.
     {
-        QImage noise(2048, 2048, QImage::Format_RGB32);
+        QImage noise(2048, 2048, QImage::Format_RGB32); // a fixed noise PNG barely compresses
+        quint32 state = 2463534242u;                    // xorshift32
         for (int y = 0; y < noise.height(); ++y) {
             auto* line = reinterpret_cast<quint32*>(noise.scanLine(y));
             for (int x = 0; x < noise.width(); ++x) {
-                line[x] = QRandomGenerator::global()->generate() | 0xff000000u;
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                line[x] = state | 0xff000000u;
             }
         }
         QString page;
@@ -124,6 +129,14 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
             refused = true;
         }
         expect(refused, "a sheet over the size limit with its pictures is refused");
+        // Its text counts too, in UTF-8: 129 Mi characters of two bytes each.
+        bool textRefused = false;
+        try {
+            (void)withDataUrls(QString(qsizetype{129} << 20, QChar(0x00e9)), {});
+        } catch (const std::exception&) {
+            textRefused = true;
+        }
+        expect(textRefused, "a sheet over the size limit in UTF-8, without pictures, is refused");
     }
 
     const QString htmlPath = QDir(dir).filePath(QStringLiteral("setup-sheet.html"));
@@ -200,6 +213,43 @@ export default () => '<!DOCTYPE html><html><head><title>A</title>' +
                    withContentPolicy(QStringLiteral("<p>x</p>")) ==
                        meta + QStringLiteral("<p>x</p>"),
                "without a head the policy follows the doctype, or starts the sheet");
+        expect(withContentPolicy(QStringLiteral("<head data-x=\">\"><script>x</script></head>"))
+                   .startsWith(QStringLiteral("<head data-x=\">\">") + meta),
+               "the policy follows the head's whole tag, a '>' in a value included");
+        const QString refreshed = withContentPolicy(QStringLiteral(
+            "<head><meta http-equiv=\"Refresh\" content=\"0;url=https://example.invalid/\">"
+            "<META HTTP-EQUIV=refresh content=1></head><p>meta http-equiv=refresh</p>"));
+        expect(refreshed == QStringLiteral("<head>") + meta +
+                                QStringLiteral("</head><p>meta http-equiv=refresh</p>"),
+               "a refresh is taken out, text that reads like one is kept");
+    }
+    // Copy... makes a new file with its own id: the generator copied stays as it was.
+    {
+        const QString library = QDir(dir).filePath(QStringLiteral("library"));
+        QDir(library).removeRecursively();
+        QDir().mkpath(library);
+        QSettings().setValue(QStringLiteral("setupSheetLibraryFolder"), library);
+        const std::filesystem::path mine =
+            std::filesystem::path(library.toStdU16String()) / "mine.js";
+        const QByteArray source = R"js(
+export const manifest = { id: "mine", name: "Mine", version: "1", engine: 1 };
+export default () => "";
+)js";
+        {
+            QFile file(QString::fromStdU16String(mine.u16string()));
+            expect(file.open(QIODevice::WriteOnly) && file.write(source) == source.size(),
+                   "a generator of the user's written");
+        }
+        SetupSheetsDialog dialog(&window);
+        test::SetupSheetsDialogProbe sheets(dialog);
+        expect(sheets.selectFile(mine), "the user's generator listed");
+        sheets.copySelected();
+        QFile original(QString::fromStdU16String(mine.u16string()));
+        expect(original.open(QIODevice::ReadOnly) && original.readAll() == source,
+               "Copy... leaves the generator copied as it was");
+        expect(QFile::exists(QDir(library).filePath(QStringLiteral("mine-copy.js"))),
+               "Copy... writes the copy with an id of its own");
+        QSettings().remove(QStringLiteral("setupSheetLibraryFolder"));
     }
     // Libraries > Setup Sheets, for pull requests' pictures.
     {

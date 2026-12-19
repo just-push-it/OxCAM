@@ -94,6 +94,13 @@ void SetupSheetsDialog::reload(const std::filesystem::path& select) {
             rows_.push_back({std::move(e.generator), {}, {}, {}});
         }
     }
+    if (rows_.empty()) {
+        try {
+            (void)post::builtinSheetGeneratorIds();
+        } catch (const Error& e) {
+            rows_.push_back({std::nullopt, {}, {}, e.what()}); // why there are none
+        }
+    }
     const std::size_t builtins = rows_.size();
     for (SetupSheetLibrary::File& f : SetupSheetLibrary::scan()) {
         rows_.push_back(
@@ -112,8 +119,10 @@ void SetupSheetsDialog::reload(const std::filesystem::path& select) {
             if (row.generator) {
                 const post::SheetManifest& m = row.generator->manifest();
                 columns = {qs(m.name), qs(m.id), qs(m.version)};
-            } else {
+            } else if (!row.file.empty()) {
                 columns = {pathText(row.file.filename())};
+            } else {
+                columns = {qs(row.error)};
             }
             auto* item = new QTreeWidgetItem(top, columns);
             item->setData(0, Qt::UserRole, static_cast<int>(i));
@@ -189,8 +198,8 @@ void SetupSheetsDialog::copySelected() {
         return;
     }
     try {
-        const std::filesystem::path file =
-            SetupSheetLibrary::writeCopy(row->generator->source(), m.id, name.toStdString());
+        const std::filesystem::path file = SetupSheetLibrary::writeCopy(
+            row->generator->source(), SetupSheetLibrary::copyId(m.id), name.toStdString());
         reload(file);
     } catch (const std::exception& e) {
         QMessageBox::warning(this, tr("Copy Setup Sheet"), QString::fromUtf8(e.what()));

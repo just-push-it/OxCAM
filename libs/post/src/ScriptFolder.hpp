@@ -78,6 +78,8 @@ std::vector<File> loadScriptFolder(const std::filesystem::path& folder,
                 continue;
             }
             out.push_back(std::move(loaded));
+        } catch (const OperationCancelled&) {
+            throw; // the rest are not loaded, and none of them is wrong
         } catch (const Error& e) {
             problem(fmt::format("{}: {}", pathText(file), e.what()));
         }

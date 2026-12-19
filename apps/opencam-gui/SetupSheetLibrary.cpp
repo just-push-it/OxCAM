@@ -29,6 +29,8 @@ std::vector<post::SheetFile> loadFolder(std::vector<std::string>& problems,
             post::loadSheetFolder(SetupSheetLibrary::folder(), &problems, cancel);
         post::dropBuiltinSheetIds(files, &problems);
         return files;
+    } catch (const OperationCancelled&) {
+        throw;
     } catch (const Error& e) {
         problems.push_back(e.what());
         return {};
@@ -142,6 +144,10 @@ std::filesystem::path SetupSheetLibrary::writeCopy(const std::string& source, co
                                                    const std::string& name) {
     const std::string copy = post::withIdAndName(source, id, name);
     const std::filesystem::path file = fileFor(id);
+    if (std::filesystem::exists(file)) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("{} already exists", pathText(file.filename())));
+    }
     CancelToken cancel;
     const std::u8string fileName = file.filename().u8string();
     const post::SheetGenerator loaded =

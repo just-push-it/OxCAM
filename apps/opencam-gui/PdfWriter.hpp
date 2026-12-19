@@ -36,15 +36,16 @@ void writeHtmlPdf(const QString& path, const QString& html, const std::vector<Ht
 
 /// `html` with each src attribute that names one of the images (its character references decoded,
 /// as a browser reads it) replaced by a data: URL of its PNG, so the file stands alone. Text and
-/// other attributes are left as they are. Throws ocam::Error when the result would pass 256 MB.
+/// other attributes are left as they are. Throws ocam::Error when the result would pass 256 MB in
+/// UTF-8.
 QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images);
 
 /// The policy of a standalone sheet: its own pictures and styles, no scripts, no requests.
 inline constexpr const char* kSheetContentPolicy =
     "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
-/// `html` with a Content-Security-Policy meta tag of kSheetContentPolicy: first in its <head>
-/// when it starts with one (after a doctype, comments and <html>), else after its doctype and
-/// leading comments, else at its start.
+/// `html` as a standalone sheet: without meta refresh tags, and with a Content-Security-Policy
+/// meta tag of kSheetContentPolicy first in its <head> when it starts with one (after a doctype,
+/// comments and <html>), else after its doctype and leading comments, else at its start.
 QString withContentPolicy(const QString& html);
 
 } // namespace ocam::gui

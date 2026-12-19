@@ -28,8 +28,8 @@ Two more constraints:
 
 A setup sheet generator is a single `.js` file, an ES module, with:
 
-- a **manifest**: `id`, `name`, `version`, optionally `description`, `engine` (the generator API
-  version it needs; this ADR is version 1) and `page` (below);
+- a **manifest**: `id`, `name`, `version`, `engine` (the generator API version it needs; this ADR
+  is version 1), and optionally `description` and `page` (below);
 - a **default export**: a function that takes the sheet data (section 3) and returns the sheet as
   HTML text.
 

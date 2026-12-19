@@ -130,7 +130,7 @@ bool writeSnapshot(QWidget* parent, const std::shared_ptr<const document::Docume
     try {
         const QString sheet = QString::fromStdString(result.html);
         if (html) {
-            const QByteArray bytes = withContentPolicy(withDataUrls(sheet, images)).toUtf8();
+            const QByteArray bytes = withDataUrls(withContentPolicy(sheet), images).toUtf8();
             QSaveFile file(path);
             if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() ||
                 !file.commit()) {
