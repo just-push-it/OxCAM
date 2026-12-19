@@ -146,8 +146,10 @@ smaller holder or bar, or keep the operation clear of it".
 **Bore soft jaws** cuts the jaws themselves and is not checked against them.
 
 A lathe setup with no workholding and no fixtures holds the work in the machine's own chuck.
-Toolpaths are not kept clear of that chuck when they are generated: the machine simulation shows
-it. Choose a chuck workholding for the setup to have its jaws kept clear of.
+Toolpaths keep clear of that chuck the same way they keep clear of a setup's own chuck. The chuck
+is where the machine simulation shows it: the size the machine gives, with the back of the stock
+inside it by the machine's grip. To have a chuck's jaws kept clear of instead, choose a chuck
+workholding for the setup.
 
 Drilling, tapping and boring on the spindle axis of a lathe are checked against the chuck as it
 turns, unless the operation's **Collisions** is **Disabled**. A hole whose tool would reach the

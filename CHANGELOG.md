@@ -8,6 +8,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Lathe: toolpaths keep clear of the machine's own chuck** (#327). A lathe setup with no
+  fixtures or workholding of its own holds the part in the machine's chuck. The simulation showed
+  that chuck, but generation ignored it, so turning passes could run into it. Generation now keeps
+  clear of it as it does of a setup's own chuck, with the chuck where the simulation has it.
+  Outside passes stop in front of it by the setup's fixture clearance. A turning move or a hole on
+  the spindle's axis that still reaches it is refused, and the message names it. Live-tool milling
+  keeps clear of it under its Collision detection setting
 - **Avoid / trim keeps clear of a fixture's corners when planning** (#340). When 3D roughing,
   2D pockets, flat area finishing and chamfers were planned around the fixtures, a pass could run
   up to half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner,
