@@ -1298,6 +1298,27 @@ Document openFlange() {
     return Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "flange_project.ocam");
 }
 
+/// The blocks of a program with a Y word.
+std::vector<std::string> yBlocks(const std::string& gcode) {
+    std::vector<std::string> found;
+    std::size_t from = 0;
+    while (from < gcode.size()) {
+        const std::size_t end = std::min(gcode.find('\n', from), gcode.size());
+        const std::string line = gcode.substr(from, end - from);
+        for (std::size_t y = line.find('Y'); y != std::string::npos; y = line.find('Y', y + 1)) {
+            const bool word = (y == 0 || line[y - 1] == ' ') && y + 1 < line.size() &&
+                              (std::isdigit(static_cast<unsigned char>(line[y + 1])) ||
+                               line[y + 1] == '-' || line[y + 1] == '.');
+            if (word && line.find('(') == std::string::npos) {
+                found.push_back(line);
+                break;
+            }
+        }
+        from = end + 1;
+    }
+    return found;
+}
+
 } // namespace
 
 TEST_CASE("a live tool goes from hole to hole round the part, as C turns it (#388)",
@@ -1354,5 +1375,30 @@ TEST_CASE("a live tool goes from hole to hole round the part, as C turns it (#38
             cWords += std::isdigit(static_cast<unsigned char>(out.gcode[c + 2])) ? 1 : 0;
         }
         CHECK(cWords == static_cast<std::size_t>(kBolts));
+    }
+}
+
+TEST_CASE("a live hole across the part at an angle writes no Y on a lathe without one (#387)",
+          "[document][post][lathe][live]") {
+    using namespace fixtures::flange;
+    CancelToken cancel;
+    NullProgress progress;
+    const Document doc = openFlange();
+    const Setup& setup = doc.project().setups.front();
+    const machine::Machine& machine = machineFor(doc.project(), setup);
+    REQUIRE_FALSE(machine.hasYAxis());
+    const Json codes = {{"program",
+                         {{"liveToolOn", "M133 P{rpm}"},
+                          {"liveToolOff", "M135"},
+                          {"cAxisOn", "M154"},
+                          {"cAxisOff", "M155"}}}};
+    for (const char* id : {"haas-lathe", "fanuc-generic-lathe", "centroid-cnc12-lathe"}) {
+        INFO(id);
+        const PostOutput out =
+            postSetup(doc, setup.id, machine, post::builtinPost(id), cancel, progress, codes);
+        INFO((out.errors.empty() ? std::string() : out.errors.front()));
+        REQUIRE(out.ok());
+        CHECK_THAT(out.gcode, ContainsSubstring(fmt::format("C{}.", kCrossAngle)));
+        CHECK(yBlocks(out.gcode).empty());
     }
 }
