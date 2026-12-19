@@ -61,11 +61,12 @@ std::string lengthNumber(double mm, LengthUnit unit);
 
 /// What a field's value measures. A value typed in a field may be in any unit of its quantity
 /// (issue #158): the units each takes are listed in Units.cpp.
-enum class Quantity { Length, Feed, SurfaceSpeed, Angle, Time };
+enum class Quantity { Length, Feed, SurfaceSpeed, Angle, Time, Area };
 
 /// How much one `unit` is in its quantity's base unit (mm; mm/min for feeds and surface speeds;
-/// degrees; seconds), when `unit` is one of the quantity's spellings. A spelling matches exactly,
-/// ignoring case ("MM/min"); anything else ("mm" for a feed, "millimeter") is none.
+/// degrees; seconds; mm² for areas), when `unit` is one of the quantity's spellings. A spelling
+/// matches exactly, ignoring case ("MM/min"); anything else ("mm" for a feed, "millimeter") is
+/// none.
 std::optional<double> unitScale(Quantity quantity, std::string_view unit) noexcept;
 
 /// How text typed in a field reads: as a spin box's validator states.

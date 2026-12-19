@@ -34,6 +34,7 @@ using test::ToolLibraryDialogProbe;
 const QString kA = QStringLiteral("Shop holder A");
 const QString kB = QStringLiteral("Shop holder B");
 const QString kBroken = QStringLiteral("Shop holder with a bad gauge line");
+const QString kC = QStringLiteral("Shop holder C");
 
 class Check {
 public:
@@ -95,7 +96,8 @@ int checkCopyHolders(MainWindow& window, const QString& directory) {
     // A holder the project refuses: its gauge line is above its outline.
     tooling::Holder broken = tooling::makeHolder(kBroken.toStdString(), {});
     broken.gaugeLine = 1.0e6;
-    library.holders = {a, b, broken};
+    const tooling::Holder c = tooling::makeHolder(kC.toStdString(), {});
+    library.holders = {a, b, broken, c};
     const std::filesystem::path file(
         dir.filePath(QStringLiteral("shop.ocamtools")).toStdU16String());
     try {
@@ -194,6 +196,81 @@ int checkCopyHolders(MainWindow& window, const QString& directory) {
     MainWindowProbe(window).setSimulationMode(false);
     check.expect(!listsProject, QStringLiteral("simulating: the window lists no project"));
     check.expect(hidden, QStringLiteral("simulating: the Holders tab has no Copy to Project"));
+
+    // The search (#320): the list shows the holders it matches, and the buttons act on those.
+    const document::Project beforeSearch = project(window);
+    bool searched = false;
+    bool searchWarned = false; // outlives the window: its timer may fire after it closes
+    inLibrary(window, file, [&](ToolLibrariesDialog& dialog, ToolLibraryDialog* editor) {
+        if (!editor) {
+            return;
+        }
+        searched = true;
+        ToolLibraryDialogProbe probe(*editor);
+        probe.showHolderTab();
+        probe.setHolderSearch(QStringLiteral("HOLDER c"));
+        QApplication::processEvents();
+        check.expect(probe.shownHolderNames() == QStringList{kC},
+                     QStringLiteral("searching \"HOLDER c\" shows holder C only"));
+        dialog.grab().save(dir.filePath(QStringLiteral("holder_search.png")));
+        // The hidden holder with a bad gauge line is left out: no warning, C is copied.
+        check.expect(probe.selectHoldersNamed({kBroken, kC}),
+                     QStringLiteral("C and the hidden holder selected"));
+        QTimer::singleShot(200, &dialog, [&searchWarned] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                searchWarned = true;
+                box->close();
+            }
+        });
+        probe.copyHoldersButton()->click();
+        const document::Project& p = project(window);
+        check.expect(!searchWarned && holderCount(p, c.id) == 1 &&
+                         p.tools.holders.size() == beforeSearch.tools.holders.size() + 1,
+                     QStringLiteral("Copy to Project copies the holder shown only"));
+
+        // A new holder shows and is selected though the search does not match it.
+        probe.addMillingHolder();
+        const QString added = probe.currentHolderName();
+        check.expect(!added.isEmpty() && probe.shownHolderNames() == QStringList({kC, added}),
+                     QStringLiteral("a new holder is shown and selected"));
+        // Delete leaves the hidden holders selected with it.
+        check.expect(probe.selectHoldersNamed({kA, kB, added}),
+                     QStringLiteral("the new holder and hidden A and B selected"));
+        probe.deleteSelectedHolders();
+        check.expect(probe.holderNames() == QStringList({kA, kB, kBroken, kC}),
+                     QStringLiteral("Delete deletes the holder shown only"));
+        check.expect(probe.currentHolderName() == kC,
+                     QStringLiteral("after Delete, the holder shown is current"));
+
+        // Deleting two rows: the rows after them move up, and are not selected with them.
+        for (int i = 0; i < 4; ++i) {
+            probe.duplicateCurrentHolder(); // C, then each copy in turn
+        }
+        const QString c1 = kC + QStringLiteral(" (copy)");
+        const QString c2 = c1 + QStringLiteral(" (copy)");
+        const QString c3 = c2 + QStringLiteral(" (copy)");
+        const QString c4 = c3 + QStringLiteral(" (copy)");
+        check.expect(probe.shownHolderNames() == QStringList({kC, c1, c2, c3, c4}),
+                     QStringLiteral("Duplicate: each copy is shown"));
+        check.expect(probe.selectHoldersNamed({c1, c2}), QStringLiteral("two copies selected"));
+        probe.deleteSelectedHolders();
+        check.expect(probe.selectedHolderNames() == QStringList{probe.currentHolderName()} &&
+                         probe.currentHolderName() == c4,
+                     QStringLiteral("after Delete, the current holder only is selected"));
+        check.expect(probe.selectHoldersNamed({c3, c4}),
+                     QStringLiteral("the other copies selected"));
+        probe.deleteSelectedHolders();
+        check.expect(probe.holderNames() == QStringList({kA, kB, kBroken, kC}),
+                     QStringLiteral("the copies are deleted"));
+
+        probe.setHolderSearch(QStringLiteral("no such holder"));
+        check.expect(probe.shownHolderNames().isEmpty() && probe.currentHolderName().isEmpty(),
+                     QStringLiteral("a search matching nothing shows no holder, none current"));
+        probe.setHolderSearch(QString());
+        check.expect(probe.shownHolderNames() == QStringList({kA, kB, kBroken, kC}),
+                     QStringLiteral("clearing the search shows every holder"));
+    });
+    check.expect(searched, QStringLiteral("the tool library window shows the library again"));
 
     std::printf("copy holders check: %s\n", check.failed() == 0 ? "all ok" : "FAILED");
     std::fflush(stdout);

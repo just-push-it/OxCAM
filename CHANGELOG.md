@@ -8,6 +8,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D roughing: four new settings for the adaptive clearing** (#333, #334, #335, #336). At
+  their defaults it cuts as before. **Smallest helix radius** replaces the fixed 30% of the tool
+  radius that a helix or ramp into a closed area could shrink to. Turning off **Pass along
+  walls** drops the last pass along the walls, for faster bulk roughing before a rest pass, and
+  the stock it leaves is reported as left material. **Ignore pieces smaller than** replaces the
+  fixed 0.3 mm² smallest piece worth entering. **Largest engagement angle** sets the angle the
+  cuts keep to, in place of the one the stepover gives, and the feeds do not change with it
 - **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
   area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
   or any curved edge, in steps of the 0.1 to 0.5 mm grid the keep-out was sampled on. The
@@ -54,6 +61,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   used to jump a whole turn back in the middle of a cut. A toolpath that fits when it starts a
   whole turn earlier or later starts there. A lathe's live tool in polar interpolation is checked
   the same way, with C followed along each feed and arc.
+- A project with an operation's cutting speed, plunge, ramp, lead or pull feed set to 0 failed
+  to open; it opens now (#368). `operation.set` also accepts 0 for these values. Generation still
+  refuses the 0 and names the value, and the refusal for a cutting speed of 0 now says where to
+  set it
 - Projects are saved as version 4 (#344). OxCAM 0.4.0 and older refuse one as made by a newer
   version, where they reported a schema error about the fields added since. Version 3 projects,
   saved by 0.4.0 or by later builds, open as before
@@ -87,6 +98,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Tool library: the **Holders** tab has a search field (#320). Type part of a holder's name,
+  vendor, part number, comment or ISO designation, in any case, and the list shows only the
+  holders that match. Delete, Duplicate and Copy to Project act only on the selected holders the
+  list shows. A new or imported holder stays shown and selected even when it does not match.
 - **Your defaults for a post's options, set in Libraries > Posts** (#315). A built-in post or
   one of My posts shows its program options under its details, each with where its value comes
   from; **Save as My Defaults** keeps them as your defaults for that post, and **Use Post's
