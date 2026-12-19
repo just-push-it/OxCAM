@@ -8,14 +8,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
-- **3D roughing: a Link feed** (#331). The links at depth from one cut to the next that cut
-  nothing run at the cutting preset's new **Link feed**, shown with the other feeds in the preset
-  and in the operation's speeds and feeds. Links that cut keep the feed rate. At 0, 3D roughing
-  refuses to generate and names it. Tool libraries and projects saved before it existed have no
-  link feed: it is 0 until you set it, so their 3D roughing refuses to generate until then. New
-  tools start with their ramp feed, and the sample library's presets have one. Tool library
-  files are version 7 (ADR-0002): OxCAM 0.4.0 refuses one as made by a newer version; version 6
-  files open as before.
+- **3D roughing: a Link feed** (#331). Moves at depth from one cut to the next that cut nothing
+  run at the cutting preset's new **Link feed**, shown with the other feeds in the preset and in
+  the operation's speeds and feeds. Those that cut keep the feed rate. At 0, 3D roughing refuses
+  to generate and names the Link feed. Tool libraries and projects saved before it existed have
+  0 there until you set it, so their 3D roughing does not generate until then. New tools start
+  with their ramp feed as the link feed, and the sample library's presets have one. Tool library
+  files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
+  version 6 files open as before.
 - **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
   area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
   or any curved edge, in steps of the 0.1 to 0.5 mm grid the keep-out was sampled on. The

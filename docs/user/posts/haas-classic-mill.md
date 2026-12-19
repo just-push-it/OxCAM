@@ -1,9 +1,9 @@
 # The Haas-style mill post: `haas-classic-mill`
 
-A built-in post for Haas-style mill controls. It is written for the classic control and suits
-the Next Generation Control too. It handles 3-axis mills, a 4th axis (A) and 5-axis trunnion
-tables (A/C or B/C), **without tool centre point control**.
-Source: [data/posts/haas-classic-mill.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/haas-classic-mill.js), on
+`haas-classic-mill` is a built-in post for Haas-style mill controls. It is written for the
+classic control and suits the Next Generation Control too. It handles 3-axis mills, a 4th axis
+(A) and 5-axis trunnion tables (A/C or B/C), without tool centre point control. Its source is
+[data/posts/haas-classic-mill.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/haas-classic-mill.js), built on
 [`FanucMill`](fanuc-base.md).
 
 OxCAM is not affiliated with Haas Automation. "Haas" names the control the output is for.
@@ -11,7 +11,8 @@ OxCAM is not affiliated with Haas Automation. "Haas" names the control the outpu
 ## Sources
 
 The post's syntax comes only from these controller manuals (syntax facts only, paraphrased;
-[IP policy](https://github.com/just-push-it/OxCAM/blob/main/docs/ip/IP-POLICY.md)). No other post processor was used.
+[IP policy](https://github.com/just-push-it/OxCAM/blob/main/docs/ip/IP-POLICY.md)). No other
+post processor was used.
 
 - *Haas Mill Operator's Manual*, 96-8000 Rev Y, December 2009 (classic control): program
   format, the G- and M-code references, and the 4th/5th axis programming notes.
@@ -24,8 +25,8 @@ The post's syntax comes only from these controller manuals (syntax facts only, p
 
 ## No tool centre point control
 
-The control does not move the tool tip when the table turns. So for 4- and 5-axis toolpaths
-OxCAM writes **machine positions** (the manifest's `multiAxis: "machine"`): X, Y, Z are where
+The control does not move the tool tip when the table turns. For 4- and 5-axis toolpaths OxCAM
+therefore writes machine positions (the manifest's `multiAxis: "machine"`): X, Y, Z are where
 the machine axes go once the table has turned. Each such program is valid only for:
 
 - the tool lengths it was posted with (each tool's *gauge length* in the tool library), and
@@ -38,13 +39,13 @@ The program says so in a comment before each simultaneous toolpath:
 (AND THE PIVOT OF THE MACHINE IT WAS POSTED FOR)
 ```
 
-Move the tool in its holder or post for another machine, and you must post again. 3+2
-(indexed) toolpaths are not affected: the table turns, then the tool moves along Z as usual.
+If you move the tool in its holder or post for another machine, post again. 3+2 (indexed)
+toolpaths are not affected: the table turns, then the tool moves along Z as usual.
 
 A toolpath through the singular tool axis (vertical, on an A/C table) cannot be written as
-machine positions: the table would turn half a revolution within a short move, far above the
-machine's feed. Posting refuses with the move's feed. Tilt the tool axis away from vertical, or
-use a post with tool centre point control.
+machine positions. The table would turn half a revolution within a short move, far above the
+machine's feed. Posting refuses and gives the move's feed. Tilt the tool axis away from vertical,
+or use a post with tool centre point control.
 
 ## What the program looks like
 
@@ -57,7 +58,7 @@ G00 G17 G21 G40 G49 G80 G90 G94
 (FACE TOP)
 T1 M06 (FACE MILL 50)
 G00 G90 G40 G49
-G0 G54 X-30. Y10.
+G54 X-30. Y10.
 S3000 M03
 G43 H1 Z15.
 M08
@@ -78,10 +79,10 @@ M30
 
 | What | How |
 |---|---|
-| Program number | `O` and five digits; O09000-O09999 (macro programs) warn |
+| Program number | `O` and five digits (1 to 99999, else refused); O09000-O09999 (macro programs) give a warning |
 | Comments | In parentheses, cut to the control's 80 characters |
 | M codes | One per block |
-| Work offsets | 1-6: G54-G59; 7-105: `G154 P1`-`P99` (P1-P20 are also G110-G129), declared in its manifest; the machine's *Work offsets* count limits them (16: G154 P1-P10); more: refused |
+| Work offsets | 1-6: G54-G59; 7-105: `G154 P1`-`P99` (P1-P20 are also G110-G129), declared in its manifest; the machine's **Work offsets** count limits them (16: G154 P1-P10); more: refused |
 | Tool numbers | Above the machine's tool capacity: refused |
 | Tool change | `T M06`, then the safe-start block `G00 G90 G40 G49` |
 | Z return before the table turns (3+2) | `G91 G28 Z0.` / `G90` (or `G00 G53 G49 Z0.`); both cancel the tool length offset, so the approach applies `G43 H` again |
@@ -97,7 +98,8 @@ M30
 
 ## Options
 
-Set on the setup page (*Post*) or with `--option name=value`.
+Set them in the Post Process dialog, with **Configure...** next to **Post** on the setup page, or
+with `--option name=value` on the command line.
 
 | Option | Default | Effect |
 |---|---|---|
@@ -111,12 +113,12 @@ Set on the setup page (*Post*) or with `--option name=value`.
 | `fifthAxisLetter` | `C` | `B`: an A/C trunnion's rotary platter is written as B (as some Haas-style trunnions name it). The back-plot check (`--verify`) reads C, so use it without `--verify` |
 | `rotaryBrakes` | on | Release and engage the brakes around simultaneous toolpaths (off: the control releases and engages them each block, pausing) |
 | `repeatRigidTap` | off | Setting 133 (Repeat Rigid Tap) is on: peck tapping is posted as repeated G84/G74 blocks. Off: peck tapping is refused |
-| `positioningTime` | 1 s | How long each positioning move of a simultaneous toolpath takes (F = 60 / time). The control limits G93 motion to its feed limits |
+| `positioningTime` | 1 s | How long each positioning move of a simultaneous toolpath takes (F = 60 / time), from 0.05 to 600 s. The control limits G93 motion to its feed limits |
 
-Per operation (*Post options* on the operation page; not on the hole operations, whose canned
-cycles have nothing to smooth):
+These two are set per operation, on the operation's page. The hole operations do not have them,
+since canned cycles have no contour to smooth:
 
 | Option | Default | Effect |
 |---|---|---|
 | `smoothness` | control default | `rough`, `medium`, `finish`: `G187 P1`/`P2`/`P3` for the operation; back to the control's with `G187` |
-| `cornerRounding` | 0 | `G187 E`: the largest corner rounding, in program units (0: the control's setting) |
+| `cornerRounding` | 0 | `G187 E`: the largest corner rounding, in program units, up to 100 (0: the control's setting) |
