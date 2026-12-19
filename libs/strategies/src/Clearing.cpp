@@ -459,7 +459,7 @@ std::vector<Vec2> LevelLinks::moveTo(toolpath::PathBuilder& b, const Vec2& e,
         const std::vector<Vec2> way = turningWay(here, *from, e, *into);
         if (!way.empty()) {
             b.follow(geom2d::fitArcs(way, false, 2.0 * ctx_.chordTolerance), z, FeedClass::Link,
-                     ctx_.feeds.cut);
+                     ctx_.feeds.link);
             return way;
         }
     }
@@ -475,7 +475,7 @@ std::vector<Vec2> LevelLinks::moveTo(toolpath::PathBuilder& b, const Vec2& e,
         way = clearWay(here, e, maxLink_);
     }
     if (!way.empty() && pathLength(way) <= maxLink_ + 1e-9) {
-        b.follow(Polyline::fromPoints(way, false), z, FeedClass::Link, ctx_.feeds.cut);
+        b.follow(Polyline::fromPoints(way, false), z, FeedClass::Link, ctx_.feeds.link);
         return way;
     }
     const double feedFrom = z + ctx_.heights.feedClearance;

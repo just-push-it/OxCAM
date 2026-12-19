@@ -133,6 +133,7 @@ std::optional<double> PresetOverrides::*overrideMember(std::string_view field) {
                 {"plunge_feed", &PresetOverrides::plungeFeed},
                 {"ramp_feed", &PresetOverrides::rampFeed},
                 {"lead_feed", &PresetOverrides::leadFeed},
+                {"link_feed", &PresetOverrides::linkFeed},
                 {"pull_feed", &PresetOverrides::pullFeed},
                 {"lead_feed_per_rev", &PresetOverrides::leadFeedPerRev},
                 {"part_off_end_feed", &PresetOverrides::partOffEndFeed},
@@ -202,6 +203,7 @@ std::vector<OperationField> fieldsOf(const Context& c, const Operation& op, Leng
         add("plunge_feed", "Plunge feed", FieldQuantity::Feed, feed, 0.0, 1.0e6);
         add("ramp_feed", "Ramp feed", FieldQuantity::Feed, feed, 0.0, 1.0e6);
         add("lead_feed", "Lead feed", FieldQuantity::Feed, feed, 0.0, 1.0e6);
+        add("link_feed", "Link feed", FieldQuantity::Feed, feed, 0.0, 1.0e6);
         add("pull_feed", "Pull feed", FieldQuantity::Feed, feed, 0.0, 1.0e6);
         add("lead_feed_per_rev", "Lead feed per revolution", FieldQuantity::Length, len, 0.0,
             maxLen);
@@ -253,6 +255,7 @@ std::optional<double> cuttingValue(std::string_view field, const tooling::Cuttin
         {"plunge_feed", {FieldQuantity::Feed, p.plungeFeed}},
         {"ramp_feed", {FieldQuantity::Feed, p.rampFeed}},
         {"lead_feed", {FieldQuantity::Feed, p.leadFeed}},
+        {"link_feed", {FieldQuantity::Feed, p.linkFeed}},
         {"pull_feed", {FieldQuantity::Feed, p.pullFeed}},
         {"lead_feed_per_rev", {FieldQuantity::Length, p.leadFeedPerRev}},
         {"part_off_end_feed", {FieldQuantity::Length, p.partOffEndFeed}},

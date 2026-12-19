@@ -15,6 +15,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   would leave the machining boundary". Parallel passes run from edge to edge of their boundary,
   so inside one they now have no leads. A parallel pass also links to the next one along the
   surface only where the link stays inside the boundary
+- **3D roughing: a Link feed** (#331). Moves at depth from one cut to the next that cut nothing
+  run at the cutting preset's new **Link feed**, shown with the other feeds in the preset and in
+  the operation's speeds and feeds. Those that cut keep the feed rate. At 0, 3D roughing refuses
+  to generate a toolpath that links at depth and names the Link feed. Tool libraries and
+  projects saved before it existed have 0 there until you set it. New tools start
+  with their ramp feed as the link feed, and the sample library's presets have one. Tool library
+  files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
+  version 6 files open as before.
 - **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
   turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
   A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can

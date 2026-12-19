@@ -23,9 +23,9 @@ it.
   [Project variables](#project-variables).
 - **A cutting preset's fields** in the [tool library](tool-library.md#cutting-presets):
   **Cutting speed**, **Spindle speed**, **Feed per tooth**, **Feed rate**, **Plunge feed**,
-  **Ramp feed**, **Lead feed**, **Pull feed**, **Lead feed per revolution**, **Part-off end
-  feed**, **Ramp angle**, **Axial (step down)** and **Radial (stepover)**. A preset's formulas
-  can use only the [tool variables](#tool-variables), in the tool's unit.
+  **Ramp feed**, **Lead feed**, **Link feed**, **Pull feed**, **Lead feed per revolution**,
+  **Part-off end feed**, **Ramp angle**, **Axial (step down)** and **Radial (stepover)**. A
+  preset's formulas can use only the [tool variables](#tool-variables), in the tool's unit.
 
 Choices and tick boxes do not take formulas.
 

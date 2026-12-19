@@ -460,6 +460,7 @@ Json operationJson(const Operation& op) {
             {"plunge_feed", &po.plungeFeed},
             {"ramp_feed", &po.rampFeed},
             {"lead_feed", &po.leadFeed},
+            {"link_feed", &po.linkFeed},
             {"part_off_end_feed", &po.partOffEndFeed},
             {"lead_feed_per_rev", &po.leadFeedPerRev},
             {"pull_feed", &po.pullFeed}};
@@ -560,6 +561,7 @@ Operation operationFrom(const Json& j) {
             {"plunge_feed", &po.plungeFeed},
             {"ramp_feed", &po.rampFeed},
             {"lead_feed", &po.leadFeed},
+            {"link_feed", &po.linkFeed},
             {"part_off_end_feed", &po.partOffEndFeed},
             {"lead_feed_per_rev", &po.leadFeedPerRev},
             {"pull_feed", &po.pullFeed}};

@@ -32,6 +32,7 @@ Feeds feedsFor(const tooling::Tool& tool, const tooling::CuttingPreset* preset) 
     const double vf = preset->feedRate(d, tool.mill.flutes);
     f.cut = vf;
     f.lead = preset->leadFeed;
+    f.link = preset->linkFeed;
     f.ramp = preset->rampFeed;
     f.plunge = preset->plungeFeed;
     f.pull = preset->pullFeed;
@@ -770,9 +771,10 @@ std::vector<StrategyInfo> buildStrategies() {
            {},
            "Material in pieces smaller than this is left, not entered"},
           length("max_stay_down", "Maximum stay-down distance", 20.0, 0.0, 1000.0,
-                 "Longest move at depth, at the cutting feed, from one cut to the next; a "
-                 "longer one lifts. A move that would cut material lifts whatever its length. "
-                 "0 = always lift"),
+                 "Longest move at depth from one cut to the next; a longer one lifts. One that "
+                 "cuts nothing runs at the link feed; one that cuts, within the engagement "
+                 "limit, at the cutting feed. 0 = lift, except over the step or two to a cut "
+                 "that starts where the last one ended"),
           choice("retract_type", "Retract type",
                  {{"minimum", "Minimum"}, {"full", "Full (retract height)"}}, "minimum",
                  "How high the tool lifts between cuts. Minimum: the lowest that is safe (just "
