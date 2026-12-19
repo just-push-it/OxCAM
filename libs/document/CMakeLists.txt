@@ -62,5 +62,5 @@ ocam_add_library(document
 
 ocam_embed_text(ocam_document projectSchemaV4 ${PROJECT_SOURCE_DIR}/schemas/project.v4.schema.json)
 ocam_embed_text(ocam_document fittingSchemaV3 ${PROJECT_SOURCE_DIR}/schemas/fitting.v3.schema.json)
-ocam_embed_text(ocam_document workholdingSchemaV4
-    ${PROJECT_SOURCE_DIR}/schemas/workholding.v4.schema.json)
+ocam_embed_text(ocam_document workholdingSchemaV5
+    ${PROJECT_SOURCE_DIR}/schemas/workholding.v5.schema.json)

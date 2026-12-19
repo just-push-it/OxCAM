@@ -586,6 +586,39 @@ TEST_CASE("tool list filters", "[tooling][library]") {
     CHECK(shown(text).size() == toolTypesOf(ToolFamily::HoleMaking).size());
 }
 
+TEST_CASE("holder list search", "[tooling][library]") {
+    Holder collet = makeHolder("ER32 collet chuck", {});
+    collet.vendor = "Rego-Fix";
+    collet.partNumber = "7232.40005";
+    collet.comment = "Spare in drawer 3";
+    Holder stick = makeTurningHolder(*parseDesignation("PCLNR 2525M 12"));
+    stick.name = "Roughing";
+    const auto shown = [&](const std::string& text) {
+        HolderFilter filter;
+        filter.text = text;
+        std::vector<std::string> names;
+        for (const Holder* h : {&collet, &stick}) {
+            if (filter.matches(*h)) {
+                names.push_back(h->name);
+            }
+        }
+        return names;
+    };
+    using Names = std::vector<std::string>;
+    CHECK(HolderFilter{}.empty());
+    CHECK(HolderFilter{"  "}.empty());
+    CHECK_FALSE(HolderFilter{"er"}.empty());
+    CHECK(shown("") == Names{"ER32 collet chuck", "Roughing"});
+    CHECK(shown("  ") == Names{"ER32 collet chuck", "Roughing"});
+    CHECK(shown("COLLET") == Names{"ER32 collet chuck"});   // name, any case
+    CHECK(shown("rego") == Names{"ER32 collet chuck"});     // vendor
+    CHECK(shown(" 7232.4 ") == Names{"ER32 collet chuck"}); // part number, spaces around
+    CHECK(shown("drawer") == Names{"ER32 collet chuck"});   // comment
+    CHECK(shown("clnr 2525") == Names{"Roughing"});         // ISO designation
+    CHECK(shown("rough") == Names{"Roughing"});
+    CHECK(shown("hsk").empty());
+}
+
 TEST_CASE("save and load a library file", "[tooling][library]") {
     const auto path = std::filesystem::temp_directory_path() / "oxcam_test.ocamtools";
     const ToolLibrary lib = sampleLibrary();

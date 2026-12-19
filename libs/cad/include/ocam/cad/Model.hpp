@@ -26,8 +26,9 @@ struct ModelInfo {
     std::size_t shells = 0;
     std::size_t faces = 0;
     std::size_t edges = 0;
-    geom3d::Aabb3 bounds; ///< Tight bounds [mm].
-    double volume = 0.0;  ///< [mm^3]
+    geom3d::Aabb3 bounds;             ///< Tight bounds [mm].
+    double volume = 0.0;              ///< [mm^3]
+    Vec3 centreOfMass = Vec3::Zero(); ///< Of the volume [mm].
     double surfaceArea = 0.0;
 };
 

@@ -738,6 +738,9 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
             need(h.faceA, "the first flank");
             need(h.faceB, "the second flank");
             need(h.seat, "the seat");
+            if (!h.centre.empty() && !findDatum(h.centre)) {
+                issues.push_back(label + ": no datum '" + h.centre + "'");
+            }
             if (h.depth < 0.0 || h.tenonWidth < 0.0 || h.floorDepth < 0.0 ||
                 h.floorClearance < 0.0) {
                 issues.push_back(label + ": the tenon's sizes must not be negative");
