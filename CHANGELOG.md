@@ -20,6 +20,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   loop inside that hole is an island machined again. Separate contours are separate areas, and
   both are machined. Before, a face's outline inside another loop, or loops on different models,
   were merged into one area. Loops that touch or cross are refused, and the message says where
+- **3D roughing: a Link feed** (#331). Moves at depth from one cut to the next that cut nothing
+  run at the cutting preset's new **Link feed**, shown with the other feeds in the preset and in
+  the operation's speeds and feeds. Those that cut keep the feed rate. At 0, 3D roughing refuses
+  to generate a toolpath that links at depth and names the Link feed. Tool libraries and
+  projects saved before it existed have 0 there until you set it. New tools start
+  with their ramp feed as the link feed, and the sample library's presets have one. Tool library
+  files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
+  version 6 files open as before.
 - **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
   turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
   A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can

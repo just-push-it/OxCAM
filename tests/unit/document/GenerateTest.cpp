@@ -680,6 +680,48 @@ TEST_CASE("lead moves feed at the lead feed", "[document][generate][feeds]") {
     CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("lead feed"));
 }
 
+TEST_CASE("3D roughing's links at depth feed at the link feed", "[document][generate][feeds]") {
+    using namespace fixtures::block_pocket;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    ::ocam::test::edit(f.doc).modify(
+        "link feed", [](Project& p) { p.tools.tools.front().presets.front().linkFeed = 7.0; });
+    const Uuid op =
+        f.addOperation("zlevel_rough", {}, Json{{"fine_step_down", 0.0}, {"flat_levels", false}},
+                       testing::stepDown(5.0));
+    const double cut = [&] {
+        const tooling::Tool& t = f.doc.project().tools.tools.front();
+        return t.presets.front().feedRate(t.mill.diameter, t.mill.flutes);
+    }();
+    // The links that cut nothing run at the link feed (#331); a link that cuts keeps the cutting
+    // feed, and nothing else changes.
+    const auto links = [&] {
+        std::vector<double> rates;
+        for (const auto& m : f.generate(op).moves) {
+            if (m.kind != toolpath::MoveKind::Rapid && m.feedClass == toolpath::FeedClass::Link) {
+                rates.push_back(m.feedRate);
+            }
+        }
+        return rates;
+    };
+    const auto preset = links();
+    REQUIRE_FALSE(preset.empty());
+    CHECK(std::all_of(preset.begin(), preset.end(),
+                      [&](double v) { return v == 7.0 || std::abs(v - cut) < 1e-12; }));
+    CHECK(std::any_of(preset.begin(), preset.end(), [](double v) { return v == 7.0; }));
+    // The operation's own value.
+    ::ocam::test::edit(f.doc).modify(
+        "own", [&](Project& p) { p.findOperation(op)->presetOverrides.linkFeed = 2.5; });
+    const auto own = links();
+    CHECK(std::any_of(own.begin(), own.end(), [](double v) { return v == 2.5; }));
+    CHECK(std::none_of(own.begin(), own.end(), [](double v) { return v == 7.0; }));
+    // Zero is refused, naming the link feed.
+    ::ocam::test::edit(f.doc).modify("none", [&](Project& p) {
+        p.findOperation(op)->presetOverrides.linkFeed.reset();
+        p.tools.tools.front().presets.front().linkFeed = 0.0;
+    });
+    CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("link feed"));
+}
+
 TEST_CASE("an operation's speed or feed of 0 saves, opens again and is refused, naming it",
           "[document][generate][feeds]") {
     // #368: the project file took no 0 for these overrides, so a project with one did not open.

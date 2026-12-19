@@ -210,7 +210,7 @@ outline.
 | **Largest engagement angle** | 0 (from the stepover) | How much of the tool's edge may be in the material at any point. At 0 it is the angle of a straight cut one stepover wide. The feeds stay as you set them. |
 | **Pass along walls** | On | A last pass along the walls at the radial stock to leave, which takes what the clearing left on them. Off is faster, and what stays on the walls is reported as left material. |
 | **Ignore pieces smaller than** | 0.3 mm² | Pieces of material smaller than this are left uncut. A larger value means fewer lifts; a smaller one leaves less for the finishing tool. |
-| **Maximum stay-down distance** | 20 mm | Longest move at depth, at the cutting feed, from one cut to the next. A longer one lifts, and so does any move that would cut material. 0: always lift. |
+| **Maximum stay-down distance** | 20 mm | Longest move at depth from one cut to the next. A longer one lifts. A move that cuts nothing runs at the link feed; one that cuts, and keeps within the engagement limit, runs at the cutting feed. 0: lift, except for the step or two over to a cut that starts where the last one ended. |
 | **Retract type** | **Minimum** | How high the tool lifts between cuts. **Minimum** lifts the lowest that is safe: just off the floor, the approach height, or over the retract height. **Full (retract height)** always goes over the retract height. |
 | **Fine step down** | 1.25 mm | Extra levels this far apart between the step-down levels, cutting only next to sloped and rounded walls, so the stairs left on fillets, chamfers and drafts are at most about this tall. 0: none. |
 | **Order** | **Level by level** | **Area by area** cuts each area (a pocket, say) through all its levels before moving to the next. |

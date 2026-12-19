@@ -4142,16 +4142,22 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             const bool lead = (m.feedClass == toolpath::FeedClass::LeadIn ||
                                m.feedClass == toolpath::FeedClass::LeadOut) &&
                               !cycle;
+            // (3D roughing's links at depth that cut nothing run at the link feed, #331; the
+            // others at the cutting feed.)
+            const bool link = m.feedClass == toolpath::FeedClass::Link && !cycle &&
+                              op.type == "zlevel_rough" && ctx.feeds.link <= 0.0;
             throw userError(fmt::format(
                 "the toolpath {} but the {} of the cutting preset '{}' of T{} is 0: set it in the "
                 "preset or in the operation's speeds and feeds",
                 plunge ? "plunges"
                 : ramp ? "ramps in"
                 : lead ? "leads on or off the cut"
+                : link ? "links from one cut to the next at depth"
                        : "cuts",
                 plunge ? "plunge feed"
                 : ramp ? "ramp feed"
                 : lead ? "lead feed"
+                : link ? "link feed"
                        : "feed rate",
                 preset->name, tool->number));
         }

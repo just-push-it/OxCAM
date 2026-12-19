@@ -30,6 +30,7 @@ struct Harness {
         feeds.plunge = 5.0;
         feeds.ramp = 10.0;
         feeds.lead = 15.0;
+        feeds.link = 18.0;
         feeds.spindle = 150.0;
     }
     Context context() { return Context{tool, feeds, heights, 0.002, cancel, progress}; }
