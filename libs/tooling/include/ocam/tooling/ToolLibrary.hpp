@@ -89,6 +89,16 @@ struct ToolFilter {
     bool matches(const Tool& tool) const;
 };
 
+/// Which holders a holder list shows. An empty text matches every holder.
+struct HolderFilter {
+    /// Case-insensitive: part of the name, vendor, part number, comment or ISO designation.
+    std::string text;
+
+    /// True when the text narrows the list.
+    bool empty() const noexcept;
+    bool matches(const Holder& holder) const;
+};
+
 /// A coolant setting in files (tool libraries, projects, machines; DL-0116): a name for none or
 /// one ("off", "flood"), an array of names for two or more, in basicCoolants() order.
 Json coolantJson(CoolantSet coolant);

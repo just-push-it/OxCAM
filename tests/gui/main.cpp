@@ -292,7 +292,8 @@
 //                                   a holder from a tool library, "From library…" (#257)
 //                                   (LibraryHolderCheck)
 //   --copy-holders-test <dir>       with --smoke-test of the sample project: Copy to Project on a
-//                                   library's Holders tab (#257) (CopyHoldersCheck)
+//                                   library's Holders tab (#257), and its search (#320)
+//                                   (CopyHoldersCheck)
 //   --jaw-offset-test <png>         with --smoke-test of the chuck project and --select-setup: a
 //                                   jaw set's stock set in past its stop, as far as the chuck lets
 //                                   it (#265) (JawOffsetCheck)

@@ -3203,7 +3203,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     }
     // Turning reads the cutting speed only at constant surface speed (turningFeeds).
     if (preset->surfaceSpeed <= 0.0 && op.type.rfind("turn_", 0) != 0) {
-        throw userError(fmt::format("the cutting preset '{}' of T{} has no cutting speed",
+        throw userError(fmt::format("the cutting speed of the cutting preset '{}' of T{} is 0: "
+                                    "set it in the preset or in the operation's speeds and feeds",
                                     preset->name, tool->number));
     }
     // Taps and threading inserts feed by the pitch; everything else needs a feed.

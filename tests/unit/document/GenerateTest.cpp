@@ -722,6 +722,53 @@ TEST_CASE("3D roughing's links at depth feed at the link feed", "[document][gene
     CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("link feed"));
 }
 
+TEST_CASE("an operation's speed or feed of 0 saves, opens again and is refused, naming it",
+          "[document][generate][feeds]") {
+    // #368: the project file took no 0 for these overrides, so a project with one did not open.
+    using namespace fixtures::block_pocket;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    ShapeRef wall = f.faceAtHeight(kHeight - kPocketDepth);
+    wall.side = GeometrySide::Inside;
+    struct Case {
+        const char* name;
+        std::optional<double> PresetOverrides::*field;
+        Uuid op;
+    };
+    // Each operation uses the value: facing turns the spindle, the plunge roughing plunges, the
+    // pocket enters by a helix and the contour leads on and off the walls.
+    const Case cases[] = {
+        {"cutting speed", &PresetOverrides::surfaceSpeed, f.addOperation("facing")},
+        {"plunge feed", &PresetOverrides::plungeFeed,
+         f.addOperation("plunge_rough", {f.faceAtHeight(kHeight - kPocketDepth)})},
+        {"ramp feed", &PresetOverrides::rampFeed,
+         f.addOperation("pocket2d", {f.faceAtHeight(kHeight - kPocketDepth)})},
+        {"lead feed", &PresetOverrides::leadFeed, f.addOperation("contour2d", {wall})},
+    };
+    for (const Case& c : cases) {
+        INFO(c.name);
+        // It generates with the preset's value.
+        CHECK_NOTHROW(f.generate(c.op));
+        ::ocam::test::edit(f.doc).modify(
+            "zero", [&](Project& p) { p.findOperation(c.op)->presetOverrides.*c.field = 0.0; });
+    }
+    const auto path = std::filesystem::temp_directory_path() / "oxcam-zero-overrides-test.ocam";
+    std::filesystem::remove(path);
+    f.doc.save(path);
+    const Document reopened = Document::open(path);
+    std::filesystem::remove(path);
+    for (const Case& c : cases) {
+        INFO(c.name);
+        const Setup* owner = nullptr;
+        const Operation* op = reopened.project().findOperation(c.op, &owner);
+        REQUIRE(op);
+        CHECK(op->presetOverrides.*c.field == 0.0);
+        CHECK_THROWS_WITH(generateToolpath(reopened, *owner, *op, f.cancel, f.progress),
+                          ContainsSubstring(c.name) &&
+                              ContainsSubstring("is 0: set it in the preset or in the "
+                                                "operation's speeds and feeds"));
+    }
+}
+
 TEST_CASE("toolpaths keep clear of the setup's fixtures", "[document][generate][fixtures]") {
     using namespace fixtures;
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 10.0, 22.0, 72.0));
