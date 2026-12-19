@@ -63,8 +63,8 @@ begins at its first move either way.
 ## The stock
 
 The **Stock** section of the panel has the legend of the stock's colours. **uncut stock** is your
-stock colour (**Remaining stock (simulation)** on the **Colors** tab of the
-[preferences](preferences.md#colors)). **cut** is what earlier operations cut, and **cut by this
+stock colour (**Remaining stock (simulation)** on the **Colours** tab of the
+[preferences](preferences.md#colours)). **cut** is what earlier operations cut, and **cut by this
 operation** is what the operation shown cuts, so you can see where the current tool has been.
 
 With **Compare** ticked (the default), the stock is coloured by how far it is from the part:

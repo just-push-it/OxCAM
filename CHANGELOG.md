@@ -120,6 +120,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 - Turning inserts have formula variables (#395): `#tool_corner_radius` is the nose radius,
   `#tool_pitch` a threading insert's pitch, and `#tool_width` a grooving or parting insert's
   width.
+- Help texts that no longer matched the app (#329). Avoid / trim collisions add no warning.
+  Groove cuts in side-by-side plunges, with no pass along the walls and floor. A thread's
+  Run-up of 0 is 3 leads. Facing goes down to its Bottom height, the top of the part by default,
+  and takes no faces. Pinned toolbar buttons sit to the right of the Toolpath Display section,
+  as Preferences > Toolbar now says. The Fusion tool import's unit note quotes the values it
+  accepts. British spellings: the **Colours** tab, **Restore Built-in Colours** and **Centre
+  drill**.
 - A rotary axis can be continuous, and a limited one is checked (#328). The machine library's
   axes have a **Continuous** column for A, B and C. The built-in 4-axis A and 5-axis C tables
   are continuous, and machines saved with a rotary axis of ±9999° or wider open with it ticked
