@@ -37,8 +37,10 @@ names the value and where to set it:
 - "the toolpath plunges but the plunge feed ... is 0", "ramps in but the ramp feed ...",
   "leads on or off the cut but the lead feed ...": the same for the plunge, ramp and lead feeds.
 - "the spindle speed of T3 is 0: set the cutting preset's cutting speed"
-- "the cutting preset 'Alu roughing' of T3 has no cutting speed" and "... has no feed per tooth"
-  (per revolution on a turning tool).
+- "the cutting speed of the cutting preset 'Alu roughing' of T3 is 0: set it in the preset or in
+  the operation's speeds and feeds".
+- "the cutting preset 'Alu roughing' of T3 has no feed per tooth" (per revolution on a turning
+  tool).
 - On a lathe at constant rpm: "the Spindle speed (rpm) is 0: set it on the operation's Cutting
   tab".
 - Probing: "the operation's positioning feed is 0" or "the operation's measuring feed is 0".

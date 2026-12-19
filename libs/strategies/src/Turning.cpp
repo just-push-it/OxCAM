@@ -1301,7 +1301,8 @@ Feeds turningFeeds(std::string_view operationType, const Json& values,
         // The spindle starts at the cutting speed on the stock's diameter, below the limit.
         if (preset->surfaceSpeed <= 0.0) {
             throw Error(ErrorCode::InvalidArgument,
-                        "the cutting preset '" + preset->name + "' has no surface speed");
+                        "the cutting speed of the cutting preset '" + preset->name +
+                            "' is 0: set it in the preset or in the operation's speeds and feeds");
         }
         if (referenceDiameter <= 1e-6) {
             throw Error(ErrorCode::InvalidArgument,
@@ -1336,9 +1337,14 @@ TurnCommon commonFrom(const ParamReader& r, const tooling::CuttingPreset* preset
     // The limit counts only with constant surface speed: at a constant rpm it is not shown,
     // so nothing in the output comes from it (ADR-0004).
     if (r.info().find("css") && r.flag("css")) {
-        if (!preset || preset->surfaceSpeed <= 0.0) {
+        if (!preset) {
             throw Error(ErrorCode::InvalidArgument,
-                        "constant surface speed needs a cutting preset with a surface speed");
+                        "constant surface speed needs a cutting preset with a cutting speed");
+        }
+        if (preset->surfaceSpeed <= 0.0) {
+            throw Error(ErrorCode::InvalidArgument,
+                        "the cutting speed of the cutting preset '" + preset->name +
+                            "' is 0: set it in the preset or in the operation's speeds and feeds");
         }
         c.surfaceSpeed = preset->surfaceSpeed;
         c.maxSpindle = r.integer("max_rpm") / 60.0;
