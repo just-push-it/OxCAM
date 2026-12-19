@@ -22,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <regex>
+#include <utility>
 
 namespace ocam::embedded {
 extern const std::string_view projectSchemaV4;
@@ -1696,6 +1697,13 @@ Json toJson(const Project& project) {
         }
         doc["sketches"] = std::move(sketches);
     }
+    for (const auto& [key, text] :
+         {std::pair{"part", &project.part}, std::pair{"material", &project.material},
+          std::pair{"programmer", &project.programmer}}) {
+        if (!text->empty()) {
+            doc[key] = *text; // setup sheets show them (ADR-0012)
+        }
+    }
     if (!project.variables.empty()) {
         Json variables = Json::array();
         for (const ProjectVariable& v : project.variables) {
@@ -1720,6 +1728,9 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         p.displayUnit =
             parseLengthUnit(doc.value("display_unit", "mm")).value_or(LengthUnit::Millimeter);
         p.notes = doc.value("notes", "");
+        p.part = doc.value("part", "");
+        p.material = doc.value("material", "");
+        p.programmer = doc.value("programmer", "");
         for (const Json& m : doc.at("models")) {
             ModelEntry e;
             e.id = uuidFrom(m.at("id"));

@@ -80,8 +80,7 @@ page **Kind** reads **From a snippet**, and under it:
   use the snippet's default, shown greyed in the field.
 - **Output** shows exactly what the insert writes to the program, or what is wrong with the values.
 
-The snippet's description is shown under **Snippet**. A snippet marked for one machine or control
-also shows a warning to check its codes against your machine's manual.
+The snippet's description is shown under **Snippet**.
 
 An insert copies its snippet into the project, so the project posts the same on another computer
 or after the library changes. When the library's copy was saved later and differs, the insert's
@@ -93,18 +92,16 @@ What follows a snippet in the program is as after raw G-code.
 ## The snippet library
 
 **Libraries > Snippet Library** edits your snippets. A new library starts with three examples: an
-optional stop with a message, and chip conveyor on (M31) and off (M33), marked as for one machine
-since those are Haas codes. The library is a folder with one `.json` file per snippet.
+optional stop with a message, and chip conveyor on (M31) and off (M33), which are Haas codes.
+The library is a folder with one `.json` file per snippet.
 
-The list on the left has every snippet, those for one machine or control marked
-**(for one machine)**. A file in the folder that cannot be read is listed under **Not loaded:**
-with the reason. Each snippet has:
+The list on the left has every snippet. A file in the folder that cannot be read is listed under
+**Not loaded:** with the reason. Each snippet has:
 
 | Field | What it is |
 | --- | --- |
 | **Name** | Shown in the lists and as the name of a new insert. |
 | **Description** | Shown on the insert's page when the snippet is chosen. |
-| **For one machine or control** | Its codes are not common to Fanuc-style controls: inserts that use it show a warning. |
 | **G-code** | The blocks, one per line, with `{key}` where a parameter's value goes. |
 | **Parameters** | One row per value an insert sets: **Key**, **Label**, **Number**, **Default**. **Add Parameter** adds a row and **Remove Parameter** removes the selected one. |
 
