@@ -231,7 +231,7 @@ default size was 5° of it.
 **Closed areas** (no tool centre clear of the material): a helix (or a ramp on a circle) at the
 point of the area furthest from its edge, of the helix radius (0.8 r by default) or the room
 there less a cell; the trace starts at the helix's end, along it, and spirals out. Where no helix
-of 0.3 r fits the area is left and reported (as DL-0018). A plunge entry plunges, and nothing
+of the smallest helix radius (0.3 r unless set) fits the area is left and reported (as DL-0018). A plunge entry plunges, and nothing
 can follow within the limit (as DL-0018).
 
 **End.** The level ends when no material worth an entry is left, or no start is left. What is
@@ -256,11 +256,28 @@ Above 0, the tool centre turns no tighter than R at depth:
 - *Traces, looking ahead:* a heading is taken only if the next three steps, turning back out of
   the material as fast as R allows, stay within the limit. Taking the deepest heading within the
   limit, a trace ran into the material faster than it could turn back out and ended.
-- *Closed areas (open question):* the helix keeps its own radius. On its last lap the engagement
-  already reads about 50° of a 59° limit (in a hole little wider than the tool the wall wraps
-  round it), and spiralling out from there needs turns tighter than the lap. With R near the
-  tool's radius (2.5 mm with a 6 mm tool) no trace can leave the helix, and the closed area is
-  left and reported. A helix 1.5 R wide did not help.
+- *At most r/2* (the maintainer's choice of four, 2026-12-19): the parameter's largest value
+  with the tool (`ParamDef::toolMax`), and a larger one is refused, naming it and the limit,
+  never cut down to it (ADR-0004). The helix keeps its own radius. On its last lap the
+  engagement already reads about 50° of a 59° limit (in a hole little wider than the tool the
+  wall wraps round it), and spiralling out from there needs turns tighter than the lap: with R
+  near the tool's radius (2.5 mm with a 6 mm tool) no trace could leave the helix, and the closed
+  area was left. A helix 1.5 R wide did not help. Up to r/2 the closed scenarios clear.
+
+**The user's settings** (#333 to #336). Four of the fixed numbers above are the operation's
+parameters, each defaulting to the number it replaces, so the default cuts as before:
+
+- **Largest engagement angle** (`max_engagement`, 0 = unset): replaces θ\* (the angle of a cut
+  one stepover wide) as the limit, still held 1° under it. The grid's cell is then a twelfth of
+  the width of a straight cut at that angle, r (1 − cos θ). No feed changes with it (ADR-0004).
+- **Pass along walls** (`wall_pass`, on): off, the pass along the walls is not made. The rim of
+  two cells at the walls, which the pass would take and is otherwise counted as taken, is then
+  tracked like the rest of the material: what the traces leave of it is reported as left, with
+  no size threshold beyond the smallest piece, and goes in `uncut` for the levels under it.
+- **Ignore pieces smaller than** (`min_piece_area`, 0.3 mm²): the smallest piece entered and the
+  least a start or a slice must take.
+- **Smallest helix radius** (`min_helix_radius`, 0.3 r, taken from the tool while unset): the
+  smallest a closed area's helix or ramp shrinks to.
 
 ## Sources
 

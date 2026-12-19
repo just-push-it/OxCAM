@@ -1355,8 +1355,12 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         in.entry = zp.entry;
         in.rampAngle = zp.rampAngle;
         in.helixRadius = zp.helixRadius;
+        in.minHelixRadius = zp.minHelixRadius;
         in.leadRadius = zp.leadRadius;
         in.minPathRadius = zp.minPathRadius;
+        in.maxEngagement = zp.maxEngagement;
+        in.wallPass = zp.wallPass;
+        in.minPieceArea = zp.minPieceArea;
         in.maxStayDown = zp.maxStayDown;
         in.fullRetract = zp.fullRetract;
 #if OCAM_DEV_TRACES
