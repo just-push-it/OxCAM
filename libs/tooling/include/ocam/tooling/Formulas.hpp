@@ -25,7 +25,17 @@ namespace ocam::tooling {
 
 /// What a field or variable measures, which gives its unit in a length unit: mm or in, mm/min or
 /// in/min, m/min or ft/min, rpm, degrees, seconds, or none.
-enum class FieldQuantity { Length, Feed, SurfaceSpeed, SpindleSpeed, Angle, Time, Integer, Number };
+enum class FieldQuantity {
+    Length,
+    Feed,
+    SurfaceSpeed,
+    SpindleSpeed,
+    Angle,
+    Time,
+    Integer,
+    Number,
+    Area,
+};
 
 /// The unit a quantity is shown in, as fields show it after the number ("mm", "in/min", "rpm",
 /// "°", "s"); empty for a plain number.
