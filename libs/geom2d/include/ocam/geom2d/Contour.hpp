@@ -43,10 +43,11 @@ Regions isoRegions(const ScalarGrid& grid, double level);
 /// cut into the outside are left (they only hold a little more), and where the set bulges past
 /// a chord by more than `tolerance` (tested at points along it at most twice `tolerance` apart),
 /// the boundary point found across it is added. So no point of the set found by the grid is
-/// farther than twice `tolerance` outside the regions where its edges meet at 90 degrees or more
-/// or are round with a radius of `tolerance` or more; at a sharper corner of angle a,
-/// `tolerance` (1 + 1 / tan(a / 2)). A part of the set narrower than twice `tolerance` where it
-/// crosses the chord can slip between the tests and lie farther out. `cover` needs a positive
+/// farther than `tolerance` (1 + 1 / tan(a / 2)) outside the regions where the set sticks out
+/// past them in a corner of angle a (a round edge: the angle between its sides there): twice
+/// `tolerance` at 90 degrees or more, 4.73 times it at 30 degrees. A part of the set narrower
+/// than twice `tolerance` where it crosses the chord can slip between the tests and lie farther
+/// out. `cover` needs a positive
 /// `tolerance`, at least a millionth of the grid's spacing (else ocam::Error InvalidArgument).
 Regions isoRegions(const ScalarGrid& grid, double level,
                    const std::function<bool(const Vec2&)>& inside, double tolerance,

@@ -239,8 +239,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // only with constant surface speed (#266 follow-up); 51: under Avoid / trim, the level-based
 // strategies' keep-outs follow round obstacles on the field to 0.01 mm, not the sampling grid's
 // staircase, and grow by twice that instead of a grid cell's diagonal (#317); 52: those
-// keep-outs also hold a corner of an obstacle off the middle of an edge's chord, to twice the
-// tolerance (was up to half a grid cell's diagonal short, #340)
+// keep-outs also hold an obstacle's corners down to 30 degrees off the middle of an edge's
+// chord (was up to half a grid cell's diagonal short), and grow by 4.73 times the tolerance
+// instead of twice it (#340)
 inline constexpr int kToolpathRevision = 52;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,

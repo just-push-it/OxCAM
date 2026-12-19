@@ -11,8 +11,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Avoid / trim keeps clear of a fixture's corners when planning** (#340). When 3D roughing,
   2D pockets, flat area finishing and chamfers were planned around the fixtures, a pass could run
   up to half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner,
-  and the trim then cut that part out. The keep-out now covers the corners, so those passes go
-  round them
+  and the trim then cut that part out. The keep-out now covers corners down to 30 degrees, so
+  those passes go round them, and the passes keep up to 0.03 mm more from the fixtures
 - **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
   turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
   A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can

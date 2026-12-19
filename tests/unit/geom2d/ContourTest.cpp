@@ -42,11 +42,11 @@ TEST_CASE("cover regions hold a corner of the set off a chord's midpoint (#340)"
     // A block whose top edge runs between two rows of samples 0.5 mm apart, with a corner
     // sticking up from it inside one cell, near the cell's left side: the chord between the
     // edge points on the cell's sides passes under the corner, and a test across the chord's
-    // midpoint alone misses it (by up to 0.25 mm here). A corner of 90 degrees comes within
-    // twice the tolerance; a sharper one of angle a within tolerance (1 + 1 / tan(a / 2)).
+    // midpoint alone misses it (by up to 0.25 mm here). A corner of angle a comes within
+    // tolerance (1 + 1 / tan(a / 2)): twice it at 90 degrees, 4.73 times at 30.
     constexpr double tol = 0.01;
     constexpr double top = 0.25;
-    for (const double degrees : {90.0, 60.0}) {
+    for (const double degrees : {90.0, 60.0, 30.0}) {
         // The corner's sides fall `slope` for each unit across.
         const double slope = 1.0 / std::tan(degrees / 2.0 * kPi / 180.0);
         const double bound = tol * (1.0 + slope);
