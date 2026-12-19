@@ -125,11 +125,6 @@ const char* const kDirection =
     "Climb: the teeth enter the material at full chip thickness, the usual choice on CNC "
     "machines (better finish and tool life). Conventional: the opposite, for loose machines or "
     "hard skins";
-const char* const kRoughDirection =
-    "Climb: the teeth enter the material at full chip thickness, the usual choice on CNC "
-    "machines (better finish and tool life). Conventional: the opposite, for loose machines or "
-    "hard skins. Both: a cut runs the other way where that saves a lift; the pass along the "
-    "walls climbs";
 const char* const kBreakthrough =
     "Extra depth past the bottom of through holes, while the Bottom height is measured from each "
     "hole's bottom, at it or below it. Blind holes and other Bottom heights go to the Bottom "
@@ -749,7 +744,7 @@ std::vector<StrategyInfo> buildStrategies() {
                             return kMinHelixRadiusShare * (toolDiameter(t) / 2.0);
                         }),
                "entry", {"helix", "ramp"}),
-          choice("direction", "Direction", kRoughDirections, "climb", kRoughDirection),
+          choice("direction", "Direction", kRoughDirections, "climb", kDirection),
           length("lead_radius", "Lead radius", 1.27, 0.0, 100.0,
                  "Radius of the arcs that bring the tool into each cut and take it out again, "
                  "tangent to the cut; smaller where one this size does not fit; 0 = none"),
