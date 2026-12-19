@@ -20,6 +20,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <utility>
 
 namespace ocam::strategies::detail {
 namespace {
@@ -1107,7 +1108,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     const double minTake = in.minPieceArea;
     const Regions wellInside = geom2d::offset(whole, r - 6.0 * cell, coarse);
     const Regions frontArea = geom2d::offset(whole, -cell, coarse);
-    std::vector<Vec2> failed; // starts whose trace took nothing: not tried again
+    // Starts whose trace took nothing, with the side they cut on: not tried again on that side
+    // (under Both, the other side's start there may still take something).
+    std::vector<std::pair<Vec2, bool>> failed;
     bool closedEntered = false;
     for (int round = 0; round < 20000; ++round) {
         ctx.cancel.throwIfCancelled();
@@ -1182,8 +1185,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             // last.
             for (std::size_t i = 0; i + (closed ? 1 : 0) < front.size(); ++i) {
                 const Vec2 q = front[i];
-                if (std::any_of(failed.begin(), failed.end(), [&](const Vec2& f) {
-                        return (f - q).norm() < std::max(2.0 * ds, 0.25 * r);
+                if (std::any_of(failed.begin(), failed.end(), [&](const auto& f) {
+                        return f.second == frontClimb &&
+                               (f.first - q).norm() < std::max(2.0 * ds, 0.25 * r);
                     })) {
                     continue;
                 }
@@ -1344,7 +1348,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                                  best->p.x(), best->p.y(), probe.removedCells);
                 }
 #endif
-                failed.push_back(best->p);
+                failed.emplace_back(best->p, best->climb);
                 cutOnSide(lastSide); // the tool did not go there: the last trace's side stands
                 continue;
             }
