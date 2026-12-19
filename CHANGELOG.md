@@ -108,12 +108,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   evaluated, or variables that use each other, is refused when generating, naming the field.
   Agents and the CLI give `formulas` to `setup.set` and `formula` to `variable.add` and
   `variable.set`
-- **Formulas in the rest of the numeric fields** (#345). The workholding dialog's fields (jaw
-  opening, shift, stop offset, grip depth, the soft jaws' bore, a member's travel), Place on
-  machine's offsets and rotations, a model's position and rotation, an open contour's Extend
-  start and Extend end, and an operation's Tilt, Lean and Spin take a formula too. A model's
-  formulas use the project's variables and the models'; agents and the CLI give `formulas` to
-  `model.set`
+- **Formulas in the rest of the numeric fields** (#345). More fields take a formula: the
+  workholding dialog's jaw opening, shift, stop offset, grip depth, soft jaw bore and member
+  travel; Place on machine's offsets and rotations; a model's position and rotation; an open
+  contour's Extend start and Extend end; and an operation's Tilt, Lean and Spin. A model's
+  formulas can use the project variables and the models' variables. Agents and the CLI set them
+  with `formulas` in `model.set`
 - **Rename in the project tree** (#322). F2 or Rename edits the name of the project, a model, a
   setup, a folder, an operation or a sketch in its line, as a file manager does, instead of in
   a dialog. The editor holds the name alone (not an operation's time or a setup's total), all

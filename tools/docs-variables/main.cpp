@@ -353,9 +353,9 @@ std::string tables() {
     }
 
     out << "\n### Model fields\n\n"
-           "A model's position and turns, on its page, take a formula of the project's scope: "
-           "project variables and the models' and the part's variables. They are fields, not "
-           "variables. An agent sets them by these keys (model.set's `formulas`).\n\n"
+           "A model's position and turns on its page take a formula. It can use the project "
+           "variables and the variables of the models and the part. These are fields, not "
+           "variables. Agents set them with these keys in `model.set`'s `formulas`.\n\n"
            "| Key | Field | Unit |\n|---|---|---|\n";
     {
         ocam::document::Project withModel;
