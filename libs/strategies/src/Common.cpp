@@ -275,26 +275,15 @@ std::vector<ParamDef> boundaryParams(std::string defaultKind) {
                   "Sketch: the closed profiles of a boundary sketch. Part silhouette: the part's "
                   "outline. Part bounding box: the rectangle around "
                   "the part. Stock bounding box: the rectangle around the stock")),
-        on(ParamPlace::Geometry,
-           when(choice(std::string(kBoundarySideKey), "Machine",
-                       {{"inside", "Inside the boundary"}, {"outside", "Outside the boundary"}},
-                       "inside",
-                       "Inside: the tool stays within the boundary. Outside: it keeps out of the "
-                       "boundary, and goes everywhere else"),
-                key, set)),
-        on(ParamPlace::Geometry,
-           when(choice(std::string(kBoundaryToolKey), "Tool containment",
-                       {{"inside", "Tool inside"},
-                        {"center", "Tool centre on the boundary"},
-                        {"outside", "Tool outside"}},
-                       "outside",
-                       "Where the tool stands to the boundary: wholly on the machined side of it, "
-                       "its centre on it, or its edge just past it, so it reaches all of the "
-                       "boundary"),
-                key, set)),
+        on(ParamPlace::Geometry, when(choice(std::string(kBoundaryToolKey), "Containment",
+                                             {{"inside", "Tool inside"},
+                                              {"center", "Tool centred"},
+                                              {"outside", "Tool outside"}},
+                                             "outside", ""),
+                                      key, set)),
         on(ParamPlace::Geometry,
            when(length(std::string(kBoundaryOffsetKey), "Boundary offset", 0.0, -1000.0, 1000.0,
-                       "Moves the boundary out (positive) or in (negative) before the tool "
+                       "Moves the boundary out (positive) or in (negative) before the "
                        "containment"),
                 key, set))};
 }

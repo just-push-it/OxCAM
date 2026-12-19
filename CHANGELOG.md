@@ -15,6 +15,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   would leave the machining boundary". Parallel passes run from edge to edge of their boundary,
   so inside one they now have no leads. A parallel pass also links to the next one along the
   surface only where the link stays inside the boundary
+- **Machining boundaries stack** (#373). Several selected contours, or a sketch with several
+  profiles, now nest: each outermost loop is an area to machine, a loop inside it is a hole, and a
+  loop inside that hole is an island machined again. Separate contours are separate areas, and
+  both are machined. Before, a face's outline inside another loop, or loops on different models,
+  were merged into one area. Loops that touch or cross are refused, and the message says where
 - **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
   turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
   A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can
@@ -113,6 +118,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Machining boundary: one Containment field** (#373). **Tool containment** is now
+  **Containment**, with **Tool inside**, **Tool centred** and **Tool outside**, and the
+  **Machine** field is gone: the tool always stays inside the boundary. A project whose operation
+  machined outside its boundary opens with a note naming the operation, which does not generate
+  until you choose its Containment. Operations that machined inside cut as before
 - Tool library: the **Holders** tab has a search field (#320). Type part of a holder's name,
   vendor, part number, comment or ISO designation, in any case, and the list shows only the
   holders that match. Delete, Duplicate and Copy to Project act only on the selected holders the

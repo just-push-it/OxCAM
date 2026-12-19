@@ -36,7 +36,8 @@ QWidget* createParamEditor(const strategies::ParamDef& def, const Json* current,
         }
         const std::string value =
             current && current->is_string() ? current->get<std::string>() : def.defaultChoice;
-        combo->setCurrentIndex(std::max(0, combo->findData(qs(value))));
+        // A value that is none of the choices (a containment still to choose, #373): none shown.
+        combo->setCurrentIndex(combo->findData(qs(value)));
         QObject::connect(combo, &QComboBox::currentIndexChanged, combo, [combo, changed] {
             changed(Json(combo->currentData().toString().toStdString()));
         });
