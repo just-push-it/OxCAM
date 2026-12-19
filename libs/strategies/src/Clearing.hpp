@@ -8,6 +8,7 @@
 #pragma once
 
 #include "ocam/strategies/Strategies.hpp"
+#include "ocam/strategies/Surface.hpp"
 
 #include <ocam/geom2d/Bounds.hpp>
 #include <ocam/geom2d/Region.hpp>
@@ -102,8 +103,18 @@ struct LevelClearing {
     EntryKind entry = EntryKind::Helix; ///< Into a closed area (no air to start from).
     double rampAngle = 0.0;
     std::optional<double> helixRadius; ///< [mm]; unset: kHelixRadiusShare r.
+    /// The smallest a helix or ramp into a closed area shrinks to [mm]; unset:
+    /// kMinHelixRadiusShare r. A closed area it does not fit in is left (`noEntry`).
+    std::optional<double> minHelixRadius;
     /// Radius of the arcs into and out of each cut [mm]; 0: none.
     double leadRadius = 0.0;
+    /// The largest engagement angle [rad]; unset: that of a straight cut one stepover wide.
+    std::optional<double> maxEngagement;
+    /// The last pass along the walls (the edge of the area) after the traces.
+    bool wallPass = true;
+    /// Material in pieces smaller than this [mm²] is not entered, nor a start or a slice that
+    /// takes less.
+    double minPieceArea = kMinPieceArea;
     /// The longest way at depth from one cut to the next [mm]; a longer one lifts (0: every
     /// link lifts). The user's (ZLevelRoughParams::maxStayDown).
     double maxStayDown = 0.0;

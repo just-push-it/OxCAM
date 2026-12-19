@@ -71,11 +71,12 @@ enum class ContourSide { Outside, Inside };
 
 // Values taken from the tool when an operation does not set them (the interface shows them as
 // lengths for the chosen tool): shares of the tool radius r or diameter D.
-inline constexpr double kHelixRadiusShare = 0.8;  ///< Helix entry radius, of r.
-inline constexpr double kContourLeadShare = 0.5;  ///< Contour lead arc radius, of D.
-inline constexpr double kChamferLeadShare = 0.25; ///< Chamfer lead arc radius, of D.
-inline constexpr double kThreadLeadShare = 0.5;   ///< External thread milling lead arc, of D.
-inline constexpr double kPeckShare = 1.0;         ///< Peck depth, of D.
+inline constexpr double kHelixRadiusShare = 0.8;    ///< Helix entry radius, of r.
+inline constexpr double kMinHelixRadiusShare = 0.3; ///< 3D roughing's smallest helix, of r.
+inline constexpr double kContourLeadShare = 0.5;    ///< Contour lead arc radius, of D.
+inline constexpr double kChamferLeadShare = 0.25;   ///< Chamfer lead arc radius, of D.
+inline constexpr double kThreadLeadShare = 0.5;     ///< External thread milling lead arc, of D.
+inline constexpr double kPeckShare = 1.0;           ///< Peck depth, of D.
 inline constexpr double kMinPeckShare = 0.25;     ///< Minimum peck depth (with a reduction), of D.
 inline constexpr double kPlungePitchShare = 0.5;  ///< Plunge spacing along a row, of D.
 inline constexpr double kVerticalLeadShare = 0.5; ///< Vertical lead arc radius, of D (DL-0094).
