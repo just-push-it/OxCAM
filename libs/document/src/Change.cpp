@@ -472,8 +472,10 @@ void applyChange(Document& doc, const std::string& label,
                 exec(name, args);
             }
             // Exactly the change, but for what the document keeps itself: the stock axes and
-            // what follows them (DL-0103), a WCS origin where its Origin from puts it.
+            // what follows them (DL-0103), the default Origin from of a setup's machine (issue
+            // #392), a WCS origin where its Origin from puts it.
             keepStockAxes(expected, &before);
+            keepDefaultWcsOrigins(expected, before);
             // A stock as its kind keeps it: stock from a model or from an earlier setup has no
             // box size, sides or offsets of its own, so a box changed to one of them leaves
             // those behind (the file would not bring them back either).

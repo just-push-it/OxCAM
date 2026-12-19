@@ -21,7 +21,7 @@ The first setup of a project starts like this:
 | **Stock** | As described in [Stock and workholding](stock-and-workholding.md) |
 | **Work offset** | The first one the post writes (G54 with the built-in posts) |
 | **Orientation** | **Stock axes** |
-| **Origin from** | **Stock box**, top front left corner |
+| **Origin from** | **Stock box**, top front left corner (on a lathe, the top centre of the part box) |
 
 A setup added after it carries on from the last setup in the tree: see
 [Several setups](#several-setups).
@@ -184,6 +184,12 @@ sawn stock.
 A new setup starts at the stock box's top front left corner, the usual touch-off for a block in a
 vise. Top centre of the stock suits a part you will find with an edge finder on both sides; a
 picked bore centre suits a casting located off a cored hole.
+
+On a lathe a new setup starts at the top centre of the part box instead: on the spindle axis, at
+the part's front face, where turning needs it. A setup without a part uses the stock box's top
+centre. When you change a setup's machine from a mill to a lathe or back, an origin still at the
+old machine's starting point moves to the new one's; an origin you set yourself stays where it
+is.
 
 The origin stays on its reference: change the stock size, or move the vise, and the origin moves
 with the box it was measured from. When it cannot be found (no stock, a pick that is gone from the
