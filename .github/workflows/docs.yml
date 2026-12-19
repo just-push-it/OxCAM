@@ -2,53 +2,40 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # The user documentation site (mkdocs.yml, docs/user; issue #310). Pull requests build it
-# strictly, so a broken link or page fails. Main publishes it to GitHub Pages only after CI
-# has passed for the same commit (issue #341): the formulas page's variables tables are
-# committed, written by tools/docs-variables, and CI's docs.formula_variables_up_to_date test
-# fails while they are out of date, which needs the project built. A run publishes only a
-# commit that is still the head of main, so an older revision never replaces a newer one.
+# strictly, so a broken link or page fails. A push to main builds it the same way and publishes
+# it to GitHub Pages without waiting for CI: CI on main is cancelled by the next merge, so most
+# commits never get a finished CI run (issue #341 follow-up). A run publishes only a commit
+# that is still the head of main, so an older revision never replaces a newer one.
+#
+# The formulas page's variables tables are committed, written by tools/docs-variables. CI's
+# docs.formula_variables_up_to_date test (it needs the project built) checks them on every
+# pull request, before the change reaches main.
 
 name: Docs
 
 on:
   pull_request:
-  # CI finished on main (a push, the nightly run or a manual run): publish that commit if CI
-  # passed. The workflow file and the event come from main, never from a pull request.
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
-  # By hand on main: publishes the head of main if CI has passed for it.
+  # By hand on main: publishes the head of main.
   workflow_dispatch:
 
 concurrency:
-  # Pull requests: one run per pull request, a new push cancels the old run. Main (both
-  # triggers run with ref refs/heads/main): one group, and a running publish is never cancelled.
+  # Pull requests: one run per pull request, a new push cancels the old run. Main (push and
+  # manual runs): one group, and a running publish is never cancelled; a newer run that queues
+  # behind it replaces any older one still waiting.
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
-env:
-  # The commit to build: CI's commit for workflow_run (github.sha is main's head then).
-  DOCS_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-
 jobs:
   build:
     name: build site
-    # workflow_run: only a successful CI run of a commit on main of this repository.
-    if: >-
-      github.event_name != 'workflow_run' || (
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event != 'pull_request' &&
-        github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.DOCS_SHA }}
 
       - uses: actions/setup-python@v7
         with:
@@ -69,36 +56,28 @@ jobs:
           path: site
 
   check:
-    name: check the commit is publishable
+    name: check the commit is main's head
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      actions: read
     outputs:
       publish: ${{ steps.check.outputs.publish }}
     steps:
-      - name: Check main's head and CI
+      - name: Check main's head
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           head=$(gh api "repos/$REPO/commits/main" --jq .sha)
-          if [ "$head" != "$DOCS_SHA" ]; then
-            echo "::notice::Not published: $DOCS_SHA is no longer the head of main ($head); the run for $head publishes."
+          if [ "$head" != "$SHA" ]; then
+            echo "::notice::Not published: $SHA is no longer the head of main ($head); the run for $head publishes."
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
-          passed=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$DOCS_SHA&branch=main&status=success&per_page=1" --jq .total_count)
-          if [ "$passed" = "0" ]; then
-            echo "::notice::Not published: CI has not passed for $DOCS_SHA; the Docs run that follows CI's success publishes it."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "publish=true" >> "$GITHUB_OUTPUT"
 
   deploy:
     name: deploy to GitHub Pages
