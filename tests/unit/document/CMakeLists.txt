@@ -14,6 +14,7 @@ ocam_add_test(document
         EditsTest.cpp
         ItemCommandsTest.cpp
         FixturePostTest.cpp
+        FloorFacingTest.cpp
         FormulaDocTest.cpp
         FormulaPlacesTest.cpp
         FormulaScopesTest.cpp

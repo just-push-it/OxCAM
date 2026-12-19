@@ -8,6 +8,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **A pocket on a floor that faces away from the tool is refused** (#404). A 2D pocket or plunge
+  rough whose floor looks away from the tool (a 4th-axis Tool orientation of the wrong sign, a
+  face looking down) was cut from the other side, through the part. Generation now refuses it
+  and names the Tool orientation that faces the floor
+- **Wrapped pockets with a stop generate in seconds again** (#411). With a Front or Back limit
+  that stops (as at the stock's end) and stock over the part, a wrapped pocket outlined the stop
+  and its straight walls with 64 points for every map cell, and its clearing took hours: a
+  groove all round a shaft never finished generating. The outlines keep a point or two a cell
+  now, within a thousandth of a millimetre of where they were
 - **Avoid / trim keeps clear of a fixture's corners when planning** (#340). When 3D roughing,
   2D pockets, flat area finishing and chamfers were planned around the fixtures, a pass could run
   up to half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner,
