@@ -8,10 +8,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
-- **Avoid / trim keeps clear of a fixture's corners when planning** (#340). 3D roughing, 2D
-  pockets, flat area finishing and chamfers planned around the fixtures could plan a pass up to
-  half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner, which
-  the trim then cut out afterwards. The keep-out now holds the corners too, so those passes go
+- **Avoid / trim keeps clear of a fixture's corners when planning** (#340). When 3D roughing,
+  2D pockets, flat area finishing and chamfers were planned around the fixtures, a pass could run
+  up to half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner,
+  and the trim then cut that part out. The keep-out now covers the corners, so those passes go
   round them
 - **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
   area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
