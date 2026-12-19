@@ -43,7 +43,7 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **3D roughing generates much faster on parts with posts and holes** (#371). Each level's
   outline of the part carried a point every step of the sampling grid, and every area built from
   it took more, so a pocket with two posts and a hole took minutes. The outlines are now thinned
-  to the chord tolerance first: that pocket generates in about 8 s instead of about 106 s. The
+  to the chord tolerance first: that pocket now generates in seconds. The
   paths move by at most twice the chord tolerance, and never closer to the part
 - **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
   turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
