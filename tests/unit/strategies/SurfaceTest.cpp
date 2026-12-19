@@ -340,7 +340,7 @@ TEST_CASE("cutter lower envelopes", "[strategies][surface]") {
     CHECK(flatDrill.lo(5.0) == 0.0);
     // A face mill with a lead angle is its theoretical corner (DL-0111): a sharp cylinder of its
     // diameter, whatever its corner radius. With a square shoulder its corner radius counts.
-    tooling::Tool faceMill = tooling::makeDefaultTool(tooling::ToolType::FaceMill, 1, 10.0);
+    tooling::Tool faceMill = tooling::makeDefaultTool(tooling::ToolType::FaceMill, 1);
     faceMill.mill.cornerRadius = 0.8;
     REQUIRE(faceMill.mill.taperAngle > 0.0);
     const double faceRadius = faceMill.mill.diameter / 2.0;

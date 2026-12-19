@@ -35,8 +35,11 @@ field's range, a reference cycle) leaves the stored value as it was and is a pro
 field. `operation.get` lists it, and generation refuses the operation with a message naming the
 field, the operation and where in the formula it fails. A formula given to `operation.set` or
 `operation.add` is refused if it has such a problem; one that an input breaks later (the tool
-taken away) stays, as the field's problem. A value given for a field with a formula replaces the
-formula, as typing a number in the field does.
+taken away) stays, as the field's problem. A formula of a cutting value the operation sets for
+itself (`preset_overrides.*`) is the exception (#408): with no tool or no cutting preset there is
+no preset to override and no such field, so the formula waits, kept and not a problem, and
+generation names the missing tool or preset; it gives its value again once there is one. A value
+given for a field with a formula replaces the formula, as typing a number in the field does.
 
 **Units.** Every value is in the unit its field shows: a formula of an operation is evaluated in
 the project's display unit (mm or in, mm/min or in/min, m/min or ft/min, rpm, degrees, seconds),

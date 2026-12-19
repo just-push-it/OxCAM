@@ -172,7 +172,7 @@ TEST_CASE("profile shapes match the analytic tool geometry", "[tooling][profile]
         CHECK_FALSE(t.validate().empty());
     }
     SECTION("a face mill: square, leaning, with a corner radius") {
-        Tool t = makeDefaultTool(ToolType::FaceMill, 1, 10.0);
+        Tool t = makeDefaultTool(ToolType::FaceMill, 1);
         t.mill.diameter = 50.0;
         t.mill.fluteLength = 4.0;
         t.mill.bodyLength = 30.0;
@@ -212,7 +212,7 @@ TEST_CASE("profile shapes match the analytic tool geometry", "[tooling][profile]
         CHECK_FALSE(t.validate().empty());
     }
     SECTION("a dovetail cutter") {
-        Tool t = makeDefaultTool(ToolType::Dovetail, 1, 10.0);
+        Tool t = makeDefaultTool(ToolType::Dovetail, 1);
         REQUIRE(t.validate().empty());
         t.mill.diameter = 12.0;
         t.mill.fluteLength = 4.0;

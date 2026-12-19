@@ -1578,8 +1578,8 @@ void ToolLibraryDialog::commitEditor() {
 
     if (t->type != oldType) {
         // Switching type: start from that type's defaults at the same size and number.
-        tooling::Tool fresh =
-            tooling::makeDefaultTool(t->type, t->number, g.diameter > 0 ? g.diameter : 10.0);
+        tooling::Tool fresh = tooling::makeDefaultTool(
+            t->type, t->number, g.diameter > 0 ? std::optional<double>(g.diameter) : std::nullopt);
         fresh.id = t->id;
         fresh.unit = t->unit;
         fresh.presets = t->presets;
@@ -1701,10 +1701,12 @@ void ToolLibraryDialog::updateIssues() {
 }
 
 void ToolLibraryDialog::addTool(ToolType type) {
-    // A typical size in the preferred unit: 10 mm, or 1/2 inch.
+    // A typical size in the preferred unit: 10 mm, or 1/2 inch (a face mill 50 mm or 2 1/2 inch).
     const LengthUnit unit = preferredUnit();
     const bool inch = unit == LengthUnit::Inch;
-    tooling::Tool tool = tooling::makeDefaultTool(type, lib_.nextFreeNumber(), inch ? 12.7 : 10.0);
+    const double size = tooling::typicalDiameter(type);
+    tooling::Tool tool =
+        tooling::makeDefaultTool(type, lib_.nextFreeNumber(), inch ? size * 1.27 : size);
     tool.unit = unit;
     tool.folder = ss(currentFolder()); // where the list shows it
     if (inch && !tooling::isTurningTool(type)) {

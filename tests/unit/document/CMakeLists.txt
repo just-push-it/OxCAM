@@ -17,6 +17,7 @@ ocam_add_test(document
         ItemCommandsTest.cpp
         FixturePostTest.cpp
         FormulaDocTest.cpp
+        FormulaNoToolTest.cpp
         FormulaPlacesTest.cpp
         FormulaScopesTest.cpp
         ProjectVariablesTest.cpp
@@ -49,6 +50,7 @@ ocam_add_test(document
         SmoothStockBench.cpp
         StockDependentTest.cpp
         StockResumeBench.cpp
+        ToolDiameterTest.cpp
         TransferTest.cpp
         TurningBench.cpp
         WcsChangeTest.cpp
