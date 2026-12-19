@@ -94,10 +94,11 @@ std::vector<Arg> operationArgs() {
             "(surface_speed_m_min, feed_per_tooth_mm, axial_depth_mm, radial_depth_mm, "
             "plunge_feed_mm_min, ramp_feed_mm_min, lead_feed_mm_min, ...); null removes one. "
             "A turning tool's feed is feed_per_rev_mm, any other tool's feed_per_tooth_mm (a "
-            "drill's derived feed_per_rev_mm is that times its flutes). Speeds and feed rates "
-            "must be above 0. coolant: a name (off, flood, mist, air, through_tool, "
-            "air_through_spindle, mql, vacuum) or a set of them (an array, or names joined with "
-            "\"+\"), one of the setup's machine's coolant options (setup.get)."),
+            "drill's derived feed_per_rev_mm is that times its flutes). Values are 0 or more; "
+            "generation refuses a speed or feed of 0 where it needs one. coolant: a name (off, "
+            "flood, mist, air, through_tool, air_through_spindle, mql, vacuum) or a set of them "
+            "(an array, or names joined with \"+\"), one of the setup's machine's coolant options "
+            "(setup.get)."),
         arg("heights", ArgType::Object, false,
             "{clearance|retract|feed|top|bottom: {from, offset, shape}}: from is stock_top, "
             "stock_bottom, part_top, part_bottom, geometry, origin, clearance, retract, "

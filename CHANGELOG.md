@@ -53,6 +53,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- A project with an operation's cutting speed, plunge, ramp, lead or pull feed set to 0 failed
+  to open; it opens now (#368). `operation.set` also accepts 0 for these values. Generation still
+  refuses the 0 and names the value, and the refusal for a cutting speed of 0 now says where to
+  set it
 - Projects are saved as version 4 (#344). OxCAM 0.4.0 and older refuse one as made by a newer
   version, where they reported a schema error about the fields added since. Version 3 projects,
   saved by 0.4.0 or by later builds, open as before
