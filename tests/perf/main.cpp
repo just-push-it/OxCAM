@@ -34,6 +34,7 @@
 #include <optional>
 #include <regex>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -207,10 +208,8 @@ void runProject(const fs::path& file, const Json& entry, const std::optional<std
                 results[it->second].problem = "simulation: " + s.error;
             }
         }
-        if (gougesExpected) {
-            continue;
-        }
-        // Without a comparison (the part could not be meshed) nothing was checked for gouges.
+        // Without a comparison (the part could not be meshed) nothing was checked for gouges,
+        // not even in a project whose gouges are expected.
         if (!sim.comparison) {
             std::string why = "no gouge check";
             for (const std::string& w : sim.warnings) {
@@ -227,7 +226,7 @@ void runProject(const fs::path& file, const Json& entry, const std::optional<std
             }
             continue;
         }
-        if (!sim.comparison->hasGouges()) {
+        if (gougesExpected || !sim.comparison->hasGouges()) {
             continue;
         }
         // Each operation answers for the gouge its own moves add (its stock against the part,
@@ -240,12 +239,15 @@ void runProject(const fs::path& file, const Json& entry, const std::optional<std
             for (const OperationSimulation& s : sim.operations) {
                 const ocam::sim::Comparison c =
                     ocam::sim::compareToPart(s.stockAfter, *sim.partReference);
-                if (c.hasGouges() && c.gougeVolume > before + 1e-3) {
+                if (c.hasGouges() && c.gougeVolume > before) {
                     added[s.operationId] = {c.maxGouge, c.gougeVolume - before};
                 }
                 before = std::max(before, c.gougeVolume);
             }
         }
+        // A gouge that no operation's own comparison shows is blamed on every operation, so
+        // it can never go unreported.
+        const bool blameEach = sim.partReference && !added.empty();
         for (const auto& [id, index] : resultOf) {
             Result& r = results[index];
             if (!r.problem.empty() && r.problem != "over budget") {
@@ -253,7 +255,7 @@ void runProject(const fs::path& file, const Json& entry, const std::optional<std
             }
             double depth = sim.comparison->maxGouge;
             double volume = sim.comparison->gougeVolume;
-            if (sim.partReference) {
+            if (blameEach) {
                 const auto it = added.find(id);
                 if (it == added.end()) {
                     continue;
@@ -358,10 +360,22 @@ int main(int argc, char** argv) {
                     times[r.key] = *r.seconds;
                 }
             }
-            std::ofstream out(*historyFile, std::ios::binary | std::ios::trunc);
-            out << Json{{"when", now()}, {"times", times}}.dump(2) << '\n';
+            // Written beside it and renamed over it, so a failed write keeps the old history.
+            const fs::path temp = historyFile->string() + ".tmp";
+            {
+                std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+                out << Json{{"when", now()}, {"times", times}}.dump(2) << '\n';
+                out.close();
+                if (!out) {
+                    throw std::runtime_error("could not write " + temp.string());
+                }
+            }
+            fs::rename(temp, *historyFile);
         }
-        const bool passed = failed == 0 && missing.empty();
+        if (results.empty()) {
+            std::printf("no operation matches the filter\n");
+        }
+        const bool passed = failed == 0 && missing.empty() && !results.empty();
         std::printf("%s\n", passed ? "PERF-PASSED" : "PERF-FAILED");
         return passed ? 0 : 1;
     } catch (const std::exception& e) {
