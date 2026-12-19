@@ -241,8 +241,11 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // staircase, and grow by twice that instead of a grid cell's diagonal (#317); 52: 3D finishing
 // leads, and the way down to them, keep within the machining boundary (shrunk, or left out with a
 // warning, where they would leave it), and a parallel pass's link along the surface is made only
-// where it stays inside the boundary (#373)
-inline constexpr int kToolpathRevision = 52;
+// where it stays inside the boundary (#373); 53: under
+// Avoid / trim, the level-based strategies' keep-outs also hold an obstacle's corners down to 30
+// degrees off the middle of an edge's chord (was up to half a grid cell's diagonal short), and
+// grow by 4.73 times the tolerance instead of twice it (#340)
+inline constexpr int kToolpathRevision = 53;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

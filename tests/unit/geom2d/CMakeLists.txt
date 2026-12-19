@@ -3,6 +3,7 @@
 
 ocam_add_test(geom2d
     SOURCES
+        ContourTest.cpp
         OrderingTest.cpp
         PathOpsTest.cpp
         PolylineTest.cpp
