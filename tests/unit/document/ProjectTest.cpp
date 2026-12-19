@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <map>
 #include <numbers>
 
 using namespace ocam;
@@ -669,7 +670,22 @@ TEST_CASE("invalid project documents are rejected", "[document][io]") {
 
     Json future = good;
     future["version"] = kProjectVersion + 1;
+    CHECK(future.at("version") == 5);
     CHECK(codeOf(future) == ErrorCode::Unsupported);
+
+    // A build that reads up to version 3 (0.4.0) refuses a file of this one as newer, before
+    // its schema sees the fields added since (issue #344).
+    FormatSpec v3 = projectFormat();
+    v3.currentVersion = 3;
+    v3.migrations.erase(3);
+    Json saved = good;
+    try {
+        (void)v3.upgrade(saved, "project.json");
+        FAIL("a version 4 file was read as version 3");
+    } catch (const Error& e) {
+        CHECK(e.code() == ErrorCode::Unsupported);
+        CHECK_THAT(e.what(), ContainsSubstring("version 4 is newer than this build supports"));
+    }
 }
 
 TEST_CASE("archive round-trip and integrity checks", "[document][io]") {
@@ -1588,6 +1604,38 @@ TEST_CASE("version 1 hole depths open as the operations' Bottom heights",
     const Json saved = toJson(p);
     CHECK(saved.at("version") == kProjectVersion);
     CHECK(toJson(projectFromJson(saved, "saved")) == saved);
+}
+
+TEST_CASE("version 3 projects open unchanged as version 4", "[document][io][legacy][formula]") {
+    // Saved by main as version 3 after 0.4.0, with fields 0.4.0 does not know: project
+    // variables (one a formula), a setup formula and an operation formula
+    // (tests/fixtures/project-v3; never regenerate it).
+    const auto file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v3/formulas.json";
+    const Json v3 = parseJson(readFileBytes(file), "formulas.json");
+    REQUIRE(v3.at("version") == 3);
+    const Project p = projectFromJson(v3, "formulas.json");
+    REQUIRE(p.variables.size() == 2);
+    CHECK(p.variables[0].name == "margin");
+    CHECK(p.variables[0].value == "2");
+    CHECK(p.variables[0].formula == "#part_size_y / 20");
+    CHECK(p.variables[1].name == "finish");
+    CHECK(p.variables[1].value == "0.2mm");
+    CHECK(p.variables[1].formula.empty());
+    REQUIRE(p.setups.size() == 1);
+    const Setup& s = p.setups.front();
+    CHECK(s.formulas == std::map<std::string, std::string>{{"stock_offset_side", "#margin * 2"}});
+    CHECK(s.stock.offsetSide == 4.0);
+    REQUIRE(s.operations.size() == 1);
+    CHECK(s.operations.front().parameters.at("dwell") == 4.0);
+    CHECK(s.operations.front().formulas ==
+          std::map<std::string, std::string>{{"dwell", "#stock_offset_side"}});
+    // Saved again, it is the version 3 file with only its version changed.
+    Json saved = toJson(p);
+    CHECK(saved.at("version") == kProjectVersion);
+    CHECK(kProjectVersion == 4);
+    saved["version"] = 3;
+    CHECK(saved == v3);
 }
 
 TEST_CASE("a setup's estimate counts its program's tool changes", "[document][estimate]") {

@@ -53,6 +53,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   a 4- or 5-axis toolpath that winds it beyond them is refused, naming the move, the angle it
   reaches and the limit, where it used to jump a whole turn back in the middle of a cut. A
   toolpath that fits by starting a whole turn earlier or later starts there.
+- Projects are saved as version 4 (#344). OxCAM 0.4.0 and older refuse one as made by a newer
+  version, where they reported a schema error about the fields added since. Version 3 projects,
+  saved by 0.4.0 or by later builds, open as before
 - Formulas by scope (#311): an NC insert is refused, when generating and posting, while its
   setup has a formula that cannot be evaluated, as the setup's other operations are. A setup
   with a placement formula keeps a value that does not settle at its value from before the edit,
