@@ -8,6 +8,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D roughing: four new settings for the adaptive clearing** (#333, #334, #335, #336). At
+  their defaults it cuts as before. **Smallest helix radius** replaces the fixed 30% of the tool
+  radius that a helix or ramp into a closed area could shrink to. Turning off **Pass along
+  walls** drops the last pass along the walls, for faster bulk roughing before a rest pass, and
+  the stock it leaves is reported as left material. **Ignore pieces smaller than** replaces the
+  fixed 0.3 mm² smallest piece worth entering. **Largest engagement angle** sets the angle the
+  cuts keep to, in place of the one the stepover gives, and the feeds do not change with it
 - **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
   area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
   or any curved edge, in steps of the 0.1 to 0.5 mm grid the keep-out was sampled on. The
@@ -57,6 +64,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   its dovetail's centre, or off the rotary axis that turns it on a 4th axis, gives the offset in
   mm. A Rotary circular pattern copy that does not land the part on itself is a warning on the
   operation ("instance 2 lands the part 0.566 mm from the first")
+- A project with an operation's cutting speed, plunge, ramp, lead or pull feed set to 0 failed
+  to open; it opens now (#368). `operation.set` also accepts 0 for these values. Generation still
+  refuses the 0 and names the value, and the refusal for a cutting speed of 0 now says where to
+  set it
 - Projects are saved as version 4 (#344). OxCAM 0.4.0 and older refuse one as made by a newer
   version, where they reported a schema error about the fields added since. Version 3 projects,
   saved by 0.4.0 or by later builds, open as before

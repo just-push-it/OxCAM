@@ -97,6 +97,9 @@ QWidget* createParamEditor(const strategies::ParamDef& def, const Json* current,
         case strategies::ParamKind::SurfaceSpeed:
             spin = new UnitSpinBox(Quantity::SurfaceSpeed, surfaceSpeedUnitText(unit));
             break;
+        case strategies::ParamKind::Area:
+            spin = new UnitSpinBox(Quantity::Area, areaUnitText(unit));
+            break;
         default:
             spin = formula ? new UnitSpinBox(Quantity::Length, QString()) : new QDoubleSpinBox;
             break;
@@ -109,6 +112,8 @@ QWidget* createParamEditor(const strategies::ParamDef& def, const Json* current,
             scale = 25.4; // mm per inch, and mm/min per in/min
         } else if (def.kind == strategies::ParamKind::SurfaceSpeed && inch) {
             scale = 0.3048; // m/min per ft/min
+        } else if (def.kind == strategies::ParamKind::Area && inch) {
+            scale = 25.4 * 25.4; // mm² per in²
         }
         spin->setRange(def.min / scale, def.max / scale);
         spin->setKeyboardTracking(false);
@@ -129,6 +134,10 @@ QWidget* createParamEditor(const strategies::ParamDef& def, const Json* current,
         case strategies::ParamKind::SurfaceSpeed:
             spin->setDecimals(0);
             spin->setSingleStep(10.0);
+            break;
+        case strategies::ParamKind::Area:
+            spin->setDecimals(inch ? 6 : 3);
+            spin->setSingleStep(inch ? 0.0001 : 0.1);
             break;
         default:
             spin->setDecimals(3);
