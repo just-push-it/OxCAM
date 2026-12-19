@@ -200,30 +200,63 @@ bool roundAboutZ(const BRepAdaptor_Surface& s) {
     }
 }
 
-/// The area a triangle (in the frame) sweeps turning about the frame's Z axis, in (z, radius):
-/// at each Z its slice runs from its nearest point to the axis out to its farthest. Both are
-/// convex along Z, so the chords between samples lie outside the farthest; the nearest is taken
-/// `tolerance` lower to stay outside it too. `grow` widens it both ways (a facet's distance from
-/// its curved face). Empty for a triangle square to the axis: it adds no area.
+/// The area a facet (in the frame) sweeps turning about the frame's Z axis, in (z, radius): at
+/// each Z its slice runs from its nearest point to the axis out to its farthest. Both are convex
+/// along Z, so samples are added until the chords between them are within a quarter of
+/// `tolerance`, and the nearest is taken that much lower: the facets next to it then overlap it,
+/// with no crack between. A facet of a curved face lies within `grow` of the face: its area is
+/// grown by that in Z and towards the axis (its farthest is that of its corners, which are on
+/// the face). An edge whose corners are at one radius and that
+/// comes no nearer the axis than `grow` is a chord of a circle about the axis (where a face
+/// meets a bore or a diameter), and is taken on that circle, not lowered or grown: its sag
+/// would leave the bore or the diameter wavy. Empty for a facet square to the axis.
 std::vector<Vec2> sweptTriangle(std::array<gp_Pnt, 3> p, double tolerance, double grow) {
     std::sort(p.begin(), p.end(), [](const gp_Pnt& a, const gp_Pnt& b) { return a.Z() < b.Z(); });
     const double z0 = p[0].Z(), z1 = p[1].Z(), z2 = p[2].Z();
     if (z2 - z0 < 1e-9) {
         return {};
     }
-    const auto lerp = [](const gp_Pnt& a, const gp_Pnt& b, double z) {
-        const double t = std::clamp((z - a.Z()) / (b.Z() - a.Z()), 0.0, 1.0);
-        return Vec2(a.X() + t * (b.X() - a.X()), a.Y() + t * (b.Y() - a.Y()));
+    const auto xyOf = [](const gp_Pnt& q) {
+        return Vec2(q.X(), q.Y());
     };
-    // The slice at z, on the piece below (`low`) or above the middle corner.
-    const auto slice = [&](double z, bool low) {
-        const Vec2 a = lerp(p[0], p[2], z);
-        const Vec2 b = low ? (z1 - z0 < 1e-12 ? Vec2(p[1].X(), p[1].Y()) : lerp(p[0], p[1], z))
-                           : (z2 - z1 < 1e-12 ? Vec2(p[1].X(), p[1].Y()) : lerp(p[1], p[2], z));
+    // Each edge (i, j): its radius when it is a chord at one radius, else negative.
+    const auto chordRadius = [&](int i, int j) {
+        const Vec2 a = xyOf(p[i]), b = xyOf(p[j]);
+        if (std::abs(a.norm() - b.norm()) > 1e-6) {
+            return -1.0;
+        }
         const Vec2 ab = b - a;
         const double len2 = ab.squaredNorm();
         const double t = len2 > 0.0 ? std::clamp(-a.dot(ab) / len2, 0.0, 1.0) : 0.0;
-        return Vec2((a + t * ab).norm(), std::max(a.norm(), b.norm()));
+        return (a + t * ab).norm() >= a.norm() - std::max(grow, 2e-3) ? a.norm() : -1.0;
+    };
+    const double r02 = chordRadius(0, 2), r01 = chordRadius(0, 1), r12 = chordRadius(1, 2);
+    // The point at z on edge (i, j), on the circle when the edge is a chord of one.
+    const auto on = [&](int i, int j, double chord, double z) {
+        const double dz = p[j].Z() - p[i].Z();
+        const double t = dz > 1e-12 ? std::clamp((z - p[i].Z()) / dz, 0.0, 1.0) : 0.0;
+        const Vec2 q = xyOf(p[i]) + t * (xyOf(p[j]) - xyOf(p[i]));
+        return chord >= 0.0 && q.norm() > 0.0 ? Vec2(q * (chord / q.norm())) : q;
+    };
+    const double lower = 0.25 * tolerance;
+    // The slice at z, on the piece below (`low`) or above the middle corner.
+    const auto slice = [&](double z, bool low) {
+        const double rbc = low ? r01 : r12;
+        const Vec2 a = on(0, 2, r02, z);
+        const Vec2 b = low ? on(0, 1, r01, z) : on(1, 2, rbc, z);
+        // Each end lowered and grown unless it is on a circle.
+        const double da = r02 >= 0.0 ? 0.0 : lower + grow;
+        const double db = rbc >= 0.0 ? 0.0 : lower + grow;
+        double nearest = std::min(a.norm() - da, b.norm() - db);
+        const Vec2 ab = b - a;
+        const double len2 = ab.squaredNorm();
+        if (len2 > 0.0) {
+            const double t = -a.dot(ab) / len2;
+            if (t > 0.0 && t < 1.0) {
+                nearest = std::min(nearest, (a + t * ab).norm() - lower - grow);
+            }
+        }
+        return Vec2(std::max(0.0, nearest), std::max(a.norm(), b.norm()));
     };
     struct Sample {
         double z;
@@ -255,14 +288,18 @@ std::vector<Vec2> sweptTriangle(std::array<gp_Pnt, 3> p, double tolerance, doubl
         }
         refine(refine, first, {b, slice(b, low)}, low, 0);
     }
+    if (grow > 0.0) {
+        samples.insert(samples.begin(), {samples.front().z - grow, samples.front().range});
+        samples.push_back({samples.back().z + grow, samples.back().range});
+    }
     // Counter-clockwise in (z, radius): the nearest along +Z, the farthest back.
     std::vector<Vec2> out;
     out.reserve(2 * samples.size());
     for (const Sample& s : samples) {
-        out.emplace_back(s.z, std::max(0.0, s.range.x() - grow - 0.25 * tolerance));
+        out.emplace_back(s.z, s.range.x());
     }
     for (auto it = samples.rbegin(); it != samples.rend(); ++it) {
-        out.emplace_back(it->z, it->range.y() + grow);
+        out.emplace_back(it->z, it->range.y());
     }
     return out;
 }
@@ -289,14 +326,12 @@ geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame,
     // The part's silhouette turning about the axis (#386): at each Z, every radius at which some
     // angle meets the part. A radius whose whole circle is inside it shows in any plane (the one
     // above). Any other meets the part's surface, so it is where a face sweeps: a face the same
-    // all round exactly in a plane through it, any other by its triangles.
+    // all round exactly in a plane through it, any other by the area its triangles sweep.
     const TopoDS_Shape moved =
         BRepBuilderAPI_Transform(BRepBuilderAPI_Copy(model.impl().shape, true, false).Shape(),
                                  trsfOf(toFrame), false)
             .Shape();
-    // Facets of a curved face lie within this of it.
-    const double deflection = std::max(curveTolerance, 0.01);
-    BRepMesh_IncrementalMesh mesher(moved, deflection, false, 0.35, true);
+    BRepMesh_IncrementalMesh mesher(moved, curveTolerance, false, 0.35, true);
     std::vector<double> angles;
     geom2d::Regions swept;
     for (TopExp_Explorer ex(moved, TopAbs_FACE); ex.More(); ex.Next()) {
@@ -321,11 +356,12 @@ geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame,
             throw Error(ErrorCode::Internal, "a face of the part could not be meshed");
         }
         const gp_Trsf at = loc.Transformation();
-        const double grow = s.GetType() == GeomAbs_Plane ? 0.0 : deflection;
+        // Facets of a curved face lie within about the mesh's deflection of it: twice that.
+        const double grow = s.GetType() == GeomAbs_Plane ? 0.0 : 2.0 * curveTolerance;
         for (int i = 1; i <= tri->NbTriangles(); ++i) {
             int n1 = 0, n2 = 0, n3 = 0;
             tri->Triangle(i).Get(n1, n2, n3);
-            std::vector<Vec2> pts =
+            const std::vector<Vec2> pts =
                 sweptTriangle({tri->Node(n1).Transformed(at), tri->Node(n2).Transformed(at),
                                tri->Node(n3).Transformed(at)},
                               curveTolerance, grow);

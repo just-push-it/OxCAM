@@ -28,10 +28,9 @@ geom2d::Regions axialProfile(const Model& model, const Transform3& toFrame,
 bool turnsAboutZ(const Model& model, const Transform3& toFrame);
 /// What turning leaves of the model: its axialProfile when it is the same all round (turnsAboutZ),
 /// otherwise its silhouette turning about the axis (#386): at each Z every radius at which some
-/// angle meets the model, never inside it (faces that are not the same all round are taken from
-/// their triangles, a curved one's grown by their distance from it). A cross hole, a flat or a
-/// keyway does not make turning leave a gap for it; a gap closed off from outside (a hole
-/// across the axis) is filled.
+/// angle meets the model (faces that are not the same all round are taken from their triangles,
+/// within the tolerance). A cross hole, a flat or a keyway does not make turning leave a gap for
+/// it; a gap closed off from outside (a hole across the axis) is filled.
 geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame, double curveTolerance);
 
 struct FaceOutline {

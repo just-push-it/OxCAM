@@ -31,13 +31,20 @@ surface, so it is where one of the faces sweeps turning about the axis. Per face
   adds no area. One that goes all round is in the 0° section; a part of one (a hex's corner
   between two flats) is taken from a section through the middle of its angles, one per half
   degree.
-- Any other face is meshed (chord deflection the larger of the tolerance and 0.01 mm), and each
-  triangle contributes the area it sweeps in (z, r): at each Z its slice runs from its nearest
-  point to the axis out to its farthest. Both are convex along Z (the distance from the axis is a
-  convex function on the triangle's plane), so straight chords between samples lie outside the
-  farthest; samples are added until a chord is within a quarter of the tolerance of the midpoint,
-  and the nearest is taken that much lower. A plane's triangles are the face; a curved face's are
-  grown by the deflection, both ways in r, as its facets lie within that of it.
+- Any other face is meshed within the tolerance, and each triangle contributes the area it
+  sweeps in (z, r): at each Z its slice runs from its nearest point to the axis out to its
+  farthest. Both are convex along Z (the distance from the axis is a convex function on the
+  triangle's plane), so samples are added until a chord is within a quarter of the tolerance of
+  the midpoint, and the nearest is taken that much lower, so that neighbouring triangles overlap
+  with no crack between them (a crack from the axis to the outside would keep a cross hole's gap
+  from being filled). A plane's triangles are the face. A curved face's lie within about the
+  deflection of it, so they are grown by twice the tolerance in Z and towards the axis: a cross
+  hole wall's lowest facets stop short of the hole's bottom by their sag. Away from the axis a
+  triangle reaches as far as its corners, which are on the face.
+- A triangle's edge whose ends are at one radius and that comes no nearer the axis than that
+  growth is a chord of a circle about the axis: where a cross hole's wall meets a bore or the
+  outside diameter. It is taken at that radius, not lowered or grown. Its sag would otherwise
+  reach inside the bore, and the bore would be bored short of its size there.
 
 All of it is one union (each piece counter-clockwise), and then the gaps closed off from outside
 (a hole across the axis) are filled, as before. A part that is round is still its one section.
@@ -68,7 +75,8 @@ None.
 
 - `SectionFeatureTest` "a part that is not round turns to its whole silhouette (#386)": a square
   bar on the axis turned three ways and a 55 AF hex reach their corners (14.142, 31.754) and no
-  more than the tolerance past them; the bar's profile is its rectangle.
+  more than the tolerance past them; the bar's profile is its rectangle; a bar with cross holes
+  keeps its diameter and its bolt circle's holes leave it exact (no point past it).
 - `LatheHoleTest` "a part that is not round keeps what stands out between any planes (#386)": a
   stud at 40° between the old planes is in the profile, and roughing and finishing leave it.
 - `LatheHoleTest` "a turned thread longer than its room warns, and cuts a gouge (#390)": an
@@ -79,5 +87,8 @@ None.
 
 - A face's triangles cost time on a large part with many curved faces that are not round about
   the axis; a part with many partial faces of revolution takes a section for each.
+- A curved face that is not round about the axis is taken from its facets: away from the axis its
+  silhouette can be inside the face's by their sag between corners (up to the tolerance, 0.001
+  mm); towards the axis and along Z it is up to twice the tolerance larger.
 - The thread's gouge in the lathe plane is sampled (a 24th of the lead along Z, 0.01 mm across,
   48 angles): its volume is close, not exact.

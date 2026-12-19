@@ -259,6 +259,20 @@ TEST_CASE("a part that is not round turns to its whole silhouette (#386)",
         CHECK(b.max.y() >= r - 1e-6);
         CHECK(b.max.y() <= r + 1e-3);
     }
+    SECTION("cross holes leave the diameter exact: no point of the outline past it") {
+        using namespace fixtures::livetool;
+        const cad::Model part = load("live.step");
+        REQUIRE_FALSE(cad::turnsAboutZ(part, Transform3::Identity()));
+        const geom2d::Regions profile = cad::axialEnvelope(part, Transform3::Identity(), 1e-3);
+        for (const auto& region : profile) {
+            for (const Vec2& p : region.outer.discretize(1e-3)) {
+                CHECK(p.y() <= kDiameter / 2.0 + 1e-6);
+            }
+        }
+        CHECK_THAT(outline(profile).max.y(), WithinAbs(kDiameter / 2.0, 1e-6));
+        // The cross hole's gap at the axis is closed off from outside, so it is filled.
+        CHECK_THAT(geom2d::totalArea(profile), WithinRel(kDiameter / 2.0 * kLength, 1e-4));
+    }
 }
 
 TEST_CASE("edges across an axis, and points inside the part", "[cad][subshape]") {
