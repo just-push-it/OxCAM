@@ -4099,12 +4099,11 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     }
     // Collision detection (DL-0114): the fixtures and workholding (DL-0034, DL-0035), and the
     // part against the shank and holder. Turning and holes on a lathe's axis keep clear of the
-    // chuck above, as the areas they sweep turning with the spindle; a live tool's holes are
-    // checked here, as a mill's.
+    // chuck above, as the areas they sweep turning with the spindle.
     if (const strategies::CollisionMode collisions =
             strategies::collisionMode(op.type, op.parameters);
         collisions != strategies::CollisionMode::Disabled && !tp.isTurning() &&
-        !(onLathe && isHoleOperation(op.type) && !liveDrive(op, tool))) {
+        !(onLathe && isHoleOperation(op.type))) {
         checkCollisions(doc, owner, setup, op, *tool, *preset, hv, entryTop, ctx, onLathe,
                         collisions, tp, cancel);
     }

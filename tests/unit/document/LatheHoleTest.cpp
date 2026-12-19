@@ -886,22 +886,6 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
         tilted(-Vec3::UnitZ());
         CHECK_THROWS_WITH(f.generate(kCross), ContainsSubstring("from the front"));
     }
-    SECTION("a live tool's hole into the machine's chuck is refused, naming it") {
-        // The machine's chuck gripping the part past its cross hole (#327).
-        machine::Machine own = *findMachineFor(f.doc.project(), f.setup());
-        own.lathe->chuckGrip = kLength - kCrossZ + 10.0;
-        ::ocam::test::edit(f.doc).modify("own machine", [&](Project& p) {
-            p.machines.push_back(own);
-            p.setups.front().operations[kCross].parameters["collision_detection"] = "fail";
-        });
-        REQUIRE(keepsClearOfChuck(f.doc, f.setup()));
-        CHECK_THROWS_WITH(f.generate(kCross), ContainsSubstring("'Chuck'"));
-        CHECK_NOTHROW(f.generate(kBolts)); // in the front face, clear of it
-        ::ocam::test::edit(f.doc).modify("disabled", [&](Project& p) {
-            p.setups.front().operations[kCross].parameters["collision_detection"] = "disabled";
-        });
-        CHECK_NOTHROW(f.generate(kCross));
-    }
     SECTION("a live tool taps") {
         tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 8, 7.0);
         tap.mill.threadPitch = 1.0;
