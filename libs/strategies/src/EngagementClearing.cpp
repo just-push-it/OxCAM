@@ -802,7 +802,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     };
     // To `e`, where the tool leaves in direction `into`: at depth a turn, a straight and a turn
     // tangent to the tool's heading and to `into` where that is clear (LevelLinks), else the
-    // lowest way that is safe. `chord`: the direction of the first straight of the entry arc at
+    // lowest way that is safe; true where it stays at depth. With `dryRun`, only whether it would.
+    // `chord`: the direction of the first straight of the entry arc at
     // `e`, where it is written as straights (half a step off `into`).
     // The direction of a path's first straight; none for a point.
     const auto firstChord = [](const std::vector<Vec2>& path) -> std::optional<Vec2> {
@@ -815,8 +816,10 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // where it arrived along `into` (a turning link) or from above.
     std::optional<Vec2> arrivedAlong;
     const auto goTo = [&](const Vec2& e, const std::optional<Vec2>& into,
-                          const std::optional<Vec2>& chord) {
-        arrivedAlong.reset();
+                          const std::optional<Vec2>& chord, bool dryRun = false) {
+        if (!dryRun) {
+            arrivedAlong.reset();
+        }
         const bool atDepth = std::abs(b.position().z() - z) < 1e-9;
         const Vec2 here = b.position().head<2>();
         const auto swept = [&](const std::vector<Vec2>& way) {
@@ -856,6 +859,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                    (!chord || gentle(d, *chord, std::min(ds, length)));
         };
         if (atDepth && (e - here).norm() <= 2.0 * ds && openLine(here, e) && straightOn(here, e)) {
+            if (dryRun) {
+                return true;
+            }
             // Where the tool stands, to a step or two (the next cut starts where the last one
             // ended): it feeds over. Standing against the material it has just cut, no way from
             // there counts as clear, and it retracted and fed down the level's depth on the spot.
@@ -867,7 +873,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 arrivedAlong = heading;
             }
             cutDisk(e);
-            return;
+            return true;
         }
         if (atDepth) {
             // (Under a smallest path radius, only a way of turns of it or wider stays at depth.)
@@ -878,9 +884,12 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                           (links.clearLine(here, e) ||
                            !links.clearWay(here, e, maxStayDown).empty());
             if (linked) {
+                if (dryRun) {
+                    return true;
+                }
                 swept(links.moveTo(b, e, heading, into));
                 cutDisk(e);
-                return;
+                return true;
             }
         }
         // Straight over, cutting, where every step of the way is within the limit like any step
@@ -905,11 +914,17 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             return ok;
         };
         if (atDepth && (e - here).norm() <= maxStayDown && straightOn(here, e) &&
-            cutOver(here, e, true)) {
+            cutOver(here, e, !dryRun)) {
+            if (dryRun) {
+                return true;
+            }
             b.feed(Vec3(e.x(), e.y(), z), FeedClass::Cut, ctx.feeds.cut);
             cutPaths.push_back({here, e});
             arrivedAlong = (e - here).normalized();
-            return;
+            return true;
+        }
+        if (dryRun) {
+            return false; // it lifts
         }
         // A lift. The tool comes down at rapid to the feed clearance only where it keeps that
         // clearance from everything to the side (DL-0018), and an entry is by its nature next to
@@ -970,6 +985,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             swept(over);
         }
         cutDisk(e);
+        return false;
     };
 
     // The entry to a front at `p0` (a tool position just clear of the material) heading `t`
@@ -1153,7 +1169,6 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             Vec2 t;
             double cost;
             bool climb; ///< The side the trace from it cuts on.
-            bool lifts; ///< The tool is lifted to get there (as costed).
         };
         // Candidates ranked by cost first (cheap), then checked in that order.
         std::vector<Start> candidates;
@@ -1185,10 +1200,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 const double lift = liftTime(d);
                 const double link = ctx.feeds.cut > 0.0 ? d / ctx.feeds.cut : d;
                 const bool down = atDepth && d <= maxStayDown && link <= lift;
-                // (Whether it lifts, for Both's choice of side, as goTo has it: within a step or
-                // two of the tool it feeds over, whatever the times.)
-                const bool lifts = !down && !(atDepth && d <= 2.0 * ds);
-                candidates.push_back(Start{q, t, down ? link : lift, frontClimb, lifts});
+                candidates.push_back(Start{q, t, down ? link : lift, frontClimb});
                 if (!closed) {
                     break;
                 }
@@ -1255,9 +1267,21 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         // The trace's side changes only to save a lift: taken whenever it was cheaper, the other
         // side's start beside the end of the last trace cut the closed pockets in more, shorter
         // traces (the triangular pocket 9% longer).
+        // Whether the tool stays at depth to get to a start: what goTo does, to the entry of the
+        // start's side (the ranking's times are estimates).
+        const auto staysDown = [&](const Start& c) {
+            const bool was = climb;
+            cutOnSide(c.climb);
+            const std::vector<Vec2> arc = entryArc(c.p, c.t, allowed);
+            const bool down = goTo(arc.front(), arc.size() >= 2 ? Vec2(-clearedSide(c.t)) : c.t,
+                                   firstChord(arc), true);
+            cutOnSide(was);
+            return down;
+        };
         if (in.both) {
-            best = sameSide && !(sameSide->lifts && otherSide && !otherSide->lifts) ? sameSide
-                                                                                    : otherSide;
+            best = sameSide && !(otherSide && !staysDown(*sameSide) && staysDown(*otherSide))
+                       ? sameSide
+                       : otherSide;
         }
 #if OCAM_DEV_TRACES
         if (dbg && best) {

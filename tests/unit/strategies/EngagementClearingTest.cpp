@@ -1007,6 +1007,37 @@ TEST_CASE("constant-engagement clearing: the direction Both",
     CHECK(bothLifts < climbLifts);
 }
 
+TEST_CASE("constant-engagement clearing: the direction Both under a smallest path radius",
+          "[strategies][clearing][engagement]") {
+    // Both changes a trace's side; under a smallest path radius (#332) the start it takes is
+    // checked and reached on that side's own entry, and nothing turns tighter than R (#337).
+    const std::vector<Scenario> all = scenarios();
+    for (const char* name : {"L boss", "star boss", "square pocket", "pocket round an island"}) {
+        const Scenario& s = scenario(all, name);
+        const double limit =
+            engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
+        DYNAMIC_SECTION(name) {
+            const double radius = 1.0;
+            Options o;
+            o.tweak = [&](ZLevelRoughParams& p) {
+                p.direction = CutDirection::Both;
+                p.minPathRadius = radius;
+            };
+            o.tag = "both_radius1";
+            const Run r = runWith(s, o);
+            print(s, o.tag, r, limit);
+            Vec2 where = Vec2::Zero();
+            const double tightest = tightestTurn(r.tp, where);
+            INFO("tightest " << tightest << " at " << where.transpose());
+            // (The arcs are fitted to points: a few hundredths under.)
+            CHECK(tightest >= 0.97 * radius);
+            CHECK(r.m.largest <= limit + degToRad(3.0));
+            CHECK(r.m.overLength < 1.0);
+            CHECK(r.m.reachLeft < 50.0);
+        }
+    }
+}
+
 TEST_CASE("clearing benchmark", "[.benchmark]") {
     for (const Scenario& s : scenarios()) {
         const double limit =
