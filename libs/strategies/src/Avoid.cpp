@@ -11,6 +11,7 @@
 #include "ocam/strategies/Surface.hpp"
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Math.hpp>
 #include <ocam/geom2d/Clip.hpp>
 #include <ocam/geom2d/Contour.hpp>
 #include <ocam/tooling/Profile.hpp>
@@ -275,10 +276,12 @@ KeepOutMap::KeepOutMap(const ObstacleField& field, const geom2d::Aabb2& area, do
     cancel.throwIfCancelled();
     // The grid finds the edges; each edge point is then located on the field to the tolerance,
     // on the outside, and where the region bulges past a chord between two by more, the point
-    // across it is added (#317). So the edges are off by no more than about the tolerance:
-    // they grow by twice that, and the margin asked.
+    // across it is added (#317), tested along the chord so that corners are held too (#340).
+    // A corner of angle a then lies no more than tolerance (1 + 1 / tan(a / 2)) outside the
+    // edges (geom2d::isoRegions): they grow by that for a corner of 30 degrees, so obstacles'
+    // corners down to 30 degrees are held (4.7 times the tolerance), and by the margin asked.
     m.tolerance = std::clamp(spacing / 32.0, 0.002, 0.01);
-    m.margin = std::max(margin, 0.0) + 2.0 * m.tolerance;
+    m.margin = std::max(margin, 0.0) + (1.0 + 1.0 / std::tan(15.0 * kPi / 180.0)) * m.tolerance;
 }
 
 KeepOutMap::~KeepOutMap() = default;

@@ -955,7 +955,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     const double tol = ctx.chordTolerance;
     const geom2d::ClipOptions clip{tol};
     const double stepover = zp.stepoverRatio * 2.0 * r;
-    const bool climb = zp.direction == CutDirection::Climb;
+    const bool climb = zp.direction != CutDirection::Conventional; // Both: climbing (DL-0127)
     const double noise = std::max(10.0 * tol, 0.01);
     const double rim = std::max(noise, 0.2 * r);
 
@@ -1441,6 +1441,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
             in.nearPartZ = retract;
         }
         in.climb = climb;
+        in.both = zp.direction == CutDirection::Both;
         in.entry = zp.entry;
         in.rampAngle = zp.rampAngle;
         in.helixRadius = zp.helixRadius;

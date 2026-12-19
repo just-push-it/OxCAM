@@ -97,6 +97,9 @@ struct LevelClearing {
     /// earlier operation left) may stand above the approach height there.
     double nearPartZ = -std::numeric_limits<double>::infinity();
     bool climb = true;
+    /// Under the Direction Both: each trace on whichever side starts cheaper (DL-0127); `climb`
+    /// then gives the helix's and the pass along the walls' side.
+    bool both = false;
     EntryKind entry = EntryKind::Helix; ///< Into a closed area (no air to start from).
     double rampAngle = 0.0;
     std::optional<double> helixRadius; ///< [mm]; unset: kHelixRadiusShare r.
@@ -131,7 +134,7 @@ struct LevelClearing {
 /// and cuts nothing
 /// (no material within its radius less a cell); the shortest clear way is straight or, around
 /// what stands in between, a lattice path straightened:
-/// 1. at depth (`Link`, at the cutting feed), when the clear way is at most `maxLink` long;
+/// 1. at depth (`Link`, at the link feed), when the clear way is at most `maxLink` long;
 /// 2. else the feed clearance above the level's floor (a rapid), when the straight way is clear
 ///    with the feed clearance to the side as well: no material within the tool's radius plus
 ///    that, and that far off the forbidden area, whose material (the stairs over a sloped part

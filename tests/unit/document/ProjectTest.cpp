@@ -538,6 +538,7 @@ TEST_CASE("older files keep the ramp and plunge feeds their operations had", "[d
         for (Json& pj : t.at("presets")) {
             pj.erase("ramp_feed");
             pj.erase("lead_feed");
+            pj.erase("link_feed");
             pj.erase("plunge_feed");
             pj["plunge_feed_factor"] = 0.4;
         }
@@ -550,15 +551,30 @@ TEST_CASE("older files keep the ramp and plunge feeds their operations had", "[d
     const tooling::CuttingPreset& preset = back.tools.tools.front().presets.front();
     CHECK_THAT(preset.rampFeed, WithinAbs(presetFeed, 1e-9));
     CHECK_THAT(preset.leadFeed, WithinAbs(presetFeed, 1e-9));
+    // No link feed is made up for them (#331): 0, and 3D roughing refuses until it is set.
+    CHECK(preset.linkFeed == 0.0);
     CHECK_THAT(preset.plungeFeed, WithinAbs(0.4 * presetFeed, 1e-9));
     const PresetOverrides& own = back.setups[0].operations[0].presetOverrides;
     CHECK_THAT(*own.rampFeed, WithinAbs(0.1 * 3 * n, 1e-9));
     CHECK_THAT(*own.leadFeed, WithinAbs(0.1 * 3 * n, 1e-9));
+    CHECK_FALSE(own.linkFeed.has_value());
     CHECK_THAT(*own.plungeFeed, WithinAbs(0.4 * 0.1 * 3 * n, 1e-9));
     const PresetOverrides& pocket = back.setups[0].operations[1].presetOverrides;
     CHECK_FALSE(pocket.rampFeed.has_value());
     CHECK_FALSE(pocket.leadFeed.has_value());
+    CHECK_FALSE(pocket.linkFeed.has_value());
     CHECK_FALSE(pocket.plungeFeed.has_value());
+}
+
+TEST_CASE("a link feed of 0 saves and opens again", "[document][io]") {
+    // Zero means zero (ADR-0004): it is kept, and generation refuses it, naming the link feed.
+    Project p = testing::sampleProject();
+    p.tools.tools.front().presets.front().linkFeed = 0.0;
+    p.setups[0].operations[0].presetOverrides.linkFeed = 0.0;
+    const Project back = projectFromJson(toJson(p));
+    CHECK(back.tools.tools.front().presets.front().linkFeed == 0.0);
+    REQUIRE(back.setups[0].operations[0].presetOverrides.linkFeed.has_value());
+    CHECK(*back.setups[0].operations[0].presetOverrides.linkFeed == 0.0);
 }
 
 TEST_CASE("the trial roughing types load as 3D roughing", "[document][io]") {
@@ -1397,8 +1413,7 @@ TEST_CASE("custom machines travel with the project", "[document][project][machin
     machine::Machine custom = machine::genericMill4A();
     custom.id = "shop-haas-vf2-trt";
     custom.name = "Shop VF-2 with a rotary table";
-    custom.axes.back().min = -720;
-    custom.axes.back().max = 720;
+    custom.axes.back() = {"A", -720, 720, 300.0};
     p.machines.push_back(custom);
     p.setups[0].machine = custom.id;
     CHECK(p.validate().empty());
@@ -1631,11 +1646,21 @@ TEST_CASE("version 3 projects open unchanged as version 4", "[document][io][lega
     CHECK(s.operations.front().parameters.at("dwell") == 4.0);
     CHECK(s.operations.front().formulas ==
           std::map<std::string, std::string>{{"dwell", "#stock_offset_side"}});
-    // Saved again, it is the version 3 file with only its version changed.
+    // Saved again, it is the version 3 file with only its version changed, and its tool
+    // library's: version 7, whose presets have a link feed, 0 for one saved without (#331).
     Json saved = toJson(p);
     CHECK(saved.at("version") == kProjectVersion);
     CHECK(kProjectVersion == 4);
     saved["version"] = 3;
+    Json& tools = saved.at("tools");
+    CHECK(tools.at("version") == 7);
+    tools["version"] = v3.at("tools").at("version");
+    for (Json& t : tools.at("tools")) {
+        for (Json& preset : t.at("presets")) {
+            CHECK(preset.at("link_feed") == 0.0);
+            preset.erase("link_feed");
+        }
+    }
     CHECK(saved == v3);
 }
 

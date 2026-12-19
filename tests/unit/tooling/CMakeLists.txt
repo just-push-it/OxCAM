@@ -9,4 +9,5 @@ ocam_add_test(tooling
         ToolTest.cpp)
 
 target_compile_definitions(test_tooling PRIVATE
-    OCAM_SAMPLE_TOOL_LIBRARY="${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools")
+    OCAM_SAMPLE_TOOL_LIBRARY="${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools"
+    OCAM_TOOL_LIBRARY_V6="${PROJECT_SOURCE_DIR}/tests/fixtures/toollib-v6/sample-metric.ocamtools")

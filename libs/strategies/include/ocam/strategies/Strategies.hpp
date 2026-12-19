@@ -37,7 +37,8 @@ toolpath::Toolpath facing(const geom2d::Regions& area, double topZ, double final
 // -- Pocket ---------------------------------------------------------------------------------
 
 enum class EntryKind { Helix, Ramp, Plunge };
-enum class CutDirection { Climb, Conventional };
+/// Both: 3D roughing's clearing only, each trace on either side (DL-0127).
+enum class CutDirection { Climb, Conventional, Both };
 
 struct PocketParams {
     double stepoverRatio = 0.45;
