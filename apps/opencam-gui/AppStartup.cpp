@@ -40,7 +40,7 @@ void prepareApplication() {
     QGuiApplication::setDesktopFileName(QStringLiteral("oxcam"));
 }
 
-void configureApplication(QApplication& app, const AppOptions& options) {
+std::vector<std::string> configureApplication(QApplication& app, const AppOptions& options) {
     if (options.settingsDir) {
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, *options.settingsDir);
@@ -57,7 +57,7 @@ void configureApplication(QApplication& app, const AppOptions& options) {
                       .filePath(QStringLiteral("step-meshes"));
         ocam::document::setStepMeshCacheFolder(std::filesystem::path(cache.toStdU16String()));
     }
-    migrateOperationDefaults();
+    std::vector<std::string> droppedBoundaries = migrateOperationDefaults();
     PostLibrary::moveDefaultsOutOfSettings();
     installTranslations();
     installToolTipFormatting(app);
@@ -65,6 +65,7 @@ void configureApplication(QApplication& app, const AppOptions& options) {
         setChosenColorScheme(*options.colorScheme);
     }
     applyColorScheme(chosenColorScheme());
+    return droppedBoundaries;
 }
 
 } // namespace ocam::gui

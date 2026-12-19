@@ -67,6 +67,8 @@ ocam_add_executable(oxcam-gui-test
         TurningSpindleCheck.hpp
         UnitFieldsCheck.cpp
         UnitFieldsCheck.hpp
+        OperationDefaultsCheck.cpp
+        OperationDefaultsCheck.hpp
         MenuScreenshot.cpp
         MenuScreenshot.hpp
         WrappedPickCheck.cpp
@@ -1567,6 +1569,12 @@ add_test(NAME gui.unit_fields
             --quiet-windows --check-unit-fields)
 set_tests_properties(gui.unit_fields PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "unit fields check: all ok")
+# Operation defaults an earlier version saved (issue #409): OperationDefaultsCheck.cpp.
+add_test(NAME gui.operation_defaults
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-operation_defaults
+            --quiet-windows --check-operation-defaults)
+set_tests_properties(gui.operation_defaults PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "operation defaults check: all ok")
 # Fields with formulas (issue #191): what the checks do is in FormulaFieldsCheck.cpp.
 add_test(NAME gui.formula_fields
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-formula_fields

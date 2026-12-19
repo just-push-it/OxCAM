@@ -148,7 +148,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   **Containment**, with **Tool inside**, **Tool centred** and **Tool outside**, and the
   **Machine** field is gone: the tool always stays inside the boundary. A project whose operation
   machined outside its boundary opens with a note naming the operation, which does not generate
-  until you choose its Containment. Operations that machined inside cut as before
+  until you choose its Containment. Operations that machined inside cut as before. An operation
+  default that machined outside its boundary loses the boundary, so new operations of that type
+  start with none, and OxCAM says which types once at startup (#409)
 - **Manual inspections** (#307): an **Inspection** item in the project tree holds the plan, a
   numbered list of characteristics on faces and edges picked on the model. Each is a diameter,
   radius, distance, depth, angle, position, flatness or a note, with a nominal read from the

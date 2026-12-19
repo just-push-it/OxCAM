@@ -6508,6 +6508,14 @@ Open its page on GitHub to download it?</source>
         <source>Opening %1 changed what these operations cut:</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Check these operation defaults</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Machining outside the machining boundary is no longer offered. New operations of these types start with no machining boundary:</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ocam::gui::OcctView</name>
