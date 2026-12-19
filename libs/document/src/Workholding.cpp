@@ -1289,6 +1289,13 @@ std::optional<double> centreAcross(const WorkholdingTemplate& w, const StockHold
                                    const Vec3& aT, const std::map<std::string, double>& travel,
                                    bool rotaryMount) {
     if (!h.centre.empty()) {
+        // The fixture's centre stays where it is: one carried by a member would move as the
+        // flanks close, and the stock placed on it before would end up off it.
+        if (const std::string member = datumMember(w, h.centre); !member.empty()) {
+            throw userError(fmt::format("the centre '{}' of '{}' moves with '{}': pick a centre "
+                                        "on the fixture's body",
+                                        h.centre, w.name, member));
+        }
         return datumAt(w, h.centre, travel).point.dot(aT);
     }
     if (rotaryMount) {

@@ -777,6 +777,25 @@ TEST_CASE("a dovetail's fixed flank stays put when the other flank closes (#338)
         CHECK_THAT(heldAcross(pose, stock), WithinAbs(0.0, 1e-9));
         CHECK(pose.offCentre.empty());
     }
+    SECTION("a centre the clamp carries: refused, it would move as the flanks close") {
+        clampOn("Flank B");
+        for (WorkholdingDatum& d : w.datums) {
+            if (d.name == "Bore") {
+                d.member = "Clamp";
+            }
+        }
+        REQUIRE(w.validate().empty());
+        h.fixedFlank = FixedFlank::FlankA;
+        h.centre = "Bore";
+        CHECK_THROWS_WITH(
+            poseWorkholding(w, placement, stock),
+            ContainsSubstring("the centre 'Bore' of 'One-piece dovetail' moves with 'Clamp'"));
+        // On the fixture's body it is the centre, the stock on it.
+        clampOn("Flank B");
+        const WorkholdingPose pose = poseWorkholding(w, placement, stock);
+        CHECK_THAT(heldAcross(pose, stock), WithinAbs(-0.5, 1e-9));
+        CHECK(pose.offCentre.empty());
+    }
     SECTION("the clamp on the fixed flank: refused, it would move the stock off the centre") {
         clampOn("Flank B");
         REQUIRE(w.validate().empty());

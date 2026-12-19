@@ -50,7 +50,9 @@ other way (`dovetailTenon`), for one-piece fixtures too.
 **The fixture's centre.** `StockHolding::centre` names a datum (a round face's or circular edge's
 axis: a bore, a pin, the mount circle; `"centre"` in the file). Without one, a fixture on a rotary
 mount is centred on its mount axis: the line through its mount datum (the template origin without
-one) along its up. Its position across the dovetail is the datum's point along `aT`.
+one) along its up. Its position across the dovetail is the datum's point along `aT`. A picked
+centre must be on the fixture's body: one a member carries would move as the flanks close and
+leave the stock off it, so it is refused ("the centre '…' of '…' moves with '…'").
 `onRotaryMount(project, setup)` says whether the setup's workholding stands on a rotary axis: on a
 mill, the innermost rotary axis carrying the setup's work (`machine::rotaryLineOf` of the
 placement's carrier) is parallel, within 1e-6, to the workholding's up turned onto the machine
