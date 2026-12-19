@@ -35,15 +35,27 @@ parameters, with their defaults in their `ParamDef`s (`ParamPlace::Geometry`):
   (`adoptFaceBoundaries` in `ProjectIo.cpp`). Faces are picked on the Geometry tab only once
   the boundary is Selected faces (or Selected contours): with None the tab shows no face list,
   and the boundary never changes by itself.
-- **Machine** (`boundary_side`): inside the boundary, or outside it (everywhere else).
-- **Tool containment** (`boundary_tool`): tool inside, its centre on the boundary, or tool
-  outside. "Tool outside" grows the boundary by the radius plus max(0.05 mm, 5% of it), so the
-  edge of the tool reaches all of the boundary. That is exactly the containment the selected
-  faces had, and it is the default, so containment to faces is computed as before.
+- **Containment** (`boundary_tool`): tool inside, tool centred, or tool outside. "Tool outside"
+  grows the boundary by the radius plus max(0.05 mm, 5% of it), so the edge of the tool reaches
+  all of the boundary. That is exactly the containment the selected faces had, and it is the
+  default, so containment to faces is computed as before. The field has a label and no tooltip
+  (#373).
 - **Boundary offset** (`boundary_offset`): moves the boundary out (positive) or in before the
-  tool containment.
+  containment.
 
-The three last show only while a boundary is set. The geometry list shows only while the
+The two last show only while a boundary is set.
+
+**No outside side (#373).** A third field, **Machine** (`boundary_side`), once chose between
+machining inside the boundary and outside it (everywhere else, the strategy's extent without a
+boundary minus the region). Outside was dropped: the tool is always kept inside. Project format 4
+was not released yet, so the key is not in its schema's vocabulary any more, and reading a file
+drops it (`adoptBoundarySides` in `ProjectIo.cpp`). Inside keeps `boundary_tool` as it was, so
+the operation cuts as before. Outside would now cut somewhere else, and changing a toolpath
+without a word is worse than stopping, so `boundary_tool` becomes empty (`kNoContainment`) and
+the file opens with a note naming the operation. Generation refuses that operation ("choose the
+machining boundary's Containment"), and its Containment field shows no choice until one is
+picked. This is how other older files that now cut otherwise are opened (`adoptLiveTool`):
+open, say which operation and why, and let the user decide. The geometry list shows only while the
 boundary is Selected faces or Selected contours (`selectsGeometry`); the picks stay in the
 operation while another kind is chosen, so switching back keeps them. All these strategies now
 select their geometry as `GeometryUse::Containment`, roughing included; while the boundary is
@@ -54,14 +66,27 @@ where one click on an edge takes its whole outline (as for 2D contours), with no
 orientation of its own gets the boundary along its own tool axis):
 
 - Selected faces: the plan view of their triangles (as before).
-- Selected contours: closed chains of edges, chained per model (`cad::edgeLoops`; nested loops
-  make islands), and faces by their outer outline (the outer loops of their plan view, so any
-  face will do, flat or not), on the part or on a fixture, united. An open chain is refused, the
-  message naming the gap (from where the chain stops to where it began, in the WCS); with
-  nothing selected the operation is refused too, since choosing contours and picking none is a
-  mistake, where no selected faces always meant everywhere.
+- Selected contours: closed chains of edges, chained per model (`cad::edgeLoops`), and faces by
+  their outer outline (the outer loops of their plan view, so any face will do, flat or not), on
+  the part or on a fixture. An open chain is refused, the message naming the gap (from where the
+  chain stops to where it began, in the WCS); with nothing selected the operation is refused
+  too, since choosing contours and picking none is a mistake, where no selected faces always
+  meant everywhere.
 - Sketch: the closed profiles of the operation's boundary sketch (DL-0105), mapped from its
   plane.
+
+**Stacking (#373).** The loops of selected contours, and the profiles of a sketch, nest
+even-odd (`nestedBoundary`, `geom2d::buildRegions`): each outermost loop is a region, a loop
+inside it a hole, a loop inside the hole an island, and so on. Separate loops are separate
+regions, all machined. Before, edge chains of one model and sketch profiles already nested, but
+face outlines and loops of different models were united, so a face's outline inside another
+loop was lost in it instead of making a hole. Loops that touch or cross (within the chord
+tolerance) are refused, naming a point where they do: "the selected contours touch or cross at
+X.. Y..", or the sketch's profiles. Union used to merge crossing face outlines, which even-odd
+nesting cannot read, and picking a face together with the edges round it gives two loops on top
+of each other, refused the same way. The containment and the offset apply to the whole region:
+with the tool inside, it stays inside the outer loop and outside each hole, and a positive
+offset grows the region and shrinks its holes.
 - Part silhouette: the plan view of the part mesh's upward-facing triangles (all a closed solid
   needs), united, hairline gaps closed, and only the outer loops kept. The silhouette is the
   part's outline, so a hole through the part is inside it.
@@ -73,10 +98,7 @@ orientation of its own gets the boundary along its own tool axis):
   stock: set one, or choose another machining boundary". A new choice: the defaults do not
   change, so `kToolpathRevision` stays.
 
-Then it is offset by the boundary offset and the tool containment. An outside boundary is cut out
-of "everywhere": the strategy's extent without a boundary (around the stock for roughing, grown
-by four tool radii plus 10 mm; around the part, grown by the radius and a margin, for
-finishing). The result is the region of allowed tool-centre positions, the same contract every
+Then it is offset by the boundary offset and the containment. The result is the region of allowed tool-centre positions, the same contract every
 finishing strategy's `boundary` already had. With rest machining it is intersected with the
 rest region.
 
@@ -110,13 +132,13 @@ None.
 - `[strategies][clearing][boundary]`: 3D roughing of a boss contained to a box on one side; every
   sampled point under the stock top lies in the box, and the cut reaches out to it.
 - `[document][generate][boundary]`: roughing in the part's box shrunk by 20 mm with the tool
-  inside (every point under the stock top at least the radius inside it, the pocket roughed);
-  outside it with the tool outside (no point within the radius of it); in the silhouette with the
-  tool's centre on it; a finishing boundary that leaves nothing warns; flat area finishing outside
-  the pocket finishes the top face only, the tool out of the boundary.
+  inside (every point under the stock top at least the radius inside it, the pocket roughed); in
+  the silhouette with the tool's centre on it; a finishing boundary that leaves nothing warns;
+  flat area finishing in the box shrunk by 20 mm finishes the top face and the pocket floor, the
+  tool's centre in the box.
 - `[document][generate][boundary]`, the stock's box (#162), a block in stock 10 mm larger: with
   the tool's centre on it roughing reaches past the part's box out to the stock's; with the tool
-  outside the tool's edge reaches the stock's edge; machining outside it cuts nothing; a round
+  outside the tool's edge reaches the stock's edge; a round
   bar gives its box (roughing reaches past the bar's outline offset in, within its box offset
   in); an operation turned to cut from the front gets the box along its tool axis (the stock's
   X and Z extent); a setup without stock is refused with the message.
@@ -124,6 +146,15 @@ None.
 - `[document][generate][boundary]`, selected contours: the pocket's rim edges, or its floor
   face by its outer outline, keep roughing with the tool inside to the pocket, which it roughs to
   the floor; half the rim is refused naming the gap; no contours is refused.
+- `[document][boundary][containment]` (#373), every strategy with a boundary: each containment
+  at offsets 5, 0 and -5 on the part's box, and each other source; stacked boundaries (two
+  nested loops, three levels, two separate loops, two loops one with a hole, edges round a face)
+  with each containment, and two nested loops at offsets 5 and -5. No point of any move under
+  the stock top goes past what the containment allows, measured from the even-odd region; where
+  the strategy cuts all over (roughing, parallel, flat area), each region is cut. Crossing
+  sketch profiles, and a face picked with its own edges, are refused. An older project with
+  `boundary_side` opens with one note for the operation that machined outside, keeps the inside
+  one's containment, refuses to generate the outside one until a containment is chosen.
 - GUI (`gui.boundary_*`, on the Debian VM): the Geometry tab shows the boundary, its other
   parameters only while one is set, and the geometry list only for Selected faces or contours.
 

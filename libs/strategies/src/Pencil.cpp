@@ -574,6 +574,8 @@ toolpath::Toolpath pencilFinish(const geom3d::Mesh& part, const PencilParams& p,
     detail::FinishLeadFitter leads(detail::finishLeadSizes(p.leads, 2.0 * r, false), tipAt, 1e-6,
                                    0.5 * h);
     leads.containTo(p.machiningBoundary, std::max(tol, 1e-3));
+    // Links along the surface stay inside the machining boundary, between its regions as well.
+    const detail::BoundaryKeeper keeper(p.machiningBoundary, std::max(tol, 1e-3));
     std::optional<detail::LeadEnd> exitAt; // the pass just cut, until its next move is known
     const auto leave = [&] {
         if (exitAt) {
@@ -685,7 +687,7 @@ toolpath::Toolpath pencilFinish(const geom3d::Mesh& part, const PencilParams& p,
                 const Piece piece = oriented(passes[s][best], at);
                 const Vec3& start = piece.points.front();
                 const double distance = (start.head<2>() - at).norm();
-                if (!first && distance <= linkMax) {
+                if (!first && distance <= linkMax && keeper.keeps(at, start.head<2>())) {
                     // Over to the next pass along the surface (dropped: it cannot gouge).
                     const Vec2 from = at;
                     const int steps =

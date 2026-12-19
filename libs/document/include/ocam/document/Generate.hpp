@@ -241,8 +241,16 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // staircase, and grow by twice that instead of a grid cell's diagonal (#317); 52: 3D finishing
 // leads, and the way down to them, keep within the machining boundary (shrunk, or left out with a
 // warning, where they would leave it), and a parallel pass's link along the surface is made only
-// where it stays inside the boundary (#373)
-inline constexpr int kToolpathRevision = 52;
+// where it stays inside the boundary (#373); 53: a machining boundary's selected contours and
+// sketch profiles nest even-odd, faces' outlines and loops of different models included (they
+// were united), and loops that touch or cross are refused; 3D contour and pencil finishing link
+// along the surface only where the link stays inside the machining boundary, and no lead or
+// link crosses a gap between two of its regions (#373)
+inline constexpr int kToolpathRevision = 53;
+
+/// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
+/// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
+inline constexpr const char* kNoContainment = "";
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

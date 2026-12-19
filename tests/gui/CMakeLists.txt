@@ -320,12 +320,12 @@ add_test(NAME gui.boundary_rough_none
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
             --expect-params boundary@geometry
-            --expect-no-params boundary_side,boundary_tool,boundary_offset,operationGeometryList)
+            --expect-no-params boundary_tool,boundary_offset,operationGeometryList)
 add_test(NAME gui.boundary_rough_silhouette
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
             --panel-tab geometry --set-choice boundary=silhouette
-            --expect-params boundary@geometry,boundary_side@geometry,boundary_tool@geometry,boundary_offset@geometry
+            --expect-params boundary@geometry,boundary_tool@geometry,boundary_offset@geometry
             --expect-no-params operationGeometryList)
 add_test(NAME gui.boundary_rough_contours
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
@@ -336,7 +336,7 @@ add_test(NAME gui.boundary_finish_none
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
             --expect-params boundary@geometry
-            --expect-no-params boundary_side,boundary_tool,boundary_offset,operationGeometryList)
+            --expect-no-params boundary_tool,boundary_offset,operationGeometryList)
 add_test(NAME gui.boundary_finish_faces
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
