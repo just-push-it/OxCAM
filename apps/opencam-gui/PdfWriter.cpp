@@ -307,39 +307,27 @@ QString withContentPolicy(const QString& html) {
     const QString meta =
         QStringLiteral("<meta http-equiv=\"Content-Security-Policy\" content=\"%1\">")
             .arg(QString::fromLatin1(kSheetContentPolicy));
-    // A refresh is a navigation the policy does not stop: every meta tag that names one goes. Each
-    // "<meta" of the text is read as a tag on its own, in a comment or a script's text too, so no
-    // reading of what comes before it can keep one.
-    std::vector<std::pair<qsizetype, qsizetype>> refreshes;
-    std::vector<Attribute> attributes;
+    // No meta tag of the sheet's may act (a refresh, a policy of its own): a browser starts a tag
+    // only where '<' is followed by its name, so each "<meta" then whitespace, '/', '>' or the end
+    // becomes "&lt;meta", which it shows as text. Nothing is parsed, so nothing can be read
+    // differently; in an attribute's value "&lt;" still reads as '<'.
     const qsizetype n = html.size();
+    QString neutral;
+    neutral.reserve(n);
+    qsizetype done = 0;
     for (qsizetype i = 0; (i = html.indexOf(u"<meta", i, Qt::CaseInsensitive)) >= 0; i += 5) {
         const qsizetype j = i + 5;
         if (j < n && !htmlSpace(html[j]) && html[j] != u'/' && html[j] != u'>') {
             continue;
         }
-        const qsizetype end = readAttributes(html, j, attributes);
-        if (std::ranges::any_of(attributes, [&](const Attribute& a) {
-                return a.name.compare(u"http-equiv", Qt::CaseInsensitive) == 0 &&
-                       decodeReferences(QStringView(html).sliced(a.from, a.to - a.from))
-                               .trimmed()
-                               .compare(u"refresh", Qt::CaseInsensitive) == 0;
-            })) {
-            if (!refreshes.empty() && i < refreshes.back().second) {
-                refreshes.back().second = std::max(refreshes.back().second, end); // nested
-            } else {
-                refreshes.emplace_back(i, end);
-            }
-        }
+        neutral += QStringView(html).sliced(done, i - done);
+        neutral += u"&lt;";
+        done = i + 1;
     }
-    // Each becomes a space, so the text on either side cannot join into a new tag.
-    QString out = html;
-    for (auto it = refreshes.rbegin(); it != refreshes.rend(); ++it) {
-        out.replace(it->first, it->second - it->first, QLatin1Char(' '));
-    }
+    neutral += QStringView(html).sliced(done);
     // Right after the doctype, a browser makes it the head's first element, whatever head the
     // sheet writes after it: nothing of the sheet comes before it.
-    return out.insert(policyAt(out), meta);
+    return neutral.insert(policyAt(neutral), meta);
 }
 
 QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images) {

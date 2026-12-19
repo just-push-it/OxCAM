@@ -222,21 +222,41 @@ export default () => '<!DOCTYPE html><html><head><title>A</title>' +
                        .startsWith(meta),
                "the policy comes before what a browser reads as content: a doctype ends at its "
                "first '>', and a comment or a no-break space is content");
-        const QString refreshed = withContentPolicy(QStringLiteral(
-            "<head><meta http-equiv=\"Refresh\" content=\"0;url=https://example.invalid/\">"
-            "<META HTTP-EQUIV=refresh content=1></head><p>meta http-equiv=refresh</p>"
-            "<!--><meta http-equiv=refresh content=2>"
-            "<script>'<meta http-equiv=refresh content=3>'</script>"
-            "<!-- <a title=\"--><meta http-equiv=refresh content=4>"));
-        expect(refreshed ==
-                   meta + QStringLiteral("<head>  </head><p>meta http-equiv=refresh</p><!--> "
-                                         "<script>' '</script><!-- <a title=\"--> "),
-               "a refresh is taken out, after a comment closed at once and in a script too; "
-               "text that reads like one is kept");
-        const QString joined = withContentPolicy(QStringLiteral(
-            "<me<meta http-equiv=refresh content=1>ta http-equiv=refresh content=\"0;url=x\">"));
-        expect(!joined.contains(QStringLiteral("<meta http-equiv=refresh"), Qt::CaseInsensitive),
-               "taking a refresh out does not join the text around it into another");
+        // No meta tag of the sheet's acts, however it is written: each becomes text.
+        const QString bypasses[] = {
+            QStringLiteral("<meta http-equiv=\"Refresh\" content=\"0;url=https://x.invalid/\">"),
+            QStringLiteral("<META HTTP-EQUIV=refresh content=1>"),
+            QStringLiteral("<MeTa\thttp-equiv=refresh content=1>"),
+            QStringLiteral("<meta/http-equiv=refresh content=1>"),
+            QStringLiteral("<meta =x http-equiv=refresh content=1>"),
+            QStringLiteral("<!--><meta http-equiv=refresh content=2>"),
+            QStringLiteral("<!-- --!><meta http-equiv=refresh content=2>"),
+            QStringLiteral("<!-- <a title=\"--><meta http-equiv=refresh content=4>"),
+            QStringLiteral("<script>'<meta http-equiv=refresh content=3>'</script>"),
+            QStringLiteral("\u00a0<meta http-equiv=refresh content=5>"),
+            QStringLiteral(
+                "<me<meta http-equiv=refresh content=1>ta http-equiv=refresh content=0>"),
+            QStringLiteral(
+                "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src *\">"),
+            QStringLiteral("<p>x</p><meta"),
+        };
+        bool inert = true;
+        for (const QString& html : bypasses) {
+            const QString out = withContentPolicy(html);
+            if (out.count(QStringLiteral("<meta"), Qt::CaseInsensitive) != 1 ||
+                !out.startsWith(meta)) {
+                std::printf("  not inert: %s\n", qPrintable(out));
+                inert = false;
+            }
+        }
+        expect(inert, "every meta tag of the sheet's is text, whatever its case, attributes, "
+                      "comments or spaces");
+        const QString normal = QStringLiteral(
+            "<html><head><title>T</title><style>td { color: red }</style></head>"
+            "<body><p>meta &amp; <b>a</b></p><img src=\"oxcam-picture:0\"></body></html>");
+        expect(withContentPolicy(QStringLiteral("<!DOCTYPE html>") + normal) ==
+                   QStringLiteral("<!DOCTYPE html>") + meta + normal,
+               "a sheet without meta tags is kept as it is, the policy added");
     }
     // Copy... makes a new file with its own id: the generator copied stays as it was.
     {

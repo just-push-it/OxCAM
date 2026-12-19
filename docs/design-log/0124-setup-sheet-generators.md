@@ -77,8 +77,9 @@ at the generator's line, then appended. It returns `"oxcam-picture:<index>"`.
 
 The HTML file gets `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`
 right after its doctype (else first), which a browser makes the first element of the head
-whatever head the sheet writes, and loses every `<meta http-equiv="refresh">`: a browser runs
-none of a generator's scripts, makes no requests and is not sent elsewhere (`withContentPolicy`,
+whatever head the sheet writes. Every `<meta` of the generator's HTML becomes `&lt;meta`, text,
+without parsing it: no refresh or policy of its own acts. A browser runs none of a generator's
+scripts, makes no requests and is not sent elsewhere (`withContentPolicy`,
 approved by the maintainer on #314).
 
 `escape(text)` replaces `&`, `<`, `>`, `"` and `'` by entities; anything but a string is an error,
