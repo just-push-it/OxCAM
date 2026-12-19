@@ -276,6 +276,35 @@ geom2d::Region acrossAxis(std::vector<Vec2> hull) {
     return {geom2d::Polyline::fromPoints(hull, true), {}};
 }
 
+/// How deep a rapid's insert runs into the material (#389): the deepest point of `piece` (where
+/// the swept `area`, convex, overlaps the material) below the material's surface, sampled.
+double overlapDepth(const geom2d::Region& piece, const std::vector<Vec2>& area,
+                    const ProfileDistance& material) {
+    const geom2d::Aabb2 box = piece.bounds();
+    const double w = box.max.x() - box.min.x(), h = box.max.y() - box.min.y();
+    const double step = std::max(1e-3, std::min({std::sqrt(w * h / 4000.0), w / 4.0, h / 4.0}));
+    auto inside = [&](const Vec2& p) {
+        for (std::size_t i = 0; i < area.size(); ++i) {
+            const Vec2 e = area[(i + 1) % area.size()] - area[i];
+            const Vec2 q = p - area[i];
+            if (e.x() * q.y() - e.y() * q.x() < -1e-9) {
+                return false;
+            }
+        }
+        return true;
+    };
+    double deepest = 0.0;
+    for (double u = box.min.x() + 0.5 * step; u < box.max.x(); u += step) {
+        for (double v = box.min.y() + 0.5 * step; v < box.max.y(); v += step) {
+            const Vec2 p(u, v);
+            if (inside(p)) {
+                deepest = std::max(deepest, -material(p));
+            }
+        }
+    }
+    return deepest;
+}
+
 } // namespace
 
 LatheSimResult simulateTurning(LatheStock& stock, const geom2d::Polyline& insert,
@@ -312,9 +341,12 @@ LatheSimResult simulateTurning(LatheStock& stock, const geom2d::Polyline& insert
             flush();
         }
     };
-    // A rapid through material: more than an insert resting on a wall it has just cut.
+    // A rapid through material: more than an insert resting on a wall it has just cut. `cleared`
+    // is material the profile still holds that the tool has taken off where it goes (a threading
+    // pass's groove, #389).
     constexpr double kThroughArea = 1e-3;
-    auto checkRapid = [&](std::size_t k, const Vec3& from) {
+    auto checkRapid = [&](std::size_t k, const Vec3& from,
+                          const geom2d::Regions* cleared = nullptr) {
         if (!rapids || path.moves[k].kind != MoveKind::Rapid) {
             return;
         }
@@ -333,21 +365,39 @@ LatheSimResult simulateTurning(LatheStock& stock, const geom2d::Polyline& insert
         if (std::any_of(hull.begin(), hull.end(), [](const Vec2& p) { return p.y() < 0.0; })) {
             swept.push_back(acrossAxis(hull));
         }
+        const geom2d::ClipOptions clip{1e-4};
+        const geom2d::Regions material = cleared && !cleared->empty()
+                                             ? geom2d::subtract(stock.profile(), *cleared, clip)
+                                             : stock.profile();
+        double area = 0.0;
+        std::vector<std::pair<const geom2d::Region*, geom2d::Regions>> overlaps;
         for (const geom2d::Region& s : swept) {
-            const geom2d::Regions overlap = geom2d::intersect({s}, stock.profile(), {1e-4});
-            double area = 0.0;
-            for (const auto& r : overlap) {
+            overlaps.emplace_back(&s, geom2d::intersect({s}, material, clip));
+            for (const auto& r : overlaps.back().second) {
                 area += r.area();
             }
-            if (area > kThroughArea) {
-                const Vec2 at = overlap.front().outer.vertices().front().p;
-                if (!rapids->empty() && rapids->back().lastMove + 1 >= k) {
-                    rapids->back().lastMove = k;
-                } else {
-                    rapids->push_back({CollisionKind::Rapid, k, k, Vec3(at.y(), 0.0, at.x()), 0.0});
+        }
+        if (area <= kThroughArea) {
+            return;
+        }
+        const ProfileDistance distance(material, clip.chordTolerance);
+        double depth = 0.0;
+        std::optional<Vec2> at;
+        for (const auto& [s, pieces] : overlaps) {
+            const std::vector<Vec2> outline = s->outer.discretize(1e-3);
+            for (const auto& r : pieces) {
+                if (!at) {
+                    at = r.outer.vertices().front().p;
                 }
-                return;
+                depth = std::max(depth, overlapDepth(r, outline, distance));
             }
+        }
+        if (!rapids->empty() && rapids->back().kind == CollisionKind::Rapid &&
+            rapids->back().lastMove + 1 >= k) {
+            rapids->back().lastMove = k;
+            rapids->back().depth = std::max(rapids->back().depth, depth);
+        } else {
+            rapids->push_back({CollisionKind::Rapid, k, k, Vec3(at->y(), 0.0, at->x()), depth});
         }
     };
     const std::size_t n = std::min(end, path.moves.size());
@@ -356,14 +406,25 @@ LatheSimResult simulateTurning(LatheStock& stock, const geom2d::Polyline& insert
     // and the rapids around them take nothing off.
     if (std::any_of(path.moves.begin(), path.moves.end(),
                     [](const toolpath::Move& m) { return m.pitch > 0.0; })) {
+        // The groove the pass just cut: the profile does not show it, and the rapid right after
+        // the pass takes the insert out of it (#389).
+        geom2d::Regions groove;
+        bool afterPass = false;
         for (std::size_t k = begin; k < n; ++k) {
             const toolpath::Move& m = path.moves[k];
             // A tap cuts its thread into a bore its silhouette does not show: it adds nothing.
             if (m.pitch > 0.0 && path.isTurning()) {
                 stock.cutThread(insert, lathePoint(pos), lathePoint(m.end), m.pitch);
                 ++result.threadMoves;
+                if (!afterPass) {
+                    groove.clear();
+                }
+                sweep(lathePoint(pos), lathePoint(m.end));
+                groove.insert(groove.end(), pending.begin(), pending.end());
+                pending.clear();
             }
-            checkRapid(k, pos);
+            checkRapid(k, pos, afterPass ? &groove : nullptr);
+            afterPass = m.pitch > 0.0 && path.isTurning();
             pos = m.end;
         }
         result.movesSimulated = n > begin ? n - begin : 0;
@@ -968,6 +1029,65 @@ void applyLatheCuts(Stock& stock, const LatheStock& lathe, CancelToken* cancel) 
     for (std::size_t k = 0; k + 2 < shown.indices.size(); k += 3) {
         mesh.triangles.push_back({shown.indices[k], shown.indices[k + 1], shown.indices[k + 2]});
     }
+    // Where each thread's insert went: (z, radius) boxes, a ray spacing over. Only there does a
+    // ray take what the mesh says the thread took. A ray grazing a turned surface (a groove's
+    // floor drawn as chords) can read the mesh's crossings wrong and lose all of its length
+    // (#391).
+    struct Band {
+        double z0, z1, r0, r1;
+    };
+    std::vector<Band> bands;
+    for (const LatheThreadCut& thread : lathe.threads()) {
+        const geom2d::Aabb2 box = thread.insert.bounds();
+        const Vec2 lo = thread.from.cwiseMin(thread.to) + box.min;
+        const Vec2 hi = thread.from.cwiseMax(thread.to) + box.max;
+        bands.push_back({lo.x() - resolution, hi.x() + resolution,
+                         std::max(0.0, lo.y() - resolution), hi.y() + resolution});
+    }
+    // The stretches of ray (i, j) of `grid` inside the bands.
+    const auto inBands = [&](const DexelGrid& grid, int i, int j) {
+        IntervalList out;
+        const double u = grid.u(i), v = grid.v(j);
+        const auto add = [&](double a, double b) {
+            if (b > a) {
+                out = unite(out, {{static_cast<float>(a), static_cast<float>(b)}});
+            }
+        };
+        for (const Band& b : bands) {
+            if (grid.axis() == 2) {
+                const double r = std::hypot(u, v);
+                if (r >= b.r0 && r <= b.r1) {
+                    add(b.z0, b.z1);
+                }
+                continue;
+            }
+            // Along X (y = u, z = v) or along Y (z = u, x = v): the ray's Z is fixed, its
+            // radius goes through the band where |t| lies between these.
+            const double z = grid.axis() == 0 ? v : u;
+            const double across = grid.axis() == 0 ? u : v;
+            if (z < b.z0 || z > b.z1 || std::abs(across) > b.r1) {
+                continue;
+            }
+            const double far = std::sqrt(b.r1 * b.r1 - across * across);
+            const double near = std::sqrt(std::max(0.0, b.r0 * b.r0 - across * across));
+            add(-far, -near);
+            add(near, far);
+        }
+        return out;
+    };
+    // Outside them, all of a ray stays.
+    const auto outside = [](const IntervalList& in) {
+        IntervalList out;
+        float from = -1e6f;
+        for (const Interval& piece : in) {
+            if (piece.lo > from) {
+                out.push_back({from, piece.lo});
+            }
+            from = std::max(from, piece.hi);
+        }
+        out.push_back({from, 1e6f});
+        return out;
+    };
     // Filled straight on the stock's own rays: no grid of its own to resample from, which meant a
     // surface mesh of the whole stock at its resolution and ran out of memory (#281).
     for (int axis = 0; axis < 3; ++axis) {
@@ -985,7 +1105,11 @@ void applyLatheCuts(Stock& stock, const LatheStock& lathe, CancelToken* cancel) 
             stopIfCancelled();
             for (int i = 0; i < grid.nu(); ++i) {
                 if (!grid.ray(i, j).empty() && grid.ray(i, j) != threaded.ray(i, j)) {
-                    grid.mutableRay(i, j) = intersect(grid.ray(i, j), threaded.ray(i, j));
+                    const IntervalList band = inBands(grid, i, j);
+                    if (!band.empty()) {
+                        grid.mutableRay(i, j) =
+                            intersect(grid.ray(i, j), unite(threaded.ray(i, j), outside(band)));
+                    }
                 }
             }
         }

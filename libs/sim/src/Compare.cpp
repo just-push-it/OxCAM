@@ -163,6 +163,16 @@ PartReference preparePart(const Stock& stock, const geom3d::Mesh& part,
     return ref;
 }
 
+void ignoreStockBelow(PartReference& part, double z) {
+    // As if the part filled the ray below `z`: the stock there leaves no excess. The material the
+    // part requires (`eroded`) stays as it is.
+    const IntervalList below{{-1e6f, static_cast<float>(z)}};
+    for (std::size_t idx = 0; idx < part.part.size(); ++idx) {
+        part.part[idx] = unite(part.part[idx], below);
+        part.dilated[idx] = unite(part.dilated[idx], below);
+    }
+}
+
 Comparison compareToPart(const Stock& stock, const geom3d::Mesh& part,
                          const CompareOptions& options) {
     return compareToPart(stock, preparePart(stock, part, options));
