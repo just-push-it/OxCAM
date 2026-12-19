@@ -168,6 +168,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   pieces smaller than** is now **Smallest piece**, and **End feed over the last** is now **End
   feed distance**. Spindle speeds show "rpm" in the field instead of in the label. Saved values
   and toolpaths do not change.
+- Some settings moved to the **Cutting** tab, next to the speeds and feeds they go with (#372):
+  a probe's **Positioning feed** and **Measuring feed**, the part-off's **End feed distance**
+  (under the **Part-off end feed**), and back boring's **Shift**, **Shift direction**, **Spindle
+  orientation** and **Dwell**. A sub-spindle transfer's **Z2 feed** and **Spindle speed** moved
+  to its **Transfer** tab.
 - **Setup sheets** (#308). **File > Export Setup Sheet** writes a PDF or HTML sheet for the shop
   floor: the project's part, material and programmer (new fields on the project's page), each
   setup's program, machine, work offset, stock, workholding and pictures, its tools, and its
