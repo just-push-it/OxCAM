@@ -272,8 +272,10 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
                          about(s.placement->offset.y(), 1.0) &&
                          formulaOf(s.formulas, "placement_offset_y").empty(),
                      QStringLiteral("Place on machine's offset X takes #w / 7 and keeps it as Y "
-                                    "is typed (%1 mm)")
-                         .arg(s.placement ? s.placement->offset.x() : -1.0, 0, 'f', 9));
+                                    "is typed (%1 mm, '%2', Y %3)")
+                         .arg(s.placement ? s.placement->offset.x() : -1.0, 0, 'f', 9)
+                         .arg(QString::fromStdString(formulaOf(s.formulas, "placement_offset_x")))
+                         .arg(s.placement ? s.placement->offset.y() : -1.0));
     } else {
         check.expect(false, QStringLiteral("the setup can be placed on its machine"));
     }
