@@ -60,6 +60,7 @@ TEST_CASE("an exported end mill: geometry, holder and presets as the file states
         "guid": "bbbbbbbb-0000-4000-8000-000000000001", "name": "Aluminium rough",
         "v_c": 282.74333882308139, "n": 7500, "f_z": 0.1, "v_f": 2250,
         "v_f_plunge": 600, "v_f_ramp": 750, "v_f_leadIn": 2250, "v_f_leadOut": 2250,
+        "v_f_transition": 1800,
         "ramp-angle": 2.5, "stepdown": 18, "use-stepdown": true, "stepover": 6,
         "use-stepover": false, "tool-coolant": "flood"}]},
       "holder": )") + kHolder + "}"),
@@ -112,6 +113,7 @@ TEST_CASE("an exported end mill: geometry, holder and presets as the file states
     CHECK(p.plungeFeed == 10.0); // mm/s
     CHECK(p.rampFeed == 12.5);
     CHECK(p.leadFeed == 37.5);
+    CHECK(p.linkFeed == 30.0); // its transition feed
     CHECK_THAT(p.rampAngle, WithinRel(degToRad(2.5), 1e-12));
     CHECK(p.axialDepth == 18.0);
     CHECK(p.radialDepth == 0.0); // not in use in the file
@@ -142,6 +144,7 @@ TEST_CASE("inch tools: lengths, cutting speed in ft/min, feeds in in/min", "[too
     // What the file does not state stays 0: nothing is made up.
     CHECK(p.rampFeed == 0.0);
     CHECK(p.leadFeed == 0.0);
+    CHECK(p.linkFeed == 0.0);
     CHECK(p.rampAngle == 0.0);
     CHECK(in.notes.empty());
 }

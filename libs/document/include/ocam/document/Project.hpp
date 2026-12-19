@@ -727,6 +727,7 @@ struct PresetOverrides {
     std::optional<double> plungeFeed;     ///< Plunge feed rate [mm/s].
     std::optional<double> rampFeed;       ///< Ramp and helix feed rate [mm/s].
     std::optional<double> leadFeed;       ///< Lead-in and lead-out feed rate [mm/s].
+    std::optional<double> linkFeed;       ///< 3D roughing's links at depth [mm/s] (#331).
     std::optional<double> partOffEndFeed; ///< Feed per revolution over a part-off's end [mm].
     std::optional<double> leadFeedPerRev; ///< Feed per revolution of turning's lead moves [mm].
     std::optional<double> pullFeed;       ///< A bar pull's feed rate [mm/s].
@@ -736,8 +737,8 @@ struct PresetOverrides {
 
     bool empty() const noexcept {
         return !surfaceSpeed && !feedPerTooth && !axialDepth && !radialDepth && !plungeFeed &&
-               !rampFeed && !leadFeed && !partOffEndFeed && !leadFeedPerRev && !pullFeed &&
-               !coolant;
+               !rampFeed && !leadFeed && !linkFeed && !partOffEndFeed && !leadFeedPerRev &&
+               !pullFeed && !coolant;
     }
     /// The preset with these values applied.
     tooling::CuttingPreset appliedTo(const tooling::CuttingPreset& preset) const;

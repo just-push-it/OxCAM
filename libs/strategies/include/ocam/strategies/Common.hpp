@@ -28,6 +28,7 @@ struct Feeds {
     double plunge = 0.0;
     double ramp = 0.0;
     double lead = 0.0;
+    double link = 0.0;       ///< 3D roughing's links at depth that cut nothing (#331).
     double partOffEnd = 0.0; ///< The end of a part-off.
     double pull = 0.0;       ///< A bar pull, the chuck open (DL-0091).
     double spindle = 0.0;
