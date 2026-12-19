@@ -278,7 +278,8 @@ void PropertyPanel::buildInspection() {
             clear->setAutoRaise(true);
             clear->setAccessibleName(tr("Remove"));
             clear->setVisible(has);
-            connect(clear, &QToolButton::clicked, this, [edit, fromModel, at] {
+            connect(clear, &QToolButton::clicked, this, [this, edit, fromModel, at] {
+                cancelPick(); // a pending pick would land in a slot that moved
                 edit("Remove feature", [&](Characteristic& changed) {
                     if (at < changed.features.size()) {
                         changed.features.erase(changed.features.begin() +

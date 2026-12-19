@@ -402,6 +402,12 @@ TEST_CASE("the inspection is saved in the project file", "[document][inspection]
                          {{"serial", "A, \"7\""},
                           {"date", "2026-12-17"},
                           {"values", {{{"characteristic", id}, {"value", 10.06}}}}}}});
+    // Ids are the project's, one of each (as the file loads them): a part may not take a
+    // characteristic's id.
+    const Json sameId{{"fields", {{"id", id}, {"serial", "B"}}}};
+    CHECK_THAT(refused(doc, "inspected_part.add", sameId).what(),
+               ContainsSubstring("duplicate id"));
+    CHECK(doc.project().inspection.parts.size() == 1);
     const std::filesystem::path path =
         std::filesystem::temp_directory_path() / "oxcam_inspection_test.ocam";
     doc.save(path);

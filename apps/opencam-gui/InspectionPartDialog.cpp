@@ -7,6 +7,7 @@
 
 #include <ocam/document/Inspection.hpp>
 
+#include <QCalendarWidget>
 #include <QColor>
 #include <QComboBox>
 #include <QDate>
@@ -84,10 +85,18 @@ InspectionPartDialog::InspectionPartDialog(const document::Project& project,
     date_->setCalendarPopup(true);
     date_->setDisplayFormat(QStringLiteral("yyyy-MM-dd"));
     const QDate date = QDate::fromString(qs(part_.date), Qt::ISODate);
-    date_->setDate(date.isValid() ? date : QDate::currentDate());
-    // A recorded part without a date keeps none unless the date is changed here.
-    dateChanged_ = !recorded;
-    connect(date_, &QDateEdit::dateChanged, this, [this] { dateChanged_ = true; });
+    // A recorded part without a date shows none (the field's lowest date, shown blank) and
+    // keeps none unless a date is set; a new part is dated today.
+    date_->setSpecialValueText(QStringLiteral(" "));
+    if (date.isValid()) {
+        date_->setDate(date);
+    } else if (recorded) {
+        date_->setDate(date_->minimumDate());
+        const QDate today = QDate::currentDate();
+        date_->calendarWidget()->setCurrentPage(today.year(), today.month());
+    } else {
+        date_->setDate(QDate::currentDate());
+    }
     form->addRow(tr("Date"), date_);
     inspector_ = new QLineEdit(qs(part_.inspector));
     inspector_->setObjectName(QStringLiteral("inspectionInspector"));
@@ -203,9 +212,9 @@ void InspectionPartDialog::acceptIfNumbers() {
 document::InspectedPart InspectionPartDialog::part() const {
     document::InspectedPart part = part_;
     part.serial = serial_->text().trimmed().toStdString();
-    if (dateChanged_ || !part_.date.empty()) {
-        part.date = date_->date().toString(Qt::ISODate).toStdString();
-    }
+    part.date = date_->date() == date_->minimumDate()
+                    ? std::string()
+                    : date_->date().toString(Qt::ISODate).toStdString();
     part.inspector = inspector_->text().trimmed().toStdString();
     // The plan's values as typed; a value for a characteristic no longer in it is not kept.
     part.values.clear();
