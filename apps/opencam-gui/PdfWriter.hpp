@@ -43,10 +43,10 @@ QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images);
 /// The policy of a standalone sheet: its own pictures and styles, no scripts, no requests.
 inline constexpr const char* kSheetContentPolicy =
     "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
-/// `html` as a standalone sheet: each of its meta tags turned into text ("&lt;meta"), and a
-/// Content-Security-Policy meta tag of kSheetContentPolicy right after its doctype when it starts
-/// with one, else at its start. A browser makes that tag the first element of the head, before
-/// anything of the sheet.
+/// `html` as a standalone sheet: each of its meta tags turned into text ("&lt;meta"), and a UTF-8
+/// charset tag and a Content-Security-Policy meta tag of kSheetContentPolicy right after its
+/// doctype when it starts with one, else at its start. A browser makes them the first elements of
+/// the head, before anything of the sheet.
 QString withContentPolicy(const QString& html);
 
 } // namespace ocam::gui

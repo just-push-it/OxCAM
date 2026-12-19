@@ -200,7 +200,8 @@ export default () => '<!DOCTYPE html><html><head><title>A</title>' +
         QFile file(path);
         const QString out =
             file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
-        const QString meta = QStringLiteral("<meta http-equiv=\"Content-Security-Policy\" "
+        const QString meta = QStringLiteral("<meta charset=\"utf-8\"><meta "
+                                            "http-equiv=\"Content-Security-Policy\" "
                                             "content=\"%1\">")
                                  .arg(QString::fromLatin1(kSheetContentPolicy));
         expect(written &&
@@ -243,7 +244,7 @@ export default () => '<!DOCTYPE html><html><head><title>A</title>' +
         bool inert = true;
         for (const QString& html : bypasses) {
             const QString out = withContentPolicy(html);
-            if (out.count(QStringLiteral("<meta"), Qt::CaseInsensitive) != 1 ||
+            if (out.count(QStringLiteral("<meta"), Qt::CaseInsensitive) != 2 ||
                 !out.startsWith(meta)) {
                 std::printf("  not inert: %s\n", qPrintable(out));
                 inert = false;

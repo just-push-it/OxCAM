@@ -304,8 +304,11 @@ void writeHtmlPdf(const QString& path, const QString& html, const std::vector<Ht
 }
 
 QString withContentPolicy(const QString& html) {
+    // The file is written as UTF-8 without a byte order mark: it says so itself, since the
+    // sheet's own charset tag becomes text with the rest.
     const QString meta =
-        QStringLiteral("<meta http-equiv=\"Content-Security-Policy\" content=\"%1\">")
+        QStringLiteral("<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" "
+                       "content=\"%1\">")
             .arg(QString::fromLatin1(kSheetContentPolicy));
     // No meta tag of the sheet's may act (a refresh, a policy of its own): a browser starts a tag
     // only where '<' is followed by its name, so each "<meta" then whitespace, '/', '>' or the end
