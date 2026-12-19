@@ -79,13 +79,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
-- **Manual inspections** (#307): an **Inspection** item in the project tree holds an inspection
-  plan of numbered characteristics (diameter, radius, distance, depth, angle, position,
-  flatness or a note) on faces and edges picked on the model, each with its nominal (read from
-  the model, editable), a ±, +/− or limits tolerance and a method. **Record Part** records a
-  part's measured values with its serial, date and inspector, each shown pass or fail as it is
-  typed; every part stays in the project. **Export PDF** and **Export CSV** write the plan and
-  the results. Agents use `characteristic.*`, `inspected_part.*` and `inspection.get`
+- **Manual inspections** (#307): an **Inspection** item in the project tree holds the plan, a
+  numbered list of characteristics on faces and edges picked on the model. Each is a diameter,
+  radius, distance, depth, angle, position, flatness or a note, with a nominal read from the
+  model (and editable), a ±, +/− or limits tolerance, and a method. **Record Part** takes a
+  part's serial, date, inspector and measured values, and shows each value pass or fail as you
+  type it. Every recorded part stays in the project. **Export PDF** and **Export CSV** write the
+  plan and the results. Agents use `characteristic.*`, `inspected_part.*` and `inspection.get`
 - **Your defaults for a post's options, set in Libraries > Posts** (#315). A built-in post or
   one of My posts shows its program options under its details, each with where its value comes
   from; **Save as My Defaults** keeps them as your defaults for that post, and **Use Post's
