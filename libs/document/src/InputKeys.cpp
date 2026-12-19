@@ -32,6 +32,9 @@ void leaveOutOfKey(tooling::ToolLibrary& tools) {
 void leaveOutOfKey(Project& subset) {
     subset.name.clear();
     subset.notes.clear();
+    subset.part.clear();
+    subset.material.clear();
+    subset.programmer.clear();
     for (ModelEntry& m : subset.models) {
         m.name.clear();
         m.sourcePath.clear();

@@ -85,6 +85,7 @@ class ProjectTree;
 class PropertyPanel;
 struct Selection;
 class SetupPlacementPanel;
+class SetupSheetsDialog;
 class SimulationPanel;
 class SketchEditor;
 class ImportReportDialog;
@@ -842,6 +843,19 @@ public:
 
 private:
     UnitSpinBox& b_;
+};
+
+/// Libraries > Setup Sheets (#308).
+class SetupSheetsDialogProbe {
+public:
+    explicit SetupSheetsDialogProbe(SetupSheetsDialog& dialog) : d_(dialog) {}
+    /// Selects the row of the user's file `file`; false when there is none.
+    bool selectFile(const std::filesystem::path& file);
+    /// Copy... on the selected row, taking the name it proposes.
+    void copySelected();
+
+private:
+    SetupSheetsDialog& d_;
 };
 
 /// Libraries > Posts (#262): its list, details and what its buttons do, without their prompts.

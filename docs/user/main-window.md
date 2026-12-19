@@ -390,6 +390,7 @@ the selected operation or folder, or the first setup when nothing in one is sele
 | **Save As** | Saves the project under a new name. |
 | **Import STEP** | Imports a STEP model into the project. When the project has no setup yet, OxCAM adds one for the model. |
 | **Import Fixture** | Imports a STEP model as a fixture of the current setup. See [Fixtures](stock-and-workholding.md#fixtures). |
+| **Export Setup Sheet** | Writes a PDF or HTML setup sheet of the project. See [Setup sheets](setup-sheets/README.md). |
 | **Start Hub** | Opens [the start hub](#the-start-hub). |
 | **Exit** | Closes OxCAM. |
 
@@ -424,6 +425,7 @@ the selected operation or folder, or the first setup when nothing in one is sele
 | **Tool Libraries** | Your tool libraries and the project's tools in one window. See [Tool library](tool-library.md). |
 | **Machine Library** | Your machines: kinematics, travel, spindle, feeds and collision parts. See [Machines](machines.md). |
 | **Posts** | The post processors, built in, your own and the project's, and your defaults for their options. See [Managing posts](posts/README.md#managing-posts) and [Post options](posts/README.md#post-options). |
+| **Setup Sheets** | The setup sheet generators, built in and your own. See [Managing generators](setup-sheets/README.md#managing-generators). |
 | **Workholding Library** | Your vises and chucks, from STEP files. See [The workholding library](stock-and-workholding.md#the-workholding-library). |
 | **Turret Blocks and Tailstock Centres** | The parts a lathe's turret and tailstock use. See [Machines](machines.md). |
 | **Snippet Library** | Your G-code templates for G-code inserts. See [G-code inserts](operations/gcode-inserts.md). |

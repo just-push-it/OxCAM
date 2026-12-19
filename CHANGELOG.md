@@ -153,6 +153,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Setup sheets** (#308). **File > Export Setup Sheet** writes a PDF or HTML sheet for the shop
+  floor: the project's part, material and programmer (new fields on the project's page), each
+  setup's program, machine, work offset, stock, workholding and pictures, its tools, and its
+  operations with the speeds and feeds they run at and their times. A JavaScript generator makes
+  the sheet; copy the built-in one in **Libraries > Setup Sheets** to make your own
+  ([docs/user/setup-sheets](docs/user/setup-sheets/README.md))
 - **Snippet Library: no intro text and no "For one machine or control" option** (#357). The
   dialog no longer opens with a paragraph of text. The checkbox is gone, along with the "(for one
   machine)" it added to names in the list and the note it put on an insert's page. Snippet files

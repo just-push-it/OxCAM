@@ -57,6 +57,8 @@ ocam_add_executable(oxcam-gui-test
         ToolFoldersCheck.hpp
         ProjectVariablesCheck.cpp
         ProjectVariablesCheck.hpp
+        SetupSheetCheck.cpp
+        SetupSheetCheck.hpp
         FormulaPlacesCheck.cpp
         FormulaPlacesCheck.hpp
         TreeRenameCheck.cpp
@@ -1370,6 +1372,13 @@ add_test(NAME gui.project_variables
 set_tests_properties(gui.project_variables PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "project variables check: all ok")
 file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/project_variables)
+# Setup sheets (#308): what the check does is in SetupSheetCheck.cpp.
+add_test(NAME gui.setup_sheet
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-setup_sheet
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --setup-sheet-test ${PROJECT_BINARY_DIR}/setup_sheet)
+set_tests_properties(gui.setup_sheet PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "setup sheet check: all ok")
 # Formulas in the model's position, an operation's orientation, an open contour's extends,
 # Place on machine and the workholding dialog (#345): what the check does is in
 # FormulaPlacesCheck.cpp.
