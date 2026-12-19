@@ -25,6 +25,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   loop inside that hole is an island machined again. Separate contours are separate areas, and
   both are machined. Before, a face's outline inside another loop, or loops on different models,
   were merged into one area. Loops that touch or cross are refused, and the message says where
+- **3D roughing: Direction Both** (#337). Beside Climb and Conventional, 3D roughing's
+  Direction has Both: the adaptive clearing runs a cut the other way where that saves a lift, so
+  the tool lifts less. The pass along the walls still climbs. The 2D and wrapped pockets keep
+  only Climb and Conventional, because their passes are closed loops and changing side would
+  save no lift there
 - **3D roughing: a Link feed** (#331). Moves at depth from one cut to the next that cut nothing
   run at the cutting preset's new **Link feed**, shown with the other feeds in the preset and in
   the operation's speeds and feeds. Those that cut keep the feed rate. At 0, 3D roughing refuses

@@ -107,6 +107,9 @@ ParamDef choice(std::string key, std::string label,
 
 const std::vector<std::pair<std::string, std::string>> kDirections{
     {"climb", "Climb"}, {"conventional", "Conventional"}};
+/// 3D roughing's: either side, trace by trace (DL-0127).
+const std::vector<std::pair<std::string, std::string>> kRoughDirections{
+    {"climb", "Climb"}, {"conventional", "Conventional"}, {"both", "Both"}};
 
 // Help texts several strategies share.
 const char* const kLeaveWalls = "Material left on the walls for a later finishing operation";
@@ -732,7 +735,7 @@ std::vector<StrategyInfo> buildStrategies() {
                             return kMinHelixRadiusShare * (toolDiameter(t) / 2.0);
                         }),
                "entry", {"helix", "ramp"}),
-          choice("direction", "Direction", kDirections, "climb", kDirection),
+          choice("direction", "Direction", kRoughDirections, "climb", kDirection),
           length("lead_radius", "Lead radius", 1.27, 0.0, 100.0,
                  "Radius of the arcs that bring the tool into each cut and take it out again, "
                  "tangent to the cut; smaller where one this size does not fit; 0 = none"),
