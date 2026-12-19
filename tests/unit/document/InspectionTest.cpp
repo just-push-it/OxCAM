@@ -192,6 +192,16 @@ TEST_CASE("tolerance forms give their limits, and a value passes inside them",
                          toMm(0.3935, LengthUnit::Inch)};
     centred.nominal = toMm(0.394, LengthUnit::Inch);
     CHECK(toleranceInForm(centred, ToleranceForm::Symmetric));
+    // A limit off by less than the judge's margin is still moved: no ± of it.
+    const Characteristic nearly = sized(10.0, {ToleranceForm::Limits, 0.0, 10.02, 9.9800000005});
+    CHECK_FALSE(toleranceInForm(nearly, ToleranceForm::Symmetric));
+    // A deviation from a huge nominal loses the limit to rounding: no deviations of it.
+    const Characteristic huge = sized(1e16, {ToleranceForm::Limits, 0.0, 2.0, 1.0});
+    CHECK_FALSE(toleranceInForm(huge, ToleranceForm::Deviations));
+    CHECK_FALSE(toleranceInForm(huge, ToleranceForm::Symmetric));
+    const Characteristic ten = sized(10.0, {ToleranceForm::Limits, 0.0, 12.0, 1.0});
+    REQUIRE(toleranceInForm(ten, ToleranceForm::Deviations));
+    CHECK(toleranceInForm(ten, ToleranceForm::Deviations)->lower == Approx(-9.0));
 }
 
 TEST_CASE("a part passes when every characteristic passes", "[document][inspection]") {
@@ -396,6 +406,40 @@ TEST_CASE("the inspection is saved in the project file", "[document][inspection]
     CHECK(projectFromJson(toJson(doc.project())).inspection == doc.project().inspection);
     CHECK(toJson(Project{}).contains("inspection") == false); // nothing written while empty
 
+    // A file whose plan and parts disagree, or with an id twice, does not load.
+    const Json good = toJson(doc.project().inspection);
+    const auto refusedLoad = [](const Json& j) {
+        try {
+            (void)inspectionFromJson(j);
+        } catch (const Error& e) {
+            return std::string(e.what());
+        }
+        return std::string();
+    };
+    CHECK(refusedLoad(good).empty());
+    Json twice = good;
+    twice["characteristics"].push_back(good["characteristics"][0]);
+    CHECK_THAT(refusedLoad(twice), ContainsSubstring("two characteristics"));
+    Json samePart = good;
+    samePart["parts"].push_back(good["parts"][0]);
+    CHECK_THAT(refusedLoad(samePart), ContainsSubstring("two items"));
+    Json noteValue = good;
+    noteValue["characteristics"][0]["type"] = "note";
+    CHECK_THAT(refusedLoad(noteValue), ContainsSubstring("is a note"));
+    Json stray = good;
+    stray["parts"][0]["values"][0]["characteristic"] = Uuid::generate().toString();
+    CHECK_THAT(refusedLoad(stray), ContainsSubstring("does not have"));
+    Json unmeasured = good;
+    unmeasured["parts"][0]["values"] = Json::array();
+    CHECK(refusedLoad(unmeasured).empty()); // not measured yet is fine
+    // A type or a form given empty is refused, not taken as the default.
+    Json emptyType = good;
+    emptyType["characteristics"][0]["type"] = "";
+    CHECK_THAT(refusedLoad(emptyType), ContainsSubstring("unknown measurement type"));
+    Json emptyForm = good;
+    emptyForm["characteristics"][0]["tolerance"]["form"] = "";
+    CHECK_THAT(refusedLoad(emptyForm), ContainsSubstring("unknown tolerance form"));
+
     // The CSV: a header, a row per characteristic per part, quoted where it must be.
     CHECK(inspectionCsv(doc.project()) ==
           "part,date,inspector,number,type,method,nominal,lower,upper,unit,measured,result\r\n"
@@ -403,7 +447,19 @@ TEST_CASE("the inspection is saved in the project file", "[document][inspection]
           "fail\r\n");
     Project inches = doc.project();
     inches.displayUnit = LengthUnit::Inch;
-    CHECK_THAT(inspectionCsv(inches), ContainsSubstring(",0.3937,0.39291,0.39567,in,0.39606,fail"));
+    CHECK_THAT(inspectionCsv(inches),
+               ContainsSubstring(",0.3937008,0.3929134,0.3956693,in,0.396063,fail"));
+    // More digits than shown: a value just past a limit reads past it.
+    Project past = doc.project();
+    past.inspection.parts.front().values.front().value = 10.05004;
+    CHECK_THAT(inspectionCsv(past), ContainsSubstring(",10.050,mm,10.05004,fail"));
+    // A text a spreadsheet would read as a formula is written as text.
+    past.inspection.parts.front().serial = "=HYPERLINK(\"x\")";
+    past.inspection.parts.front().inspector = "-AL";
+    past.inspection.characteristics.front().method = "@gauge";
+    const std::string formulas = inspectionCsv(past);
+    CHECK_THAT(formulas, ContainsSubstring("\"'=HYPERLINK(\"\"x\"\")\",2026-12-17,'-AL,1,"
+                                           "diameter,'@gauge,"));
 }
 
 TEST_CASE("the panel's inspection changes run as commands", "[document][inspection][edits]") {
@@ -441,6 +497,36 @@ TEST_CASE("the panel's inspection changes run as commands", "[document][inspecti
         rec.values.push_back({second, std::nullopt, false});
         p.inspection.parts.push_back(rec);
     });
+    // A type that takes the other kind of value drops the parts' values it does not take, as
+    // characteristic.set does.
+    both("Edit characteristic", [&](Project& p) {
+        for (Characteristic& c : p.inspection.characteristics) {
+            if (c.id == second) {
+                c.type = MeasurementType::Diameter;
+            }
+        }
+        dropUnfitValues(p.inspection, second);
+    });
+    CHECK(findValue(byCommands.project().inspection.parts.front(), second) == nullptr);
+    (void)cmd::run(
+        byCommands, "inspected_part.set",
+        Json{{"inspected_part", "1"},
+             {"fields",
+              {{"values",
+                {{{"characteristic",
+                   byCommands.project().inspection.characteristics.front().id.toString()},
+                  {"value", 10.0}},
+                 {{"characteristic", second.toString()}, {"value", 4.0}}}}}}});
+    byModify = byCommands.snapshot();
+    // And by command: characteristic.set takes them in the same undo step.
+    const Project beforeNote = byCommands.project();
+    (void)cmd::run(byCommands, "characteristic.set",
+                   Json{{"characteristic", second.toString()}, {"fields", {{"type", "note"}}}});
+    CHECK(findValue(byCommands.project().inspection.parts.front(), second) == nullptr);
+    byCommands.undo();
+    CHECK(byCommands.project() == beforeNote);
+    byCommands.redo();
+    byModify = byCommands.snapshot();
     // A characteristic deleted with its values, as characteristic.remove does.
     both("Delete characteristic", [&](Project& p) {
         std::erase_if(p.inspection.characteristics,

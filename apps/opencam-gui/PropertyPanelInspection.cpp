@@ -153,6 +153,8 @@ void PropertyPanel::buildInspection() {
         commit("Add characteristic",
                [&](Project& pr) { pr.inspection.characteristics.push_back(c); });
     });
+    add->setEnabled(document::nextCharacteristicNumber(inspection) <=
+                    document::mostCharacteristicNumber());
     auto* remove = new QPushButton(tr("Delete"));
     remove->setObjectName(QStringLiteral("inspectionDelete"));
     remove->setEnabled(inspectionRow_.has_value());
@@ -181,7 +183,8 @@ void PropertyPanel::buildInspection() {
         const Characteristic c = *shown;
         const Uuid id = c.id;
         emit featureHighlighted(c.features);
-        // One change of the characteristic, as one undo step.
+        // One change of the characteristic, as one undo step. The parts' values its type no
+        // longer takes go in the same step, as characteristic.set drops them.
         const auto edit = [this, id](const std::string& label,
                                      const std::function<void(Characteristic&)>& change) {
             commit(label, [&](Project& pr) {
@@ -190,6 +193,7 @@ void PropertyPanel::buildInspection() {
                         change(each);
                     }
                 }
+                document::dropUnfitValues(pr.inspection, id);
             });
         };
         // The features or the type changed: the nominal is the model's, where it gives one.
@@ -202,7 +206,7 @@ void PropertyPanel::buildInspection() {
 
         auto* number = new QSpinBox;
         number->setObjectName(QStringLiteral("inspectionNumber"));
-        number->setRange(1, 999999);
+        number->setRange(1, document::mostCharacteristicNumber());
         number->setValue(c.number);
         number->setKeyboardTracking(false);
         connect(number, &QSpinBox::valueChanged, this, [this, id](int value) {
@@ -254,8 +258,9 @@ void PropertyPanel::buildInspection() {
             const bool has = at < c.features.size();
             auto* pick = pickButton(pickId, has ? featureText(p, c.features[at]) : tr("Pick"));
             pick->setObjectName(pickId);
+            pick->setEnabled(at <= c.features.size()); // the second after the first
             connect(pick, &QPushButton::clicked, this, [this, pickId, edit, fromModel, at] {
-                withPick(pickId, std::nullopt, tr("Pick a face or an edge"),
+                withPick(pickId, std::nullopt, QString(),
                          [edit, fromModel, at](const document::ShapeRef& ref) {
                              edit("Pick feature", [&](Characteristic& changed) {
                                  if (at < changed.features.size()) {
@@ -292,15 +297,20 @@ void PropertyPanel::buildInspection() {
 
         if (!document::isNote(c.type)) {
             // A value of the characteristic: a length in the project's unit, or an angle.
-            const auto valueBox = [this, &c](const QString& name, double v, double lowest) {
+            // `wide`: a tolerance's value, which may lie past the nominal's range (a limit of
+            // 370 degrees about a nominal of 350).
+            const auto valueBox = [this, &c](const QString& name, double v, double lowest,
+                                             bool wide = false) {
+                const double most =
+                    document::isAngle(c.type) ? (wide ? 1e5 : 360.0) : (wide ? 1e7 : 100000.0);
                 UnitSpinBox* box = nullptr;
                 if (document::isAngle(c.type)) {
                     box = new UnitSpinBox(Quantity::Angle, degreeText());
                     box->setDecimals(4);
-                    box->setRange(lowest < 0 ? -360.0 : 0.0, 360.0);
+                    box->setRange(lowest < 0 ? -most : 0.0, most);
                     box->setValue(v);
                 } else {
-                    box = new LengthSpinBox(v, unit_, lowest < 0 ? -100000.0 : 0.0, 100000.0);
+                    box = new LengthSpinBox(v, unit_, lowest < 0 ? -most : 0.0, most);
                 }
                 box->setObjectName(name);
                 box->setKeyboardTracking(false);
@@ -348,7 +358,7 @@ void PropertyPanel::buildInspection() {
             const auto toleranceRow = [&](const QString& label, const QString& name, double v,
                                           double lowest,
                                           std::function<void(Characteristic&, double)> set) {
-                auto* box = valueBox(name, v, lowest);
+                auto* box = valueBox(name, v, lowest, true);
                 connect(box, &QDoubleSpinBox::valueChanged, this, [edit, box, read, set] {
                     const double typed = read(box);
                     edit("Edit tolerance", [&](Characteristic& changed) { set(changed, typed); });
@@ -432,7 +442,7 @@ void PropertyPanel::buildInspection() {
         } else if (!now.inspection.parts.empty()) {
             part.inspector = now.inspection.parts.back().inspector; // the last one's
         }
-        InspectionPartDialog dialog(now, part, this);
+        InspectionPartDialog dialog(now, part, partId.has_value(), this);
         if (dialog.exec() != QDialog::Accepted) {
             return;
         }

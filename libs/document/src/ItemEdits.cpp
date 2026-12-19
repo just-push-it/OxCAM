@@ -794,8 +794,19 @@ Json characteristicSet(Document& doc, const Json& args) {
     const Characteristic& was =
         findItem(characteristics(), doc.project(), args.at("characteristic"), command);
     const std::string key = was.id.toString();
+    const Uuid id = was.id;
+    const bool wasNote = isNote(was.type);
     const Json fields = characteristicFields(doc, args, &was, command);
-    return setItem(characteristics(), doc, Json{{"characteristic", key}, {"fields", fields}});
+    Json result =
+        setItem(characteristics(), doc, Json{{"characteristic", key}, {"fields", fields}});
+    // A type that takes the other kind of value (a note, a measured one) drops the parts'
+    // values it does not take, in the same step: a verdict never ignores a stored value.
+    const Characteristic* now = doc.project().inspection.findCharacteristic(id);
+    if (now && isNote(now->type) != wasNote) {
+        DocumentEditor::modify(doc, "Edit characteristic",
+                               [&](Project& p) { dropUnfitValues(p.inspection, id); });
+    }
+    return result;
 }
 Json characteristicRemove(Document& doc, const Json& args) {
     constexpr std::string_view command = "characteristic.remove";

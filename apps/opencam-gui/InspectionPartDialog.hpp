@@ -22,9 +22,10 @@ class InspectionPartDialog : public QDialog {
 
 public:
     /// `part` as recorded so far (a new one: no values); the plan is `project`'s, its lengths in
-    /// the project's display unit.
+    /// the project's display unit. `recorded`: a part already in the project, whose date stays as
+    /// it is (none included) unless it is changed; a new one is dated today.
     InspectionPartDialog(const document::Project& project, document::InspectedPart part,
-                         QWidget* parent = nullptr);
+                         bool recorded, QWidget* parent = nullptr);
 
     /// The part as the dialog has it now.
     document::InspectedPart part() const;
@@ -42,6 +43,7 @@ private:
     std::vector<document::Characteristic> plan_; ///< By number.
     QLineEdit* serial_ = nullptr;
     QDateEdit* date_ = nullptr;
+    bool dateChanged_ = false; ///< The date was changed in the dialog.
     QLineEdit* inspector_ = nullptr;
     QTableWidget* table_ = nullptr;
 };

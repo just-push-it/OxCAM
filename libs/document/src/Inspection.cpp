@@ -42,9 +42,11 @@ constexpr std::array<std::pair<ToleranceForm, std::string_view>, 3> kForms{{
 
 /// The margin a value may be past a limit and still pass: rounding of a value typed in inches.
 constexpr double kJudgeMargin = 1e-9;
-/// A zone whose deviations differ by less than this is centred on its nominal (rounding of
-/// values typed in inches).
-constexpr double kCentred = 1e-9;
+/// Limits closer than this are the same limit (rounding of values typed in inches, of a
+/// deviation added to its nominal): below what judge() tells apart (kJudgeMargin).
+constexpr double kSameLimit = 1e-12;
+/// A characteristic's highest number, as the file form takes it.
+constexpr int kMostNumber = 1000000;
 /// Two directions closer than this (their cross product) are parallel.
 constexpr double kParallel = 1e-6;
 
@@ -266,6 +268,24 @@ Uuid uuid(const Json& j, const char* key) {
 }
 
 /// A CSV field (RFC 4180): quoted when it holds a comma, a quote or a line break.
+/// A text a spreadsheet would read as a formula (=, +, -, @, a tab or a return first) with a
+/// ' before it, which spreadsheets take as "text" (DL-0124).
+std::string csvText(const std::string& text) {
+    if (!text.empty() &&
+        std::string_view("=+-@\t\r").find(text.front()) != std::string_view::npos) {
+        return "'" + text;
+    }
+    return text;
+}
+
+/// A value in the CSV: more digits than shown, so a value just past a limit reads past it.
+std::string csvNumber(MeasurementType type, double value, LengthUnit unit) {
+    if (isAngle(type)) {
+        return trimmed(value, 6, 2);
+    }
+    return unit == LengthUnit::Inch ? trimmed(fromMm(value, unit), 7, 4) : trimmed(value, 6, 3);
+}
+
 std::string csvField(const std::string& field) {
     if (field.find_first_of(",\"\r\n") == std::string::npos) {
         return field;
@@ -365,16 +385,10 @@ std::optional<CharacteristicTolerance> toleranceInForm(const Characteristic& c,
     CharacteristicTolerance t;
     t.form = form;
     switch (form) {
-    case ToleranceForm::Symmetric: {
-        // Only a zone centred on the nominal is a ±: another would widen or narrow it.
-        const double above = limits.upper - c.nominal;
-        const double below = c.nominal - limits.lower;
-        if (above < 0.0 || std::abs(above - below) > kCentred) {
-            return std::nullopt;
-        }
-        t.plus = above;
+    case ToleranceForm::Symmetric:
+        // A zone centred on the nominal; another is caught below, as a ± would widen or narrow it.
+        t.plus = std::max(0.0, limits.upper - c.nominal);
         break;
-    }
     case ToleranceForm::Deviations:
         t.upper = limits.upper - c.nominal;
         t.lower = limits.lower - c.nominal;
@@ -383,6 +397,15 @@ std::optional<CharacteristicTolerance> toleranceInForm(const Characteristic& c,
         t.upper = limits.upper;
         t.lower = limits.lower;
         break;
+    }
+    // The same zone or none: a limit moved (a zone off the nominal as a ±, or rounding of a
+    // deviation from a large nominal) would change which values pass.
+    Characteristic converted = c;
+    converted.tolerance = t;
+    const ToleranceLimits now = toleranceLimits(converted);
+    if (std::abs(now.lower - limits.lower) > kSameLimit ||
+        std::abs(now.upper - limits.upper) > kSameLimit) {
+        return std::nullopt;
     }
     return t;
 }
@@ -419,6 +442,24 @@ const MeasuredValue* findValue(const InspectedPart& part, const Uuid& characteri
     const auto it = std::find_if(part.values.begin(), part.values.end(),
                                  [&](const auto& v) { return v.characteristic == characteristic; });
     return it == part.values.end() ? nullptr : &*it;
+}
+
+void dropUnfitValues(Inspection& inspection, const Uuid& characteristic) {
+    const Characteristic* c = inspection.findCharacteristic(characteristic);
+    if (!c) {
+        return;
+    }
+    const bool note = isNote(c->type);
+    for (InspectedPart& part : inspection.parts) {
+        std::erase_if(part.values, [&](const MeasuredValue& v) {
+            return v.characteristic == characteristic &&
+                   (note ? v.value.has_value() : v.accepted.has_value());
+        });
+    }
+}
+
+int mostCharacteristicNumber() noexcept {
+    return kMostNumber;
 }
 
 int nextCharacteristicNumber(const Inspection& inspection) noexcept {
@@ -560,13 +601,14 @@ Characteristic characteristicFromJson(const Json& j) {
     c.id = uuid(j, "id");
     if (j.contains("number")) {
         if (!j.at("number").is_number_integer() || j.at("number").get<long long>() < 1 ||
-            j.at("number").get<long long>() > 1000000) {
+            j.at("number").get<long long>() > kMostNumber) {
             invalid("a characteristic's number is a whole number from 1");
         }
         c.number = j.at("number").get<int>();
     }
-    const std::string type = text(j, "type");
-    const auto parsed = parseMeasurementType(type.empty() ? "diameter" : type);
+    // Diameter when it is not given; an empty or unknown name is refused.
+    const std::string type = j.contains("type") ? text(j, "type") : std::string("diameter");
+    const auto parsed = parseMeasurementType(type);
     if (!parsed) {
         invalid(fmt::format("unknown measurement type '{}' (diameter, radius, distance, depth, "
                             "angle, position, flatness or note)",
@@ -596,8 +638,8 @@ Characteristic characteristicFromJson(const Json& j) {
             invalid("'tolerance' is an object");
         }
         onlyKeys(t, {"form", "plus", "upper", "lower"}, "a tolerance");
-        const std::string form = text(t, "form");
-        const auto f = parseToleranceForm(form.empty() ? "symmetric" : form);
+        const std::string form = t.contains("form") ? text(t, "form") : std::string("symmetric");
+        const auto f = parseToleranceForm(form);
         if (!f) {
             invalid(
                 fmt::format("unknown tolerance form '{}' (symmetric, deviations or limits)", form));
@@ -707,6 +749,22 @@ Inspection inspectionFromJson(const Json& j) {
     for (const Json& p : j.value("parts", Json::array())) {
         inspection.parts.push_back(inspectedPartFromJson(p));
     }
+    // One of each id, and every part's values fit the plan: a verdict never reads a value the
+    // plan does not take, or one of two (a value missing is fine: not measured yet).
+    std::set<Uuid> ids;
+    for (const Characteristic& c : inspection.characteristics) {
+        if (!ids.insert(c.id).second) {
+            invalid(fmt::format("two characteristics have the id {}", c.id.toString()));
+        }
+    }
+    for (const InspectedPart& part : inspection.parts) {
+        if (!ids.insert(part.id).second) {
+            invalid(fmt::format("two items have the id {}", part.id.toString()));
+        }
+        if (const std::string problem = partProblem(inspection, part); !problem.empty()) {
+            invalid(fmt::format("part '{}': {}", part.serial, problem));
+        }
+    }
     return inspection;
 }
 
@@ -743,7 +801,7 @@ std::string inspectionCsv(const Project& project) {
             const MeasuredValue* v = findValue(part, c->id);
             std::string measured;
             if (v && v->value) {
-                measured = valueText(c->type, *v->value, unit);
+                measured = csvNumber(c->type, *v->value, unit);
             }
             std::string nominal;
             std::string lower;
@@ -751,18 +809,18 @@ std::string inspectionCsv(const Project& project) {
             std::string unitText;
             if (!isNote(c->type)) {
                 const ToleranceLimits limits = toleranceLimits(*c);
-                nominal = valueText(c->type, c->nominal, unit);
-                lower = valueText(c->type, limits.lower, unit);
-                upper = valueText(c->type, limits.upper, unit);
+                nominal = csvNumber(c->type, c->nominal, unit);
+                lower = csvNumber(c->type, limits.lower, unit);
+                upper = csvNumber(c->type, limits.upper, unit);
                 unitText = unitName(c->type, unit);
             }
             const Verdict verdict = judge(*c, v);
-            const std::vector<std::string> fields{part.serial,
+            const std::vector<std::string> fields{csvText(part.serial),
                                                   part.date,
-                                                  part.inspector,
+                                                  csvText(part.inspector),
                                                   std::to_string(c->number),
                                                   std::string(toString(c->type)),
-                                                  c->method,
+                                                  csvText(c->method),
                                                   nominal,
                                                   lower,
                                                   upper,

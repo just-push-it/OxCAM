@@ -313,14 +313,14 @@ int checkInspections(MainWindow& window, const QString& screenshots) {
         measured.setModified(true);
         ok(dialog);
         stayed = dialog.isVisible();
-        measured.setText(QStringLiteral("16.25"));
+        measured.setText(QStringLiteral("16.250")); // 16250 to a parser that groups
         measured.setModified(true);
         ok(dialog);
     });
     QLocale::setDefault(was);
     expect(stayed, "OK with a measurement that is not a number keeps the dialog open");
     expect(firstValue() && std::abs(*firstValue() - 16.25) < 1e-12,
-           "16.25 is 16.25 in a German locale, not 1625");
+           "16.250 is 16.25 in a German locale, not 16250");
 
     // The exports.
     QTemporaryDir dir;

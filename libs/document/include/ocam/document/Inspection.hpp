@@ -46,8 +46,8 @@ struct ToleranceLimits {
     double upper = 0.0;
 };
 ToleranceLimits toleranceLimits(const Characteristic& c) noexcept;
-/// The characteristic's tolerance given in `form`, with the same limits; none as a ± (Symmetric)
-/// when the zone is not centred on the nominal.
+/// The characteristic's tolerance given in `form`, with the same limits; none when `form` cannot
+/// give them (a ± of a zone not centred on the nominal, a deviation lost to rounding).
 std::optional<CharacteristicTolerance> toleranceInForm(const Characteristic& c,
                                                        ToleranceForm form) noexcept;
 
@@ -61,6 +61,11 @@ Verdict judgePart(const Inspection& inspection, const InspectedPart& part) noexc
 const MeasuredValue* findValue(const InspectedPart& part, const Uuid& characteristic) noexcept;
 
 /// The number a new characteristic takes: one past the highest.
+/// Drops the parts' values for `characteristic` that its type does not take (a number for a
+/// note, accepted or not for a measured one), as a type change does in the same edit.
+void dropUnfitValues(Inspection& inspection, const Uuid& characteristic);
+/// The highest number a characteristic may have.
+int mostCharacteristicNumber() noexcept;
 int nextCharacteristicNumber(const Inspection& inspection) noexcept;
 /// The characteristics by number, those with the same number in the plan's order.
 std::vector<const Characteristic*> characteristicsByNumber(const Inspection& inspection);

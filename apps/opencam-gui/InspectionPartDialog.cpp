@@ -65,7 +65,8 @@ QTableWidgetItem* fixedItem(const QString& text, bool right = false) {
 } // namespace
 
 InspectionPartDialog::InspectionPartDialog(const document::Project& project,
-                                           document::InspectedPart part, QWidget* parent)
+                                           document::InspectedPart part, bool recorded,
+                                           QWidget* parent)
     : QDialog(parent), part_(std::move(part)), unit_(project.displayUnit) {
     setWindowTitle(tr("Record Part"));
     setObjectName(QStringLiteral("inspectionPartDialog"));
@@ -84,6 +85,9 @@ InspectionPartDialog::InspectionPartDialog(const document::Project& project,
     date_->setDisplayFormat(QStringLiteral("yyyy-MM-dd"));
     const QDate date = QDate::fromString(qs(part_.date), Qt::ISODate);
     date_->setDate(date.isValid() ? date : QDate::currentDate());
+    // A recorded part without a date keeps none unless the date is changed here.
+    dateChanged_ = !recorded;
+    connect(date_, &QDateEdit::dateChanged, this, [this] { dateChanged_ = true; });
     form->addRow(tr("Date"), date_);
     inspector_ = new QLineEdit(qs(part_.inspector));
     inspector_->setObjectName(QStringLiteral("inspectionInspector"));
@@ -199,7 +203,9 @@ void InspectionPartDialog::acceptIfNumbers() {
 document::InspectedPart InspectionPartDialog::part() const {
     document::InspectedPart part = part_;
     part.serial = serial_->text().trimmed().toStdString();
-    part.date = date_->date().toString(Qt::ISODate).toStdString();
+    if (dateChanged_ || !part_.date.empty()) {
+        part.date = date_->date().toString(Qt::ISODate).toStdString();
+    }
     part.inspector = inspector_->text().trimmed().toStdString();
     // The plan's values as typed; a value for a characteristic no longer in it is not kept.
     part.values.clear();
