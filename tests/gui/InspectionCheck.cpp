@@ -211,10 +211,13 @@ int checkInspections(MainWindow& window, const QString& screenshots) {
     bool judged = false;
     bool filled = false;
     auto fill = std::make_shared<std::function<void()>>();
-    *fill = [&, fill] {
+    // A weak pointer: the function holding itself would never be freed.
+    *fill = [&, weak = std::weak_ptr(fill)] {
         auto* dialog = qobject_cast<InspectionPartDialog*>(QApplication::activeModalWidget());
         if (!dialog) {
-            QTimer::singleShot(50, *fill);
+            if (const auto again = weak.lock()) {
+                QTimer::singleShot(50, *again);
+            }
             return;
         }
         auto* serial = dialog->findChild<QLineEdit*>(QStringLiteral("inspectionSerial"));
@@ -275,10 +278,12 @@ int checkInspections(MainWindow& window, const QString& screenshots) {
     const auto editPart = [&](const std::function<void(InspectionPartDialog&, QLineEdit&)>& act) {
         bool opened = false;
         auto step = std::make_shared<std::function<void()>>();
-        *step = [&, step] {
+        *step = [&, weak = std::weak_ptr(step)] {
             auto* dialog = qobject_cast<InspectionPartDialog*>(QApplication::activeModalWidget());
             if (!dialog) {
-                QTimer::singleShot(50, *step);
+                if (const auto again = weak.lock()) {
+                    QTimer::singleShot(50, *again);
+                }
                 return;
             }
             opened = true;
