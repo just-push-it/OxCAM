@@ -41,7 +41,8 @@ struct WindowShape {
 };
 
 /// What a window has selected: an item of its project tree ("project", "model", "tool", "setup",
-/// "operation" or "folder" with its id) and faces, edges and vertices in its 3D view.
+/// "operation" or "folder" with its id, or "inspection") and faces, edges and vertices in its 3D
+/// view.
 struct WindowSelection {
     std::string kind; ///< Empty: nothing in the tree.
     Uuid id;          ///< The current item.

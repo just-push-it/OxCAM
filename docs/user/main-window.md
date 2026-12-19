@@ -250,7 +250,7 @@ on the part under a roughed block.
 
 The **Toolpath Display** buttons on the toolbar (**All**, **Selected**, **Hidden**) do the same.
 The colours of rapids, cutting moves, plunges, ramps, leads, links and probe moves are set in
-**Edit > Preferences > Colors**.
+**Edit > Preferences > Colours**.
 
 ### Toolpath data
 
@@ -538,7 +538,7 @@ same key, say ++t++, and it toggles the toolpaths on and off.
 | **Keyboard Shortcuts** | The key of every command. |
 | **Toolbar** | The commands in the toolbar's **Pinned** section. |
 | **Operation Defaults** | The values new operations of each type start with. |
-| **Colors** | The colours of the 3D view. |
+| **Colours** | The colours of the 3D view. |
 
 [Preferences](preferences.md) describes each of them.
 

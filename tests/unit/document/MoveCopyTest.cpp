@@ -184,6 +184,26 @@ TEST_CASE("an operation moved to another setup is never computed in a frame it w
         CHECK((f.op("C").orientation->zAxis - Vec3(0, 0, 1)).norm() < 1e-9);
         CHECK((f.op("C").orientation->xAxis - Vec3(1, 0, 0)).norm() < 1e-9);
     }
+    SECTION("a turned tool orientation loses its turns' formulas: they gave them in the other "
+            "WCS") {
+        ::ocam::test::edit(f.doc).modify("turn", [&](Project& p) {
+            Setup& s = *p.findSetup(f.setup("Op 2").id);
+            s.wcs.zAxis = Vec3(1, 0, 0);
+            s.wcs.xAxis = Vec3(0, 1, 0);
+            p.findOperation(f.op("C").id)->orientation =
+                ToolOrientation::fromAngles({degToRad(30.0), 0.0, 0.0});
+        });
+        (void)cmd::run(f.doc, "operation.set",
+                       Json{{"operation", "C"}, {"formulas", {{"orientation.tilt", "30"}}}});
+        REQUIRE(f.op("C").formulas.contains("orientation.tilt"));
+        const Vec3 before = f.op("C").orientation->zAxis;
+        const Mat3 turn = f.setup("Op 2").wcs.toParent().linear().transpose() *
+                          f.setup("Op 1").wcs.toParent().linear();
+        (void)cmd::run(f.doc, "operation.move",
+                       Json{{"operation", "C"}, {"setup", "Op 2"}, {"index", 0}});
+        CHECK_FALSE(f.op("C").formulas.contains("orientation.tilt"));
+        CHECK((f.op("C").orientation->zAxis - turn * before).norm() < 1e-9);
+    }
     SECTION("a setup that does not hold the model its geometry is on: turned off") {
         (void)cmd::run(f.doc, "setup.add", Json{{"name", "Empty"}, {"model", ""}});
         const Json r = cmd::run(f.doc, "operation.move",

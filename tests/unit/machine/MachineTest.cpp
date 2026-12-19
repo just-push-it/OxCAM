@@ -402,3 +402,61 @@ TEST_CASE("a machine's coolants: basic coolants and custom groups", "[machine][c
     wrong["coolant"]["basic"] = Json::array({"off"});
     CHECK_THROWS_AS(machineFromJson(wrong), Error);
 }
+
+TEST_CASE("a continuous rotary axis, and limits of +-9999 read as one (#328)",
+          "[machine][rotary]") {
+    // The built-in machines say it.
+    const Axis* a = genericMill4A().axis("A");
+    REQUIRE(a);
+    CHECK(a->continuous);
+    CHECK(genericMill4A().validate().empty());
+    const Json doc = toJson(genericMill4A());
+    CHECK(doc.at("version") == kMachineVersion);
+    CHECK(doc.at("axes").at(3) == Json{{"name", "A"}, {"continuous", true}, {"max_rate", 18000.0}});
+    CHECK(machineFromJson(doc) == genericMill4A());
+
+    // Version 19 files (frozen): +-9999 becomes continuous, other limits stay.
+    const auto frozen = [](const char* name) {
+        return std::filesystem::path(OCAM_SOURCE_DIR) / "tests/unit/machine/data" / name;
+    };
+    const Machine endless = loadMachine(frozen("machine-v19-four-axis-continuous.json"));
+    REQUIRE(endless.axis("A"));
+    CHECK(endless.axis("A")->continuous);
+    CHECK_FALSE(endless.axis("X")->continuous);
+    CHECK(endless.axis("X")->min == -400.0);
+    CHECK(endless.validate().empty());
+    const Machine limited = loadMachine(frozen("machine-v19-four-axis-limited.json"));
+    REQUIRE(limited.axis("A"));
+    CHECK_FALSE(limited.axis("A")->continuous);
+    CHECK(limited.axis("A")->min == -180.0);
+    CHECK(limited.axis("A")->max == 180.0);
+    CHECK(toJson(limited).at("axes").at(3) ==
+          Json{{"name", "A"}, {"min", -180.0}, {"max", 180.0}, {"max_rate", 18000.0}});
+
+    // Limits with it, or without it, are refused; a linear axis does not turn.
+    Json both = doc;
+    both["axes"][3]["min"] = -180;
+    CHECK_THROWS_AS(machineFromJson(both), Error);
+    Json neither = doc;
+    neither["axes"][3].erase("continuous");
+    CHECK_THROWS_AS(machineFromJson(neither), Error);
+    Json linearDoc = doc;
+    linearDoc["axes"][0] = Json{{"name", "X"}, {"continuous", true}};
+    CHECK_THROWS_AS(machineFromJson(linearDoc), Error);
+    // An axis that is not an object, in an older file, is the schema's to refuse.
+    Json broken = doc;
+    broken["version"] = 19;
+    broken["axes"][1] = nullptr;
+    CHECK_THROWS_AS(machineFromJson(broken), Error);
+    broken["axes"][1] = Json{{"name", 42}, {"min", -9999}, {"max", 9999}};
+    CHECK_THROWS_AS(machineFromJson(broken), Error);
+    Machine linear = genericMill4A();
+    linear.axes.front().continuous = true;
+    CHECK_THAT(linear.validate().front(),
+               Catch::Matchers::ContainsSubstring("X axis cannot be continuous"));
+
+    // Within: anything for a continuous axis, the limits otherwise.
+    CHECK(a->within(1e6));
+    CHECK(limited.axis("A")->within(180.0));
+    CHECK_FALSE(limited.axis("A")->within(180.1));
+}

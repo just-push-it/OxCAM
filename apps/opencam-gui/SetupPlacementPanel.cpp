@@ -3,10 +3,12 @@
 
 #include "SetupPlacementPanel.hpp"
 
+#include "FieldFormulas.hpp"
 #include "OcctView.hpp"
 #include "Units.hpp"
 
 #include <ocam/cad/Tessellation.hpp>
+#include <ocam/document/Formulas.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/MachineImport.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -46,6 +48,20 @@ constexpr std::uint32_t kFixtureColour = 0x6B809E;
 
 using document::MountPoint;
 
+constexpr const char* kAxisKeys[] = {"x", "y", "z"};
+
+/// The formula keys of a placement's offset and rotation along axis `k`.
+std::string offsetKey(std::size_t k) {
+    return std::string("placement_offset_") + kAxisKeys[k];
+}
+std::string rotationKey(std::size_t k) {
+    return std::string("placement_rotation_") + kAxisKeys[k];
+}
+
+bool placementKey(const std::string& key) {
+    return key.starts_with("placement_offset_") || key.starts_with("placement_rotation_");
+}
+
 /// `axis` (either sense) pointing out of `part`'s body at `point` (model frame at machine zero):
 /// away from the centre of its box, a faceplate's face standing out of the rotary head.
 Vec3 outOfPart(const machine::ModelPart& part, const Vec3& point, const Vec3& axis) {
@@ -81,7 +97,14 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
     machine_ = document::machineFor(project, setup_);
     model_ = machine::effectiveModel(machine_);
     placement_ = setup_.placement;
-    shown_ = placement_;
+    if (placement_) {
+        for (const auto& [key, formula] : setup_.formulas) {
+            if (placementKey(key)) {
+                formulas_[key] = formula;
+            }
+        }
+    }
+    shown_ = edited();
 
     // The machine at machine zero (STEP parts as their exact geometry), then the work in the
     // WCS (the part, fixtures and workholding exact, the stock as its mesh).
@@ -261,7 +284,7 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
         offset_[k]->setToolTip(tr("Moves the work along the machine's %1 axis from where it is "
                                   "mounted")
                                    .arg(QLatin1String(axisNames[k])));
-        connect(offset_[k], &LengthSpinBox::mmChanged, this, &SetupPlacementPanel::fieldsEdited);
+        connect(offset_[k], &LengthSpinBox::mmChanged, this, [this, k] { fieldEdited(false, k); });
         form->addRow(QLatin1String(axisNames[k]), offset_[k]);
     }
     form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Rotation"))));
@@ -274,7 +297,7 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
                                     "on what it is mounted on (Z: spins it on the face)")
                                      .arg(QLatin1String(axisNames[k])));
         connect(rotation_[k], &QDoubleSpinBox::valueChanged, this,
-                &SetupPlacementPanel::fieldsEdited);
+                [this, k] { fieldEdited(true, k); });
         form->addRow(QLatin1String(axisNames[k]), rotation_[k]);
     }
     layout->addLayout(form);
@@ -327,6 +350,8 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
     connect(cancel, &QPushButton::clicked, this, [this] { emit finished(false); });
     connect(useDefault, &QPushButton::clicked, this, [this] {
         placement_.reset();
+        formulas_.clear(); // no fields of its own
+        newVariables_.clear();
         refresh();
     });
     connect(mountPoint_, &QComboBox::currentIndexChanged, this,
@@ -399,43 +424,128 @@ Vec3 SetupPlacementPanel::upOnMachine(const document::SetupPlacement& p) const {
     return document::placementTurn(p) * workUp_;
 }
 
-void SetupPlacementPanel::undo() {
-    if (undo_.empty()) {
-        return;
-    }
-    redo_.push_back(placement_);
-    placement_ = undo_.back();
-    undo_.pop_back();
+void SetupPlacementPanel::restore(Edited e) {
+    placement_ = std::move(e.placement);
+    formulas_ = std::move(e.formulas);
+    newVariables_ = std::move(e.newVariables);
     dragStart_.reset();
     restoring_ = true;
     refresh();
     restoring_ = false;
     emit historyChanged();
+}
+
+void SetupPlacementPanel::undo() {
+    if (undo_.empty()) {
+        return;
+    }
+    redo_.push_back(edited());
+    Edited back = std::move(undo_.back());
+    undo_.pop_back();
+    restore(std::move(back));
 }
 
 void SetupPlacementPanel::redo() {
     if (redo_.empty()) {
         return;
     }
-    undo_.push_back(placement_);
-    placement_ = redo_.back();
+    undo_.push_back(edited());
+    Edited forward = std::move(redo_.back());
     redo_.pop_back();
-    dragStart_.reset();
-    restoring_ = true;
+    restore(std::move(forward));
+}
+
+void SetupPlacementPanel::evaluateFormulas() {
+    formulaProblems_.clear();
+    if (formulas_.empty() || !placement_) {
+        return;
+    }
+    // The project as Done would make it: the setup as edited, the variables asked for made.
+    document::Project project = doc_->project();
+    try {
+        makeVariables(project, newVariables_);
+    } catch (const Error&) {
+        // One made since it asked: the project's is the one read.
+    }
+    document::Setup s = setup_;
+    s.placement = placement_;
+    std::erase_if(s.formulas, [](const auto& f) { return placementKey(f.first); });
+    s.formulas.insert(formulas_.begin(), formulas_.end());
+    if (document::Setup* in = project.findSetup(s.id)) {
+        *in = s;
+    }
+    const std::vector<tooling::FormulaProblem> problems =
+        document::applySetupFormulas(project, s, document::formulaGeometry(*doc_));
+    for (const auto& [key, formula] : formulas_) {
+        if (const QString problem = formulaProblemOf(problems, key); !problem.isEmpty()) {
+            formulaProblems_[key] = problem;
+        }
+    }
+    if (s.placement) {
+        placement_->offset = s.placement->offset;
+        placement_->rotation = s.placement->rotation;
+    }
+}
+
+void SetupPlacementPanel::formulaEntered(const std::string& key,
+                                         const std::optional<std::string>& formula,
+                                         const FieldFormula::NewVariables& variables) {
+    if (formula) {
+        if (!placement_) {
+            placement_ = current(); // a placement of its own, as a value typed makes it
+        }
+        formulas_[key] = *formula;
+    } else {
+        formulas_.erase(key);
+    }
+    newVariables_.insert(newVariables_.end(), variables.begin(), variables.end());
     refresh();
-    restoring_ = false;
-    emit historyChanged();
+}
+
+void SetupPlacementPanel::enableFormulaFields() {
+    const auto doc = [this] {
+        return doc_;
+    };
+    // The setup's variables, the placement's as edited among them.
+    const auto variables = [this]() -> std::vector<tooling::FormulaVariable> {
+        document::Project project = doc_->project();
+        document::Setup s = setup_;
+        s.placement = placement_ ? placement_ : std::optional(current());
+        if (document::Setup* in = project.findSetup(s.id)) {
+            *in = s;
+        }
+        return document::setupVariables(project, s, document::formulaGeometry(*doc_));
+    };
+    for (std::size_t k = 0; k < 3; ++k) {
+        const std::array<std::pair<UnitSpinBox*, std::string>, 2> fields{
+            {{offset_[k], offsetKey(k)}, {rotation_[k], rotationKey(k)}}};
+        for (const auto& field : fields) {
+            UnitSpinBox* box = field.first;
+            const std::string key = field.second;
+            const auto formula = formulas_.find(key);
+            const auto problem = formulaProblems_.find(key);
+            box->enableFormulas(editorFormulaField(
+                doc, unit_, formula == formulas_.end() ? nullptr : &formula->second,
+                problem == formulaProblems_.end() ? QString() : problem->second, variables,
+                [this, key](const std::optional<std::string>& f,
+                            const FieldFormula::NewVariables& made) {
+                    formulaEntered(key, f, made);
+                }));
+        }
+    }
 }
 
 void SetupPlacementPanel::refresh() {
+    // The values the formulas give with the placement as it now is.
+    evaluateFormulas();
     // A change since last shown is an undo step; a drag is one step, once let go.
-    if (!restoring_ && !dragStart_ && placement_ != shown_) {
+    if (!restoring_ && !dragStart_ && edited() != shown_) {
         undo_.push_back(shown_);
         redo_.clear();
         emit historyChanged();
     }
     if (!dragStart_) {
-        shown_ = placement_;
+        shown_ = edited();
     }
     loading_ = true;
     const document::SetupPlacement p = current();
@@ -443,6 +553,7 @@ void SetupPlacementPanel::refresh() {
         offset_[k]->setMm(p.offset[static_cast<int>(k)]);
         rotation_[k]->setValue(p.rotation[static_cast<int>(k)]);
     }
+    enableFormulaFields();
     boxLevel_->setCurrentIndex(std::max(0, boxLevel_->findData(std::clamp(p.mountBox[2], 0, 2))));
     for (std::size_t k = 0; k < boxGrid_.size(); ++k) {
         boxGrid_[k]->setChecked(static_cast<int>(k) == p.mountBox[0] + 3 * p.mountBox[1]);
@@ -473,14 +584,19 @@ void SetupPlacementPanel::refresh() {
     updateScene();
 }
 
-void SetupPlacementPanel::fieldsEdited() {
+void SetupPlacementPanel::fieldEdited(bool rotation, std::size_t axis) {
     if (loading_) {
         return;
     }
+    // The field typed in alone: the others keep their formulas and their values unrounded.
     document::SetupPlacement p = current();
-    for (std::size_t k = 0; k < 3; ++k) {
-        p.offset[static_cast<int>(k)] = offset_[k]->mm();
-        p.rotation[static_cast<int>(k)] = rotation_[k]->value();
+    const int a = static_cast<int>(axis);
+    if (rotation) {
+        p.rotation[a] = rotation_[axis]->value();
+        formulas_.erase(rotationKey(axis)); // a value typed replaces its formula
+    } else {
+        p.offset[a] = offset_[axis]->mm();
+        formulas_.erase(offsetKey(axis));
     }
     placement_ = p;
     refresh();
@@ -554,6 +670,16 @@ void SetupPlacementPanel::handleDragged(const Transform3& move, bool finished) {
         p.offset[k] = std::round(p.offset[k] / step) * step;
         if (std::abs(p.rotation[k]) < 1e-9) {
             p.rotation[k] = 0.0;
+        }
+    }
+    // A value dragged to replaces its field's formula, as a value typed does.
+    for (std::size_t k = 0; k < 3; ++k) {
+        const int a = static_cast<int>(k);
+        if (std::abs(p.offset[a] - dragStart_->offset[a]) > 1e-12) {
+            formulas_.erase(offsetKey(k));
+        }
+        if (std::abs(p.rotation[a] - dragStart_->rotation[a]) > 1e-12) {
+            formulas_.erase(rotationKey(k));
         }
     }
     placement_ = p;

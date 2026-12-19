@@ -1028,6 +1028,81 @@ TEST_CASE("constant-engagement clearing: a set engagement angle keeps off the po
     }
 }
 
+TEST_CASE("constant-engagement clearing: the direction Both",
+          "[strategies][clearing][engagement]") {
+    // Each trace on its side, changing side to save a lift (DL-0127): held to the limit as one
+    // side is, nothing left within reach, and over the scenarios less time and fewer lifts than
+    // climbing alone. (One scenario can come out a little either way: a trace taken on the other
+    // side changes the material the next ones meet.)
+    double climbTime = 0.0;
+    double bothTime = 0.0;
+    int climbLifts = 0;
+    int bothLifts = 0;
+    for (const Scenario& s : scenarios()) {
+        INFO(s.name);
+        const double limit =
+            engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
+        const Run climb = run(s);
+        Options o;
+        o.tweak = [](ZLevelRoughParams& p) {
+            p.direction = CutDirection::Both;
+        };
+        o.tag = "both";
+        const Run both = runWith(s, o);
+        print(s, "climb", climb, limit);
+        print(s, "both", both, limit);
+        INFO("warnings: " << (both.tp.warnings.empty() ? "" : both.tp.warnings.front()));
+        INFO("largest at " << both.m.at.transpose());
+        CHECK(both.m.largest <= limit + degToRad(3.0));
+        CHECK(both.m.overLength < 1.0);
+        CHECK(both.m.reachLeft < 2.0);
+        climbTime += climb.m.time;
+        bothTime += both.m.time;
+        climbLifts += climb.m.lifts;
+        bothLifts += both.m.lifts;
+        // Beside the side of the stock, the traces end in the air: turning there instead of
+        // lifting back to the start of the next took 28 lifts to 4.
+        if (s.name.find("near the side") != std::string::npos) {
+            CHECK(both.m.lifts < climb.m.lifts / 2);
+        }
+    }
+    std::printf("over the scenarios: climb %.1f s, %d lifts; both %.1f s, %d lifts\n", climbTime,
+                climbLifts, bothTime, bothLifts);
+    CHECK(bothTime < climbTime);
+    CHECK(bothLifts < climbLifts);
+}
+
+TEST_CASE("constant-engagement clearing: the direction Both under a smallest path radius",
+          "[strategies][clearing][engagement]") {
+    // Both changes a trace's side; under a smallest path radius (#332) the start it takes is
+    // checked and reached on that side's own entry, and nothing turns tighter than R (#337).
+    const std::vector<Scenario> all = scenarios();
+    for (const char* name : {"L boss", "star boss", "square pocket", "pocket round an island"}) {
+        const Scenario& s = scenario(all, name);
+        const double limit =
+            engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
+        DYNAMIC_SECTION(name) {
+            const double radius = 1.0;
+            Options o;
+            o.tweak = [&](ZLevelRoughParams& p) {
+                p.direction = CutDirection::Both;
+                p.minPathRadius = radius;
+            };
+            o.tag = "both_radius1";
+            const Run r = runWith(s, o);
+            print(s, o.tag, r, limit);
+            Vec2 where = Vec2::Zero();
+            const double tightest = tightestTurn(r.tp, where);
+            INFO("tightest " << tightest << " at " << where.transpose());
+            // (The arcs are fitted to points: a few hundredths under.)
+            CHECK(tightest >= 0.97 * radius);
+            CHECK(r.m.largest <= limit + degToRad(3.0));
+            CHECK(r.m.overLength < 1.0);
+            CHECK(r.m.reachLeft < 50.0);
+        }
+    }
+}
+
 TEST_CASE("clearing benchmark", "[.benchmark]") {
     for (const Scenario& s : scenarios()) {
         const double limit =

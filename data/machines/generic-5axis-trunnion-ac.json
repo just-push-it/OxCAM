@@ -1,6 +1,6 @@
 {
   "format": "oxcam.machine",
-  "version": 3,
+  "version": 20,
   "id": "generic-5axis-trunnion-ac",
   "name": "Generic 5-axis trunnion machining centre (A tilt, C rotary table)",
   "vendor": "",
@@ -10,7 +10,7 @@
     { "name": "Y", "min": -250, "max": 250, "max_rate": 30000 },
     { "name": "Z", "min": -400, "max": 0, "max_rate": 24000 },
     { "name": "A", "min": -120, "max": 120, "max_rate": 15000 },
-    { "name": "C", "min": -360, "max": 360, "max_rate": 30000 }
+    { "name": "C", "continuous": true, "max_rate": 30000 }
   ],
   "spindle": { "min_rpm": 100, "max_rpm": 15000 },
   "feed": { "max": 10000, "rapid": 30000 },

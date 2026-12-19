@@ -121,6 +121,7 @@ overrideFormulaKeys(std::optional<double> document::PresetOverrides::*field) {
         {&O::plungeFeed, "plunge_feed"},
         {&O::rampFeed, "ramp_feed"},
         {&O::leadFeed, "lead_feed"},
+        {&O::linkFeed, "link_feed"},
         {&O::pullFeed, "pull_feed"},
         {&O::leadFeedPerRev, "lead_feed_per_rev"},
         {&O::partOffEndFeed, "part_off_end_feed"},
@@ -451,6 +452,16 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             store(&document::PresetOverrides::leadFeed, preset.leadFeed, v / factor);
         });
         form->addRow(tr("Lead feed rate"), lead);
+        // 3D roughing's links at depth that cut nothing (#331).
+        if (op.type == "zlevel_rough") {
+            auto* link = spin(effective.linkFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
+                              feedUnitText(unit_));
+            formulaOf(link, &document::PresetOverrides::linkFeed, "link_feed");
+            connect(link, &QDoubleSpinBox::valueChanged, this, [store, preset, factor](double v) {
+                store(&document::PresetOverrides::linkFeed, preset.linkFeed, v / factor);
+            });
+            form->addRow(tr("Link feed rate"), link);
+        }
     }
 
     // The coolant (DL-0116): one of the machine's options, a group shown by its name. A coolant

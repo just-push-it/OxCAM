@@ -276,6 +276,11 @@ private:
                           const std::string& label);
     void buildModel(const document::ModelEntry& model);
     void buildSketch(const document::Sketch& sketch);
+    /// The inspection plan's page (DL-0124), in PropertyPanelInspection.cpp.
+    void buildInspection();
+    /// The characteristic and the recorded part its tables show selected.
+    std::optional<Uuid> inspectionRow_;
+    std::optional<Uuid> inspectionPart_;
     void buildTool(const tooling::Tool& tool);
     void buildSetup(const document::Setup& setup);
     void buildOperation(const document::Operation& op, const document::Setup& setup);
@@ -372,18 +377,26 @@ private:
     /// What the editor of an operation's field `key` needs to take a formula (issue #191), the
     /// keys of document::operationFormulaFields; nullopt when the operation has no such field.
     /// `siblings` are the fields that set the same value: setting the formula removes theirs.
-    std::optional<FieldFormula> operationFormula(const document::Operation& op,
-                                                 const std::string& key,
-                                                 std::vector<std::string> siblings = {});
+    /// `prepare`, when given, makes a field the operation has not yet (its tool orientation): it
+    /// runs on the operation in the edit that sets the formula.
+    std::optional<FieldFormula>
+    operationFormula(const document::Operation& op, const std::string& key,
+                     std::vector<std::string> siblings = {},
+                     std::function<void(document::Operation&)> prepare = {});
     /// Lets `box` take the formula of the operation's field `key` (operationFormula).
     void enableOperationFormula(UnitSpinBox* box, const document::Operation& op,
-                                const std::string& key, std::vector<std::string> siblings = {});
+                                const std::string& key, std::vector<std::string> siblings = {},
+                                std::function<void(document::Operation&)> prepare = {});
     /// Lets `box` take the formula of the setup's field `key` (DL-0126), one of
     /// document::setupFormulaFields; nothing when the setup has no such field, unless `prepare`
     /// makes it (a turret tool's value the setup does not set yet): it runs on the setup in the
     /// edit that sets the formula.
     void enableSetupFormula(UnitSpinBox* box, const document::Setup& setup, const std::string& key,
                             std::function<void(document::Setup&)> prepare = {});
+    /// Lets `box` take the formula of the model's placement field `key` (#345), one of
+    /// document::modelFormulaFields.
+    void enableModelFormula(UnitSpinBox* box, const document::ModelEntry& model,
+                            const std::string& key);
     /// Lets `box` take the formula of project variable `name` (DL-0126).
     void enableVariableFormula(UnitSpinBox* box, const std::string& name);
     /// What the value field of a variable not made yet holds: a number or a formula.
@@ -402,6 +415,9 @@ private:
     formulaField(const std::string& key, const std::string* formula, const QString& problem,
                  std::function<std::vector<tooling::FormulaVariable>()> variables,
                  std::function<bool(document::Project&, const std::optional<std::string>&)> put);
+    /// commit, as a field's formula makes its edit.
+    std::function<void(const std::string&, const std::function<void(document::Project&)>&)>
+    formulaCommit();
     std::vector<view::LimitRing> limitRings_; ///< Of the operation shown (buildLimits).
     /// Of the operation shown (buildHeightPlanes), and the height row each one is ("clearance").
     std::vector<std::pair<QString, view::HeightPlane>> heightPlanes_;
