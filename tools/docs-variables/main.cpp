@@ -109,7 +109,8 @@ void addLabelled(std::vector<FormulaVariable>& list, FormulaVariable v) {
 }
 
 /// The setup fields that are variables, of setups with every kind of stock, both kinds of WCS
-/// origin, a workholding with all its fields, a placement and the lathe supports.
+/// origin, a workholding with all its fields (soft jaws bored both ways), a placement and the
+/// lathe supports.
 std::vector<FormulaVariable> setupFieldVariables() {
     using namespace ocam::document;
     std::vector<Setup> setups(4);
@@ -127,6 +128,11 @@ std::vector<FormulaVariable> setupFieldVariables() {
         w.jaws = JawSetting::Opening;
         w.jawSet = ocam::Uuid::generate();
         w.gripDepth = 0.0;
+        // Soft jaws bored to a typed diameter in the first, to the held one in the others.
+        w.softBore = SoftBore{};
+        if (&s == &setups.front()) {
+            w.softBore->diameter = 1.0;
+        }
         s.workholding = w;
         s.placement = SetupPlacement{};
         s.tailstock = LatheTailstock{};
@@ -322,6 +328,42 @@ std::string tables() {
             }
         }
         break;
+    }
+    // An operation with a tool orientation has its turns; an open contour its extends (#345).
+    {
+        Sample turned{std::string()};
+        turned.op.orientation = ocam::document::ToolOrientation{};
+        ocam::document::ShapeRef edge;
+        edge.type = ocam::cad::SubShapeType::Edge;
+        edge.contour = 1;
+        turned.op.geometry.push_back(edge);
+        for (const ocam::document::OperationField& f :
+             ocam::document::operationFormulaFields(turned.project, turned.op)) {
+            if (f.key.rfind("orientation.", 0) == 0) {
+                out << "| " << cell(f.label) << " | " << units(f.quantity) << " | "
+                    << "Orientation tab |\n";
+            } else if (f.key.rfind("contour.", 0) == 0) {
+                // One pair per contour, by its number.
+                std::string label = f.label;
+                label.replace(label.find("(contour 1)"), 11, "(contour n)");
+                out << "| " << cell(label) << " | " << units(f.quantity) << " | "
+                    << "An open contour's settings, on the Geometry tab |\n";
+            }
+        }
+    }
+
+    out << "\n### Model fields\n\n"
+           "A model's position and turns on its page take a formula. It can use the project "
+           "variables and the variables of the models and the part. These are fields, not "
+           "variables. Agents set them with these keys in `model.set`'s `formulas`.\n\n"
+           "| Key | Field | Unit |\n|---|---|---|\n";
+    {
+        ocam::document::Project withModel;
+        withModel.models.emplace_back();
+        for (const ocam::document::ModelField& f : ocam::document::modelFormulaFields(withModel)) {
+            out << "| `" << f.key << "` | " << cell(f.label) << " | " << units(f.quantity)
+                << " |\n";
+        }
     }
 
     out << "\n### Setup variables\n\n"

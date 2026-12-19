@@ -5,6 +5,7 @@
 // view.
 
 #include "Appearance.hpp"
+#include "FieldFormulas.hpp"
 #include "FoldSection.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibrary.hpp"
@@ -19,6 +20,7 @@
 #include <ocam/cad/Features.hpp>
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
+#include <ocam/document/Formulas.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/HoleSelection.hpp>
 #include <ocam/document/ModelPlacement.hpp>
@@ -26,6 +28,7 @@
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Wcs.hpp>
 #include <ocam/document/Workholding.hpp>
+#include <ocam/foundation/Error.hpp>
 #include <ocam/strategies/Common.hpp>
 #include <ocam/strategies/Probing.hpp>
 
@@ -43,6 +46,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QPushButton>
 #include <QStyleOptionToolButton>
 #include <QStylePainter>
@@ -51,6 +55,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -187,6 +192,43 @@ void PropertyPanel::openContourSettings(const Uuid& id, const std::vector<int>& 
     LengthSpinBox* start = nullptr;
     LengthSpinBox* end = nullptr;
     QCheckBox* reverse = nullptr;
+    // The extensions' formulas (#345), the contour's by its number: set with the rest on OK.
+    struct PendingFormulas {
+        std::map<std::string, std::optional<std::string>> formulas;
+        FieldFormula::NewVariables variables;
+        std::function<void()> show; ///< Puts the values they give in the fields.
+    };
+    auto pending = std::make_shared<PendingFormulas>();
+    const auto takeFormula = [this, id, pending](LengthSpinBox* box, const std::string& key) {
+        const document::Operation* o = doc_ ? doc_->project().findOperation(id) : nullptr;
+        if (!o || !document::findOperationField(doc_->project(), *o, key)) {
+            return; // a contour of an earlier file, without a number
+        }
+        const auto it = o->formulas.find(key);
+        const QString problem = it == o->formulas.end()
+                                    ? QString()
+                                    : formulaProblemOf(document::operationFormulaProblems(
+                                                           doc_->project(), *o, false,
+                                                           document::formulaGeometry(*doc_)),
+                                                       key);
+        auto variables = [this, id]() -> std::vector<tooling::FormulaVariable> {
+            const document::Operation* now = doc_ ? doc_->project().findOperation(id) : nullptr;
+            return now ? document::operationVariables(doc_->project(), *now,
+                                                      document::formulaGeometry(*doc_))
+                       : std::vector<tooling::FormulaVariable>{};
+        };
+        box->enableFormulas(editorFormulaField(
+            [this] { return doc_; }, unit_, it == o->formulas.end() ? nullptr : &it->second,
+            problem, std::move(variables),
+            [pending, key](const std::optional<std::string>& formula,
+                           const FieldFormula::NewVariables& made) {
+                pending->formulas[key] = formula;
+                pending->variables.insert(pending->variables.end(), made.begin(), made.end());
+                if (pending->show) {
+                    pending->show();
+                }
+            }));
+    };
     if (open) {
         // How far the cut runs on past its ends.
         start = new LengthSpinBox(ref.extendStart, unit_, 0.0, 10000.0);
@@ -195,12 +237,56 @@ void PropertyPanel::openContourSettings(const Uuid& id, const std::vector<int>& 
         start->setToolTip(tr("How far the cut runs on past the end it starts from, along the "
                              "contour"));
         form->addRow(tr("Extend start"), start);
+        takeFormula(start, "contour." + std::to_string(ref.contour) + ".extend_start");
         end = new LengthSpinBox(ref.extendEnd, unit_, 0.0, 10000.0);
         end->setDecimals(unit_ == LengthUnit::Inch ? 3 : 2);
         end->setObjectName(QStringLiteral("geometryExtendEnd"));
         end->setToolTip(tr("How far the cut runs on past the end it stops at, along the "
                            "contour"));
         form->addRow(tr("Extend end"), end);
+        takeFormula(end, "contour." + std::to_string(ref.contour) + ".extend_end");
+        // The values the formulas entered give, as OK will set them.
+        // (By a weak pointer: what it shows from owns it.)
+        pending->show = [this, id, state = std::weak_ptr<PendingFormulas>(pending),
+                         start = QPointer<LengthSpinBox>(start), end = QPointer<LengthSpinBox>(end),
+                         contour = ref.contour] {
+            const std::shared_ptr<PendingFormulas> held = state.lock();
+            if (!held || !doc_ || !start || !end) {
+                return;
+            }
+            Project project = doc_->project();
+            try {
+                makeVariables(project, held->variables);
+            } catch (const Error&) {
+                // A value no longer a number: the field that asked for it says so.
+            }
+            document::Operation* o = project.findOperation(id);
+            if (!o) {
+                return;
+            }
+            // The values typed, which a field without a formula keeps.
+            for (document::ShapeRef& r : o->geometry) {
+                if (r.contour == contour && r.type == cad::SubShapeType::Edge) {
+                    r.extendStart = start->mm();
+                    r.extendEnd = end->mm();
+                }
+            }
+            for (const auto& [key, formula] : held->formulas) {
+                if (formula) {
+                    o->formulas[key] = *formula;
+                } else {
+                    o->formulas.erase(key);
+                }
+            }
+            (void)document::applyOperationFormulas(project, document::formulaGeometry(*doc_));
+            for (const document::ShapeRef& r : project.findOperation(id)->geometry) {
+                if (r.contour == contour && r.type == cad::SubShapeType::Edge) {
+                    start->setMm(r.extendStart);
+                    end->setMm(r.extendEnd);
+                    break;
+                }
+            }
+        };
         if (ref.reverse) {
             // An earlier version's Reverse: shown only to be taken off. The side and the cut
             // direction decide where a contour starts now.
@@ -217,29 +303,47 @@ void PropertyPanel::openContourSettings(const Uuid& id, const std::vector<int>& 
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    connect(dialog, &QDialog::accepted, this, [this, id, shapes, other, side, start, end, reverse] {
-        const document::GeometrySide stored =
-            side->isChecked() ? other : document::GeometrySide::Default;
-        const double extendStart = start ? start->mm() : 0.0;
-        const double extendEnd = end ? end->mm() : 0.0;
-        const bool keepReverse = reverse && reverse->isChecked();
-        const bool openContour = start != nullptr;
-        commit("Contour settings", [&](Project& pr) {
-            if (document::Operation* o = pr.findOperation(id)) {
-                for (document::ShapeRef& r : o->geometry) {
-                    if (std::any_of(shapes.begin(), shapes.end(),
-                                    [&r](const document::ShapeRef& s) { return s.sameShape(r); })) {
-                        r.side = stored;
-                        if (openContour) {
-                            r.extendStart = extendStart;
-                            r.extendEnd = extendEnd;
-                            r.reverse = keepReverse;
+    connect(dialog, &QDialog::accepted, this,
+            [this, id, shapes, other, side, start, end, reverse, pending] {
+                const document::GeometrySide stored =
+                    side->isChecked() ? other : document::GeometrySide::Default;
+                const double extendStart = start ? start->mm() : 0.0;
+                const double extendEnd = end ? end->mm() : 0.0;
+                const bool keepReverse = reverse && reverse->isChecked();
+                const bool openContour = start != nullptr;
+                // After the event loop has set a formula its field took as OK took the focus from
+                // it.
+                QTimer::singleShot(0, this, [=, this] {
+                    commit("Contour settings", [&](Project& pr) {
+                        if (document::Operation* o = pr.findOperation(id)) {
+                            if (openContour) {
+                                makeVariables(pr, pending->variables);
+                                o = pr.findOperation(id);
+                                for (const auto& [key, formula] : pending->formulas) {
+                                    if (formula) {
+                                        o->formulas[key] = *formula;
+                                    } else {
+                                        o->formulas.erase(key);
+                                    }
+                                }
+                            }
+                            for (document::ShapeRef& r : o->geometry) {
+                                if (std::any_of(shapes.begin(), shapes.end(),
+                                                [&r](const document::ShapeRef& s) {
+                                                    return s.sameShape(r);
+                                                })) {
+                                    r.side = stored;
+                                    if (openContour) {
+                                        r.extendStart = extendStart;
+                                        r.extendEnd = extendEnd;
+                                        r.reverse = keepReverse;
+                                    }
+                                }
+                            }
                         }
-                    }
-                }
-            }
-        });
-    });
+                    });
+                });
+            });
     // Against the left edge of the 3D view, inside it, so the part stays in sight; or where the
     // user last moved them, while that is on a screen (#149). Not modal: the view can be turned
     // to look at the side while they are open.

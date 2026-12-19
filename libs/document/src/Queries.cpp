@@ -10,6 +10,7 @@
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
+#include "ocam/document/Inspection.hpp"
 #include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
@@ -71,6 +72,7 @@ Json modelJson(const Document& doc, const ModelEntry& m) {
         j["bounds"] = Json{{"min", vec(bounds->min)}, {"max", vec(bounds->max)}};
         j["size"] = vec(bounds->size());
     }
+    addModelFormulas(doc, m, j);
     return j;
 }
 
@@ -716,6 +718,34 @@ Json variableList(const Document& doc, const Json& /*args*/) {
     return Json{{"display_unit", toString(p.displayUnit)}, {"variables", std::move(list)}};
 }
 
+void addModelFormulas(const Document& doc, const ModelEntry& m, Json& j) {
+    if (m.formulas.empty()) {
+        return;
+    }
+    const Project& p = doc.project();
+    Json formulas = Json::array();
+    for (const auto& [key, text] : m.formulas) {
+        Json f{{"field", key}, {"formula", text}};
+        if (const auto field = findModelField(p, key)) {
+            f["label"] = field->label;
+            if (const auto value = modelFieldValue(p, m, *field)) {
+                f["value"] = num(*value);
+            }
+            f["unit"] = tooling::quantityUnit(field->quantity, p.displayUnit);
+        }
+        formulas.push_back(std::move(f));
+    }
+    j["formulas"] = std::move(formulas);
+    Json list = Json::array();
+    for (const tooling::FormulaProblem& problem :
+         modelFormulaProblems(p, m, formulaGeometry(doc))) {
+        list.push_back(problem.text());
+    }
+    if (!list.empty()) {
+        j["formula_problems"] = std::move(list);
+    }
+}
+
 Json projectGet(const Document& doc, const Json& /*args*/) {
     const Project& p = doc.project();
     Json models = Json::array();
@@ -771,6 +801,29 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
     }
     if (!p.notes.empty()) {
         j["notes"] = p.notes;
+    }
+    return j;
+}
+
+Json inspectionGet(const Document& doc, const Json& /*args*/) {
+    const Inspection& inspection = doc.project().inspection;
+    const auto verdict = [](Verdict v) {
+        return v == Verdict::Pass ? Json("pass") : v == Verdict::Fail ? Json("fail") : Json();
+    };
+    Json j = toJson(inspection);
+    for (std::size_t i = 0; i < inspection.characteristics.size(); ++i) {
+        const ToleranceLimits limits = toleranceLimits(inspection.characteristics[i]);
+        j["characteristics"][i]["lower_limit"] = limits.lower;
+        j["characteristics"][i]["upper_limit"] = limits.upper;
+    }
+    for (std::size_t i = 0; i < inspection.parts.size(); ++i) {
+        const InspectedPart& part = inspection.parts[i];
+        Json& values = j["parts"][i]["values"];
+        for (std::size_t k = 0; k < part.values.size(); ++k) {
+            const Characteristic* c = inspection.findCharacteristic(part.values[k].characteristic);
+            values[k]["result"] = c ? verdict(judge(*c, &part.values[k])) : Json();
+        }
+        j["parts"][i]["result"] = verdict(judgePart(inspection, part));
     }
     return j;
 }

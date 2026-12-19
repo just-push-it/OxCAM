@@ -511,3 +511,23 @@ TEST_CASE("a coolant set reaches the post in its order, with the old string besi
     bad["operations"][0]["coolants"] = Json::array({"fog"});
     CHECK_THROWS_WITH(ncProgramFromJson(bad), ContainsSubstring("unknown coolant"));
 }
+
+TEST_CASE("a continuous rotary axis reaches the post without limits (#328)", "[post][ncprogram]") {
+    const ThreeJobs t;
+    NcProgram program = lower(t.jobs, "part", 1000);
+    program.machine = ncMachine(machine::genericMill4A());
+    const Json doc = toJson(program);
+    CHECK(doc.at("machine").at("axes").at(3) == Json{{"name", "A"}, {"continuous", true}});
+    const NcProgram back = ncProgramFromJson(doc);
+    REQUIRE(back.machine);
+    CHECK(back.machine->axes.at(3).continuous);
+    CHECK(toJson(back).at("machine").at("axes") == doc.at("machine").at("axes"));
+
+    // Continuous with limits, or a linear axis continuous, is refused.
+    Json bad = doc;
+    bad["machine"]["axes"][3]["min"] = -180;
+    CHECK_THROWS_WITH(ncProgramFromJson(bad), ContainsSubstring("can be continuous"));
+    bad = doc;
+    bad["machine"]["axes"][0] = Json{{"name", "X"}, {"continuous", true}};
+    CHECK_THROWS_WITH(ncProgramFromJson(bad), ContainsSubstring("can be continuous"));
+}

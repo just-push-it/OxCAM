@@ -58,7 +58,9 @@ int parameterDecimals(tooling::FieldQuantity quantity, LengthUnit unit) noexcept
 /// sets for itself (surface_speed, spindle_rpm, feed_per_tooth, feed_rate, feed_per_rev,
 /// plunge_feed, ramp_feed, lead_feed, link_feed, pull_feed, lead_feed_per_rev, part_off_end_feed,
 /// axial_depth, radial_depth); "heights.<height>" (clearance, retract, feed, top, bottom) and
-/// "limits.<limit>" (front, back) for their offsets.
+/// "limits.<limit>" (front, back) for their offsets; "orientation.<turn>" (tilt, lean, spin) for
+/// the turns of its own tool orientation [deg], while it has one; "contour.<n>.extend_start" and
+/// "contour.<n>.extend_end" for how far contour n of its geometry runs on past its ends (#345).
 struct OperationField {
     std::string key;
     std::string label;
@@ -102,7 +104,10 @@ std::vector<tooling::FormulaVariable> operationVariables(const Project& project,
 /// stock_position_x/y/z), the WCS origin's (wcs_offset_x/y/z, or wcs_origin_x/y/z as set),
 /// fixture_clearance, the lathe supports' (tailstock_*, steady_rest_*), the workholding's
 /// (workholding_opening, workholding_shift, workholding_stop_offset, workholding_grip_depth), the
-/// placement's (placement_offset_x/y/z), a turret tool's (turret.<tool id>.overhang, .tip_x,
+/// soft jaws' bore (workholding_bore_diameter or workholding_bore_clearance,
+/// workholding_bore_depth, workholding_bore_clamp_diameter), a member's travel
+/// (workholding.travel.<member>), the placement's (placement_offset_x/y/z, placement_rotation_x/y/z
+/// in degrees), a turret tool's (turret.<tool id>.overhang, .tip_x,
 /// .tip_z) and a pattern folder's (pattern.<folder id>.count_1, .spacing_1, .count_2,
 /// .spacing_2, .count, .angle, .centre_x, .centre_y). Only those the setup has now.
 std::vector<SetupField> setupFormulaFields(const Project& project, const Setup& setup);
@@ -116,6 +121,34 @@ std::optional<double> setupFieldValue(const Project& project, const Setup& setup
 /// does not have it.
 bool setSetupFieldValue(const Project& project, Setup& setup, const SetupField& field,
                         double value);
+
+/// Evaluates `setup`'s formulas as applyFormulas does (the project around it as it is, `setup` in
+/// place of the project's) and stores the values in it; returns what cannot be evaluated. For an
+/// editor of a setup not in the project yet (the placement panel's).
+std::vector<tooling::FormulaProblem> applySetupFormulas(const Project& project, Setup& setup,
+                                                        const FormulaGeometry& geometry = {});
+
+/// A field of a model's placement that can hold a formula (#345), keyed as ModelEntry::formulas
+/// names it: origin_x/y/z (the model's origin in the project frame) and rotation_x/y/z (its turns
+/// about the project X, then Y, then Z [deg], as placementAngles reads them: X and Z within
+/// -180 to 180, Y within -90 to 90). Its formulas see the project scope's variables.
+using ModelField = OperationField;
+
+/// The fields of a model's placement that can hold a formula, in the display unit.
+std::vector<ModelField> modelFormulaFields(const Project& project);
+/// One of them by key, or nullopt.
+std::optional<ModelField> findModelField(const Project& project, std::string_view key);
+/// A model field's value as the model's page shows it, in the display unit; nullopt for a
+/// placement whose turns cannot be read.
+std::optional<double> modelFieldValue(const Project& project, const ModelEntry& model,
+                                      const ModelField& field);
+/// Sets a model field to `value`, in the display unit as its page shows it.
+void setModelFieldValue(const Project& project, ModelEntry& model, const ModelField& field,
+                        double value);
+/// The problems of a model's formulas (as applyFormulas finds them); the project is not changed.
+std::vector<tooling::FormulaProblem> modelFormulaProblems(const Project& project,
+                                                          const ModelEntry& model,
+                                                          const FormulaGeometry& geometry = {});
 
 /// The variables a setup's formulas can use (DL-0126): its fields whose keys are variable names
 /// (#stock_length, #wcs_offset_x), its part measured along its WCS axes from its WCS origin
@@ -185,14 +218,16 @@ struct ProjectFormulaProblem {
     std::optional<Uuid> preset;
     tooling::FormulaProblem problem;
     std::optional<Uuid> setup; ///< A setup's formula.
+    std::optional<Uuid> model; ///< A model's placement formula (#345).
 };
 
 /// Evaluates every formula of the project, the tools' presets first (in each tool's unit), then
-/// the project variables', each setup's and each operation's in dependency order (in the display
-/// unit), and stores the values. Removes the formulas of fields a setup no longer has. Returns
-/// what cannot be evaluated: an unknown variable or one without a value, a reference cycle, a
-/// result outside the field's range, a field the operation does not have. `setupsChanged` is set
-/// when a setup's value changed (its WCS origin may then be measured again).
+/// the project variables', the models' placements, each setup's and each operation's in
+/// dependency order (in the display unit), and stores the values. Removes the formulas of fields
+/// a setup, a model or an operation's orientation or contour no longer has. Returns what cannot
+/// be evaluated: an unknown variable or one without a value, a reference cycle, a result outside
+/// the field's range, a field the operation does not have. `setupsChanged` is set when a setup's
+/// value or a model's placement changed (a WCS origin may then be measured again).
 std::vector<ProjectFormulaProblem> applyFormulas(Project& project,
                                                  const FormulaGeometry& geometry = {},
                                                  bool* setupsChanged = nullptr);
@@ -215,8 +250,9 @@ std::vector<tooling::FormulaProblem> setupFormulaProblems(const Project& project
                                                           const FormulaGeometry& geometry = {},
                                                           bool settled = true);
 
-/// Throws ocam::Error naming the field and the operation (or its setup) when the operation's
-/// formulas, its preset's or its setup's cannot be evaluated: generation refuses then (ADR-0004).
+/// Throws ocam::Error naming the field and the operation (or its setup, or a model) when the
+/// operation's formulas, its preset's, its setup's or those of the placement of a model its setup
+/// takes as its part or stock cannot be evaluated: generation refuses then (ADR-0004).
 void checkFormulas(const Project& project, const Operation& op,
                    const FormulaGeometry& geometry = {});
 
