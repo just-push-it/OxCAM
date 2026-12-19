@@ -38,7 +38,12 @@ FormulaVariable var(std::string name, std::string description, FieldQuantity qua
 }
 
 bool takesPitch(ToolType type) {
-    return type == ToolType::Tap || type == ToolType::ThreadMill;
+    return type == ToolType::Tap || type == ToolType::ThreadMill ||
+           type == ToolType::ThreadingInsert;
+}
+
+bool takesWidth(ToolType type) {
+    return type == ToolType::GroovingInsert || type == ToolType::PartingInsert;
 }
 
 } // namespace
@@ -123,27 +128,47 @@ UnitConstant lengthConstants(LengthUnit unit) {
 
 std::vector<FormulaVariable> toolVariables(const Tool& tool, LengthUnit unit) {
     const MillGeometry& g = tool.mill;
+    const TurningInsert& insert = tool.insert;
     const auto len = [unit](double mm) {
         return fromMm(mm, unit);
     };
+    // A turning tool's values are its insert's: the milling ones it does not have.
+    const bool turning = isTurningTool(tool.type);
+    const auto mill = [turning](bool has) {
+        return !turning && has;
+    };
+    const auto missing = [turning](const char* what) {
+        return std::string(turning ? "the tool is a turning tool" : what);
+    };
     std::vector<FormulaVariable> out;
     out.push_back(var("tool_diameter", "the tool's diameter", FieldQuantity::Length,
-                      len(g.diameter), g.diameter > 0.0, "the tool has no diameter"));
-    out.push_back(var("tool_corner_radius", "the tool's corner radius", FieldQuantity::Length,
-                      len(g.cornerRadius), true));
+                      len(g.diameter), mill(g.diameter > 0.0),
+                      missing("the tool has no diameter")));
+    out.push_back(
+        var("tool_corner_radius", "the tool's corner radius, or a turning insert's nose radius",
+            FieldQuantity::Length, len(turning ? insert.noseRadius : g.cornerRadius), true));
     out.push_back(var("tool_flutes", "the tool's number of flutes", FieldQuantity::Integer,
-                      g.flutes, g.flutes > 0, "the tool has no flutes"));
+                      g.flutes, mill(g.flutes > 0), missing("the tool has no flutes")));
     out.push_back(var("tool_flute_length", "the tool's flute length", FieldQuantity::Length,
-                      len(g.fluteLength), g.fluteLength > 0.0, "the tool has no flute length"));
+                      len(g.fluteLength), mill(g.fluteLength > 0.0),
+                      missing("the tool has no flute length")));
     out.push_back(var("tool_length", "the tool's stick-out from its holder", FieldQuantity::Length,
                       len(tool.stickout), tool.stickout > 0.0, "the tool has no stick-out"));
     out.push_back(var("tool_tip_angle", "the tool's tip angle", FieldQuantity::Angle,
-                      radToDeg(g.tipAngle), g.tipAngle > 0.0, "the tool has no tip angle"));
-    const double pitch = takesPitch(tool.type) ? g.threadPitch : 0.0;
-    out.push_back(var("tool_pitch", "the thread pitch of a tap or thread mill",
+                      radToDeg(g.tipAngle), mill(g.tipAngle > 0.0),
+                      missing("the tool has no tip angle")));
+    const bool pitched = takesPitch(tool.type);
+    const double pitch = tool.type == ToolType::ThreadingInsert ? insert.threadPitch
+                                                                : (pitched ? g.threadPitch : 0.0);
+    out.push_back(var("tool_pitch", "the thread pitch of a tap, thread mill or threading insert",
                       FieldQuantity::Length, len(pitch), pitch > 0.0,
-                      takesPitch(tool.type) ? "the tool has no thread pitch"
-                                            : "the tool is not a tap or thread mill"));
+                      pitched ? "the tool has no thread pitch"
+                              : "the tool is not a tap, thread mill or threading insert"));
+    const bool wide = takesWidth(tool.type);
+    out.push_back(
+        var("tool_width", "the width of a grooving or parting insert", FieldQuantity::Length,
+            len(wide ? insert.width : 0.0), wide && insert.width > 0.0,
+            wide ? "the insert has no width" : "the tool is not a grooving or parting insert"));
     return out;
 }
 

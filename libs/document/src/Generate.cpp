@@ -1498,6 +1498,23 @@ Transform3 sketchPlane(const Document& doc, const Sketch& sketch) {
 
 namespace {
 
+/// Refuses turning when the stock, its `axis` and `base` in the WCS, is not on the spindle axis
+/// (the WCS Z), naming what to change: the WCS axes, or its origin (issue #392). `checkBase`:
+/// whether the base must be on the axis too.
+void checkOnSpindleAxis(std::string_view kind, const Vec3& axis, const Vec3& base, bool checkBase) {
+    if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6) {
+        throw userError(fmt::format("the {} stock must lie along the WCS Z axis (the spindle "
+                                    "axis): turn the setup's WCS so its Z runs along the stock",
+                                    kind));
+    }
+    if (checkBase && base.head<2>().norm() > 1e-6) {
+        throw userError(fmt::format(
+            "the setup's WCS origin is off the {} stock's axis (the spindle axis): move it on to "
+            "the axis with Origin from in the setup's properties",
+            kind));
+    }
+}
+
 geom2d::Regions carriedLatheStock(const Document& doc, const Setup& setup,
                                   const geom2d::Regions& part, std::vector<std::string>& warnings,
                                   sim::LatheStock& cuts, CancelToken& cancel);
@@ -1562,10 +1579,7 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
         const Transform3 toWcs = setup.wcs.toParent().inverse();
         const Vec3 base = toWcs * shape->base;
         const Vec3 axis = (toWcs.linear() * shape->axis).normalized();
-        if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6 ||
-            (st.size == StockSize::Fixed && base.head<2>().norm() > 1e-6)) {
-            throw userError("the hex stock must lie on the WCS Z axis (the spindle axis)");
-        }
+        checkOnSpindleAxis("hex", axis, base, st.size == StockSize::Fixed);
         z0 = std::min(base.z(), base.z() + axis.z() * shape->length);
         z1 = std::max(base.z(), base.z() + axis.z() * shape->length);
         rOut = base.head<2>().norm() + shape->outerRadius();
@@ -1577,9 +1591,7 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
         const Transform3 toWcs = setup.wcs.toParent().inverse();
         const Vec3 base = toWcs * shape->base;
         const Vec3 axis = (toWcs.linear() * shape->axis).normalized();
-        if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6 || base.head<2>().norm() > 1e-6) {
-            throw userError("the cylinder stock must lie on the WCS Z axis (the spindle axis)");
-        }
+        checkOnSpindleAxis("cylinder", axis, base, true);
         z0 = std::min(base.z(), base.z() + axis.z() * shape->length);
         z1 = std::max(base.z(), base.z() + axis.z() * shape->length);
         rIn = shape->innerDiameter / 2.0;
