@@ -261,10 +261,15 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                                        : field == &H::top     ? "top"
                                                               : "bottom");
         enableOperationFormula(offset, op, formulaKey);
+        // Not typed: the offset stored when it runs, not the one this page was built with (a
+        // typed offset is committed before the page is rebuilt).
         auto apply = [this, id, field, formulaKey](HeightSetting setting, bool typed = false) {
             commit("Change operation heights", [&](Project& pr) {
                 if (document::Operation* o = pr.findOperation(id)) {
                     o->heights = document::effectiveHeights(*o); // all of them as shown
+                    if (!typed) {
+                        setting.offset = (o->heights.*field).offset;
+                    }
                     o->heights.*field = setting;
                     if (typed) {
                         o->formulas.erase(formulaKey);
@@ -273,15 +278,13 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
             });
         };
         const QString heightName = row.name.toLower();
-        // The selected face or edge, or the next one picked in the view, measured with the
-        // row's offset (the page may be rebuilt before the pick: not the widget, which shows it
-        // rounded).
-        auto startPick = [this, pickId, heightName, apply, current] {
-            const double off = current.offset;
+        // The selected face or edge, or the next one picked in the view, with the row's stored
+        // offset (apply takes it when the pick is made).
+        auto startPick = [this, pickId, heightName, apply] {
             withPick(pickId, std::nullopt,
                      tr("Pick a face or edge for the %1 height").arg(heightName),
-                     [off, apply](const document::ShapeRef& shape) {
-                         apply({HeightRef::Picked, off, shape});
+                     [apply](const document::ShapeRef& shape) {
+                         apply({HeightRef::Picked, 0.0, shape});
                      });
         };
         // The reference the setting keeps: what the list shows, but while a pick waits (the list
@@ -618,9 +621,13 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         // The offset may be a formula's (issue #191): an offset typed replaces it.
         const std::string formulaKey = "limits." + row.key.toStdString();
         enableOperationFormula(offset, op, formulaKey);
+        // Not typed: the offset stored when it runs, as a height's.
         auto apply = [this, id, field, formulaKey](LimitSetting setting, bool typed = false) {
             commit("Change operation limits", [&](Project& pr) {
                 if (document::Operation* o = pr.findOperation(id)) {
+                    if (!typed) {
+                        setting.offset = (o->limits.*field).offset;
+                    }
                     o->limits.*field = setting;
                     if (typed) {
                         o->formulas.erase(formulaKey);
@@ -628,8 +635,8 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
                 }
             });
         };
-        // The setting with what the row shows, and the offset stored (the field shows it
-        // rounded) unless it was typed.
+        // The setting with what the row shows; the offset is the one typed, else apply takes the
+        // stored one (the field shows it rounded).
         auto settingNow = [ref, end, current](double offset) {
             const auto from = static_cast<LimitRef>(ref->currentData().toInt());
             return LimitSetting{from, offset,
@@ -644,13 +651,12 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         connect(end, &QComboBox::currentIndexChanged, this,
                 [apply, settingNow, current] { apply(settingNow(current.offset)); });
         const QString limitName = row.key == QStringLiteral("front") ? tr("Front") : tr("Back");
-        connect(pick, &QToolButton::clicked, this, [this, pickId, limitName, current, end, apply] {
-            const double off = current.offset;
+        connect(pick, &QToolButton::clicked, this, [this, pickId, limitName, end, apply] {
             const auto how = static_cast<LimitEnd>(end->currentData().toInt());
             withPick(pickId, std::nullopt,
                      tr("Pick a face or edge for the %1 limit").arg(limitName),
-                     [off, how, apply](const document::ShapeRef& shape) {
-                         apply({LimitRef::Picked, off, shape, how});
+                     [how, apply](const document::ShapeRef& shape) {
+                         apply({LimitRef::Picked, 0.0, shape, how});
                      });
         });
     }
