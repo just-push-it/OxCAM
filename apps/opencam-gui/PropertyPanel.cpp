@@ -40,6 +40,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSettings>
 #include <QSpinBox>
 #include <QStyleOptionToolButton>
 #include <QStylePainter>
@@ -50,6 +51,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -650,8 +652,33 @@ void PropertyPanel::compactPage() {
             common = std::max(common, width);
         }
     }
+    // A tab with headings that fold (addFoldGroup) is one list in groups: its fields line up
+    // down the tab, as wide as its widest label beside a field.
+    const auto foldedTab = [](const QLabel* label) -> const QWidget* {
+        for (const QWidget* w = label->parentWidget(); w; w = w->parentWidget()) {
+            if (w->objectName().startsWith(QStringLiteral("tab_"))) {
+                for (const QWidget* head : w->findChildren<QWidget*>()) {
+                    if (head->objectName().startsWith(QStringLiteral("groupHead_"))) {
+                        return w;
+                    }
+                }
+                return nullptr;
+            }
+        }
+        return nullptr;
+    };
+    std::map<const QWidget*, int> tabWidth;
+    for (const QLabel* label : beside) {
+        if (const QWidget* tab = foldedTab(label)) {
+            tabWidth[tab] = std::max(tabWidth[tab], label->sizeHint().width());
+        }
+    }
     for (QLabel* label : beside) {
-        label->setMinimumWidth(std::max(common, label->minimumWidth()));
+        int width = std::max(common, label->minimumWidth());
+        if (const QWidget* tab = foldedTab(label)) {
+            width = std::max(width, tabWidth[tab]);
+        }
+        label->setMinimumWidth(width);
     }
 }
 
@@ -940,6 +967,48 @@ QFormLayout* PropertyPanel::addSection(const QString& key, const QString& title,
     layout->addWidget(body);
     pageLayout_->insertWidget(pageLayout_->count() - 1, box); // above the stretch
     return form;
+}
+
+QFormLayout* PropertyPanel::addFoldGroup(QFormLayout* form, const QString& id, const QString& title,
+                                         const QString& tip) {
+    const QString settingsKey = QStringLiteral("operationGroups/") + id;
+    const bool shown = QSettings().value(settingsKey, true).toBool();
+    auto* box = new QWidget;
+    box->setObjectName(QStringLiteral("group_") + id);
+    auto* layout = new QVBoxLayout(box);
+    layout->setContentsMargins(0, form->rowCount() > 0 ? 4 : 0, 0, 0);
+    layout->setSpacing(2);
+    layout->addWidget(new Rule(box));
+    auto* head = new SectionHead;
+    head->setObjectName(QStringLiteral("groupHead_") + id);
+    head->setText(title);
+    head->setToolTip(tip);
+    head->setCheckable(true);
+    head->setChecked(shown);
+    head->setArrowType(shown ? Qt::DownArrow : Qt::RightArrow);
+    head->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    head->setAutoRaise(true);
+    head->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    head->setMinimumWidth(0);
+    QFont bold = head->font();
+    bold.setBold(true);
+    head->setFont(bold);
+    auto* body = new QWidget;
+    auto* rows = new QFormLayout(body);
+    // Its rows line up with the tab's others (compactPage gives the labels one width).
+    rows->setContentsMargins(0, 2, 0, 4);
+    rows->setProperty("pageRows", true);
+    spaceForm(rows);
+    body->setVisible(shown);
+    connect(head, &QToolButton::toggled, this, [settingsKey, head, body](bool on) {
+        QSettings().setValue(settingsKey, on);
+        head->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
+        body->setVisible(on);
+    });
+    layout->addWidget(head);
+    layout->addWidget(body);
+    form->addRow(box);
+    return rows;
 }
 
 void PropertyPanel::addTabs(const QString& key) {

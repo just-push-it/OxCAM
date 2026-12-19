@@ -221,7 +221,7 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
         // project and shows the reference it kept.
         ref->setCurrentIndex(
             std::max(0, ref->findData(static_cast<int>(picking ? R::Picked : current.from))));
-        auto* offset = new LengthSpinBox(current.offset, unit_, -100000.0);
+        auto* offset = operationLength(current.offset, unit_, -100000.0);
         // Sized by the panel, not by its range, so the row fits the dock.
         offset->setSizePolicy(QSizePolicy::Ignored, offset->sizePolicy().verticalPolicy());
         offset->setMinimumWidth(50);
@@ -232,18 +232,20 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
         pick->setChecked(picking);
         pick->setToolTip(tr("Measure this height from a face or edge: the selected one, or the "
                             "next one you pick (the Z of its centre)"));
+        // The reference across the row, the offset and Pick under it: side by side they cut the
+        // reference's name short in the dock (#372).
         auto* line = fieldRow();
-        line->addWidget(ref, 3);
-        line->addWidget(offset, 2);
+        line->addWidget(offset, 1);
         line->addWidget(pick);
-        form->addRow(row.name, line);
+        form->addRow(row.name, ref);
+        form->addRow(QString(), line);
         ref->setObjectName(QStringLiteral("heightFrom_") +
                            row.name.toLower().section(QLatin1Char(' '), 0, 0));
         offset->setObjectName(QStringLiteral("heightOffset_") +
                               row.name.toLower().section(QLatin1Char(' '), 0, 0));
         pick->setObjectName(QStringLiteral("heightPick_") +
                             row.name.toLower().section(QLatin1Char(' '), 0, 0));
-        if (QWidget* rowLabel = form->labelForField(line)) {
+        if (QWidget* rowLabel = form->labelForField(ref)) {
             rowLabel->setToolTip(
                 formatToolTip(row.help + tr("\n\nThe offset is added to the reference along the "
                                             "WCS Z."),
@@ -272,9 +274,10 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
         };
         const QString heightName = row.name.toLower();
         // The selected face or edge, or the next one picked in the view, measured with the
-        // offset shown now (the page may be rebuilt before the pick: not the widget).
-        auto startPick = [this, pickId, heightName, offset, apply] {
-            const double off = offset->mm();
+        // row's offset (the page may be rebuilt before the pick: not the widget, which shows it
+        // rounded).
+        auto startPick = [this, pickId, heightName, apply, current] {
+            const double off = current.offset;
             withPick(pickId, std::nullopt,
                      tr("Pick a face or edge for the %1 height").arg(heightName),
                      [off, apply](const document::ShapeRef& shape) {
@@ -289,7 +292,7 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                                                                                   : from;
         };
         connect(ref, &QComboBox::currentIndexChanged, this,
-                [this, ref, offset, apply, current, startPick, pickId] {
+                [this, ref, apply, current, startPick, pickId] {
                     const auto from = static_cast<HeightRef>(ref->currentData().toInt());
                     if (from == HeightRef::Picked && current.from != HeightRef::Picked) {
                         startPick(); // commits now with a face or edge selected, else waits
@@ -301,7 +304,7 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                             return; // the one the row has: nothing changes
                         }
                     }
-                    apply({from, offset->mm(),
+                    apply({from, current.offset,
                            from == HeightRef::Picked ? current.shape
                                                      : std::optional<document::ShapeRef>{}});
                 });
@@ -326,7 +329,7 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
         watch->watch(ref);
         watch->watch(offset);
         watch->watch(pick);
-        if (QWidget* rowLabel = form->labelForField(line)) {
+        if (QWidget* rowLabel = form->labelForField(ref)) {
             watch->watch(rowLabel);
         }
         if (current.from == R::Picked) {
@@ -509,14 +512,13 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         backWay = (values->frontSign > 0 ? QStringLiteral("−") : QStringLiteral("+")) + axisName;
     }
 
-    QLabel* title = mutedCaption(tr("Limits along the rotary axis"));
-    title->setObjectName(QStringLiteral("limitsTitle"));
-    title->setContentsMargins(0, form->rowCount() > 0 ? 6 : 0, 0, 0);
-    title->setToolTip(tr("Where along the part the tool may cut. The Back is the end at the "
-                         "workholding (the chuck or faceplate), the Front the free end, towards a "
-                         "tailstock. Offsets go into the range: a positive one moves a limit "
-                         "towards the other, a negative one out past its reference."));
-    form->addRow(title);
+    // Under a heading that folds, as the Collisions rows and the Settings tab's groups (#372).
+    form =
+        addFoldGroup(form, QStringLiteral("limits"), tr("Limits along the rotary axis"),
+                     tr("Where along the part the tool may cut. The Back is the end at the "
+                        "workholding (the chuck or faceplate), the Front the free end, towards a "
+                        "tailstock. Offsets go into the range: a positive one moves a limit "
+                        "towards the other, a negative one out past its reference."));
 
     auto label = [](LimitRef ref) -> QString {
         switch (ref) {
@@ -570,7 +572,7 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
             ref->addItem(label(r), static_cast<int>(r));
         }
         ref->setCurrentIndex(std::max(0, ref->findData(static_cast<int>(current.from))));
-        auto* offset = new LengthSpinBox(current.offset, unit_, -100000.0);
+        auto* offset = operationLength(current.offset, unit_, -100000.0);
         offset->setSizePolicy(QSizePolicy::Ignored, offset->sizePolicy().verticalPolicy());
         offset->setMinimumWidth(50);
         offset->setToolTip(tr("Into the range: positive moves the limit towards the other one, "
@@ -598,13 +600,14 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         offset->setObjectName(QStringLiteral("limitOffset_") + row.key);
         pick->setObjectName(QStringLiteral("limitPick_") + row.key);
         end->setObjectName(QStringLiteral("limitEnd_") + row.key);
+        // As a height's: the reference across the row, the offset and Pick under it (#372).
         auto* line = fieldRow();
-        line->addWidget(ref, 3);
-        line->addWidget(offset, 2);
+        line->addWidget(offset, 1);
         line->addWidget(pick);
-        form->addRow(row.name, line);
+        form->addRow(row.name, ref);
+        form->addRow(QString(), line);
         form->addRow(QString(), end);
-        if (QWidget* rowLabel = form->labelForField(line)) {
+        if (QWidget* rowLabel = form->labelForField(ref)) {
             rowLabel->setToolTip(formatToolTip(
                 row.help + tr("\n\nThe offset goes into the range from the reference. Open: the "
                               "tool runs out past the limit. Stop: the tool's edge stays inside "
@@ -625,22 +628,24 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
                 }
             });
         };
-        auto settingNow = [ref, offset, end, current] {
+        // The setting with what the row shows, and the offset stored (the field shows it
+        // rounded) unless it was typed.
+        auto settingNow = [ref, end, current](double offset) {
             const auto from = static_cast<LimitRef>(ref->currentData().toInt());
-            return LimitSetting{from, offset->mm(),
+            return LimitSetting{from, offset,
                                 from == LimitRef::Picked ? current.shape
                                                          : std::optional<document::ShapeRef>{},
                                 static_cast<LimitEnd>(end->currentData().toInt())};
         };
         connect(ref, &QComboBox::currentIndexChanged, this,
-                [apply, settingNow] { apply(settingNow()); });
+                [apply, settingNow, current] { apply(settingNow(current.offset)); });
         connect(offset, &LengthSpinBox::mmChanged, this,
-                [apply, settingNow](double) { apply(settingNow(), true); });
+                [apply, settingNow](double v) { apply(settingNow(v), true); });
         connect(end, &QComboBox::currentIndexChanged, this,
-                [apply, settingNow] { apply(settingNow()); });
+                [apply, settingNow, current] { apply(settingNow(current.offset)); });
         const QString limitName = row.key == QStringLiteral("front") ? tr("Front") : tr("Back");
-        connect(pick, &QToolButton::clicked, this, [this, pickId, limitName, offset, end, apply] {
-            const double off = offset->mm();
+        connect(pick, &QToolButton::clicked, this, [this, pickId, limitName, current, end, apply] {
+            const double off = current.offset;
             const auto how = static_cast<LimitEnd>(end->currentData().toInt());
             withPick(pickId, std::nullopt,
                      tr("Pick a face or edge for the %1 limit").arg(limitName),

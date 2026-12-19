@@ -45,6 +45,8 @@ add_library(oxcam_gui_lib STATIC
     OpenCamSettings.hpp
     OperationDefaults.cpp
     OperationDefaults.hpp
+    OperationGroups.cpp
+    OperationGroups.hpp
     ParamEditors.cpp
     ParamEditors.hpp
     PartTable.cpp
