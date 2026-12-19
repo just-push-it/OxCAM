@@ -140,6 +140,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   type changed in the tool library) has that cutting diameter, its neck, shank and body sized
   from it: a face mill came out at five times the diameter given, a slot cutter three times and a
   dovetail cutter twice (#407)
+- An operation with no tool is refused with "choose a tool for this operation" when one of its
+  speeds and feeds has a formula too: the formula was blamed, as a field the operation does not
+  have. The formula waits for a tool and is not listed as a problem (#408)
 
 ### UX Improvements
 

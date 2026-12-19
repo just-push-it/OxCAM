@@ -586,6 +586,12 @@ public:
                    !findField(f.first);
         });
         for (const auto& [key, text] : op_.formulas) {
+            if (isOverride(key) && !context_.preset) {
+                // Waits for a tool and its preset (#408): the operation's own problem is the
+                // missing tool or preset, which generation names. Kept, and evaluated once
+                // there is a preset to override.
+                continue;
+            }
             if (!findField(key)) {
                 problems_.push_back(
                     {key, key, text, fmt::format("the operation has no field '{}'", key), 0});
