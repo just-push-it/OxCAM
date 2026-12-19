@@ -30,6 +30,7 @@
 #include <ocam/foundation/Sha256.hpp>
 #include <ocam/foundation/Version.hpp>
 #include <ocam/geom2d/Clip.hpp>
+#include <ocam/machine/Kinematics.hpp>
 #include <ocam/sim/Compare.hpp>
 #include <ocam/sim/Rest.hpp>
 #include <ocam/strategies/Avoidance.hpp>
@@ -3953,6 +3954,16 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         if (live && !liveAround) {
             checkLiveHoles(tp, machineFor(project, setup), op);
             tp.live = true;
+            // From hole to hole C turns the part: the toolpath goes round as the tool does
+            // (#388), in the WCS, where the machine's C is.
+            if (!op.orientation) {
+                tp = machine::followC(tp, ctx.chordTolerance);
+            } else if (const Transform3 frame = operationFrame(op);
+                       frame.linear().col(2).z() > 1.0 - 1e-9) {
+                tp = toolpath::transformed(
+                    machine::followC(toolpath::transformed(tp, frame), ctx.chordTolerance),
+                    frame.inverse());
+            }
             if (op.type == "tap") {
                 checkTapHoles(doc, setup, op, *tool, tp, cancel);
             }

@@ -57,6 +57,7 @@ const char* const kProjects[] = {
     "vise_project.ocam",
     "holders_project.ocam",
     "live_project.ocam",
+    "flange_project.ocam",
     "millturn_project.ocam",
     "wrapped_project.ocam",
     "turret_project.ocam",
@@ -192,6 +193,8 @@ TEST_CASE("fixture posts: shaft", "[document][post][builtin]") {
     CHECK(comparePosts("millturn_project.ocam", &post::builtinPost("haas-lathe")) ==
           std::set<std::string>{"haas-lathe"});
     CHECK(comparePosts("live_project.ocam", &post::builtinPost("haas-lathe")) ==
+          std::set<std::string>{"haas-lathe"});
+    CHECK(comparePosts("flange_project.ocam", &post::builtinPost("haas-lathe")) ==
           std::set<std::string>{"haas-lathe"});
     CHECK(comparePosts("wrapped_project.ocam", &post::builtinPost("haas-lathe")) ==
           std::set<std::string>{"haas-lathe"});
