@@ -1647,11 +1647,21 @@ TEST_CASE("version 3 projects open unchanged as version 4", "[document][io][lega
     CHECK(s.operations.front().parameters.at("dwell") == 4.0);
     CHECK(s.operations.front().formulas ==
           std::map<std::string, std::string>{{"dwell", "#stock_offset_side"}});
-    // Saved again, it is the version 3 file with only its version changed.
+    // Saved again, it is the version 3 file with only its version changed, and its tool
+    // library's: version 7, whose presets have a link feed, 0 for one saved without (#331).
     Json saved = toJson(p);
     CHECK(saved.at("version") == kProjectVersion);
     CHECK(kProjectVersion == 4);
     saved["version"] = 3;
+    Json& tools = saved.at("tools");
+    CHECK(tools.at("version") == 7);
+    tools["version"] = v3.at("tools").at("version");
+    for (Json& t : tools.at("tools")) {
+        for (Json& preset : t.at("presets")) {
+            CHECK(preset.at("link_feed") == 0.0);
+            preset.erase("link_feed");
+        }
+    }
     CHECK(saved == v3);
 }
 

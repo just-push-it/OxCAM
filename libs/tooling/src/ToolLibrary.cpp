@@ -15,7 +15,7 @@
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view toolLibrarySchemaV6;
+extern const std::string_view toolLibrarySchemaV7;
 }
 
 namespace ocam::tooling {
@@ -707,6 +707,11 @@ const FormatSpec& toolLibraryFormat() {
         // are the same.
         s.migrations[5] = [](Json&) {
         };
+        // Version 7 gives a preset the feed of 3D roughing's links at depth ("link_feed", #331),
+        // the first field since 0.4.0 wrote version 6 (ADR-0002, 2026-12-18 amendment). A
+        // version 6 preset has none: 0, and 3D roughing refuses to generate until it is set.
+        s.migrations[6] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -714,7 +719,7 @@ const FormatSpec& toolLibraryFormat() {
 
 const SchemaValidator& toolLibrarySchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::toolLibrarySchemaV6, "toollib.v6.schema.json"));
+        parseJson(embedded::toolLibrarySchemaV7, "toollib.v7.schema.json"));
     return validator;
 }
 

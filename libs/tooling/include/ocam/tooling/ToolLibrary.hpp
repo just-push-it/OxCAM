@@ -98,10 +98,10 @@ std::optional<CoolantSet> coolantFromJson(const Json& j);
 
 /// File format identity: "oxcam.toollib", current version. Version 6 added the coolants of
 /// DL-0116 and presets with a set of them.
-inline constexpr int kToolLibraryVersion = 6;
+inline constexpr int kToolLibraryVersion = 7;
 const FormatSpec& toolLibraryFormat();
 
-/// The JSON Schema for tool library documents (schemas/toollib.v6.schema.json).
+/// The JSON Schema for tool library documents (schemas/toollib.v7.schema.json).
 const SchemaValidator& toolLibrarySchema();
 
 /// Serializes with lengths in `fileUnit`, angles in degrees, surface speed in m/min (mm files)
