@@ -16,6 +16,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <set>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -280,10 +281,31 @@ std::string csvText(const std::string& text) {
 /// `atLeast` decimals.
 std::string shortestText(double value, int atLeast) {
     std::string text = fmt::format("{}", value);
-    if (text.find_first_of("eE") != std::string::npos) {
-        text = fmt::format("{:.17f}", value);
-        while (text.back() == '0') {
-            text.pop_back();
+    // Scientific notation: the same digits, the point moved (no digit lost or added).
+    if (const std::size_t e = text.find_first_of("eE"); e != std::string::npos) {
+        const int exponent = std::stoi(text.substr(e + 1));
+        std::string digits = text.substr(0, e);
+        const bool negative = digits.front() == '-';
+        if (negative) {
+            digits.erase(0, 1);
+        }
+        int intDigits = static_cast<int>(digits.size());
+        if (const std::size_t dot = digits.find('.'); dot != std::string::npos) {
+            digits.erase(dot, 1);
+            intDigits = static_cast<int>(dot);
+        }
+        const int point = intDigits + exponent;
+        const int count = static_cast<int>(digits.size());
+        if (point <= 0) {
+            text = "0." + std::string(static_cast<std::size_t>(-point), '0') + digits;
+        } else if (point >= count) {
+            text = digits + std::string(static_cast<std::size_t>(point - count), '0');
+        } else {
+            text = digits.substr(0, static_cast<std::size_t>(point)) + "." +
+                   digits.substr(static_cast<std::size_t>(point));
+        }
+        if (negative) {
+            text.insert(0, "-");
         }
     }
     std::size_t point = text.find('.');

@@ -462,6 +462,12 @@ TEST_CASE("the inspection is saved in the project file", "[document][inspection]
         CHECK_THAT(inspectionCsv(past),
                    ContainsSubstring(",10.050,mm," + fmt::format("{}", value) + ",fail"));
     }
+    for (const double value : {1e-9, 1.000000001e-9}) {
+        past.inspection.parts.front().values.front().value = value;
+        CHECK_THAT(inspectionCsv(past),
+                   ContainsSubstring(value == 1e-9 ? ",mm,0.000000001,fail"
+                                                   : ",mm,0.000000001000000001,fail"));
+    }
     // A text a spreadsheet would read as a formula is written as text.
     past.inspection.parts.front().serial = "=HYPERLINK(\"x\")";
     past.inspection.parts.front().inspector = "-AL";
