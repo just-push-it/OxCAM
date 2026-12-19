@@ -15,7 +15,9 @@
 #include <TopoDS_Face.hxx>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <optional>
+#include <utility>
 
 namespace ocam::cad {
 namespace {
@@ -81,15 +83,67 @@ struct CylinderGroup {
     double radius; // [mm]
     double lo, hi; // extent along axis
     std::vector<int> faces;
+    // Angles the faces cover around the axis: [start, start + length] [rad], from a reference
+    // direction common to the group (counter-clockwise about `axis`).
+    std::vector<std::pair<double, double>> arcs;
 };
 
+// How far round the axis a group's faces go [rad], overlaps counted once.
+double coveredAngle(const std::vector<std::pair<double, double>>& arcs) {
+    constexpr double kTwoPi = 2.0 * std::numbers::pi;
+    std::vector<std::pair<double, double>> spans; // [from, to] within [0, 2 pi]
+    for (const auto& [start, length] : arcs) {
+        const double from = start - kTwoPi * std::floor(start / kTwoPi);
+        const double to = from + std::min(length, kTwoPi);
+        if (to <= kTwoPi) {
+            spans.emplace_back(from, to);
+        } else {
+            spans.emplace_back(from, kTwoPi);
+            spans.emplace_back(0.0, to - kTwoPi);
+        }
+    }
+    std::sort(spans.begin(), spans.end());
+    double covered = 0.0;
+    double reached = 0.0;
+    for (const auto& [from, to] : spans) {
+        if (to > reached) {
+            covered += to - std::max(from, reached);
+            reached = to;
+        }
+    }
+    return covered;
+}
+
+// The arc a cylindrical face covers around `axis`, from its U bounds (U is the angle round the
+// cylinder), as [start, length] measured from `ref1` towards `ref2` (= axis x ref1).
+std::pair<double, double> faceArc(const TopoDS_Face& face, const gp_Cylinder& cyl, const Vec3& axis,
+                                  const Vec3& ref1, const Vec3& ref2) {
+    double u0 = 0, u1 = 0, v0 = 0, v1 = 0;
+    BRepTools::UVBounds(face, u0, u1, v0, v1);
+    const Vec3 x = toVec(cyl.Position().XDirection());
+    const Vec3 y = toVec(cyl.Position().YDirection());
+    const auto angleAt = [&](double u) {
+        const Vec3 d = std::cos(u) * x + std::sin(u) * y;
+        return std::atan2(d.dot(ref2), d.dot(ref1));
+    };
+    // U runs counter-clockwise about `axis` when x, y and `axis` are right-handed.
+    const bool forward = x.cross(y).dot(axis) > 0.0;
+    return {forward ? angleAt(u0) : angleAt(u1), u1 - u0};
+}
+
 /// Cylinders parallel to `axis`, grouped by axis line and radius: concave ones (holes) or convex
-/// ones (bosses).
+/// ones (bosses). A group must go at least half way round its axis: a fillet in a corner (a
+/// pocket's, or a part's outside edge) covers 180 degrees less the corner's angle, never half,
+/// so it is not a hole or a boss. A half cylinder (a slot's end, a half hole at a part's edge)
+/// still is one.
 std::vector<CylinderGroup> cylinderGroups(const ShapeIndexMap& faces, const Vec3& axis, bool convex,
                                           double cosTol, double lin) {
     auto projectLine = [&](const Vec3& p) {
         return Vec3(p - p.dot(axis) * axis);
     };
+    const Vec3 seed = std::abs(axis.x()) < 0.9 ? Vec3(Vec3::UnitX()) : Vec3(Vec3::UnitY());
+    const Vec3 ref1 = projectLine(seed).normalized();
+    const Vec3 ref2 = axis.cross(ref1);
     std::vector<CylinderGroup> groups;
     for (int i = 1; i <= faces.Extent(); ++i) {
         const TopoDS_Face& face = TopoDS::Face(faces(i));
@@ -116,18 +170,24 @@ std::vector<CylinderGroup> cylinderGroups(const ShapeIndexMap& faces, const Vec3
         const Vec3 center = projectLine(loc);
         const AxialExtent ext = axialExtent(face, surf, center, axis);
         const double radius = cyl.Radius();
+        const std::pair<double, double> arc = faceArc(face, cyl, axis, ref1, ref2);
 
         auto it = std::find_if(groups.begin(), groups.end(), [&](const CylinderGroup& g) {
             return (g.center - center).norm() <= lin && std::abs(g.radius - radius) <= lin;
         });
         if (it == groups.end()) {
-            groups.push_back({center, radius, ext.lo, ext.hi, {i}});
+            groups.push_back({center, radius, ext.lo, ext.hi, {i}, {arc}});
         } else {
             it->lo = std::min(it->lo, ext.lo);
             it->hi = std::max(it->hi, ext.hi);
             it->faces.push_back(i);
+            it->arcs.push_back(arc);
         }
     }
+    // Half way round, less a margin for the faces' bounds.
+    constexpr double kMinCovered = std::numbers::pi - 1e-3;
+    std::erase_if(groups,
+                  [](const CylinderGroup& g) { return coveredAngle(g.arcs) < kMinCovered; });
     return groups;
 }
 

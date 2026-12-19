@@ -592,6 +592,43 @@ TopoDS_Shape slotPlate() {
         s, zCylinder(kSlotHole[0], kSlotHole[1], kHoleDiameter, -kOvershoot, kFloor + kOvershoot));
 }
 
+// Rounds the edges of `shape` parallel to Z.
+TopoDS_Shape roundVerticalEdges(const TopoDS_Shape& shape, double radius) {
+    BRepFilletAPI_MakeFillet fillet(shape);
+    for (TopExp_Explorer ex(shape, TopAbs_EDGE); ex.More(); ex.Next()) {
+        const TopoDS_Edge& edge = TopoDS::Edge(ex.Current());
+        TopExp_Explorer vx(edge, TopAbs_VERTEX);
+        const gp_Pnt a = BRep_Tool::Pnt(TopoDS::Vertex(vx.Current()));
+        vx.Next();
+        const gp_Pnt b = BRep_Tool::Pnt(TopoDS::Vertex(vx.Current()));
+        if (std::abs(a.X() - b.X()) < 1e-9 && std::abs(a.Y() - b.Y()) < 1e-9) {
+            fillet.Add(radius, edge);
+        }
+    }
+    return fillet.Shape();
+}
+
+TopoDS_Shape cornerHoles() {
+    using namespace corner_holes;
+    TopoDS_Shape s =
+        roundVerticalEdges(box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kHeight)), kOutsideRadius);
+    s = cut(s, roundVerticalEdges(box(Vec3(kPocketX, kPocketY, kHeight - kPocketDepth),
+                                      Vec3(kPocketX + kPocketLength, kPocketY + kPocketWidth,
+                                           kHeight + kOvershoot)),
+                                  kCornerRadius));
+    s = cut(s, zCylinder(kBlind[0], kBlind[1], kBlindDiameter, kHeight - kBlindDepth,
+                         kHeight + kOvershoot));
+    // Two half cylinders cut one after the other: the wall stays two faces, as in many STEP files.
+    for (const double side : {1.0, -1.0}) {
+        const gp_Ax2 at(gp_Pnt(kSplit[0], kSplit[1], -kOvershoot), gp_Dir(0, 0, 1),
+                        gp_Dir(side, 0, 0));
+        s = cut(s, BRepPrimAPI_MakeCylinder(at, kSplitDiameter / 2, kHeight + 2 * kOvershoot,
+                                            std::numbers::pi)
+                       .Shape());
+    }
+    return cut(s, zCylinder(kHalf[0], kHalf[1], kHalfDiameter, -kOvershoot, kHeight + kOvershoot));
+}
+
 TopoDS_Shape bossPlate() {
     using namespace boss_plate;
     TopoDS_Shape s = BRepPrimAPI_MakeBox(kSize, kSize, kThickness).Shape();
@@ -875,6 +912,7 @@ int main(int argc, char** argv) {
         write(holePlate(), "hole_plate.step");
         write(holeLevels(), "hole_levels.step");
         write(bossPlate(), "boss_plate.step");
+        write(cornerHoles(), "corner_holes.step");
         write(slotPlate(), "slot_plate.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");
