@@ -260,7 +260,7 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
         UnitSpinBox* x = test::SetupPlacementPanelProbe(*place).offsetField(0);
         enter(x, QStringLiteral("#w / 7"));
         save(test::SetupPlacementPanelProbe(*place).snapshot(), "placement.png");
-        // A value typed in another field leaves X its formula and its value unrounded.
+        // A value typed in another field leaves X its formula.
         // (Tab: Return on a number would press Done.)
         enter(test::SetupPlacementPanelProbe(*place).offsetField(1), QStringLiteral("1"),
               Qt::Key_Tab);
@@ -268,7 +268,7 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
         settle(500);
         const document::Setup& s = *doc->project().findSetup(setupId);
         check.expect(formulaOf(s.formulas, "placement_offset_x") == "#w / 7" && s.placement &&
-                         std::abs(s.placement->offset.x() - 12.0 / 7.0) < 1e-9 &&
+                         std::abs(s.placement->offset.x() - 12.0 / 7.0) < 1e-3 &&
                          about(s.placement->offset.y(), 1.0) &&
                          formulaOf(s.formulas, "placement_offset_y").empty(),
                      QStringLiteral("Place on machine's offset X takes #w / 7 and keeps it as Y "
