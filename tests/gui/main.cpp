@@ -8037,7 +8037,8 @@ int main(int argc, char** argv) {
         QStringLiteral("workholding-jaws-test"),
         QStringLiteral("With --workholding-folder <dir> holding chuck.ocamhold's copy: write a "
                        "chuck with a jaw mount and a jaw set there, read them in the library's "
-                       "Jaws section, change it, and save the dialog to <file>."),
+                       "Jaws section, change it, switch its role back and forth, and save the "
+                       "dialog to <file>."),
         QStringLiteral("file"));
     parser.addOption(workholdingJawsTest);
     const QCommandLineOption wcsPickTest(
@@ -8999,8 +9000,37 @@ int main(int argc, char** argv) {
                 std::printf("%s: %s\n", what, ok ? "ok" : "WRONG");
                 failed += ok ? 0 : 1;
             };
+            // The seat field moves between the chuck's rows and the jaw set's: each holds at most
+            // one "Jaw seat" label, in its layout, the field is in one of them, and no label is
+            // left over outside a layout (a form row taken out leaked, its label kept).
+            auto* seat = dialog.findChild<QComboBox*>(QStringLiteral("workholdingJawSeat"));
+            const auto seatLabelsOk = [&] {
+                std::map<QWidget*, int> perContainer;
+                bool stray = false;
+                for (QLabel* label : dialog.findChildren<QLabel*>()) {
+                    if (label->text() != QStringLiteral("Jaw seat")) {
+                        continue;
+                    }
+                    QWidget* container = label->parentWidget();
+                    if (container && container->layout() &&
+                        container->layout()->indexOf(label) >= 0) {
+                        ++perContainer[container];
+                    } else {
+                        stray = true;
+                    }
+                }
+                const bool once = std::all_of(perContainer.begin(), perContainer.end(),
+                                              [](const auto& c) { return c.second == 1; });
+                bool seated = false;
+                for (QWidget* w = seat; w && !seated; w = w->parentWidget()) {
+                    seated = perContainer.count(w) == 1;
+                }
+                return !stray && once && seated;
+            };
+            check("jaw seat labels in place for the first template", seatLabelsOk());
             dialog.selectTemplate(hard.id);
             QApplication::processEvents();
+            check("jaw seat labels in place for a jaw set", seatLabelsOk());
             check("jaw set read and given back",
                   dialog.editedPackage().workholding.jawSet == hard.jawSet);
             // Its two options: the second shown, then a third added from it.
@@ -9040,6 +9070,7 @@ int main(int argc, char** argv) {
             QApplication::processEvents();
             const doc::WorkholdingTemplate edited = dialog.editedPackage().workholding;
             check("jaw mount read and given back", edited.jawMount == chuck.workholding.jawMount);
+            check("jaw seat labels in place for a chuck again", seatLabelsOk());
             bool tops = edited.parts.size() == chuck.workholding.parts.size();
             for (std::size_t i = 0; tops && i < edited.parts.size(); ++i) {
                 tops = edited.parts[i].topJaw == chuck.workholding.parts[i].topJaw;
@@ -9050,6 +9081,27 @@ int main(int argc, char** argv) {
                 list->item(1)->setCheckState(Qt::Unchecked);
             }
             check("a top jaw unticked", !dialog.editedPackage().workholding.parts[1].topJaw);
+            // The role switched by hand, chuck to jaw set and back, a few times.
+            if (auto* role = dialog.findChild<QComboBox*>(QStringLiteral("workholdingJawRole"))) {
+                for (int i = 0; i < 3; ++i) {
+                    role->setCurrentIndex(2);
+                    QApplication::processEvents();
+                    role->setCurrentIndex(1);
+                    QApplication::processEvents();
+                }
+                check("jaw seat labels in place after switching the role",
+                      role->currentIndex() == 1 && seatLabelsOk());
+                // The Jaws section in the saved picture.
+                for (QWidget* w = role; w; w = w->parentWidget()) {
+                    if (auto* area = qobject_cast<QScrollArea*>(w)) {
+                        area->verticalScrollBar()->setValue(
+                            role->mapTo(area->widget(), QPoint(0, 0)).y() - 60);
+                        break;
+                    }
+                }
+            } else {
+                check("role field found", false);
+            }
             std::fflush(stdout);
             QTimer::singleShot(500, &app, [&] {
                 const bool saved = WorkholdingLibraryDialogProbe(dialog).snapshot().save(

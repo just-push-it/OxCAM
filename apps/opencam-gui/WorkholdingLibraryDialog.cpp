@@ -3263,15 +3263,25 @@ void WorkholdingLibraryDialog::buildJawsUi(QVBoxLayout* into) {
     top->addRow(tr("Interface"), jawInterface_);
     layout->addLayout(top);
 
+    // The seat is one field for both roles, moved between a slot in each form (updateJawRows).
+    const auto seatSlot = [] {
+        auto* slot = new QWidget;
+        auto* slotLayout = new QHBoxLayout(slot);
+        slotLayout->setContentsMargins(0, 0, 0, 0);
+        return slot;
+    };
     chuckJawRows_ = new QWidget;
     auto* chuckForm = new QFormLayout(chuckJawRows_);
     chuckForm->setContentsMargins(0, 0, 0, 0);
+    chuckSeatSlot_ = seatSlot();
+    setSeatSlot_ = seatSlot();
     jawSeat_ = new QComboBox;
     jawSeat_->setObjectName(QStringLiteral("workholdingJawSeat"));
     jawSeat_->setToolTip(tr("Chuck: a datum on master jaw 1 where a jaw's seat goes, its direction "
                             "out of the chuck. Jaw set: the datum of this option that sits there, "
                             "its direction out of the chuck."));
-    chuckForm->addRow(tr("Jaw seat"), jawSeat_);
+    chuckSeatSlot_->layout()->addWidget(jawSeat_);
+    chuckForm->addRow(tr("Jaw seat"), chuckSeatSlot_);
     topJaws_ = new QListWidget;
     topJaws_->setObjectName(QStringLiteral("workholdingTopJaws"));
     topJaws_->setMaximumHeight(110);
@@ -3314,6 +3324,7 @@ void WorkholdingLibraryDialog::buildJawsUi(QVBoxLayout* into) {
     jawOptionName_->setObjectName(QStringLiteral("workholdingJawOptionName"));
     jawOptionName_->setPlaceholderText(tr("OD, Reversed (ID), ..."));
     setForm->addRow(tr("Option name"), jawOptionName_);
+    setForm->addRow(tr("Jaw seat"), setSeatSlot_);
     auto* inward = new QWidget;
     auto* inwardLayout = new QHBoxLayout(inward);
     inwardLayout->setContentsMargins(0, 0, 0, 0);
@@ -3423,15 +3434,12 @@ void WorkholdingLibraryDialog::updateJawRows() {
     jawInterface_->setEnabled(role != 0);
     chuckJawRows_->setVisible(role == 1);
     jawSetRows_->setVisible(role == 2);
-    // The seat is one field for both: in the chuck's rows, or the jaw set's.
-    if (auto* chuckForm = qobject_cast<QFormLayout*>(chuckJawRows_->layout());
-        chuckForm && role == 2 && jawSeat_->parentWidget() == chuckJawRows_) {
-        chuckForm->takeRow(jawSeat_);
-        qobject_cast<QFormLayout*>(jawSetRows_->layout())->insertRow(4, tr("Jaw seat"), jawSeat_);
-    } else if (auto* setForm = qobject_cast<QFormLayout*>(jawSetRows_->layout());
-               setForm && role == 1 && jawSeat_->parentWidget() == jawSetRows_) {
-        setForm->takeRow(jawSeat_);
-        qobject_cast<QFormLayout*>(chuckJawRows_->layout())->insertRow(1, tr("Jaw seat"), jawSeat_);
+    // The seat is one field for both: in the chuck's rows, or the jaw set's. Only the field
+    // moves, between the two rows' slots; the rows and their labels stay in their forms.
+    QWidget* slot = role == 2 ? setSeatSlot_ : role == 1 ? chuckSeatSlot_ : nullptr;
+    if (slot && jawSeat_->parentWidget() != slot) {
+        jawSeat_->parentWidget()->layout()->removeWidget(jawSeat_);
+        slot->layout()->addWidget(jawSeat_);
     }
 }
 

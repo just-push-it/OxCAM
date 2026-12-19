@@ -276,6 +276,10 @@ private:
     QLineEdit* jawInterface_ = nullptr;
     QWidget* chuckJawRows_ = nullptr;
     QComboBox* jawSeat_ = nullptr; ///< A chuck's seat on master jaw 1, or an option's seat.
+    /// The "Jaw seat" rows of the chuck's and the jaw set's forms: jawSeat_ sits in the one the
+    /// role shows, the rows themselves stay put.
+    QWidget* chuckSeatSlot_ = nullptr;
+    QWidget* setSeatSlot_ = nullptr;
     QListWidget* topJaws_ = nullptr;
     QWidget* jawSetRows_ = nullptr;
     QComboBox* jawKind_ = nullptr;
