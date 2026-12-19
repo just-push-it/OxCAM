@@ -300,7 +300,11 @@ TEST_CASE("a fixture's placement formula broken stops the setup's operations",
         std::filesystem::path(OCAM_FIXTURE_DIR) / "hole_levels.step", cancel, progress);
     cmd::applyChange(f.doc, "Fixture", [&](Project& pr) {
         pr.findSetup(f.setupId)->fixtures = {fixture};
-        pr.findModel(fixture)->formulas["origin_x"] = "#w * 50";
+        for (ModelEntry& m : pr.models) {
+            if (m.id == fixture) {
+                m.formulas["origin_x"] = "#w * 50";
+            }
+        }
     });
     CHECK_THAT(f.doc.project().findModel(fixture)->placement.origin.x(), WithinAbs(100.0, 1e-9));
     CHECK_NOTHROW(checkFormulas(f.doc.project(), f.drill(), formulaGeometry(f.doc)));
