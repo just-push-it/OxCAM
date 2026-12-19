@@ -157,7 +157,7 @@ For a tool that circles the far edge instead, use
 | **Shift** | From the tool | How far the bar moves off the hole's axis to pass it. While not set, half the difference between the head's and the neck's radius. |
 | **Shift direction** | -X | Away from the bar's cutting edge at the spindle orientation. |
 | **Spindle orientation** | 0° | The angle the spindle stops at (M19) before the bar shifts. |
-| **Clearance below the far side** | 2 | How far below the far side the head goes before it moves out or starts turning. |
+| **Clearance below** | 2 | How far below the far side the head goes before it moves out or starts turning. |
 | **Dwell** | 0 s | Pause at the top of the cut, for a clean spot face. |
 
 The Heights tab has the Clearance, Retract and **Feed (R plane)**; the depth comes from the hole

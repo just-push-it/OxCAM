@@ -806,7 +806,7 @@ public:
     /// The text of a tapping operation's Feed row on the Cutting tab (none without one).
     QString tappingFeed() const;
     /// The rows an operation page's Cutting tab shows, top to bottom: each row's label, and for
-    /// a field its object name after '=' ("Spindle limit (rpm)=param_max_rpm"). Empty without
+    /// a field its object name after '=' ("Spindle limit=param_max_rpm"). Empty without
     /// the tab.
     QStringList cuttingRows() const;
     /// A turning operation's Cutting speed at a constant rpm, next to its Spindle speed (#291):
