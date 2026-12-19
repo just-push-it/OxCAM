@@ -62,10 +62,13 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - The main window: main-window.md
+  - Project files and saving: project-files.md
+  - Preferences: preferences.md
   - Setups: setups.md
   - Machines: machines.md
   - Stock and workholding: stock-and-workholding.md
   - Keep-outs and collisions: keep-outs.md
+  - Libraries: libraries.md
   - Tool library: tool-library.md
   - Operations:
       - operations.md
@@ -78,6 +81,7 @@ nav:
       - G-code inserts and snippets: operations/gcode-inserts.md
   - Formulas and variables: formulas.md
   - Simulation: simulation.md
+  - Posting a program: posting.md
   - Post processors:
       - posts/README.md
       - Writing a post: posts/writing-posts.md
@@ -91,4 +95,6 @@ nav:
       - setup-sheets/README.md
       - Writing a generator: setup-sheets/writing-generators.md
       - The sheet's data: setup-sheets/data.md
+  - The command line: cli.md
+  - AI agents: ai-agents.md
   - Troubleshooting: troubleshooting.md
