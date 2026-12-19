@@ -101,6 +101,27 @@ QString decodeReferences(QStringView text) {
     return out;
 }
 
+/// Where the comment that starts at `from` ("<!--") ends, as a browser reads it: after "-->" or
+/// "--!>", or at once for "<!-->" and "<!--->"; the end of `html` when it is not closed.
+qsizetype commentEnd(const QString& html, qsizetype from) {
+    const QStringView rest = QStringView(html).sliced(from + 4);
+    if (rest.startsWith(u'>')) {
+        return from + 5;
+    }
+    if (rest.startsWith(u"->")) {
+        return from + 6;
+    }
+    const qsizetype dashes = html.indexOf(u"-->", from + 4);
+    const qsizetype bang = html.indexOf(u"--!>", from + 4);
+    if (dashes < 0 && bang < 0) {
+        return html.size();
+    }
+    if (bang < 0 || (dashes >= 0 && dashes < bang)) {
+        return dashes + 3;
+    }
+    return bang + 4;
+}
+
 /// An attribute of a tag: its name and the range of its value (inside the quotes when it has
 /// them; empty without a value).
 struct Attribute {
@@ -111,10 +132,11 @@ struct Attribute {
 };
 
 /// Calls `f(tag, from, end, attributes)` for each tag of `html` in order, `tag` in lower case and
-/// [from, end) the tag with its '<' and '>', while `f` returns true. Comments, doctypes and end
-/// tags are not tags here, and the text of script, style, textarea and title elements is
-/// skipped; a quoted value is read to its closing quote, whatever it holds.
-template <class F> void forEachTag(const QString& html, F&& f) {
+/// [from, end) the tag with its '<' and '>', while `f` returns true. Doctypes and end tags are not
+/// tags here; a quoted value is read to its closing quote, whatever it holds. Comments and the
+/// text of script, style, textarea and title elements are skipped, unless `everywhere`: then a
+/// tag in them is a tag too.
+template <class F> void forEachTag(const QString& html, F&& f, bool everywhere = false) {
     const qsizetype n = html.size();
     const auto space = [&](qsizetype k) {
         return k < n && html[k].isSpace();
@@ -122,9 +144,8 @@ template <class F> void forEachTag(const QString& html, F&& f) {
     std::vector<Attribute> attributes;
     qsizetype i = 0;
     while ((i = html.indexOf(u'<', i)) >= 0) {
-        if (QStringView(html).sliced(i).startsWith(u"<!--")) {
-            const qsizetype close = html.indexOf(u"-->", i + 4);
-            i = close < 0 ? n : close + 3;
+        if (!everywhere && QStringView(html).sliced(i).startsWith(u"<!--")) {
+            i = commentEnd(html, i);
             continue;
         }
         qsizetype j = i + 1;
@@ -176,7 +197,8 @@ template <class F> void forEachTag(const QString& html, F&& f) {
         }
         i = end;
         // Elements whose content is text up to their end tag: "</name" then a space, '/' or '>'.
-        if (tag == u"script" || tag == u"style" || tag == u"textarea" || tag == u"title") {
+        if (!everywhere &&
+            (tag == u"script" || tag == u"style" || tag == u"textarea" || tag == u"title")) {
             const QString endTag = QStringLiteral("</") + tag;
             qsizetype close = i;
             while ((close = html.indexOf(endTag, close, Qt::CaseInsensitive)) >= 0) {
@@ -201,11 +223,11 @@ qsizetype prologEnd(const QString& html) {
         }
         const QStringView rest = QStringView(html).sliced(i);
         if (rest.startsWith(u"<!--")) {
-            const qsizetype close = html.indexOf(u"-->", i + 4);
-            if (close < 0) {
+            const qsizetype close = commentEnd(html, i);
+            if (close >= html.size()) {
                 return i;
             }
-            i = close + 3;
+            i = close;
         } else if (rest.startsWith(u"<!doctype", Qt::CaseInsensitive)) {
             qsizetype j = i + 9;
             QChar quote;
@@ -293,20 +315,24 @@ QString withContentPolicy(const QString& html) {
     const QString meta =
         QStringLiteral("<meta http-equiv=\"Content-Security-Policy\" content=\"%1\">")
             .arg(QString::fromLatin1(kSheetContentPolicy));
-    // A refresh is a navigation the policy does not stop: its meta tags go.
+    // A refresh is a navigation the policy does not stop: its meta tags go, wherever they are
+    // (in a comment or a script's text too), so no reading of the HTML can keep one.
     std::vector<std::pair<qsizetype, qsizetype>> refreshes;
-    forEachTag(html, [&](QStringView tag, qsizetype from, qsizetype end,
-                         const std::vector<Attribute>& attributes) {
-        if (tag == u"meta" && std::ranges::any_of(attributes, [&](const Attribute& a) {
-                return a.name.compare(u"http-equiv", Qt::CaseInsensitive) == 0 &&
-                       decodeReferences(QStringView(html).sliced(a.from, a.to - a.from))
-                               .trimmed()
-                               .compare(u"refresh", Qt::CaseInsensitive) == 0;
-            })) {
-            refreshes.emplace_back(from, end);
-        }
-        return true;
-    });
+    forEachTag(
+        html,
+        [&](QStringView tag, qsizetype from, qsizetype end,
+            const std::vector<Attribute>& attributes) {
+            if (tag == u"meta" && std::ranges::any_of(attributes, [&](const Attribute& a) {
+                    return a.name.compare(u"http-equiv", Qt::CaseInsensitive) == 0 &&
+                           decodeReferences(QStringView(html).sliced(a.from, a.to - a.from))
+                                   .trimmed()
+                                   .compare(u"refresh", Qt::CaseInsensitive) == 0;
+                })) {
+                refreshes.emplace_back(from, end);
+            }
+            return true;
+        },
+        true);
     QString out = html;
     for (auto it = refreshes.rbegin(); it != refreshes.rend(); ++it) {
         out.remove(it->first, it->second - it->first);

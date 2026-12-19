@@ -27,7 +27,11 @@ std::vector<post::SheetFile> loadFolder(std::vector<std::string>& problems,
     try {
         std::vector<post::SheetFile> files =
             post::loadSheetFolder(SetupSheetLibrary::folder(), &problems, cancel);
-        post::dropBuiltinSheetIds(files, &problems);
+        try {
+            post::dropBuiltinSheetIds(files, &problems);
+        } catch (const Error&) {
+            // No built-in generator loads (Libraries > Setup Sheets says why): none to clash with.
+        }
         return files;
     } catch (const OperationCancelled&) {
         throw;

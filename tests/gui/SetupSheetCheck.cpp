@@ -218,10 +218,14 @@ export default () => '<!DOCTYPE html><html><head><title>A</title>' +
                "the policy follows the head's whole tag, a '>' in a value included");
         const QString refreshed = withContentPolicy(QStringLiteral(
             "<head><meta http-equiv=\"Refresh\" content=\"0;url=https://example.invalid/\">"
-            "<META HTTP-EQUIV=refresh content=1></head><p>meta http-equiv=refresh</p>"));
+            "<META HTTP-EQUIV=refresh content=1></head><p>meta http-equiv=refresh</p>"
+            "<!--><meta http-equiv=refresh content=2>"
+            "<script>'<meta http-equiv=refresh content=3>'</script>"));
         expect(refreshed == QStringLiteral("<head>") + meta +
-                                QStringLiteral("</head><p>meta http-equiv=refresh</p>"),
-               "a refresh is taken out, text that reads like one is kept");
+                                QStringLiteral("</head><p>meta http-equiv=refresh</p><!-->"
+                                               "<script>''</script>"),
+               "a refresh is taken out, after a comment closed at once and in a script too; "
+               "text that reads like one is kept");
     }
     // Copy... makes a new file with its own id: the generator copied stays as it was.
     {
