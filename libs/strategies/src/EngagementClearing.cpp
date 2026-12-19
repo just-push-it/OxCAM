@@ -809,8 +809,21 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     };
     // To `e`, where the tool leaves in direction `into`: at depth a turn, a straight and a turn
     // tangent to the tool's heading and to `into` where that is clear (LevelLinks), else the
-    // lowest way that is safe.
-    const auto goTo = [&](const Vec2& e, const std::optional<Vec2>& into) {
+    // lowest way that is safe. `chord`: the direction of the first straight of the entry arc at
+    // `e`, where it is written as straights (half a step off `into`).
+    // The direction of a path's first straight; none for a point.
+    const auto firstChord = [](const std::vector<Vec2>& path) -> std::optional<Vec2> {
+        if (path.size() < 2 || (path[1] - path[0]).norm() < 1e-12) {
+            return std::nullopt;
+        }
+        return (path[1] - path[0]).normalized();
+    };
+    // The direction the tool arrives at the last `goTo`'s point on a straight at depth; none
+    // where it arrived along `into` (a turning link) or from above.
+    std::optional<Vec2> arrivedAlong;
+    const auto goTo = [&](const Vec2& e, const std::optional<Vec2>& into,
+                          const std::optional<Vec2>& chord) {
+        arrivedAlong.reset();
         const bool atDepth = std::abs(b.position().z() - z) < 1e-9;
         const Vec2 here = b.position().head<2>();
         const auto swept = [&](const std::vector<Vec2>& way) {
@@ -843,8 +856,11 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 return into && gentle(heading, *into, ds);
             }
             const Vec2 d = (to - from) / length;
+            // (Into the entry arc as the toolpath has it: along its tangent, or its first
+            // straight, whichever turns more.)
             return gentle(heading, d, std::min(ds, length)) &&
-                   (!into || gentle(d, *into, std::min(ds, length)));
+                   (!into || gentle(d, *into, std::min(ds, length))) &&
+                   (!chord || gentle(d, *chord, std::min(ds, length)));
         };
         if (atDepth && (e - here).norm() <= 2.0 * ds && openLine(here, e) && straightOn(here, e)) {
             // Where the tool stands, to a step or two (the next cut starts where the last one
@@ -853,6 +869,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             if ((e - here).norm() > 1e-9) {
                 b.feed(Vec3(e.x(), e.y(), z), FeedClass::Link, ctx.feeds.cut);
                 swept({here, e});
+                arrivedAlong = (e - here).normalized();
+            } else {
+                arrivedAlong = heading;
             }
             cutDisk(e);
             return;
@@ -896,6 +915,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             cutOver(here, e, true)) {
             b.feed(Vec3(e.x(), e.y(), z), FeedClass::Cut, ctx.feeds.cut);
             cutPaths.push_back({here, e});
+            arrivedAlong = (e - here).normalized();
             return;
         }
         // A lift. The tool comes down at rapid to the feed clearance only where it keeps that
@@ -1269,7 +1289,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         }
         // Linked or lifted to the start of the entry arc, along the arc to the front, and on.
         const std::vector<Vec2> arc = entryArc(best->p, best->t, allowed);
-        goTo(arc.front(), arc.size() >= 2 ? Vec2(-clearedSide(best->t)) : best->t);
+        goTo(arc.front(), arc.size() >= 2 ? Vec2(-clearedSide(best->t)) : best->t, firstChord(arc));
         if (arc.size() >= 2) {
             b.follow(geom2d::fitArcs(arc, false, 2.0 * tol), z, FeedClass::LeadIn, ctx.feeds.lead);
             for (const Vec2& q : resample(arc, ds)) {
@@ -1277,7 +1297,12 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             }
             cutPaths.push_back(arc);
         }
-        Trace t = trace(best->p, std::atan2(best->t.y(), best->t.x()));
+        // (Under a smallest path radius, straight on from where the tool arrived with no arc:
+        // the straight turned onto the front by up to a step / R, and the trace's first step
+        // may turn as much again.)
+        const Vec2 from =
+            minRadius > 0.0 && arc.size() < 2 && arrivedAlong ? *arrivedAlong : best->t;
+        Trace t = trace(best->p, std::atan2(from.y(), from.x()));
 #if OCAM_DEV_TRACES
         if (dbg) {
             std::fprintf(stderr, "DBG ce trace from (%.2f, %.2f): %zu pts, cut %d, %.0f cells\n",
@@ -1441,7 +1466,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                     }
                     const Vec2 t = (pts[i + 1] - q).normalized();
                     const std::vector<Vec2> arc = entryArc(q, t, wallAllowed);
-                    goTo(arc.front(), arc.size() >= 2 ? Vec2(-clearedSide(t)) : t);
+                    goTo(arc.front(), arc.size() >= 2 ? Vec2(-clearedSide(t)) : t, firstChord(arc));
                     if (arc.size() >= 2) {
                         b.follow(geom2d::fitArcs(arc, false, 2.0 * tol), z, FeedClass::LeadIn,
                                  ctx.feeds.lead);
