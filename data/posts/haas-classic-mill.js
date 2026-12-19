@@ -471,7 +471,7 @@ export default class HaasClassicMill extends FanucMill {
       }
       words.push(dwell);
       this.lastFeed = null;
-      words.push(this.feedWord(c.feed));
+      words.push(this.cycleFeedWord(c));
     } else {
       this.axes(hole, false, words);
     }
@@ -507,7 +507,7 @@ export default class HaasClassicMill extends FanucMill {
       if (first) {
         block.push("R" + this.length(c.retract));
         this.lastFeed = null;
-        block.push(this.feedWord(c.feed));
+        block.push(this.cycleFeedWord(c));
       }
       out.block(...block);
       reached = next;

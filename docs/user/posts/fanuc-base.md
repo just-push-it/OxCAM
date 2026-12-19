@@ -27,6 +27,7 @@ Set them in the constructor, after `super(context)`; `programBegin` reads them. 
 | `units` | `"mm"` | | `"in"` divides lengths and feeds by 25.4 (put G20 in `safeStart`) |
 | `lineNumbers` | `{ start: 10, step: 10, max: 99999 }` | | `null`: none |
 | `decimals` | `{ linear: 3, feed: 0, dwell: 3, rotary: 3, feedPerRev: 3 }` | | Digits after the point |
+| `tapFeedDecimals` | `4` | | Digits after the point of a tapping cycle's F (see `cycle`) |
 | `trailingPoint` | `true` | | `true`: `X10.`; `false`: `X10` |
 | `arcFormat` | `"ijk"` | | `"ijk"`: I/J/K from the arc start; `"r"`: R, negative over 180° |
 | `maxArcSweep` | `180` | | [deg] Longer arcs are split (lowering already splits at the manifest's `arcs.maxSweep`) |
@@ -78,7 +79,7 @@ used.
 | `dwell` | `G4 P<ms>` or `G4 X<s>` |
 | `stop` | A [G-code insert](nc-program.md#g-code-inserts)'s stop: its `message` as a comment, then `M01` (optional) or `M00`. The coolants that were on may be on or off after it (M01 with the switch off): the next `coolant` turns off any of them it does not want, and turns on those it wants; the NC program states the spindle and coolant again before the next cut |
 | `raw` | A G-code insert's own G-code: each line a block, as typed, numbered as the post's blocks (`/` at the start: a block to skip). The engine calls `forgetModes()` after it, outside the code that the back-plot verification leaves out |
-| `cycle` | first hole: `G99 G81..G86/G73/G89 X Y Z<bottom> R<retract> [Q<peck>] [P<ms>] F` (P for `dwell` and `bore_dwell`); `fine_bore` is `G76 .. Q<shift> [P<ms>]`, the shift's direction and the spindle's angle being the control's settings, so a post declares it only for a machine whose settings match the operation's (the generic posts do not: it arrives as moves with `spindle_orient`); `back_bore` is `G98 G87 X Y Z<top> R<bottom> Q<shift> [P<ms>] F`, on the same condition; next holes of the same cycle: `X Y`. `G94` first after a `G93` move. The base declares no `cycleFeatures`: a peck or chip break with a peck reduction, a cumulative depth, a dwell or another chip break retract arrives as moves (a subclass that writes them declares them and extends `cycle`). Peck tapping (`tap_peck`, `tap_left_peck`) is `G84`/`G74` with `Q<peck>` on a mill, for a control whose peck tapping is on. A left-hand tap (`tap_left`) is `G74` on a mill. On a lathe a tap is a rapid to the R plane, then `G84 X Z<bottom> F` without an R word; a left-hand tap uses the `tapLeft` option's code, and is refused while that is empty (`haas-lathe` starts from `G184`) |
+| `cycle` | first hole: `G99 G81..G86/G73/G89 X Y Z<bottom> R<retract> [Q<peck>] [P<ms>] F` (P for `dwell` and `bore_dwell`); `fine_bore` is `G76 .. Q<shift> [P<ms>]`, the shift's direction and the spindle's angle being the control's settings, so a post declares it only for a machine whose settings match the operation's (the generic posts do not: it arrives as moves with `spindle_orient`); `back_bore` is `G98 G87 X Y Z<top> R<bottom> Q<shift> [P<ms>] F`, on the same condition; next holes of the same cycle: `X Y`. `G94` first after a `G93` move. A tapping cycle's F (`tap`, `tap_left`, `tap_peck`, `tap_left_peck`, fed per minute) is the spindle speed as the S word writes it, in whole rpm, times the tap's pitch, with up to `tapFeedDecimals` digits after the point: the control takes F / S as the lead, so F differs from the tapping feed the operation shows (worked out from the unrounded speed) by up to half the pitch per minute. With S319 a 1.5 mm tap is `F478.5`; in inches a 20 TPI tap at S318 is `F15.9`, and a pitch with no exact decimal, such as 1.5 mm in inches, is rounded to `tapFeedDecimals` (`F18.7795`). The base declares no `cycleFeatures`: a peck or chip break with a peck reduction, a cumulative depth, a dwell or another chip break retract arrives as moves (a subclass that writes them declares them and extends `cycle`). Peck tapping (`tap_peck`, `tap_left_peck`) is `G84`/`G74` with `Q<peck>` on a mill, for a control whose peck tapping is on. A left-hand tap (`tap_left`) is `G74` on a mill. On a lathe a tap is a rapid to the R plane, then `G84 X Z<bottom> F` without an R word; a left-hand tap uses the `tapLeft` option's code, and is refused while that is empty (`haas-lathe` starts from `G184`) |
 | `cycleCancel` | `G80` |
 | `compensationOn` / `compensationOff` | `G41`/`G42` + `cutterCompOffset`, or `G40`, merged into the next move. Lathe: first a comment with the tool's nose radius and tip orientation, which the control's offset page has to hold |
 | `index` | `G0 A.. C..` (all rotary axes) |
@@ -99,7 +100,7 @@ Words are written only when their value changes (X, Y, Z, A, B, C, F, the motion
 
 | Member | Does |
 |---|---|
-| `this.formats` | The number formats (`linear`, `feed`, `feedPerRev`, `dwell`, `rotary`, `inverseTime`, `lead`, `whole`), made in `programBegin` |
+| `this.formats` | The number formats (`linear`, `feed`, `feedPerRev`, `dwell`, `rotary`, `inverseTime`, `lead`, `tapFeed`, `whole`), made in `programBegin` |
 | `this.axisWords`, `this.rotaryWords` | The X/Y/Z and A/B/C words |
 | `this.position` | Where the tool is, in mm (program coordinates) |
 | `this.motion` | The motion code in effect (`"G0"`, `"G1"`, ...; `null` when unknown) |
@@ -111,6 +112,7 @@ Words are written only when their value changes (X, Y, Z, A, B, C, F, the motion
 | `rotary(i, force, words)` | Pushes the A/B/C words of a move onto `words` |
 | `feedMode(i)` | `"G93"` or `"G94"` when a linear move changes between inverse-time and per-minute feed, else `""` |
 | `feedWord(feed)` | `"F.."` when the feed changes (per revolution when `feedPerRev` and the spindle turns) |
+| `cycleFeedWord(c)` | The F word of canned cycle `c`: for a tapping cycle fed per minute, the written S times the pitch (see `cycle`); otherwise `feedWord(c.feed)` |
 | `leaveInverseTime()` | Queues `G94` when the last linear move left the control in inverse time (`G93`); `arc`, `cycle` and `probe` call it first. A subclass that writes its own feed block outside `linear` calls it too |
 | `takePending()`, `flushPending()` | Takes the pending words; writes them as a block |
 | `selectPlane(plane)` | Queues `G17`/`G18`/`G19` when the plane changes |

@@ -105,6 +105,8 @@ const CYCLE_CODES = {
 };
 // Cycles that dwell at the bottom with P.
 const BOTTOM_DWELL = new Set(["dwell", "bore_dwell", "fine_bore"]);
+// Tapping cycles: F / S is the lead.
+const TAP_CYCLES = new Set(["tap", "tap_left", "tap_peck", "tap_left_peck"]);
 
 /// The coolants of a coolant instruction or an operation, in the order they go on (DL-0116):
 /// `coolants`, or from `coolant` ("off", a name, or names joined with "+") where a caller gives
@@ -128,6 +130,8 @@ export class FanucMill {
     this.units = "mm"; // "mm" or "in": lengths, feeds and thread leads are converted
     this.lineNumbers = { start: 10, step: 10, max: 99999 }; // null: none
     this.decimals = { linear: 3, feed: 0, dwell: 3, rotary: 3, feedPerRev: 3 };
+    // Decimals of a tapping cycle's F, the written S times the pitch (cycleFeedWord).
+    this.tapFeedDecimals = 4;
     this.trailingPoint = true; // "10." rather than "10"
     this.arcFormat = "ijk"; // "ijk" or "r"
     this.maxArcSweep = 180; // [deg] longer arcs are split
@@ -172,6 +176,7 @@ export class FanucMill {
       dwell: number({ decimals: this.decimals.dwell, point }),
       rotary: number({ decimals: this.decimals.rotary, point }),
       inverseTime: number({ decimals: 3, point }),
+      tapFeed: number({ decimals: this.tapFeedDecimals, point }),
       lead: number({ decimals: 4, point }),
       whole: number({ decimals: 0, point: "needed" }),
     };
@@ -341,6 +346,23 @@ export class FanucMill {
     const f = this.feedPerRev && this.rpm > 0
                 ? this.formats.feedPerRev.format(this.toUnit((feed / 60) / (this.rpm / 60)))
                 : this.formats.feed.format(this.toUnit(feed));
+    if (f === this.lastFeed) {
+      return "";
+    }
+    this.lastFeed = f;
+    return "F" + f;
+  }
+
+  /// F word of canned cycle `c`. A tapping cycle's F per minute is the spindle speed as S writes
+  /// it (whole rpm) times the tap's pitch, to tapFeedDecimals: the control takes F / S as the
+  /// lead, and the cycle's own feed comes from the speed before rounding. Other cycles, and taps
+  /// fed per revolution, write the cycle's feed.
+  cycleFeedWord(c) {
+    if (!TAP_CYCLES.has(c.type) || !(c.pitch > 0) || this.feedPerRev || !(this.rpm > 0)) {
+      return this.feedWord(c.feed);
+    }
+    const s = Number(this.formats.whole.format(this.rpm));
+    const f = this.formats.tapFeed.format(this.toUnit(s * c.pitch));
     if (f === this.lastFeed) {
       return "";
     }
@@ -653,7 +675,7 @@ export class FanucMill {
         words.push(`P${this.formats.whole.format(c.dwell * 1000)}`);
       }
       this.lastFeed = null;
-      words.push(this.feedWord(c.feed));
+      words.push(this.cycleFeedWord(c));
     } else {
       this.axes(hole, false, words);
     }

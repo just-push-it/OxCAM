@@ -274,7 +274,7 @@ export default class CentroidCnc12Mill extends FanucMill {
       }
       words.push(lead, dwell);
       this.lastFeed = null;
-      words.push(this.feedWord(c.feed));
+      words.push(this.cycleFeedWord(c));
     } else {
       this.axes({ x: i.x, y: i.y }, false, words);
     }

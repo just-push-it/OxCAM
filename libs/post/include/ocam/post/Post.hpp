@@ -406,8 +406,9 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options);
 /// nullopt. `maxDeviation` receives the largest endpoint / centre deviation found. A rapid may be
 /// a linear feed move in the program (its feed is not compared), not the other way. Feeds are
 /// compared unless `compareFeeds` is false (lathe programs at constant surface speed give feeds
-/// per revolution at an rpm the program does not state). Tool axes are compared for multi-axis
-/// toolpaths (within 1e-4).
+/// per revolution at an rpm the program does not state). A tapping cycle's feed may differ by
+/// up to half a revolution per minute of its pitch more: posts write its F as the whole rpm S
+/// times the pitch. Tool axes are compared for multi-axis toolpaths (within 1e-4).
 std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>& expected,
                                            const toolpath::Toolpath& plotted, double tolerance,
                                            double* maxDeviation = nullptr,
