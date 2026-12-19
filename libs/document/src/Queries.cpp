@@ -28,6 +28,7 @@
 #include <numbers>
 #include <optional>
 #include <type_traits>
+#include <utility>
 
 namespace ocam::document::commands::queries {
 
@@ -766,6 +767,12 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
     }
     if (!p.notes.empty()) {
         j["notes"] = p.notes;
+    }
+    for (const auto& [key, text] : {std::pair{"part", &p.part}, std::pair{"material", &p.material},
+                                    std::pair{"programmer", &p.programmer}}) {
+        if (!text->empty()) {
+            j[key] = *text;
+        }
     }
     return j;
 }

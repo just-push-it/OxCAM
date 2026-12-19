@@ -17,6 +17,7 @@
 #include "ProjectTree.hpp"
 #include "PropertyPanel.hpp"
 #include "SetupPlacementPanel.hpp"
+#include "SetupSheetsDialog.hpp"
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
 #include "ToolLibraryDialog.hpp"
@@ -38,6 +39,7 @@
 #include <Graphic3d_Camera.hxx>
 #include <NCollection_List.hxx>
 #include <QAbstractButton>
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -49,6 +51,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -2398,6 +2401,29 @@ QString PostsDialogProbe::details() const {
 std::filesystem::path PostsDialogProbe::selectedFile() const {
     const PostsDialog::Row* row = d_.selected();
     return row ? row->file : std::filesystem::path();
+}
+
+bool SetupSheetsDialogProbe::selectFile(const std::filesystem::path& file) {
+    for (QTreeWidgetItemIterator it(d_.list_); *it; ++it) {
+        const QVariant index = (*it)->data(0, Qt::UserRole);
+        if (index.isValid() && d_.rows_[static_cast<std::size_t>(index.toInt())].file == file) {
+            d_.list_->setCurrentItem(*it);
+            return true;
+        }
+    }
+    return false;
+}
+
+void SetupSheetsDialogProbe::copySelected() {
+    QTimer answer; // the name prompt: OK with the name it proposes
+    answer.setInterval(50);
+    QObject::connect(&answer, &QTimer::timeout, [] {
+        if (auto* prompt = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+            prompt->accept();
+        }
+    });
+    answer.start();
+    d_.copySelected();
 }
 
 QStringList PostsDialogProbe::machinesUsing(const std::string& id) const {

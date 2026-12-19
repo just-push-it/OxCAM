@@ -106,6 +106,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Setup sheets** (#308). **File > Export Setup Sheet** writes a PDF or HTML sheet for the shop
+  floor: the project's part, material and programmer (new fields on the project's page), each
+  setup's program, machine, work offset, stock, workholding and pictures, its tools, and its
+  operations with the speeds and feeds they run at and their times. A JavaScript generator makes
+  the sheet; copy the built-in one in **Libraries > Setup Sheets** to make your own
+  ([docs/user/setup-sheets](docs/user/setup-sheets/README.md))
 - Tool library: the **Holders** tab has a search field (#320). Type part of a holder's name,
   vendor, part number, comment or ISO designation, in any case, and the list shows only the
   holders that match. Delete, Duplicate and Copy to Project act only on the selected holders the

@@ -15,6 +15,8 @@
 #include "PreferencesDialog.hpp"
 #include "PropertyPanel.hpp"
 #include "SetupPlacementPanel.hpp"
+#include "SetupSheetExport.hpp"
+#include "SetupSheetsDialog.hpp"
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
 #include "SnippetLibraryDialog.hpp"
@@ -60,6 +62,7 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDesktopServices>
+#include <QDir>
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -741,6 +744,9 @@ void MainWindow::createActions() {
         command("file.importFixture", fileCategory, tr("Import Fixture"),
                 file->addAction(tr("Import &Fixture"), this, [this] { importFixtureDialog(); })));
     file->addSeparator();
+    command("file.exportSetupSheet", fileCategory, tr("Export Setup Sheet"),
+            file->addAction(tr("&Export Setup Sheet"), this, &MainWindow::exportSetupSheet));
+    file->addSeparator();
     QAction* startHub =
         command("file.startHub", fileCategory, tr("Start Hub"),
                 file->addAction(tr("Start &Hub"), QKeySequence(QStringLiteral("Ctrl+Shift+H")),
@@ -838,6 +844,11 @@ void MainWindow::createActions() {
             libraries->addAction(tr("&Machine Library"), this, &MainWindow::showMachineLibrary));
     command("tools.postLibrary", librariesCategory, tr("Posts"),
             libraries->addAction(tr("&Posts"), this, &MainWindow::showPostsLibrary));
+    command("tools.setupSheetLibrary", librariesCategory, tr("Setup Sheets"),
+            libraries->addAction(tr("Set&up Sheets"), this, [this] {
+                SetupSheetsDialog dialog(this);
+                dialog.exec();
+            }));
     command("tools.workholdingLibrary", librariesCategory, tr("Workholding Library"),
             libraries->addAction(tr("&Workholding Library"), this,
                                  &MainWindow::showWorkholdingLibrary));
@@ -2492,6 +2503,14 @@ PostsDialog::ProjectHooks MainWindow::postsHooks() {
         return simulationMode_;
     };
     return hooks;
+}
+
+void MainWindow::exportSetupSheet() {
+    panel_->commitTyping(); // a field still being typed in (the part) is on the sheet too
+    const QString written = gui::exportSetupSheet(this, *doc_);
+    if (!written.isEmpty()) {
+        statusBar()->showMessage(tr("Exported %1").arg(QDir::toNativeSeparators(written)));
+    }
 }
 
 void MainWindow::showPostsLibrary() {
