@@ -93,7 +93,7 @@ M30
 | Peck options | Declared in `cycleFeatures`: a peck reduction is `I<first peck> J<reduction> K<minimum>` instead of Q (G83 and G73), a chip break's cumulative depth `Q K<depth>` (G73), and a dwell at the bottom P. A reduction and a cumulative depth together, or a chip break retract other than 0.5 mm (the control's Setting 22), are posted as moves. Setting 22 is also G83's re-entry gap, taken to be 0.5 mm as in the simulation |
 | Peck tapping | G84 takes no peck depth: `G99 G84 X Y Z<first peck> R F`, then `X Y Z<next>` for each peck down to the bottom, every peck measured from R (G74 left-hand). The control taps a hole again only with Setting 133 (Repeat Rigid Tap) on, so peck tapping is refused unless `repeatRigidTap` is on |
 | Coolant | Flood M08/M09, air blast (auto air gun) M83/M84, through-spindle M88/M89 (before the spindle speed), air through the spindle (tool air blast) M73/M74; mist: see the options; MQL and vacuum are refused. A set goes on in its order, each coolant off with its own code (DL-0116) |
-| Simultaneous 4/5-axis | G93 inverse time, F in every block; no rapids: every move of the toolpath is a G1 move, positioning moves taking the time set |
+| Simultaneous 4/5-axis | G93 inverse time, F in every block; no rapids: every move of the toolpath is a G1 move, positioning moves taking the time set. G94 before the next per-minute feed (a line, an arc, a canned cycle or a probing move) |
 | Rotary brakes | Released (M11 4th axis, M13 5th) just before the first G93 move, engaged (M10, M12) after the toolpath |
 
 ## Options

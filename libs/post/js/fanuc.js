@@ -326,6 +326,16 @@ export class FanucMill {
     return inverse ? "G93" : "G94";
   }
 
+  /// Leaves inverse time (G94 into the next block) before a block whose F is not inverse time:
+  /// arcs, canned cycles, probing moves. Only linear() writes G93.
+  leaveInverseTime() {
+    if (this.inverseTimeMode) {
+      this.pending.push("G94");
+      this.inverseTimeMode = false;
+      this.lastFeed = null;
+    }
+  }
+
   /// F word of a feed [mm/min]: per revolution when set and the spindle turns.
   feedWord(feed) {
     const f = this.feedPerRev && this.rpm > 0
@@ -452,6 +462,7 @@ export class FanucMill {
     if (this.plane !== "XY") this.selectPlane();
     if (i.pitch > 0) {
       // Thread cut: spindle-synchronized, F is the lead.
+      this.leaveInverseTime();
       const words = this.takePending();
       words.push(this.motionWord("G32"));
       this.axes(i, false, words);
@@ -480,6 +491,7 @@ export class FanucMill {
   }
 
   arc(i) {
+    this.leaveInverseTime();
     const plane = i.plane ?? "XY";
     this.selectPlane(plane);
     // The plane's two coordinates (u, v) and its normal (n), as toolpath::planeCoords: XY is
@@ -609,6 +621,7 @@ export class FanucMill {
   }
 
   cycle(i) {
+    this.leaveInverseTime();
     this.selectPlane();
     const c = i.cycle;
     const cycleCode = CYCLE_CODES[c.type] ?? "G81";
@@ -740,6 +753,7 @@ export class FanucMill {
             `which ${this.program.post.name} cannot do: the post needs a probeEnd that applies ` +
             "the result (docs/user/posts/fanuc-base.md, Probing)");
     }
+    this.leaveInverseTime();
     this.selectPlane();
     this.flushPending();
     if (!this.probeIsOn) {
@@ -1290,6 +1304,7 @@ export class FanucLathe extends FanucMill {
             `your control`);
     }
     const code = left ? this.tapLeft : "G84";
+    this.leaveInverseTime();
     this.selectPlane();
     const approach = this.takePending();
     approach.unshift(this.motionWord("G0"));

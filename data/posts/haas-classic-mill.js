@@ -361,15 +361,6 @@ export default class HaasClassicMill extends FanucMill {
 
   // -- Motion ---------------------------------------------------------------------------------
 
-  /// Leaves inverse time before a move whose F is per minute (arcs, cycles).
-  feedPerMinute() {
-    if (this.inverseTimeMode) {
-      this.pending.push("G94");
-      this.inverseTimeMode = false;
-      this.lastFeed = null;
-    }
-  }
-
   rapid(i) {
     if (this.simultaneous && i.axes) {
       // A move of a simultaneous toolpath: a G93 feed move of the positioning time.
@@ -410,11 +401,6 @@ export default class HaasClassicMill extends FanucMill {
     super.linear(i);
   }
 
-  arc(i) {
-    this.feedPerMinute();
-    super.arc(i);
-  }
-
   dwell(i) {
     this.flushPending();
     out.block("G4", "P" + this.seconds.format(i.seconds));
@@ -450,7 +436,7 @@ export default class HaasClassicMill extends FanucMill {
   }
 
   cycle(i) {
-    this.feedPerMinute();
+    this.leaveInverseTime();
     this.selectPlane();
     const c = i.cycle;
     const code = CYCLE_CODES[c.type] ?? "G81";
