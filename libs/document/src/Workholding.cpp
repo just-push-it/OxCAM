@@ -294,6 +294,23 @@ std::string datumMember(const WorkholdingTemplate& w, std::string_view name, int
     }
 }
 
+/// A member any datum `name` is made from moves with (both points of a midpoint, the base of an
+/// offset), or empty when it stays where it is.
+std::string movingMemberOf(const WorkholdingTemplate& w, std::string_view name, int depth = 0) {
+    const WorkholdingDatum* d = w.findDatum(name);
+    if (!d || depth > 64) {
+        return {};
+    }
+    if (d->kind == DatumKind::Offset || d->kind == DatumKind::Midpoint) {
+        std::string m = movingMemberOf(w, d->from, depth + 1);
+        if (m.empty() && d->kind == DatumKind::Midpoint) {
+            m = movingMemberOf(w, d->to, depth + 1);
+        }
+        return m;
+    }
+    return datumMember(w, name, depth);
+}
+
 DatumValue datumValue(const WorkholdingTemplate& w, std::string_view name,
                       const std::map<std::string, double>& travel, int depth) {
     if (depth > 64) {
@@ -456,8 +473,11 @@ std::pair<Vec3, double> chuckRadial(const WorkholdingTemplate& w, const StockHol
 }
 
 /// The face whose member drives a holding's opening: a jaw holding's moving face B, a chuck's
-/// gripping face.
+/// gripping face. A dovetail with flank B fixed closes by flank A (DL-0127).
 const std::string& drivingFace(const StockHolding& h) {
+    if (h.kind == HoldingKind::Dovetail && h.fixedFlank == FixedFlank::FlankB) {
+        return h.faceA;
+    }
     return h.kind == HoldingKind::Chuck ? h.faceA : h.faceB;
 }
 
@@ -1291,7 +1311,7 @@ std::optional<double> centreAcross(const WorkholdingTemplate& w, const StockHold
     if (!h.centre.empty()) {
         // The fixture's centre stays where it is: one carried by a member would move as the
         // flanks close, and the stock placed on it before would end up off it.
-        if (const std::string member = datumMember(w, h.centre); !member.empty()) {
+        if (const std::string member = movingMemberOf(w, h.centre); !member.empty()) {
             throw userError(fmt::format("the centre '{}' of '{}' moves with '{}': pick a centre "
                                         "on the fixture's body",
                                         h.centre, w.name, member));
@@ -1336,11 +1356,8 @@ std::map<std::string, double> closedOnTenon(const WorkholdingTemplate& w, const 
     const std::map<std::string, double> start = memberTravels(w, own);
     const Vec3 aT = holdingAxis(w, h, start);
     const std::string& fixed = fixedFlankDatum(h);
-    const std::string& other = h.fixedFlank == FixedFlank::FlankA ? h.faceB : h.faceA;
-    std::map<std::string, double> closed = closeOn(
-        w, own, width, datumMember(w, other),
-        [&](const std::map<std::string, double>& t) { return openingWith(w, h, aT, t); },
-        "the flanks");
+    // Closed by the other flank's member (drivingFace), as openingRange reports its range.
+    std::map<std::string, double> closed = travelsForOpening(w, h, width, own);
     const double moved = flankAt(w, h, aT, fixed, closed) - flankAt(w, h, aT, fixed, start);
     if (std::abs(moved) > kTol) {
         throw userError(fmt::format("the fixed flank '{}' of '{}' moves {:.3f} mm when the "

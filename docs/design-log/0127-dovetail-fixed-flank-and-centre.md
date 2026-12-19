@@ -35,7 +35,8 @@ flank B), `w` the tenon's width at the shoulder and `flankAt` where the flank's 
 seat plane. The other flank only has to take the tenon:
 
 - when a member moves the flanks, the member that moves the other flank closes them on `w`,
-  within its travel (reach refusals as before). The fixed flank must stay where it is: when
+  within its travel (reach refusals as before). That member is also the one whose range the
+  holding's opening range reports and sets (`drivingFace` is flank A when flank B is fixed). The fixed flank must stay where it is: when
   closing moves it (its own member drives the opening, or it follows the other flank's), the
   pose is refused ("the fixed flank '…' of '…' moves … mm when the dovetail closes");
 - when no member moves them (a one-piece model), they stay as modelled and the opening between
@@ -51,8 +52,9 @@ other way (`dovetailTenon`), for one-piece fixtures too.
 axis: a bore, a pin, the mount circle; `"centre"` in the file). Without one, a fixture on a rotary
 mount is centred on its mount axis: the line through its mount datum (the template origin without
 one) along its up. Its position across the dovetail is the datum's point along `aT`. A picked
-centre must be on the fixture's body: one a member carries would move as the flanks close and
-leave the stock off it, so it is refused ("the centre '…' of '…' moves with '…'").
+centre must be on the fixture's body: one a member carries (or made from a point one carries,
+either point of a midpoint) would move as the flanks close and leave the stock off it, so it is
+refused ("the centre '…' of '…' moves with '…'").
 `onRotaryMount(project, setup)` says whether the setup's workholding stands on a rotary axis: on a
 mill, the innermost rotary axis carrying the setup's work (`machine::rotaryLineOf` of the
 placement's carrier) is parallel, within 1e-6, to the workholding's up turned onto the machine
