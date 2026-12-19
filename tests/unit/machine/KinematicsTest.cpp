@@ -398,7 +398,9 @@ TEST_CASE("polar interpolation checks the C the control turns, feeds and arcs to
     CHECK_THAT(turn.rotary->start.c, WithinAbs(0.0, 1e-12));
     const SolveResult back = solved(cOn(-370, 10), around(toolpath::MoveKind::ArcCW));
     CHECK(back.errors.empty());
-    CHECK_FALSE(solved(cOn(-10, 370), around(toolpath::MoveKind::ArcCW)).errors.empty());
+    // Less than a whole turn of C, either way round.
+    CHECK_FALSE(solved(cOn(-10, 340), ccw).errors.empty());
+    CHECK_FALSE(solved(cOn(-10, 340), around(toolpath::MoveKind::ArcCW)).errors.empty());
 }
 
 TEST_CASE("a rotary axis within the limit check's tolerance of a limit is within it (#328)",
