@@ -4403,11 +4403,12 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
 toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& setup,
                                            const Operation& op, CancelToken& cancel,
                                            ProgressSink& progress) {
+    // A field whose formula cannot be evaluated has no value to cut with (ADR-0004, #191), and
+    // a setup with one makes no output, an insert's included (DL-0126).
+    checkFormulas(doc.project(), op, formulaGeometry(doc));
     if (isNcInsert(op.type)) {
         return insertToolpath(doc.project(), op);
     }
-    // A field whose formula cannot be evaluated has no value to cut with (ADR-0004, #191).
-    checkFormulas(doc.project(), op, formulaGeometry(doc));
     if (!op.orientation) {
         toolpath::Toolpath tp =
             withCutterWarnings(doc, setup, op, generateIn(doc, setup, setup, op, cancel, progress));
@@ -5222,6 +5223,31 @@ double constantRpmDiameter(const Document& doc, const Setup& setup, const Operat
     return diameter;
 }
 
+namespace {
+
+/// The cycle generating the operation asks its setup's post for (requirePostCycle), if any:
+/// peck tapping, which plain moves cannot make, left-hand with a left-hand tap.
+std::optional<toolpath::CycleType> cycleAskedOfPost(const Project& project, const Operation& op) {
+    bool peck = false;
+    try {
+        if (op.type == "drill") {
+            peck = strategies::drillParams(op.parameters).cycle == toolpath::CycleType::TapPeck;
+        } else if (op.type == "tap") {
+            peck = strategies::tapParams(op.parameters).peck;
+        }
+    } catch (const Error&) {
+        // generating refuses the parameters whatever the post
+    }
+    if (!peck) {
+        return std::nullopt;
+    }
+    const tooling::Tool* tool = op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
+    return tool && tool->mill.leftHand ? toolpath::CycleType::TapLeftPeck
+                                       : toolpath::CycleType::TapPeck;
+}
+
+} // namespace
+
 bool dependsOnStockBefore(const Document& doc, const Setup& setup, const Operation& op) {
     if (restRequested(op)) {
         return true;
@@ -5482,6 +5508,41 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         const machine::Machine* m = findMachineFor(p, turned);
         h.update(fmt::format("spindle {} {:.6f}|", in.id.toString(),
                              m ? highestSpindleRpm(*m, turned) : 0.0));
+    }
+    // The setup's post is left out of the key (#316), but peck tapping is refused when it takes
+    // no such cycle (requirePostCycle): whether the post takes each cycle a setup's operations
+    // ask of it is hashed, so only a post that takes one of them and another that does not
+    // change those keys (and those that work on the stock they cut).
+    for (const Setup& in : subset.setups) {
+        std::set<std::string> asked;
+        const auto ask = [&](const Operation& o) {
+            if (const auto cycle = cycleAskedOfPost(p, o)) {
+                asked.insert(std::string(toolpath::toString(*cycle)));
+            }
+        };
+        std::for_each(in.operations.begin(), in.operations.end(), ask);
+        if (lathe && in.id == setup.id) {
+            std::for_each(setup.operations.begin(), ownEnd, ask);
+        }
+        if (asked.empty()) {
+            continue;
+        }
+        const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
+        const Setup& posted = own ? *own : in;
+        std::string takes = "none"; // without a machine, generating refuses it
+        if (const machine::Machine* m = findMachineFor(p, posted)) {
+            try {
+                const std::vector<std::string> cycles = postFor(p, posted, *m).manifest().cycles;
+                takes.clear();
+                for (const std::string& cycle : asked) {
+                    takes += fmt::format("{}={} ", cycle,
+                                         std::ranges::find(cycles, cycle) != cycles.end());
+                }
+            } catch (const Error&) {
+                takes = "missing"; // generating refuses it, saying why
+            }
+        }
+        h.update(fmt::format("post cycles {} {}|", in.id.toString(), takes));
     }
     // The warnings of 5-axis finishing and swarf give lengths in the display unit (DL-0106), and
     // so does an entry gap's that is lowered (#263): only one the operation sets can be (the
