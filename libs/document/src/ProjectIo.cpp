@@ -23,7 +23,7 @@
 #include <regex>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV3;
+extern const std::string_view projectSchemaV4;
 }
 
 namespace ocam::document {
@@ -1439,6 +1439,11 @@ const FormatSpec& projectFormat() {
         // edges have no contour of their own: they make closed loops with the others, as before.
         s.migrations[2] = [](Json&) {
         };
+        // Version 4 is version 3 under a new number (issue #344): 0.4.0 wrote version 3, and
+        // the fields added since then make a newer file fail its schema. Raising the version
+        // makes 0.4.0 refuse it as made by a newer OxCAM instead.
+        s.migrations[3] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -1446,12 +1451,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV3, "project.v3.schema.json"));
+        parseJson(embedded::projectSchemaV4, "project.v4.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV3, "project.v3.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV4, "project.v4.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));

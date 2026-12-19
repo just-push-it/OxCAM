@@ -10,6 +10,7 @@
 #include <nlohmann/json-schema.hpp>
 
 #include <algorithm>
+#include <cstdint>
 #include <fstream>
 #include <sstream>
 #include <vector>
@@ -134,15 +135,22 @@ int FormatSpec::upgrade(Json& doc, std::string_view sourceName) const {
     if (versionIt == doc.end() || !versionIt->is_number_integer()) {
         throw Error(ErrorCode::Parse, fmt::format("{}: missing integer 'version'", sourceName));
     }
-    const int found = versionIt->get<int>();
-    if (found > currentVersion) {
+    // Compared before it is narrowed to int, so that no version beyond int's range wraps to a
+    // supported one (4294967299 to 3).
+    const bool newer =
+        versionIt->is_number_unsigned()
+            ? versionIt->get<std::uint64_t>() > static_cast<std::uint64_t>(currentVersion)
+            : versionIt->get<std::int64_t>() > currentVersion;
+    if (newer) {
         throw Error(ErrorCode::Unsupported,
                     fmt::format("{}: '{}' version {} is newer than this build supports ({})",
-                                sourceName, format, found, currentVersion));
+                                sourceName, format, versionIt->dump(), currentVersion));
     }
-    if (found < 1) {
-        throw Error(ErrorCode::Parse, fmt::format("{}: invalid version {}", sourceName, found));
+    if (versionIt->get<std::int64_t>() < 1) {
+        throw Error(ErrorCode::Parse,
+                    fmt::format("{}: invalid version {}", sourceName, versionIt->dump()));
     }
+    const int found = versionIt->get<int>();
     for (int v = found; v < currentVersion; ++v) {
         const auto it = migrations.find(v);
         if (it == migrations.end()) {

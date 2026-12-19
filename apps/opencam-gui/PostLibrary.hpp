@@ -86,11 +86,17 @@ public:
     /// Opens a post file in the external editor; false, with why in `why`, when it cannot.
     static bool openInExternalEditor(const std::filesystem::path& file, QString* why = nullptr);
 
-    /// The user's own defaults for a post's program options ({id: value}), saved in the settings
-    /// under "postDefaults/<post id>": the Post Process dialog starts from them, below the
-    /// setup's values. Empty when none.
+    /// The user's own defaults for a post's program options ({id: value}), in the folder's
+    /// <post id>.defaults.json (post::readPostDefaults, #315): every post path uses them under
+    /// the setup's and the machine's values. Empty when none.
     static Json userDefaults(const std::string& postId);
+    /// Saves them; empty values remove the file (the post's own defaults again). Throws
+    /// ocam::Error when the file cannot be written or removed.
     static void setUserDefaults(const std::string& postId, const Json& values);
+    static bool hasUserDefaults(const std::string& postId);
+    /// Moves the defaults earlier versions kept in the settings ("postDefaults/<post id>") to
+    /// their files, where a post has no file yet. Run at start-up.
+    static void moveDefaultsOutOfSettings();
 };
 
 } // namespace ocam::gui

@@ -307,6 +307,9 @@
 //   --post-rename-test <dir>        post, with post and machine libraries in <dir>
 //   --post-edit-test <dir>          (PostsListCheck, PostCopyCheck, PostRenameCheck,
 //   --post-delete-test <dir>        PostEditCheck, PostDeleteCheck)
+//   --post-defaults-test <dir>      Libraries > Posts: your defaults for a post's options (#315),
+//                                   saved from the manager, moved out of the settings; needs
+//                                   --settings-dir (PostDefaultsCheck)
 //   --lathe-block-fields-test <dir> the turret block editor's Tool shank choices, its driven
 //                                   (live) holder field and the round example tool of a radial
 //                                   milling unit (#278) (LatheBlockFieldsCheck)
@@ -444,6 +447,7 @@
 #include "OrbitCheck.hpp"
 #include "PickExitCheck.hpp"
 #include "PostCopyCheck.hpp"
+#include "PostDefaultsCheck.hpp"
 #include "PostDeleteCheck.hpp"
 #include "PostDialog.hpp"
 #include "PostEditCheck.hpp"
@@ -7864,6 +7868,8 @@ int main(int argc, char** argv) {
         {"post-rename-test", &ocam::gui::checkPostRename, "renaming a post (#262)"},
         {"post-edit-test", &ocam::gui::checkPostEdit, "editing a post (#262)"},
         {"post-delete-test", &ocam::gui::checkPostDelete, "deleting a post (#262)"},
+        {"post-defaults-test", &ocam::gui::checkPostDefaults,
+         "your defaults for a post's options (#315)"},
     };
     std::vector<QCommandLineOption> postsCheckOptions;
     for (const auto& c : postsChecks) {
@@ -8328,6 +8334,25 @@ int main(int argc, char** argv) {
                          "got '%s'\n",
                          parser.value(simLook).toUtf8().constData());
             return 2;
+        }
+    }
+    for (decltype(postsCheckOptions.size()) i = 0; i < postsCheckOptions.size(); ++i) {
+        // It writes and removes your defaults kept in the settings: never in the user's own.
+        if (QLatin1String(postsChecks[i].name) == QLatin1String("post-defaults-test") &&
+            parser.isSet(postsCheckOptions[i]) && !parser.isSet(settingsDir)) {
+            std::fprintf(stderr, "--post-defaults-test needs --settings-dir\n");
+            return 2;
+        }
+        if (parser.isSet(postsCheckOptions[i]) && parser.isSet(settingsDir)) {
+            // The start moves defaults kept in the settings into the post library: for every
+            // posts check, one in the check's folder, whatever the settings folder holds.
+            const QString posts = QDir(parser.value(postsCheckOptions[i]))
+                                      .absoluteFilePath(QStringLiteral("startup-posts"));
+            QDir().mkpath(posts);
+            QSettings::setDefaultFormat(QSettings::IniFormat);
+            QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                               parser.value(settingsDir));
+            QSettings().setValue(QStringLiteral("postLibraryFolder"), posts);
         }
     }
     ocam::gui::AppOptions appOptions;
