@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <set>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -335,6 +336,35 @@ TEST_CASE("toolpaths keep clear of the machine's own chuck", "[document][lathe][
                              *f.doc.project().findOperation(op.id), f.cancel, f.progress);
         REQUIRE(tp.cycles.size() == 1);
         CHECK(tp.cycles.front().bottomZ < stop);
+    }
+    SECTION("a toolpath kept from before follows the chuck's size and grip") {
+        // The machine in the project under the same id: changing its chuck changes the key.
+        machine::Machine own = *findMachineFor(f.doc.project(), setup);
+        ::ocam::test::edit(f.doc).modify("own machine",
+                                         [&](Project& p) { p.machines.push_back(own); });
+        const auto key = [&] {
+            const Setup& s = *f.doc.project().findSetup(f.setupId);
+            return toolpathInputKey(f.doc, s, s.operations.front());
+        };
+        const auto chuck = [&](auto change) {
+            ::ocam::test::edit(f.doc).modify("chuck", [&](Project& p) {
+                for (machine::Machine& m : p.machines) {
+                    if (m.id == own.id) {
+                        change(*m.lathe);
+                    }
+                }
+            });
+        };
+        std::set<std::string> keys{key()};
+        chuck([](machine::LatheLayout& l) { l.chuckGrip = 30.0; });
+        CHECK(keys.insert(key()).second);
+        chuck([](machine::LatheLayout& l) { l.chuckLength = 100.0; });
+        CHECK(keys.insert(key()).second);
+        chuck([](machine::LatheLayout& l) { l.chuckDiameter = 180.0; });
+        CHECK(keys.insert(key()).second);
+        // No chuck at all: nothing to keep clear of.
+        chuck([](machine::LatheLayout& l) { l.chuckDiameter = 0.0; });
+        CHECK(keys.insert(key()).second);
     }
 }
 

@@ -4099,11 +4099,12 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     }
     // Collision detection (DL-0114): the fixtures and workholding (DL-0034, DL-0035), and the
     // part against the shank and holder. Turning and holes on a lathe's axis keep clear of the
-    // chuck above, as the areas they sweep turning with the spindle.
+    // chuck above, as the areas they sweep turning with the spindle; a live tool's holes are
+    // checked here, as a mill's.
     if (const strategies::CollisionMode collisions =
             strategies::collisionMode(op.type, op.parameters);
         collisions != strategies::CollisionMode::Disabled && !tp.isTurning() &&
-        !(onLathe && isHoleOperation(op.type))) {
+        !(onLathe && isHoleOperation(op.type) && !liveDrive(op, tool))) {
         checkCollisions(doc, owner, setup, op, *tool, *preset, hv, entryTop, ctx, onLathe,
                         collisions, tp, cancel);
     }
@@ -5543,6 +5544,22 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // no other toolpath depends on it, so no other key changes with it.
     if (plansTravelOnTime(op)) {
         h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));
+    }
+    // The machine's own chuck, where generation keeps clear of it (#327): its size, its grip and
+    // the setup's offset along the spindle place it. Of this setup and of the setups whose cuts
+    // make its stock.
+    {
+        std::vector<const Setup*> held = sources;
+        held.push_back(&setup);
+        for (const Setup* s : held) {
+            if (const machine::Machine* m = machineHolding(doc, *s)) {
+                const machine::LatheLayout& l = *m->lathe;
+                h.update(fmt::format("chuck {} {:.9g} {:.9g} {:.9g} {:.9g} {:.9g}|",
+                                     s->id.toString(), l.workholdingMount, l.chuckDiameter,
+                                     l.chuckLength, l.chuckGrip,
+                                     s->placement ? s->placement->offset.z() : 0.0));
+            }
+        }
     }
     // The highest speed of the spindle a turning operation's Spindle limit is checked against
     // (#266): a toolpath kept from before is refused once the machine turns slower than it, and
