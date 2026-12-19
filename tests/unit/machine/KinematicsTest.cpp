@@ -366,7 +366,8 @@ TEST_CASE("polar interpolation checks the C the control turns, feeds and arcs to
     near.moves.push_back(circle);
     const SolveResult tight = solved(cOn(-89, 89), near);
     REQUIRE(tight.errors.size() == 1);
-    CHECK_THAT(tight.errors.front(), ContainsSubstring("move 1: C reaches 89.9"));
+    CHECK_THAT(tight.errors.front(),
+               ContainsSubstring("move 1: C reaches") && ContainsSubstring("89.919°"));
     CHECK(solved(cOn(-90, 90), near).errors.empty());
 }
 
