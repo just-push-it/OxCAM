@@ -171,9 +171,10 @@ BarPullParams barPullParams(const Json& values, const tooling::Tool& tool);
 
 TurnCommon turnCommon(const Json& values, const tooling::CuttingPreset* preset);
 TurnFaceParams turnFaceParams(const Json& values, const tooling::CuttingPreset* preset);
-/// Whether a turning operation's parameters limit it to a Z range: it then works from the stock
-/// every earlier operation left, not only the setup's.
-bool turnHasZRange(std::string_view operationType, const Json& values);
+/// Whether a turning operation works from the stock every earlier operation left, not only the
+/// setup's with the earlier holes: finishing and grooving (what is left to cut, and from where),
+/// and roughing limited to a Z range.
+bool turnWorksOnStockLeft(std::string_view operationType, const Json& values);
 TurnRoughParams turnRoughParams(const Json& values, const tooling::CuttingPreset* preset);
 /// Boring soft jaws (DL-0069): roughing passes in the jaws, `inside` for a bore (an outside grip),
 /// else on their outside, then the profile pass if asked.

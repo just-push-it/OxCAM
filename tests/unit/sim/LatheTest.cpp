@@ -253,7 +253,8 @@ TEST_CASE("face, rough and finish turning bring a bar to the part", "[sim][lathe
     CHECK(excess < 0.3 * (80.0 + 5.0) + 2.0 * 17.0 + 5.0);
 
     strategies::TurnFinishParams finish;
-    const auto finished = strategies::turnFinish(g, finish, b.context());
+    // Finishing works on what roughing left.
+    const auto finished = strategies::turnFinish({part, stock.profile()}, finish, b.context());
     CHECK(finished.warnings.empty());
     run(stock, b.tool, finished);
     std::tie(gouge, excess) = deviation(stock, part);
@@ -718,6 +719,8 @@ TEST_CASE("a turning insert's rapids against the stock", "[sim][lathe]") {
         REQUIRE(hits.size() == 1);
         CHECK(hits[0].kind == CollisionKind::Rapid);
         CHECK(hits[0].firstMove == 1);
+        // Through the whole bar's length, from its front (z 0) to the move's end (#385).
+        CHECK_THAT(hits[0].depth, WithinAbs(30.0, 1e-3));
     }
     SECTION("resting on a wall it has just cut is not one") {
         toolpath::Move cut;

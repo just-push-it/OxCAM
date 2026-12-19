@@ -3409,12 +3409,13 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                            cancel,
                            progress};
         // The bores of earlier hole operations; otherwise the stock stays the setup's, which sets
-        // the passes' start and approach. A Z range works on what the earlier operations left, or
-        // it would see stock in its way that is long gone.
+        // roughing's passes' start and approach. Finishing, grooving and a Z range work on what
+        // the earlier operations left: what is left to cut, and where it stands.
         strategies::TurnGeometry tg{
-            lg.part, latheStockBefore(doc, owner, lg.stock, op.id,
-                                      !strategies::turnHasZRange(op.type, op.parameters), cancel)
-                         .profile()};
+            lg.part,
+            latheStockBefore(doc, owner, lg.stock, op.id,
+                             !strategies::turnWorksOnStockLeft(op.type, op.parameters), cancel)
+                .profile()};
         // The chuck (fixtures and workholding turning with the spindle, grown by the clearance):
         // outside passes stop in front of what is behind the part's front, by the insert's
         // reach behind its programmed point; any move still reaching them refuses the toolpath.
@@ -5346,8 +5347,8 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         }
     }
     // Rest machining depends on every earlier operation of the setup (and their tools). So do
-    // holes, wrapped operations and turning with a Z range on a lathe, which work on the stock
-    // the earlier operations leave; other turning depends on the earlier holes
+    // holes, wrapped operations, finishing, grooving and turning with a Z range on a lathe, which
+    // work on the stock the earlier operations leave; other turning depends on the earlier holes
     // (latheStockBefore).
     const bool rest = restRequested(op);
     // Asked for what is shown as well: without a machine, generating is what refuses.
@@ -5360,8 +5361,9 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
                 break;
             }
             if (rest || isHoleOperation(op.type) || isWrapped(op.type) ||
-                isHoleOperation(other.type) || strategies::turnHasZRange(op.type, op.parameters) ||
-                op.type == "bar_pull" || other.type == "bar_pull") {
+                isHoleOperation(other.type) ||
+                strategies::turnWorksOnStockLeft(op.type, op.parameters) || op.type == "bar_pull" ||
+                other.type == "bar_pull") {
                 ops.push_back(other);
             }
         }
