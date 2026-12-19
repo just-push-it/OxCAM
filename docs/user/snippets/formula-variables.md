@@ -172,10 +172,10 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#depth` | Counterbore depth | Settings | mm or in | Height of the counterbore or spot face above the far side; the head's top (its widest part) stops there |
 | `#chamfer_width` | Chamfer width | Settings | mm or in | Across the far side, from the hole's edge |
-| `#shift` | Shift | Settings | mm or in | How far the oriented bar moves off the hole's axis, away from its cutting edge, to pass the hole; while not set, half the difference between the head and the neck |
-| `#orient_angle` | Spindle orientation | Settings | ° | The angle the spindle stops at (M19) before the bar shifts: where its cutting edge points against the shift direction |
+| `#shift` | Shift | Cutting | mm or in | How far the oriented bar moves off the hole's axis, away from its cutting edge, to pass the hole; while not set, half the difference between the head and the neck |
+| `#orient_angle` | Spindle orientation | Cutting | ° | The angle the spindle stops at (M19) before the bar shifts: where its cutting edge points against the shift direction |
 | `#clearance_below` | Clearance below | Settings | mm or in | How far below the far side the head comes before it moves out or starts turning |
-| `#dwell` | Dwell | Settings | s | Pause at the top of the cut (a clean spot face) |
+| `#dwell` | Dwell | Cutting | s | Pause at the top of the cut (a clean spot face) |
 | `#holder_clearance` | Holder gap | Heights | mm or in | The closest the tool's shank (where it is wider than the cutting part) and its holder may come to the part. The cutting part is meant to touch it and is not checked |
 
 #### Back bore (interpolated)
@@ -421,7 +421,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#z_offset` | Behind back face | Settings | mm or in | Where the cut is, measured behind the part's back face |
 | `#x_end` | End radius | Settings | mm or in | Radius where the cut ends; below 0 goes past the centreline so the part comes off |
 | `#peck` | Peck depth | Settings | mm or in | 0 = single plunge |
-| `#slow_distance` | End feed distance | Settings | mm or in | The cutting preset's part-off end feed runs over this last radial distance, as the part comes off; 0 = the feed per revolution all the way |
+| `#slow_distance` | End feed distance | Cutting | mm or in | The cutting preset's part-off end feed runs over this last radial distance, as the part comes off; 0 = the feed per revolution all the way |
 | `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
 | `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
 | `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
@@ -441,9 +441,9 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 |---|---|---|---|---|
 | `#grip` | Grip | Settings | mm or in | How far the sub-spindle's jaws go over the part from its front; 0 = the machine's sub-spindle grip |
 | `#clearance` | Clearance | Settings | mm or in | In front of the part, where Z2's rapid stops and its feed starts |
-| `#z2_feed` | Z2 feed | Settings | mm/min or in/min | Z2's feed over the last stretch onto the part. Yours to set: 0 refuses |
+| `#z2_feed` | Z2 feed | Cutting | mm/min or in/min | Z2's feed over the last stretch onto the part. Yours to set: 0 refuses |
 | `#angle` | Angle | Settings | ° | The sub-spindle's angle to the main spindle |
-| `#rpm` | Spindle speed | Settings | whole number | The spindles' speed while the part is taken. Yours to set: 0 refuses |
+| `#rpm` | Spindle speed | Cutting | whole number | The spindles' speed while the part is taken. Yours to set: 0 refuses |
 | `#dwell` | Dwell | Settings | s | Pause after the sub-spindle's chuck closes; 0 = none |
 
 #### Wrapped pocket
@@ -509,8 +509,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#x` | Touch point X | Settings | mm or in | Picking the measured faces on the model fills this in (WCS); you can also type it |
 | `#y` | Touch point Y | Settings | mm or in | Picking the measured faces on the model fills this in (WCS); you can also type it |
 | `#z` | Touch point Z | Settings | mm or in | Where the stylus touches the face (WCS); on a side face, the height of the ball's centre. Picking a face fills it in |
-| `#fast_feed` | Positioning feed | Settings | mm/min or in/min | Feed of the protected moves that take the probe to each touch and back, below the retract height: the control stops them if the stylus touches anything. Check it against your probe's data |
-| `#measure_feed` | Measuring feed | Settings | mm/min or in/min | Feed of the moves that touch the surface and measure it; the probe is calibrated at a feed, so use that one |
+| `#fast_feed` | Positioning feed | Cutting | mm/min or in/min | Feed of the protected moves that take the probe to each touch and back, below the retract height: the control stops them if the stylus touches anything. Check it against your probe's data |
+| `#measure_feed` | Measuring feed | Cutting | mm/min or in/min | Feed of the moves that touch the surface and measure it; the probe is calibrated at a feed, so use that one |
 | `#approach` | Approach distance | Settings | mm or in | How far from the surface each measuring move starts |
 | `#overtravel` | Overtravel | Settings | mm or in | How far past the nominal surface a measuring move goes before the control gives up: a surface further away than this is not found |
 | `#work_offset` | Work offset to set | Settings | whole number | The work offset the measurement sets, so the feature is where the model has it: 1 = G54, 2 = G55, ...; 0 = the setup's own |
@@ -523,8 +523,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#y` | Centre Y | Settings | mm or in | Picking the measured faces on the model fills this in (WCS); you can also type it |
 | `#z` | Measuring height | Settings | mm or in | Where the stylus ball's centre is while it touches the faces (WCS Z). Picking the faces fills in their middle; it must leave the ball clear of the floor and the top |
 | `#width` | Width | Settings | mm or in | Picking the measured faces on the model fills this in (WCS); you can also type it |
-| `#fast_feed` | Positioning feed | Settings | mm/min or in/min | Feed of the protected moves that take the probe to each touch and back, below the retract height: the control stops them if the stylus touches anything. Check it against your probe's data |
-| `#measure_feed` | Measuring feed | Settings | mm/min or in/min | Feed of the moves that touch the surface and measure it; the probe is calibrated at a feed, so use that one |
+| `#fast_feed` | Positioning feed | Cutting | mm/min or in/min | Feed of the protected moves that take the probe to each touch and back, below the retract height: the control stops them if the stylus touches anything. Check it against your probe's data |
+| `#measure_feed` | Measuring feed | Cutting | mm/min or in/min | Feed of the moves that touch the surface and measure it; the probe is calibrated at a feed, so use that one |
 | `#approach` | Approach distance | Settings | mm or in | How far from the surface each measuring move starts |
 | `#overtravel` | Overtravel | Settings | mm or in | How far past the nominal surface a measuring move goes before the control gives up: a surface further away than this is not found |
 | `#work_offset` | Work offset to set | Settings | whole number | The work offset the measurement sets, so the feature is where the model has it: 1 = G54, 2 = G55, ...; 0 = the setup's own |
@@ -537,8 +537,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#y` | Centre Y | Settings | mm or in | Picking the measured faces on the model fills this in (WCS); you can also type it |
 | `#z` | Measuring height | Settings | mm or in | Where the stylus ball's centre is while it touches the faces (WCS Z). Picking the faces fills in their middle; it must leave the ball clear of the floor and the top |
 | `#diameter` | Diameter | Settings | mm or in | Picking the measured faces on the model fills this in (WCS); you can also type it |
-| `#fast_feed` | Positioning feed | Settings | mm/min or in/min | Feed of the protected moves that take the probe to each touch and back, below the retract height: the control stops them if the stylus touches anything. Check it against your probe's data |
-| `#measure_feed` | Measuring feed | Settings | mm/min or in/min | Feed of the moves that touch the surface and measure it; the probe is calibrated at a feed, so use that one |
+| `#fast_feed` | Positioning feed | Cutting | mm/min or in/min | Feed of the protected moves that take the probe to each touch and back, below the retract height: the control stops them if the stylus touches anything. Check it against your probe's data |
+| `#measure_feed` | Measuring feed | Cutting | mm/min or in/min | Feed of the moves that touch the surface and measure it; the probe is calibrated at a feed, so use that one |
 | `#approach` | Approach distance | Settings | mm or in | How far from the surface each measuring move starts |
 | `#overtravel` | Overtravel | Settings | mm or in | How far past the nominal surface a measuring move goes before the control gives up: a surface further away than this is not found |
 | `#work_offset` | Work offset to set | Settings | whole number | The work offset the measurement sets, so the feature is where the model has it: 1 = G54, 2 = G55, ...; 0 = the setup's own |
@@ -551,8 +551,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#y` | Corner Y | Settings | mm or in | Picking the measured faces on the model fills this in (WCS); you can also type it |
 | `#z` | Measuring height | Settings | mm or in | Where the stylus ball's centre is while it touches the faces (WCS Z). Picking the faces fills in their middle; it must leave the ball clear of the floor and the top |
 | `#inset` | Distance from the corner | Settings | mm or in | Where each face is touched: this far along it from the corner |
-| `#fast_feed` | Positioning feed | Settings | mm/min or in/min | Feed of the protected moves that take the probe to each touch and back, below the retract height: the control stops them if the stylus touches anything. Check it against your probe's data |
-| `#measure_feed` | Measuring feed | Settings | mm/min or in/min | Feed of the moves that touch the surface and measure it; the probe is calibrated at a feed, so use that one |
+| `#fast_feed` | Positioning feed | Cutting | mm/min or in/min | Feed of the protected moves that take the probe to each touch and back, below the retract height: the control stops them if the stylus touches anything. Check it against your probe's data |
+| `#measure_feed` | Measuring feed | Cutting | mm/min or in/min | Feed of the moves that touch the surface and measure it; the probe is calibrated at a feed, so use that one |
 | `#approach` | Approach distance | Settings | mm or in | How far from the surface each measuring move starts |
 | `#overtravel` | Overtravel | Settings | mm or in | How far past the nominal surface a measuring move goes before the control gives up: a surface further away than this is not found |
 | `#work_offset` | Work offset to set | Settings | whole number | The work offset the measurement sets, so the feature is where the model has it: 1 = G54, 2 = G55, ...; 0 = the setup's own |
@@ -566,8 +566,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#z` | Z | Settings | mm or in | The touch point on a surface, else the measuring height of the ball's centre (WCS). Picking faces fills it in |
 | `#width` | Width | Settings | mm or in | Picking the measured faces on the model fills this in (WCS); you can also type it |
 | `#diameter` | Diameter | Settings | mm or in | Picking the measured faces on the model fills this in (WCS); you can also type it |
-| `#fast_feed` | Positioning feed | Settings | mm/min or in/min | Feed of the protected moves that take the probe to each touch and back, below the retract height: the control stops them if the stylus touches anything. Check it against your probe's data |
-| `#measure_feed` | Measuring feed | Settings | mm/min or in/min | Feed of the moves that touch the surface and measure it; the probe is calibrated at a feed, so use that one |
+| `#fast_feed` | Positioning feed | Cutting | mm/min or in/min | Feed of the protected moves that take the probe to each touch and back, below the retract height: the control stops them if the stylus touches anything. Check it against your probe's data |
+| `#measure_feed` | Measuring feed | Cutting | mm/min or in/min | Feed of the moves that touch the surface and measure it; the probe is calibrated at a feed, so use that one |
 | `#approach` | Approach distance | Settings | mm or in | How far from the surface each measuring move starts |
 | `#overtravel` | Overtravel | Settings | mm or in | How far past the nominal surface a measuring move goes before the control gives up: a surface further away than this is not found |
 | `#tolerance` | Tolerance | Settings | mm or in | How far the measured position or size may be from the model's before the check fails; what the control does then is the post's |

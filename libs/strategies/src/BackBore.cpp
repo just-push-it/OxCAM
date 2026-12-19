@@ -533,6 +533,8 @@ StrategyInfo backBoreParameters() {
                                  "its cutting edge, to pass the hole; while not set, half the "
                                  "difference between the head and the neck"),
                           "method", {"oriented"});
+    // The oriented cycle's rows on the Cutting tab, as a drilling cycle's (#372).
+    shift.place = ParamPlace::Cutting;
     shift.toolDefault = [](const tooling::Tool& t) {
         return std::max(0.0, (t.mill.diameter / 2.0 - backBoreNeckRadius(t)) / 2.0);
     };
@@ -540,6 +542,7 @@ StrategyInfo backBoreParameters() {
 
     ParamDef direction;
     direction.key = "shift_direction";
+    direction.place = ParamPlace::Cutting;
     direction.label = "Shift direction";
     direction.kind = ParamKind::Choice;
     direction.choices = {{"x+", "+X"}, {"x-", "-X"}, {"y+", "+Y"}, {"y-", "-Y"}};
@@ -550,6 +553,7 @@ StrategyInfo backBoreParameters() {
 
     ParamDef orient;
     orient.key = "orient_angle";
+    orient.place = ParamPlace::Cutting;
     orient.label = "Spindle orientation";
     orient.kind = ParamKind::Angle;
     orient.defaultValue = 0.0;
@@ -564,6 +568,7 @@ StrategyInfo backBoreParameters() {
                               "or starts turning"));
     ParamDef dwell;
     dwell.key = "dwell";
+    dwell.place = ParamPlace::Cutting;
     dwell.label = "Dwell";
     dwell.kind = ParamKind::Time;
     dwell.max = 60.0;

@@ -377,6 +377,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         }
         if (op.type == "turn_partoff") {
             auto* end = new LengthSpinBox(effective.partOffEndFeed, unit_, 0.0);
+            end->setObjectName(QStringLiteral("partOffEndFeed"));
             connect(end, &LengthSpinBox::mmChanged, this, [store, preset](double v) {
                 store(&document::PresetOverrides::partOffEndFeed, preset.partOffEndFeed, v);
             });
@@ -1077,9 +1078,19 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                     cutting->addRow(tr("Cutting speed"), speed);
                 }
             }
+            int endFeedRow = -1; // part-off: its End feed distance under the end feed (#372)
+            for (int row = 0; key == "slow_distance" && row < cutting->rowCount(); ++row) {
+                const QLayoutItem* field = cutting->itemAt(row, QFormLayout::FieldRole);
+                if (field && field->widget() &&
+                    field->widget()->objectName() == QLatin1String("partOffEndFeed")) {
+                    endFeedRow = row + 1;
+                }
+            }
             if (tab == cutting && spindleRow >= 0 &&
                 (key == "css" || key == "max_rpm" || key == "spindle_rpm")) {
                 cutting->insertRow(spindleRow++, trStrategy(def.label), editor);
+            } else if (tab == cutting && endFeedRow >= 0) {
+                cutting->insertRow(endFeedRow, trStrategy(def.label), editor);
             } else if (tab == settings) {
                 settingsRows.push_back({key, trStrategy(def.label), editor});
             } else if (tab == heights && isCollisionParam(key)) {

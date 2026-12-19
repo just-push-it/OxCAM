@@ -116,6 +116,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   pieces smaller than** is now **Smallest piece**, and **End feed over the last** is now **End
   feed distance**. Spindle speeds show "rpm" in the field instead of in the label. Saved values
   and toolpaths do not change.
+- Some settings moved to the **Cutting** tab, next to the speeds and feeds they go with (#372):
+  a probe's **Positioning feed** and **Measuring feed**, the part-off's **End feed distance**
+  (under the **Part-off end feed**), and back boring's **Shift**, **Shift direction**, **Spindle
+  orientation** and **Dwell**. A sub-spindle transfer's **Z2 feed** and **Spindle speed** moved
+  to its **Transfer** tab.
 - Tool library: the **Holders** tab has a search field (#320). Type part of a holder's name,
   vendor, part number, comment or ISO designation, in any case, and the list shows only the
   holders that match. Delete, Duplicate and Copy to Project act only on the selected holders the
