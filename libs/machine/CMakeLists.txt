@@ -13,4 +13,4 @@ ocam_add_library(machine
         ocam::geom3d
         ocam::toolpath)
 
-ocam_embed_text(ocam_machine machineSchemaV19 ${PROJECT_SOURCE_DIR}/schemas/machine.v19.schema.json)
+ocam_embed_text(ocam_machine machineSchemaV20 ${PROJECT_SOURCE_DIR}/schemas/machine.v20.schema.json)

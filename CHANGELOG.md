@@ -71,6 +71,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- A rotary axis can be continuous, and a limited one is checked (#328). The machine library's
+  axes have a **Continuous** column for A, B and C. The built-in 4-axis A and 5-axis C tables
+  are continuous, and machines saved with a rotary axis of ±9999° or wider open with it ticked
+  (machine file version 20, NC program version 11). A 4- or 5-axis toolpath that winds a limited
+  rotary axis past its limits is refused with the move, the angle it reaches and the limit; it
+  used to jump a whole turn back in the middle of a cut. A toolpath that fits when it starts a
+  whole turn earlier or later starts there. A lathe's live tool in polar interpolation is checked
+  the same way, with C followed along each feed and arc.
 - **A dovetail locates the stock from its fixed flank** (#338). A dovetail fixture can now set
   which flank stays put (**Fixed flank**: Flank A, Flank B, or Self-centring as before) and a
   centre: a picked bore, pin or mount circle, or on a 4th axis its mount axis. With a fixed flank
