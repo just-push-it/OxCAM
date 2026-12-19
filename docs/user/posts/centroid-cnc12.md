@@ -1,16 +1,16 @@
 # The Centroid CNC12 posts: `centroid-cnc12-mill` and `centroid-cnc12-lathe`
 
-Two built-in posts for Centroid's CNC12 control software (Acorn, AcornSix, Oak, Allin1DC,
-Hickory and the other CNC12 controls), for anyone running one:
+OxCAM has two built-in posts for Centroid's CNC12 control software (Acorn, AcornSix, Oak,
+Allin1DC, Hickory and the other CNC12 controls):
 
-- `centroid-cnc12-mill`: 3-axis mills, and a 4th axis (A) as machine positions with
-  inverse-time feeds;
-- `centroid-cnc12-lathe`: 2-axis lathes, X as a diameter (or a radius), with the C axis on and
-  off; a driven tool needs your machine's codes.
+- `centroid-cnc12-mill` is for 3-axis mills, and for a 4th axis (A) as machine positions with
+  inverse-time feeds.
+- `centroid-cnc12-lathe` is for 2-axis lathes, with X as a diameter (or a radius) and the C axis
+  on and off. A driven tool needs your machine's codes.
 
-Sources: [data/posts/centroid-cnc12-mill.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/centroid-cnc12-mill.js) and
-[data/posts/centroid-cnc12-lathe.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/centroid-cnc12-lathe.js), on
-[`FanucMill` and `FanucLathe`](fanuc-base.md): CNC12's G-code is Fanuc-like, and the posts change
+Their sources are [data/posts/centroid-cnc12-mill.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/centroid-cnc12-mill.js) and
+[data/posts/centroid-cnc12-lathe.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/centroid-cnc12-lathe.js), built on
+[`FanucMill` and `FanucLathe`](fanuc-base.md). CNC12's G-code is Fanuc-like, and the posts change
 what differs.
 
 OxCAM is not affiliated with Centroid. "Centroid" and "CNC12" name the control the output is
@@ -20,7 +20,8 @@ for.
 
 The posts' syntax comes only from Centroid's two operator's manuals, as downloaded from
 centroidcnc.com in December 2026 (syntax facts only, paraphrased;
-[IP policy](https://github.com/just-push-it/OxCAM/blob/main/docs/ip/IP-POLICY.md)). No post processor, Centroid's or anyone else's, was used.
+[IP policy](https://github.com/just-push-it/OxCAM/blob/main/docs/ip/IP-POLICY.md)). No post
+processor, Centroid's or anyone else's, was used.
 
 - [MM] *Centroid CNC12 Mill Operator's Manual* (`centroid-cnc12-mill-operator-manual.pdf`).
 - [LM] *Centroid CNC12 Lathe Operator's Manual* (`centroid-cnc12-lathe-operator-manual.pdf`).
@@ -34,7 +35,7 @@ Section numbers below are the manuals'.
 | File | `.cnc`, the extension CNC12 gives its programs and subprograms (`Oxxxx.cnc`) | MM 11.2.6, 12.25; LM 8.2.4 |
 | Start and end | No `%` lines (the manuals have none). Comments naming the program, project, setup and post; the safe start; `M30` at the end | MM 13.19; LM 10.19 |
 | Comments | `; TEXT`: `;` comments to the end of the line. Parentheses are not comments on CNC12 (they group expressions) | MM 11.2.13, 11.2.14; LM 8.2.13 |
-| Program number | Off by default. The option writes `O0001`; O9100-O9999 are refused, since CNC12 extracts those as subprograms | MM 11.2.6; LM 8.2.4 |
+| Program number | Off by default. The option writes `O` and four digits (`O1000`); numbers above 9099 are refused, since CNC12 extracts O9100-O9999 as subprograms | MM 11.2.6; LM 8.2.4 |
 | Line numbers | Off by default; `N10`, `N20`, ... with the option. Optional on CNC12 | MM 11.2.5; LM 8.2.3 |
 | M codes | One per line: CNC12 permits only one M-function per line | MM 13.2; LM 10.2 |
 | Units | `G21` (mm) or `G20` (inch), by the option | MM 12.8, 12.9; LM 9.7, 9.8 |
@@ -61,16 +62,15 @@ dwells as milliseconds), and its I/J/K from the arc start that bit 0 is off (MM 
 | Z home before indexing, and at the end | `G91 G28 Z0.`, `G90`; at the end, by the option, also `G28 X0. Y0.` | MM 12.11 |
 | Program end | `M30` | MM 13.19 |
 
-**Inverse time.** CNC12 reads G93's F as the inverse of the move's time in minutes, unless
-Parameter 56 bit 3 makes it seconds (MM 15.7.41); keep that bit
-off. CNC12 also has G93.1 (a velocity scrubber for smoothed inverse time) and
-rotary-feed slaving (Parameter 2 bit 3); the post does not use them. Moves are machine positions:
-a program with simultaneous rotary moves is valid for the machine and tool lengths it was posted
-for.
+CNC12 reads G93's F as the inverse of the move's time in minutes, unless Parameter 56 bit 3
+makes it seconds (MM 15.7.41). Keep that bit off. CNC12 also has G93.1 (a velocity scrubber for
+smoothed inverse time) and rotary-feed slaving (Parameter 2 bit 3); the post does not use them.
+Moves are machine positions, so a program with simultaneous rotary moves is valid for the machine
+and tool lengths it was posted for.
 
-**Not covered.** The 5-axis modes (G43.3, G43.4, G68.1, the triangular-rotary parameters) are
-for CNC12's tilt tables and articulated heads, which need machine kinematics OxCAM's mill
-machines do not describe; the post is for 3 axes and A only.
+The post is for 3 axes and A only. CNC12's 5-axis modes (G43.3, G43.4, G68.1, the
+triangular-rotary parameters) are for its tilt tables and articulated heads, which need machine
+kinematics OxCAM's mill machines do not describe.
 
 ### Canned cycles
 
@@ -89,10 +89,10 @@ take, as moves, except peck tapping, `fine_bore` and `back_bore`, which are refu
 | Next holes of a cycle | `X Y` | MM 12.28 |
 | End | `G80` | MM 12.28 |
 
-As moves: pecks with a reduction, a cumulative depth or a dwell (G83's dwell is L, and G73 has
-none) and `bore_stop` (no G86).
+Posted as moves: pecks with a reduction, a cumulative depth or a dwell (G83's dwell is L, and G73
+has none) and `bore_stop` (there is no G86).
 
-Refused, so choose another cycle or another post:
+These are refused, so choose another cycle or another post:
 
 - Peck tapping: CNC12 has no such cycle, and plain moves cannot reverse the spindle. Use
   ordinary tapping.
@@ -101,7 +101,7 @@ Refused, so choose another cycle or another post:
   spindle to its preset position (MM 13.16). G76 shifts by the Parameter 136 angle, which the
   post cannot see, and there is no G87.
 
-The back-plot reader (`--verify`) takes a Q on G84 for a peck depth, so leave the rigid tapping
+The back-plot reader (`--verify`) takes a Q on G84 for a peck depth, so leave the `rigidTapping`
 option off when verifying a program.
 
 ### Probing
@@ -115,24 +115,27 @@ writes a probing cycle's moves with them, one axis a block, as the manual's form
 - measuring moves: `M115 /X.. P<input> F<measure feed>`, along one axis (a measuring move along
   two is refused).
 
-*Probe input* (option) is the PLC input the probe is on (negative: the input opens on contact);
-0, its default, stops on any configured probe device (CNC12 5.20 and later). As on the
+The `probeInput` option is the PLC input the probe is on (negative: the input opens on contact).
+Its default, 0, stops on any configured probe device (CNC12 5.20 and later). As on the
 [generic posts](fanuc-base.md#probing), what the probe measures is not used: a feature check
-writes its moves and says the check is not made; a cycle that sets a work offset is refused.
+writes its moves and says the check is not made, and a cycle that sets a work offset is refused.
 
-### Options
+### Mill options
 
-| Option | Default | |
+Set them in the Post Process dialog, with **Configure...** next to **Post** on the setup page, or
+with `--option name=value` on the command line.
+
+| Option | Default | Effect |
 |---|---|---|
-| Program units | mm | `G21`/`G20` |
-| Line numbers | off | `N10` ... |
-| Program number line | off | `O0001` (1 to 9099) |
-| Safe start | on | `G17 G40 G49 G80 G90 G94` with the units |
-| Optional stop | off | `M1` before each tool change after the first |
-| At the end, return to the reference point | Z | `Z`, or `Z, then X and Y` |
-| Rigid tapping is on | off | `Q<lead>` on every tapped hole |
-| Release the rotary clamp | off | `M11`/`M10` around A motion |
-| Probe input | 0 | P of M115/M125 |
+| `units` | `mm` | `mm`: `G21`; `inch`: `G20`, 4 decimals for lengths, 2 for feeds |
+| `lineNumbers` | off | `N10`, `N20`, ... |
+| `programNumber` | off | A program number line, `O` and four digits (1 to 9099; others are refused) |
+| `safeStart` | on | `G17 G40 G49 G80 G90 G94` with the units code at the top. Off: the units code alone |
+| `optionalStop` | off | `M1` before each tool change after the first |
+| `homeAtEnd` | `Z` | The reference return at the end: `Z`, or `Z, then X and Y` |
+| `rigidTapping` | off | Rigid tapping is on at the control: `Q<lead>` on every tapped hole |
+| `rotaryClamp` | off | `M11` before the A axis turns and `M10` after it |
+| `probeInput` | 0 | P of M115/M125, from -80 to 80 |
 
 ## `centroid-cnc12-lathe`
 
@@ -151,7 +154,9 @@ writes its moves and says the check is not made; a cycle that sets a work offset
 | C axis | `M51` on, `M50` off (options; often customised by a machine's `mfunc50/51` macros) | LM 10.21, 10.22, 11.20 |
 | Home and end | `G28 U0.`, `G28 W0.` (the G28 point is CNC12's tool change position), `M30` | LM 9.10, 10.19 |
 
-**Cycles.** The manifest declares `peck`, `tap` and `tap_left`:
+### Lathe cycles
+
+The manifest declares `peck`, `tap` and `tap_left`:
 
 - peck drilling on the axis: `G83 X0. Z<bottom> R<plane> Q<peck> F` (LM 9.31), its re-entry
   gap the control's Parameter 83;
@@ -163,46 +168,57 @@ Other drilling, boring and reaming on the axis is posted as moves. A fine bore i
 before the post on a lathe (it needs an oriented spindle stop), so the post never writes M19,
 a machine macro that takes no angle (LM 10.16).
 
-**Live tooling.** The lathe manual documents the C axis (M51, M50) but no code for the driven
-tool: machines do that with their own macros. A live tool operation is refused until you set
-your machine's codes, as on the [generic lathe](fanuc-base.md):
+### Live tooling
 
-- Milling and drilling with a driven tool need *Live tool on* and *Live tool off*.
+The lathe manual documents the C axis (M51, M50) but no code for the driven tool: machines do
+that with their own macros. A live tool operation is refused until you set your machine's codes,
+as on the [generic lathe](fanuc-base.md):
+
+- Milling and drilling with a driven tool need `liveToolOn` and `liveToolOff`.
 - Taps with a driven tool, along Z or across the part, need the live-tap blocks for their
-  direction and hand. The post never writes `G84` for such a tap: G84 reverses the main
-  spindle, not the driven tool.
+  direction and hand. The post never writes `G84` for such a tap, because the spindle G84
+  reverses is the main spindle.
 - Polar and cylindrical interpolation need their own blocks.
 
-**Not covered.** A sub-spindle (CNC12's lathe manual has none), and the bar feeder (no code).
+The post does not write a sub-spindle's work (CNC12's lathe manual has none). The manual has no
+code for a bar feeder either, so bar feeding is refused until you set `barFeederOn` and
+`barFeederOff`.
 
-### Options
+### Lathe options
 
-| Option | Default | |
+| Option | Default | Effect |
 |---|---|---|
-| Program units | mm | `G21`/`G20` |
-| X in the program | diameter | `diameter` or `radius` (Parameter 55) |
-| Line numbers, program number line, optional stop, rigid tapping | off | as on the mill |
-| C axis on / off | `M51` / `M50` | |
-| Live tool on / off, live taps, polar and cylindrical interpolation | empty | your machine's codes |
-| Chuck open / close | `M11` / `M10` | |
-| Bar feeder on / off | empty | your machine's codes |
+| `units` | `mm` | `mm`: `G21`; `inch`: `G20` |
+| `xMode` | `diameter` | X in the program: `diameter` or `radius` (Parameter 55) |
+| `lineNumbers`, `programNumber`, `optionalStop` | off | As on the mill |
+| `rigidTapping` | off | `Q<lead>` on the tapping line |
+| `cAxisOn`, `cAxisOff` | `M51`, `M50` | The C axis on and off |
+| `liveToolOn`, `liveToolOff` | empty | Your machine's codes; `{rpm}` in `liveToolOn` is the speed |
+| `liveTapAxial`, `liveTapRadial`, `liveTapAxialLeft`, `liveTapRadialLeft` | empty | Your machine's blocks for a live tap along Z or across the part, right and left hand, with `\|` between blocks and `{rpm}`, `{lead}`, `{x}`, `{y}`, `{z}`, `{c}`, `{r}` |
+| `polarOn`, `polarOff` | empty | Your machine's blocks for polar interpolation |
+| `polarY`, `polarXDiameter` | `Y`, on | The letter for Y in polar interpolation, and whether X is a diameter there |
+| `wrapOn`, `wrapOff` | empty | Your machine's blocks for cylindrical interpolation; `{r}` is the radius and `{d}` the diameter |
+| `wrapLetter`, `wrapDegrees` | `C`, on | The letter for the way around, and whether it is in degrees (off: a length on the cylinder) |
+| `chuckOpen`, `chuckClose` | `M11`, `M10` | The chuck, for a bar pull |
+| `barFeederOn`, `barFeederOff` | empty | Your machine's blocks |
 
 ## Checking the output
 
 Both posts declare `verify`, so `oxcam-cli project post ... --verify` reads their programs back
-(`oxcam:fanuc`'s `millVerify` and `latheVerify`, which take `;` comments and dwells in seconds). The back-plot
-reader assumes diameters: verify lathe programs in diameter mode. As always, dry-run a new post
-on the machine before cutting.
+(`oxcam:fanuc`'s `millVerify` and `latheVerify`, which take `;` comments and dwells in seconds).
+The back-plot reader assumes diameters, so verify lathe programs in diameter mode. Dry-run a new
+post on the machine before cutting.
 
 ## G-code inserts
 
-An NC insert's stop is `M00`, an optional stop `M01` (the optional stop switch decides), each
-with its message as a `;` comment before it (MM 13.3, 13.4; LM 10.3, 10.4). The control stops
-the spindle and coolant there, and the program turns them on again before the next cut.
+A [G-code insert](nc-program.md#g-code-inserts)'s stop is `M00`, and an optional stop is `M01`
+(the optional stop switch decides). Each has its message as a `;` comment before it (MM 13.3,
+13.4; LM 10.3, 10.4). The control stops the spindle and coolant there, and the program turns them
+on again before the next cut.
 
 Raw G-code is written as typed, one block a line. After it the post knows nothing of the
-control's modes and writes its safe start again: on the mill always the full
-`G17 G21 G40 G49 G80 G90 G94` (`G20` in inches), even with the *safe start* option off for the
-top of the program, and the rotary clamp is taken as on, so the next rotary move releases it
-(`M11`) first. On the lathe it is `G18 G21 G40 G80 G99`, and a tap uses the main spindle's
+control's modes and writes its safe start again. On the mill this is always the full
+`G17 G21 G40 G49 G80 G90 G94` (`G20` in inches), even with the `safeStart` option off for the top
+of the program. The rotary clamp is taken as on, so the next rotary move releases it (`M11`)
+first. On the lathe the safe start is `G18 G21 G40 G80 G99`, and a tap uses the main spindle's
 `G84` until the next live tool instruction.

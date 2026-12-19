@@ -46,17 +46,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
-- **A dovetail locates the stock from its fixed flank** (#338). A dovetail fixture now says which
-  flank stays (**Fixed flank**: Flank A, Flank B, or Self-centring as before) and can have a
-  centre (a picked bore, pin or mount circle; on a 4th axis, its mount axis). With a fixed flank
-  the stock is placed half the tenon's width from that flank, and with a centre the tenon is as
-  wide as centres the stock on it, so a one-piece fixture modelled with its clamp flank open no
-  longer puts the stock off the A axis. Fixtures you set up before keep their placement until you
-  set a fixed flank
-- **Off-centre stock and patterns are said** (#338). A setup whose stock's middle is off its
-  dovetail's centre, or off the rotary axis that turns it on a 4th axis, says so with the offset
-  in mm. A copy of a Rotary circular pattern that does not land the part on itself is a warning
-  on the operation ("instance 2 lands the part 0.566 mm from the first")
+- **A dovetail locates the stock from its fixed flank** (#338). A dovetail fixture can now set
+  which flank stays put (**Fixed flank**: Flank A, Flank B, or Self-centring as before) and a
+  centre: a picked bore, pin or mount circle, or on a 4th axis its mount axis. With a fixed flank
+  the stock sits half the tenon's width from that flank. With a centre as well, the tenon width
+  defaults to the one that centres the stock, so a one-piece fixture modelled with its clamp
+  flank open no longer puts the stock off the A axis. Fixtures set up before keep their placement
+  until you set a fixed flank
+- **Off-centre stock and pattern copies are reported** (#338). A setup whose stock's middle is off
+  its dovetail's centre, or off the rotary axis that turns it on a 4th axis, gives the offset in
+  mm. A Rotary circular pattern copy that does not land the part on itself is a warning on the
+  operation ("instance 2 lands the part 0.566 mm from the first")
 - Projects are saved as version 4 (#344). OxCAM 0.4.0 and older refuse one as made by a newer
   version, where they reported a schema error about the fields added since. Version 3 projects,
   saved by 0.4.0 or by later builds, open as before
