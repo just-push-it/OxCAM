@@ -8,6 +8,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D roughing tries a start again after nearby cuts** (#381). In adaptive clearing, a place
+  to start a cut that found nothing to take was skipped for the rest of the level, even after
+  later cuts had cleared the material around it. Such a start is now tried again once a later
+  cut has taken material within two tool radii of it, in Climb, Conventional and Both. The
+  level can then take that material from there instead of with extra entries and links later.
+  The pass along the walls also comes in facing the way it goes on. Before, it could come in
+  sideways and turn sharply where it met the wall
 - **3D finishing leads stay inside the machining boundary** (#373). The leads of parallel,
   waterline, 3D contour, pencil and steep and shallow finishing ignored the boundary and could
   reach past it by the lead's radius, whatever the containment. A lead now shrinks to fit inside

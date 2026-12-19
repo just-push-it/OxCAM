@@ -1112,12 +1112,25 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     const Regions wellInside = geom2d::offset(whole, r - 6.0 * cell, coarse);
     const Regions frontArea = geom2d::offset(whole, -cell, coarse);
     // Starts whose trace took nothing, with the side they cut on: not tried again on that side
-    // (under Both, the other side's start there may still take something).
-    std::vector<std::pair<Vec2, bool>> failed;
+    // (under Both, the other side's start there may still take something) until a later cut
+    // changes the material within two tool radii of them, when they are tried again (#381).
+    FailedStarts failed(2.0 * r, r);
     bool closedEntered = false;
+    // The fronts (below), kept from one round to the next while nothing is cut: a round whose
+    // start took nothing leaves the material as it was, and the polygon operations that find them
+    // were most of the time such a round took.
+    struct Front {
+        std::vector<Vec2> pts;
+        bool climb;
+    };
+    std::vector<Front> fronts;
+    Regions reach; // the material they are the fronts of
+    bool frontsStale = true;
     for (int round = 0; round < 20000; ++round) {
         ctx.cancel.throwIfCancelled();
         if (!cutPaths.empty()) {
+            frontsStale = true;
+            failed.update(cutPaths, grid);
             for (auto& path : cutPaths) {
                 path = simplify(path, 0.5 * coarse.chordTolerance);
             }
@@ -1139,33 +1152,35 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         // leaves between passes on a face stood).
         // (A film away from the edge of what the tool reaches is no artefact of the allowance:
         // the web two cuts meeting leave between them stands the level's full height.)
-        Regions reach = geom2d::intersect(remaining, reachable, coarse);
-        reach = geom2d::unite(geom2d::offset(geom2d::offset(reach, -cell, coarse), cell, coarse),
+        if (frontsStale) {
+            frontsStale = false;
+            reach = geom2d::intersect(remaining, reachable, coarse);
+            reach =
+                geom2d::unite(geom2d::offset(geom2d::offset(reach, -cell, coarse), cell, coarse),
                               geom2d::intersect(reach, wellInside, coarse), coarse);
-        std::erase_if(reach, [&](const Region& piece) { return piece.area() < minTake; });
-        if (reach.empty()) {
-            break;
-        }
-        // Fronts: the loops of tool centres just clear of the material, inside the area, in the
-        // cutting direction. Each is a place a trace can start: open pieces at their start (where
-        // the front leaves a wall), closed loops at their point nearest the tool.
-        // (Only places to start: a rough outline does, and the exact one, with a bump at every
-        // step of every trace, made this offset most of the time spent.)
-        const geom2d::ClipOptions rough{std::max(tol, 0.05)};
-        const Regions clearOf =
-            geom2d::offset(simplified(reach, 0.02, coarse.chordTolerance), r + 3.0 * cell, rough);
-        // Under Both, the fronts of either side: each way round, an open one from either end
-        // (DL-0127).
-        struct Front {
-            std::vector<Vec2> pts;
-            bool climb;
-        };
-        std::vector<Front> fronts;
-        for (const bool side :
-             in.both ? std::vector<bool>{in.climb, !in.climb} : std::vector<bool>{in.climb}) {
-            for (auto& pts : geom2d::clipPaths(cuttingLoops(clearOf, side, coarse.chordTolerance),
-                                               frontArea, true, coarse)) {
-                fronts.push_back(Front{std::move(pts), side});
+            std::erase_if(reach, [&](const Region& piece) { return piece.area() < minTake; });
+            if (reach.empty()) {
+                break;
+            }
+            // Fronts: the loops of tool centres just clear of the material, inside the area, in
+            // the cutting direction. Each is a place a trace can start: open pieces at their
+            // start (where the front leaves a wall), closed loops at their point nearest the
+            // tool.
+            // (Only places to start: a rough outline does, and the exact one, with a bump at
+            // every step of every trace, made this offset most of the time spent.)
+            const geom2d::ClipOptions rough{std::max(tol, 0.05)};
+            const Regions clearOf = geom2d::offset(simplified(reach, 0.02, coarse.chordTolerance),
+                                                   r + 3.0 * cell, rough);
+            // Under Both, the fronts of either side: each way round, an open one from either end
+            // (DL-0127).
+            fronts.clear();
+            for (const bool side :
+                 in.both ? std::vector<bool>{in.climb, !in.climb} : std::vector<bool>{in.climb}) {
+                for (auto& pts :
+                     geom2d::clipPaths(cuttingLoops(clearOf, side, coarse.chordTolerance),
+                                       frontArea, true, coarse)) {
+                    fronts.push_back(Front{std::move(pts), side});
+                }
             }
         }
         const Vec2 here = b.position().head<2>();
@@ -1188,10 +1203,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             // last.
             for (std::size_t i = 0; i + (closed ? 1 : 0) < front.size(); ++i) {
                 const Vec2 q = front[i];
-                if (std::any_of(failed.begin(), failed.end(), [&](const auto& f) {
-                        return f.second == frontClimb &&
-                               (f.first - q).norm() < std::max(2.0 * ds, 0.25 * r);
-                    })) {
+                if (failed.blocked(q, frontClimb, std::max(2.0 * ds, 0.25 * r))) {
                     continue;
                 }
                 // An open front from its first point the tool can be brought to (allowed, and
@@ -1351,7 +1363,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                                  best->p.x(), best->p.y(), probe.removedCells);
                 }
 #endif
-                failed.emplace_back(best->p, best->climb);
+                failed.add(best->p, best->climb, grid);
                 cutOnSide(lastSide); // the tool did not go there: the last trace's side stands
                 continue;
             }
@@ -1532,10 +1544,17 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             for (std::size_t i = 0; i < pts.size(); ++i) {
                 const Vec2& q = pts[i];
                 if (seg.empty()) {
-                    if (i + 1 >= pts.size() || grid.anyWithin(q, r - 0.5 * cell)) {
+                    // The way on: to the first point the pass steps to (half a step away at
+                    // least). Taken from the next point, a hundredth of a millimetre on at a
+                    // vertex of the line, the entry arc could face any way (#381).
+                    std::size_t next = i + 1;
+                    while (next < pts.size() && (pts[next] - q).norm() < 0.5 * ds) {
+                        ++next;
+                    }
+                    if (next >= pts.size() || grid.anyWithin(q, r - 0.5 * cell)) {
                         continue; // not a place to come in
                     }
-                    const Vec2 t = (pts[i + 1] - q).normalized();
+                    const Vec2 t = (pts[next] - q).normalized();
                     const std::vector<Vec2> arc = entryArc(q, t, wallAllowed);
                     goTo(arc.front(), arc.size() >= 2 ? Vec2(-clearedSide(t)) : t, firstChord(arc));
                     if (arc.size() >= 2) {

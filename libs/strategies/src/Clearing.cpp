@@ -164,6 +164,32 @@ bool CellGrid::touches(const Vec2& centre, double radius) const {
     return false;
 }
 
+int CellGrid::countWithin(const Vec2& centre, double radius) const {
+    const auto index = [&](double v, double o) {
+        return (v - o) / cell_;
+    };
+    const int i0 =
+        std::max(0, static_cast<int>(std::floor(index(centre.x() - radius, origin_.x()))));
+    const int i1 =
+        std::min(nx_ - 1, static_cast<int>(std::ceil(index(centre.x() + radius, origin_.x()))));
+    const int j0 =
+        std::max(0, static_cast<int>(std::floor(index(centre.y() - radius, origin_.y()))));
+    const int j1 =
+        std::min(ny_ - 1, static_cast<int>(std::ceil(index(centre.y() + radius, origin_.y()))));
+    const double r2 = radius * radius;
+    int count = 0;
+    for (int j = j0; j <= j1; ++j) {
+        const double dy = origin_.y() + (j + 0.5) * cell_ - centre.y();
+        for (int i = i0; i <= i1; ++i) {
+            const double dx = origin_.x() + (i + 0.5) * cell_ - centre.x();
+            if (bits_[static_cast<std::size_t>(j) * nx_ + i] && dx * dx + dy * dy <= r2) {
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
 bool CellGrid::anyWithin(const Vec2& centre, double radius) const {
     const auto index = [&](double v, double o) {
         return (v - o) / cell_;
@@ -221,6 +247,50 @@ void CellGrid::restore(const std::vector<std::uint32_t>& cells) {
     for (const std::uint32_t k : cells) {
         bits_[k] = 1;
     }
+}
+
+void FailedStarts::add(const Vec2& p, bool climb, const CellGrid& grid) {
+    starts_.push_back(Start{p, climb, grid.countWithin(p, near_)});
+}
+
+bool FailedStarts::blocked(const Vec2& q, bool climb, double within) const {
+    return std::any_of(starts_.begin(), starts_.end(), [&](const Start& s) {
+        return s.climb == climb && (s.p - q).norm() < within;
+    });
+}
+
+std::size_t FailedStarts::update(const std::vector<std::vector<Vec2>>& paths,
+                                 const CellGrid& grid) {
+    if (starts_.empty() || paths.empty()) {
+        return 0;
+    }
+    // A cut changes the material near a start only where its tool reaches within `near_` of it.
+    const double reach = near_ + toolRadius_;
+    const auto passes = [&](const std::vector<Vec2>& path, const Vec2& p) {
+        for (std::size_t i = 0; i < path.size(); ++i) {
+            if (i == 0 || path.size() == 1) {
+                if ((path[i] - p).norm() <= reach) {
+                    return true;
+                }
+                continue;
+            }
+            const Vec2 a = path[i - 1];
+            const Vec2 d = path[i] - a;
+            const double len2 = d.squaredNorm();
+            const double u = len2 > 0.0 ? std::clamp((p - a).dot(d) / len2, 0.0, 1.0) : 0.0;
+            if ((a + u * d - p).norm() <= reach) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const std::size_t before = starts_.size();
+    std::erase_if(starts_, [&](const Start& s) {
+        return std::any_of(paths.begin(), paths.end(),
+                           [&](const std::vector<Vec2>& path) { return passes(path, s.p); }) &&
+               grid.countWithin(s.p, near_) < s.material;
+    });
+    return before - starts_.size();
 }
 
 double engagementAngle(double width, double radius) {
