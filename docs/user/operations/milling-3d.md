@@ -142,7 +142,7 @@ to -1 mm, to cut below the model: an EDM electrode's spark gap, for example.
 
 **Direction** is **Climb** (the default) or **Conventional**. In a climb cut the teeth enter the
 material at full chip thickness, the usual choice on a CNC machine. Conventional is for loose
-machines or hard skins.
+machines or hard skins. 3D roughing also has **Both**.
 
 **Smoothing (arcs)**, on by default, writes G2/G3 arcs and long lines in place of runs of short
 moves, within **Smoothing tolerance** (0.005 mm, between 0.0005 and 1 mm). Turn it off for a
@@ -196,7 +196,7 @@ outline.
 | **Ramp angle** | The preset's ramp angle, else 2° | Angle of the ramp or helix, 0.1° to 45°. Shown with Helix and Ramp. |
 | **Helix radius** | 80% of the tool radius | Radius of the helical entry. Shown with Helix. |
 | **Smallest helix radius** | 30% of the tool radius | Where the helix or ramp does not fit a closed area, it shrinks, down to this radius. An area too small for it is left uncut. Shown with Helix and Ramp. |
-| **Direction** | **Climb** | **Climb** or **Conventional**. |
+| **Direction** | **Climb** | **Climb**, **Conventional** or **Both**. With Both, a cut runs the other way where that saves a lift, so the tool lifts less. The pass along the walls always climbs. |
 | **Lead radius** | 1.27 mm | Arcs that bring the tool into each cut and take it out again, tangent to the cut. Smaller where this size does not fit. 0: none. |
 | **Smallest path radius** | 0 | The tightest turn the tool's centre makes at depth: in the clearing, the pass along the walls, the leads and the links. Material it leaves in sharp corners is reported, and a link that cannot keep to it lifts instead. At most half the tool radius; a larger value is refused when generating. 0: no limit. |
 | **Largest engagement angle** | 0 (from the stepover) | How much of the tool's edge may be in the material at any point. At 0 it is the angle of a straight cut one stepover wide. The feeds stay as you set them. |

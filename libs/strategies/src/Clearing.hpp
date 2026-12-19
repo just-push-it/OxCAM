@@ -97,6 +97,9 @@ struct LevelClearing {
     /// earlier operation left) may stand above the approach height there.
     double nearPartZ = -std::numeric_limits<double>::infinity();
     bool climb = true;
+    /// Under the Direction Both: each trace on whichever side starts cheaper (DL-0127); `climb`
+    /// then gives the helix's and the pass along the walls' side.
+    bool both = false;
     EntryKind entry = EntryKind::Helix; ///< Into a closed area (no air to start from).
     double rampAngle = 0.0;
     std::optional<double> helixRadius; ///< [mm]; unset: kHelixRadiusShare r.
