@@ -2,9 +2,8 @@
 
 The window has the **Project** tree on the left, the 3D view in the middle and the
 **Properties** panel on the right. **Setup > Simulate** (++f5++) opens the **Simulation** panel
-beside the properties. The toolbar runs across the top, and the status bar at the bottom shows
-what the last click picked, prompts while you pick geometry, and warnings that stay until they
-are dealt with.
+beside the properties. The toolbar runs across the top and the [status bar](#the-status-bar)
+along the bottom.
 
 The title bar shows the project's file name, a `*` when it has unsaved changes, and the OxCAM
 version.
@@ -13,40 +12,47 @@ version.
 
 ## The start hub
 
-OxCAM opens on the start hub (**Welcome to OxCAM**), unless you open it with a file. Its buttons:
+OxCAM opens on the start hub (**Welcome to OxCAM**), unless you start it with a file. Its
+**Start** buttons:
 
-- **New project**: an empty project.
-- **Import STEP model**: a new project from a STEP file.
-- **Open project**: an `.ocam` file.
-- **Tool libraries** and **Machine library**: the same windows as in the **Libraries** menu.
+| Button | What it does |
+| --- | --- |
+| **New project** | Starts an empty project. |
+| **Import STEP model** | Starts a new project from a STEP file. |
+| **Open project** | Opens an `.ocam` file. |
+| **Tool libraries** | Opens the same window as **Libraries > Tool Libraries**. |
+| **Machine library** | Opens the same window as **Libraries > Machine Library**. |
 
 **Recent projects** lists the last 12 projects you opened or saved, with their folder and the
-time they last changed. Double-click one to open it. A project whose file has gone shows
-`(missing)`; right-click it and **Remove from list** to drop it.
+time they last changed. Double-click one to open it, or right-click it and choose **Open**. A
+project whose file has gone shows `(missing)`; right-click it and choose **Remove from list** to
+drop it.
 
-The right-hand column shows a tip (**Next tip** for another) and **What's new** in this version.
-When the update check has found a newer release, a line at the top links to it.
+The right-hand column shows a **Tip** (**Next tip** for another) and **What's new** in this
+version. When the update check has found a newer release, a line at the top links to it.
 
 Untick **Show this window when OxCAM starts** to start straight in an empty project.
 **File > Start Hub** (++ctrl+shift+h++) or **Help > Start Hub** opens it again.
 
 ## The project tree
 
-The tree lists everything in the project:
+The tree has two columns, **Item** and **Details**. It lists everything in the project:
 
-- The project itself, at the top.
-- **Models**: the STEP models. The **Details** column says which setups use a model as their
-  stock or fixture.
-- **Tools**: the project's tools, by tool number then name (`T3  10 mm 3FL`), with the diameter,
-  corner radius and flute count beside them.
-- **Setups**: each setup with its work offset, and its operations in program order, in their
-  folders. An operation's **Details** column shows its tool number; a G-code insert shows what it
-  puts into the program.
-- **Sketches**: boundary sketches, once the project has one, with the operations that use them.
+| Line | What it shows |
+| --- | --- |
+| The project | Its name, at the top. |
+| **Models** | The STEP models. The **Details** column says which setups use a model as their stock or fixture. |
+| **Tools** | The project's tools, by tool number then name (`T3  10 mm 3FL`), with the diameter, corner radius and flute count beside them. |
+| **Setups** | Each setup with its work offset, and its operations in program order, in their folders. An operation's **Details** column shows its tool number; a G-code insert shows what it puts into the program. |
+| **Sketches** | Boundary sketches, once the project has one, with the operations that use them. |
 
-Click an item to show its page in the **Properties** panel. Hold the pointer over a setup, a
-folder or an operation for its estimated run time; a setup's tooltip splits it into operations
-and tool changes.
+Click an item to show its page in the **Properties** panel.
+
+Hold the pointer over an operation for a summary: its type, tool and cutting preset, where its
+toolpath is, the estimated time, the number of moves, the feed and rapid lengths, its warnings
+and the state of its in-process stock. A folder's tooltip gives the number of operations, how
+many are turned off and their estimated run time. A setup's tooltip splits its run time into
+operations and tool changes.
 
 ### Operation icons
 
@@ -103,9 +109,20 @@ The group lines have their own: **Models** has **Import STEP** and **Import Fixt
 has **Project Tools** and **Tool Libraries**, **Setups** has **Add Setup**, **Sketches** has
 **New Sketch**.
 
+With several operations selected, the menu leaves out **Rename** and **Show Toolpath Data**, and
+**Regenerate Toolpath** reads **Regenerate Toolpaths**.
+
+On an operation, **New Folder** adds an empty folder after it, and **Group in Folder** puts the
+selected operations into a new one. A folder's **Post** posts the folder's operations as
+**Post Selected** does; see
+[Posting some of the operations](posting.md#posting-some-of-the-operations).
+
 Pattern folders and **Group in Pattern** are for mills: a lathe setup does not offer them. See
 [Pattern folders](setups.md#pattern-folders). On a setup, **Machine** and **Workholding** open
 the machine library and the workholding library.
+
+While the simulation is open the tree has no right-click menu, and the status bar says
+**Close the simulation to edit the program.**
 
 ### Turning operations off
 
@@ -143,24 +160,24 @@ model. Deleting a folder that holds operations asks whether to **Delete Operatio
 asks first; those operations are left with no tool. Removing a model asks first too: the setups
 and operations that use it lose it.
 
-Every change can be undone with **Edit > Undo** (++ctrl+z++). The menu item names the change it
-undoes.
+### Undo and redo
+
+Every change to the project can be undone with **Edit > Undo** (++ctrl+z++) and done again with
+**Edit > Redo**. The menu items name the change, for example **Undo Add Pocket**.
 
 ## The Properties panel
 
 The panel shows the page of the item selected in the tree:
 
-- **Project**: its **Name**, **Display unit** (**Millimetres** or **Inches**), **Notes** (click
-  **Save notes** to keep them), the project's variables (see
-  [Formulas and variables](formulas.md)) and **Check**, which says whether the project has
-  problems.
-- A setup: see [Setups](setups.md).
-- An operation: its tabs (**Cutting**, **Geometry**, **Heights**, **Settings**, and
-  **Orientation** on operations that have it). See [Operations](operations.md). When the
-  toolpath has warnings or could not be generated, a box on the page says so; **No toolpath**
-  heads the reason it could not be generated.
-- A folder: its operations, and the pattern for a pattern folder.
-- A tool: its geometry and presets. See [Tool library](tool-library.md).
+| Selected | The page |
+| --- | --- |
+| The project | Its **Name**, **Display unit** (**Millimetres** or **Inches**), **Notes** (click **Save notes** to keep them), the **Variables** table (see [Formulas and variables](formulas.md)) and **Check**, which says **No problems found.** or names the first problem. |
+| A model | Its **Name**, the file it was **Imported from**, and its **Geometry**: size, volume, number of faces, the holes along Z, and the setups it is the stock or a fixture of. The **Position** and **Turn and align** sections move it in the project; see [The model's page](project-files.md#the-models-page). |
+| A tool | Read-only: its name, type, diameter, flute length, flutes and number of presets. **Edit project tools...** opens the [tool library](tool-library.md). |
+| A setup | See [Setups](setups.md). |
+| An operation | Its tabs (**Cutting**, **Geometry**, **Heights**, **Settings**, and **Orientation** on operations that have it). See [Operations](operations.md). When the toolpath has warnings or could not be generated, a box on the page says so; **No toolpath** heads the reason it could not be generated. |
+| A folder | Its setup and operations, and the **Pattern** for a pattern folder. See [Pattern folders](setups.md#pattern-folders). |
+| A sketch | Its **Name**, **Plane**, **Constraints** and **Profiles**, and **Edit Sketch**. See [The sketch editor](#the-sketch-editor). |
 
 With several operations selected the panel lists them. Select one to edit it.
 
@@ -187,13 +204,16 @@ coordinate system. Click its faces, edges and corners to look from there.
 ### Picking geometry
 
 When an operation's **Geometry** tab waits for a pick, the status bar says what to pick. While
-you pick a contour, hovering an edge shows the outline it belongs to. ++enter++ finishes an open contour being
-picked. ++esc++, or a click outside the view and the properties panel, stops picking.
+you pick a contour, hovering an edge shows the outline it belongs to. ++enter++ finishes an open
+contour being picked. ++esc++, or a click outside the view and the properties panel, stops
+picking.
 
 While a pick waits, the view hides the toolpaths and the stock so the part can be picked through
 them. **View > Stock Outline While Picking** draws the initial stock's outline during the pick.
 
-The status bar describes what the last click picked.
+The status bar describes what the last click picked. A face shows its kind of surface and its
+area, with the diameter for a cylinder. An edge shows its length; a circle or an arc shows its
+diameter.
 
 ### Standard views and fit
 
@@ -230,55 +250,221 @@ on the part under a roughed block.
 
 The **Toolpath Display** buttons on the toolbar (**All**, **Selected**, **Hidden**) do the same.
 The colours of rapids, cutting moves, plunges, ramps, leads, links and probe moves are set in
-**Edit > Preferences > Colors**.
+**Edit > Preferences > Colours**.
 
-**Show Toolpath Data** in an operation's right-click menu opens its toolpath's moves in a window
-of their own.
+### Toolpath data
+
+**Show Toolpath Data** in an operation's right-click menu opens the **Toolpath data** window for
+that operation. Each operation has its own window, and it follows the toolpath as it is
+generated again.
+
+The line at the top gives the number of moves, the tool number and diameter, the spindle speed
+(or, at constant surface speed, the surface speed and the highest rpm) and where the toolpath
+starts. The table under it has one row per move, in program order:
+
+| Column | What it holds |
+| --- | --- |
+| **#** | The move's number. |
+| **Type** | **Rapid**, **Linear**, **Arc CW**, **Arc CCW**, **Dwell**, a probe move, or the kind of canned cycle. |
+| **Purpose** | **Rapid**, **Cut**, **Plunge**, **Ramp**, **Lead-in**, **Lead-out**, **Link** or **Probe**: which of the operation's feeds the move runs at. |
+| **X**, **Y**, **Z** | Where the tool tip ends the move, in the setup's work coordinates, before the post processor. On a turning toolpath X is a radius. |
+| **Feed** | The move's feed per minute, as the toolpath holds it. |
+| **Arc plane**, **Centre X**, **Centre Y**, **Centre Z**, **Radius** | The arc's plane, centre and radius. Shown when the toolpath has arcs. |
+| **Axis I**, **Axis J**, **Axis K** | The tool axis. Shown for a multi-axis toolpath. |
+| **Details** | A dwell's time, a thread's pitch, and a canned cycle's top, bottom, retract, peck and dwell. |
+
+When the operation has no toolpath, the window says why in place of the table.
+
+## The sketch editor
+
+A sketch is a drawing on a plane whose closed profiles are the machining boundary of a 3D
+operation (see [3D milling](operations/milling-3d.md)).
+
+**Setup > New Sketch** adds a sketch and opens it. Select a flat face in the 3D view first to
+draw on that face; the sketch then follows the face. With no flat face selected, the sketch is
+on the XY plane of the current setup's WCS. To open an existing sketch, double-click it in the
+tree, or use **Edit Sketch** on its page or in its right-click menu.
+
+The editor takes the place of the 3D view. It shows a grid, the plane's axes and the outlines of
+the models' flat faces that are parallel to the plane. While it is open the project tree and
+the commands that change the project are greyed out, and **Edit > Undo** and **Edit > Redo**
+step through the changes to the sketch.
+
+Middle drag pans, and so does a right drag while **Select** is the tool. The wheel zooms. A
+click snaps to a point of the sketch, to a corner of the models' outlines and to the plane's
+origin.
+
+### Drawing
+
+| Tool | Key | What it draws |
+| --- | --- | --- |
+| **Select** | ++s++ | Selects shapes and constraints (++shift++ adds to the selection) and drags points. |
+| **Line** | ++l++ | Lines from click to click. ++esc++ or a right click ends the chain. A line drawn within 2° of level or upright is made horizontal or vertical. |
+| **Rectangle** | ++r++ | A rectangle from two corners. |
+| **Circle** | ++c++ | A circle from its centre and a point on it. |
+| **Arc** | ++a++ | An arc from its centre, start and end, counter-clockwise. |
+| **Point** | ++p++ | A point. |
+
+**Construction** (++g++) makes the selected lines, circles or arcs construction geometry, or
+turns them back. Construction geometry helps constrain the sketch and is not part of the
+boundary. **Delete** (++delete++) deletes the selection, and **Fit** shows the whole sketch.
+
+### Constraints and dimensions
+
+Select the shapes, then click the constraint. When the selection does not suit it, the line
+under the drawing says what to select.
+
+| Constraint | Key | Select |
+| --- | --- | --- |
+| **Coincident** | | Two points, to put them at one place. |
+| **Horizontal** | ++h++ | A line, or two points, to make them level. |
+| **Vertical** | ++v++ | A line, or two points, to make them upright. |
+| **Parallel** | | Two lines. |
+| **Perpendicular** | | Two lines. |
+| **Equal** | ++e++ | Two lines, for one length, or two circles or arcs, for one radius. |
+| **Tangent** | ++t++ | A line and a circle or arc, or two circles or arcs. |
+| **Concentric** | | Two circles or arcs. |
+| **Midpoint** | | A point and a line, to put the point at the line's middle. |
+| **On** | | A point and a line, circle or arc. |
+| **Symmetric** | | Two points and a line. |
+| **Fix** | ++f++ | A point, to hold it where it is. |
+
+**Dimension** (++d++) dimensions the selection and asks for the value:
+
+| Selection | Dimension |
+| --- | --- |
+| A line | Its length |
+| A circle | Its diameter |
+| An arc | Its radius |
+| Two points, or a point and a line | The distance between them |
+| Two lines | The angle between them, or the distance when they are parallel |
+
+The arrow on the **Dimension** button has **Horizontal distance** and **Vertical distance** for
+two points, and **Radius** and **Diameter** for a circle or an arc. Double-click a dimension to
+change its value.
+
+### The status line and finishing
+
+The line under the drawing says how far the sketch is constrained: **Fully constrained**, the
+number of degrees of freedom left (what can still move is drawn blue), or **Over-constrained**
+when constraints conflict (drawn red) or add nothing. It also counts the closed profiles and the
+open chains. Only closed profiles make a boundary.
+
+**Finish Sketch** keeps the changes as one undo step. **Cancel** drops them.
 
 ## The toolbar
 
 The toolbar has sections, each with a caption under its buttons:
 
-- **Toolpaths**: one menu button per kind of operation (**2D**, **Holes**, **3D**,
-  **Multi-axis**, **Turning**, **Probing**, **G-code**). Each lists the operations of that kind
-  to add to the current setup. The **Turning** menu also lists **Drilling**, **Tapping** and
-  **Bore** for holes on the spindle axis.
-- **Simulation**: **Simulate**.
-- **Stock**: **Show**, **In-Process** and **Transparent**, as in the **View** menu.
-- **Toolpath Display**: **All**, **Selected** and **Hidden**.
-- **Pinned**: the commands you pinned, shown once you pin one.
+| Section | Buttons |
+| --- | --- |
+| **Toolpaths** | One menu button per kind of operation (**2D**, **Holes**, **3D**, **Multi-axis**, **Turning**, **Probing**, **G-code**). Each lists the operations of that kind to add to the current setup. The **Turning** menu also lists **Drilling**, **Tapping** and **Bore** for holes on the spindle axis. |
+| **Simulation** | **Simulate**. |
+| **Stock** | **Show**, **In-Process** and **Transparent**, as in the **View** menu. |
+| **Toolpath Display** | **All**, **Selected** and **Hidden**. |
+| **Pinned** | The commands you pinned, shown once you pin one. |
+
+Hold the pointer over a button, or over an operation in a **Toolpaths** menu, to see what it is
+for.
 
 ### Pinning commands
 
-**Edit > Preferences > Toolbar** lists every command by menu. Select one and click **Pin →**, or
-double-click it, to give it a button in the **Pinned** section. **← Unpin**, or a double-click
-on a pinned command, removes it. **Move Up** and **Move Down** set the order of the buttons.
-Any operation type can be pinned, so the facing and 2D contour you add to every job can be one
-click each.
+**Edit > Preferences > Toolbar** lists every command by menu. Select one and click **Pin →** to
+give it a button in the **Pinned** section. Any operation type can be pinned, so the facing and
+2D contour you add to every job can be one click each. See
+[Toolbar](preferences.md#toolbar) in the preferences.
 
 ## The menus
 
-**File**: **New Project**, **Open Project**, **Open Recent** (with **Clear List**), **Save**,
-**Save As**, **Import STEP**, **Import Fixture**, **Start Hub**, **Exit**.
+The **Setup** menu and the toolbar work on the current setup: the selected setup, the setup of
+the selected operation or folder, or the first setup when nothing in one is selected.
 
-**Edit**: **Undo**, **Redo**, **Copy**, **Paste**, **Delete**, **Rename**, **Preferences**.
+### File
 
-**Setup**: **Add Setup**, **Simulate**, **Post Process**, **Post Selected**,
-**Regenerate Toolpaths**, **New Sketch**, **Add Operation**. These work on the current setup: the
-selected setup, the setup of the selected operation or folder, or the first setup when nothing
-in one is selected. **Post Selected** posts only the operations selected in the tree, all from
-one setup, as a complete program; see [Post processors](posts/README.md).
+| Entry | What it does |
+| --- | --- |
+| **New Project** | Starts a new, empty project. |
+| **Open Project** | Opens a saved project (`.ocam`). |
+| **Open Recent** | Lists the projects you opened or saved last. **Clear List** empties it. |
+| **Save** | Saves the project. A project that has no file yet asks for one, as **Save As** does. |
+| **Save As** | Saves the project under a new name. |
+| **Import STEP** | Imports a STEP model into the project. When the project has no setup yet, OxCAM adds one for the model. |
+| **Import Fixture** | Imports a STEP model as a fixture of the current setup. See [Fixtures](stock-and-workholding.md#fixtures). |
+| **Start Hub** | Opens [the start hub](#the-start-hub). |
+| **Exit** | Closes OxCAM. |
 
-**Libraries**: see [The Libraries menu](#the-libraries-menu).
+[Project files and saving](project-files.md) covers these in depth.
 
-**View**: **Simulation Panel**, **Fit All**, **Standard Views**, **Show Stock**,
-**In-Process Stock**, **Transparent Stock**, **Stock Outline While Picking**, **Toolpaths**.
+### Edit
 
-**Help**: **Start Hub**, **Check for Updates...**, **About OxCAM**.
+| Entry | What it does |
+| --- | --- |
+| **Undo**, **Redo** | Undo the last change, or redo the change undone last. See [Undo and redo](#undo-and-redo). |
+| **Copy**, **Paste** | Copy the operations selected in the tree and paste them. See [Copy, paste and duplicate](#copy-paste-and-duplicate). |
+| **Delete** | Deletes the items selected in the tree. See [Deleting](#deleting). |
+| **Rename** | Renames the item selected in the tree. See [Renaming](#renaming). |
+| **Preferences** | Opens the [preferences](preferences.md). |
+
+### Setup
+
+| Entry | What it does |
+| --- | --- |
+| **Add Setup** | Adds a setup for the model selected in the tree, or for the project's first model. See [Setups](setups.md). |
+| **Simulate** | Simulates the current setup on its stock. See [Simulation](simulation.md). |
+| **Post Process** | Shows the post and its options, then posts the current setup as a program. See [Posting a program](posting.md). |
+| **Post Selected** | Posts only the operations selected in the tree, all from one setup, as a complete program. Operations turned off are not posted. See [Posting some of the operations](posting.md#posting-some-of-the-operations). |
+| **Regenerate Toolpaths** | Generates the toolpaths of the current setup again. See [Generating the toolpaths](operations.md#generating-the-toolpaths). |
+| **New Sketch** | Draws a boundary sketch. See [The sketch editor](#the-sketch-editor). |
+| **Add Operation** | A submenu for each group of operations (**2D**, **Holes**, **3D**, **Multi-axis**, **Turning**, **Probing**, **G-code**). See [Adding an operation](operations.md#adding-an-operation). |
+
+### Libraries
+
+| Entry | What it opens |
+| --- | --- |
+| **Tool Libraries** | Your tool libraries and the project's tools in one window. See [Tool library](tool-library.md). |
+| **Machine Library** | Your machines: kinematics, travel, spindle, feeds and collision parts. See [Machines](machines.md). |
+| **Posts** | The post processors, built in, your own and the project's, and your defaults for their options. See [Managing posts](posts/README.md#managing-posts) and [Post options](posts/README.md#post-options). |
+| **Workholding Library** | Your vises and chucks, from STEP files. See [The workholding library](stock-and-workholding.md#the-workholding-library). |
+| **Turret Blocks and Tailstock Centres** | The parts a lathe's turret and tailstock use. See [Machines](machines.md). |
+| **Snippet Library** | Your G-code templates for G-code inserts. See [G-code inserts](operations/gcode-inserts.md). |
+
+See also [The Libraries menu](#the-libraries-menu).
+
+### View
+
+| Entry | What it does |
+| --- | --- |
+| **Simulation Panel** | Shows or hides the simulation panel. |
+| **Fit All** | Fits everything in the view. |
+| **Standard Views** | **Top**, **Front**, **Right**, **Bottom**, **Back**, **Left**, **Isometric** and **Rear isometric**. See [Standard views and fit](#standard-views-and-fit). |
+| **Show Stock**, **In-Process Stock**, **Transparent Stock** | See [Stock display](#stock-display). |
+| **Stock Outline While Picking** | Draws the initial stock's outline while a pick waits. See [Picking geometry](#picking-geometry). |
+| **Toolpaths** | **All Operations of the Setup**, **Selected Operation Only** or **Hidden**. See [Toolpath display](#toolpath-display). |
+
+### Help
+
+| Entry | What it does |
+| --- | --- |
+| **Start Hub** | Opens [the start hub](#the-start-hub). |
+| **Check for Updates...** | Asks GitHub whether a newer release of OxCAM is out. See [The update check](preferences.md#the-update-check). |
+| **About OxCAM** | Shows the version and the licence. |
+
+### While the simulation is open
 
 While the simulation is open the program is locked: the status bar says
 **Simulation: the program is locked; close the simulation to edit it**, and the commands that
 change the project are greyed out. Close the simulation panel to edit again.
+
+## The status bar
+
+The left of the status bar shows what the last click picked, the prompt while you pick geometry,
+and short messages such as **Saved** or **Imported part.step**. On the right it shows, when they
+apply:
+
+- the simulation's lock, **Simulation: the program is locked; close the simulation to edit it**;
+- a link to a newer release, **OxCAM 0.4.0 is available**;
+- the warning that [another OxCAM has the project open](#opening-a-project-in-two-places);
+- whether [AI agents](ai-agents.md) are allowed or connected, with a **Disconnect** button.
 
 ## Keyboard shortcuts
 
@@ -333,106 +519,44 @@ Keys that are not commands, and cannot be rebound:
 
 ### Changing a key
 
-In **Edit > Preferences > Keyboard Shortcuts**, type in the search field to find a command by
-name or by its key. Select the command, click the **Shortcut** field and press the key.
+In **Edit > Preferences > Keyboard Shortcuts**, select the command, click the **Shortcut** field
+and press the key. **None** removes the command's key and **Default** puts back the built-in
+one. ++esc++ cannot be bound: it stops picking.
 
-- **None** removes the command's key.
-- **Default** puts back its built-in key.
-- **Reset All** puts back every built-in key.
-
-A key in bold differs from the built-in one. If the key you press already runs another command,
-OxCAM asks whether to move it. ++esc++ cannot be bound: it stops picking.
-
-Commands that choose one of several options can share a key, and each press moves to the next.
-These are the **Toolpaths** display modes and the standard views; a shared key is marked ⟳. Give
-**Toolpaths: All Operations of the Setup** and **Toolpaths: Hidden** the same key, say ++t++, and
-it toggles the toolpaths on and off. Give all eight standard views one key and it steps round
-the part.
-
-The keys are saved when you click **OK**.
+The **Toolpaths** display modes and the standard views can share a key, and each press then
+moves to the next. Give **Toolpaths: All Operations of the Setup** and **Toolpaths: Hidden** the
+same key, say ++t++, and it toggles the toolpaths on and off.
+[Keyboard Shortcuts](preferences.md#keyboard-shortcuts) in the preferences has the rest.
 
 ## Preferences
 
 **Edit > Preferences** has five tabs. Changes apply when you click **OK**.
 
-### General
-
-| Preference | What it does |
+| Tab | What it sets |
 | --- | --- |
-| **Default units** | **Millimetres** or **Inches**: the display unit of new projects and the unit of new tools. Each project keeps its own **Display unit** on its page. |
-| **Default tool library** | The library listed first when you choose an operation's tool. |
-| **Language** | The language of the menus, dialogs and tooltips. **System default** follows the system. Takes effect the next time OxCAM starts. |
-| **Theme** | **System (light or dark mode)**, **Light** or **Dark**: the colours of the windows. The 3D view keeps its own colours (the **Colors** tab). |
-| **3D view** | **Orient the view to the selected toolpath**: see [Standard views and fit](#standard-views-and-fit). On by default. |
-| **Orbit** | **Turntable** or **Free**: how a left drag turns the 3D view. |
-| **Startup** | **Show the start hub when OxCAM starts**, and **Check for a newer release when OxCAM starts**. |
-| **AI agents** | **Let AI agents connect to this window**. See below. |
-| **Post editor** | The program that opens a post's JavaScript from **Libraries > Posts**. Empty: Notepad on Windows; on Linux, set one (for example `gedit`, or `code --wait`). |
+| **General** | The default units and tool library, the language, the theme, how the 3D view orbits and whether it turns to the selected toolpath, the start hub and update check at startup, AI agents, and the post editor. |
+| **Keyboard Shortcuts** | The key of every command. |
+| **Toolbar** | The commands in the toolbar's **Pinned** section. |
+| **Operation Defaults** | The values new operations of each type start with. |
+| **Colours** | The colours of the 3D view. |
 
-The update check asks GitHub for the newest release's version, at most once a day. Nothing about
-you or your projects is sent. When a newer one is out, the status bar and the start hub link to
-it. **Help > Check for Updates...** asks at any time.
-
-**Let AI agents connect to this window** lets an AI agent on this computer, started with
-`oxcam-cli mcp --attach`, read, change and save the project open in the window. The first time
-one connects after OxCAM starts, OxCAM asks you to **Allow** or **Don't Allow** it. While one is
-connected the status bar says so and has a **Disconnect** button. An agent writes files in the
-project's folder; anywhere else OxCAM asks you first. Only your user account can connect, and
-nothing is open to the network. It is off by default.
-
-### Keyboard Shortcuts
-
-See [Changing a key](#changing-a-key).
-
-### Toolbar
-
-See [Pinning commands](#pinning-commands).
-
-### Operation Defaults
-
-The values new operations of each type start with. Pick the operation type on the left and set
-its values. Values you changed show in bold; ↺ beside a value puts back the built-in one, or the
-tool's cutting preset's for the values a preset sets (step down, step over, ramp angle).
-**Restore Built-in Values** resets every value of that type. With an operation selected in the
-tree, the tab opens on that operation's type.
-
-Existing operations keep their values: the defaults apply only to operations you add from then
-on.
-
-### Colors
-
-The colours of the 3D view: the part, the part under transparent stock, fixtures, the setup
-stock, the simulated stock, each kind of toolpath move, the selection, what is under the cursor,
-an operation's geometry, and the top and bottom of the background. Click a colour to change it;
-↺ puts back the built-in one. **Restore Built-in Colors** resets them all.
+[Preferences](preferences.md) describes each of them.
 
 ## The Libraries menu
 
 The libraries live on your computer, outside any project, and every project can use them. A
 project keeps its own copy of what it uses, so it opens the same on another computer.
-
-- **Tool Libraries**: your tool libraries and the project's tools in one window. See
-  [Tool library](tool-library.md).
-- **Machine Library**: your machines, their kinematics, travel, spindle, feeds and collision
-  parts. See [Machines](machines.md).
-- **Posts**: the post processors, built in, your own and the project's. Copy, rename, import,
-  export and edit them, and save your defaults for their options. See
-  [Post processors](posts/README.md) and [Post options](posts/README.md#post-options).
-- **Workholding Library**: your vises and chucks, from STEP files. See
-  [Stock and workholding](stock-and-workholding.md).
-- **Turret Blocks and Tailstock Centres**: the parts a lathe's turret and tailstock use. See
-  [Machines](machines.md).
-- **Snippet Library**: your G-code templates for G-code inserts. See
-  [G-code inserts](operations/gcode-inserts.md).
+[Libraries](libraries.md) says what each library holds, where it is kept and what a project
+copies; the [Libraries menu table](#libraries) above links to the page for each one.
 
 ## Project files
 
 A project is one `.ocam` file. It holds the project, its STEP models, the machine parts its
-machines use, and the toolpaths last generated, so a project you open again shows its toolpaths
-without generating them. **File > Save As** adds `.ocam` to the name if you leave it off.
-
-OxCAM does not save on its own. Closing the window, opening another project or starting a new one
-asks **Save changes to** the project when it has unsaved changes.
+machines use, and the toolpaths last generated. OxCAM does not save on its own: closing the
+window, opening another project or starting a new one asks **Save changes to** the project when
+it has unsaved changes. [Project files and saving](project-files.md) covers what the file holds,
+opening and saving, importing models and
+[projects from other versions](project-files.md#projects-from-other-versions).
 
 ### Opening a project in two places
 
@@ -447,9 +571,3 @@ OxCAM that crashed on this computer is taken over without a word. A lock from an
 counts as held, since OxCAM cannot tell whether that program still runs: if that computer
 crashed with the project open, delete the `.lock` file once you are sure nothing has the project
 open.
-
-### Projects from an older version
-
-When opening a project saved by an earlier version changes what some operations cut, OxCAM says
-so once, in a **Check these operations** box that lists them. Check those toolpaths before you
-post.

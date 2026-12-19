@@ -89,6 +89,16 @@ struct ToolFilter {
     bool matches(const Tool& tool) const;
 };
 
+/// Which holders a holder list shows. An empty text matches every holder.
+struct HolderFilter {
+    /// Case-insensitive: part of the name, vendor, part number, comment or ISO designation.
+    std::string text;
+
+    /// True when the text narrows the list.
+    bool empty() const noexcept;
+    bool matches(const Holder& holder) const;
+};
+
 /// A coolant setting in files (tool libraries, projects, machines; DL-0116): a name for none or
 /// one ("off", "flood"), an array of names for two or more, in basicCoolants() order.
 Json coolantJson(CoolantSet coolant);
@@ -98,10 +108,10 @@ std::optional<CoolantSet> coolantFromJson(const Json& j);
 
 /// File format identity: "oxcam.toollib", current version. Version 6 added the coolants of
 /// DL-0116 and presets with a set of them.
-inline constexpr int kToolLibraryVersion = 6;
+inline constexpr int kToolLibraryVersion = 7;
 const FormatSpec& toolLibraryFormat();
 
-/// The JSON Schema for tool library documents (schemas/toollib.v6.schema.json).
+/// The JSON Schema for tool library documents (schemas/toollib.v7.schema.json).
 const SchemaValidator& toolLibrarySchema();
 
 /// Serializes with lengths in `fileUnit`, angles in degrees, surface speed in m/min (mm files)

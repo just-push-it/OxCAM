@@ -844,7 +844,7 @@ TEST_CASE("changing an operation's type drops the parameters the new type lacks;
               .command() == "setup.stock");
 }
 
-TEST_CASE("preset overrides: a feed per revolution is per revolution, and rates above 0",
+TEST_CASE("preset overrides: a feed per revolution is per revolution, and rates of 0 or more",
           "[document][commands][edits]") {
     Built f;
     (void)cmd::run(f.doc, "tool.set",
@@ -882,29 +882,38 @@ TEST_CASE("preset overrides: a feed per revolution is per revolution, and rates 
         }
     });
 
-    // A rate of 0 cannot be saved: it is refused, naming the field.
+    // A rate of 0 is a value like any other (ADR-0004, #368): it is set; below 0 is refused,
+    // naming the field.
     for (const char* key : {"surface_speed_m_min", "plunge_feed_mm_min", "ramp_feed_mm_min",
-                            "lead_feed_mm_min", "pull_feed_mm_min"}) {
+                            "lead_feed_mm_min", "link_feed_mm_min", "pull_feed_mm_min"}) {
         INFO(key);
-        const cmd::CommandError zero = refused(f.doc, "operation.set", overrides({{key, 0}}));
-        CHECK(zero.path() == std::string("/preset_overrides/") + key);
-        CHECK_THAT(std::string(zero.what()), ContainsSubstring("above 0"));
-        CHECK(refused(f.doc, "operation.set", overrides({{key, -1}})).path() ==
-              std::string("/preset_overrides/") + key);
+        (void)cmd::run(f.doc, "operation.set", overrides({{key, 0}}));
+        const cmd::CommandError negative = refused(f.doc, "operation.set", overrides({{key, -1}}));
+        CHECK(negative.path() == std::string("/preset_overrides/") + key);
+        CHECK_THAT(std::string(negative.what()), ContainsSubstring("0 or more"));
     }
+    const PresetOverrides& zeros =
+        f.doc.project().setups.front().operations.front().presetOverrides;
+    CHECK(zeros.surfaceSpeed == 0.0);
+    CHECK(zeros.plungeFeed == 0.0);
+    CHECK(zeros.rampFeed == 0.0);
+    CHECK(zeros.leadFeed == 0.0);
+    CHECK(zeros.linkFeed == 0.0);
+    CHECK(zeros.pullFeed == 0.0);
 
-    // What an agent can set, the program opens again: every override at its least value.
+    // What an agent can set, the program opens again: every override at its least value, 0.
     (void)cmd::run(f.doc, "operation.set",
-                   overrides({{"surface_speed_m_min", 1e-6},
+                   overrides({{"surface_speed_m_min", 0},
                               {"feed_per_tooth_mm", 0},
                               {"axial_depth_mm", 0},
                               {"radial_depth_mm", 0},
-                              {"plunge_feed_mm_min", 1e-6},
-                              {"ramp_feed_mm_min", 1e-6},
-                              {"lead_feed_mm_min", 1e-6},
+                              {"plunge_feed_mm_min", 0},
+                              {"ramp_feed_mm_min", 0},
+                              {"lead_feed_mm_min", 0},
+                              {"link_feed_mm_min", 0},
                               {"part_off_end_feed_per_rev_mm", 0},
                               {"lead_feed_per_rev_mm", 0},
-                              {"pull_feed_mm_min", 1e-6}}));
+                              {"pull_feed_mm_min", 0}}));
     const auto path = std::filesystem::temp_directory_path() / "oxcam-overrides-test.ocam";
     std::filesystem::remove(path);
     const std::u8string text = path.u8string();

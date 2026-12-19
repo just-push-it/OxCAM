@@ -160,8 +160,9 @@ public:
     void updateWorkholding(const WorkholdingPackage& package,
                            std::map<std::string, cad::Model> models);
     /// Takes a setup's workholding as `from` (a copy of this document edited apart, see snapshot)
-    /// has it: the setup's workholding settings, with the templates `from` has that this project
-    /// has not or has otherwise and their files, by commands as one undo step. Templates no setup
+    /// has it: the setup's workholding settings and their formulas, with the project variables and
+    /// the templates `from` has that this project has not (templates also when it has them
+    /// otherwise) and their files, by commands as one undo step. Templates no setup
     /// uses any more are dropped. Throws Error(InvalidArgument) for a setup either has not.
     void takeWorkholding(const Document& from, const Uuid& setupId);
     /// A project template with its body files (for saving it to a library), or nullopt.

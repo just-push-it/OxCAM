@@ -3,6 +3,7 @@
 
 #include "WorkholdingSetupDialog.hpp"
 
+#include "FieldFormulas.hpp"
 #include "OcctView.hpp"
 #include "Units.hpp"
 #include "WorkholdingLibraryDialog.hpp"
@@ -700,6 +701,24 @@ bool WorkholdingSetupDialog::place(const std::string& label,
     return placed;
 }
 
+void WorkholdingSetupDialog::takeFormula(UnitSpinBox* box, const std::string& key,
+                                         std::function<void(document::Setup&)> prepare) {
+    // Set in the snapshot as the dialog's other changes are (DL-0126, #345).
+    const FormulaCommit commit = [this](const std::string& label,
+                                        const std::function<void(document::Project&)>& change) {
+        try {
+            document::commands::applyChange(doc_, label, change);
+        } catch (const Error& e) {
+            QMessageBox::warning(this, tr("Workholding"), QString::fromUtf8(e.what()));
+        }
+        rebuildLater();
+    };
+    if (std::optional<FieldFormula> f = setupFieldFormula([this] { return &doc_; }, unit_, setup(),
+                                                          key, commit, std::move(prepare))) {
+        box->enableFormulas(std::move(*f));
+    }
+}
+
 void WorkholdingSetupDialog::placeSoftBore(const std::function<void(document::SoftBore&)>& apply) {
     const document::Setup* s = doc_.project().findSetup(setupId_);
     if (!s || !s->workholding) {
@@ -839,13 +858,14 @@ void WorkholdingSetupDialog::fillPlacement() {
             connect(opening, &LengthSpinBox::mmChanged, this, [this](double v) {
                 place("Change jaw opening", [&](SetupWorkholding& h) { h.opening = v; });
             });
+            takeFormula(opening, "workholding_opening");
             form->addRow(dovetail ? tr("Tenon width") : tr("Opening"), opening);
         }
     }
     // With a jaw set on the chuck, its step's stop face sets how far the work goes in.
     if (kind == HoldingKind::Jaws || (chuck && !jawSetOn)) {
-        auto* grip =
-            new LengthSpinBox(w.gripDepth.value_or(holding ? holding->gripDepth : 0.0), unit_, 0.0);
+        const double gripDepth = w.gripDepth.value_or(holding ? holding->gripDepth : 0.0);
+        auto* grip = new LengthSpinBox(gripDepth, unit_, 0.0);
         grip->setObjectName(QStringLiteral("setupGripDepth"));
         grip->setToolTip(chuck ? tr("How far the bar reaches into the jaws, behind their front "
                                     "(the holding's own until changed)")
@@ -853,6 +873,12 @@ void WorkholdingSetupDialog::fillPlacement() {
                                     "tops (the holding's own until changed)"));
         connect(grip, &LengthSpinBox::mmChanged, this, [this](double v) {
             place("Change grip depth", [&](SetupWorkholding& h) { h.gripDepth = v; });
+        });
+        // The holding's own until set: a formula sets it, as a value typed does.
+        takeFormula(grip, "workholding_grip_depth", [gripDepth](document::Setup& st) {
+            if (st.workholding && !st.workholding->gripDepth) {
+                st.workholding->gripDepth = gripDepth;
+            }
         });
         form->addRow(chuck ? tr("Grip length") : tr("Grip depth"), grip);
     }
@@ -894,6 +920,7 @@ void WorkholdingSetupDialog::fillPlacement() {
         connect(shift, &LengthSpinBox::mmChanged, this, [this](double v) {
             place("Shift stock in the jaws", [&](SetupWorkholding& h) { h.shift = v; });
         });
+        takeFormula(shift, "workholding_shift");
         form->addRow(tr("Shift along jaws"), shift);
     }
 
@@ -947,6 +974,7 @@ void WorkholdingSetupDialog::fillPlacement() {
         connect(offset, &LengthSpinBox::mmChanged, this, [this](double v) {
             place("Change offset from stop", [&](SetupWorkholding& h) { h.stopOffset = v; });
         });
+        takeFormula(offset, "workholding_stop_offset");
         form->addRow(soft ? tr("Offset from bore floor") : tr("Offset from stop face"), offset);
 
         // Where the jaws went, as the pose has it. Why they cannot is said under the view, once.
@@ -974,7 +1002,7 @@ void WorkholdingSetupDialog::fillPlacement() {
             });
             form->addRow(tr("Bore"), fromStock);
             const auto boreField = [&](const QString& label, const QString& tip, double value,
-                                       const char* name, double lo,
+                                       const char* name, double lo, const std::string& key,
                                        std::function<void(document::SoftBore&, double)> apply) {
                 auto* box = new LengthSpinBox(value, unit_, lo);
                 box->setObjectName(QString::fromLatin1(name));
@@ -982,26 +1010,30 @@ void WorkholdingSetupDialog::fillPlacement() {
                 connect(box, &LengthSpinBox::mmChanged, this, [this, apply](double v) {
                     placeSoftBore([&](document::SoftBore& b) { apply(b, v); });
                 });
+                // A bore the setup has (not one still being typed) takes formulas.
+                takeFormula(box, key);
                 form->addRow(label, box);
             };
             if (bore.diameter) {
                 boreField(tr("Bore diameter"), tr("What the jaws are bored (or turned) to"),
-                          *bore.diameter, "setupSoftBoreDiameter", 0.0,
+                          *bore.diameter, "setupSoftBoreDiameter", 0.0, "workholding_bore_diameter",
                           [](document::SoftBore& b, double v) { b.diameter = v; });
             } else {
                 boreField(tr("Clearance"),
                           tr("How much looser than the held diameter: added for an outside grip, "
                              "taken off for an inside one"),
                           bore.clearance, "setupSoftBoreClearance", -100.0,
+                          "workholding_bore_clearance",
                           [](document::SoftBore& b, double v) { b.clearance = v; });
             }
             boreField(tr("Bore depth"), tr("How far back from the jaws' front they are bored"),
-                      bore.depth, "setupSoftBoreDepth", 0.0,
+                      bore.depth, "setupSoftBoreDepth", 0.0, "workholding_bore_depth",
                       [](document::SoftBore& b, double v) { b.depth = v; });
             boreField(tr("Clamping while bored"),
                       tr("The diameter of the ring or plug the jaws clamp on their step while "
                          "they are bored"),
                       bore.clampDiameter, "setupSoftBoreClamp", 0.0,
+                      "workholding_bore_clamp_diameter",
                       [](document::SoftBore& b, double v) { b.clampDiameter = v; });
         }
     }
@@ -1036,12 +1068,18 @@ void WorkholdingSetupDialog::fillPlacement() {
                 continue;
             }
             const auto it = w.travel.find(m.name);
-            auto* travel = new LengthSpinBox(it == w.travel.end() ? 0.0 : it->second, unit_,
-                                             m.minTravel, m.maxTravel);
+            const double at = it == w.travel.end() ? 0.0 : it->second;
+            auto* travel = new LengthSpinBox(at, unit_, m.minTravel, m.maxTravel);
             travel->setToolTip(tr("Where this member stands, from where it is modelled"));
             const std::string name = m.name;
             connect(travel, &LengthSpinBox::mmChanged, this, [this, name](double v) {
                 place("Move " + name, [&](SetupWorkholding& h) { h.travel[name] = v; });
+            });
+            // A member not moved yet stands at 0: a formula moves it, as a value typed does.
+            takeFormula(travel, "workholding.travel." + name, [name, at](document::Setup& st) {
+                if (st.workholding && !st.workholding->travel.contains(name)) {
+                    st.workholding->travel[name] = at;
+                }
             });
             form->addRow(tr("%1 travel").arg(qs(m.name)), travel);
         }

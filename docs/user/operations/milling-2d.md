@@ -14,9 +14,13 @@ down its **Axial depth (ap)**, both changeable on the Cutting tab. An operation 
 **Multiple step downs** cuts its whole depth in one pass while that is off; on, it shows a
 **Step down** field under it, which starts at the preset's ap.
 
-On a lathe with a live tool, these operations also show **Live tool axes**: **C and X: polar
-interpolation** on the part's face, or **Y axis: C held still** on a machine with a Y axis. See
-[Turning](turning.md).
+On a lathe with a live tool, these operations also show **Live tool axes**. **C and X: polar
+interpolation**, the default, works on the part's face on any machine with a C axis. **Y axis:
+C held still** moves X, Y and Z on the face or across the part, and shows **C held at**
+(default 0°): where C stands while the tool works on the face. See [Turning](turning.md).
+
+Every operation on this page has the **Collisions** settings on its Heights tab
+([Heights](../operations.md#heights)).
 
 ## Facing
 
@@ -49,8 +53,8 @@ Top defaults to the top of the stock, Bottom to the floor you selected.
 | **Axial stock to leave** | 0 | Left on the floor. |
 | **Multiple step downs** | Off | Levels a **Step down** apart. |
 | **Entry** | Helix (circular) | Helix, ramp along the path, or plunge. |
-| **Ramp angle** | Preset's, else 2° | Angle of the helix or ramp. |
-| **Helix radius** | 0.8 × tool radius | Radius of the helical entry. |
+| **Ramp angle** | Preset's, else 2° | Angle of the helix or ramp. Shown with a helix or ramp entry. |
+| **Helix radius** | 0.8 × tool radius | Radius of the helical entry. Shown with a helix entry. |
 | **Direction** | Climb | Climb or conventional. |
 | **Rest machining** | Off | Cut only the material the setup's earlier operations left, found on the simulated stock. |
 | **Rest detection resolution** | 0 (from the stock size) | Shown with rest machining. Smaller finds thinner rest and takes longer. |
@@ -87,11 +91,11 @@ of the part, Bottom to the selected faces or edges.
 | **Vertical lead-out radius** | 0.5 × D | Arc that lifts the tool off the end of the cut. Shown with compensation in computer. |
 | **Direction** | Climb | Climb or conventional. |
 | **Compensation** | In computer | **In computer**: the program is the tool centre path. **In control (G41/G42)**: the program follows the wall and the control offsets it, so you adjust wear at the machine. |
-| **Holding tabs** | Off | Bridges left uncut so the part stays attached to the stock. |
-| **Tab placement** | By count | **By count** or **By spacing**. |
-| **Tabs per outline** | 4 | Spread evenly, moved off corners and short segments where they can be. |
-| **Tab spacing** | 100 | With placement by spacing: about one tab per this length of outline. |
-| **Tab width** | 5 | Along the outline, at its narrowest. |
+| **Holding tabs** | Off | Bridges left uncut along each closed outline, so the part stays attached to the stock. The tool goes over them at the cut feed. The tab rows below show with it on. |
+| **Tab placement** | By count | **By count** puts the same number of tabs on every outline. **By spacing** shares each outline's length out evenly. |
+| **Tabs per outline** | 4 | With placement by count. Spread evenly, moved off corners and short segments where they can be. |
+| **Tab spacing** | 100 | With placement by spacing: about one tab per this length of outline, and at least one on each. |
+| **Tab width** | 5 | Along the outline, at its narrowest. The tool stays up over this width plus its diameter. |
 | **Tab height** | 2 | Above the contour's bottom. Only the passes below their top go over them. |
 | **Tab shape** | Square | **Square**: step up and over. **Triangular**: ramp up and over, leaving a triangle that breaks off with less force. |
 | **Smoothing (arcs)** | On | Arcs and long lines within the **Smoothing tolerance** (0.005). |
@@ -103,6 +107,9 @@ Finishing a wall after the pocket above: one pass, 0 stock to leave, ap the full
 **Spring pass** on for a tall thin wall. Cutting a part out of plate: Bottom at **Bottom of
 part** with a -0.5 mm offset to cut through, and four 5 mm × 1.5 mm tabs; break them off and
 deburr by hand.
+
+Tabs go on closed outlines only: an open contour gets none, with a warning. Tabs as high as
+the contour's top leave nothing cut where they are, and a warning says so.
 
 With **In control (G41/G42)**, the setup's post writes the compensation; set the tool's wear
 in the control's offset page before the first cut.
@@ -194,7 +201,8 @@ Drilling's boring cycles do ([Holes](holes.md)). Select the holes on the Geometr
 | **Direction** | Climb | Climb goes counter-clockwise in a hole. |
 
 The helix starts the **Entry gap** (1 mm, on the Heights tab) above each hole's top. A hole no
-larger than the tool is skipped with a warning.
+larger than the tool is skipped with a warning. An entry gap above the R plane is lowered to
+it, with a warning. A reamer or a boring bar bores in a cycle and does not use the entry gap.
 
 The feed rate is the tool centre's on the helix, exactly as set: OxCAM does not compensate it
 for the arc. In a 12 mm hole with an 8 mm end mill the cutting edge travels three times as far
@@ -238,16 +246,19 @@ neck. Select the holes on the Geometry tab; a hole that is not a through hole is
 
 | Parameter | Default | What it does |
 |---|---|---|
-| **Feature** | Counterbore or spot face | Or **Chamfer**. |
-| **Counterbore depth** | 2 | Height of the counterbore above the far side; the top of the head stops there. |
-| **Counterbore diameter** | 0 | The counterbore's diameter. Must be set, larger than the hole. |
-| **Chamfer width** | 0.5 | Across the far side, from the hole's edge. |
-| **Chamfer angle** | 45° | From the hole's axis. |
+| **Feature** | Counterbore or spot face | What is cut on the far side: **Counterbore or spot face**, or **Chamfer**. |
+| **Counterbore depth** | 2 | With a counterbore. Height of the counterbore above the far side; the top of the head stops there. |
+| **Counterbore diameter** | 0 | With a counterbore. The counterbore's diameter. Must be set, larger than the hole. |
+| **Chamfer width** | 0.5 | With a chamfer. Across the far side, from the hole's edge. |
+| **Chamfer angle** | 45° | With a chamfer. From the hole's axis, 1° to 89°. |
 | **Clearance below the far side** | 2 | How far below the far side the head goes before it moves out or starts turning. |
-| **Helix pitch** | 1 | Rise per turn around a counterbore. |
-| **Direction** | Climb | The way the tool goes around. |
+| **Helix pitch** | 1 | With a counterbore. Rise per turn around it. |
+| **Direction** | Climb | The way the tool goes around: climb or conventional. |
 
 The tool goes down the hole's axis to below the far side, moves out on to the edge, circles it,
-and comes back to the axis before it comes out. OxCAM checks that the tool's neck fits the hole all the way through,
-and refuses the toolpath with the tool and the sizes when it does not. For the back-boring
-bar's own cycle, with the spindle oriented, use [Back boring](holes.md#back-boring).
+and comes back to the axis before it comes out. The Heights tab has the Clearance, Retract and
+**Feed (R plane)** heights; the depth comes from each hole and the parameters above.
+
+OxCAM checks that the tool's neck fits the hole all the way through, and refuses the toolpath
+with the tool and the sizes when it does not. For the back-boring bar's own cycle, with the
+spindle oriented, use [Back boring](holes.md#back-boring).

@@ -238,10 +238,16 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // the stock's diameter, at most the Spindle limit), and the Spindle limit is in the toolpath
 // only with constant surface speed (#266 follow-up); 51: under Avoid / trim, the level-based
 // strategies' keep-outs follow round obstacles on the field to 0.01 mm, not the sampling grid's
-// staircase, and grow by twice that instead of a grid cell's diagonal (#317); 52: a lathe setup
-// holding its part in the machine's own chuck keeps turning, holes and live tools clear of that
-// chuck as of a chuck of its own (#327)
-inline constexpr int kToolpathRevision = 52;
+// staircase, and grow by twice that instead of a grid cell's diagonal (#317); 52: 3D finishing
+// leads, and the way down to them, keep within the machining boundary (shrunk, or left out with a
+// warning, where they would leave it), and a parallel pass's link along the surface is made only
+// where it stays inside the boundary (#373); 53: under
+// Avoid / trim, the level-based strategies' keep-outs also hold an obstacle's corners down to 30
+// degrees off the middle of an edge's chord (was up to half a grid cell's diagonal short), and
+// grow by 4.73 times the tolerance instead of twice it (#340); 54: a lathe setup holding its part
+// in the machine's own chuck keeps turning and holes on the spindle's axis clear of that chuck as
+// of a chuck of its own, and live-tool milling under its Collision detection (#327)
+inline constexpr int kToolpathRevision = 54;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

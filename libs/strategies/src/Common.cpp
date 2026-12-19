@@ -7,6 +7,7 @@
 #include "ocam/strategies/EdgeBreak.hpp"
 #include "ocam/strategies/Probing.hpp"
 #include "ocam/strategies/Strategies.hpp"
+#include "ocam/strategies/Surface.hpp"
 #include "ocam/strategies/Turning.hpp"
 
 #include <ocam/foundation/Error.hpp>
@@ -31,6 +32,7 @@ Feeds feedsFor(const tooling::Tool& tool, const tooling::CuttingPreset* preset) 
     const double vf = preset->feedRate(d, tool.mill.flutes);
     f.cut = vf;
     f.lead = preset->leadFeed;
+    f.link = preset->linkFeed;
     f.ramp = preset->rampFeed;
     f.plunge = preset->plungeFeed;
     f.pull = preset->pullFeed;
@@ -105,6 +107,9 @@ ParamDef choice(std::string key, std::string label,
 
 const std::vector<std::pair<std::string, std::string>> kDirections{
     {"climb", "Climb"}, {"conventional", "Conventional"}};
+/// 3D roughing's: either side, trace by trace (DL-0127).
+const std::vector<std::pair<std::string, std::string>> kRoughDirections{
+    {"climb", "Climb"}, {"conventional", "Conventional"}, {"both", "Both"}};
 
 // Help texts several strategies share.
 const char* const kLeaveWalls = "Material left on the walls for a later finishing operation";
@@ -321,14 +326,14 @@ std::vector<ParamDef> collisionParams() {
         on(ParamPlace::Heights,
            choice(key, "Collisions",
                   {{"disabled", "Disabled"}, {"avoid", "Avoid / trim"}, {"fail", "Fail"}}, "avoid",
-                  "Collision detection: what is done where the tool, its shank or its holder "
-                  "would come within the setup's fixture clearance of the fixtures or "
-                  "workholding, or the shank or holder within the holder gap of the part. Avoid "
-                  "/ trim: 3-axis toolpaths leave those stretches out and lift over, with a "
-                  "warning; multi-axis and wrapped toolpaths keep the places, shown on the "
-                  "operation, and a contact is not posted. Fail: any such place refuses the "
-                  "toolpath, naming it. Disabled: nothing is checked. The stock left by earlier "
-                  "operations is not checked against the holder: the simulation checks it")),
+                  "Collision detection: what OxCAM does where the tool, its shank or its holder "
+                  "would come within the setup's fixture clearance of the fixtures or workholding, "
+                  "or the shank or holder within the holder gap of the part. Avoid / trim: 3-axis "
+                  "toolpaths leave those stretches out and lift over them; multi-axis and wrapped "
+                  "toolpaths keep those places and show them on the operation, and an operation "
+                  "with a contact is not posted. Fail: refuses the toolpath at any such place and "
+                  "names it. Disabled: checks nothing. The holder is not checked against the stock "
+                  "that earlier operations left; the simulation checks that")),
         on(ParamPlace::Heights,
            when(length(std::string(kHolderClearanceKey), "Holder gap", 1.0, 0.0, 50.0,
                        "The closest the tool's shank (where it is wider than the cutting part) "
@@ -731,14 +736,48 @@ std::vector<StrategyInfo> buildStrategies() {
                             return kHelixRadiusShare * 0.5 * toolDiameter(t);
                         }),
                "entry", {"helix"}),
-          choice("direction", "Direction", kDirections, "climb", kDirection),
+          when(fromTool(length("min_helix_radius", "Smallest helix radius", 0.0, 0.01, 1000.0,
+                               "Smallest radius the helix or ramp into a closed area shrinks to "
+                               "where its own does not fit; an area too small for it is left. "
+                               "While not set, 30% of the tool radius"),
+                        [](const tooling::Tool& t) {
+                            return kMinHelixRadiusShare * (toolDiameter(t) / 2.0);
+                        }),
+               "entry", {"helix", "ramp"}),
+          choice("direction", "Direction", kRoughDirections, "climb", kDirection),
           length("lead_radius", "Lead radius", 1.27, 0.0, 100.0,
                  "Radius of the arcs that bring the tool into each cut and take it out again, "
                  "tangent to the cut; smaller where one this size does not fit; 0 = none"),
+          [] {
+              // At most half the tool radius (#332): closed areas then always clear.
+              ParamDef d = length("min_path_radius", "Smallest path radius", 0.0, 0.0, 1000.0,
+                                  "Tightest turn of the tool's centre at depth, at most half the "
+                                  "tool radius; 0 = no limit");
+              d.toolMax = [](const tooling::Tool& t) {
+                  return kMaxPathRadiusShare * (toolDiameter(t) / 2.0);
+              };
+              return d;
+          }(),
+          angle("max_engagement", "Largest engagement angle", 0.0, 0.0, 180.0,
+                "Largest angle of the tool's edge in the material; 0 = the angle of a straight "
+                "cut one stepover wide"),
+          flag("wall_pass", "Pass along walls", true,
+               "A last pass along the walls at the radial stock to leave, taking what the "
+               "clearing left on them"),
+          {"min_piece_area",
+           "Ignore pieces smaller than",
+           ParamKind::Area,
+           kMinPieceArea,
+           0.0,
+           10000.0,
+           {},
+           {},
+           "Material in pieces smaller than this is left, not entered"},
           length("max_stay_down", "Maximum stay-down distance", 20.0, 0.0, 1000.0,
-                 "Longest move at depth, at the cutting feed, from one cut to the next; a "
-                 "longer one lifts. A move that would cut material lifts whatever its length. "
-                 "0 = always lift"),
+                 "Longest move at depth from one cut to the next; a longer one lifts. One that "
+                 "cuts nothing runs at the link feed; one that cuts, within the engagement "
+                 "limit, at the cutting feed. 0 = lift, except over the step or two to a cut "
+                 "that starts where the last one ended"),
           choice("retract_type", "Retract type",
                  {{"minimum", "Minimum"}, {"full", "Full (retract height)"}}, "minimum",
                  "How high the tool lifts between cuts. Minimum: the lowest that is safe (just "
@@ -1064,7 +1103,7 @@ std::vector<StrategyInfo> buildStrategies() {
               {},
               {},
               "Extra passes at full depth that clean up what deflection left"},
-             length("lead_in", "Run-up", 0.0, 0.0, 100.0, "0 = 3 pitches")});
+             length("lead_in", "Run-up", 0.0, 0.0, 100.0, "0 = 3 leads")});
     turning("turn_partoff", "Turning: part off",
             {length("z_offset", "Behind the part's back face", 0.0, 0.0, 100.0,
                     "Where the cut is, measured behind the part's back face"),
@@ -1447,7 +1486,7 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
     // What each strategy is for (tooltips where operations are added and chosen).
     const std::pair<const char*, const char*> descriptions[] = {
         {"facing", "Flattens the top of the stock with parallel passes across the whole face, "
-                   "down to the top of the part or the selected faces."},
+                   "down to the Bottom height (the top of the part by default)."},
         {"plunge_rough",
          "Clears a pocket with overlapping straight plunges, row by row, then along its wall. "
          "For long tools and deep pockets, where the tool is stiffest along its axis."},
@@ -1491,8 +1530,7 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
         {"turn_soft_jaws", "Bores the setup's soft jaws to fit, as its workholding says: a bore "
                            "into the jaws for an outside grip, a step on their outside for an "
                            "inside one, with the jaws clamping a ring or plug."},
-        {"turn_groove", "Cuts grooves with a grooving insert: side-by-side plunges, then the "
-                        "groove's walls and floor."},
+        {"turn_groove", "Cuts grooves with a grooving insert in side-by-side plunges."},
         {"turn_thread", "Cuts a thread on a lathe with a threading insert, in several passes to "
                         "the full depth."},
         {"turn_partoff", "Cuts the finished part off the bar with a parting insert."},
@@ -1669,6 +1707,21 @@ double ParamReader::number(std::string_view key) const {
         return v / 60.0;
     }
     return d.kind == ParamKind::Angle ? degToRad(v) : v;
+}
+
+double ParamReader::number(std::string_view key, const tooling::Tool& tool) const {
+    const double v = number(key);
+    const ParamDef& d = def(key);
+    if (d.toolMax) {
+        const double most = d.toolMax(tool);
+        if (v > most + 1e-9) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the {} is {:g} mm, more than the {:g} mm this tool allows: "
+                                    "set it to {:g} mm or less",
+                                    d.label, v, most, most));
+        }
+    }
+    return v;
 }
 
 int ParamReader::integer(std::string_view key) const {

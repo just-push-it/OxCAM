@@ -1,24 +1,25 @@
 # The MASSO G3 posts: `masso-g3-mill` and `masso-g3-lathe`
 
-Built-in posts for the MASSO G3 controller, for anyone running one:
+OxCAM has two built-in posts for the MASSO G3 controller:
 
-- **`masso-g3-mill`**: 3-axis mills and routers, a 4th axis (A), and 5-axis trunnion tables
-  (A/C or B/C kinematics, written as A and B). It has **no tool centre point control**.
-- **`masso-g3-lathe`**: MASSO's lathe mode, with X and Z, diameter programming, constant surface
-  speed, feed per revolution and G32 threads.
+- `masso-g3-mill` is for 3-axis mills and routers, a 4th axis (A), and 5-axis trunnion tables
+  (A/C or B/C kinematics, written as A and B). It has no tool centre point control.
+- `masso-g3-lathe` is for MASSO's lathe mode, with X and Z, diameter programming, constant
+  surface speed, feed per revolution and G32 threads.
 
-Source: [data/posts/masso-g3-mill.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/masso-g3-mill.js) and
-[data/posts/masso-g3-lathe.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/masso-g3-lathe.js), on the
+Their sources are [data/posts/masso-g3-mill.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/masso-g3-mill.js) and
+[data/posts/masso-g3-lathe.js](https://github.com/just-push-it/OxCAM/blob/main/data/posts/masso-g3-lathe.js), built on the
 [Fanuc-style base](fanuc-base.md).
 
-OxCAM is not affiliated with MASSO. "MASSO" only names the control the output is for.
+OxCAM is not affiliated with MASSO. "MASSO" names the control the output is for.
 
 ## Sources
 
 The posts' syntax comes only from MASSO's online documentation at
 [docs.masso.com.au](https://docs.masso.com.au), read in December 2026. Only the G-code syntax
-facts were taken, paraphrased ([IP policy](https://github.com/just-push-it/OxCAM/blob/main/docs/ip/IP-POLICY.md)). No post processor was used as a
-source, MASSO's or anyone else's. The pages used:
+facts were taken, paraphrased
+([IP policy](https://github.com/just-push-it/OxCAM/blob/main/docs/ip/IP-POLICY.md)). No post
+processor was used as a source, MASSO's or anyone else's. The pages used:
 
 | Page | Used for |
 |---|---|
@@ -31,10 +32,11 @@ source, MASSO's or anyone else's. The pages used:
 | [Loading & Running G-Code](https://docs.masso.com.au/getting-started-guides/machining-with-masso/loading-and-running-g-code), [Creating New G-Code Files](https://docs.masso.com.au/getting-started-guides/machining-with-masso/keyboard-and-key-shortcuts/creating-new-g-code-files) | `.nc` files |
 | [Work Offsets](https://docs.masso.com.au/getting-started-guides/machining-with-masso/work-offsets), [Center Probing Cycles](https://docs.masso.com.au/getting-started-guides/machining-with-masso/Center-probing-cycles) | Work offsets, probing |
 
-**Only documented codes.** MASSO skips a line it cannot run and carries on
-([invalid G-code](https://docs.masso.com.au/supported-g-codes/invalid-gcodes)). So a code the
-control lacks would not stop the program; it would be silently left out, with the rest of its
-line. The posts write only codes MASSO documents, and refuse what it has no code for.
+MASSO skips a line it cannot run and carries on
+([invalid G-code](https://docs.masso.com.au/supported-g-codes/invalid-gcodes)). A code the
+control lacks would therefore be left out without a message, together with the rest of its line,
+and the program would keep running. For that reason the posts write only codes MASSO documents,
+and refuse what it has no code for.
 
 ## The mill post: what the program looks like
 
@@ -74,13 +76,13 @@ M30
 | Comments | In parentheses, never nested | Comments |
 | Tools | T1-T100 only (other numbers are MASSO's lasers, torches and other heads): others are refused, as are tools above the machine's capacity. `M05`, then `T<n> M06`, T before M06 | T, M06 |
 | Tool length | No `G43`: MASSO applies the length at M06 from the tool table, or from the tool setter with Auto Tool Zero. The approach is a plain rapid to Z | M06, Auto Tool Zero, Manual Tool Changer |
-| Work offsets | 1-6: `G54`-`G59`; 7-106: `G54.1 P1`-`P100`, declared in the manifest. The machine's *Work offsets* count limits them | G54 to G59, G54.1 |
+| Work offsets | 1-6: `G54`-`G59`; 7-106: `G54.1 P1`-`P100`, declared in the manifest. The machine's **Work offsets** count limits them | G54 to G59, G54.1 |
 | Spindle | `S<rpm> M03` / `M04`, `M05` | S, M03, M04, M05 |
 | Coolant | `M08` flood, `M07` mist, `M09` both off. Other coolants (air blast, through the spindle, air through the spindle, MQL, vacuum or a dust collector) go on and off with `M64 P<n>` / `M65 P<n>` when you give the auxiliary output they are wired to (options); otherwise they are refused | M07, M08, M09, M64, M65 |
 | Arcs | `G2`/`G3` with I/J/K (always incremental), at most 180° per block, XY/ZX/YZ, helical. MASSO's R works only up to 90°, so R is never used | G02, G03, G17-G19 |
 | Dwell | `G4 P<milliseconds>` | G04 |
 | Canned cycles | `G81`, `G82` (P in milliseconds), `G83` (Q), with `G99`; `G80` before each new cycle, as MASSO requires. Other cycles: see below | G80-G83, G98, G99 |
-| Cutter compensation | `G41`/`G42` without D (MASSO uses the tool table's diameter), `G40` on the operation's lead-out line, as MASSO's lead-out after G40, with X and Y both; the retract follows. Refused: a compensated cut that does not end with a lead-out line longer than the cutter's radius, measured between the coordinates as written (set the operation's *Lead line length*), a compensated cut whose tool has no diameter, and, while compensation is on, a move that changes Z, A or B (a ramp, a tab, a helix) or an arc out of the XY plane. Only with the `cutterCompensation` option, since it is part of MASSO's optional Advanced portfolio | G40, G41, G42 |
+| Cutter compensation | `G41`/`G42` without D (MASSO uses the tool table's diameter), `G40` on the operation's lead-out line, as MASSO's lead-out after G40, with X and Y both; the retract follows. Refused: a compensated cut that does not end with a lead-out line longer than the cutter's radius, measured between the coordinates as written (set the operation's **Lead line length**), a compensated cut whose tool has no diameter, and, while compensation is on, a move that changes Z, A or B (a ramp, a tab, a helix) or an arc out of the XY plane. Only with the `cutterCompensation` option, since it is part of MASSO's optional Advanced portfolio | G40, G41, G42 |
 | Reference returns | Before the table turns without a tool change: `G91 G28 Z0` / `G90`, or `G53 G00 Z0`. At the end: see `endPosition` | G28, G53, G30 |
 | Stops | `M01` before each tool change after the first. A G-code stop insert writes `M00` or `M01` with its message; the next cut turns its coolants on again, and off those it does not want | M00, M01 |
 | Raw G-code inserts | Written as typed, then the safe start again; the next cut's coolants: off first, then on | |
@@ -94,8 +96,8 @@ M30
 | Peck (full retract) | `G83 Q<peck>`. With a peck reduction or a dwell: moves |
 | Chip break | Moves, peck by peck, as the simulation plays them. MASSO's `G73` always retracts 1.0 mm between pecks, where OxCAM's chip break retract is a parameter (0.5 mm by default) and its program check reads `G73` with that default, so the post does not write `G73` |
 | Bore (feed out), bore with dwell, bore with spindle stop | Moves: MASSO documents no boring cycle |
-| Fine bore, back bore | **Refused**: they need spindle orientation, which MASSO does not document |
-| Tapping (any) | **Refused**: MASSO documents no tapping cycle, and moves cannot reverse the spindle |
+| Fine bore, back bore | Refused: they need spindle orientation, which MASSO does not document |
+| Tapping (any) | Refused: MASSO documents no tapping cycle, and moves cannot reverse the spindle |
 
 MASSO's `K` (repeat the hole) is never written.
 
@@ -107,18 +109,18 @@ MASSO has A and B rotary axes and no C axis
 | Machine | Axes in the program |
 |---|---|
 | `mill4_a` (4th axis) | A |
-| `mill5_table_ac` (A/C trunnion) | A, and the C axis as **B** |
-| `mill5_table_bc` (B/C trunnion) | B, and the C axis as **A** |
+| `mill5_table_ac` (A/C trunnion) | A, and the C axis as B |
+| `mill5_table_bc` (B/C trunnion) | B, and the C axis as A |
 
 Set up the trunnion's axes on MASSO to match. The back-plot check (`--verify`) reads a trunnion's
 rotary table as C, so check 5-axis programs without it. The mill post's `verify` is
 `oxcam:fanuc`'s `millVerify`; the lathe post's is `latheVerify` with G94 and G95 feed per minute
 and per revolution.
 
-MASSO does no kinematics and has no tool centre point control. So for 4- and 5-axis toolpaths
-OxCAM writes **machine positions** (`multiAxis: "machine"`), valid only for the tool lengths they
-were posted with and the pivot of the machine they were posted for. The program says so before
-each simultaneous toolpath:
+MASSO does no kinematics and has no tool centre point control. For 4- and 5-axis toolpaths
+OxCAM therefore writes machine positions (`multiAxis: "machine"`), valid only for the tool
+lengths they were posted with and the pivot of the machine they were posted for. The program says
+so before each simultaneous toolpath:
 
 ```
 (NO TCP: VALID ONLY FOR T5 GAUGE LENGTH 50 MM)
@@ -126,9 +128,8 @@ each simultaneous toolpath:
 ```
 
 Moves that turn a rotary axis are `G93` inverse-time moves with F in every block, as MASSO
-requires; rapids stay `G00` (allowed in G93). Arcs, canned cycles and the end of the program
-return to `G94` first.
-Indexing (3+2) is `G0 A.. B..` after Z is raised.
+requires. Rapids stay `G00`, which G93 allows. Arcs, canned cycles and the end of the program
+return to `G94` first. Indexing (3+2) is `G0 A.. B..` after Z is raised.
 
 MASSO's M10/M11 clamp the rotary table, but they share the chuck clamp's output and its
 interlock: the spindle cannot start while the clamp is open
@@ -137,11 +138,11 @@ post therefore never writes them.
 
 ### Probing
 
-MASSO's G-code probing finds the **centre of a bore from inside** (`G38.7`, which touches in X
-and in Y) and writes a work offset from where the probe then stands (`G10 L2.1 P<n>`, or
+MASSO's G-code probing finds the centre of a bore from inside (`G38.7`, which touches in X and
+in Y) and writes a work offset from where the probe then stands (`G10 L2.1 P<n>`, or
 `G10 L20.1 P<n>` for an extended offset). The post writes a probing operation that sets a work
-offset's X, Y or XY from a **bore** whose nominal centre is at 0 on those axes, then raises the
-probe straight up out of it:
+offset's X, Y or XY from a bore whose nominal centre is at 0 on those axes, then raises the probe
+straight up out of it:
 
 ```
 (PROBE BORE CENTRE: SET G55 XY)
@@ -163,7 +164,8 @@ centres not at 0. Use MASSO's probing screen for those.
 
 ### Mill options
 
-Set on the setup page (*Post*) or with `--option name=value`.
+Set them in the Post Process dialog, with **Configure...** next to **Post** on the setup page, or
+with `--option name=value` on the command line.
 
 | Option | Default | Effect |
 |---|---|---|
@@ -175,7 +177,7 @@ Set on the setup page (*Post*) or with `--option name=value`.
 | `homeWith` | `G28` | How Z is raised before the table turns without a tool change: `G91 G28 Z0` / `G90`, or `G53` for `G53 G00 Z0` |
 | `endPosition` | `Z home` | `Z home` (`G91 G28 Z0`), `Z then X Y home` (then `G28 X0 Y0`), `parking position (G30)` (the parking position on MASSO's F4 screen) or `stay` |
 | `unwindRotary` | off | At the end, `G91 G28 A0` (and `B0`): the rotary axes go back to 0 within one turn, with Z home: after the end position, or before `G30`, which leaves Z at its own parking height. Refused with `stay`, which leaves Z where the last cut ended |
-| `partLoop`, `partCount` | `end` | `repeat`: `M30 L0`, the program runs again until stopped; `count`: `M30 L<partCount>` |
+| `partLoop`, `partCount` | `end`, 1 | `repeat`: `M30 L0`, the program runs again until stopped; `count`: `M30 L<partCount>` |
 | `cutterCompensation` | off | The control has cutter compensation (MASSO's Advanced portfolio): G41/G42 are written, and G40 is in the safe start. Off: an operation that compensates in the control is refused. MASSO's rules then apply: XY moves only while it is on, linear lead-in and lead-out longer than the cutter radius |
 | `airOutput`, `throughToolOutput`, `airThroughSpindleOutput`, `mqlOutput`, `vacuumOutput` | 0 | The auxiliary output (1-16) each coolant is wired to, switched with M64/M65 P; 0: none, and the coolant is refused |
 
@@ -209,11 +211,11 @@ M30
 
 | What | How | Source |
 |---|---|---|
-| Axes | X and Z; X is a **diameter**. Written as for a rear-mounted tool (+X away from the operator), as MASSO asks: MASSO turns X round for a front-mounted tool by its tool table | Lathe Quick Start |
+| Axes | X and Z; X is a diameter. Written as for a rear-mounted tool (+X away from the operator), as MASSO asks: MASSO turns X round for a front-mounted tool by its tool table | Lathe Quick Start |
 | Tools | T1-T100, `M05` then `T<n> M06`; the tool table holds each tool's X and Z, so there are no offset words | Lathe Quick Start, Lathe Tool Calibration Steps, M06 |
 | Work offset | G54-G59 (Z; MASSO's lathe has no X work offset) | Lathe Tool Calibration Steps, G54 to G59 |
 | Feeds | `G95` feed per revolution (`G94` per minute while the spindle stands still) | G94, G95 |
-| Spindle | `G97 S<rpm> M03`. Constant surface speed: `G97 S<rpm>`, then `G96 D<max rpm> S<m/min>` (ft/min in inches), then `M03`. MASSO's G95 does not follow the speed G96 sets: it uses the S given before G96. So the post gives the operation's reference speed there, and the feed per minute is the one OxCAM computed from it | G95, G96, G97 |
+| Spindle | `G97 S<rpm> M03`. Constant surface speed: `G97 S<rpm>`, then `G96 D<max rpm> S<m/min>` (ft/min in inches), then `M03`. MASSO's G95 does not follow the speed G96 sets: it uses the S given before G96. The post therefore gives the operation's reference speed there, and the feed per minute is the one OxCAM computed from it | G95, G96, G97 |
 | Threads | `G32 Z<end> F<pitch>`: along Z only. A thread whose diameter changes (a taper, or a pull-out at the end) is refused, since G32 does not take X | G32 |
 | Holes on the axis | Moves: MASSO documents no lathe canned cycles. Tapping is refused | |
 | Arcs | `G2`/`G3` with I and K in G18 | G02, G03, G18 |
@@ -228,7 +230,7 @@ M30
 | `lineNumbers` | off | N10, N20, ... |
 | `optionalStop` | on | `M01` before each tool change after the first |
 | `endPosition` | `X then Z home` | `parking position (G30)` or `stay` |
-| `partLoop`, `partCount` | `end` | `repeat`: `M30 L0`; `count`: `M30 L<partCount>` |
+| `partLoop`, `partCount` | `end`, 1 | `repeat`: `M30 L0`; `count`: `M30 L<partCount>` |
 | `airOutput` | 0 | The auxiliary output of an air blast (M64/M65 P); 0: air blast is refused |
 
 ### What MASSO's lathe does not have
@@ -238,6 +240,5 @@ and live tooling are not supported
 ([Lathe Quick Start](https://docs.masso.com.au/quick-start-guides/setup-masso-lathe)). It
 documents no lathe canned cycles, no nose radius compensation (G41/G42 work in the XY plane
 only), no bar feeder and no sub-spindle. The lathe post refuses operations that need any of
-these, naming what is missing: live tools, polar and cylindrical interpolation, tapping, tool
-nose radius compensation in the control, probing, bar feeding and sub-spindle work. These need
-MASSO to document them first.
+these and names what is missing: live tools, polar and cylindrical interpolation, tapping, tool
+nose radius compensation in the control, probing, bar feeding and sub-spindle work.

@@ -15,6 +15,43 @@ the GitHub release takes its notes from it, so every release needs its section b
   Outside passes stop in front of it by the setup's fixture clearance. A turning move or a hole on
   the spindle's axis that still reaches it is refused, and the message names it. Live-tool milling
   keeps clear of it under its Collision detection setting
+- **Avoid / trim keeps clear of a fixture's corners when planning** (#340). When 3D roughing,
+  2D pockets, flat area finishing and chamfers were planned around the fixtures, a pass could run
+  up to half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner,
+  and the trim then cut that part out. The keep-out now covers corners down to 30 degrees, so
+  those passes go round them, and the passes keep up to 0.03 mm more from the fixtures
+- **3D finishing leads stay inside the machining boundary** (#373). The leads of parallel,
+  waterline, 3D contour, pencil and steep and shallow finishing ignored the boundary and could
+  reach past it by the lead's radius, whatever the containment. A lead now shrinks to fit inside
+  the boundary, and one that cannot fit is left out with the warning "leads removed where they
+  would leave the machining boundary". Parallel passes run from edge to edge of their boundary,
+  so inside one they now have no leads. A parallel pass also links to the next one along the
+  surface only where the link stays inside the boundary
+- **3D roughing: Direction Both** (#337). Beside Climb and Conventional, 3D roughing's
+  Direction has Both: the adaptive clearing runs a cut the other way where that saves a lift, so
+  the tool lifts less. The pass along the walls still climbs. The 2D and wrapped pockets keep
+  only Climb and Conventional, because their passes are closed loops and changing side would
+  save no lift there
+- **3D roughing: a Link feed** (#331). Moves at depth from one cut to the next that cut nothing
+  run at the cutting preset's new **Link feed**, shown with the other feeds in the preset and in
+  the operation's speeds and feeds. Those that cut keep the feed rate. At 0, 3D roughing refuses
+  to generate a toolpath that links at depth and names the Link feed. Tool libraries and
+  projects saved before it existed have 0 there until you set it. New tools start
+  with their ramp feed as the link feed, and the sample library's presets have one. Tool library
+  files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
+  version 6 files open as before.
+- **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
+  turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
+  A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can
+  be at most half the tool radius, and generating refuses a larger value. At 0, the default, the
+  paths are as before
+- **3D roughing: four new settings for the adaptive clearing** (#333, #334, #335, #336). At
+  their defaults it cuts as before. **Smallest helix radius** replaces the fixed 30% of the tool
+  radius that a helix or ramp into a closed area could shrink to. Turning off **Pass along
+  walls** drops the last pass along the walls, for faster bulk roughing before a rest pass, and
+  the stock it leaves is reported as left material. **Ignore pieces smaller than** replaces the
+  fixed 0.3 mm² smallest piece worth entering. **Largest engagement angle** sets the angle the
+  cuts keep to, in place of the one the stepover gives, and the feeds do not change with it
 - **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
   area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
   or any curved edge, in steps of the 0.1 to 0.5 mm grid the keep-out was sampled on. The
@@ -53,6 +90,36 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Help texts that no longer matched the app (#329). Avoid / trim collisions add no warning.
+  Groove cuts in side-by-side plunges, with no pass along the walls and floor. A thread's
+  Run-up of 0 is 3 leads. Facing goes down to its Bottom height, the top of the part by default,
+  and takes no faces. Pinned toolbar buttons sit to the right of the Toolpath Display section,
+  as Preferences > Toolbar now says. The Fusion tool import's unit note quotes the values it
+  accepts. British spellings: the **Colours** tab, **Restore Built-in Colours** and **Centre
+  drill**.
+- A rotary axis can be continuous, and a limited one is checked (#328). The machine library's
+  axes have a **Continuous** column for A, B and C. The built-in 4-axis A and 5-axis C tables
+  are continuous, and machines saved with a rotary axis of ±9999° or wider open with it ticked
+  (machine file version 20, NC program version 11). A 4- or 5-axis toolpath that winds a limited
+  rotary axis past its limits is refused with the move, the angle it reaches and the limit; it
+  used to jump a whole turn back in the middle of a cut. A toolpath that fits when it starts a
+  whole turn earlier or later starts there. A lathe's live tool in polar interpolation is checked
+  the same way, with C followed along each feed and arc.
+- **A dovetail locates the stock from its fixed flank** (#338). A dovetail fixture can now set
+  which flank stays put (**Fixed flank**: Flank A, Flank B, or Self-centring as before) and a
+  centre: a picked bore, pin or mount circle, or on a 4th axis its mount axis. With a fixed flank
+  the stock sits half the tenon's width from that flank. With a centre as well, the tenon width
+  defaults to the one that centres the stock, so a one-piece fixture modelled with its clamp
+  flank open no longer puts the stock off the A axis. Fixtures set up before keep their placement
+  until you set a fixed flank
+- **Off-centre stock and pattern copies are reported** (#338). A setup whose stock's middle is off
+  its dovetail's centre, or off the rotary axis that turns it on a 4th axis, gives the offset in
+  mm. A Rotary circular pattern copy that does not land the part on itself is a warning on the
+  operation ("instance 2 lands the part 0.566 mm from the first")
+- A project with an operation's cutting speed, plunge, ramp, lead or pull feed set to 0 failed
+  to open; it opens now (#368). `operation.set` also accepts 0 for these values. Generation still
+  refuses the 0 and names the value, and the refusal for a cutting speed of 0 now says where to
+  set it
 - Projects are saved as version 4 (#344). OxCAM 0.4.0 and older refuse one as made by a newer
   version, where they reported a schema error about the fields added since. Version 3 projects,
   saved by 0.4.0 or by later builds, open as before
@@ -86,6 +153,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Manual inspections** (#307): an **Inspection** item in the project tree holds the plan, a
+  numbered list of characteristics on faces and edges picked on the model. Each is a diameter,
+  radius, distance, depth, angle, position, flatness or a note, with a nominal read from the
+  model (and editable), a ±, +/− or limits tolerance, and a method. **Record Part** takes a
+  part's serial, date, inspector and measured values, and shows each value pass or fail as you
+  type it. Every recorded part stays in the project. **Export PDF** and **Export CSV** write the
+  plan and the results. Agents use `characteristic.*`, `inspected_part.*` and `inspection.get`
+- Tool library: the **Holders** tab has a search field (#320). Type part of a holder's name,
+  vendor, part number, comment or ISO designation, in any case, and the list shows only the
+  holders that match. Delete, Duplicate and Copy to Project act only on the selected holders the
+  list shows. A new or imported holder stays shown and selected even when it does not match.
 - **Your defaults for a post's options, set in Libraries > Posts** (#315). A built-in post or
   one of My posts shows its program options under its details, each with where its value comes
   from; **Save as My Defaults** keeps them as your defaults for that post, and **Use Post's
@@ -115,6 +193,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   evaluated, or variables that use each other, is refused when generating, naming the field.
   Agents and the CLI give `formulas` to `setup.set` and `formula` to `variable.add` and
   `variable.set`
+- **Formulas in the rest of the numeric fields** (#345). More fields take a formula: the
+  workholding dialog's jaw opening, shift, stop offset, grip depth, soft jaw bore and member
+  travel; Place on machine's offsets and rotations; a model's position and rotation; an open
+  contour's Extend start and Extend end; and an operation's Tilt, Lean and Spin. A model's
+  formulas can use the project variables and the models' variables. Agents and the CLI set them
+  with `formulas` in `model.set`
 - **Rename in the project tree** (#322). F2 or Rename edits the name of the project, a model, a
   setup, a folder, an operation or a sketch in its line, as a file manager does, instead of in
   a dialog. The editor holds the name alone (not an operation's time or a setup's total), all

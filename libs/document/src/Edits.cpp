@@ -247,6 +247,8 @@ std::string_view unitOf(strategies::ParamKind kind) {
         return " m/min";
     case strategies::ParamKind::Feed:
         return " mm/min";
+    case strategies::ParamKind::Area:
+        return " mm\xC2\xB2";
     default:
         return "";
     }
@@ -359,25 +361,23 @@ struct OverrideKey {
     /// Divides the given value, as the GUI's editors do (a product would differ by an ulp for
     /// some values, and so would the project and its toolpath cache key).
     double divisor;
-    /// Above 0, as project files require (a speed or feed rate of 0 is no override: the
-    /// preset's own value is set to 0 instead); otherwise 0 or more.
-    bool positive;
 };
 constexpr double kPerMinute = 60.0; // mm/min -> mm/s
 const OverrideKey kOverrideKeys[] = {
     // as surfaceSpeedToMmPerSecond
-    {"surface_speed_m_min", &PresetOverrides::surfaceSpeed, 0.06, true},
-    {"feed_per_tooth_mm", &PresetOverrides::feedPerTooth, 1.0, false},
+    {"surface_speed_m_min", &PresetOverrides::surfaceSpeed, 0.06},
+    {"feed_per_tooth_mm", &PresetOverrides::feedPerTooth, 1.0},
     // A turning tool's: one cutting edge, so its feed per tooth is per revolution.
-    {"feed_per_rev_mm", &PresetOverrides::feedPerTooth, 1.0, false},
-    {"axial_depth_mm", &PresetOverrides::axialDepth, 1.0, false},
-    {"radial_depth_mm", &PresetOverrides::radialDepth, 1.0, false},
-    {"plunge_feed_mm_min", &PresetOverrides::plungeFeed, kPerMinute, true},
-    {"ramp_feed_mm_min", &PresetOverrides::rampFeed, kPerMinute, true},
-    {"lead_feed_mm_min", &PresetOverrides::leadFeed, kPerMinute, true},
-    {"part_off_end_feed_per_rev_mm", &PresetOverrides::partOffEndFeed, 1.0, false},
-    {"lead_feed_per_rev_mm", &PresetOverrides::leadFeedPerRev, 1.0, false},
-    {"pull_feed_mm_min", &PresetOverrides::pullFeed, kPerMinute, true},
+    {"feed_per_rev_mm", &PresetOverrides::feedPerTooth, 1.0},
+    {"axial_depth_mm", &PresetOverrides::axialDepth, 1.0},
+    {"radial_depth_mm", &PresetOverrides::radialDepth, 1.0},
+    {"plunge_feed_mm_min", &PresetOverrides::plungeFeed, kPerMinute},
+    {"ramp_feed_mm_min", &PresetOverrides::rampFeed, kPerMinute},
+    {"lead_feed_mm_min", &PresetOverrides::leadFeed, kPerMinute},
+    {"link_feed_mm_min", &PresetOverrides::linkFeed, kPerMinute},
+    {"part_off_end_feed_per_rev_mm", &PresetOverrides::partOffEndFeed, 1.0},
+    {"lead_feed_per_rev_mm", &PresetOverrides::leadFeedPerRev, 1.0},
+    {"pull_feed_mm_min", &PresetOverrides::pullFeed, kPerMinute},
 };
 
 /// The names of a machine's coolant options, for a refusal: "off, flood, Flood + TSC".
@@ -449,12 +449,11 @@ void applyOverrides(PresetOverrides& o, const tooling::Tool* tool, const machine
             o.*(it->field) = std::nullopt; // the preset's value again
             continue;
         }
+        // 0 is a value like any other (ADR-0004): it saves, and generation refuses it where a
+        // move or the spindle needs it, naming it.
         if (!value.is_number() || !std::isfinite(value.get<double>()) ||
-            value.get<double>() < 0.0 || (it->positive && value.get<double>() <= 0.0)) {
-            refuse(command, at,
-                   fmt::format("{} must be a number, {}", key,
-                               it->positive ? "above 0 (null takes the preset's value)"
-                                            : "0 or more"));
+            value.get<double>() < 0.0) {
+            refuse(command, at, fmt::format("{} must be a number, 0 or more", key));
         }
         o.*(it->field) = value.get<double>() / it->divisor;
     }
@@ -769,30 +768,6 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
     if (args.contains("limits")) {
         applyLimits(doc, setup, op, args.at("limits"), command);
     }
-    std::set<std::string> given = formulasGiven;
-    if (args.contains("formulas")) {
-        for (const auto& [key, value] : args.at("formulas").items()) {
-            given.insert(key);
-        }
-    }
-    for (const auto& [key, was] : formulaFieldValues(p, op)) {
-        const auto before = formulaValues.find(key);
-        if (!given.contains(key) && before != formulaValues.end() && before->second != was) {
-            op.formulas.erase(key);
-        }
-    }
-    if (args.contains("formulas")) {
-        applyFormulaArgs(p, op, args.at("formulas"), command);
-        // A formula given must give its field a value (a cycle, an unknown variable or one
-        // without a value is refused); one an input breaks later is the field's problem.
-        for (const tooling::FormulaProblem& problem :
-             operationFormulaProblems(p, op, true, formulaGeometry(doc), &setup)) {
-            const Json& formulas = args.at("formulas");
-            if (formulas.contains(problem.field) && !formulas.at(problem.field).is_null()) {
-                refuse(command, "/formulas/" + problem.field, problem.text());
-            }
-        }
-    }
     if (args.contains("start_point")) {
         const Json& v = args.at("start_point");
         if (v.get<std::string>().empty()) {
@@ -896,6 +871,31 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
                 o.zAxis = f.zAxis;
             }
             op.orientation = o;
+        }
+    }
+    // After every value the command sets, the orientation's turns among them.
+    std::set<std::string> given = formulasGiven;
+    if (args.contains("formulas")) {
+        for (const auto& [key, value] : args.at("formulas").items()) {
+            given.insert(key);
+        }
+    }
+    for (const auto& [key, was] : formulaFieldValues(p, op)) {
+        const auto before = formulaValues.find(key);
+        if (!given.contains(key) && before != formulaValues.end() && before->second != was) {
+            op.formulas.erase(key);
+        }
+    }
+    if (args.contains("formulas")) {
+        applyFormulaArgs(p, op, args.at("formulas"), command);
+        // A formula given must give its field a value (a cycle, an unknown variable or one
+        // without a value is refused); one an input breaks later is the field's problem.
+        for (const tooling::FormulaProblem& problem :
+             operationFormulaProblems(p, op, true, formulaGeometry(doc), &setup)) {
+            const Json& formulas = args.at("formulas");
+            if (formulas.contains(problem.field) && !formulas.at(problem.field).is_null()) {
+                refuse(command, "/formulas/" + problem.field, problem.text());
+            }
         }
     }
 }
@@ -1424,6 +1424,7 @@ Json modelResult(const Document& doc, const Uuid& id) {
         }
         j["dovetail_blank"] = std::move(blank);
     }
+    queries::addModelFormulas(doc, m, j);
     return j;
 }
 
@@ -1657,17 +1658,65 @@ Json modelSet(Document& doc, const Json& args) {
     }
     const Frame placement =
         frame.empty() ? entry.placement : frameArg(frame, entry.placement, command, "");
-    DocumentEditor::modify(doc, (frame.empty() ? "Rename " : "Place ") + entry.name,
-                           [&](Project& p) {
-                               for (ModelEntry& m : p.models) {
-                                   if (m.id == id) {
-                                       m.placement = placement;
-                                       if (name) {
-                                           m.name = *name;
-                                       }
-                                   }
-                               }
-                           });
+    // Its placement's formulas (#345): as setup.set takes a setup's, {field: formula or null}. A
+    // value the placement given changes replaces its formula unless the formula is given too.
+    const Project& p = doc.project();
+    ModelEntry next = entry;
+    next.placement = placement;
+    const Json given = args.value("formulas", Json::object());
+    if (!given.is_object()) {
+        refuse(command, "/formulas", "an object of field keys to formulas (null removes one)");
+    }
+    for (auto it = next.formulas.begin(); it != next.formulas.end();) {
+        const auto field = findModelField(p, it->first);
+        const bool replaced = field && !given.contains(it->first) &&
+                              modelFieldValue(p, entry, *field) != modelFieldValue(p, next, *field);
+        it = replaced ? next.formulas.erase(it) : std::next(it);
+    }
+    for (const auto& [key, value] : given.items()) {
+        const std::string path = "/formulas/" + key;
+        if (!findModelField(p, key)) {
+            std::string known;
+            for (const ModelField& f : modelFormulaFields(p)) {
+                known += known.empty() ? f.key : ", " + f.key;
+            }
+            refuse(command, path, fmt::format("a model has no field '{}' (it has {})", key, known));
+        }
+        if (value.is_null()) {
+            next.formulas.erase(key);
+            continue;
+        }
+        if (!value.is_string() || value.get<std::string>().empty()) {
+            refuse(command, path, "a formula is a text, or null to remove it");
+        }
+        const std::string text = value.get<std::string>();
+        try {
+            (void)Formula(text);
+        } catch (const FormulaError& e) {
+            refuse(command, path,
+                   fmt::format("{} (at character {} of '{}')", e.what(), e.position() + 1, text));
+        }
+        next.formulas[key] = text;
+    }
+    // A formula given must give its field a value; one an input breaks later is its problem.
+    for (const tooling::FormulaProblem& problem :
+         modelFormulaProblems(p, next, formulaGeometry(doc))) {
+        if (given.contains(problem.field) && !given.at(problem.field).is_null()) {
+            refuse(command, "/formulas/" + problem.field, problem.text());
+        }
+    }
+    const std::string label = frame.empty() && given.empty() ? "Rename " : "Place ";
+    DocumentEditor::modify(doc, label + entry.name, [&](Project& pr) {
+        for (ModelEntry& m : pr.models) {
+            if (m.id == id) {
+                m.placement = next.placement;
+                m.formulas = next.formulas;
+                if (name) {
+                    m.name = *name;
+                }
+            }
+        }
+    });
     return modelResult(doc, id);
 }
 
@@ -2357,7 +2406,7 @@ bool sameAxes(const Frame& a, const Frame& b) {
 /// setup (stock and part heights, the WCS origin, limits) is measured in `to`: the operation is
 /// computed in `to`'s frame, never in `from`'s.
 /// - A tool orientation of its own is given in the setup's WCS: it is turned so that it keeps its
-///   direction on the part.
+///   direction on the part, and the formulas of its turns are removed.
 /// - When the tool axis would change on the part (the setups' WCS axes differ and it has no
 ///   orientation of its own), when it refers to a model `to` does not hold, or when where it came
 ///   from is unknown, it is turned off, and a note says why: it is not computed or posted until
@@ -2380,6 +2429,9 @@ std::vector<std::string> fitToSetup(const Project& p, const Setup* from, const S
                 const Mat3 turn = toWcs.transpose() * fromWcs;
                 op.orientation->xAxis = turn * op.orientation->xAxis;
                 op.orientation->zAxis = turn * op.orientation->zAxis;
+                // Its turns' formulas gave them in the other WCS: the turned values stay.
+                std::erase_if(op.formulas,
+                              [](const auto& f) { return f.first.starts_with("orientation."); });
             } catch (const Error&) {
                 why.emplace_back("its tool orientation could not be turned into the WCS of '" +
                                  to.name + "'");
@@ -3386,6 +3438,18 @@ tooling::Tool patchTool(const tooling::Tool& tool, const Json& patch, std::strin
 
 std::string checkedName(const Json& value, std::string_view command, std::string_view path) {
     return nameArg(value, command, path);
+}
+
+// -- For the other edits' files ----------------------------------------------------------------
+
+std::vector<ShapeRef> geometryRefs(const Document& doc, const Json& ids, std::string_view command,
+                                   const std::string& path, const std::vector<ShapeRef>& kept) {
+    return shapeRefsFromIds(doc, ids, command, path, kept);
+}
+
+void refuseNewShapes(const Json& before, const Json& after, std::string_view command,
+                     std::string_view path) {
+    refuseNewShapeRefs(before, after, command, path);
 }
 
 } // namespace ocam::document::commands::edits

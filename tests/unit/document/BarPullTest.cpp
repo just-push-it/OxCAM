@@ -142,6 +142,39 @@ void checkGolden(const std::string& name, const std::string& text) {
 
 } // namespace
 
+TEST_CASE("a pull feed or cutting speed of 0 on the operation saves, opens again and is refused",
+          "[document][lathe][barpull]") {
+    // #368: the project file took no 0 for these overrides, so a project with one did not open.
+    BarJob f;
+    const Uuid rough = f.setup().operations[1].id;
+    ::ocam::test::edit(f.doc).modify("zero", [&](Project& p) {
+        p.findOperation(f.pullId)->presetOverrides.pullFeed = 0.0;
+        p.findOperation(rough)->presetOverrides.surfaceSpeed = 0.0; // at constant surface speed
+    });
+    const auto path = std::filesystem::temp_directory_path() / "oxcam-zero-pull-test.ocam";
+    std::filesystem::remove(path);
+    f.doc.save(path);
+    const Document reopened = Document::open(path);
+    std::filesystem::remove(path);
+    const Setup& setup = *reopened.project().findSetup(f.setupId);
+    const auto refusal = [&](const Uuid& id) {
+        const Operation* op = reopened.project().findOperation(id);
+        REQUIRE(op);
+        try {
+            (void)generateToolpath(reopened, setup, *op, f.cancel, f.progress);
+        } catch (const Error& e) {
+            return std::string(e.what());
+        }
+        return std::string("generated");
+    };
+    CHECK(reopened.project().findOperation(f.pullId)->presetOverrides.pullFeed == 0.0);
+    CHECK_THAT(refusal(f.pullId),
+               ContainsSubstring("pull feed") && ContainsSubstring("operation's speeds and feeds"));
+    CHECK(reopened.project().findOperation(rough)->presetOverrides.surfaceSpeed == 0.0);
+    CHECK_THAT(refusal(rough), ContainsSubstring("cutting speed") &&
+                                   ContainsSubstring("operation's speeds and feeds"));
+}
+
 TEST_CASE("a bar pull grips the bar where the part-off left it and pulls it out",
           "[document][lathe][barpull]") {
     BarJob f;

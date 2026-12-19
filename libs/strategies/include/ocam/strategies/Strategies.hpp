@@ -37,7 +37,8 @@ toolpath::Toolpath facing(const geom2d::Regions& area, double topZ, double final
 // -- Pocket ---------------------------------------------------------------------------------
 
 enum class EntryKind { Helix, Ramp, Plunge };
-enum class CutDirection { Climb, Conventional };
+/// Both: 3D roughing's clearing only, each trace on either side (DL-0127).
+enum class CutDirection { Climb, Conventional, Both };
 
 struct PocketParams {
     double stepoverRatio = 0.45;
@@ -70,7 +71,11 @@ enum class ContourSide { Outside, Inside };
 
 // Values taken from the tool when an operation does not set them (the interface shows them as
 // lengths for the chosen tool): shares of the tool radius r or diameter D.
-inline constexpr double kHelixRadiusShare = 0.8;  ///< Helix entry radius, of r.
+inline constexpr double kHelixRadiusShare = 0.8;    ///< Helix entry radius, of r.
+inline constexpr double kMinHelixRadiusShare = 0.3; ///< 3D roughing's smallest helix, of r.
+/// 3D roughing's largest smallest path radius, of r (#332): above it a trace cannot spiral out of
+/// the helix into a closed area.
+inline constexpr double kMaxPathRadiusShare = 0.5;
 inline constexpr double kContourLeadShare = 0.5;  ///< Contour lead arc radius, of D.
 inline constexpr double kChamferLeadShare = 0.25; ///< Chamfer lead arc radius, of D.
 inline constexpr double kThreadLeadShare = 0.5;   ///< External thread milling lead arc, of D.

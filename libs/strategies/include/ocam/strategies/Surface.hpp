@@ -113,6 +113,10 @@ struct ParallelParams {
     bool byArea = false;
     /// Tool-centre area to cover; empty = the part's XY bounds.
     geom2d::Regions boundary;
+    /// The operation's machining boundary (DL-0103), the tool centre's: the leads and the links
+    /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
+    /// shallow finishing.)
+    geom2d::Regions machiningBoundary;
     /// On to the passes where they start from above and off them before a retract (DL-0094).
     FinishLeads leads;
 };
@@ -132,6 +136,10 @@ struct WaterlineParams {
     CutDirection direction = CutDirection::Climb;
     /// Tool-centre containment: the passes are clipped to it; empty = everywhere.
     geom2d::Regions boundary;
+    /// The operation's machining boundary (DL-0103), the tool centre's: the leads and the links
+    /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
+    /// shallow finishing.)
+    geom2d::Regions machiningBoundary;
     FinishLeads leads; ///< On to and off each loop (DL-0094).
 };
 
@@ -152,6 +160,10 @@ struct ContourFinishParams {
     /// Tool-centre containment (selected faces, rest stock): the passes are clipped to it;
     /// empty = everywhere.
     geom2d::Regions boundary;
+    /// The operation's machining boundary (DL-0103), the tool centre's: the leads and the links
+    /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
+    /// shallow finishing.)
+    geom2d::Regions machiningBoundary;
     /// On to the loops entered from above and off them before a retract (DL-0094).
     FinishLeads leads;
 };
@@ -164,6 +176,10 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
 
 // -- Z-level roughing -------------------------------------------------------------------------
 
+/// The smallest piece of material 3D roughing enters [mm²], while the operation does not set
+/// it (DL-0093).
+inline constexpr double kMinPieceArea = 0.3;
+
 struct ZLevelRoughParams {
     double stepDown = 1.0;
     double stepoverRatio = 0.4;
@@ -173,7 +189,16 @@ struct ZLevelRoughParams {
     EntryKind entry = EntryKind::Helix;
     double rampAngle = 2.0 * kPi / 180.0;
     std::optional<double> helixRadius; ///< [mm]; unset: kHelixRadiusShare r.
+    /// The smallest radius a helix or ramp into a closed area shrinks to [mm]; unset:
+    /// kMinHelixRadiusShare r.
+    std::optional<double> minHelixRadius;
     CutDirection direction = CutDirection::Climb;
+    /// The largest engagement angle [rad]; unset: that of a straight cut one stepover wide.
+    std::optional<double> maxEngagement;
+    /// The last pass along the walls at the allowance, after the clearing.
+    bool wallPass = true;
+    /// Pieces of material smaller than this [mm²] are left, not entered (DL-0093).
+    double minPieceArea = kMinPieceArea;
     /// XY regions holding stock material between z and zAbove (+infinity for the first level).
     /// Unset: the stock outline at every level. A simulated in-process stock makes this 3D rest
     /// roughing (DL-0018).
@@ -192,6 +217,9 @@ struct ZLevelRoughParams {
     bool byArea = false;
     /// Radius of the arcs into and out of each cut [mm]; 0: none.
     double leadRadius = 0.0;
+    /// The tightest turn of the tool's centre at depth [mm] (#332): the cuts, the pass along the
+    /// walls, the leads and the links turn no tighter; 0: no limit. At most kMaxPathRadiusShare r.
+    double minPathRadius = 0.0;
     /// Fine levels this far apart (0: none) between the step-down levels, each taking only the
     /// band next to sloped and rounded walls that the level under it cannot reach, so the stairs
     /// left there are at most about this tall. (The operation's parameter defaults to 1.25 mm.)
@@ -290,6 +318,10 @@ struct PencilParams {
     double resolution = 0.0; ///< Height-field spacing; 0 = automatic.
     /// Tool-centre containment (selected faces, rest stock); empty = everywhere.
     geom2d::Regions boundary;
+    /// The operation's machining boundary (DL-0103), the tool centre's: the leads and the links
+    /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
+    /// shallow finishing.)
+    geom2d::Regions machiningBoundary;
     /// On to the passes entered from above and off them before a retract (DL-0094).
     FinishLeads leads;
 };
@@ -335,6 +367,10 @@ struct SteepShallowParams {
     bool steepFirst = true;
     /// Tool-centre containment (selected faces, rest stock); empty = everywhere.
     geom2d::Regions boundary;
+    /// The operation's machining boundary (DL-0103), the tool centre's: the leads and the links
+    /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
+    /// shallow finishing.)
+    geom2d::Regions machiningBoundary;
     FinishLeads leads; ///< Of both kinds of passes (DL-0094).
 };
 
