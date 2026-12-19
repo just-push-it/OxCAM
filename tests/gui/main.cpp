@@ -247,6 +247,9 @@
 //                                   it waits; Done and Esc show what was shown before; with
 //                                   View > Stock Outline While Picking on, the box shows as its
 //                                   outline while a pick waits (#225)
+//   --inspection-test               with --smoke-test of hole_plate.step: an inspection plan,
+//                                   a part recorded, undo, the PDF and CSV (InspectionCheck.cpp);
+//                                   with --screenshot-window, pictures of the steps
 //   --insert-test                   with --smoke-test of the sample project: G-code inserts
 //                                   (#247) added from the G-code menu and from a snippet of a
 //                                   new library, shown in the tree and on their page, posted,
@@ -428,6 +431,7 @@
 #include "ImportReportDialog.hpp"
 #include "InProcessStockCheck.hpp"
 #include "InsertCheck.hpp"
+#include "InspectionCheck.hpp"
 #include "JawOffsetCheck.hpp"
 #include "JawSets.hpp"
 #include "LatheBlockFieldsCheck.hpp"
@@ -7790,6 +7794,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --smoke-test of the sample project: G-code inserts added from the "
                        "G-code menu and from a snippet, shown, posted and updated (#247)."));
     parser.addOption(insertTestOption);
+    const QCommandLineOption inspectionTestOption(
+        QStringLiteral("inspection-test"),
+        QStringLiteral("With --smoke-test of hole_plate.step: an inspection plan made on the "
+                       "Inspection page, a part recorded, undo, and the PDF and CSV exports "
+                       "(#307); with --screenshot-window, pictures of the steps."));
+    parser.addOption(inspectionTestOption);
     const QCommandLineOption inProcessNoBoxTestOption(
         QStringLiteral("in-process-no-box-test"),
         QStringLiteral("With --smoke-test of the sample project: with In-Process on the stock box "
@@ -10354,6 +10364,12 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(insertTestOption)) {
                     QApplication::exit(ocam::gui::checkInserts(window));
+                    return;
+                }
+                if (parser.isSet(inspectionTestOption)) {
+                    QApplication::exit(ocam::gui::checkInspections(
+                        window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                               : QString()));
                     return;
                 }
                 if (parser.isSet(inProcessNoBoxTestOption)) {

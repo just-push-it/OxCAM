@@ -276,6 +276,11 @@ private:
                           const std::string& label);
     void buildModel(const document::ModelEntry& model);
     void buildSketch(const document::Sketch& sketch);
+    /// The inspection plan's page (DL-0124), in PropertyPanelInspection.cpp.
+    void buildInspection();
+    /// The characteristic and the recorded part its tables show selected.
+    std::optional<Uuid> inspectionRow_;
+    std::optional<Uuid> inspectionPart_;
     void buildTool(const tooling::Tool& tool);
     void buildSetup(const document::Setup& setup);
     void buildOperation(const document::Operation& op, const document::Setup& setup);

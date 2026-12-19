@@ -156,8 +156,10 @@ void PropertyPanel::withPick(const QString& id, std::optional<cad::SubShapeType>
     stopGeometryPick();
     pending_ = PendingPick{id, type, std::move(apply)};
     updatePicking();
-    showHeightsOverlay(); // the heights' planes go while a pick waits (#195)
-    emit pickPrompt(prompt + tr(" (Esc cancels)"));
+    showHeightsOverlay();    // the heights' planes go while a pick waits (#195)
+    if (!prompt.isEmpty()) { // an empty prompt: no text in the status bar
+        emit pickPrompt(prompt + tr(" (Esc cancels)"));
+    }
     refreshLater(); // shows the button as waiting
 }
 
@@ -1153,6 +1155,9 @@ void PropertyPanel::showSelection(const Selection& selection) {
             }
         }
         break;
+    case Selection::Kind::Inspection:
+        buildInspection();
+        return;
     default:
         break;
     }

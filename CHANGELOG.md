@@ -119,6 +119,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Manual inspections** (#307): an **Inspection** item in the project tree holds the plan, a
+  numbered list of characteristics on faces and edges picked on the model. Each is a diameter,
+  radius, distance, depth, angle, position, flatness or a note, with a nominal read from the
+  model (and editable), a ±, +/− or limits tolerance, and a method. **Record Part** takes a
+  part's serial, date, inspector and measured values, and shows each value pass or fail as you
+  type it. Every recorded part stays in the project. **Export PDF** and **Export CSV** write the
+  plan and the results. Agents use `characteristic.*`, `inspected_part.*` and `inspection.get`
 - Tool library: the **Holders** tab has a search field (#320). Type part of a holder's name,
   vendor, part number, comment or ISO designation, in any case, and the list shows only the
   holders that match. Delete, Duplicate and Copy to Project act only on the selected holders the

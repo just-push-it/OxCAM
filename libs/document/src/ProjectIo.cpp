@@ -5,6 +5,7 @@
 
 #include "ocam/document/Folders.hpp"
 #include "ocam/document/Formulas.hpp"
+#include "ocam/document/Inspection.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Snippets.hpp"
@@ -1682,6 +1683,9 @@ Json toJson(const Project& project) {
         }
         doc["snippets"] = std::move(snippets);
     }
+    if (!project.inspection.empty()) {
+        doc["inspection"] = toJson(project.inspection);
+    }
     if (!project.sketches.empty()) {
         Json sketches = Json::array();
         for (const Sketch& s : project.sketches) {
@@ -1766,6 +1770,14 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         }
         for (const Json& s : doc.value("sketches", Json::array())) {
             p.sketches.push_back(sketchFromJson(s));
+        }
+        if (doc.contains("inspection")) {
+            try {
+                p.inspection = inspectionFromJson(doc.at("inspection"));
+            } catch (const Error& e) {
+                throw Error(ErrorCode::Parse,
+                            fmt::format("{} (inspection): {}", sourceName, e.what()));
+            }
         }
         for (const Json& v : doc.value("variables", Json::array())) {
             std::string name = v.at("name").get<std::string>();
@@ -1892,6 +1904,14 @@ ArchiveContents readArchive(std::string_view bytes, std::string_view sourceName)
         throw Error(ErrorCode::Parse, fmt::format("{}: archive has no project.json", sourceName));
     }
     return out;
+}
+
+Json shapeRefToJson(const ShapeRef& ref) {
+    return shapeRefJson(ref);
+}
+
+ShapeRef shapeRefFromJson(const Json& json) {
+    return shapeRefFrom(json);
 }
 
 } // namespace ocam::document
