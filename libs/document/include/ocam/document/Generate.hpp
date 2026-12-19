@@ -244,8 +244,15 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // where it stays inside the boundary (#373); 53: under
 // Avoid / trim, the level-based strategies' keep-outs also hold an obstacle's corners down to 30
 // degrees off the middle of an edge's chord (was up to half a grid cell's diagonal short), and
-// grow by 4.73 times the tolerance instead of twice it (#340)
-inline constexpr int kToolpathRevision = 53;
+// grow by 4.73 times the tolerance instead of twice it (#340); 54: under Avoid / trim, a
+// lead-out whose cut was left out is not entered again (#403), and an operation is refused when a
+// drilling cycle into the part is left out or nothing is left to cut (#402, #403); a 2D pocket or
+// plunge rough refuses a selected floor that faces away from the tool (#404); a wrapped pocket's
+// region outlines no longer split straight edges and stops into 64 points a map cell (#411); a
+// cylinder that covers less than half the circle (a pocket's rounded corner, a part's rounded
+// outside edge) is no longer a hole or a boss, and hole operations on one drill nothing and warn
+// (#406)
+inline constexpr int kToolpathRevision = 54;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
