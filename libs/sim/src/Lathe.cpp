@@ -333,18 +333,31 @@ LatheSimResult simulateTurning(LatheStock& stock, const geom2d::Polyline& insert
         if (std::any_of(hull.begin(), hull.end(), [](const Vec2& p) { return p.y() < 0.0; })) {
             swept.push_back(acrossAxis(hull));
         }
+        // How far the rapid runs through the material: its overlap along the move.
+        const Vec2 along = lathePoint(path.moves[k].end) - lathePoint(from);
+        const Vec2 unit = along.norm() > 1e-12 ? Vec2(along / along.norm()) : Vec2(1.0, 0.0);
         for (const geom2d::Region& s : swept) {
             const geom2d::Regions overlap = geom2d::intersect({s}, stock.profile(), {1e-4});
             double area = 0.0;
+            double depth = 0.0;
             for (const auto& r : overlap) {
                 area += r.area();
+                double lo = std::numeric_limits<double>::infinity();
+                double hi = -std::numeric_limits<double>::infinity();
+                for (const auto& v : r.outer.vertices()) {
+                    lo = std::min(lo, v.p.dot(unit));
+                    hi = std::max(hi, v.p.dot(unit));
+                }
+                depth = std::max(depth, hi - lo);
             }
             if (area > kThroughArea) {
                 const Vec2 at = overlap.front().outer.vertices().front().p;
                 if (!rapids->empty() && rapids->back().lastMove + 1 >= k) {
                     rapids->back().lastMove = k;
+                    rapids->back().depth = std::max(rapids->back().depth, depth);
                 } else {
-                    rapids->push_back({CollisionKind::Rapid, k, k, Vec3(at.y(), 0.0, at.x()), 0.0});
+                    rapids->push_back(
+                        {CollisionKind::Rapid, k, k, Vec3(at.y(), 0.0, at.x()), depth});
                 }
                 return;
             }

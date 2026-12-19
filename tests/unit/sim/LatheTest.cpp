@@ -675,6 +675,8 @@ TEST_CASE("a turning insert's rapids against the stock", "[sim][lathe]") {
         REQUIRE(hits.size() == 1);
         CHECK(hits[0].kind == CollisionKind::Rapid);
         CHECK(hits[0].firstMove == 1);
+        // Through the whole bar's length, from its front (z 0) to the move's end (#385).
+        CHECK_THAT(hits[0].depth, WithinAbs(30.0, 1e-3));
     }
     SECTION("resting on a wall it has just cut is not one") {
         toolpath::Move cut;
