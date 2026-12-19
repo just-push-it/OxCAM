@@ -228,10 +228,15 @@ export default () => '<!DOCTYPE html><html><head><title>A</title>' +
             "<!--><meta http-equiv=refresh content=2>"
             "<script>'<meta http-equiv=refresh content=3>'</script>"
             "<!-- <a title=\"--><meta http-equiv=refresh content=4>"));
-        expect(refreshed == meta + QStringLiteral("<head></head><p>meta http-equiv=refresh</p><!-->"
-                                                  "<script>''</script><!-- <a title=\"-->"),
+        expect(refreshed ==
+                   meta + QStringLiteral("<head>  </head><p>meta http-equiv=refresh</p><!--> "
+                                         "<script>' '</script><!-- <a title=\"--> "),
                "a refresh is taken out, after a comment closed at once and in a script too; "
                "text that reads like one is kept");
+        const QString joined = withContentPolicy(QStringLiteral(
+            "<me<meta http-equiv=refresh content=1>ta http-equiv=refresh content=\"0;url=x\">"));
+        expect(!joined.contains(QStringLiteral("<meta http-equiv=refresh"), Qt::CaseInsensitive),
+               "taking a refresh out does not join the text around it into another");
     }
     // Copy... makes a new file with its own id: the generator copied stays as it was.
     {

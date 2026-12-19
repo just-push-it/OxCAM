@@ -332,9 +332,10 @@ QString withContentPolicy(const QString& html) {
             }
         }
     }
+    // Each becomes a space, so the text on either side cannot join into a new tag.
     QString out = html;
     for (auto it = refreshes.rbegin(); it != refreshes.rend(); ++it) {
-        out.remove(it->first, it->second - it->first);
+        out.replace(it->first, it->second - it->first, QLatin1Char(' '));
     }
     // Right after the doctype, a browser makes it the head's first element, whatever head the
     // sheet writes after it: nothing of the sheet comes before it.
