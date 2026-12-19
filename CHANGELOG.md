@@ -13,6 +13,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   up to half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner,
   and the trim then cut that part out. The keep-out now covers the corners, so those passes go
   round them
+- **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
+  turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
+  A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can
+  be at most half the tool radius, and generating refuses a larger value. At 0, the default, the
+  paths are as before
 - **3D roughing: four new settings for the adaptive clearing** (#333, #334, #335, #336). At
   their defaults it cuts as before. **Smallest helix radius** replaces the fixed 30% of the tool
   radius that a helix or ramp into a closed area could shrink to. Turning off **Pass along
@@ -58,6 +63,21 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- **A dovetail locates the stock from its fixed flank** (#338). A dovetail fixture can now set
+  which flank stays put (**Fixed flank**: Flank A, Flank B, or Self-centring as before) and a
+  centre: a picked bore, pin or mount circle, or on a 4th axis its mount axis. With a fixed flank
+  the stock sits half the tenon's width from that flank. With a centre as well, the tenon width
+  defaults to the one that centres the stock, so a one-piece fixture modelled with its clamp
+  flank open no longer puts the stock off the A axis. Fixtures set up before keep their placement
+  until you set a fixed flank
+- **Off-centre stock and pattern copies are reported** (#338). A setup whose stock's middle is off
+  its dovetail's centre, or off the rotary axis that turns it on a 4th axis, gives the offset in
+  mm. A Rotary circular pattern copy that does not land the part on itself is a warning on the
+  operation ("instance 2 lands the part 0.566 mm from the first")
+- A project with an operation's cutting speed, plunge, ramp, lead or pull feed set to 0 failed
+  to open; it opens now (#368). `operation.set` also accepts 0 for these values. Generation still
+  refuses the 0 and names the value, and the refusal for a cutting speed of 0 now says where to
+  set it
 - Projects are saved as version 4 (#344). OxCAM 0.4.0 and older refuse one as made by a newer
   version, where they reported a schema error about the fields added since. Version 3 projects,
   saved by 0.4.0 or by later builds, open as before
@@ -91,6 +111,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Tool library: the **Holders** tab has a search field (#320). Type part of a holder's name,
+  vendor, part number, comment or ISO designation, in any case, and the list shows only the
+  holders that match. Delete, Duplicate and Copy to Project act only on the selected holders the
+  list shows. A new or imported holder stays shown and selected even when it does not match.
 - **Your defaults for a post's options, set in Libraries > Posts** (#315). A built-in post or
   one of My posts shows its program options under its details, each with where its value comes
   from; **Save as My Defaults** keeps them as your defaults for that post, and **Use Post's

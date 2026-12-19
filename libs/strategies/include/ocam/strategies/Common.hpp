@@ -135,6 +135,9 @@ struct ParamDef {
     /// The value while the operation does not set it, from its tool (a helix radius from the
     /// tool radius, say); empty = `defaultValue`. The interface shows it as the value.
     std::function<double(const tooling::Tool&)> toolDefault;
+    /// The largest value with the operation's tool (the smallest path radius, at most half the
+    /// tool radius); empty = `max` only. ParamReader refuses a larger one, naming both.
+    std::function<double(const tooling::Tool&)> toolMax;
     /// Where the interface shows it (ParamPlace).
     ParamPlace place = ParamPlace::Settings;
 };
@@ -235,6 +238,8 @@ public:
     ParamReader(const StrategyInfo& info, const Json& values);
 
     double number(std::string_view key) const; ///< Lengths in mm, angles in radians.
+    /// `number`, refused above the parameter's largest value with this tool (ParamDef::toolMax).
+    double number(std::string_view key, const tooling::Tool& tool) const;
     int integer(std::string_view key) const;
     bool flag(std::string_view key) const;
     std::string choice(std::string_view key) const;

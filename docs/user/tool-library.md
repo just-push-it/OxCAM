@@ -240,9 +240,11 @@ gives it to the tool.
 ### The Holders tab
 
 The **Holders** tab lists the library's holders with **Name**, **Holds** (Milling or Turning),
-**Ø**, **Length** and the number of **Tools** that use each. **Duplicate** copies the selected
-holder and **Delete** deletes the selected ones. Deleting a holder that tools use leaves those
-tools with no holder, after asking.
+**Ø**, **Length** and the number of **Tools** that use each. The search field above the list shows
+only the holders whose name, vendor, part number, comment or ISO designation contains what you
+type, in any case. **Duplicate** copies the selected holder and **Delete** deletes the selected
+ones. These two and **Copy to Project** skip any selected holder the search hides. Deleting a
+holder that tools use leaves those tools with no holder, after asking.
 
 **New Holder** adds one of these:
 

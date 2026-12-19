@@ -292,7 +292,8 @@
 //                                   a holder from a tool library, "From library…" (#257)
 //                                   (LibraryHolderCheck)
 //   --copy-holders-test <dir>       with --smoke-test of the sample project: Copy to Project on a
-//                                   library's Holders tab (#257) (CopyHoldersCheck)
+//                                   library's Holders tab (#257), and its search (#320)
+//                                   (CopyHoldersCheck)
 //   --jaw-offset-test <png>         with --smoke-test of the chuck project and --select-setup: a
 //                                   jaw set's stock set in past its stop, as far as the chuck lets
 //                                   it (#265) (JawOffsetCheck)
@@ -6537,8 +6538,9 @@ int workholdingEditorTest(QApplication& app, const QString& step, const QString&
     probe.setType(document::FixtureType::Dovetail);
     check(probe.typeNote().isEmpty() && probe.shownSections() == dovetailSections &&
               probe.roleLabels() == QStringList{QStringLiteral("Flank A"),
-                                                QStringLiteral("Flank B"), QStringLiteral("Seat")},
-          "a dovetail has its flanks, the seat, the tenon and the pins");
+                                                QStringLiteral("Flank B"), QStringLiteral("Seat"),
+                                                QStringLiteral("Centre")},
+          "a dovetail has its flanks, the seat, its centre, the tenon and the pins");
     check(probe.pickRole(QStringLiteral("Flank A"), names[3], T::Face, face(3, round))
               .contains(QStringLiteral("flat face")),
           "a round face is refused as a flank");
@@ -6703,12 +6705,28 @@ int wizardDovetailTest(QApplication& app, const QString& step, const QString& sh
     check(probe.clickShape(names[3], T::Face, pin), "the pin is clicked");
     check(!probe.clickShape(names[3], T::Face, pin), "clicked again, it is taken out");
     check(probe.clickShape(names[3], T::Face, pin) && wizard.next(), "and clicked again");
+    // The fixture's centre (DL-0127): skipped, it has none.
+    check(probe.stepTitle().contains(QStringLiteral("centre")),
+          "the fixture's centre is asked for");
+    check(wizard.next(), "the centre: skipped");
     check(wizard.next(), "what it stands on: skipped");
+    // The flank that locates, on the last page.
+    auto* fixed = wizard.findChild<QComboBox*>(QStringLiteral("wizardFixedFlank"));
+    check(fixed && fixed->isVisible() &&
+              fixed->currentData().toInt() == static_cast<int>(document::FixedFlank::None),
+          "the last page asks which flank is fixed: self-centring at first");
+    if (fixed) {
+        fixed->setCurrentIndex(fixed->findData(static_cast<int>(document::FixedFlank::FlankA)));
+    }
     int code = 0;
     QTimer::singleShot(500, &app, [&] {
         check(probe.snapshot().save(shot), "the wizard's screenshot is saved");
         check(wizard.finish(), "Finish");
         const document::WorkholdingTemplate& w = wizard.result().workholding;
+        check(!w.holdings.empty() &&
+                  w.holdings.front().fixedFlank == document::FixedFlank::FlankA &&
+                  w.holdings.front().centre.empty(),
+              "flank A is the fixed flank; no centre");
         const bool one = !w.holdings.empty() && w.holdings.front().slotOffsets.size() == 1 &&
                          w.holdings.front().slotAcross.size() == 1;
         check(one, "the dovetail has one slot");
