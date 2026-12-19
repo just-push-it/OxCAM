@@ -258,11 +258,6 @@ void PropertyPanel::buildInsert(QFormLayout* form, const document::Operation& op
         if (!snippet->description.empty()) {
             note(qs(snippet->description));
         }
-        if (snippet->machineSpecific) {
-            auto* warn = note(tr("For one machine or control: check its codes against your "
-                                 "machine's manual."));
-            warn->setStyleSheet(QStringLiteral("color: rgb(200, 120, 20);"));
-        }
         // The library's copy, when it was changed there after the project took its own.
         if (const std::optional<document::Snippet> library = SnippetLibrary::find(snippet->id);
             library && document::libraryIsNewer(*library, *snippet)) {

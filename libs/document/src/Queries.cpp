@@ -10,6 +10,7 @@
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
+#include "ocam/document/Inspection.hpp"
 #include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
@@ -28,6 +29,7 @@
 #include <numbers>
 #include <optional>
 #include <type_traits>
+#include <utility>
 
 namespace ocam::document::commands::queries {
 
@@ -71,6 +73,7 @@ Json modelJson(const Document& doc, const ModelEntry& m) {
         j["bounds"] = Json{{"min", vec(bounds->min)}, {"max", vec(bounds->max)}};
         j["size"] = vec(bounds->size());
     }
+    addModelFormulas(doc, m, j);
     return j;
 }
 
@@ -562,7 +565,7 @@ FeedsKind feedsKind(const tooling::Tool& tool, const Operation& op) {
 template <typename Value>
 void putFeeds(Json& j, FeedsKind kind, const Operation& op, Value surfaceSpeed, Value feedPerTooth,
               Value axialDepth, Value radialDepth, Value plungeFeed, Value rampFeed, Value leadFeed,
-              Value partOffEndFeed, Value leadFeedPerRev, Value pullFeed) {
+              Value linkFeed, Value partOffEndFeed, Value leadFeedPerRev, Value pullFeed) {
     const auto put = [&](const char* key, const Value& v, double scale) {
         if constexpr (std::is_same_v<std::remove_cvref_t<Value>, std::optional<double>>) {
             if (v) {
@@ -607,6 +610,9 @@ void putFeeds(Json& j, FeedsKind kind, const Operation& op, Value surfaceSpeed, 
     } else {
         put("lead_feed_mm_min", leadFeed, perMinute);
     }
+    if (kind == FeedsKind::Milling) {
+        put("link_feed_mm_min", linkFeed, perMinute);
+    }
 }
 
 Json presetJson(const tooling::CuttingPreset& preset, FeedsKind kind, const Operation& op) {
@@ -615,7 +621,8 @@ Json presetJson(const tooling::CuttingPreset& preset, FeedsKind kind, const Oper
            {"coolant", tooling::toString(preset.coolant)}};
     putFeeds<double>(j, kind, op, preset.surfaceSpeed, preset.feedPerTooth, preset.axialDepth,
                      preset.radialDepth, preset.plungeFeed, preset.rampFeed, preset.leadFeed,
-                     preset.partOffEndFeed, preset.leadFeedPerRev, preset.pullFeed);
+                     preset.linkFeed, preset.partOffEndFeed, preset.leadFeedPerRev,
+                     preset.pullFeed);
     if (kind == FeedsKind::Milling || kind == FeedsKind::Turning) {
         j["ramp_angle_deg"] = num(radToDeg(preset.rampAngle));
     }
@@ -626,7 +633,7 @@ Json overridesJson(const PresetOverrides& o, FeedsKind kind, const Operation& op
     Json j = Json::object();
     putFeeds<const std::optional<double>&>(
         j, kind, op, o.surfaceSpeed, o.feedPerTooth, o.axialDepth, o.radialDepth, o.plungeFeed,
-        o.rampFeed, o.leadFeed, o.partOffEndFeed, o.leadFeedPerRev, o.pullFeed);
+        o.rampFeed, o.leadFeed, o.linkFeed, o.partOffEndFeed, o.leadFeedPerRev, o.pullFeed);
     if (o.coolant) {
         j["coolant"] = tooling::toString(*o.coolant);
     }
@@ -662,7 +669,8 @@ std::optional<Json> derivedJson(const tooling::Tool& tool, FeedsKind kind,
     return Json{
         {"spindle_rpm", num(f.spindle * 60.0)},       {"cut_feed_mm_min", num(f.cut * 60.0)},
         {"plunge_feed_mm_min", num(f.plunge * 60.0)}, {"ramp_feed_mm_min", num(f.ramp * 60.0)},
-        {"lead_feed_mm_min", num(f.lead * 60.0)},     {"coolant", tooling::toString(f.coolant)}};
+        {"lead_feed_mm_min", num(f.lead * 60.0)},     {"link_feed_mm_min", num(f.link * 60.0)},
+        {"coolant", tooling::toString(f.coolant)}};
 }
 
 /// The setup's machine, or why it has none (an unknown machine is reported, never replaced).
@@ -709,6 +717,34 @@ Json variableList(const Document& doc, const Json& /*args*/) {
         list.push_back(std::move(v));
     }
     return Json{{"display_unit", toString(p.displayUnit)}, {"variables", std::move(list)}};
+}
+
+void addModelFormulas(const Document& doc, const ModelEntry& m, Json& j) {
+    if (m.formulas.empty()) {
+        return;
+    }
+    const Project& p = doc.project();
+    Json formulas = Json::array();
+    for (const auto& [key, text] : m.formulas) {
+        Json f{{"field", key}, {"formula", text}};
+        if (const auto field = findModelField(p, key)) {
+            f["label"] = field->label;
+            if (const auto value = modelFieldValue(p, m, *field)) {
+                f["value"] = num(*value);
+            }
+            f["unit"] = tooling::quantityUnit(field->quantity, p.displayUnit);
+        }
+        formulas.push_back(std::move(f));
+    }
+    j["formulas"] = std::move(formulas);
+    Json list = Json::array();
+    for (const tooling::FormulaProblem& problem :
+         modelFormulaProblems(p, m, formulaGeometry(doc))) {
+        list.push_back(problem.text());
+    }
+    if (!list.empty()) {
+        j["formula_problems"] = std::move(list);
+    }
 }
 
 Json projectGet(const Document& doc, const Json& /*args*/) {
@@ -766,6 +802,35 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
     }
     if (!p.notes.empty()) {
         j["notes"] = p.notes;
+    }
+    for (const auto& [key, text] : {std::pair{"part", &p.part}, std::pair{"material", &p.material},
+                                    std::pair{"programmer", &p.programmer}}) {
+        if (!text->empty()) {
+            j[key] = *text;
+        }
+    }
+    return j;
+}
+
+Json inspectionGet(const Document& doc, const Json& /*args*/) {
+    const Inspection& inspection = doc.project().inspection;
+    const auto verdict = [](Verdict v) {
+        return v == Verdict::Pass ? Json("pass") : v == Verdict::Fail ? Json("fail") : Json();
+    };
+    Json j = toJson(inspection);
+    for (std::size_t i = 0; i < inspection.characteristics.size(); ++i) {
+        const ToleranceLimits limits = toleranceLimits(inspection.characteristics[i]);
+        j["characteristics"][i]["lower_limit"] = limits.lower;
+        j["characteristics"][i]["upper_limit"] = limits.upper;
+    }
+    for (std::size_t i = 0; i < inspection.parts.size(); ++i) {
+        const InspectedPart& part = inspection.parts[i];
+        Json& values = j["parts"][i]["values"];
+        for (std::size_t k = 0; k < part.values.size(); ++k) {
+            const Characteristic* c = inspection.findCharacteristic(part.values[k].characteristic);
+            values[k]["result"] = c ? verdict(judge(*c, &part.values[k])) : Json();
+        }
+        j["parts"][i]["result"] = verdict(judgePart(inspection, part));
     }
     return j;
 }

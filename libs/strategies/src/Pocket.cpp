@@ -23,6 +23,93 @@
 namespace ocam::strategies {
 namespace {
 
+/// A closed loop's points (not repeating the first) with those within `eps` of the segment between
+/// their kept neighbours dropped (Douglas-Peucker, DL-0128): every dropped point is within `eps`
+/// of the loop that is left.
+std::vector<Vec2> thinLoop(const std::vector<Vec2>& loop, double eps) {
+    if (loop.size() < 4) {
+        return loop;
+    }
+    std::vector<Vec2> pts = loop;
+    pts.push_back(loop.front());
+    std::vector<char> keep(pts.size(), 0);
+    keep.front() = keep.back() = 1;
+    // The point farthest from the first splits the loop in two runs: a run whose ends are the
+    // same point has no line to measure from.
+    std::size_t far = 1;
+    for (std::size_t i = 1; i + 1 < pts.size(); ++i) {
+        if ((pts[i] - pts[0]).squaredNorm() > (pts[far] - pts[0]).squaredNorm()) {
+            far = i;
+        }
+    }
+    keep[far] = 1;
+    std::vector<std::pair<std::size_t, std::size_t>> runs{{0, far}, {far, pts.size() - 1}};
+    while (!runs.empty()) {
+        const auto [a, c] = runs.back();
+        runs.pop_back();
+        if (c <= a + 1) {
+            continue;
+        }
+        // Distance to the segment, not the line through it: a spur's tip beyond the segment's
+        // end can lie near the line and far from the loop that is left.
+        const Vec2 d = pts[c] - pts[a];
+        const double len2 = d.squaredNorm();
+        double worst = 0.0;
+        std::size_t at = a;
+        for (std::size_t i = a + 1; i < c; ++i) {
+            const Vec2 v = pts[i] - pts[a];
+            const double t = len2 > 1e-24 ? std::clamp(v.dot(d) / len2, 0.0, 1.0) : 0.0;
+            const double dist = (v - t * d).norm();
+            if (dist > worst) {
+                worst = dist;
+                at = i;
+            }
+        }
+        if (worst > eps) {
+            keep[at] = 1;
+            runs.emplace_back(a, at);
+            runs.emplace_back(at, c);
+        }
+    }
+    std::vector<Vec2> out;
+    for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
+        if (keep[i]) {
+            out.push_back(pts[i]);
+        }
+    }
+    return out;
+}
+
+/// Areas with fewer points (#371): their loops thinned to within `eps`, then grown by `eps`
+/// (`grow`, which takes in all of each area again: for an area the tool must keep out of) or
+/// shrunk by `eps` (which leaves only what was in it: for an area the tool may go). Traced on the
+/// drop cutter's grid, a level's outline of the part has a point every grid spacing, along
+/// straight walls too, and the offsets that build on it (a level's material, the pieces of tool
+/// centres, the clearing's fronts) add more at each corner: about 11,000 points to a piece on a
+/// pocket with two posts, where every offset of it took about a second.
+geom2d::Regions thinned(const geom2d::Regions& regions, double eps, bool grow,
+                        const geom2d::ClipOptions& clip) {
+    geom2d::Regions thin;
+    for (const geom2d::Region& region : regions) {
+        geom2d::Region t{geom2d::Polyline::fromPoints(
+                             thinLoop(region.outer.discretize(clip.chordTolerance), eps), true),
+                         {}};
+        for (const geom2d::Polyline& hole : region.holes) {
+            t.holes.push_back(geom2d::Polyline::fromPoints(
+                thinLoop(hole.discretize(clip.chordTolerance), eps), true));
+        }
+        thin.push_back(std::move(t));
+    }
+    if (!grow) {
+        return geom2d::offset(thin, -eps, clip);
+    }
+    // Mitred corners stand outside the round ones: still all of the area, with no arcs to add
+    // points.
+    geom2d::ClipOptions mitred = clip;
+    mitred.join = geom2d::JoinStyle::Miter;
+    return geom2d::offset(thin, eps, mitred);
+}
+
 using geom2d::Polyline;
 using geom2d::Region;
 using geom2d::Regions;
@@ -868,7 +955,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     const double tol = ctx.chordTolerance;
     const geom2d::ClipOptions clip{tol};
     const double stepover = zp.stepoverRatio * 2.0 * r;
-    const bool climb = zp.direction == CutDirection::Climb;
+    const bool climb = zp.direction != CutDirection::Conventional; // Both: climbing (DL-0127)
     const double noise = std::max(10.0 * tol, 0.01);
     const double rim = std::max(noise, 0.2 * r);
 
@@ -1037,8 +1124,9 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
             plan.columnTop = first ? topZ : levels[*(it - 1)].z;
         }
         const double slack = levels[li].onFlat ? flatSlack : 0.0;
-        plan.forbidden = forbiddenRegions(dc, field, plan.z - zp.stockToLeaveZ + slack, floor,
-                                          std::max(tol, 1e-3));
+        plan.forbidden = thinned(forbiddenRegions(dc, field, plan.z - zp.stockToLeaveZ + slack,
+                                                  floor, std::max(tol, 1e-3)),
+                                 tol, true, clip);
         if (zp.stockToLeaveXY > 0.0) {
             plan.forbidden = geom2d::offset(plan.forbidden, zp.stockToLeaveXY, clip);
         }
@@ -1162,6 +1250,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         Regions centres =
             geom2d::subtract(geom2d::offset(plan.material, r + rim, clip), plan.forbidden, clip);
         centres = geom2d::offset(geom2d::offset(centres, -noise, clip), noise, clip);
+        centres = thinned(centres, tol, false, clip);
         std::erase_if(centres, [](const Region& piece) { return piece.area() < 1e-3; });
         for (Region& piece : centres) {
             items.push_back({pi, std::move(piece)});
@@ -1352,6 +1441,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
             in.nearPartZ = retract;
         }
         in.climb = climb;
+        in.both = zp.direction == CutDirection::Both;
         in.entry = zp.entry;
         in.rampAngle = zp.rampAngle;
         in.helixRadius = zp.helixRadius;

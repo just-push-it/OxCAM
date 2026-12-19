@@ -1018,20 +1018,21 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
     }
     struct Turn {
         const char* name;
+        const char* key; ///< Its formula's (#345).
         const char* label;
         const char* tip;
         double document::OrientationAngles::*angle;
     };
     static const Turn kTurns[] = {
-        {"opTilt", QT_TR_NOOP("Tilt"),
+        {"opTilt", "orientation.tilt", QT_TR_NOOP("Tilt"),
          QT_TR_NOOP("Turns the setup's WCS about its X axis (on a 4th axis about X, the A "
                     "index). Applied first"),
          &document::OrientationAngles::tilt},
-        {"opLean", QT_TR_NOOP("Lean"),
+        {"opLean", "orientation.lean", QT_TR_NOOP("Lean"),
          QT_TR_NOOP("Turns the tilted WCS about its Y axis, between -90° and 90°. Applied after "
                     "the tilt"),
          &document::OrientationAngles::lean},
-        {"opSpin", QT_TR_NOOP("Spin"),
+        {"opSpin", "orientation.spin", QT_TR_NOOP("Spin"),
          QT_TR_NOOP("Turns the operation's X and Y about the tool axis. Applied last"),
          &document::OrientationAngles::spin},
     };
@@ -1043,6 +1044,12 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
         spin->setKeyboardTracking(false);
         spin->setValue(radToDeg(angles.*turn.angle));
         spin->setToolTip(tr(turn.tip));
+        // A formula of a turn gives the operation an orientation of its own, as a typed one.
+        enableOperationFormula(spin, op, turn.key, {}, [](document::Operation& o) {
+            if (!o.orientation) {
+                o.orientation = document::ToolOrientation{};
+            }
+        });
         const auto member = turn.angle;
         connect(spin, &QDoubleSpinBox::valueChanged, this, [edit, member](double degrees) {
             edit("Turn operation orientation", [&](document::Operation& o) {

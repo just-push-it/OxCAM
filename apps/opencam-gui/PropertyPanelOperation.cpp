@@ -124,6 +124,7 @@ overrideFormulaKeys(std::optional<double> document::PresetOverrides::*field) {
         {&O::plungeFeed, "plunge_feed"},
         {&O::rampFeed, "ramp_feed"},
         {&O::leadFeed, "lead_feed"},
+        {&O::linkFeed, "link_feed"},
         {&O::pullFeed, "pull_feed"},
         {&O::leadFeedPerRev, "lead_feed_per_rev"},
         {&O::partOffEndFeed, "part_off_end_feed"},
@@ -429,6 +430,43 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             store(&document::PresetOverrides::leadFeed, preset.leadFeed, v / factor);
         });
         form->addRow(tr("Lead feed rate"), lead);
+        // 3D roughing's links at depth that cut nothing (#331).
+        if (op.type == "zlevel_rough") {
+            auto* link = spin(effective.linkFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
+                              feedUnitText(unit_));
+            formulaOf(link, &document::PresetOverrides::linkFeed, "link_feed");
+            connect(link, &QDoubleSpinBox::valueChanged, this, [store, preset, factor](double v) {
+                store(&document::PresetOverrides::linkFeed, preset.linkFeed, v / factor);
+            });
+            form->addRow(tr("Link feed rate"), link);
+        }
+    }
+    if (!drilling) {
+        // The step down and stepover of every strategy are the preset's depths of cut, after
+        // the feeds (#372).
+        auto addLength = [&](const QString& label, const QString& tip,
+                             std::optional<double> document::PresetOverrides::*field,
+                             double presetValue, const char* key) {
+            auto* s = operationLength((po.*field).value_or(presetValue), unit_, 0.0);
+            s->setToolTip(tip);
+            formulaOf(s, field, key);
+            connect(s, &LengthSpinBox::mmChanged, this,
+                    [store, field, presetValue](double v) { store(field, presetValue, v); });
+            form->addRow(label, s);
+        };
+        // The 2D operations show their step down under "Multiple step downs", only when it is on.
+        const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+        if (!info || !info->find(strategies::kMultipleStepDownsKey)) {
+            addLength(turning ? tr("Depth of cut (ap)") : tr("Axial depth (ap)"),
+                      tr("The step down: the depth of each level or pass, from the tool's "
+                         "cutting preset"),
+                      &document::PresetOverrides::axialDepth, preset.axialDepth, "axial_depth");
+        }
+        if (!turning) {
+            addLength(tr("Radial depth (ae)"),
+                      tr("The stepover: the width of each pass, from the tool's cutting preset"),
+                      &document::PresetOverrides::radialDepth, preset.radialDepth, "radial_depth");
+        }
     }
     if (!drilling) {
         // The step down and stepover of every strategy are the preset's depths of cut, after

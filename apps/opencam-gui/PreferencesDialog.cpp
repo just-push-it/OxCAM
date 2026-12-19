@@ -106,7 +106,7 @@ PreferencesDialog::PreferencesDialog(const CommandRegistry& commands, QWidget* p
     tabs_->addTab(buildShortcuts(), tr("Keyboard Shortcuts"));
     tabs_->addTab(buildToolbar(), tr("Toolbar"));
     tabs_->addTab(buildDefaults(), tr("Operation Defaults"));
-    tabs_->addTab(buildColors(), tr("Colors"));
+    tabs_->addTab(buildColors(), tr("Colours"));
     layout->addWidget(tabs_);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -460,7 +460,7 @@ QWidget* PreferencesDialog::buildToolbar() {
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
     layout->addWidget(note(tr("Pinned commands get a button on the toolbar, to the right of the "
-                              "Stock section, in this order.")));
+                              "Toolpath Display section, in this order.")));
     auto* columns = new QHBoxLayout;
 
     auto* left = new QVBoxLayout;
@@ -762,7 +762,7 @@ QWidget* PreferencesDialog::buildColors() {
     }
     scroll->setWidget(inner);
     layout->addWidget(scroll, 1);
-    auto* restore = new QPushButton(tr("Restore Built-in Colors"));
+    auto* restore = new QPushButton(tr("Restore Built-in Colours"));
     connect(restore, &QPushButton::clicked, this, [this, refreshers] {
         colors_ = ViewColors();
         for (const auto& refresh : refreshers) {

@@ -4,6 +4,7 @@
 #include "MainWindow.hpp"
 
 #include "AgentLink.hpp"
+#include "FieldFormulas.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibrary.hpp"
 #include "MachineLibraryDialog.hpp"
@@ -15,6 +16,8 @@
 #include "PreferencesDialog.hpp"
 #include "PropertyPanel.hpp"
 #include "SetupPlacementPanel.hpp"
+#include "SetupSheetExport.hpp"
+#include "SetupSheetsDialog.hpp"
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
 #include "SnippetLibraryDialog.hpp"
@@ -60,6 +63,7 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDesktopServices>
+#include <QDir>
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -252,6 +256,9 @@ public:
         case Selection::Kind::Folder:
             s.kind = "folder";
             break;
+        case Selection::Kind::Inspection:
+            s.kind = "inspection";
+            break;
         }
         s.id = item.id;
         if (item.several()) {
@@ -279,6 +286,8 @@ public:
             item.kind = Selection::Kind::Sketch;
         } else if (s.kind == "folder") {
             item.kind = Selection::Kind::Folder;
+        } else if (s.kind == "inspection") {
+            item.kind = Selection::Kind::Inspection;
         }
         item.id = s.id;
         if (item.kind != Selection::Kind::None) {
@@ -741,6 +750,9 @@ void MainWindow::createActions() {
         command("file.importFixture", fileCategory, tr("Import Fixture"),
                 file->addAction(tr("Import &Fixture"), this, [this] { importFixtureDialog(); })));
     file->addSeparator();
+    command("file.exportSetupSheet", fileCategory, tr("Export Setup Sheet"),
+            file->addAction(tr("&Export Setup Sheet"), this, &MainWindow::exportSetupSheet));
+    file->addSeparator();
     QAction* startHub =
         command("file.startHub", fileCategory, tr("Start Hub"),
                 file->addAction(tr("Start &Hub"), QKeySequence(QStringLiteral("Ctrl+Shift+H")),
@@ -838,6 +850,11 @@ void MainWindow::createActions() {
             libraries->addAction(tr("&Machine Library"), this, &MainWindow::showMachineLibrary));
     command("tools.postLibrary", librariesCategory, tr("Posts"),
             libraries->addAction(tr("&Posts"), this, &MainWindow::showPostsLibrary));
+    command("tools.setupSheetLibrary", librariesCategory, tr("Setup Sheets"),
+            libraries->addAction(tr("Set&up Sheets"), this, [this] {
+                SetupSheetsDialog dialog(this);
+                dialog.exec();
+            }));
     command("tools.workholdingLibrary", librariesCategory, tr("Workholding Library"),
             libraries->addAction(tr("&Workholding Library"), this,
                                  &MainWindow::showWorkholdingLibrary));
@@ -2494,6 +2511,14 @@ PostsDialog::ProjectHooks MainWindow::postsHooks() {
     return hooks;
 }
 
+void MainWindow::exportSetupSheet() {
+    panel_->commitTyping(); // a field still being typed in (the part) is on the sheet too
+    const QString written = gui::exportSetupSheet(this, *doc_);
+    if (!written.isEmpty()) {
+        statusBar()->showMessage(tr("Exported %1").arg(QDir::toNativeSeparators(written)));
+    }
+}
+
 void MainWindow::showPostsLibrary() {
     PostsDialog dialog(postsHooks(), this);
     dialog.exec();
@@ -3126,6 +3151,7 @@ bool MainWindow::fillContextMenu(QMenu& menu, const Selection& selection, const 
             menu.addAction(deleteAction_);
             break;
         }
+        case Selection::Kind::Inspection: // its page has its commands
         case Selection::Kind::None:
             return false;
         }
@@ -3940,6 +3966,8 @@ void MainWindow::endPlacement(bool apply) {
     placing_ = nullptr;
     const Uuid id = panel->setupId();
     const auto placement = panel->placement();
+    const std::map<std::string, std::string> formulas = panel->formulas();
+    const FieldFormula::NewVariables variables = panel->newVariables();
     panelDock_->setWidget(panel_);
     panelDock_->setWindowTitle(tr("Properties"));
     panel_->show();
@@ -3949,15 +3977,32 @@ void MainWindow::endPlacement(bool apply) {
         a->setEnabled(!simulationMode_);
     }
     view_->setMachine(std::nullopt);
+    // The placement's formulas (DL-0126, #345): the panel's in place of the setup's.
+    const auto placementKey = [](const std::string& key) {
+        return key.starts_with("placement_offset_") || key.starts_with("placement_rotation_");
+    };
     const bool changed = [&] {
         const document::Setup* s = doc_ ? doc_->project().findSetup(id) : nullptr;
-        return apply && s && s->placement != placement;
+        if (!apply || !s) {
+            return false;
+        }
+        std::map<std::string, std::string> had;
+        for (const auto& [key, formula] : s->formulas) {
+            if (placementKey(key)) {
+                had[key] = formula;
+            }
+        }
+        return s->placement != placement || had != formulas;
     }();
     if (changed) {
         changeProject("Place setup on machine", [&](document::Project& p) {
             if (document::Setup* s = p.findSetup(id)) {
                 s->placement = placement;
+                std::erase_if(s->formulas, [&](const auto& f) { return placementKey(f.first); });
+                s->formulas.insert(formulas.begin(), formulas.end());
             }
+            // The variables its formulas asked for, the ones the project has not made since.
+            makeVariables(p, variables);
         });
     } else if (doc_) {
         refresh();

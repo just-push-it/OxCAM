@@ -194,6 +194,7 @@ UnitSpinBox::UnitSpinBox(Quantity quantity, const QString& unit, QWidget* parent
     // value already.
     setKeyboardTracking(false);
     lineEdit()->installEventFilter(this);
+    connect(lineEdit(), &QLineEdit::textEdited, this, [this] { entered_ = false; });
 }
 
 void UnitSpinBox::setUnitText(const QString& unit) {
@@ -372,8 +373,10 @@ bool UnitSpinBox::finishFormula(bool now) {
             }
         });
     };
-    if (hasFormula() && text == formula_.formula) {
-        lineEdit()->setText(textFromValue(value())); // unchanged: its value again
+    // Unchanged, or not typed in since its formula was entered and it showed the value (a field
+    // of an editor that keeps the formula until OK, #345): its value again.
+    if (hasFormula() && (text == formula_.formula || entered_)) {
+        lineEdit()->setText(textFromValue(value()));
         return true;
     }
     if (text.isEmpty() || (!specialValueText().isEmpty() && text == specialValueText())) {
@@ -398,6 +401,8 @@ bool UnitSpinBox::finishFormula(bool now) {
     // Anything else is a formula: the document computes the field's value from it.
     formula_.formula = text;
     lineEdit()->setText(textFromValue(value()));
+    entered_ = true;
+    showFormulaMark();
     later(text.toStdString());
     return true;
 }
@@ -472,6 +477,8 @@ void UnitSpinBox::askVariable(const QString& formula, std::vector<std::string> n
         asking_ = false;
         formula_.formula = formula;
         lineEdit()->setText(textFromValue(value()));
+        entered_ = true;
+        showFormulaMark();
         QTimer::singleShot(
             0, this,
             [create = formula_.create, text = formula.toStdString(), given = std::move(given)] {

@@ -10,6 +10,7 @@
 #include "ocam/strategies/Common.hpp"
 #include "ocam/strategies/Strategies.hpp"
 
+#include <ocam/geom2d/Region.hpp>
 #include <ocam/toolpath/PathBuilder.hpp>
 
 #include <functional>
@@ -92,6 +93,9 @@ void leaveByLead(toolpath::PathBuilder& b, const LeadEnd& e, const LeadShape& s,
 /// (or ends, `atEnd`): along its first (last) stretch that moves in plan.
 std::pair<Vec2, double> passDirection(const std::vector<Vec3>& pass, bool atEnd);
 
+/// Inside the regions, or within `tol` of their edge.
+bool withinRegions(const geom2d::Regions& regions, const Vec2& p, double tol);
+
 /// Unit tangents where a polyline starts and ends (closed: along the segment back to the start),
 /// on its first and last segments that have a length.
 Vec2 startTangentOf(const geom2d::Polyline& path);
@@ -116,6 +120,10 @@ public:
     FinishLeadFitter(const FinishLeadSizes& sizes, std::function<double(const Vec2&)> tipAt,
                      double slack, double step);
 
+    /// Keeps every lead, in plan, within the machining boundary (the tool centre's regions,
+    /// within `tolerance`); none (empty): anywhere. The regions must outlive the fitter.
+    void containTo(const geom2d::Regions& boundary, double tolerance);
+
     /// The lead-in on to `e`: its horizontal arc (from e.side), then its vertical arc.
     LeadShape in(const LeadEnd& e);
     /// The lead-out off `e`: its horizontal arc (turning towards e.side, else the other way when
@@ -126,8 +134,18 @@ public:
     void warn(std::vector<std::string>& warnings) const;
 
 private:
-    bool clearAt(const Vec3& q) const;
+    /// Clear of the surface and, with `contained`, within the machining boundary.
+    bool clearAt(const Vec3& q, bool contained) const;
+    /// Within the machining boundary as a whole, every piece of the lead in plan.
+    bool inBoundary(const std::vector<LeadPiece>& pieces) const;
+    /// The largest size up to `wanted` whose lead (`pieces` of that size; a lead-in with `in`)
+    /// fits; -1 for a lead left out for the machining boundary alone (the surface has room).
+    double fit(double wanted, bool in, const std::function<std::vector<LeadPiece>(double)>& pieces);
     FinishLeadSizes sizes_;
+    const geom2d::Regions* boundary_ = nullptr;
+    double boundaryTolerance_ = 0.0;
+    geom2d::Regions grownBoundary_; ///< The boundary grown by its tolerance.
+    bool removedForBoundary_ = false;
     std::function<double(const Vec2&)> tipAt_;
     double slack_;
     double step_;

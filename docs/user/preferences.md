@@ -1,7 +1,7 @@
 # Preferences
 
 **Edit > Preferences** opens the **Preferences** window. It has five tabs: **General**,
-**Keyboard Shortcuts**, **Toolbar**, **Operation Defaults** and **Colors**. **OK** saves every
+**Keyboard Shortcuts**, **Toolbar**, **Operation Defaults** and **Colours**. **OK** saves every
 tab and applies the changes; **Cancel** drops them.
 
 Preferences belong to your user account on this computer and apply to every project. They are
@@ -15,7 +15,7 @@ says where they are kept.
 | **Default units** | **Millimetres**, **Inches** | **Millimetres** | The display unit of new projects and the unit of new tools. A project keeps its own **Display unit** on its page in the **Properties** panel, so this does not change projects you already have. The **Operation Defaults** tab shows lengths in this unit. |
 | **Default tool library** | **(none)**, then each of your tool libraries | The library marked as default in the tool library window | The library listed first when you choose an operation's tool. Choosing **(none)** leaves the default as it is. **Libraries > Tool Libraries** manages the libraries: see [Tool library](tool-library.md). |
 | **Language** | **System default**, then each language OxCAM has a translation for | **System default** | The language of the menus, dialogs and tooltips. **System default** follows the system's language. Takes effect the next time OxCAM starts. |
-| **Theme** | **System (light or dark mode)**, **Light**, **Dark** | **System (light or dark mode)** | The colours of OxCAM's windows: as the system's light or dark mode, or always light or always dark. The 3D view keeps the colours of the **Colors** tab. Applies when you click **OK**. |
+| **Theme** | **System (light or dark mode)**, **Light**, **Dark** | **System (light or dark mode)** | The colours of OxCAM's windows: as the system's light or dark mode, or always light or always dark. The 3D view keeps the colours of the **Colours** tab. Applies when you click **OK**. |
 | **3D view** | **Orient the view to the selected toolpath** | On | Selecting an operation turns the 3D view to an isometric view with the operation's tool axis up, so an operation on the underside or on a side of the part is seen from the tool's side. The view turns when you select another operation or change the selected one's orientation, and stays put while you edit it. Off: selecting never moves the view. |
 | **Orbit** | **Turntable**, **Free** | **Turntable** | How a left drag turns the 3D view. **Turntable** turns about the point under the cursor: dragging across turns about the view's up direction, dragging up or down tilts, no further than looking straight down or up, and up stays up. **Free** is a trackball about that point, which can tip the view over. |
 | **Startup** | **Show the start hub when OxCAM starts** | On | Whether OxCAM opens on the start hub. The same setting as **Show this window when OxCAM starts** on the hub itself. **File > Start Hub** opens the hub at any time: see [The start hub](main-window.md#the-start-hub). |
@@ -59,8 +59,8 @@ each press moves to the next of them. Give **Toolpaths: All Operations of the Se
 
 ## Toolbar
 
-Pinned commands get a button on the toolbar, to the right of the **Stock** section, in the
-order of the list.
+Pinned commands get a button on the toolbar, to the right of the **Toolpath Display** section,
+in the order of the list.
 
 **Commands** on the left lists every command by menu, and **Pinned to the toolbar** on the right
 lists the pinned ones with their menu.
@@ -86,10 +86,10 @@ the tool's cutting preset where the preset sets it (step down, step over, ramp a
 
 When an operation is selected in the project tree, the tab opens on that operation's type.
 
-## Colors
+## Colours
 
 The colours of the 3D view. Click a colour to choose another; ↺ goes back to the built-in one,
-and **Restore Built-in Colors** resets them all. The new colours apply when you click **OK**.
+and **Restore Built-in Colours** resets them all. The new colours apply when you click **OK**.
 
 | Group | Colour | Built-in |
 | --- | --- | --- |

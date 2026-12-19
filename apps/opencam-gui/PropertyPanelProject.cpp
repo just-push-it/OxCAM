@@ -54,6 +54,7 @@
 #include <QTimer>
 #include <algorithm>
 #include <functional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -490,6 +491,21 @@ void PropertyPanel::buildProject() {
         commit("Rename project", [&](Project& pr) { pr.name = ss(name->text()); });
     });
     form->addRow(tr("Name"), name);
+    // For the setup sheet (#308).
+    for (const auto& row :
+         {std::tuple{tr("Part"), &Project::part, "Edit part"},
+          std::tuple{tr("Material"), &Project::material, "Edit material"},
+          std::tuple{tr("Programmer"), &Project::programmer, "Edit programmer"}}) {
+        const auto field = std::get<1>(row);
+        const char* edit = std::get<2>(row);
+        auto* line = new QLineEdit(qs(p.*field));
+        connect(line, &QLineEdit::editingFinished, this, [this, line, field, edit] {
+            if (ss(line->text()) != doc_->project().*field) {
+                commit(edit, [&](Project& pr) { pr.*field = ss(line->text()); });
+            }
+        });
+        form->addRow(std::get<0>(row), line);
+    }
 
     auto* unit = new QComboBox;
     unit->addItem(tr("Millimetres"), static_cast<int>(LengthUnit::Millimeter));
@@ -1068,6 +1084,7 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
 void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::ModelEntry& model) {
     const Uuid id = model.id;
     const char* axes[] = {"X", "Y", "Z"};
+    const char* axisKeys[] = {"x", "y", "z"}; // the formulas' field keys
     auto place = [this, id](const std::string& label, const document::Frame& placement) {
         commit(label, [&](Project& pr) {
             for (auto& m : pr.models) {
@@ -1092,6 +1109,7 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
         });
         spin->setToolTip(
             tr("The model's origin along the project %1 axis").arg(QLatin1String(axes[a])));
+        enableModelFormula(spin, model, std::string("origin_") + axisKeys[a]); // #345
         if (a == 0) {
             addHeading(form, tr("Origin"));
         }
@@ -1113,6 +1131,7 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
         spin->setToolTip(tr("The model's turn about the project %1 axis, about its origin (the "
                             "turns apply about X, then Y, then Z)")
                              .arg(QLatin1String(axes[a])));
+        enableModelFormula(spin, model, std::string("rotation_") + axisKeys[a]); // #345
         connect(spin, &QDoubleSpinBox::valueChanged, this, [this, id, a, place](double degrees) {
             const document::ModelEntry* m = doc_->project().findModel(id);
             if (!m) {

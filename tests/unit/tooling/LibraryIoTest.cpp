@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Json.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 
@@ -631,6 +632,39 @@ TEST_CASE("bundled sample library is valid", "[tooling][library]") {
     const ToolLibrary lib = loadToolLibrary(OCAM_SAMPLE_TOOL_LIBRARY);
     CHECK(lib.tools.size() >= 5);
     CHECK(lib.validate().empty());
+}
+
+TEST_CASE("version 6 tool libraries open as version 7", "[tooling][library][legacy]") {
+    // The sample library as 0.4.0 shipped it, under version 6 (tests/fixtures/toollib-v6; never
+    // regenerate it). Its presets have no link feed (#331): 0, never a value made up for them.
+    const Json v6 = parseJson(readFileBytes(OCAM_TOOL_LIBRARY_V6), "sample-metric.ocamtools");
+    REQUIRE(v6.at("version") == 6);
+    const ToolLibrary lib = toolLibraryFromJson(v6, "sample-metric.ocamtools");
+    CHECK(lib.validate().empty());
+    std::size_t presets = 0;
+    for (const Tool& t : lib.tools) {
+        for (const CuttingPreset& p : t.presets) {
+            CHECK(p.linkFeed == 0.0);
+            ++presets;
+        }
+    }
+    CHECK(presets > 0);
+    CHECK(toJson(lib).at("version") == kToolLibraryVersion);
+    CHECK(kToolLibraryVersion == 7);
+
+    // A build that reads up to version 6 (0.4.0) refuses a version 7 file as newer, before its
+    // schema sees the link feed (ADR-0002, 2026-12-18 amendment).
+    FormatSpec v6Build = toolLibraryFormat();
+    v6Build.currentVersion = 6;
+    v6Build.migrations.erase(6);
+    Json saved = toJson(lib);
+    try {
+        (void)v6Build.upgrade(saved, "lib.ocamtools");
+        FAIL("a version 7 file was read as version 6");
+    } catch (const Error& e) {
+        CHECK(e.code() == ErrorCode::Unsupported);
+        CHECK_THAT(e.what(), ContainsSubstring("version 7 is newer than this build supports"));
+    }
 }
 
 TEST_CASE("a bar puller and its pull feed in tool library files", "[tooling][library]") {

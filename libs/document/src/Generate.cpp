@@ -1050,7 +1050,7 @@ geom3d::Mesh partMeshInWcs(const Document& doc, const Setup& setup, double defle
 geom3d::Mesh fixtureMeshInWcs(const Document& doc, const Setup& setup,
                               const Transform3& frame = Transform3::Identity()) {
     geom3d::Mesh out;
-    for (const sim::FixtureBody& body : fixtureBodiesInWcs(doc, setup)) {
+    for (const sim::FixtureBody& body : keepClearBodiesInWcs(doc, setup)) {
         out.append(body.mesh);
     }
     if (!frame.isApprox(Transform3::Identity(), 1e-12)) {
@@ -1453,15 +1453,72 @@ SoftJawBoring softJawBoring(const Document& doc, const Setup& setup) {
     return out;
 }
 
-std::vector<sim::LatheBody> latheBodies(const Document& doc, const Setup& setup, double grow) {
+namespace {
+
+std::vector<sim::LatheBody> revolvedBodies(const std::vector<sim::FixtureBody>& bodies,
+                                           double grow) {
     std::vector<sim::LatheBody> out;
-    for (const sim::FixtureBody& body : fixtureBodiesInWcs(doc, setup)) {
+    for (const sim::FixtureBody& body : bodies) {
         geom2d::Regions area = sim::revolvedEnvelope(body.mesh, 0.5, grow);
         if (!area.empty()) {
             out.push_back({body.name, std::move(area)});
         }
     }
     return out;
+}
+
+/// The machine whose own chuck holds the setup's part on the main spindle, else null.
+const machine::Machine* machineHolding(const Document& doc, const Setup& setup) {
+    const machine::Machine* machine = findMachineFor(doc.project(), setup);
+    if (!machine || !machine->lathe || !usesMachineChuck(setup)) {
+        return nullptr;
+    }
+    const machine::LatheLayout& l = *machine->lathe;
+    if ((onSubSpindle(setup) && l.subSpindle) || l.chuckDiameter <= 0.0 || l.chuckLength <= 0.0) {
+        return nullptr;
+    }
+    return machine;
+}
+
+} // namespace
+
+std::vector<sim::LatheBody> latheBodies(const Document& doc, const Setup& setup, double grow) {
+    return revolvedBodies(fixtureBodiesInWcs(doc, setup), grow);
+}
+
+std::optional<sim::FixtureBody> machineChuckInWcs(const Document& doc, const Setup& setup) {
+    const machine::Machine* machine = machineHolding(doc, setup);
+    if (!machine) {
+        return std::nullopt;
+    }
+    const machine::LatheLayout& l = *machine->lathe;
+    // As the simulation stands the work in it: by its grip, from the back of the setup's stock.
+    CancelToken never;
+    const machine::WorkMount mount =
+        latheWorkMount(doc, setup, *machine, latheGeometry(doc, setup, never).stock);
+    const double z0 = l.workholdingMount;
+    const double z1 = z0 + l.chuckLength;
+    const double r = l.chuckDiameter / 2.0;
+    geom3d::Mesh mesh = cad::tessellate(
+        cad::revolvedAboutZ({{z0, 0.0}, {z1, 0.0}, {z1, r}, {z0, r}}), {0.05, 0.35});
+    mesh.transform(mount.wcs.inverse());
+    return sim::FixtureBody{std::string(machine::kLatheChuckPart), std::move(mesh)};
+}
+
+bool keepsClearOfChuck(const Document& doc, const Setup& setup) {
+    return hasFixtures(setup) || machineHolding(doc, setup) != nullptr;
+}
+
+std::vector<sim::FixtureBody> keepClearBodiesInWcs(const Document& doc, const Setup& setup) {
+    std::vector<sim::FixtureBody> out = fixtureBodiesInWcs(doc, setup);
+    if (auto chuck = machineChuckInWcs(doc, setup)) {
+        out.push_back(std::move(*chuck));
+    }
+    return out;
+}
+
+std::vector<sim::LatheBody> latheKeepClear(const Document& doc, const Setup& setup, double grow) {
+    return revolvedBodies(keepClearBodiesInWcs(doc, setup), grow);
 }
 
 Transform3 modelToWcs(const ModelEntry& model, const Setup& setup) {
@@ -2249,17 +2306,18 @@ public:
                 "to Z{:.3f}",
                 tool_.number, bottom));
         }
-        if (!hasFixtures(setup_) || !checked_) {
+        if (!keepsClearOfChuck(doc_, setup_) || !checked_) {
             return; // the chuck is not checked with Collision detection Disabled (DL-0114)
         }
         const toolpath::Toolpath moves = latheMoves(tp, tool_);
         const geom2d::Polyline outline = tooling::holeToolOutline(tool_);
         const auto hits = sim::checkTurningFixtures(
-            moves, outline, latheBodies(doc_, setup_, setup_.fixtureClearance), 200, &cancel_);
+            moves, outline, latheKeepClear(doc_, setup_, setup_.fixtureClearance), 200, &cancel_);
         if (!hits.empty()) {
-            const bool touches = !sim::checkTurningFixtures(
-                                      moves, outline, latheBodies(doc_, setup_, 0.0), 1, &cancel_)
-                                      .empty();
+            const bool touches =
+                !sim::checkTurningFixtures(moves, outline, latheKeepClear(doc_, setup_, 0.0), 1,
+                                           &cancel_)
+                     .empty();
             throw latheFixtureError(fmt::format("T{}", tool_.number), hits, touches, setup_,
                                     doc_.project().displayUnit,
                                     {"set the operation's Bottom height to stop short of {them}",
@@ -2875,7 +2933,7 @@ std::vector<strategies::KeepOut> levelKeepOuts(const Document& doc, const Setup&
             return map->at(z);
         }});
     };
-    if (hasFixtures(setup)) {
+    if (keepsClearOfChuck(doc, owner)) {
         // Placed on the setup, moved into the operation's frame.
         add(std::make_shared<const strategies::ObstacleField>(
             fixtureMeshInWcs(doc, owner, operationFrame(op)), tool, holder,
@@ -2940,7 +2998,7 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     }
     const tooling::Holder* holder =
         tool.holderId ? project.tools.findHolder(*tool.holderId) : nullptr;
-    const bool fixtures = hasFixtures(setup);
+    const bool fixtures = keepsClearOfChuck(doc, owner);
     const strategies::ParamReader params(*strategies::findStrategy(op.type), op.parameters);
     const double holderClearance = params.number(strategies::kHolderClearanceKey);
     // The neck, and a shank no wider than the cutting part, must not rub the part.
@@ -3029,7 +3087,7 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
             }
         };
         if (fixtures) {
-            std::vector<sim::FixtureBody> bodies = fixtureBodiesInWcs(doc, owner);
+            std::vector<sim::FixtureBody> bodies = keepClearBodiesInWcs(doc, owner);
             if (!frame.isApprox(Transform3::Identity(), 1e-12)) {
                 for (sim::FixtureBody& body : bodies) {
                     body.mesh.transform(frame.inverse());
@@ -3402,12 +3460,13 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             lg.part, latheStockBefore(doc, owner, lg.stock, op.id,
                                       !strategies::turnHasZRange(op.type, op.parameters), cancel)
                          .profile()};
-        // The chuck (fixtures and workholding turning with the spindle, grown by the clearance):
+        // The chuck (fixtures and workholding turning with the spindle, else the machine's own
+        // chuck holding the work, #327, grown by the clearance):
         // outside passes stop in front of what is behind the part's front, by the insert's
         // reach behind its programmed point; any move still reaching them refuses the toolpath.
         const std::vector<sim::LatheBody> bodies =
-            hasFixtures(setup) ? latheBodies(doc, owner, setup.fixtureClearance)
-                               : std::vector<sim::LatheBody>{};
+            keepsClearOfChuck(doc, owner) ? latheKeepClear(doc, owner, setup.fixtureClearance)
+                                          : std::vector<sim::LatheBody>{};
         const geom2d::Aabb2 pb = [&] {
             geom2d::Aabb2 box;
             for (const auto& r : lg.part) {
@@ -3524,9 +3583,9 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             const geom2d::Polyline cutter = latheCutter(*tool, tp);
             const auto hits = sim::checkTurningFixtures(tp, cutter, bodies, 200, &cancel);
             if (!hits.empty()) {
-                const bool touches =
-                    !sim::checkTurningFixtures(tp, cutter, latheBodies(doc, owner, 0.0), 1, &cancel)
-                         .empty();
+                const bool touches = !sim::checkTurningFixtures(
+                                          tp, cutter, latheKeepClear(doc, owner, 0.0), 1, &cancel)
+                                          .empty();
                 throw latheFixtureError(
                     fmt::format("T{}'s insert", tool->number), hits, touches, setup,
                     project.displayUnit,
@@ -3651,6 +3710,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             if (limit.centres) {
                 pp.boundary =
                     rest ? geom2d::intersect(pp.boundary, *limit.centres, clip) : *limit.centres;
+                pp.machiningBoundary = *limit.centres;
             }
             if ((rest || limit.centres) && pp.boundary.empty()) {
                 tp = strategies::beginToolpath(cutCtx, "parallel3d", pb.center().head<2>());
@@ -3711,6 +3771,9 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 if (boundary) {
                     pp.boundary = *boundary;
                 }
+                if (limit.centres) {
+                    pp.machiningBoundary = *limit.centres;
+                }
                 tp = strategies::pencilFinish(part, pp, cutCtx);
             } else {
                 strategies::SteepShallowParams sp =
@@ -3719,6 +3782,9 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 sp.bottomZ = hv.bottom.value_or(bottom);
                 if (boundary) {
                     sp.boundary = *boundary;
+                }
+                if (limit.centres) {
+                    sp.machiningBoundary = *limit.centres;
                 }
                 tp = strategies::steepShallowFinish(part, sp, cutCtx);
             }
@@ -3746,6 +3812,9 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 if (boundary) {
                     cp.boundary = *boundary;
                 }
+                if (limit.centres) {
+                    cp.machiningBoundary = *limit.centres;
+                }
                 tp = strategies::contourFinish(part, cp, cutCtx);
             }
         } else {
@@ -3754,6 +3823,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             wp.bottomZ = hv.bottom.value_or(pb.min.z());
             if (limit.centres) {
                 wp.boundary = *limit.centres;
+                wp.machiningBoundary = *limit.centres;
             }
             if (onFaces) {
                 wp.topZ = hv.top.value_or(limit.surface.mesh.bounds().max.z());
@@ -4063,16 +4133,22 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             const bool lead = (m.feedClass == toolpath::FeedClass::LeadIn ||
                                m.feedClass == toolpath::FeedClass::LeadOut) &&
                               !cycle;
+            // (3D roughing's links at depth that cut nothing run at the link feed, #331; the
+            // others at the cutting feed.)
+            const bool link = m.feedClass == toolpath::FeedClass::Link && !cycle &&
+                              op.type == "zlevel_rough" && ctx.feeds.link <= 0.0;
             throw userError(fmt::format(
                 "the toolpath {} but the {} of the cutting preset '{}' of T{} is 0: set it in the "
                 "preset or in the operation's speeds and feeds",
                 plunge ? "plunges"
                 : ramp ? "ramps in"
                 : lead ? "leads on or off the cut"
+                : link ? "links from one cut to the next at depth"
                        : "cuts",
                 plunge ? "plunge feed"
                 : ramp ? "ramp feed"
                 : lead ? "lead feed"
+                : link ? "link feed"
                        : "feed rate",
                 preset->name, tool->number));
         }
@@ -4344,8 +4420,8 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
         inFrame.compensation != toolpath::Compensation::None ? tool->mill.diameter / 2.0 : 0.0;
     const sim::ToolShape shape = sim::ToolShape::fromTool(*tool, holder);
     std::vector<sim::FixtureBody> fixtures;
-    if (hasFixtures(setup)) {
-        fixtures = fixtureBodiesInWcs(doc, setup);
+    if (keepsClearOfChuck(doc, setup)) {
+        fixtures = keepClearBodiesInWcs(doc, setup);
     }
     std::vector<sim::FixtureBody> part;
     const ModelEntry* model = setup.modelId ? project.findModel(*setup.modelId) : nullptr;
@@ -5448,6 +5524,12 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             texts.push_back(&text);
         }
     }
+    // And the models' placements' (#345).
+    for (const ModelEntry& m : subset.models) {
+        for (const auto& [key, text] : m.formulas) {
+            texts.push_back(&text);
+        }
+    }
     std::set<std::string> others; // names no project variable has: a model's, or none's
     for (std::size_t next = 0; next < texts.size(); ++next) {
         std::vector<std::string> names;
@@ -5508,6 +5590,22 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // no other toolpath depends on it, so no other key changes with it.
     if (plansTravelOnTime(op)) {
         h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));
+    }
+    // The machine's own chuck, where generation keeps clear of it (#327): its size, its grip and
+    // the setup's offset along the spindle place it. Of this setup and of the setups whose cuts
+    // make its stock.
+    {
+        std::vector<const Setup*> held = sources;
+        held.push_back(&setup);
+        for (const Setup* s : held) {
+            if (const machine::Machine* m = machineHolding(doc, *s)) {
+                const machine::LatheLayout& l = *m->lathe;
+                h.update(fmt::format("chuck {} {:.9g} {:.9g} {:.9g} {:.9g} {:.9g}|",
+                                     s->id.toString(), l.workholdingMount, l.chuckDiameter,
+                                     l.chuckLength, l.chuckGrip,
+                                     s->placement ? s->placement->offset.z() : 0.0));
+            }
+        }
     }
     // The highest speed of the spindle a turning operation's Spindle limit is checked against
     // (#266): a toolpath kept from before is refused once the machine turns slower than it, and
