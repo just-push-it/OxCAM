@@ -1321,6 +1321,30 @@ void adoptLiveTool(Project& p, std::vector<std::string>* notes) {
     }
 }
 
+// 3D roughing feeds its links at depth at its cutting preset's Link feed (#331), which tool
+// libraries before version 7 (0.4.0) did not have: it reads as 0, and generating refuses a
+// toolpath that links at depth. Each 3D roughing operation it leaves at 0 is said once, at open
+// (#412), not after the wait for generating; nothing is set.
+void noteZeroLinkFeeds(const Project& p, std::vector<std::string>* notes) {
+    for (const Setup& s : p.setups) {
+        for (const Operation& op : s.operations) {
+            const tooling::Tool* tool =
+                op.type == "zlevel_rough" && op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+            const tooling::CuttingPreset* preset =
+                tool && op.presetId ? tool->findPreset(*op.presetId) : nullptr;
+            if (!preset || op.presetOverrides.appliedTo(*preset).linkFeed > 0.0) {
+                continue;
+            }
+            notes->push_back(fmt::format(
+                "Operation '{}' (setup '{}') links at depth at the Link feed, which earlier "
+                "versions did not have: that of the cutting preset '{}' of T{} is 0. Set it in "
+                "the preset or in the operation's speeds and feeds; until then the toolpath is "
+                "refused.",
+                op.name, s.name, preset->name, tool->number));
+        }
+    }
+}
+
 // The front clearing (`zlevel_fronts`) and medial-axis (`zlevel_medial`) roughing types were
 // trials beside `zlevel_rough`; the medial-axis method is `zlevel_rough` now (DL-0031). Their
 // operations become `zlevel_rough`, and the traced clearing's "clearing" choice (an
@@ -1711,6 +1735,10 @@ Json toJson(const Project& project) {
 }
 
 Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::string>* notes) {
+    // Saved before presets had a Link feed (tool library version 7, #331): noteZeroLinkFeeds.
+    const bool beforeLinkFeed = doc.is_object() && doc.contains("tools") &&
+                                doc.at("tools").is_object() &&
+                                doc.at("tools").value("version", 0) < 7;
     projectFormat().upgrade(doc, sourceName);
     projectSchema().validate(doc, sourceName);
     try {
@@ -1812,6 +1840,9 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         adoptOutlineSides(p);
         adoptBackBoreMethods(p);
         adoptLiveTool(p, notes);
+        if (beforeLinkFeed && notes) {
+            noteZeroLinkFeeds(p, notes);
+        }
         keepLinkedWorkholdings(p);
         return p;
     } catch (const Json::exception& e) {

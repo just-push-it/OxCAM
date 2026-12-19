@@ -7,6 +7,7 @@
 #pragma once
 
 #include <ocam/foundation/Cancel.hpp>
+#include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Progress.hpp>
 #include <ocam/geom2d/Region.hpp>
@@ -33,6 +34,16 @@ struct Feeds {
     double pull = 0.0;       ///< A bar pull, the chuck open (DL-0091).
     double spindle = 0.0;
     tooling::CoolantSet coolant = tooling::Coolant::Flood;
+};
+
+/// Thrown by 3D roughing (zLevelRough) as soon as it has linked at depth at a link feed of 0,
+/// before it computes the rest of the toolpath (#412): such a toolpath is refused (#331).
+/// Generating says which preset to set it in.
+class ZeroLinkFeed : public Error {
+public:
+    ZeroLinkFeed()
+        : Error(ErrorCode::InvalidArgument,
+                "the toolpath links from one cut to the next at depth but the link feed is 0") {}
 };
 
 /// The feeds of a cutting preset for the given tool, exactly as the preset gives them: the

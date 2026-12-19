@@ -722,6 +722,46 @@ TEST_CASE("3D roughing's links at depth feed at the link feed", "[document][gene
     CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("link feed"));
 }
 
+TEST_CASE("a 0.4.0 project's 3D roughing without a link feed is said at open and refused",
+          "[document][generate][feeds][legacy]") {
+    // opencam-0.1/sample_project.ocam with a 3D roughing operation, the others disabled, saved by
+    // the 0.4.0 CLI (tests/fixtures/opencam-0.4; never regenerate it): its preset has no link
+    // feed (#331), so 0.
+    const auto file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/opencam-0.4/sample_rough.ocam";
+    Document doc = Document::open(file);
+    // Said at open (#412), naming the operation and the preset, nothing set.
+    REQUIRE(doc.openNotes().size() == 1);
+    CHECK_THAT(doc.openNotes().front(),
+               ContainsSubstring("Operation '3D rough' (setup 'Setup 1')"));
+    CHECK_THAT(doc.openNotes().front(), ContainsSubstring("'Default' of T1 is 0"));
+    CHECK(doc.project().tools.tools.front().presets.front().linkFeed == 0.0);
+    // Generating refuses it, with the message the check after generating gives.
+    const Setup* owner = nullptr;
+    const Operation* op = nullptr;
+    for (const Setup& s : doc.project().setups) {
+        for (const Operation& o : s.operations) {
+            if (o.type == "zlevel_rough") {
+                owner = &s;
+                op = &o;
+            }
+        }
+    }
+    REQUIRE(op);
+    CancelToken cancel;
+    NullProgress progress;
+    CHECK_THROWS_WITH(generateToolpath(doc, *owner, *op, cancel, progress),
+                      "the toolpath links from one cut to the next at depth but the link feed of "
+                      "the cutting preset 'Default' of T1 is 0: set it in the preset or in the "
+                      "operation's speeds and feeds");
+    // Saved again, the file has the link feed (its 0): nothing to say.
+    const auto saved = std::filesystem::temp_directory_path() /
+                       fmt::format("oxcam-sample-rough-{}.ocam", Uuid::generate().toString());
+    doc.save(saved);
+    CHECK(Document::open(saved).openNotes().empty());
+    std::filesystem::remove(saved);
+}
+
 TEST_CASE("an operation's speed or feed of 0 saves, opens again and is refused, naming it",
           "[document][generate][feeds]") {
     // #368: the project file took no 0 for these overrides, so a project with one did not open.
