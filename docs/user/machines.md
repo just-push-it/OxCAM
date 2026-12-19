@@ -318,7 +318,7 @@ Rapids are not checked against **Max feed**.
 The rotary positions are checked against the **Min** and **Max** of each rotary axis that is not
 **Continuous**, as the post writes them: a wrapped toolpath that winds A through several turns
 reaches several turns' worth of degrees. Where the toolpath fits the limits when it starts a whole
-turn earlier or later, it starts there. With a lathe's live tool in polar interpolation, the
-check follows C as the control turns it along each feed and arc, not only where the program
-sets it. On a continuous axis nothing is refused; untick it and set the real limits if your
-rotary has stops, or a cable that stops it after a turn or two.
+turn earlier or later, it starts there. For a lathe's live tool in polar interpolation, the check
+also follows C as the control turns it along each feed and arc. On a continuous axis nothing is
+refused. If your rotary has stops, or a cable that stops it after a turn or two, untick it and set
+the real limits.
