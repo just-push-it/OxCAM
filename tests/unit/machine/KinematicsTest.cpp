@@ -398,9 +398,95 @@ TEST_CASE("polar interpolation checks the C the control turns, feeds and arcs to
     CHECK_THAT(turn.rotary->start.c, WithinAbs(0.0, 1e-12));
     const SolveResult back = solved(cOn(-370, 10), around(toolpath::MoveKind::ArcCW));
     CHECK(back.errors.empty());
+    // An arc in ZX or YZ moves the tool along a line in XY: C is furthest round where the arc is
+    // furthest along X or Y, between the ends of an arc of one segment. Here C reaches 45
+    // degrees halfway along and 44.9986 at the ends.
+    SolveOptions fine;
+    fine.tolerance = 0.0002;
+    const auto offPlane = [](toolpath::ArcPlane plane) {
+        toolpath::Toolpath tp;
+        tp.live = true;
+        tp.liveAxes = toolpath::LiveAxes::Polar;
+        toolpath::Move arc;
+        arc.kind = toolpath::MoveKind::ArcCCW;
+        arc.plane = plane;
+        arc.feedRate = 10.0;
+        // In the arc's plane, from 0.1 rad before to 0.1 rad after where it is furthest.
+        const double mid = plane == toolpath::ArcPlane::ZX ? -0.5 * kPi : 0.0;
+        const Vec3 centre =
+            plane == toolpath::ArcPlane::ZX ? Vec3(1.01, 1.0, 5.0) : Vec3(1.0, 0.99, 5.0);
+        const auto on = [&](double a) {
+            const Vec2 uv =
+                toolpath::planeCoords(centre, plane) + 0.01 * Vec2(std::cos(a), std::sin(a));
+            return toolpath::fromPlaneCoords(uv, toolpath::planeNormal(centre, plane), plane);
+        };
+        tp.start = on(mid - 0.1);
+        arc.center = centre;
+        arc.end = on(mid + 0.1);
+        tp.moves.push_back(arc);
+        return tp;
+    };
+    for (const toolpath::ArcPlane plane : {toolpath::ArcPlane::ZX, toolpath::ArcPlane::YZ}) {
+        const toolpath::Toolpath tp = offPlane(plane);
+        const SolveResult over = solve(cOn(-10, 44.999), tp, Transform3::Identity(), fine);
+        REQUIRE(over.errors.size() == 1);
+        CHECK_THAT(over.errors.front(), ContainsSubstring("move 1: C reaches") &&
+                                            ContainsSubstring("above the machine's C max 44.999°"));
+        CHECK(solve(cOn(-10, 45.001), tp, Transform3::Identity(), fine).errors.empty());
+    }
+
     // Less than a whole turn of C, either way round.
     CHECK_FALSE(solved(cOn(-10, 340), ccw).errors.empty());
     CHECK_FALSE(solved(cOn(-10, 340), around(toolpath::MoveKind::ArcCW)).errors.empty());
+}
+
+TEST_CASE("at a clear rapid the table takes the branch the next stretch fits (#328)",
+          "[machine][kinematics][rotary]") {
+    // A 30, C 100 and A -30, C -80 point the tool the same way. On C -10 to 120 only the first
+    // fits the cut after the rapid, though the second is the nearer from A 30, C 0.
+    Machine ac = testMachine(Kinematics::Mill5TableAC);
+    for (Axis& axis : ac.axes) {
+        if (axis.name == "A") {
+            axis = {"A", -120, 120, 0};
+        } else if (axis.name == "C") {
+            axis = {"C", -10, 120, 0};
+        }
+    }
+    REQUIRE(ac.validate().empty());
+    const auto at = [&](double a, double c) {
+        IndexAngles q;
+        q.a = degToRad(a);
+        q.c = degToRad(c);
+        return toolAxis(ac, q);
+    };
+    const Vec3 first = at(30, 0);
+    const Vec3 second = at(30, 100);
+    REQUIRE((at(-30, -80) - second).norm() < 1e-12);
+    toolpath::Toolpath tp;
+    tp.spindleSpeed = 100;
+    tp.start = Vec3(0, 0, 50);
+    const auto add = [&](toolpath::MoveKind kind, const Vec3& end, const Vec3& axis) {
+        toolpath::Move m;
+        m.kind = kind;
+        m.feedClass = kind == toolpath::MoveKind::Rapid ? toolpath::FeedClass::Rapid
+                                                        : toolpath::FeedClass::Cut;
+        m.end = end;
+        m.axis = axis;
+        m.feedRate = kind == toolpath::MoveKind::Rapid ? 0.0 : 10.0;
+        tp.moves.push_back(m);
+    };
+    add(toolpath::MoveKind::Rapid, Vec3(0, 0, 50), first);
+    add(toolpath::MoveKind::Rapid, Vec3(0, 0, 10), first);
+    add(toolpath::MoveKind::Linear, Vec3(5, 0, 0), first);
+    add(toolpath::MoveKind::Rapid, Vec3(5, 0, 50), first);
+    add(toolpath::MoveKind::Rapid, Vec3(5, 0, 50), second); // clear of the part
+    add(toolpath::MoveKind::Rapid, Vec3(5, 0, 10), second);
+    add(toolpath::MoveKind::Linear, Vec3(10, 0, 0), second);
+    const SolveResult r = solve(ac, tp, Transform3::Identity(), SolveOptions{});
+    CHECK(r.errors.empty());
+    REQUIRE(r.rotary);
+    CHECK_THAT(r.rotary->angles.back().a, WithinAbs(degToRad(30.0), 1e-9));
+    CHECK_THAT(r.rotary->angles.back().c, WithinAbs(degToRad(100.0), 1e-9));
 }
 
 TEST_CASE("a rotary axis within the limit check's tolerance of a limit is within it (#328)",

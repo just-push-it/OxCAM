@@ -297,6 +297,37 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
         best.angles.assign(axisInTable.size(), IndexAngles{});
         return best;
     }
+    const auto nearest = [](const std::vector<IndexAngles>& sols, const IndexAngles& from) {
+        return *std::min_element(sols.begin(), sols.end(),
+                                 [&](const IndexAngles& x, const IndexAngles& y) {
+                                     return jointStep(from, x) < jointStep(from, y);
+                                 });
+    };
+    // At a clear rapid: whole turns back towards zero, the tool axis unchanged.
+    const auto unwound = [&](IndexAngles q) {
+        double& c = rotating(q, machine.kinematics);
+        c = std::remainder(c, 2.0 * kPi);
+        return q;
+    };
+    // Whether the stretch from move k, at `at`, up to the next clear rapid reaches every tool axis
+    // and fits the rotating axis's limits by whole turns.
+    const auto stretchFits = [&](std::size_t k, const IndexAngles& at) {
+        double lo = rotating(at, machine.kinematics);
+        double hi = lo;
+        IndexAngles p = at;
+        for (std::size_t j = k + 1; j < axisInTable.size() && !(j < unwind.size() && unwind[j]);
+             ++j) {
+            const std::vector<IndexAngles> sols =
+                solutionsWithin(machine, axisInTable[j], &p, kEndless);
+            if (sols.empty()) {
+                return false;
+            }
+            p = nearest(sols, p);
+            lo = std::min(lo, rotating(p, machine.kinematics));
+            hi = std::max(hi, rotating(p, machine.kinematics));
+        }
+        return turnsWithin(lo, hi, rot).has_value();
+    };
     double bestTravel = std::numeric_limits<double>::infinity();
     bool bestFits = false;
     bool first = true;
@@ -317,19 +348,25 @@ RotaryPlan planRotary(const Machine& machine, const std::vector<Vec3>& axisInTab
                 plan.angles.push_back(prev);
                 continue;
             }
-            IndexAngles next = *std::min_element(sols.begin(), sols.end(),
-                                                 [&](const IndexAngles& x, const IndexAngles& y) {
-                                                     return jointStep(prev, x) < jointStep(prev, y);
-                                                 });
+            IndexAngles next;
             if (k < unwind.size() && unwind[k]) {
-                // Clear of the part: whole turns back towards zero, the tool axis unchanged.
-                double& c = rotating(next, machine.kinematics);
-                while (c > kPi + 1e-9) {
-                    c -= 2.0 * kPi;
+                // Clear of the part the table may change branch and turn whole turns back: the
+                // nearest branch of those after which the stretch up to the next clear rapid fits
+                // the rotating axis's limits by whole turns, else the nearest (#328).
+                bool chosen = false;
+                bool chosenFits = false;
+                for (IndexAngles sol : sols) {
+                    sol = unwound(sol);
+                    const bool solFits = stretchFits(k, sol);
+                    if (!chosen || (solFits && !chosenFits) ||
+                        (solFits == chosenFits && jointStep(prev, sol) < jointStep(prev, next))) {
+                        next = sol;
+                        chosen = true;
+                        chosenFits = solFits;
+                    }
                 }
-                while (c < -kPi - 1e-9) {
-                    c += 2.0 * kPi;
-                }
+            } else {
+                next = nearest(sols, prev);
             }
             plan.angles.push_back(next);
             prev = next;
@@ -548,38 +585,43 @@ SolveResult solveLiveWrap(const Machine& machine, const toolpath::Toolpath& path
     return result;
 }
 
-/// The points of an arc along which to follow C (polar interpolation, #328): its samples and, on
-/// an arc in XY whose circle leaves out the spindle's axis, the points where C turns back (where
-/// the line from the axis touches the circle) that lie on the arc, in order along it.
+/// The points of an arc along which to follow C (polar interpolation, #328): its samples and,
+/// in order along it, the points between them where C can turn back. In any plane, where the arc
+/// is furthest along X or Y (a quarter turn of its own), which is where C turns back on an arc in
+/// ZX or YZ: there the tool moves along a line in XY. In XY, also where the line from the
+/// spindle's axis touches a circle that leaves the axis out.
 std::vector<Vec3> polarArcPoints(const Vec3& from, const toolpath::Move& arc, double tolerance) {
     const std::vector<Vec3> samples = toolpath::sampleArc(from, arc, tolerance);
-    if (arc.plane != toolpath::ArcPlane::XY || samples.size() < 2) {
-        return samples;
-    }
-    const Vec2 c = arc.center.head<2>();
-    const Vec2 s = from.head<2>() - c;
+    const Vec2 c = toolpath::planeCoords(arc.center, arc.plane);
+    const Vec2 s = toolpath::planeCoords(from, arc.plane) - c;
     const double r = s.norm();
-    const double d = c.norm();
     const double sweep = toolpath::arcSweep(from, arc);
-    if (!(d > r) || r < 1e-12 || std::abs(sweep) < 1e-12) {
+    if (samples.size() < 2 || r < 1e-12 || std::abs(sweep) < 1e-12) {
         return samples;
     }
-    // Positions along the arc, 0 to 1: the samples evenly, then the turning points.
+    const double a0 = std::atan2(s.y(), s.x());
+    std::vector<double> turnsBack{0.0, 0.5 * kPi, kPi, 1.5 * kPi};
+    if (arc.plane == toolpath::ArcPlane::XY && c.norm() > r) {
+        const double towards = std::atan2(-c.y(), -c.x()); // from the centre to the axis
+        const double half = std::acos(r / c.norm());
+        turnsBack.push_back(towards + half);
+        turnsBack.push_back(towards - half);
+    }
+    // Positions along the arc, 0 to 1: the samples evenly, then the points where C turns back.
     std::vector<std::pair<double, Vec3>> along;
     for (std::size_t i = 0; i < samples.size(); ++i) {
         along.emplace_back(static_cast<double>(i) / static_cast<double>(samples.size() - 1),
                            samples[i]);
     }
-    const double a0 = std::atan2(s.y(), s.x());
-    const double towards = std::atan2(-c.y(), -c.x()); // from the centre to the axis
-    const double half = std::acos(r / d);
-    for (const double a : {towards + half, towards - half}) {
+    const double n0 = toolpath::planeNormal(from, arc.plane);
+    const double n1 = toolpath::planeNormal(arc.end, arc.plane);
+    for (const double a : turnsBack) {
         double turn = sweep > 0.0 ? a - a0 : a0 - a;
         turn -= 2.0 * kPi * std::floor(turn / (2.0 * kPi));
         if (turn <= std::abs(sweep)) {
             const double t = turn / std::abs(sweep);
-            const double z = from.z() + (arc.end.z() - from.z()) * t;
-            along.emplace_back(t, Vec3(c.x() + r * std::cos(a), c.y() + r * std::sin(a), z));
+            along.emplace_back(t, toolpath::fromPlaneCoords(c + r * Vec2(std::cos(a), std::sin(a)),
+                                                            n0 + (n1 - n0) * t, arc.plane));
         }
     }
     std::stable_sort(along.begin(), along.end(),
