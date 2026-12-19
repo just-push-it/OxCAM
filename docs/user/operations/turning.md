@@ -76,9 +76,9 @@ How the spindle turns is set on the **Cutting** tab, under the cutting speed:
 
 | Parameter | Default | What it does |
 | --- | --- | --- |
-| **Constant surface speed** | On | G96: the spindle holds the preset's cutting speed as the diameter changes. Off: G97 at the **Spindle speed (rpm)** you set. Not on **Thread**. |
-| **Spindle limit (rpm)** | 3000 | Shown with constant surface speed on: the highest speed the spindle reaches as the tool nears the axis. |
-| **Spindle speed (rpm)** | 0 | Shown with constant surface speed off, and always on **Thread**: the speed the spindle turns at, exactly as set. 0 refuses to generate. |
+| **Constant surface speed** | On | G96: the spindle holds the preset's cutting speed as the diameter changes. Off: G97 at the **Spindle speed** you set. Not on **Thread**. |
+| **Spindle limit** | 3000 | Shown with constant surface speed on: the highest speed the spindle reaches as the tool nears the axis. |
+| **Spindle speed** | 0 | Shown with constant surface speed off, and always on **Thread**: the speed the spindle turns at, exactly as set. 0 refuses to generate. |
 
 With constant surface speed the spindle starts at the cutting speed on the stock's diameter: 200
 m/min on a Ø50 mm bar is 1273 rpm. With it off, the **Cutting speed** field shows what the spindle
@@ -123,7 +123,7 @@ not face: material in front of the part's front face is left to a **Face** opera
 | **Z back** | 0 mm | With **Between two Z**: where the range ends, towards the chuck. It must be behind **Z front**. |
 | **Stock to leave** | 0.3 mm | Left on the profile for the finishing operation. |
 | **Pull-off** | 0.5 mm | How far the tool pulls off at 45° after each pass. |
-| **Run past the part's back end** | 0 mm | How far beyond the part's back end the passes may run. |
+| **Past back end** | 0 mm | How far beyond the part's back end the passes may run. |
 | **Profile pass** | On | A last pass along the allowance that takes off the steps the level passes left. |
 
 A Z range that holds none of the part is refused. So is one with stock standing next to it where
@@ -142,7 +142,7 @@ One pass along the profile, from the front back, outside or in a bore.
 | **Direction** | Towards the chuck | As for roughing. |
 | **Z range** | Whole profile | As for roughing, with **Z front** and **Z back** (both default 0 mm). |
 | **Stock to leave** | 0 mm | Left on the profile. Negative cuts under it. |
-| **Run past the part's back end** | 0 mm | How far beyond the part's back end the pass may run. |
+| **Past back end** | 0 mm | How far beyond the part's back end the pass may run. |
 
 With **In control (G41/G42)**, the control needs the tool's nose radius and tip orientation on its
 offset page, and the tool's **Orientation** in OxCAM must be the one the cut needs: generation
@@ -167,7 +167,7 @@ side gives an empty toolpath and a warning.
 ## Thread
 
 Single-point threading, in passes that get shallower as they go deeper, then spring passes at full
-depth. Threading always turns at a constant rpm: set **Spindle speed (rpm)** on the **Cutting**
+depth. Threading always turns at a constant rpm: set **Spindle speed** on the **Cutting**
 tab. The feed is the lead (pitch times starts) per revolution.
 
 | Parameter | Default | What it does |
@@ -196,13 +196,13 @@ the back face.
 
 | Parameter | Default | What it does |
 | --- | --- | --- |
-| **Behind the part's back face** | 0 mm | Moves the cut this far behind the back face, for a facing allowance on the next part. |
+| **Behind back face** | 0 mm | Moves the cut this far behind the back face, for a facing allowance on the next part. |
 | **End radius** | -0.5 mm | Radius where the cut ends. Below 0 goes past the centreline, so the part comes off. |
 | **Peck depth** | 0 mm | Depth of each peck; 0 is one plunge. |
-| **End feed over the last** | 2 mm | The last radial distance runs at the **Part-off end feed**, as the part comes off. 0 runs the feed per revolution all the way. |
+| **End feed distance** | 2 mm | The last radial distance runs at the **Part-off end feed**, as the part comes off. 0 runs the feed per revolution all the way. |
 
 The **Part-off end feed** is in the cutting preset and on the operation's **Cutting** tab. With
-**End feed over the last** above 0 and a part-off end feed of 0, the operation refuses.
+**End feed distance** above 0 and a part-off end feed of 0, the operation refuses.
 
 ## Bar pull
 
@@ -241,7 +241,7 @@ to, or says what is missing.
 | **Z2 feed** | 0 | Z2's feed over the last stretch onto the part. 0 refuses. |
 | **Spindles** | Synchronised | **Synchronised**, **Synchronised, at an angle** (for a part that is not round), or **Both stopped**. |
 | **Angle** | 0° | With **Synchronised, at an angle**: the sub-spindle's angle to the main spindle. |
-| **Speed (rpm)** | 0 | The spindles' speed while the part is taken, when synchronised. 0 refuses, and so does a speed outside either spindle's range on the machine. |
+| **Spindle speed** | 0 | The spindles' speed while the part is taken, when synchronised. 0 refuses, and so does a speed outside either spindle's range on the machine. |
 | **Then** | Part off | **Part off: a part-off follows, both spindles holding the part**: a part-off operation after this one in the setup cuts the part off the bar. **Open the main chuck: the part is already free**: for a part that is not on a bar. |
 | **Dwell** | 0 s | Pause after the sub-spindle's chuck closes. |
 
@@ -269,7 +269,7 @@ clamp in the jaws while they are bored. See
 Outside passes stop clear of the chuck and the jaws, by the setup's fixture clearance. When the
 part reaches behind that, the passes stop short and generation warns: the part behind is not
 turned. A move that would still reach the chuck refuses the toolpath. Grip the bar shorter, or
-limit the operation with **Run past the part's back end** or a **Z range**.
+limit the operation with **Past back end** or a **Z range**.
 
 ## Holes on a lathe
 

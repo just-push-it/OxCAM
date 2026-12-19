@@ -8,6 +8,7 @@
 #include "FoldSection.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibrary.hpp"
+#include "OperationGroups.hpp"
 #include "ParamEditors.hpp"
 #include "PostChoices.hpp"
 #include "PostLibrary.hpp"
@@ -50,6 +51,8 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <functional>
+#include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -378,7 +381,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                 store(&document::PresetOverrides::partOffEndFeed, preset.partOffEndFeed, v);
             });
             end->setToolTip(tr("Feed per revolution over the end of the cut, as the part comes "
-                               "off; \"End feed over the last\" sets over how much"));
+                               "off; \"End feed distance\" sets over how much"));
             formulaOf(end, &document::PresetOverrides::partOffEndFeed, "part_off_end_feed");
             form->addRow(tr("Part-off end feed"), end);
         }
@@ -398,32 +401,6 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         }
     }
 
-    if (!drilling) {
-        // The step down and stepover of every strategy are the preset's depths of cut.
-        auto addLength = [&](const QString& label, const QString& tip,
-                             std::optional<double> document::PresetOverrides::*field,
-                             double presetValue, const char* key) {
-            auto* s = new LengthSpinBox((po.*field).value_or(presetValue), unit_, 0.0);
-            s->setToolTip(tip);
-            formulaOf(s, field, key);
-            connect(s, &LengthSpinBox::mmChanged, this,
-                    [store, field, presetValue](double v) { store(field, presetValue, v); });
-            form->addRow(label, s);
-        };
-        // The 2D operations show their step down under "Multiple step downs", only when it is on.
-        const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
-        if (!info || !info->find(strategies::kMultipleStepDownsKey)) {
-            addLength(turning ? tr("Depth of cut (ap)") : tr("Axial depth (ap)"),
-                      tr("The step down: the depth of each level or pass, from the tool's "
-                         "cutting preset"),
-                      &document::PresetOverrides::axialDepth, preset.axialDepth, "axial_depth");
-        }
-        if (!turning) {
-            addLength(tr("Radial depth (ae)"),
-                      tr("The stepover: the width of each pass, from the tool's cutting preset"),
-                      &document::PresetOverrides::radialDepth, preset.radialDepth, "radial_depth");
-        }
-    }
     if (!turning && !drilling) {
         // Plunges into material feed at their own rate.
         auto* plunge = spin(effective.plungeFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
@@ -451,6 +428,33 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             store(&document::PresetOverrides::leadFeed, preset.leadFeed, v / factor);
         });
         form->addRow(tr("Lead feed rate"), lead);
+    }
+    if (!drilling) {
+        // The step down and stepover of every strategy are the preset's depths of cut, after
+        // the feeds (#372).
+        auto addLength = [&](const QString& label, const QString& tip,
+                             std::optional<double> document::PresetOverrides::*field,
+                             double presetValue, const char* key) {
+            auto* s = operationLength((po.*field).value_or(presetValue), unit_, 0.0);
+            s->setToolTip(tip);
+            formulaOf(s, field, key);
+            connect(s, &LengthSpinBox::mmChanged, this,
+                    [store, field, presetValue](double v) { store(field, presetValue, v); });
+            form->addRow(label, s);
+        };
+        // The 2D operations show their step down under "Multiple step downs", only when it is on.
+        const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+        if (!info || !info->find(strategies::kMultipleStepDownsKey)) {
+            addLength(turning ? tr("Depth of cut (ap)") : tr("Axial depth (ap)"),
+                      tr("The step down: the depth of each level or pass, from the tool's "
+                         "cutting preset"),
+                      &document::PresetOverrides::axialDepth, preset.axialDepth, "axial_depth");
+        }
+        if (!turning) {
+            addLength(tr("Radial depth (ae)"),
+                      tr("The stepover: the width of each pass, from the tool's cutting preset"),
+                      &document::PresetOverrides::radialDepth, preset.radialDepth, "radial_depth");
+        }
     }
 
     // The coolant (DL-0116): one of the machine's options, a group shown by its name. A coolant
@@ -1020,6 +1024,16 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
         return row;
     };
 
+    // Rows that go under headings (#372), placed once they are all made: the Settings tab's in
+    // the operation's groups (settingsGroups), the Heights tab's collision rows in their own.
+    struct HeldRow {
+        std::string key;
+        QString label;
+        QWidget* editor = nullptr;
+    };
+    std::vector<HeldRow> settingsRows;
+    std::vector<HeldRow> collisionRows;
+
     // Strategy parameters, generated from the strategy's parameter descriptors: those that
     // matter with the others' values (a ramp angle only for ramp entries, say), on the tab they
     // belong to (a hole cycle with the speeds and feeds, a breakthrough with the heights).
@@ -1066,6 +1080,10 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             if (tab == cutting && spindleRow >= 0 &&
                 (key == "css" || key == "max_rpm" || key == "spindle_rpm")) {
                 cutting->insertRow(spindleRow++, trStrategy(def.label), editor);
+            } else if (tab == settings) {
+                settingsRows.push_back({key, trStrategy(def.label), editor});
+            } else if (tab == heights && isCollisionParam(key)) {
+                collisionRows.push_back({key, trStrategy(def.label), editor});
             } else {
                 tab->addRow(trStrategy(def.label), editor);
             }
@@ -1096,14 +1114,71 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 });
                 geometry->addRow(tr("Sketch"), choose);
             }
-            if (key == strategies::kMultipleStepDownsKey &&
-                strategies::ParamReader(*info, op.parameters).flag(key)) {
-                buildStepDown(settings, op, selectedTool);
-            }
         }
     }
     buildHeightProblems(heights, op, setup);
     buildLimits(heights, op, setup);
+    if (!collisionRows.empty()) {
+        QFormLayout* group = addFoldGroup(heights, QStringLiteral("collisions"), tr("Collisions"));
+        for (const HeldRow& row : collisionRows) {
+            group->addRow(row.label, row.editor);
+        }
+    }
+    // The Settings tab: a lathe's live tool axes first, then the operation's groups in order,
+    // then what no group names, in the strategy's order. Multiple step downs brings its Step down
+    // under it while it is on.
+    {
+        std::vector<bool> placed(settingsRows.size(), false);
+        const bool stepDowns =
+            info && info->find(strategies::kMultipleStepDownsKey) &&
+            strategies::ParamReader(*info, op.parameters).flag(strategies::kMultipleStepDownsKey);
+        const auto place = [&](std::size_t i, QFormLayout* into) {
+            into->addRow(settingsRows[i].label, settingsRows[i].editor);
+            placed[i] = true;
+            if (stepDowns && settingsRows[i].key == strategies::kMultipleStepDownsKey) {
+                buildStepDown(into, op, selectedTool);
+            }
+        };
+        const auto find = [&](std::string_view key) -> std::optional<std::size_t> {
+            for (std::size_t i = 0; i < settingsRows.size(); ++i) {
+                if (!placed[i] && settingsRows[i].key == key) {
+                    return i;
+                }
+            }
+            return std::nullopt;
+        };
+        for (const std::string_view key : {"live_axes", "live_c"}) {
+            if (const auto i = find(key)) {
+                place(*i, settings);
+            }
+        }
+        for (const SettingsGroup& group : settingsGroups(op.type)) {
+            std::vector<std::size_t> rows;
+            for (const std::string_view key : group.keys) {
+                if (const auto i = find(key)) {
+                    rows.push_back(*i);
+                }
+            }
+            if (rows.empty()) {
+                continue; // nothing of it applies now
+            }
+            QFormLayout* into =
+                group.id.empty()
+                    ? settings
+                    : addFoldGroup(
+                          settings,
+                          QString::fromLatin1(group.id.data(), static_cast<int>(group.id.size())),
+                          tr(group.title));
+            for (const std::size_t i : rows) {
+                place(i, into);
+            }
+        }
+        for (std::size_t i = 0; i < settingsRows.size(); ++i) {
+            if (!placed[i]) {
+                place(i, settings);
+            }
+        }
+    }
     buildPostOptions(settings, op, setup);
     if (tabs_) {
         // The limits' rings and the heights' planes show with the Heights tab (#195).
@@ -1123,7 +1198,7 @@ void PropertyPanel::buildStepDown(QFormLayout* form, const document::Operation& 
         return;
     }
     const double presetValue = preset->axialDepth;
-    auto* s = new LengthSpinBox(op.presetOverrides.axialDepth.value_or(presetValue), unit_, 0.0);
+    auto* s = operationLength(op.presetOverrides.axialDepth.value_or(presetValue), unit_, 0.0);
     s->setObjectName(QStringLiteral("param_step_down"));
     s->setToolTip(tr("Depth of each level, from the cutting preset's axial depth (ap) until "
                      "changed here for this operation"));

@@ -492,7 +492,7 @@ StrategyInfo edgeBreakStrategy() {
     s.params.push_back(length("gouge_tolerance", "Gouge tolerance", 0.01, 0.0, 1.0,
                               "How far the tool may reach into the part beyond the break before "
                               "an edge is skipped"));
-    s.params.push_back(length("point_spacing", "Point spacing", 0.5, 0.01, 10.0,
+    s.params.push_back(length("point_spacing", "Sample spacing", 0.5, 0.01, 10.0,
                               "Largest distance between the points along each edge"));
     return s;
 }

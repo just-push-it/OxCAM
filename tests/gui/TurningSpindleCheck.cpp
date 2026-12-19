@@ -53,8 +53,8 @@ void settle() {
 
 const QString kVc = QStringLiteral("Cutting speed=cuttingSpeed");
 const QString kCss = QStringLiteral("Constant surface speed=param_css");
-const QString kLimit = QStringLiteral("Spindle limit (rpm)=param_max_rpm");
-const QString kRpm = QStringLiteral("Spindle speed (rpm)=param_spindle_rpm");
+const QString kLimit = QStringLiteral("Spindle limit=param_max_rpm");
+const QString kRpm = QStringLiteral("Spindle speed=param_spindle_rpm");
 const QString kVcAtRpm = QStringLiteral("Cutting speed=turningCuttingSpeed");
 constexpr double kPi = 3.14159265358979323846;
 

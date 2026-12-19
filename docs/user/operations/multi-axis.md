@@ -51,7 +51,7 @@ operation has no toolpath.
 | --- | --- | --- |
 | **Radial stock to leave** | 0 mm | Material left on the walls. |
 | **Axial stock to leave** | 0 mm | Material left on the floors, radially. |
-| **Height map resolution** | 0 (from the tool) | Spacing of the radial height map of the part. At 0, a quarter of the tool radius, between 0.05 and 0.5 mm. |
+| **Surface resolution** | 0 (from the tool) | Spacing of the radial height map of the part. At 0, a quarter of the tool radius, between 0.05 and 0.5 mm. |
 | **Entry** | **Ramp along path** | **Ramp along path**, **Helix (circular)** or **Plunge**. Plunge needs a centre-cutting tool or a pre-drilled hole. |
 | **Ramp angle** | The preset's ramp angle, else 3° | Shown with Ramp and Helix. |
 | **Direction** | **Climb** | **Climb** or **Conventional**. |
@@ -76,7 +76,7 @@ The tool cuts in levels from the stock down, the preset's ap apart.
 | **Depth** | 0 mm | How far below the edges or floor the tool goes. 0: to them. Up to 100 mm. |
 | **Radial stock to leave** | 0 mm | Material left on the walls. Negative down to -1 mm. |
 | **Axial stock to leave** | 0 mm | Material left on the floor, radially. |
-| **Entry** | **Plunge** | **Plunge** comes down beside the wall at the start of the lead arc, where there is one. **Ramp along the path** ramps forth and back along the start of the path, with no lead-in. |
+| **Entry** | **Plunge** | **Plunge** comes down beside the wall at the start of the lead arc, where there is one. **Ramp along path** ramps forth and back along the start of the path, with no lead-in. |
 | **Ramp angle** | The preset's ramp angle, else 3° | Shown with Ramp. |
 | **Lead radius** | Half the tool diameter | Arcs onto and off a wall beside the path. There are none on the line or in a slot the tool's width. 0: straight on. |
 | **Lead line length** | 0 mm | Straight approach before the lead arc. |
@@ -295,7 +295,7 @@ faces only.
 | **Stock to leave** | 0 mm | Material left on the walls. Negative down to -1 mm. |
 | **Ruling tolerance** | 0.01 mm | How far a wall may stray from straight rulings, and the side of the tool from a twisted wall between the ends of its rulings. Walls beyond it are refused. |
 | **Largest tilt from Z** | 60° | Walls whose rulings lean further than this from the Z axis are refused. |
-| **Lead distance** | 2 mm | The tool comes down its axis this far off the wall, along the wall's normal, then leads onto the wall and off it again at the lead feed. |
+| **Lead line length** | 2 mm | The tool comes down its axis this far off the wall, along the wall's normal, then leads onto the wall and off it again at the lead feed. |
 | **Direction** | **Climb** | **Climb** or **Conventional**. |
 | **Shank clearance** | 0.2 mm | Gap the flutes and shank must keep from the part. Positions that come closer are reported. |
 
