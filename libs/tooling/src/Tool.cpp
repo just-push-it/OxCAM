@@ -31,7 +31,7 @@ constexpr std::array<TypeInfo, 23> kTypes{{
     {ToolType::Engraver, "engraver", "Engraver"},
     {ToolType::Drill, "drill", "Drill"},
     {ToolType::SpotDrill, "spot_drill", "Spot drill"},
-    {ToolType::CenterDrill, "center_drill", "Center drill"},
+    {ToolType::CenterDrill, "center_drill", "Centre drill"},
     {ToolType::Reamer, "reamer", "Reamer"},
     {ToolType::BoringBar, "boring_bar", "Boring bar"},
     {ToolType::Tap, "tap", "Tap"},
