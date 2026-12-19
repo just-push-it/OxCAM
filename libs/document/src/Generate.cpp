@@ -511,24 +511,31 @@ constexpr const char* kNoStockForBoundary =
 /// centre may go. None (`centres` unset) means everywhere.
 struct MachiningBoundary {
     std::optional<geom2d::Regions> centres;
+    /// Use contact point (DL-0129), finishing: where the tool's contact with the part may be
+    /// (the boundary moved by its offset); `centres` then holds every centre whose contact can
+    /// be there. Unset: off, or held by the flat bottom (`centres`).
+    std::optional<geom2d::Regions> contacts;
     std::string kind; ///< The parameter's value ("none", "faces", ...).
     /// The selected faces, while the boundary is theirs (their heights bound finishing).
     SelectedSurface surface;
 };
 
 /// The machining boundary of `op` from its parameters, for a tool of radius `r` over `part` (in
-/// the operation's frame).
+/// the operation's frame). With Use contact point (DL-0129) an operation that cuts with the
+/// tool's flat bottom (`flatBottom`: roughing, flat finishing) keeps the edge of that flat
+/// bottom, `flatRadius` from the axis, inside; the others the point where the tool touches.
 MachiningBoundary machiningBoundary(const Document& doc, const Setup& setup, const Operation& op,
                                     const strategies::ParamReader& reader, const geom3d::Mesh& part,
-                                    double r, double tol) {
+                                    double r, double flatRadius, bool flatBottom, double tol) {
     MachiningBoundary out;
     out.kind = reader.choice(strategies::kBoundaryKey);
     geom2d::Regions shape;
     if (out.kind == "none") {
         return out;
     }
+    const bool contact = reader.flag(strategies::kBoundaryContactKey);
     if (const auto it = op.parameters.find(std::string(strategies::kBoundaryToolKey));
-        it != op.parameters.end() && *it == Json(kNoContainment)) {
+        !contact && it != op.parameters.end() && *it == Json(kNoContainment)) {
         throw userError("choose the machining boundary's Containment (on the Geometry tab): the "
                         "operation machined outside its boundary, which is no longer offered");
     }
@@ -561,16 +568,29 @@ MachiningBoundary machiningBoundary(const Document& doc, const Setup& setup, con
         const geom3d::Aabb3 b = part.bounds();
         shape = {{geom2d::Polyline::rectangle(b.min.head<2>(), b.max.head<2>()), {}}};
     }
+    const geom2d::ClipOptions clip{tol};
+    const double offset = reader.number(strategies::kBoundaryOffsetKey);
+    if (contact) {
+        if (flatBottom) {
+            const double grow = offset - flatRadius;
+            out.centres = grow == 0.0 ? shape : geom2d::offset(shape, grow, clip);
+        } else {
+            // The tool touches within its radius of its axis.
+            out.contacts = offset == 0.0 ? shape : geom2d::offset(shape, offset, clip);
+            out.centres = geom2d::offset(shape, offset + r + tol, clip);
+        }
+        return out;
+    }
     // The tool's edge just past the boundary takes a little more than its radius, so all of the
     // boundary is reached (the selected faces' containment before boundaries had it).
     const std::string tool = reader.choice(strategies::kBoundaryToolKey);
-    double grow = reader.number(strategies::kBoundaryOffsetKey);
+    double grow = offset;
     if (tool == "inside") {
         grow -= r;
     } else if (tool == "outside") {
         grow += r + std::max(0.05, 0.05 * r);
     }
-    out.centres = grow == 0.0 ? shape : geom2d::offset(shape, grow, geom2d::ClipOptions{tol});
+    out.centres = grow == 0.0 ? shape : geom2d::offset(shape, grow, clip);
     return out;
 }
 
@@ -3672,8 +3692,13 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         const bool rest = restStock.has_value();
         const double r = tool->mill.diameter / 2.0;
         const geom2d::ClipOptions clip{ctx.chordTolerance};
-        const MachiningBoundary limit =
-            machiningBoundary(doc, setup, op, reader, part, r, ctx.chordTolerance);
+        const bool flatBottom = op.type == "zlevel_rough" || op.type == "flat3d";
+        const MachiningBoundary limit = machiningBoundary(
+            doc, setup, op, reader, part, r,
+            reader.flag(strategies::kBoundaryContactKey) ? strategies::Cutter(*tool).flatRadius()
+                                                         : 0.0,
+            flatBottom, ctx.chordTolerance);
+        const geom2d::Regions contacts = limit.contacts.value_or(geom2d::Regions{});
         const bool onFaces = !limit.surface.mesh.isEmpty();
         // Rest: where the in-process stock stands above the part, reached by the tool.
         const auto remaining = [&](double reach) {
@@ -3720,6 +3745,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 pp.boundary =
                     rest ? geom2d::intersect(pp.boundary, *limit.centres, clip) : *limit.centres;
                 pp.machiningBoundary = *limit.centres;
+                pp.contactBoundary = contacts;
             }
             if ((rest || limit.centres) && pp.boundary.empty()) {
                 tp = strategies::beginToolpath(cutCtx, "parallel3d", pb.center().head<2>());
@@ -3782,6 +3808,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 }
                 if (limit.centres) {
                     pp.machiningBoundary = *limit.centres;
+                    pp.contactBoundary = contacts;
                 }
                 tp = strategies::pencilFinish(part, pp, cutCtx);
             } else {
@@ -3794,6 +3821,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 }
                 if (limit.centres) {
                     sp.machiningBoundary = *limit.centres;
+                    sp.contactBoundary = contacts;
                 }
                 tp = strategies::steepShallowFinish(part, sp, cutCtx);
             }
@@ -3823,6 +3851,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 }
                 if (limit.centres) {
                     cp.machiningBoundary = *limit.centres;
+                    cp.contactBoundary = contacts;
                 }
                 tp = strategies::contourFinish(part, cp, cutCtx);
             }
@@ -3833,6 +3862,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             if (limit.centres) {
                 wp.boundary = *limit.centres;
                 wp.machiningBoundary = *limit.centres;
+                wp.contactBoundary = contacts;
             }
             if (onFaces) {
                 wp.topZ = hv.top.value_or(limit.surface.mesh.bounds().max.z());

@@ -89,12 +89,13 @@ to machine, a loop inside it is a hole that is left alone, a loop inside that ho
 that is machined again, and so on. Two contours side by side are two areas, and both are
 machined. Loops that touch or cross are refused, and the message says where.
 
-With any boundary but **None**, two more fields appear:
+With any boundary but **None**, more fields appear:
 
 | Field | Default | What it does |
 | --- | --- | --- |
+| **Use contact point** | Off | Holds the boundary where the tool touches the part instead of the tool itself. On a slope a ball or bull nose touches uphill of its centre, so the passes stop where the cut reaches the line. **Containment** is then hidden. 3D roughing and flat area finishing keep the tool's flat bottom inside the boundary. |
 | **Containment** | **Tool outside** | **Tool inside** keeps the whole tool inside the area: inside its outer loop and outside its holes. **Tool centred** keeps the tool's centre inside. **Tool outside** lets the tool's edge reach just past, so all of the area gets cut. |
-| **Boundary offset** | 0 mm | Moves the boundary out (positive) or in (negative) before the containment is applied. A positive offset grows the area and shrinks its holes. |
+| **Boundary offset** | 0 mm | Moves the boundary out (positive) or in (negative) before the containment or the contact point is applied. A positive offset grows the area and shrinks its holes. |
 
 A project from before this change whose operation machined outside its boundary opens with a
 note about that operation. Machining outside a boundary is no longer offered, so that operation

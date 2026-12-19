@@ -15,6 +15,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   would leave the machining boundary". Parallel passes run from edge to edge of their boundary,
   so inside one they now have no leads. A parallel pass also links to the next one along the
   surface only where the link stays inside the boundary
+- **Machining boundary: Use contact point** (#373). A new checkbox under the machining boundary
+  holds the boundary where the tool touches the part, not at the tool. On a slope a ball or bull
+  nose touches uphill of its centre, so parallel, waterline, 3D contour, pencil and steep and
+  shallow finishing now stop where the cut itself reaches the boundary. 3D roughing and flat area
+  finishing keep the tool's flat bottom inside. While it is on, Containment does not apply
 - **Machining boundaries stack** (#373). Several selected contours, or a sketch with several
   profiles, now nest: each outermost loop is an area to machine, a loop inside it is a hole, and a
   loop inside that hole is an island machined again. Separate contours are separate areas, and

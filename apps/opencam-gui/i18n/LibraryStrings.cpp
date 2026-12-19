@@ -288,6 +288,7 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Part silhouette"),
     QT_TRANSLATE_NOOP("Strategies", "Part bounding box"),
     QT_TRANSLATE_NOOP("Strategies", "Stock bounding box"),
+    QT_TRANSLATE_NOOP("Strategies", "Use contact point"),
     QT_TRANSLATE_NOOP("Strategies", "Containment"),
     QT_TRANSLATE_NOOP("Strategies", "Tool inside"),
     QT_TRANSLATE_NOOP("Strategies", "Tool centred"),

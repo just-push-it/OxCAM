@@ -16,6 +16,10 @@
 #include <functional>
 #include <vector>
 
+namespace ocam::strategies {
+class DropCutter;
+}
+
 namespace ocam::strategies::detail {
 
 /// One end of a cut, for its leads.
@@ -114,6 +118,40 @@ public:
 private:
     geom2d::Regions grown_;
     double tolerance_ = 0.0;
+};
+
+/// Use contact point (DL-0129): whether the point where the tool touches the part, at a tool
+/// position, lies in a region (the machining boundary moved by its offset, within `tolerance`
+/// of its edge), and the stretches of a pass where it does. Where the tool touches nothing, its
+/// axis stands for the contact. Default-constructed: every position keeps.
+class ContactKeeper {
+public:
+    ContactKeeper() = default;
+    /// `region` empty: every position keeps. `step`: the spacing of the positions checked
+    /// along a pass or a link.
+    ContactKeeper(const DropCutter& dc, const geom2d::Regions& region, double floor,
+                  double tolerance, double step);
+
+    bool active() const noexcept { return dc_ != nullptr; }
+    /// The tool's contact at `xy`.
+    bool keeps(const Vec2& xy) const;
+    /// Every position along the straight line, `step` apart.
+    bool keeps(const Vec2& from, const Vec2& to) const;
+    /// The stretches of `path` (closed: a loop, its last point joined to its first) whose
+    /// positions keep, in its direction, each end where its contact meets the region's edge
+    /// (to the tolerance). Keeps the path's own points and adds only those ends. `whole` (if
+    /// given) is set when all of it keeps: the result is then the path itself.
+    std::vector<std::vector<Vec3>> pieces(const std::vector<Vec3>& path, bool closed,
+                                          bool* whole = nullptr) const;
+    /// The same for a path in plan: open pieces, or the path itself when all of it keeps.
+    std::vector<geom2d::Polyline> pieces(const geom2d::Polyline& path) const;
+
+private:
+    const DropCutter* dc_ = nullptr;
+    const geom2d::Regions* region_ = nullptr;
+    double floor_ = 0.0;
+    double tolerance_ = 0.0;
+    double step_ = 0.0;
 };
 
 /// Unit tangents where a polyline starts and ends (closed: along the segment back to the start),

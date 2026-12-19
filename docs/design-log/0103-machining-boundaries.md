@@ -42,8 +42,11 @@ parameters, with their defaults in their `ParamDef`s (`ParamPlace::Geometry`):
   (#373).
 - **Boundary offset** (`boundary_offset`): moves the boundary out (positive) or in before the
   containment.
+- **Use contact point** (`boundary_contact`, #373): the boundary holds the point where the tool
+  touches the part, not the tool; the containment then does not apply. See DL-0129.
 
-The two last show only while a boundary is set.
+The last three show only while a boundary is set, the containment only while Use contact
+point is off.
 
 **No outside side (#373).** A third field, **Machine** (`boundary_side`), once chose between
 machining inside the boundary and outside it (everywhere else, the strategy's extent without a

@@ -276,12 +276,14 @@ std::vector<ParamDef> boundaryParams(std::string defaultKind) {
                   "Sketch: the closed profiles of a boundary sketch. Part silhouette: the part's "
                   "outline. Part bounding box: the rectangle around "
                   "the part. Stock bounding box: the rectangle around the stock")),
+        on(ParamPlace::Geometry,
+           when(flag(std::string(kBoundaryContactKey), "Use contact point", false), key, set)),
         on(ParamPlace::Geometry, when(choice(std::string(kBoundaryToolKey), "Containment",
                                              {{"inside", "Tool inside"},
                                               {"center", "Tool centred"},
                                               {"outside", "Tool outside"}},
                                              "outside", ""),
-                                      key, set)),
+                                      std::string(kBoundaryContactKey), {"off"})),
         on(ParamPlace::Geometry,
            when(length(std::string(kBoundaryOffsetKey), "Boundary offset", 0.0, -1000.0, 1000.0,
                        "Moves the boundary out (positive) or in (negative) before the "
