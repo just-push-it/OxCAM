@@ -1,0 +1,233 @@
+{
+  "display_unit": "mm",
+  "format": "oxcam.project",
+  "id": "30c68fe1-82fc-4e96-9398-a5e2e8d9cabe",
+  "models": [
+    {
+      "id": "72d6feae-a6ef-47b5-b202-2aa5118efb04",
+      "name": "hole_levels",
+      "placement": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "z_axis": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "sha256": "193da2c7fb4579256e88108aa0aaf071c05cfa17b5d52977ae6bd9c3a7073d25",
+      "source_path": "/home/alan/oxcam/src/build/ci-linux-gcc-gui/fixtures/hole_levels.step"
+    }
+  ],
+  "name": "hole_levels",
+  "notes": "",
+  "setups": [
+    {
+      "clearance_height": 10.0,
+      "formulas": {
+        "stock_offset_side": "#margin * 2"
+      },
+      "id": "73ecc9ca-30df-44ba-a511-12c40b79d94e",
+      "machine": "",
+      "model": "72d6feae-a6ef-47b5-b202-2aa5118efb04",
+      "name": "Setup 1",
+      "operations": [
+        {
+          "comment": "",
+          "enabled": true,
+          "formulas": {
+            "dwell": "#stock_offset_side"
+          },
+          "geometry": [],
+          "heights": {
+            "bottom": {
+              "from": "hole_bottom",
+              "offset": 0.0
+            },
+            "clearance": {
+              "from": "retract",
+              "offset": 5.08
+            },
+            "feed": {
+              "from": "hole_top",
+              "offset": 2.0
+            },
+            "retract": {
+              "from": "stock_top",
+              "offset": 5.08
+            },
+            "top": {
+              "from": "part_top",
+              "offset": 0.0
+            }
+          },
+          "id": "db1bbf74-c3c5-4fc7-b8d8-36c3252a9ded",
+          "name": "Drill",
+          "parameters": {
+            "dwell": 4.0
+          },
+          "preset": "ec8e61b9-6bf2-4c1a-88a8-dec54b4a7011",
+          "tool": "0365c295-1d9d-4b76-8188-374c67fc3980",
+          "type": "drill"
+        }
+      ],
+      "orientation": {
+        "mode": "part"
+      },
+      "origin_from": {
+        "box": [
+          0,
+          0,
+          2
+        ],
+        "from": "stock_box",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "retract_height": 5.0,
+      "stock": {
+        "axis": "z",
+        "box_size": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "diameter": 0.0,
+        "inner_diameter": 0.0,
+        "length": 0.0,
+        "offset_bottom": 0.0,
+        "offset_side": 4.0,
+        "offset_top": 1.0,
+        "position": [
+          {
+            "offset": 0.0,
+            "side": "centre"
+          },
+          {
+            "offset": 0.0,
+            "side": "centre"
+          },
+          {
+            "offset": 0.0,
+            "side": "centre"
+          }
+        ],
+        "round_to": 0.0,
+        "shape": "box",
+        "size": "offset_from_part"
+      },
+      "stock_axes": {
+        "from": {
+          "mode": "part"
+        },
+        "x": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "z": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "wcs": {
+        "origin": [
+          -4.0,
+          -4.0,
+          21.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "z_axis": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "work_offset": 1
+    }
+  ],
+  "tools": {
+    "format": "oxcam.toollib",
+    "holders": [],
+    "id": "8840e50e-c73d-4926-9880-e0991ea93dfe",
+    "name": "",
+    "tools": [
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 6.0,
+          "flute_length": 30.0,
+          "flutes": 2,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 68.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 118.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "0365c295-1d9d-4b76-8188-374c67fc3980",
+        "material": "carbide",
+        "name": "Drill Ø6",
+        "number": 1,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 0.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.06,
+            "id": "ec8e61b9-6bf2-4c1a-88a8-dec54b4a7011",
+            "lead_feed": 446.0,
+            "lead_feed_per_rev": 0.0,
+            "material_group": "general",
+            "name": "Default",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 446.0,
+            "pull_feed": 0.0,
+            "radial_depth": 0.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 446.0,
+            "surface_speed": 70.0
+          }
+        ],
+        "stickout": 0.0,
+        "type": "drill",
+        "vendor": ""
+      }
+    ],
+    "units": "mm",
+    "version": 6
+  },
+  "units": "mm",
+  "variables": [
+    {
+      "formula": "#part_size_y / 20",
+      "name": "margin",
+      "value": "2"
+    },
+    {
+      "name": "finish",
+      "value": "0.2mm"
+    }
+  ],
+  "version": 3
+}
