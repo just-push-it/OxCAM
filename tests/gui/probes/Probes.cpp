@@ -783,6 +783,14 @@ void MachineLibraryDialogProbe::showModelSection() {
     }
 }
 
+void MachineLibraryDialogProbe::showAxesSection() {
+    if (d_.scroll_ && d_.axesBox_) {
+        d_.scroll_->verticalScrollBar()->setValue(
+            d_.axesBox_->mapTo(d_.scroll_->widget(), QPoint(0, 0)).y());
+        d_.scroll_->horizontalScrollBar()->setValue(0);
+    }
+}
+
 void MachineLibraryDialogProbe::selectPartByName(const std::string& name) {
     for (int r = 0; r < d_.parts_->rowCount(); ++r) {
         if (d_.parts_->item(r, 0) && ss(d_.parts_->item(r, 0)->text()) == name) {
@@ -916,6 +924,49 @@ std::string MachineLibraryDialogProbe::chooseUnit(const QString& unit) {
              unchanged ? QStringLiteral("yes") : QStringLiteral("NO"), xMax, d_.rapid_->text(),
              d_.spindlePoint_[0]->text(), d_.spindlePoint_[1]->text(), d_.spindlePoint_[2]->text(),
              d_.meshTolerance_->text(), d_.axesBox_->title())
+        .toStdString();
+}
+
+std::string MachineLibraryDialogProbe::toggleContinuous(const QString& axis) {
+    int row = -1;
+    for (int r = 0; r < d_.axes_->rowCount(); ++r) {
+        if (d_.axes_->item(r, 0) && d_.axes_->item(r, 0)->text() == axis) {
+            row = r;
+        }
+    }
+    if (row < 0) {
+        return "no " + axis.toStdString() + " axis";
+    }
+    const auto state = [&] {
+        const auto cell = [&](int column) {
+            const QTableWidgetItem* item = d_.axes_->item(row, column);
+            if (!item) {
+                return QStringLiteral("none");
+            }
+            return QStringLiteral("\"%1\"%2")
+                .arg(item->text(), (item->flags() & Qt::ItemIsEditable)
+                                       ? QStringLiteral(" editable")
+                                       : QString());
+        };
+        const machine::Machine m = d_.editedMachine();
+        const machine::Axis* a = m.axis(axis.toStdString());
+        return QStringLiteral("min %1, max %2, continuous %3")
+            .arg(cell(1), cell(2),
+                 a && a->continuous ? QStringLiteral("yes") : QStringLiteral("no"));
+    };
+    // As a click on the box does: the item's check state changes.
+    const auto click = [&] {
+        QTableWidgetItem* box = d_.axes_->item(row, 4);
+        box->setCheckState(box->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+        QCoreApplication::processEvents();
+    };
+    const QString before = state();
+    click();
+    const QString unticked = state();
+    click();
+    const QString ticked = state();
+    return QStringLiteral("before: %1; unticked: %2; ticked: %3")
+        .arg(before, unticked, ticked)
         .toStdString();
 }
 
@@ -1325,6 +1376,10 @@ std::string SetupPlacementPanelProbe::statusText() const {
 
 QImage SetupPlacementPanelProbe::snapshot() {
     return grabWithView(*p_.window(), *p_.view_);
+}
+
+UnitSpinBox* SetupPlacementPanelProbe::offsetField(int axis) const {
+    return p_.offset_[static_cast<std::size_t>(axis)];
 }
 
 // -- MachinePartsImportDialog -----------------------------------------------------------------

@@ -250,6 +250,9 @@
 //   --screenshot-snippets <prefix>  with --smoke-test of the sample project: save the Snippet
 //                                   Library and an insert's page (from the chip conveyor on
 //                                   example) as <prefix>_library.png and <prefix>_insert.png
+//   --inspection-test               with --smoke-test of hole_plate.step: an inspection plan,
+//                                   a part recorded, undo, the PDF and CSV (InspectionCheck.cpp);
+//                                   with --screenshot-window, pictures of the steps
 //   --insert-test                   with --smoke-test of the sample project: G-code inserts
 //                                   (#247) added from the G-code menu and from a snippet of a
 //                                   new library, shown in the tree and on their page, posted,
@@ -336,6 +339,7 @@
 //   --machine <id>                  with --screenshot-machines: select this machine
 //   --jog <axis>=<value>            with --screenshot-machines: put a preview axis there (repeat)
 //   --show-model                    with --screenshot-machines: scroll to the machine model
+//   --show-axes                     with --screenshot-machines: scroll to the axes
 //   --select-part <name>            with --screenshot-machines: select a part (highlighted)
 //   --isolate                       with --select-part: show only it in the preview
 //   --pick-axis <axis>@<x>,<y>,<z>   with --screenshot-machines: pick a rotary axis on the round
@@ -347,6 +351,9 @@
 //   --machine-unit <mm|in>          with --screenshot-machines: choose the machine's unit, switch
 //                                   to the other and back; print whether the machine stayed the
 //                                   same and what the fields show (exit 6 if it changed)
+//   --machine-continuous <axis>     with --screenshot-machines: untick a continuous rotary axis's
+//                                   Continuous and tick it again; print its limits and the
+//                                   machine after each (exit 7 unless they come and go, #328)
 //   --maximized                     with --screenshot-machines: show the dialog maximized
 //   --pick-preview                  with --screenshot-machines: click the preview's centre, print
 //                                   the part selected; fail unless it is --select-part's
@@ -426,11 +433,13 @@
 #include "DocumentProbe.hpp"
 #include "Focus.hpp"
 #include "FormulaFieldsCheck.hpp"
+#include "FormulaPlacesCheck.hpp"
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
 #include "ImportReportDialog.hpp"
 #include "InProcessStockCheck.hpp"
 #include "InsertCheck.hpp"
+#include "InspectionCheck.hpp"
 #include "JawOffsetCheck.hpp"
 #include "JawSets.hpp"
 #include "LatheBlockFieldsCheck.hpp"
@@ -6541,8 +6550,9 @@ int workholdingEditorTest(QApplication& app, const QString& step, const QString&
     probe.setType(document::FixtureType::Dovetail);
     check(probe.typeNote().isEmpty() && probe.shownSections() == dovetailSections &&
               probe.roleLabels() == QStringList{QStringLiteral("Flank A"),
-                                                QStringLiteral("Flank B"), QStringLiteral("Seat")},
-          "a dovetail has its flanks, the seat, the tenon and the pins");
+                                                QStringLiteral("Flank B"), QStringLiteral("Seat"),
+                                                QStringLiteral("Centre")},
+          "a dovetail has its flanks, the seat, its centre, the tenon and the pins");
     check(probe.pickRole(QStringLiteral("Flank A"), names[3], T::Face, face(3, round))
               .contains(QStringLiteral("flat face")),
           "a round face is refused as a flank");
@@ -6707,12 +6717,28 @@ int wizardDovetailTest(QApplication& app, const QString& step, const QString& sh
     check(probe.clickShape(names[3], T::Face, pin), "the pin is clicked");
     check(!probe.clickShape(names[3], T::Face, pin), "clicked again, it is taken out");
     check(probe.clickShape(names[3], T::Face, pin) && wizard.next(), "and clicked again");
+    // The fixture's centre (DL-0127): skipped, it has none.
+    check(probe.stepTitle().contains(QStringLiteral("centre")),
+          "the fixture's centre is asked for");
+    check(wizard.next(), "the centre: skipped");
     check(wizard.next(), "what it stands on: skipped");
+    // The flank that locates, on the last page.
+    auto* fixed = wizard.findChild<QComboBox*>(QStringLiteral("wizardFixedFlank"));
+    check(fixed && fixed->isVisible() &&
+              fixed->currentData().toInt() == static_cast<int>(document::FixedFlank::None),
+          "the last page asks which flank is fixed: self-centring at first");
+    if (fixed) {
+        fixed->setCurrentIndex(fixed->findData(static_cast<int>(document::FixedFlank::FlankA)));
+    }
     int code = 0;
     QTimer::singleShot(500, &app, [&] {
         check(probe.snapshot().save(shot), "the wizard's screenshot is saved");
         check(wizard.finish(), "Finish");
         const document::WorkholdingTemplate& w = wizard.result().workholding;
+        check(!w.holdings.empty() &&
+                  w.holdings.front().fixedFlank == document::FixedFlank::FlankA &&
+                  w.holdings.front().centre.empty(),
+              "flank A is the fixed flank; no centre");
         const bool one = !w.holdings.empty() && w.holdings.front().slotOffsets.size() == 1 &&
                          w.holdings.front().slotAcross.size() == 1;
         check(one, "the dovetail has one slot");
@@ -7782,6 +7808,12 @@ int main(int argc, char** argv) {
                        "insert's page as <prefix>_library.png and <prefix>_insert.png."),
         QStringLiteral("prefix"));
     parser.addOption(screenshotSnippetsOption);
+    const QCommandLineOption inspectionTestOption(
+        QStringLiteral("inspection-test"),
+        QStringLiteral("With --smoke-test of hole_plate.step: an inspection plan made on the "
+                       "Inspection page, a part recorded, undo, and the PDF and CSV exports "
+                       "(#307); with --screenshot-window, pictures of the steps."));
+    parser.addOption(inspectionTestOption);
     const QCommandLineOption inProcessNoBoxTestOption(
         QStringLiteral("in-process-no-box-test"),
         QStringLiteral("With --smoke-test of the sample project: with In-Process on the stock box "
@@ -7802,6 +7834,14 @@ int main(int argc, char** argv) {
                        "variables (#302); screenshots in <dir> unless it is empty."),
         QStringLiteral("dir"));
     parser.addOption(projectVariablesTestOption);
+    const QCommandLineOption formulaPlacesTestOption(
+        QStringLiteral("formula-places-test"),
+        QStringLiteral("With --smoke-test of the vise project: a formula in the model's position, "
+                       "an operation's Spin, an open contour's Extend start, Place on machine "
+                       "and the workholding dialog (#345); screenshots in <dir> unless it is "
+                       "empty."),
+        QStringLiteral("dir"));
+    parser.addOption(formulaPlacesTestOption);
     const QCommandLineOption inProcessBackgroundTestOption(
         QStringLiteral("in-process-background-test"),
         QStringLiteral("With --smoke-test of the sample project: the in-process stock is computed "
@@ -8160,6 +8200,13 @@ int main(int argc, char** argv) {
                        "and what the fields show."),
         QStringLiteral("mm|in"));
     parser.addOption(machineUnit);
+    const QCommandLineOption machineContinuous(
+        QStringLiteral("machine-continuous"),
+        QStringLiteral("With --screenshot-machines: untick a rotary axis's Continuous, tick it "
+                       "again, and print its limits and the machine after each (exit 7 unless "
+                       "they come and go)."),
+        QStringLiteral("axis"));
+    parser.addOption(machineContinuous);
     const QCommandLineOption screenshotWorkholding(
         QStringLiteral("screenshot-workholding"),
         QStringLiteral("Save the workholding library dialog to <file>, exit."),
@@ -8208,6 +8255,10 @@ int main(int argc, char** argv) {
         QStringLiteral("show-model"),
         QStringLiteral("With --screenshot-machines, scroll the editor to the machine model."));
     parser.addOption(showModel);
+    const QCommandLineOption showAxes(
+        QStringLiteral("show-axes"),
+        QStringLiteral("With --screenshot-machines, scroll the editor to the axes."));
+    parser.addOption(showAxes);
     const QCommandLineOption selectPart(
         QStringLiteral("select-part"),
         QStringLiteral("With --screenshot-machines, select the part <name>."),
@@ -9505,6 +9556,9 @@ int main(int argc, char** argv) {
                 if (parser.isSet(showModel)) {
                     MachineLibraryDialogProbe(*machines).showModelSection();
                 }
+                if (parser.isSet(showAxes)) {
+                    MachineLibraryDialogProbe(*machines).showAxesSection();
+                }
                 for (const QString& j : parser.values(jog)) {
                     const QStringList kv = j.split(QLatin1Char('='));
                     if (kv.size() == 2) {
@@ -9561,6 +9615,20 @@ int main(int argc, char** argv) {
                     std::fflush(stdout);
                     if (report.find("machine unchanged: yes") == std::string::npos) {
                         code = 6;
+                    }
+                }
+                if (machines && parser.isSet(machineContinuous)) {
+                    const std::string report =
+                        MachineLibraryDialogProbe(*machines).toggleContinuous(
+                            parser.value(machineContinuous));
+                    std::printf("%s\n", report.c_str());
+                    std::fflush(stdout);
+                    const std::string expected =
+                        "before: min \"\", max \"\", continuous yes; unticked: min \"-180\" "
+                        "editable, max \"180\" editable, continuous no; ticked: min \"\", max "
+                        "\"\", continuous yes";
+                    if (report != expected) {
+                        code = 7;
                     }
                 }
                 if (machines && parser.isSet(pickPreview)) {
@@ -10339,6 +10407,11 @@ int main(int argc, char** argv) {
                     QApplication::exit(ocam::gui::checkTurningSpindle(window));
                     return;
                 }
+                if (parser.isSet(formulaPlacesTestOption)) {
+                    QApplication::exit(ocam::gui::checkFormulaPlaces(
+                        window, parser.value(formulaPlacesTestOption)));
+                    return;
+                }
                 if (parser.isSet(projectVariablesTestOption)) {
                     QApplication::exit(ocam::gui::checkProjectVariables(
                         window, parser.value(projectVariablesTestOption)));
@@ -10351,6 +10424,12 @@ int main(int argc, char** argv) {
                 if (parser.isSet(screenshotSnippetsOption)) {
                     QApplication::exit(ocam::gui::screenshotSnippets(
                         window, parser.value(screenshotSnippetsOption)));
+                    return;
+                }
+                if (parser.isSet(inspectionTestOption)) {
+                    QApplication::exit(ocam::gui::checkInspections(
+                        window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                               : QString()));
                     return;
                 }
                 if (parser.isSet(inProcessNoBoxTestOption)) {

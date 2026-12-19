@@ -4,6 +4,7 @@
 #include "ocam/document/Formulas.hpp"
 
 #include "ocam/document/Document.hpp"
+#include "ocam/document/ModelPlacement.hpp"
 #include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Simulate.hpp"
@@ -20,6 +21,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <tuple>
 #include <utility>
 
 namespace ocam::document {
@@ -32,6 +34,8 @@ using tooling::FormulaVariable;
 constexpr std::string_view kOverrides = "preset_overrides.";
 constexpr std::string_view kHeights = "heights.";
 constexpr std::string_view kLimits = "limits.";
+constexpr std::string_view kOrientation = "orientation.";
+constexpr std::string_view kContour = "contour.";
 constexpr double kMaxLengthMm = 100000.0; // as the length fields take
 
 std::string number(double v) {
@@ -133,6 +137,7 @@ std::optional<double> PresetOverrides::*overrideMember(std::string_view field) {
                 {"plunge_feed", &PresetOverrides::plungeFeed},
                 {"ramp_feed", &PresetOverrides::rampFeed},
                 {"lead_feed", &PresetOverrides::leadFeed},
+                {"link_feed", &PresetOverrides::linkFeed},
                 {"pull_feed", &PresetOverrides::pullFeed},
                 {"lead_feed_per_rev", &PresetOverrides::leadFeedPerRev},
                 {"part_off_end_feed", &PresetOverrides::partOffEndFeed},
@@ -202,6 +207,7 @@ std::vector<OperationField> fieldsOf(const Context& c, const Operation& op, Leng
         add("plunge_feed", "Plunge feed", FieldQuantity::Feed, feed, 0.0, 1.0e6);
         add("ramp_feed", "Ramp feed", FieldQuantity::Feed, feed, 0.0, 1.0e6);
         add("lead_feed", "Lead feed", FieldQuantity::Feed, feed, 0.0, 1.0e6);
+        add("link_feed", "Link feed", FieldQuantity::Feed, feed, 0.0, 1.0e6);
         add("pull_feed", "Pull feed", FieldQuantity::Feed, feed, 0.0, 1.0e6);
         add("lead_feed_per_rev", "Lead feed per revolution", FieldQuantity::Length, len, 0.0,
             maxLen);
@@ -225,7 +231,68 @@ std::vector<OperationField> fieldsOf(const Context& c, const Operation& op, Leng
                 {std::string(kLimits) + name, label, FieldQuantity::Length, len, -maxLen, maxLen});
         }
     }
+    // Its own tool orientation's turns (DL-0105), within the ranges they are read back in.
+    if (op.orientation) {
+        for (const auto& [name, label, limit] :
+             {std::tuple{"tilt", "Tilt", 180.0}, std::tuple{"lean", "Lean", 90.0},
+              std::tuple{"spin", "Spin", 180.0}}) {
+            out.push_back(
+                {std::string(kOrientation) + name, label, FieldQuantity::Angle, 3, -limit, limit});
+        }
+    }
+    // A contour's extensions past its ends (#117), by its number: its edges all carry them.
+    std::set<int> contours;
+    for (const ShapeRef& r : op.geometry) {
+        if (r.contour > 0 && r.type == cad::SubShapeType::Edge) {
+            contours.insert(r.contour);
+        }
+    }
+    const int extendDecimals = unit == LengthUnit::Inch ? 3 : 2; // as its field shows it
+    for (const int n : contours) {
+        for (const auto& [end, label] :
+             {std::pair{"start", "Extend start"}, std::pair{"end", "Extend end"}}) {
+            out.push_back({fmt::format("{}{}.extend_{}", kContour, n, end),
+                           fmt::format("{} (contour {})", label, n), FieldQuantity::Length,
+                           extendDecimals, 0.0, fromMm(10000.0, unit)});
+        }
+    }
     return out;
+}
+
+/// The turn of an orientation field ("orientation.tilt"), or null.
+double OrientationAngles::*orientationMember(std::string_view key) {
+    const std::string_view name = key.substr(kOrientation.size());
+    if (name == "tilt") {
+        return &OrientationAngles::tilt;
+    }
+    if (name == "lean") {
+        return &OrientationAngles::lean;
+    }
+    if (name == "spin") {
+        return &OrientationAngles::spin;
+    }
+    return nullptr;
+}
+
+/// A contour field's contour number and whether it is its start ("contour.2.extend_start").
+std::optional<std::pair<int, bool>> contourField(std::string_view key) {
+    std::string_view rest = key.substr(kContour.size());
+    const std::size_t dot = rest.find('.');
+    if (dot == std::string_view::npos || dot == 0) {
+        return std::nullopt;
+    }
+    int n = 0;
+    for (const char c : rest.substr(0, dot)) {
+        if (c < '0' || c > '9' || n > 100000) {
+            return std::nullopt;
+        }
+        n = n * 10 + (c - '0');
+    }
+    const std::string_view end = rest.substr(dot + 1);
+    if (end != "extend_start" && end != "extend_end") {
+        return std::nullopt;
+    }
+    return std::pair{n, end == "extend_start"};
 }
 
 /// A cutting value of the effective preset as shown; nullopt when it needs a diameter or a
@@ -253,6 +320,7 @@ std::optional<double> cuttingValue(std::string_view field, const tooling::Cuttin
         {"plunge_feed", {FieldQuantity::Feed, p.plungeFeed}},
         {"ramp_feed", {FieldQuantity::Feed, p.rampFeed}},
         {"lead_feed", {FieldQuantity::Feed, p.leadFeed}},
+        {"link_feed", {FieldQuantity::Feed, p.linkFeed}},
         {"pull_feed", {FieldQuantity::Feed, p.pullFeed}},
         {"lead_feed_per_rev", {FieldQuantity::Length, p.leadFeedPerRev}},
         {"part_off_end_feed", {FieldQuantity::Length, p.partOffEndFeed}},
@@ -327,6 +395,30 @@ void storeField(const Context& c, Operation& op, const OperationField& f, double
             toMm(shown, unit);
         return;
     }
+    if (f.key.starts_with(kOrientation)) {
+        OrientationAngles angles;
+        int workOffset = 0;
+        if (op.orientation) {
+            workOffset = op.orientation->workOffset;
+            try {
+                angles = op.orientation->angles();
+            } catch (const Error&) {
+                // degenerate axes: the turns given set them right
+            }
+        }
+        angles.*orientationMember(f.key) = degToRad(shown);
+        op.orientation = ToolOrientation::fromAngles(angles, workOffset);
+        return;
+    }
+    if (f.key.starts_with(kContour)) {
+        const auto [n, start] = *contourField(f.key);
+        for (ShapeRef& r : op.geometry) {
+            if (r.contour == n && r.type == cad::SubShapeType::Edge) {
+                (start ? r.extendStart : r.extendEnd) = toMm(shown, unit);
+            }
+        }
+        return;
+    }
     if (!op.parameters.is_object()) {
         op.parameters = Json::object();
     }
@@ -353,6 +445,27 @@ std::optional<double> fieldValue(const Context& c, const Operation& op, const Op
     if (f.key.substr(0, kLimits.size()) == kLimits) {
         OperationLimits l = op.limits;
         return fromMm(limitOf(l, std::string_view(f.key).substr(kLimits.size()))->offset, unit);
+    }
+    if (f.key.starts_with(kOrientation)) {
+        double OrientationAngles::*member = orientationMember(f.key);
+        if (!op.orientation || !member) {
+            return std::nullopt;
+        }
+        try {
+            // As shown: read from the axes, a turn comes back with rounding noise.
+            return roundToDecimals(radToDeg(op.orientation->angles().*member), f.decimals);
+        } catch (const Error&) {
+            return std::nullopt;
+        }
+    }
+    if (f.key.starts_with(kContour)) {
+        const auto field = contourField(f.key);
+        for (const ShapeRef& r : op.geometry) {
+            if (field && r.contour == field->first && r.type == cad::SubShapeType::Edge) {
+                return fromMm(field->second ? r.extendStart : r.extendEnd, unit);
+            }
+        }
+        return std::nullopt;
     }
     if (c.info) {
         if (const strategies::ParamDef* def = c.info->find(f.key)) {
@@ -466,6 +579,12 @@ public:
           fields_(fieldsOf(context_, op, unit_)) {}
 
     std::vector<FormulaProblem> run() {
+        // An orientation reset or a contour removed takes its fields' formulas with it, as a
+        // setup's item does (DL-0126).
+        std::erase_if(op_.formulas, [&](const auto& f) {
+            return (f.first.starts_with(kOrientation) || f.first.starts_with(kContour)) &&
+                   !findField(f.first);
+        });
         for (const auto& [key, text] : op_.formulas) {
             if (!findField(key)) {
                 problems_.push_back(
@@ -855,7 +974,8 @@ struct SetupAccess {
 };
 
 /// A setup's fields that can hold a formula (setupFormulaFields), with their access.
-std::vector<SetupAccess> setupAccess(const Setup& setup, LengthUnit unit) {
+std::vector<SetupAccess> setupAccess(const Project& project, const Setup& setup) {
+    const LengthUnit unit = project.displayUnit;
     std::vector<SetupAccess> out;
     const int len = lengthFieldDecimals(unit);
     using Get = std::function<std::optional<double>(const Setup&)>;
@@ -1012,6 +1132,50 @@ std::vector<SetupAccess> setupAccess(const Setup& setup, LengthUnit unit) {
                 [](const Setup& s) { return s.workholding->gripDepth; },
                 [](Setup& s, double v) { s.workholding->gripDepth = v; });
         }
+        // The soft jaws' bore (#345): a typed diameter, or the clearance on the held one. The
+        // file needs the diameter, depth and clamping diameter more than 0.
+        if (const auto& b = w->softBore) {
+            constexpr double least = 0.001;
+            if (b->diameter) {
+                length(
+                    "workholding_bore_diameter", "Bore diameter", least, big,
+                    [](const Setup& s) { return s.workholding->softBore->diameter; },
+                    [](Setup& s, double v) { s.workholding->softBore->diameter = v; });
+            } else {
+                length(
+                    "workholding_bore_clearance", "Bore clearance", -100.0, big,
+                    [](const Setup& s) { return s.workholding->softBore->clearance; },
+                    [](Setup& s, double v) { s.workholding->softBore->clearance = v; });
+            }
+            length(
+                "workholding_bore_depth", "Bore depth", least, big,
+                [](const Setup& s) { return s.workholding->softBore->depth; },
+                [](Setup& s, double v) { s.workholding->softBore->depth = v; });
+            length(
+                "workholding_bore_clamp_diameter", "Clamping while bored", least, big,
+                [](const Setup& s) { return s.workholding->softBore->clampDiameter; },
+                [](Setup& s, double v) { s.workholding->softBore->clampDiameter = v; });
+        }
+        // A member's travel (#345), by its name: an item of the workholding, so no variable.
+        // Only a member set to a travel, within the template's range for it.
+        const WorkholdingTemplate* t = project.findWorkholding(w->templateId);
+        for (const auto& [name, travel] : w->travel) {
+            const auto m =
+                t ? std::find_if(t->members.begin(), t->members.end(),
+                                 [&](const WorkholdingMember& o) { return o.name == name; })
+                  : std::vector<WorkholdingMember>::const_iterator{};
+            if (!t || m == t->members.end() || !m->linkedTo.empty()) {
+                continue;
+            }
+            length(
+                "workholding.travel." + name, name + " travel", m->minTravel, m->maxTravel,
+                [name](const Setup& s) -> std::optional<double> {
+                    const auto it = s.workholding->travel.find(name);
+                    return it == s.workholding->travel.end() ? std::nullopt
+                                                             : std::optional(it->second);
+                },
+                [name](Setup& s, double v) { s.workholding->travel[name] = v; });
+        }
     }
     if (setup.placement) {
         for (int a = 0; a < 3; ++a) {
@@ -1020,6 +1184,16 @@ std::vector<SetupAccess> setupAccess(const Setup& setup, LengthUnit unit) {
                 fmt::format("Placement offset {}", kAxesUpper[a]), -big, big,
                 [a](const Setup& s) { return s.placement->offset[a]; },
                 [a](Setup& s, double v) { s.placement->offset[a] = v; });
+        }
+        // Its turns before it is seated [deg] (#345), as the placement panel takes them.
+        for (int a = 0; a < 3; ++a) {
+            out.push_back({{fmt::format("placement_rotation_{}", kAxes[a]),
+                            fmt::format("Placement rotation {}", kAxesUpper[a]),
+                            FieldQuantity::Angle, 3, -360.0, 360.0},
+                           [a](const Setup& s) { return s.placement->rotation[a]; },
+                           [a](Setup& s, double v) {
+                               s.placement->rotation[a] = v;
+                           }});
         }
     }
     for (const TurretEntry& e : setup.turret) {
@@ -1173,11 +1347,16 @@ const std::set<std::string, std::less<>>& setupVariableNames() {
                                                "workholding_shift",
                                                "workholding_stop_offset",
                                                "workholding_grip_depth",
+                                               "workholding_bore_diameter",
+                                               "workholding_bore_clearance",
+                                               "workholding_bore_depth",
+                                               "workholding_bore_clamp_diameter",
                                                "part_length",
                                                "part_diameter"};
         for (const char* a : kAxes) {
-            for (const char* stem : {"stock_position_", "wcs_offset_", "wcs_origin_",
-                                     "placement_offset_", "part_size_", "part_min_", "part_max_"}) {
+            for (const char* stem :
+                 {"stock_position_", "wcs_offset_", "wcs_origin_", "placement_offset_",
+                  "placement_rotation_", "part_size_", "part_min_", "part_max_"}) {
                 out.insert(std::string(stem) + a);
             }
         }
@@ -1250,7 +1429,7 @@ std::vector<FormulaVariable> setupOuterVariables(const Project& project, const S
 class SetupEvaluator {
 public:
     SetupEvaluator(const Project& project, Setup& setup, const FormulaGeometry& geometry)
-        : setup_(setup), unit_(project.displayUnit), access_(setupAccess(setup, unit_)),
+        : setup_(setup), unit_(project.displayUnit), access_(setupAccess(project, setup)),
           outer_(setupOuterVariables(project, setup, geometry)) {}
 
     /// Removes the formulas of fields the setup does not have, then evaluates the others.
@@ -1626,7 +1805,8 @@ void keepModelVariableNames(Project& project) {
 namespace {
 
 /// The names (lower case, without '#') the project's formulas read: the project variables', the
-/// setups' and the operations'. A formula that does not read is left out.
+/// models' placements' (#345), the setups' and the operations'. A formula that does not read is
+/// left out.
 std::set<std::string, std::less<>> namesRead(const Project& project) {
     std::set<std::string, std::less<>> out;
     const auto add = [&](const std::string& text) {
@@ -1641,6 +1821,11 @@ std::set<std::string, std::less<>> namesRead(const Project& project) {
     for (const ProjectVariable& v : project.variables) {
         if (!v.formula.empty()) {
             add(v.formula);
+        }
+    }
+    for (const ModelEntry& m : project.models) {
+        for (const auto& [key, formula] : m.formulas) {
+            add(formula);
         }
     }
     for (const Setup& s : project.setups) {
@@ -1799,7 +1984,7 @@ std::vector<FormulaVariable> operationVariables(const Project& project, const Op
 
 std::vector<SetupField> setupFormulaFields(const Project& project, const Setup& setup) {
     std::vector<SetupField> out;
-    for (SetupAccess& a : setupAccess(setup, project.displayUnit)) {
+    for (SetupAccess& a : setupAccess(project, setup)) {
         out.push_back(std::move(a.field));
     }
     return out;
@@ -1817,7 +2002,7 @@ std::optional<SetupField> findSetupField(const Project& project, const Setup& se
 
 std::optional<double> setupFieldValue(const Project& project, const Setup& setup,
                                       const SetupField& field) {
-    for (const SetupAccess& a : setupAccess(setup, project.displayUnit)) {
+    for (const SetupAccess& a : setupAccess(project, setup)) {
         if (a.field.key == field.key) {
             return shownValue(a, setup, project.displayUnit);
         }
@@ -1827,7 +2012,7 @@ std::optional<double> setupFieldValue(const Project& project, const Setup& setup
 
 bool setSetupFieldValue(const Project& project, Setup& setup, const SetupField& field,
                         double value) {
-    for (const SetupAccess& a : setupAccess(setup, project.displayUnit)) {
+    for (const SetupAccess& a : setupAccess(project, setup)) {
         if (a.field.key == field.key) {
             a.set(setup, storedValue(a.field, value, project.displayUnit));
             return true;
@@ -1839,7 +2024,7 @@ bool setSetupFieldValue(const Project& project, Setup& setup, const SetupField& 
 std::vector<FormulaVariable> setupVariables(const Project& project, const Setup& setup,
                                             const FormulaGeometry& geometry) {
     std::vector<FormulaVariable> out;
-    for (const SetupAccess& a : setupAccess(setup, project.displayUnit)) {
+    for (const SetupAccess& a : setupAccess(project, setup)) {
         if (!isVariableName(a.field.key)) {
             continue; // a turret tool's, a folder's: named by its item
         }
@@ -1860,6 +2045,135 @@ std::vector<FormulaVariable> setupVariables(const Project& project, const Setup&
         }
     }
     return out;
+}
+
+std::vector<FormulaProblem> applySetupFormulas(const Project& project, Setup& setup,
+                                               const FormulaGeometry& geometry) {
+    if (setup.formulas.empty()) {
+        return {};
+    }
+    return SetupEvaluator(project, setup, geometry).run(nullptr);
+}
+
+std::vector<ModelField> modelFormulaFields(const Project& project) {
+    const LengthUnit unit = project.displayUnit;
+    const double maxLen = fromMm(kMaxLengthMm, unit);
+    std::vector<ModelField> out;
+    for (int a = 0; a < 3; ++a) {
+        out.push_back({fmt::format("origin_{}", kAxes[a]), fmt::format("Origin {}", kAxesUpper[a]),
+                       FieldQuantity::Length, lengthFieldDecimals(unit), -maxLen, maxLen});
+    }
+    for (int a = 0; a < 3; ++a) {
+        const double limit = a == 1 ? 90.0 : 180.0;
+        out.push_back({fmt::format("rotation_{}", kAxes[a]),
+                       fmt::format("Rotation {}", kAxesUpper[a]), FieldQuantity::Angle, 3, -limit,
+                       limit});
+    }
+    return out;
+}
+
+std::optional<ModelField> findModelField(const Project& project, std::string_view key) {
+    for (ModelField& f : modelFormulaFields(project)) {
+        if (f.key == key) {
+            return std::move(f);
+        }
+    }
+    return std::nullopt;
+}
+
+namespace {
+
+/// A model field's axis (0 X, 1 Y, 2 Z) and whether it is a turn.
+std::pair<int, bool> modelFieldAxis(const ModelField& field) {
+    return {field.key.back() - 'x', field.key.starts_with("rotation_")};
+}
+
+} // namespace
+
+std::optional<double> modelFieldValue(const Project& project, const ModelEntry& model,
+                                      const ModelField& field) {
+    const auto [a, turn] = modelFieldAxis(field);
+    if (!turn) {
+        return fromMm(model.placement.origin[a], project.displayUnit);
+    }
+    try {
+        // As shown: read from the axes, a turn comes back with rounding noise.
+        return roundToDecimals(radToDeg(placementAngles(model.placement)[a]), field.decimals);
+    } catch (const Error&) {
+        return std::nullopt;
+    }
+}
+
+void setModelFieldValue(const Project& project, ModelEntry& model, const ModelField& field,
+                        double value) {
+    const auto [a, turn] = modelFieldAxis(field);
+    if (!turn) {
+        model.placement.origin[a] = toMm(value, project.displayUnit);
+        return;
+    }
+    Vec3 angles = Vec3::Zero();
+    try {
+        angles = placementAngles(model.placement);
+    } catch (const Error&) {
+        // a degenerate placement: the turns given set it right
+    }
+    angles[a] = degToRad(value);
+    model.placement = withPlacementAngles(model.placement, angles);
+}
+
+namespace {
+
+/// Evaluates a model's formulas with the project scope's variables (`variables`), storing the
+/// values in `model`. Removes the formulas of keys that are no field.
+std::vector<FormulaProblem> evaluateModel(const Project& project, ModelEntry& model,
+                                          const std::vector<FormulaVariable>& variables,
+                                          bool* changed) {
+    std::vector<FormulaProblem> out;
+    std::erase_if(model.formulas, [&](const auto& f) { return !findModelField(project, f.first); });
+    const LengthUnit unit = project.displayUnit;
+    for (const ModelField& f : modelFormulaFields(project)) {
+        const auto it = model.formulas.find(f.key);
+        if (it == model.formulas.end()) {
+            continue;
+        }
+        FormulaProblem problem{f.key, f.label, it->second, {}, 0};
+        try {
+            const Formula formula(it->second);
+            const double raw = formula.evaluate(
+                [&](std::string_view name) { return tooling::variableValue(variables, name); },
+                tooling::lengthConstants(unit));
+            const double value = roundToDecimals(raw, f.decimals);
+            if (value < f.min - 1e-9 || value > f.max + 1e-9) {
+                throw Error(ErrorCode::InvalidArgument,
+                            fmt::format("{} is outside the field's range ({} to {})", number(value),
+                                        number(f.min), number(f.max)));
+            }
+            const Frame was = model.placement;
+            setModelFieldValue(project, model, f, value);
+            if (changed && !(model.placement == was)) {
+                *changed = true;
+            }
+            continue;
+        } catch (const FormulaError& e) {
+            problem.message = e.what();
+            problem.position = e.position();
+        } catch (const Error& e) {
+            problem.message = e.what();
+        }
+        out.push_back(std::move(problem));
+    }
+    return out;
+}
+
+} // namespace
+
+std::vector<FormulaProblem> modelFormulaProblems(const Project& project, const ModelEntry& model,
+                                                 const FormulaGeometry& geometry) {
+    if (model.formulas.empty()) {
+        return {};
+    }
+    ModelEntry copy = model;
+    return evaluateModel(project, copy, projectScopeVariables(project, geometry), nullptr);
 }
 
 FormulaGeometry formulaGeometry(const Document& doc) {
@@ -1900,6 +2214,23 @@ std::vector<ProjectFormulaProblem> applyFormulas(Project& project, const Formula
         }
     }
     bool changed = false;
+    // The models' placements (#345), from the project scope's variables: those are measured in
+    // each model's own frame, so no placement changes them.
+    if (std::any_of(project.models.begin(), project.models.end(),
+                    [](const ModelEntry& m) { return !m.formulas.empty(); })) {
+        const std::vector<FormulaVariable> variables = projectScopeVariables(project, geometry);
+        for (ModelEntry& model : project.models) {
+            if (model.formulas.empty()) {
+                continue;
+            }
+            for (FormulaProblem& p : evaluateModel(project, model, variables, &changed)) {
+                ProjectFormulaProblem problem{std::nullopt, std::nullopt, std::nullopt,
+                                              std::move(p), std::nullopt};
+                problem.model = model.id;
+                out.push_back(std::move(problem));
+            }
+        }
+    }
     for (Setup& setup : project.setups) {
         // A linked setup's workholding is its source's as the source's formulas left it: the
         // source is an earlier setup, done already.
@@ -1979,7 +2310,7 @@ std::vector<FormulaProblem> setupFormulaProblems(const Project& project, const S
     }
     // A value its formula does not give again has not settled: it moves the WCS origin its
     // formula measures from (DL-0126).
-    for (const SetupAccess& a : setupAccess(setup, project.displayUnit)) {
+    for (const SetupAccess& a : setupAccess(project, setup)) {
         const auto formula = setup.formulas.find(a.field.key);
         if (formula == setup.formulas.end() ||
             std::any_of(out.begin(), out.end(),
@@ -2009,6 +2340,34 @@ void checkFormulas(const Project& project, const Operation& op, const FormulaGeo
     if (setup) {
         setups = stockSources(project, *setup);
         setups.push_back(setup);
+    }
+    // The placements of the models they take as their part, stock or fixtures (#345): they
+    // place the work and what the tool keeps clear of.
+    std::vector<Uuid> models;
+    const auto take = [&](const std::optional<Uuid>& id) {
+        if (id && std::find(models.begin(), models.end(), *id) == models.end()) {
+            models.push_back(*id);
+        }
+    };
+    for (const Setup* s : setups) {
+        take(s->modelId);
+        take(s->stock.kind == StockKind::Model ? s->stock.model : std::optional<Uuid>{});
+        for (const Uuid& fixture : s->fixtures) {
+            take(fixture);
+        }
+    }
+    for (const Uuid& id : models) {
+        const ModelEntry* model = project.findModel(id);
+        const std::vector<FormulaProblem> problems =
+            model ? modelFormulaProblems(project, *model, geometry) : std::vector<FormulaProblem>{};
+        if (!problems.empty()) {
+            const FormulaProblem& p = problems.front();
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the formula of {} of model '{}' cannot be evaluated: {} (at "
+                                    "character {} of '{}'); correct it or type a value",
+                                    p.label.empty() ? p.field : p.label, model->name, p.message,
+                                    p.position + 1, p.formula));
+        }
     }
     for (const Setup* s : setups) {
         const std::vector<FormulaProblem> problems = setupFormulaProblems(project, *s, geometry);

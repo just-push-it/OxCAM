@@ -21,6 +21,8 @@ ocam_add_executable(oxcam-gui-test
         InProcessStockCheck.hpp
         InsertCheck.cpp
         InsertCheck.hpp
+        InspectionCheck.cpp
+        InspectionCheck.hpp
         JawOffsetCheck.cpp
         JawOffsetCheck.hpp
         JawSets.cpp
@@ -55,6 +57,8 @@ ocam_add_executable(oxcam-gui-test
         ToolFoldersCheck.hpp
         ProjectVariablesCheck.cpp
         ProjectVariablesCheck.hpp
+        FormulaPlacesCheck.cpp
+        FormulaPlacesCheck.hpp
         TreeRenameCheck.cpp
         TreeRenameCheck.hpp
         TreeStockCheck.cpp
@@ -1079,6 +1083,13 @@ add_test(NAME gui.machine_library_inch
             --machine trunnion-demo --machine-unit in)
 set_tests_properties(gui.machine_library_inch PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "unit: in[;] machine unchanged: yes")
+# A rotary axis's Continuous (#328): unticked, the 4th axis gets limits to edit; ticked again,
+# they go (not saved).
+add_test(NAME gui.machine_library_continuous
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+            --screenshot-machines ${PROJECT_BINARY_DIR}/machine_library_continuous.png
+            --machine generic-4axis-vmc --machine-continuous A)
+set_tests_properties(gui.machine_library_continuous PROPERTIES LABELS gui TIMEOUT 60)
 # How a machine stands, chosen in its editor (DL-0077): the demo trunnion stood on its side,
 # Y up and its front at +Z (not saved).
 add_test(NAME gui.machine_library_orientation
@@ -1326,6 +1337,13 @@ add_test(NAME gui.snippet_screenshots
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --screenshot-snippets ${PROJECT_BINARY_DIR}/snippets)
 set_tests_properties(gui.snippet_screenshots PROPERTIES LABELS gui TIMEOUT 300)
+# Manual inspections (#307): the Inspection page, a characteristic on a picked hole, a part
+# recorded and judged, undo, and the PDF and CSV exports (InspectionCheck.cpp).
+add_test(NAME gui.inspections
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/hole_plate.step --inspection-test
+            --screenshot-window ${PROJECT_BINARY_DIR}/inspection.png)
+set_tests_properties(gui.inspections PROPERTIES LABELS gui TIMEOUT 300)
 add_test(NAME gui.in_process_no_box
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/in-process-box-settings
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
@@ -1352,6 +1370,16 @@ add_test(NAME gui.project_variables
 set_tests_properties(gui.project_variables PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "project variables check: all ok")
 file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/project_variables)
+# Formulas in the model's position, an operation's orientation, an open contour's extends,
+# Place on machine and the workholding dialog (#345): what the check does is in
+# FormulaPlacesCheck.cpp.
+add_test(NAME gui.formula_places
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-formula_places
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/vise_project.ocam
+            --formula-places-test ${PROJECT_BINARY_DIR}/formula_places)
+set_tests_properties(gui.formula_places PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "formula places: ok")
+file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/formula_places)
 # Holders and the Libraries menu (#257): what the checks do is in LibraryHolderCheck.cpp,
 # CopyHoldersCheck.cpp and LibrariesMenuCheck.cpp.
 add_test(NAME gui.library_holder

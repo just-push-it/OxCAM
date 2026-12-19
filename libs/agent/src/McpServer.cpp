@@ -987,6 +987,8 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             if (s.kind == "project") {
                 itemName = p.name;
                 item.erase("id");
+            } else if (s.kind == "inspection") {
+                item.erase("id"); // the project's one plan (DL-0124)
             } else if (const auto* setup = p.findSetup(s.id)) {
                 itemName = setup->name;
             } else if (const auto* op = p.findOperation(s.id)) {

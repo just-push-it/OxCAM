@@ -105,6 +105,9 @@ struct ModelEntry {
     /// The numbered name its formula variables were given ("plate_2", DL-0126), kept so another
     /// model renamed never takes it over; empty: its name made a variable name.
     std::string variableName;
+    /// Formulas of its placement's fields (DL-0126, #345), by field key (origin_x, origin_y,
+    /// origin_z, rotation_x, rotation_y, rotation_z): `placement` is what they computed.
+    std::map<std::string, std::string> formulas;
 
     bool operator==(const ModelEntry&) const = default;
 };
@@ -337,6 +340,13 @@ enum class HoldingKind {
 std::string_view toString(HoldingKind kind) noexcept;
 std::optional<HoldingKind> parseHoldingKind(std::string_view text) noexcept;
 
+/// Which flank of a dovetail locates the tenon across it (DL-0127).
+enum class FixedFlank {
+    None,   ///< Self-centring: both flanks move, the middle between them locates.
+    FlankA, ///< Flank A stays: the tenon's side rests on it, flank B closes onto the tenon.
+    FlankB, ///< Flank B stays, flank A closes.
+};
+
 /// The first two of a dovetail's locating slots that cut into each other (DL-0113), by their
 /// places in `offsets`; nullopt when none do. A slot is `width` wide about its position along
 /// the dovetail, and runs from a half circle about its pin (`across` from the tenon's middle;
@@ -394,6 +404,13 @@ struct StockHolding {
     std::vector<double> slotAcross;
     /// Dovetail: a slot's width along the dovetail [mm]. A slot is as deep as the tenon.
     double slotWidth = 0.0;
+    /// Dovetail: the flank that locates the tenon (DL-0127); None = the middle between the flanks
+    /// as they close, as fixtures without it always had.
+    FixedFlank fixedFlank = FixedFlank::None;
+    /// Dovetail: the datum (a round face's axis) the fixture is centred on, which a tenon's width
+    /// is made to centre the stock on (DL-0127); empty = the mount axis on a rotary mount, else
+    /// none.
+    std::string centre;
     /// Dovetail: the tenon's height below the shoulder: `depth` when typed, else the floor's
     /// depth less the clearance (0 when neither is known).
     double tenonDepth() const noexcept {
@@ -713,6 +730,7 @@ struct PresetOverrides {
     std::optional<double> plungeFeed;     ///< Plunge feed rate [mm/s].
     std::optional<double> rampFeed;       ///< Ramp and helix feed rate [mm/s].
     std::optional<double> leadFeed;       ///< Lead-in and lead-out feed rate [mm/s].
+    std::optional<double> linkFeed;       ///< 3D roughing's links at depth [mm/s] (#331).
     std::optional<double> partOffEndFeed; ///< Feed per revolution over a part-off's end [mm].
     std::optional<double> leadFeedPerRev; ///< Feed per revolution of turning's lead moves [mm].
     std::optional<double> pullFeed;       ///< A bar pull's feed rate [mm/s].
@@ -722,8 +740,8 @@ struct PresetOverrides {
 
     bool empty() const noexcept {
         return !surfaceSpeed && !feedPerTooth && !axialDepth && !radialDepth && !plungeFeed &&
-               !rampFeed && !leadFeed && !partOffEndFeed && !leadFeedPerRev && !pullFeed &&
-               !coolant;
+               !rampFeed && !leadFeed && !linkFeed && !partOffEndFeed && !leadFeedPerRev &&
+               !pullFeed && !coolant;
     }
     /// The preset with these values applied.
     tooling::CuttingPreset appliedTo(const tooling::CuttingPreset& preset) const;
@@ -1197,6 +1215,69 @@ struct Setup {
     bool operator==(const Setup&) const = default;
 };
 
+/// What a characteristic of an inspection plan measures (DL-0124).
+enum class MeasurementType { Diameter, Radius, Distance, Depth, Angle, Position, Flatness, Note };
+
+/// How a characteristic's tolerance is given (DL-0124).
+enum class ToleranceForm {
+    Symmetric,  ///< nominal ± plus.
+    Deviations, ///< nominal + upper and nominal + lower (signed deviations).
+    Limits,     ///< lower and upper are the limits themselves.
+};
+
+struct CharacteristicTolerance {
+    ToleranceForm form = ToleranceForm::Symmetric;
+    double plus = 0.0;  ///< Symmetric: the deviation either way.
+    double upper = 0.0; ///< Deviations: the upper deviation; Limits: the upper limit.
+    double lower = 0.0; ///< Deviations: the lower deviation; Limits: the lower limit.
+
+    bool operator==(const CharacteristicTolerance&) const = default;
+};
+
+/// One line of an inspection plan (DL-0124): a size or check on features of the model.
+struct Characteristic {
+    Uuid id = Uuid::generate();
+    int number = 1; ///< Its balloon number (from 1); several may share one.
+    MeasurementType type = MeasurementType::Diameter;
+    std::vector<ShapeRef> features; ///< At most two (DL-0005 references).
+    /// [mm], degrees for an angle: from the model when the features are picked, then as typed.
+    double nominal = 0.0;
+    CharacteristicTolerance tolerance;
+    std::string method; ///< How it is measured: a gauge, what to look at.
+
+    bool operator==(const Characteristic&) const = default;
+};
+
+/// A part's value for one characteristic: a number, or for a note accepted or not.
+struct MeasuredValue {
+    Uuid characteristic;
+    std::optional<double> value; ///< [mm], degrees for an angle.
+    std::optional<bool> accepted;
+
+    bool operator==(const MeasuredValue&) const = default;
+};
+
+/// A part measured against the plan (DL-0124).
+struct InspectedPart {
+    Uuid id = Uuid::generate();
+    std::string serial;    ///< The part or serial number.
+    std::string date;      ///< yyyy-mm-dd
+    std::string inspector; ///< Who measured it.
+    std::vector<MeasuredValue> values;
+
+    bool operator==(const InspectedPart&) const = default;
+};
+
+/// The project's inspection plan and the parts measured against it (DL-0124).
+struct Inspection {
+    std::vector<Characteristic> characteristics;
+    std::vector<InspectedPart> parts;
+
+    bool empty() const noexcept { return characteristics.empty() && parts.empty(); }
+    const Characteristic* findCharacteristic(const Uuid& id) const;
+    bool operator==(const Inspection&) const = default;
+};
+
 /// A project variable (issue #302): a name the formulas use after '#', and its value as typed,
 /// read like a constant in a formula: a number in the project's display unit, or with a length
 /// unit right after it ("0.2mm", "0.01in").
@@ -1229,6 +1310,8 @@ struct Project {
     std::vector<Setup> setups;
     /// Boundary sketches (DL-0105), in the project frame.
     std::vector<Sketch> sketches;
+    /// The inspection plan and the parts measured (DL-0124).
+    Inspection inspection;
     /// Variables of the operations' formulas (issue #302), in the order they were made.
     std::vector<ProjectVariable> variables;
 

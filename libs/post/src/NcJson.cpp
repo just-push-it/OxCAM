@@ -196,7 +196,8 @@ NcOperation operationFromJson(const Json& j) {
 Json machineJson(const NcMachine& m) {
     Json axes = Json::array();
     for (const machine::Axis& a : m.axes) {
-        axes.push_back({{"name", a.name}, {"min", a.min}, {"max", a.max}});
+        axes.push_back(a.continuous ? Json{{"name", a.name}, {"continuous", true}}
+                                    : Json{{"name", a.name}, {"min", a.min}, {"max", a.max}});
     }
     return Json{{"id", m.id},
                 {"name", m.name},
@@ -218,8 +219,13 @@ NcMachine machineFromJson(const Json& j) {
     for (const Json& a : j.value("axes", Json::array())) {
         machine::Axis axis;
         axis.name = a.at("name").get<std::string>();
-        axis.min = a.at("min").get<double>();
-        axis.max = a.at("max").get<double>();
+        axis.continuous = a.value("continuous", false);
+        if (axis.continuous && (!axis.rotary() || a.contains("min") || a.contains("max"))) {
+            throw parseError("axis " + axis.name +
+                             ": only A, B and C can be continuous, and then without limits");
+        }
+        axis.min = axis.continuous ? 0.0 : a.at("min").get<double>();
+        axis.max = axis.continuous ? 0.0 : a.at("max").get<double>();
         m.axes.push_back(std::move(axis));
     }
     m.rotaryAxes = j.value("rotary_axes", std::string());

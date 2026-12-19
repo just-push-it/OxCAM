@@ -1,4 +1,4 @@
-# The NC program (version 10)
+# The NC program (version 11)
 
 The NC program is what every post receives: a setup's toolpaths, solved against the machine and
 sequenced into typed instructions. It contains no G-code. In a post it is `this.program`, without
@@ -27,7 +27,7 @@ lowered by `post::lower` and `document::lowerSetup`. The JSON fields are written
 
 | Field | Content |
 |---|---|
-| `format`, `version` | `"oxcam-ncprogram"`, 10 (files of versions 1 to 9 are still read) |
+| `format`, `version` | `"oxcam-ncprogram"`, 11 (files of versions 1 to 10 are still read) |
 | `units` | `{ length: "mm", feed: "mm/min", spindle: "rev/min", time: "s", angle: "deg" }` |
 | `name`, `number` | "*project* *setup*"; 1000 + the setup's index |
 | `project`, `setup` | Names |
@@ -65,7 +65,8 @@ line). Turning tools also have `insert`: `{ shape, nose_radius, orientation }`.
 ### Machine
 
 The machine has `id`, `name`, `kinematics` (`"mill3"`, `"mill4_a"`, `"mill5_table_ac"`, ...),
-`axes` (`[{ name, min, max }]`, mm and degrees), `rotary_axes` (`"A"`, `"AC"`, `"BC"` or `""`),
+`axes` (`[{ name, min, max }]`, mm and degrees; version 11: a rotary axis that turns without end
+is `{ name, continuous: true }`, with no limits), `rotary_axes` (`"A"`, `"AC"`, `"BC"` or `""`),
 `spindle` (`{ min, max }` rev/min), `max_feed` and `rapid` (mm/min), `tool_capacity` and
 `work_offsets`.
 

@@ -13,6 +13,7 @@
 #include <ocam/strategies/Surface.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -32,6 +33,7 @@ using namespace ocam;
 using namespace ocam::strategies;
 using namespace ocam::strategies::detail;
 using namespace ocam::strategies::testing;
+using Catch::Matchers::ContainsSubstring;
 using toolpath::FeedClass;
 using toolpath::MoveKind;
 
@@ -716,6 +718,104 @@ const Scenario& scenario(const std::vector<Scenario>& all, std::string_view name
     return *it;
 }
 
+/// The tightest turn the tool's centre takes at the level (z = 5) where it feeds: on each arc
+/// its radius, at each corner between two moves (lines or arcs) of lengths a and b turning by
+/// an angle t, (a + b) / 2t (a step of a trace turning by its step over R reads R). `where`:
+/// the corner's or the arc's end.
+double tightestTurn(const toolpath::Toolpath& tp, Vec2& where) {
+    double tightest = std::numeric_limits<double>::infinity();
+    struct Piece {
+        Vec2 start;
+        Vec2 end;
+        Vec2 startDir; ///< Tangent at the start.
+        Vec2 endDir;   ///< Tangent at the end.
+        double length;
+    };
+    std::optional<Piece> last;
+    std::optional<std::pair<Vec2, double>> helix; // centre, radius
+    Vec3 from = tp.start;
+    for (const toolpath::Move& m : tp.moves) {
+        const bool atLevel = std::abs(from.z() - 5.0) < 1e-9 && std::abs(m.end.z() - 5.0) < 1e-9;
+        const Vec2 a = from.head<2>();
+        const Vec2 b = m.end.head<2>();
+        from = m.end;
+        // (Not the helix and its last lap at the depth: they have their own radius.)
+        if (m.feedClass == toolpath::FeedClass::Ramp && m.isArc()) {
+            helix = {m.center.head<2>(), (a - m.center.head<2>()).norm()};
+        }
+        const bool lap = m.isArc() && helix && (m.center.head<2>() - helix->first).norm() < 1e-9 &&
+                         std::abs((a - helix->first).norm() - helix->second) < 1e-9;
+        if (!atLevel || m.kind == MoveKind::Rapid || m.feedClass == toolpath::FeedClass::Ramp ||
+            lap || (b - a).norm() < 1e-9) {
+            last.reset();
+            continue;
+        }
+        Piece p{a, b, (b - a).normalized(), (b - a).normalized(), (b - a).norm()};
+        if (m.isArc()) {
+            const Vec2 c = m.center.head<2>();
+            const double rho = (a - c).norm();
+            const double s = m.kind == MoveKind::ArcCCW ? 1.0 : -1.0;
+            const Vec2 ra = (a - c) / rho;
+            const Vec2 rb = (b - c) / rho;
+            p.startDir = s * Vec2(-ra.y(), ra.x());
+            p.endDir = s * Vec2(-rb.y(), rb.x());
+            if (rho < tightest) {
+                tightest = rho;
+                where = b;
+            }
+        }
+        if (last && (last->end - p.start).norm() < 1e-6) {
+            const double turn = std::acos(std::clamp(last->endDir.dot(p.startDir), -1.0, 1.0));
+            if (turn > 1e-6) {
+                const double radius =
+                    0.5 * (std::min(last->length, 1.0) + std::min(p.length, 1.0)) / turn;
+                if (radius < tightest) {
+                    tightest = radius;
+                    where = p.start;
+                }
+            }
+        }
+        last = p;
+    }
+    return tightest;
+}
+
+TEST_CASE("constant-engagement clearing: the user's smallest path radius",
+          "[strategies][clearing][engagement]") {
+    // Under a smallest path radius (#332) the tool's centre turns no tighter anywhere at depth:
+    // the cuts, the pass along the walls, the leads and the links. The cuts stay within the
+    // limit; what the wider turns leave in the corners is left. Up to the largest it may be, half
+    // the tool radius, closed areas clear too.
+    const std::vector<Scenario> all = scenarios();
+    for (const char* name : {"L boss", "star boss", "square pocket", "pocket round an island"}) {
+        const Scenario& s = scenario(all, name);
+        const double limit =
+            engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
+        DYNAMIC_SECTION(name) {
+            Vec2 where = Vec2::Zero();
+            const double today = tightestTurn(run(s).tp, where);
+            for (const double radius : {1.0, 0.25 * s.toolDiameter}) {
+                Options o;
+                o.tweak = [&](ZLevelRoughParams& p) {
+                    p.minPathRadius = radius;
+                };
+                o.tag = radius < 1.2 ? "radius1" : "radius_half";
+                const Run r = runWith(s, o);
+                print(s, o.tag, r, limit);
+                const double tightest = tightestTurn(r.tp, where);
+                INFO("today " << today << ", under " << radius << ": " << tightest << " at "
+                              << where.transpose());
+                // (The arcs are fitted to points: a few hundredths under.)
+                CHECK(tightest >= 0.97 * radius);
+                CHECK(r.m.largest <= limit + degToRad(3.0));
+                CHECK(r.m.overLength < 1.0);
+                // The area is cleared: only the corners the radius rounds are left.
+                CHECK(r.m.reachLeft < 50.0);
+            }
+        }
+    }
+}
+
 /// The cutting moves at the level (z = 5), as the toolpath has them.
 std::size_t cutsAtLevel(const toolpath::Toolpath& tp) {
     return static_cast<std::size_t>(
@@ -736,6 +836,19 @@ bool sameMoves(const toolpath::Toolpath& a, const toolpath::Toolpath& b) {
         }
     }
     return true;
+}
+
+TEST_CASE("3D roughing refuses a smallest path radius over half the tool radius",
+          "[strategies][clearing][engagement]") {
+    // Above it a trace cannot spiral out of the helix into a closed area (#332). Refused, naming
+    // the value and the limit, never cut down to it (ADR-0004).
+    const tooling::Tool mill = tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0);
+    tooling::CuttingPreset preset = tooling::defaultPreset(mill);
+    preset.axialDepth = 2.0;
+    CHECK(zLevelRoughParams(Json{{"min_path_radius", 1.5}}, mill, &preset).minPathRadius == 1.5);
+    CHECK_THROWS_WITH(zLevelRoughParams(Json{{"min_path_radius", 1.6}}, mill, &preset),
+                      ContainsSubstring("Smallest path radius is 1.6 mm") &&
+                          ContainsSubstring("1.5 mm or less"));
 }
 
 TEST_CASE("constant-engagement clearing: the operation's defaults are today's limits",
@@ -848,6 +961,81 @@ TEST_CASE("constant-engagement clearing: the smallest piece and the smallest hel
         p.minHelixRadius = 2.3;
     };
     CHECK(cutsAtLevel(runWith(s, helix).tp) > 0);
+}
+
+TEST_CASE("constant-engagement clearing: the direction Both",
+          "[strategies][clearing][engagement]") {
+    // Each trace on its side, changing side to save a lift (DL-0127): held to the limit as one
+    // side is, nothing left within reach, and over the scenarios less time and fewer lifts than
+    // climbing alone. (One scenario can come out a little either way: a trace taken on the other
+    // side changes the material the next ones meet.)
+    double climbTime = 0.0;
+    double bothTime = 0.0;
+    int climbLifts = 0;
+    int bothLifts = 0;
+    for (const Scenario& s : scenarios()) {
+        INFO(s.name);
+        const double limit =
+            engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
+        const Run climb = run(s);
+        Options o;
+        o.tweak = [](ZLevelRoughParams& p) {
+            p.direction = CutDirection::Both;
+        };
+        o.tag = "both";
+        const Run both = runWith(s, o);
+        print(s, "climb", climb, limit);
+        print(s, "both", both, limit);
+        INFO("warnings: " << (both.tp.warnings.empty() ? "" : both.tp.warnings.front()));
+        INFO("largest at " << both.m.at.transpose());
+        CHECK(both.m.largest <= limit + degToRad(3.0));
+        CHECK(both.m.overLength < 1.0);
+        CHECK(both.m.reachLeft < 2.0);
+        climbTime += climb.m.time;
+        bothTime += both.m.time;
+        climbLifts += climb.m.lifts;
+        bothLifts += both.m.lifts;
+        // Beside the side of the stock, the traces end in the air: turning there instead of
+        // lifting back to the start of the next took 28 lifts to 4.
+        if (s.name.find("near the side") != std::string::npos) {
+            CHECK(both.m.lifts < climb.m.lifts / 2);
+        }
+    }
+    std::printf("over the scenarios: climb %.1f s, %d lifts; both %.1f s, %d lifts\n", climbTime,
+                climbLifts, bothTime, bothLifts);
+    CHECK(bothTime < climbTime);
+    CHECK(bothLifts < climbLifts);
+}
+
+TEST_CASE("constant-engagement clearing: the direction Both under a smallest path radius",
+          "[strategies][clearing][engagement]") {
+    // Both changes a trace's side; under a smallest path radius (#332) the start it takes is
+    // checked and reached on that side's own entry, and nothing turns tighter than R (#337).
+    const std::vector<Scenario> all = scenarios();
+    for (const char* name : {"L boss", "star boss", "square pocket", "pocket round an island"}) {
+        const Scenario& s = scenario(all, name);
+        const double limit =
+            engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
+        DYNAMIC_SECTION(name) {
+            const double radius = 1.0;
+            Options o;
+            o.tweak = [&](ZLevelRoughParams& p) {
+                p.direction = CutDirection::Both;
+                p.minPathRadius = radius;
+            };
+            o.tag = "both_radius1";
+            const Run r = runWith(s, o);
+            print(s, o.tag, r, limit);
+            Vec2 where = Vec2::Zero();
+            const double tightest = tightestTurn(r.tp, where);
+            INFO("tightest " << tightest << " at " << where.transpose());
+            // (The arcs are fitted to points: a few hundredths under.)
+            CHECK(tightest >= 0.97 * radius);
+            CHECK(r.m.largest <= limit + degToRad(3.0));
+            CHECK(r.m.overLength < 1.0);
+            CHECK(r.m.reachLeft < 50.0);
+        }
+    }
 }
 
 TEST_CASE("clearing benchmark", "[.benchmark]") {

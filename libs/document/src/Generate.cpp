@@ -4063,16 +4063,22 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             const bool lead = (m.feedClass == toolpath::FeedClass::LeadIn ||
                                m.feedClass == toolpath::FeedClass::LeadOut) &&
                               !cycle;
+            // (3D roughing's links at depth that cut nothing run at the link feed, #331; the
+            // others at the cutting feed.)
+            const bool link = m.feedClass == toolpath::FeedClass::Link && !cycle &&
+                              op.type == "zlevel_rough" && ctx.feeds.link <= 0.0;
             throw userError(fmt::format(
                 "the toolpath {} but the {} of the cutting preset '{}' of T{} is 0: set it in the "
                 "preset or in the operation's speeds and feeds",
                 plunge ? "plunges"
                 : ramp ? "ramps in"
                 : lead ? "leads on or off the cut"
+                : link ? "links from one cut to the next at depth"
                        : "cuts",
                 plunge ? "plunge feed"
                 : ramp ? "ramp feed"
                 : lead ? "lead feed"
+                : link ? "link feed"
                        : "feed rate",
                 preset->name, tool->number));
         }
@@ -4278,6 +4284,29 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
         op.orientation ? toolpath::transformed(inFrame, frame, 1e-3, &toWcs) : inFrame;
     if (dependsOnStockBefore(doc, setup, op)) {
         checkCopiesApart(setup, wcs, copies);
+    }
+    // A copy turned about the 4th axis (a Rotary circular pattern) repeats a feature of a part
+    // that the turn lands on itself: one that does not (its middle off the axis, DL-0127) is
+    // cut that far from where the feature is. Its centre of mass must land where it was.
+    if (const ModelEntry* entry =
+            setup.modelId ? doc.project().findModel(*setup.modelId) : nullptr) {
+        const cad::Model* model = doc.model(entry->id);
+        if (model && !model->isNull() && model->info().volume > 0.0) {
+            const Vec3 centre = modelToWcs(*entry, setup) * model->info().centreOfMass;
+            for (std::size_t c = 1; c < copies.size(); ++c) {
+                const Transform3& t = copies[c].transform;
+                // The turn alone: a linear pattern around the rotary one moves the copy as a
+                // whole, which is not the part landing off itself.
+                const bool aboutRotary = (t.linear().col(0) - Vec3::UnitX()).norm() < 1e-9 &&
+                                         !t.linear().isIdentity(1e-12);
+                const double off = (t.linear() * centre - centre).norm();
+                if (aboutRotary && off > kOffCentreTolerance) {
+                    inFrame.warnings.push_back(fmt::format("{} lands the part {:.3f} mm from the "
+                                                           "first",
+                                                           instanceLabel(setup, copies[c]), off));
+                }
+            }
+        }
     }
     // A copy the pattern turns away from the setup's Z is indexed for (a circular pattern about
     // the 4th axis): refused here when the machine cannot reach it.
@@ -5422,6 +5451,12 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     }
     for (const Setup& in : subset.setups) {
         for (const auto& [key, text] : in.formulas) {
+            texts.push_back(&text);
+        }
+    }
+    // And the models' placements' (#345).
+    for (const ModelEntry& m : subset.models) {
+        for (const auto& [key, text] : m.formulas) {
             texts.push_back(&text);
         }
     }
