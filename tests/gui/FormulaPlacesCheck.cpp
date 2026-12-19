@@ -93,8 +93,8 @@ void reveal(QWidget* widget) {
     settle(100);
 }
 
-/// Types `text` over what the field has and presses Enter, as the keyboard does.
-void enter(UnitSpinBox* field, const QString& text) {
+/// Types `text` over what the field has and presses Enter (or `key`), as the keyboard does.
+void enter(UnitSpinBox* field, const QString& text, int key = Qt::Key_Return) {
     reveal(field);
     test::takeFocus(field, Qt::TabFocusReason);
     settle(50);
@@ -102,7 +102,7 @@ void enter(UnitSpinBox* field, const QString& text) {
     for (const QChar c : text) {
         press(field, c.toUpper().unicode(), QString(c));
     }
-    press(field, Qt::Key_Return);
+    press(field, key);
     settle();
 }
 
@@ -233,7 +233,7 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
                          QStringLiteral("its settings have Extend start and Extend end"));
             if (start && end) {
                 // A value typed in the other field stays as the formula's value is shown.
-                enter(end, QStringLiteral("5"));
+                enter(end, QStringLiteral("5"), Qt::Key_Tab);
                 enter(start, QStringLiteral("#w / 4"));
                 check.expect(
                     about(start->value(), 3.0),
@@ -261,7 +261,9 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
         enter(x, QStringLiteral("#w / 7"));
         save(test::SetupPlacementPanelProbe(*place).snapshot(), "placement.png");
         // A value typed in another field leaves X its formula and its value unrounded.
-        enter(test::SetupPlacementPanelProbe(*place).offsetField(1), QStringLiteral("1"));
+        // (Tab: Return on a number would press Done.)
+        enter(test::SetupPlacementPanelProbe(*place).offsetField(1), QStringLiteral("1"),
+              Qt::Key_Tab);
         findIn<QPushButton>(place, QStringLiteral("placementDone"))->click();
         settle(500);
         const document::Setup& s = *doc->project().findSetup(setupId);
