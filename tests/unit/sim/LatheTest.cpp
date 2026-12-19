@@ -719,8 +719,9 @@ TEST_CASE("a turning insert's rapids against the stock", "[sim][lathe]") {
         REQUIRE(hits.size() == 1);
         CHECK(hits[0].kind == CollisionKind::Rapid);
         CHECK(hits[0].firstMove == 1);
-        // Through the whole bar's length, from its front (z 0) to the move's end (#385).
-        CHECK_THAT(hits[0].depth, WithinAbs(30.0, 1e-3));
+        // As deep as the insert goes below the bar's surface (#389): its lower edge, at r 4.5, is
+        // 5.5 mm under the bar's diameter. The spindle axis is inside the bar, not a surface.
+        CHECK_THAT(hits[0].depth, WithinAbs(5.5, 0.1));
     }
     SECTION("resting on a wall it has just cut is not one") {
         toolpath::Move cut;

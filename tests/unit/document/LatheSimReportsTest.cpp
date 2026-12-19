@@ -95,16 +95,22 @@ TEST_CASE("a threading pass's retract out of its groove is no rapid collision (#
             testShot("adapter_full.ocam"), {"Face holes", "Cross hole", "Hex", "Part off"}));
         INFO(describe(sim));
         CHECK(named(sim, "Thread M36x2").collisions.empty());
-        CHECK(named(sim, "Thread M24x1.5 ID").collisions.empty());
-        // The real ones stay, as deep as they go (#385): Finish ID's exit rapid through the
-        // drilled hole's wall, 2.4 mm below the bore's floor.
-        const auto finishId = rapids(named(sim, "Finish ID"));
-        REQUIRE(finishId.size() == 1);
-        CHECK(finishId[0].depth > 2.0);
-        CHECK(finishId[0].depth < 3.0);
-        const auto finishOd = rapids(named(sim, "Finish OD"));
-        REQUIRE(finishOd.size() == 1);
-        CHECK(finishOd[0].depth > 0.1);
+        // The ID thread ends at z -13, 1 mm short of the step face from the bore to the drilled
+        // hole (z -14), and its 60 degree insert's flank reaches past that face below r 9.8.
+        // Every rapid back along Z (moves 4, 8, ... 28) starts with that flank 0.16 mm into the
+        // face, near the hole: real, the passes only cut a helical ramp into it.
+        const auto threadId = rapids(named(sim, "Thread M24x1.5 ID"));
+        CHECK(threadId.size() == 7);
+        for (const auto& c : threadId) {
+            CHECK(named(sim, "Thread M24x1.5 ID").toolpath.moves[c.firstMove - 1].pitch == 0.0);
+        }
+        for (const auto& c : threadId) {
+            CHECK(c.depth > 0.1);
+            CHECK(c.depth < 0.3);
+        }
+        // The finishing passes leave by what they have cut (#385): no rapid collision.
+        CHECK(rapids(named(sim, "Finish ID")).empty());
+        CHECK(rapids(named(sim, "Finish OD")).empty());
     }
     SECTION("a bushing: inside, left-hand, two starts and tapered") {
         const SetupSimulation sim =

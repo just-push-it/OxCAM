@@ -276,6 +276,33 @@ geom2d::Region acrossAxis(std::vector<Vec2> hull) {
     return {geom2d::Polyline::fromPoints(hull, true), {}};
 }
 
+/// A polyline mirrored over the axis, its turn kept (counter-clockwise stays counter-clockwise).
+geom2d::Polyline mirrored(const geom2d::Polyline& line) {
+    std::vector<Vec2> pts = line.discretize(1e-4);
+    if (pts.size() > 1 && (pts.front() - pts.back()).norm() < 1e-12) {
+        pts.pop_back();
+    }
+    for (Vec2& p : pts) {
+        p.y() = -p.y();
+    }
+    std::reverse(pts.begin(), pts.end());
+    return geom2d::Polyline::fromPoints(pts, true);
+}
+
+/// The material's whole section through the axis: its half profile and that half mirrored, so
+/// that the profile's edge on the axis, inside the bar, is no surface to measure a depth from.
+geom2d::Regions wholeSection(const geom2d::Regions& material, const geom2d::ClipOptions& clip) {
+    geom2d::Regions other;
+    for (const geom2d::Region& r : material) {
+        geom2d::Region m{mirrored(r.outer), {}};
+        for (const geom2d::Polyline& hole : r.holes) {
+            m.holes.push_back(mirrored(hole));
+        }
+        other.push_back(std::move(m));
+    }
+    return geom2d::unite(material, other, clip);
+}
+
 /// How deep a rapid's insert runs into the material (#389): the deepest point of `piece` (where
 /// the swept `area`, convex, overlaps the material) below the material's surface, sampled.
 double overlapDepth(const geom2d::Region& piece, const std::vector<Vec2>& area,
@@ -380,7 +407,7 @@ LatheSimResult simulateTurning(LatheStock& stock, const geom2d::Polyline& insert
         if (area <= kThroughArea) {
             return;
         }
-        const ProfileDistance distance(material, clip.chordTolerance);
+        const ProfileDistance distance(wholeSection(material, clip), clip.chordTolerance);
         double depth = 0.0;
         std::optional<Vec2> at;
         for (const auto& [s, pieces] : overlaps) {
