@@ -334,6 +334,8 @@ geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame,
     BRepMesh_IncrementalMesh mesher(moved, curveTolerance, false, 0.35, true);
     std::vector<double> angles;
     geom2d::Regions swept;
+    // The part's extent along Z: grown facets stop there.
+    double zLow = std::numeric_limits<double>::infinity(), zHigh = -zLow;
     for (TopExp_Explorer ex(moved, TopAbs_FACE); ex.More(); ex.Next()) {
         const TopoDS_Face& face = TopoDS::Face(ex.Current());
         const BRepAdaptor_Surface s(face);
@@ -358,6 +360,11 @@ geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame,
         const gp_Trsf at = loc.Transformation();
         // Facets of a curved face lie within about the mesh's deflection of it: twice that.
         const double grow = s.GetType() == GeomAbs_Plane ? 0.0 : 2.0 * curveTolerance;
+        for (int i = 1; i <= tri->NbNodes(); ++i) {
+            const double z = tri->Node(i).Transformed(at).Z();
+            zLow = std::min(zLow, z);
+            zHigh = std::max(zHigh, z);
+        }
         for (int i = 1; i <= tri->NbTriangles(); ++i) {
             int n1 = 0, n2 = 0, n3 = 0;
             tri->Triangle(i).Get(n1, n2, n3);
@@ -381,11 +388,28 @@ geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame,
         const Transform3 turned =
             Transform3(Eigen::AngleAxisd(-angle, Vec3::UnitZ()).toRotationMatrix()) * toFrame;
         for (geom2d::Region& r : axialProfile(model, turned, curveTolerance)) {
+            zLow = std::min(zLow, r.bounds().min.x());
+            zHigh = std::max(zHigh, r.bounds().max.x());
             swept.push_back(std::move(r));
         }
     }
-    // Each piece counter-clockwise (holes clockwise): together in one union.
+    for (const geom2d::Region& r : all) {
+        zLow = std::min(zLow, r.bounds().min.x());
+        zHigh = std::max(zHigh, r.bounds().max.x());
+    }
+    // Each piece counter-clockwise (holes clockwise): together in one union, cut to the part's
+    // extent along Z.
     all = geom2d::unite(all, swept, {curveTolerance});
+    geom2d::Aabb2 reach;
+    for (const auto& r : all) {
+        reach.extend(r.bounds());
+    }
+    if (!all.empty()) {
+        all = geom2d::intersect(
+            all,
+            {{geom2d::Polyline::rectangle(Vec2(zLow, -1.0), Vec2(zHigh, reach.max.y() + 1.0)), {}}},
+            {curveTolerance});
+    }
     // A hole across the axis leaves a gap around it in every plane. Turning does not reach in
     // there, so what is closed off from outside (open only to the axis) is filled.
     geom2d::Aabb2 box;

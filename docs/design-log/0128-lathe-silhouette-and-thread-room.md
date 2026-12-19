@@ -40,7 +40,9 @@ surface, so it is where one of the faces sweeps turning about the axis. Per face
   from being filled). A plane's triangles are the face. A curved face's lie within about the
   deflection of it, so they are grown by twice the tolerance in Z and towards the axis: a cross
   hole wall's lowest facets stop short of the hole's bottom by their sag. Away from the axis a
-  triangle reaches as far as its corners, which are on the face.
+  triangle reaches as far as its corners, which are on the face. The union is cut to the part's
+  extent along Z (its sections and its mesh's corners), so the growth never moves the part's
+  ends.
 - A triangle's edge whose ends are at one radius and that comes no nearer the axis than that
   growth is a chord of a circle about the axis: where a cross hole's wall meets a bore or the
   outside diameter. It is taken at that radius, not lowered or grown. Its sag would otherwise
@@ -89,6 +91,7 @@ None.
   the axis; a part with many partial faces of revolution takes a section for each.
 - A curved face that is not round about the axis is taken from its facets: away from the axis its
   silhouette can be inside the face's by their sag between corners (up to the tolerance, 0.001
-  mm); towards the axis and along Z it is up to twice the tolerance larger.
+  mm); towards the axis and along Z (inside the part's ends) it is up to twice the tolerance
+  larger.
 - The thread's gouge in the lathe plane is sampled (a 24th of the lead along Z, 0.01 mm across,
   48 angles): its volume is close, not exact.

@@ -270,6 +270,8 @@ TEST_CASE("a part that is not round turns to its whole silhouette (#386)",
             }
         }
         CHECK_THAT(outline(profile).max.y(), WithinAbs(kDiameter / 2.0, 1e-6));
+        CHECK_THAT(outline(profile).min.x(), WithinAbs(0.0, 1e-6));
+        CHECK_THAT(outline(profile).max.x(), WithinAbs(kLength, 1e-6));
         // The cross hole's gap at the axis is closed off from outside, so it is filled.
         CHECK_THAT(geom2d::totalArea(profile), WithinRel(kDiameter / 2.0 * kLength, 1e-4));
     }
