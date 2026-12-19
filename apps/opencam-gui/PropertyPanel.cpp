@@ -559,8 +559,8 @@ void PropertyPanel::compactPage() {
     }
     // The labels that sit beside their fields in the page's own forms: they get one width, so
     // the fields line up in one column down the page, its sections and its tabs.
-    // Not in a form with a row of three or more fields side by side (a height's reference,
-    // offset and Pick): it keeps its labels' own width, so that those fit a narrow dock.
+    // Not in a form with a row of three or more fields side by side: it keeps its labels' own
+    // width, so that those fit a narrow dock.
     const auto crowded = [](const QFormLayout* form) {
         for (int row = 0; row < form->rowCount(); ++row) {
             if (form->itemAt(row, QFormLayout::SpanningRole)) {
