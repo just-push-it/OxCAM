@@ -66,6 +66,10 @@ struct PartReference {
 PartReference preparePart(const Stock& stock, const geom3d::Mesh& part,
                           const CompareOptions& options = {});
 
+/// Leaves the stock below `z` along the rays out of the comparison: it is neither excess nor at
+/// size (a lathe's bar behind the part, #391). Part material there must still be in the stock.
+void ignoreStockBelow(PartReference& part, double z);
+
 /// Compares the stock's Z grid with a closed part mesh (same coordinates as the stock).
 Comparison compareToPart(const Stock& stock, const geom3d::Mesh& part,
                          const CompareOptions& options = {});

@@ -483,6 +483,49 @@ TEST_CASE("a thread cut beside the profile", "[sim][lathe]") {
     }
 }
 
+TEST_CASE("a thread takes material off the dexels only where its insert went (#391)",
+          "[sim][lathe][simulation]") {
+    // The adapter of #391 as turned: a groove's floor at radius 16 behind an M36x2 thread, in a
+    // bar of radius 32.5 left for the chuck. Some Z rays run along the groove's floor, between
+    // the circle and the chords its mesh draws, and read the thread's mesh wrong.
+    const auto band = [](double z0, double z1, double r) {
+        return geom2d::Region{Polyline::rectangle(Vec2(z0, 0.0), Vec2(z1, r)), {}};
+    };
+    const Regions profile = geom2d::unite({band(-123.0, -78.0, 32.5), band(-78.0, -20.0, 20.0),
+                                           band(-20.0, -16.0, 16.0), band(-16.0, 0.0, 18.0)},
+                                          {}, {1e-4});
+    LatheStock stock(profile);
+    const tooling::Tool tool = insert(tooling::ToolType::ThreadingInsert);
+    const Polyline shape = tooling::turningShape(tool).outline;
+    for (const double depth : {0.6, 1.0, 1.2268}) {
+        stock.cutThread(shape, Vec2(6.0, 18.0 - depth), Vec2(-14.0, 18.0 - depth), 2.0);
+    }
+    const double resolution = 0.2;
+    const Stock plain = Stock::fromRevolvedProfile(profile, resolution, false);
+    const Stock threaded = latheStockDexels(stock, resolution, false);
+    const DexelGrid& a = plain.grid(2);
+    const DexelGrid& b = threaded.grid(2);
+    REQUIRE(a.nu() == b.nu());
+    REQUIRE(a.nv() == b.nv());
+    // Inside the thread's root (radius 16.77, less a ray spacing), no ray changes; at the
+    // thread, some do.
+    std::size_t inside = 0, changed = 0, cut = 0;
+    for (int j = 0; j < a.nv(); ++j) {
+        for (int i = 0; i < a.nu(); ++i) {
+            const double r = std::hypot(a.u(i), a.v(j));
+            if (r < 16.5) {
+                ++inside;
+                changed += a.ray(i, j) == b.ray(i, j) ? 0 : 1;
+            } else if (r < 18.0 && a.ray(i, j) != b.ray(i, j)) {
+                ++cut;
+            }
+        }
+    }
+    CHECK(inside > 10000);
+    CHECK(changed == 0);
+    CHECK(cut > 100);
+}
+
 TEST_CASE("a hole beside the profile", "[sim][lathe]") {
     const double radius = 15.0;
     const LatheStock bar = LatheStock::cylinder(-40, 0, radius);
@@ -686,6 +729,98 @@ TEST_CASE("a turning insert's rapids against the stock", "[sim][lathe]") {
         rapidTo(Vec3(30.0, 0.0, -20.0));
         simulateTurning(stock, insert, path, 0, 3, nullptr, &hits);
         CHECK(hits.empty());
+    }
+}
+
+TEST_CASE("a rapid collision's depth is how far the insert runs into the material (#389)",
+          "[sim][lathe][simulation]") {
+    const geom2d::Polyline insert = geom2d::Polyline::rectangle(Vec2(0.0, -0.5), Vec2(1.0, 0.0));
+    toolpath::Toolpath path;
+    path.start = Vec3(30.0, 0.0, 30.0);
+    const auto rapidTo = [&](const Vec3& end) {
+        toolpath::Move move;
+        move.kind = toolpath::MoveKind::Rapid;
+        move.feedClass = toolpath::FeedClass::Rapid;
+        move.end = end;
+        path.moves.push_back(move);
+    };
+    // A tube: radius 4 to 10, 40 long.
+    LatheStock stock = LatheStock::cylinder(-40.0, 0.0, 10.0, 4.0);
+    std::vector<Collision> hits;
+    SECTION("along the bore, 0.5 into its wall") {
+        rapidTo(Vec3(4.5, 0.0, 10.0));
+        rapidTo(Vec3(4.5, 0.0, -30.0));
+        simulateTurning(stock, insert, path, 0, 2, nullptr, &hits);
+        REQUIRE(hits.size() == 1);
+        CHECK(hits[0].firstMove == 1);
+        CHECK(hits[0].depth == Approx(0.5).margin(0.05));
+    }
+    SECTION("out through the wall, 6 thick: 3 deep at its middle") {
+        rapidTo(Vec3(3.0, 0.0, 10.0));
+        rapidTo(Vec3(3.0, 0.0, -20.0));
+        rapidTo(Vec3(30.0, 0.0, -20.0));
+        simulateTurning(stock, insert, path, 0, 3, nullptr, &hits);
+        REQUIRE(hits.size() == 1);
+        CHECK(hits[0].firstMove == 2);
+        CHECK(hits[0].depth == Approx(3.0).margin(0.05));
+    }
+    SECTION("into the front face, 2 deep") {
+        rapidTo(Vec3(7.0, 0.0, 10.0));
+        rapidTo(Vec3(7.0, 0.0, -2.0));
+        simulateTurning(stock, insert, path, 0, 2, nullptr, &hits);
+        REQUIRE(hits.size() == 1);
+        CHECK(hits[0].depth == Approx(2.0).margin(0.05));
+    }
+}
+
+TEST_CASE("a threading pass's retract out of its groove is no rapid collision (#389)",
+          "[sim][lathe][simulation]") {
+    const tooling::Tool tool = insert(tooling::ToolType::ThreadingInsert);
+    const geom2d::Polyline shape = tooling::turningShape(tool).outline;
+    const double lead = 1.5;
+    LatheStock stock = LatheStock::cylinder(-40.0, 0.0, 10.0);
+    toolpath::Toolpath path;
+    path.tipQuadrant = 3;
+    path.start = Vec3(15.0, 0.0, 5.0);
+    const auto to = [&](const Vec3& end, double pitch = 0.0) {
+        toolpath::Move move;
+        move.kind = pitch > 0.0 ? toolpath::MoveKind::Linear : toolpath::MoveKind::Rapid;
+        move.feedClass = pitch > 0.0 ? toolpath::FeedClass::Cut : toolpath::FeedClass::Rapid;
+        move.feedRate = pitch > 0.0 ? 1000.0 : 0.0;
+        move.pitch = pitch;
+        move.end = end;
+        path.moves.push_back(move);
+    };
+    // Passes 0.3, 0.6 and 0.9 deep, each out of its groove and back to the start, as
+    // strategies::turnThread does.
+    for (const double depth : {0.3, 0.6, 0.9}) {
+        to(Vec3(10.0 - depth, 0.0, 5.0));
+        to(Vec3(10.0 - depth, 0.0, -25.0), lead);
+        to(Vec3(15.0, 0.0, -25.0));
+        to(Vec3(15.0, 0.0, 5.0));
+    }
+    std::vector<Collision> hits;
+    SECTION("passes ending in the bar") {
+        simulateTurning(stock, shape, path, 0, path.moves.size(), nullptr, &hits);
+        CHECK(stock.threads().size() == 3);
+        CHECK(hits.empty());
+    }
+    SECTION("a rapid through the bar after them still is one") {
+        to(Vec3(8.0, 0.0, 5.0));
+        to(Vec3(8.0, 0.0, -30.0));
+        simulateTurning(stock, shape, path, 0, path.moves.size(), nullptr, &hits);
+        REQUIRE(hits.size() == 1);
+        CHECK(hits[0].kind == CollisionKind::Rapid);
+        CHECK(hits[0].firstMove == path.moves.size() - 1);
+        CHECK(hits[0].depth == Approx(2.0).margin(0.1));
+    }
+    SECTION("a retract deeper than the pass cut is one") {
+        // Down 0.5 past the last pass's groove at its end, then out.
+        to(Vec3(8.6, 0.0, -25.0));
+        to(Vec3(15.0, 0.0, -25.0));
+        simulateTurning(stock, shape, path, 0, path.moves.size(), nullptr, &hits);
+        REQUIRE_FALSE(hits.empty());
+        CHECK(hits[0].firstMove == path.moves.size() - 2);
     }
 }
 
