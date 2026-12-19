@@ -224,6 +224,9 @@ out.block("M30");
          "TOOL: D8\n"
          "semicolon true\n"
          "N20 M30\n");
+    // A % ends the program where a Fanuc-style control reads it in (#401).
+    CHECK(written("out.comment('Drill 50% (x) %'); out.line(out.commentText('%'));") ==
+          "(Drill 50 x )\n\n");
     CHECK_THAT(failure("out.commentStyle = 'braces';"),
                ContainsSubstring("out.commentStyle must be"));
     CHECK_THAT(failure("out.upperComments = 1;"),
