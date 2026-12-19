@@ -3,6 +3,7 @@
 
 ocam_add_test(document
     SOURCES
+        AvoidReachDocTest.cpp
         AxialLimitsTest.cpp
         BoundaryContainmentTest.cpp
         BackEdgeDocTest.cpp

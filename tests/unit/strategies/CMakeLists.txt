@@ -4,6 +4,7 @@
 ocam_add_test(strategies
     SOURCES
         AvoidanceTest.cpp
+        AvoidReachTest.cpp
         BackEdgeTest.cpp
         ClearingTest.cpp
         EngagementClearingTest.cpp

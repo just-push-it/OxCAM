@@ -218,8 +218,10 @@ TEST_CASE("a collision on the way between operations is reported", "[document][s
     ::ocam::test::edit(f.doc).modify("operations", [&](Project& p) {
         p.findSetup(f.setupId)->stock.offsetTop = 10.0;
         for (const double floor : {0.0, kHeight - kPocketDepth}) {
+            // Shank / neck off: the outside is 40 deep in one level, past the 22 mm of flute,
+            // and Avoid / trim would refuse it (#403). The link between them is the point here.
             Operation& op = f.add(p, "contour2d", f.big, {faceAtHeight(f.doc, f.modelId, floor)},
-                                  Json::object(), testing::stepDown(40.0));
+                                  Json{{"check_shank", false}}, testing::stepDown(40.0));
             op.heights.top = top;
             op.heights.retract = retract;
             op.heights.clearance = clearance;

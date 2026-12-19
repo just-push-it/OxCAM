@@ -16,6 +16,7 @@
 #include <ocam/geom2d/Contour.hpp>
 #include <ocam/tooling/Profile.hpp>
 
+#include <fmt/format.h>
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
 
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace ocam::strategies {
@@ -620,7 +622,11 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
         };
         double blockedFrom = 0.0;
         const bool startFree = isFree(a);
-        if (lifted && startFree && !noEntry) {
+        // Lifted on a lead-out, the cut it leads off was left out: it is not entered again
+        // just to lead off it (a ramp down beside a wall the tool cannot reach, back and forth
+        // over the lead's few millimetres, #403).
+        const bool leadOut = proto.feedClass == FeedClass::LeadOut;
+        if (lifted && startFree && !noEntry && !leadOut) {
             if (reEnter(a, b)) {
                 lifted = false;
             } else {
@@ -649,7 +655,7 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
                 leftOut(at(t));
             } else if (lifted && !f) {
                 noEntry = false; // blocked again: the next free point is tried
-            } else if (lifted && f && !noEntry) {
+            } else if (lifted && f && !noEntry && !leadOut) {
                 const double tf = boundary(t, prevT);
                 if (reEnter(at(tf), b)) {
                     result.trimmedLength += (tf - blockedFrom) * length;
@@ -731,6 +737,10 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
             const toolpath::DrillCycle& cycle = path.cycles.at(static_cast<std::size_t>(m.cycle));
             if (const double reached = safe(m.end.head<2>()); cycle.bottomZ < reached - kTol) {
                 ++result.skippedHoles;
+                result.skippedHolesAt.push_back(m.end);
+                std::size_t piece = 0;
+                field.safeHeight(m.end.head<2>(), &piece);
+                result.skippedHolePieces.push_back(field.pieceName(piece));
                 leftOut(Vec3(m.end.x(), m.end.y(), reached));
                 if (!lifted) {
                     lift(false);
@@ -756,6 +766,50 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
 
     path = std::move(out);
     return result;
+}
+
+bool cutsMaterial(const toolpath::Toolpath& path) {
+    constexpr double kLength = 1e-3; // [mm]
+    Vec3 from = path.start;
+    for (const toolpath::Move& m : path.moves) {
+        if (m.kind == toolpath::MoveKind::Cycle) {
+            return true;
+        }
+        if ((m.kind == toolpath::MoveKind::Linear || m.isArc()) &&
+            m.feedClass == toolpath::FeedClass::Cut &&
+            ((m.end - from).norm() > kLength || m.isArc())) {
+            return true;
+        }
+        from = m.end;
+    }
+    return false;
+}
+
+std::string trimRefusal(const AvoidanceResult& result, bool emptied, bool holes,
+                        std::string_view obstacle, const Transform3& toSetup) {
+    // "tool shank" -> "shank": the tool part as the Fail message names it.
+    const auto part = [](const std::string& piece) {
+        return piece.rfind("tool ", 0) == 0 ? piece.substr(5) : piece;
+    };
+    if (holes && !result.skippedHolesAt.empty()) {
+        // A canned cycle cannot be cut partway: a hole left out would be a hole the program
+        // claims and does not make (#402).
+        const Vec3 at = toSetup * result.skippedHolesAt.front();
+        const std::size_t n = result.skippedHolesAt.size();
+        return fmt::format("{} at X{:.3f} Y{:.3f} {} deeper than the tool reaches: the {} would "
+                           "touch {}",
+                           n == 1 ? std::string("The hole") : fmt::format("{} holes, the first", n),
+                           at.x(), at.y(), n == 1 ? "is" : "are",
+                           part(result.skippedHolePieces.front()), obstacle);
+    }
+    if (emptied) {
+        // Nothing the operation is for is left: it must not pass as done (#402, #403).
+        const std::string piece =
+            result.parts.empty() ? std::string("tool") : part(result.parts.front());
+        return fmt::format("Avoid / trim left nothing to cut: the {} would touch {}", piece,
+                           obstacle);
+    }
+    return {};
 }
 
 } // namespace ocam::strategies
