@@ -70,7 +70,7 @@ void spaceForm(QFormLayout* form) {
 /// a click on the box's own text does. It follows the box's enabled state.
 class CheckBoxText : public QLabel {
 public:
-    CheckBoxText(QCheckBox* box, const QString& text) : QLabel(text), box_(box) {
+    CheckBoxText(QCheckBox* box, const QString& text) : QLabel(text), box_(box), watched_(box) {
         setTextFormat(Qt::PlainText);
         setWordWrap(true);
         // Its first line beside the box, at the top as the box is: centred (a label's default)
@@ -83,8 +83,10 @@ public:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override {
-        if (watched == box_ && event->type() == QEvent::EnabledChange) {
-            setEnabled(box_->isEnabled());
+        // The box sends its events here also while it is being destroyed, when it is no longer a
+        // QCheckBox: compared as a QObject, never through box_ (which casts to a QCheckBox).
+        if (event->type() == QEvent::EnabledChange && watched == watched_) {
+            setEnabled(static_cast<QWidget*>(watched)->isEnabled());
         }
         return QLabel::eventFilter(watched, event);
     }
@@ -100,6 +102,7 @@ protected:
 
 private:
     QPointer<QCheckBox> box_;
+    const QObject* watched_; ///< The box, only to tell its events from others'.
 };
 
 /// The title of a section that folds (PropertyPanel::addSection), as FoldSection draws its own:
