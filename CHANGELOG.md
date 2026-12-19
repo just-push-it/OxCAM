@@ -57,6 +57,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   dovetail's centre, or off the rotary axis that turns it on a 4th axis, says so with the offset
   in mm. A copy of a Rotary circular pattern that does not land the part on itself is a warning
   on the operation ("instance 2 lands the part 0.566 mm from the first")
+- Projects are saved as version 4 (#344). OxCAM 0.4.0 and older refuse one as made by a newer
+  version, where they reported a schema error about the fields added since. Version 3 projects,
+  saved by 0.4.0 or by later builds, open as before
 - Formulas by scope (#311): an NC insert is refused, when generating and posting, while its
   setup has a formula that cannot be evaluated, as the setup's other operations are. A setup
   with a placement formula keeps a value that does not settle at its value from before the edit,
