@@ -10,6 +10,7 @@
 //   oxcam-cli project post <file.ocam> [--setup S] [--post ID|P.js] [--option name=value]...
 //                                        [--machine M.json] [-o out.nc] [--verify]
 //                                        [--tolerance T] [--ir program.json]
+//                                        [--post-library DIR]
 //   oxcam-cli project simulate <file.ocam> [--setup S] [--resolution R] [--tolerance T]
 //                                            [--max-excess E] [--json report.json]
 //   oxcam-cli backplot <file.nc> [--post ID|post.js]
@@ -38,6 +39,7 @@
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Log.hpp>
 #include <ocam/foundation/Version.hpp>
+#include <ocam/post/PostFolder.hpp>
 
 #include <CLI/CLI.hpp>
 #include <fmt/format.h>
@@ -355,6 +357,10 @@ int main(int argc, char** argv) {
                       "Back-plot the G-code and compare it with the toolpaths");
     postCmd->add_option("--tolerance", postArgs.tolerance,
                         "Largest deviation --verify accepts, in mm (default 0.0015: 3 decimals)");
+    std::optional<std::string> postLibrary;
+    postCmd->add_option("--post-library", postLibrary,
+                        "Post library folder with your defaults for the post's options "
+                        "(<post id>.defaults.json; default: OxCAM's posts folder; \"\": none)");
 
     cli::SimulateArgs simArgs;
     auto* simulateCmd =
@@ -486,6 +492,8 @@ int main(int argc, char** argv) {
         if (postCmd->parsed()) {
             const ocam::document::Document doc =
                 ocam::document::Document::open(cli::pathFromUtf8(postArgs.file));
+            postArgs.postLibrary =
+                postLibrary ? cli::pathFromUtf8(*postLibrary) : ocam::post::userPostFolder();
             return finish(cli::projectPost(doc, postArgs));
         }
         if (simulateCmd->parsed()) {

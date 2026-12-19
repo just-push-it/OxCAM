@@ -8,10 +8,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
-- **3D roughing: a Smallest path radius** (#332). The adaptive clearing's tool centre turns no
-  tighter than this at depth: in the clearing, the pass along the walls, the leads and the links
-  (a link that cannot keep to it lifts). The material it leaves in sharp corners is reported. 0, the
-  default, keeps today's paths
+- **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
+  turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
+  A link that cannot keep to it lifts, and the material left in sharp corners is reported. At 0,
+  the default, the paths are as before
 - **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
   area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
   or any curved edge, in steps of the 0.1 to 0.5 mm grid the keep-out was sampled on. The
@@ -50,6 +50,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Projects are saved as version 4 (#344). OxCAM 0.4.0 and older refuse one as made by a newer
+  version, where they reported a schema error about the fields added since. Version 3 projects,
+  saved by 0.4.0 or by later builds, open as before
+- Formulas by scope (#311): an NC insert is refused, when generating and posting, while its
+  setup has a formula that cannot be evaluated, as the setup's other operations are. A setup
+  with a placement formula keeps a value that does not settle at its value from before the edit,
+  with the WCS origin measured from it. A model added whose name another model had, and that
+  formulas still read, gets a numbered name, so those formulas keep failing rather than read
+  it. A milling setup's formulas no longer measure the part's diameter
 - Posting a setup whose toolpaths are ready no longer generates them all again, nor those of
   later setups or the simulation. The setup's post and its option values, program and operation
   options both, are read only when posting and are no longer part of what decides whether a
@@ -74,6 +83,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Your defaults for a post's options, set in Libraries > Posts** (#315). A built-in post or
+  one of My posts shows its program options under its details, each with where its value comes
+  from; **Save as My Defaults** keeps them as your defaults for that post, and **Use Post's
+  Defaults** drops them. Every setup posted with the post now starts from them, under the
+  setup's and the machine's values: from the window, from agents (MCP) and from
+  `oxcam-cli project post` and Python's `Document.post`, also for setups never opened in Post
+  Process. **Save as my defaults** in Post Process saves the same values. They are kept in the
+  post library folder as `<post id>.defaults.json`, so they go with your posts; the ones earlier
+  versions kept in the settings move there when OxCAM starts. `oxcam-cli project post
+  --post-library <folder>` reads them from another folder (`""`: none); a renamed post takes
+  a copy of its defaults along
 - **User documentation: the whole app** (#310 follow-up). The site now has pages on the main
   window and its keyboard shortcuts, setups, machines, stock and workholding, keep-outs and
   collisions, the tool library, simulation, troubleshooting, and every operation: 2D milling,
