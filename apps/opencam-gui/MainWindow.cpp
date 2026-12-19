@@ -3799,6 +3799,26 @@ void MainWindow::showStartHub() {
     }
 }
 
+void MainWindow::showDroppedBoundaryDefaults(const std::vector<std::string>& types) {
+    if (types.empty()) {
+        return;
+    }
+    QStringList names;
+    for (const std::string& type : types) {
+        const strategies::StrategyInfo* info = strategies::findStrategy(type);
+        names << (info ? trStrategy(info->label) : QString::fromStdString(type));
+    }
+    auto* box = new QMessageBox(
+        QMessageBox::Warning, tr("Check these operation defaults"),
+        tr("Machining outside the machining boundary is no longer offered. New operations of "
+           "these types start with no machining boundary:"),
+        QMessageBox::Ok, this);
+    box->setObjectName(QStringLiteral("droppedBoundaryDefaults"));
+    box->setInformativeText(names.join(QStringLiteral("\n")));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open();
+}
+
 void MainWindow::checkForUpdatesIfDue() {
     updates_->checkIfDue();
 }

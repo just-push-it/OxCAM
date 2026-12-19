@@ -55,9 +55,13 @@ without a word is worse than stopping, so `boundary_tool` becomes empty (`kNoCon
 the file opens with a note naming the operation. Generation refuses that operation ("choose the
 machining boundary's Containment"), and its Containment field shows no choice until one is
 picked. This is how other older files that now cut otherwise are opened (`adoptLiveTool`):
-open, say which operation and why, and let the user decide. The geometry list shows only while the
-boundary is Selected faces or Selected contours (`selectsGeometry`); the picks stay in the
-operation while another kind is chosen, so switching back keeps them. All these strategies now
+open, say which operation and why, and let the user decide. Saved operation defaults
+(Preferences > Operation Defaults) lose the side at startup (`migrateOperationDefaults`, #409).
+A default that machined outside a boundary also loses the boundary: a new operation of that type
+starts with none and does not cut inside the area the user meant to keep out of. The window
+names those types once. The geometry list shows only while the boundary is Selected faces or
+Selected contours (`selectsGeometry`); the picks stay in the operation while another kind is
+chosen, so switching back keeps them. All these strategies now
 select their geometry as `GeometryUse::Containment`, roughing included; while the boundary is
 Selected contours they select `GeometryUse::Contours` instead (`geometryUseOf`): faces and edges,
 where one click on an edge takes its whole outline (as for 2D contours), with no side to flip.

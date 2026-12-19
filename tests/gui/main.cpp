@@ -71,6 +71,10 @@
 //   --check-unit-fields             type values with units into fields: other units of the same
 //                                   quantity convert, others are refused, focus selects the
 //                                   number; then exit (UnitFieldsCheck)
+//   --check-operation-defaults      saved operation defaults of an earlier version with the
+//                                   machining boundary's side (#409); needs --settings-dir; with
+//                                   --screenshot, saves the window's message; then exit
+//                                   (OperationDefaultsCheck)
 //   --check-formula-fields          drive a field with a formula: focused it shows the formula,
 //                                   left the value; a formula or a number typed, '#' lists the
 //                                   variables; then exit (FormulaFieldsCheck)
@@ -451,6 +455,7 @@
 #include "OcctView.hpp"
 #include "OpenCamSettings.hpp"
 #include "OperationDefaults.hpp"
+#include "OperationDefaultsCheck.hpp"
 #include "OrbitCheck.hpp"
 #include "PickExitCheck.hpp"
 #include "PostCopyCheck.hpp"
@@ -8347,6 +8352,11 @@ int main(int argc, char** argv) {
         QStringLiteral("check-unit-fields"),
         QStringLiteral("Type values with units into fields, check how they read, then exit"));
     parser.addOption(checkUnitFields);
+    const QCommandLineOption checkOperationDefaultsOption(
+        QStringLiteral("check-operation-defaults"),
+        QStringLiteral("Migrate operation defaults an earlier version saved, check them, then exit "
+                       "(needs --settings-dir)"));
+    parser.addOption(checkOperationDefaultsOption);
     const QCommandLineOption checkFormulaFields(
         QStringLiteral("check-formula-fields"),
         QStringLiteral("Type formulas and numbers into a field with a formula, check what it "
@@ -8415,6 +8425,13 @@ int main(int argc, char** argv) {
     }
     if (parser.isSet(checkToolFolders)) {
         return ocam::gui::checkToolFolders(parser.value(checkToolFolders), files);
+    }
+    if (parser.isSet(checkOperationDefaultsOption)) {
+        if (!parser.isSet(settingsDir)) {
+            std::fprintf(stderr, "--check-operation-defaults needs --settings-dir\n");
+            return 2;
+        }
+        return ocam::gui::checkOperationDefaults(parser.value(screenshot));
     }
     if (parser.isSet(checkUnitFields)) {
         return ocam::gui::checkUnitFields();
