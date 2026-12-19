@@ -13,11 +13,15 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Section.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Tool.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <NCollection_HSequence.hxx>
+#include <Poly_Triangulation.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -26,6 +30,7 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Wire.hxx>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <gp_Pln.hxx>
 #include <gp_Trsf.hxx>
@@ -160,51 +165,115 @@ geom2d::Regions axialProfile(const Model& model, const Transform3& toFrame, doub
     return geom2d::intersect(full, upper, {curveTolerance});
 }
 
-bool turnsAboutZ(const Model& model, const Transform3& toFrame) {
-    const auto& m = toFrame.matrix();
+namespace {
+
+gp_Trsf trsfOf(const Transform3& t) {
+    const auto& m = t.matrix();
     gp_Trsf trsf;
     trsf.SetValues(m(0, 0), m(0, 1), m(0, 2), m(0, 3), m(1, 0), m(1, 1), m(1, 2), m(1, 3), m(2, 0),
                    m(2, 1), m(2, 2), m(2, 3));
-    const TopoDS_Shape moved = BRepBuilderAPI_Transform(model.impl().shape, trsf, false).Shape();
+    return trsf;
+}
+
+/// Whether a face (in the frame) is the same all round the frame's Z axis.
+bool roundAboutZ(const BRepAdaptor_Surface& s) {
     const gp_Ax1 spindle(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1));
     const auto onAxis = [&](const gp_Ax1& axis) {
         return axis.Direction().IsParallel(spindle.Direction(), 1e-6) &&
                gp_Lin(spindle).Distance(axis.Location()) < 1e-6;
     };
+    switch (s.GetType()) {
+    case GeomAbs_Plane:
+        return s.Plane().Axis().Direction().IsParallel(spindle.Direction(), 1e-6);
+    case GeomAbs_Cylinder:
+        return onAxis(s.Cylinder().Axis());
+    case GeomAbs_Cone:
+        return onAxis(s.Cone().Axis());
+    case GeomAbs_Torus:
+        return onAxis(s.Torus().Axis());
+    case GeomAbs_Sphere:
+        return gp_Lin(spindle).Distance(s.Sphere().Location()) <= 1e-6;
+    case GeomAbs_SurfaceOfRevolution:
+        return onAxis(s.AxeOfRevolution());
+    default:
+        return false;
+    }
+}
+
+/// The area a triangle (in the frame) sweeps turning about the frame's Z axis, in (z, radius):
+/// at each Z its slice runs from its nearest point to the axis out to its farthest. Both are
+/// convex along Z, so the chords between samples lie outside the farthest; the nearest is taken
+/// `tolerance` lower to stay outside it too. `grow` widens it both ways (a facet's distance from
+/// its curved face). Empty for a triangle square to the axis: it adds no area.
+std::vector<Vec2> sweptTriangle(std::array<gp_Pnt, 3> p, double tolerance, double grow) {
+    std::sort(p.begin(), p.end(), [](const gp_Pnt& a, const gp_Pnt& b) { return a.Z() < b.Z(); });
+    const double z0 = p[0].Z(), z1 = p[1].Z(), z2 = p[2].Z();
+    if (z2 - z0 < 1e-9) {
+        return {};
+    }
+    const auto lerp = [](const gp_Pnt& a, const gp_Pnt& b, double z) {
+        const double t = std::clamp((z - a.Z()) / (b.Z() - a.Z()), 0.0, 1.0);
+        return Vec2(a.X() + t * (b.X() - a.X()), a.Y() + t * (b.Y() - a.Y()));
+    };
+    // The slice at z, on the piece below (`low`) or above the middle corner.
+    const auto slice = [&](double z, bool low) {
+        const Vec2 a = lerp(p[0], p[2], z);
+        const Vec2 b = low ? (z1 - z0 < 1e-12 ? Vec2(p[1].X(), p[1].Y()) : lerp(p[0], p[1], z))
+                           : (z2 - z1 < 1e-12 ? Vec2(p[1].X(), p[1].Y()) : lerp(p[1], p[2], z));
+        const Vec2 ab = b - a;
+        const double len2 = ab.squaredNorm();
+        const double t = len2 > 0.0 ? std::clamp(-a.dot(ab) / len2, 0.0, 1.0) : 0.0;
+        return Vec2((a + t * ab).norm(), std::max(a.norm(), b.norm()));
+    };
+    struct Sample {
+        double z;
+        Vec2 range; ///< (nearest, farthest)
+    };
+    std::vector<Sample> samples;
+    const auto refine = [&](auto&& self, const Sample& a, const Sample& b, bool low,
+                            int depth) -> void {
+        const double zm = 0.5 * (a.z + b.z);
+        const Sample m{zm, slice(zm, low)};
+        const Vec2 chord = 0.5 * (a.range + b.range);
+        if (depth < 12 && (std::abs(chord.x() - m.range.x()) > 0.25 * tolerance ||
+                           std::abs(chord.y() - m.range.y()) > 0.25 * tolerance)) {
+            self(self, a, m, low, depth + 1);
+            self(self, m, b, low, depth + 1);
+            return;
+        }
+        samples.push_back(b);
+    };
+    for (const bool low : {true, false}) {
+        const double a = low ? z0 : z1;
+        const double b = low ? z1 : z2;
+        if (b - a < 1e-12) {
+            continue;
+        }
+        const Sample first{a, slice(a, low)};
+        if (samples.empty()) {
+            samples.push_back(first);
+        }
+        refine(refine, first, {b, slice(b, low)}, low, 0);
+    }
+    // Counter-clockwise in (z, radius): the nearest along +Z, the farthest back.
+    std::vector<Vec2> out;
+    out.reserve(2 * samples.size());
+    for (const Sample& s : samples) {
+        out.emplace_back(s.z, std::max(0.0, s.range.x() - grow - 0.25 * tolerance));
+    }
+    for (auto it = samples.rbegin(); it != samples.rend(); ++it) {
+        out.emplace_back(it->z, it->range.y() + grow);
+    }
+    return out;
+}
+
+} // namespace
+
+bool turnsAboutZ(const Model& model, const Transform3& toFrame) {
+    const TopoDS_Shape moved =
+        BRepBuilderAPI_Transform(model.impl().shape, trsfOf(toFrame), false).Shape();
     for (TopExp_Explorer faces(moved, TopAbs_FACE); faces.More(); faces.Next()) {
-        const BRepAdaptor_Surface s(TopoDS::Face(faces.Current()));
-        switch (s.GetType()) {
-        case GeomAbs_Plane:
-            if (!s.Plane().Axis().Direction().IsParallel(spindle.Direction(), 1e-6)) {
-                return false;
-            }
-            break;
-        case GeomAbs_Cylinder:
-            if (!onAxis(s.Cylinder().Axis())) {
-                return false;
-            }
-            break;
-        case GeomAbs_Cone:
-            if (!onAxis(s.Cone().Axis())) {
-                return false;
-            }
-            break;
-        case GeomAbs_Torus:
-            if (!onAxis(s.Torus().Axis())) {
-                return false;
-            }
-            break;
-        case GeomAbs_Sphere:
-            if (gp_Lin(spindle).Distance(s.Sphere().Location()) > 1e-6) {
-                return false;
-            }
-            break;
-        case GeomAbs_SurfaceOfRevolution:
-            if (!onAxis(s.AxeOfRevolution())) {
-                return false;
-            }
-            break;
-        default:
+        if (!roundAboutZ(BRepAdaptor_Surface(TopoDS::Face(faces.Current())))) {
             return false;
         }
     }
@@ -217,13 +286,70 @@ geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame,
     if (turnsAboutZ(model, toFrame)) {
         return all;
     }
-    // Off the planes a part's features usually lie in, and round enough to miss most of each.
-    for (int k = 0; k < 8; ++k) {
-        const double angle = degToRad(17.0 + 45.0 * k);
-        const Transform3 turned =
-            Transform3(Eigen::AngleAxisd(angle, Vec3::UnitZ()).toRotationMatrix()) * toFrame;
-        all = geom2d::unite(all, axialProfile(model, turned, curveTolerance), {curveTolerance});
+    // The part's silhouette turning about the axis (#386): at each Z, every radius at which some
+    // angle meets the part. A radius whose whole circle is inside it shows in any plane (the one
+    // above). Any other meets the part's surface, so it is where a face sweeps: a face the same
+    // all round exactly in a plane through it, any other by its triangles.
+    const TopoDS_Shape moved =
+        BRepBuilderAPI_Transform(BRepBuilderAPI_Copy(model.impl().shape, true, false).Shape(),
+                                 trsfOf(toFrame), false)
+            .Shape();
+    // Facets of a curved face lie within this of it.
+    const double deflection = std::max(curveTolerance, 0.01);
+    BRepMesh_IncrementalMesh mesher(moved, deflection, false, 0.35, true);
+    std::vector<double> angles;
+    geom2d::Regions swept;
+    for (TopExp_Explorer ex(moved, TopAbs_FACE); ex.More(); ex.Next()) {
+        const TopoDS_Face& face = TopoDS::Face(ex.Current());
+        const BRepAdaptor_Surface s(face);
+        if (roundAboutZ(s)) {
+            if (s.GetType() == GeomAbs_Plane) {
+                continue; // square to the axis: no area of its own
+            }
+            double u0 = 0.0, u1 = 0.0, v0 = 0.0, v1 = 0.0;
+            BRepTools::UVBounds(face, u0, u1, v0, v1);
+            if (s.GetType() != GeomAbs_Sphere && u1 - u0 >= 2.0 * kPi - 1e-6) {
+                continue; // all round: in the plane above
+            }
+            const gp_Pnt mid = s.Value(0.5 * (u0 + u1), 0.5 * (v0 + v1));
+            angles.push_back(std::atan2(mid.Y(), mid.X()));
+            continue;
+        }
+        TopLoc_Location loc;
+        const occ::handle<Poly_Triangulation>& tri = BRep_Tool::Triangulation(face, loc);
+        if (tri.IsNull()) {
+            throw Error(ErrorCode::Internal, "a face of the part could not be meshed");
+        }
+        const gp_Trsf at = loc.Transformation();
+        const double grow = s.GetType() == GeomAbs_Plane ? 0.0 : deflection;
+        for (int i = 1; i <= tri->NbTriangles(); ++i) {
+            int n1 = 0, n2 = 0, n3 = 0;
+            tri->Triangle(i).Get(n1, n2, n3);
+            std::vector<Vec2> pts =
+                sweptTriangle({tri->Node(n1).Transformed(at), tri->Node(n2).Transformed(at),
+                               tri->Node(n3).Transformed(at)},
+                              curveTolerance, grow);
+            if (pts.size() >= 3) {
+                swept.push_back({geom2d::Polyline::fromPoints(pts, true), {}});
+            }
+        }
     }
+    // One plane per angle, within half a degree.
+    std::sort(angles.begin(), angles.end());
+    double last = -10.0;
+    for (const double angle : angles) {
+        if (angle - last < degToRad(0.5) || std::abs(angle) < degToRad(0.5)) {
+            continue;
+        }
+        last = angle;
+        const Transform3 turned =
+            Transform3(Eigen::AngleAxisd(-angle, Vec3::UnitZ()).toRotationMatrix()) * toFrame;
+        for (geom2d::Region& r : axialProfile(model, turned, curveTolerance)) {
+            swept.push_back(std::move(r));
+        }
+    }
+    // Each piece counter-clockwise (holes clockwise): together in one union.
+    all = geom2d::unite(all, swept, {curveTolerance});
     // A hole across the axis leaves a gap around it in every plane. Turning does not reach in
     // there, so what is closed off from outside (open only to the axis) is filled.
     geom2d::Aabb2 box;

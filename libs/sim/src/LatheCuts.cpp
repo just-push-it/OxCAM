@@ -739,6 +739,66 @@ void LatheStock::takeCuts(const LatheStock& other, const Transform3& move) {
     }
 }
 
+ThreadBite threadBite(const std::vector<LatheThreadCut>& cuts, const geom2d::Regions& area,
+                      const std::function<double(const Vec2&)>& depthIn) {
+    ThreadBite out;
+    if (cuts.empty() || area.empty()) {
+        return out;
+    }
+    geom2d::Aabb2 box;
+    for (const auto& r : area) {
+        box.extend(r.bounds());
+    }
+    const ProfileInside inside(area);
+    for (const ThreadGroup& g : threadGroups(cuts)) {
+        const double z0 = std::max(box.min.x(), g.zMin);
+        const double z1 = std::min(box.max.x(), g.zMax);
+        // How far across the groove reaches: from its floor to the insert's other side.
+        double bottom = g.outside ? std::numeric_limits<double>::infinity()
+                                  : -std::numeric_limits<double>::infinity();
+        for (const LatheThreadCut* p : g.passes) {
+            for (const double v : {p->from.y(), p->to.y()}) {
+                bottom = g.outside ? std::min(bottom, v + *std::min_element(g.shape.lo.begin(),
+                                                                            g.shape.lo.end()))
+                                   : std::max(bottom, v + *std::max_element(g.shape.hi.begin(),
+                                                                            g.shape.hi.end()));
+            }
+        }
+        const double r0 = g.outside ? std::max(box.min.y(), bottom) : box.min.y();
+        const double r1 = g.outside ? box.max.y() : std::min(box.max.y(), bottom);
+        if (z1 <= z0 || r1 <= r0) {
+            continue;
+        }
+        const int nz =
+            std::clamp(static_cast<int>(std::ceil((z1 - z0) / (g.lead / 24.0))), 1, 2000);
+        const int nr = std::clamp(static_cast<int>(std::ceil((r1 - r0) / 0.01)), 1, 200);
+        constexpr int kAround = 48;
+        const double dz = (z1 - z0) / nz, dr = (r1 - r0) / nr, dphi = 2.0 * kPi / kAround;
+        for (int i = 0; i < nz; ++i) {
+            const double z = z0 + (i + 0.5) * dz;
+            for (int j = 0; j < nr; ++j) {
+                const double r = r0 + (j + 0.5) * dr;
+                if (!inside(Vec2(z, r))) {
+                    continue;
+                }
+                bool cut = false;
+                for (int k = 0; k < kAround; ++k) {
+                    const double phi = (k + 0.5) * dphi;
+                    const double s = g.surface(z, phi, g.outside ? r : -1.0);
+                    if (g.outside ? s < r : s > r) {
+                        out.volume += r * dz * dr * dphi;
+                        cut = true;
+                    }
+                }
+                if (cut && depthIn) {
+                    out.deepest = std::max(out.deepest, -depthIn(Vec2(z, r)));
+                }
+            }
+        }
+    }
+    return out;
+}
+
 double LatheStock::volume() const {
     double v = revolvedVolume(profile_);
     if (!hasCuts()) {

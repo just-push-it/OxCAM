@@ -15,6 +15,7 @@
 #include <ocam/document/Simulate.hpp>
 #include <ocam/document/SimulationCache.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Units.hpp>
 #include <ocam/geom2d/Clip.hpp>
 #include <ocam/post/Post.hpp>
 #include <ocam/sim/Compare.hpp>
@@ -789,6 +790,97 @@ TEST_CASE("a thread goes on with the stock to the next setup", "[document][lathe
     CHECK(two.latheInitial->threads().size() == one.operations.back().latheAfter->threads().size());
     CHECK(two.latheInitial->threads().front().turn ==
           one.operations.back().latheAfter->threads().front().turn);
+}
+
+TEST_CASE("a part that is not round keeps what stands out between any planes (#386)",
+          "[document][lathe][envelope]") {
+    using namespace fixtures::stud_bar;
+    LatheFixture f("stud_bar.step", kLength, {insert(1)});
+    // The stud 40 degrees round from the WCS's X: between the planes turning took (17 and 62).
+    ::ocam::test::edit(f.doc).modify("turn", [&](Project& p) {
+        p.findSetup(f.setupId)->wcs.xAxis =
+            Vec3(std::cos(degToRad(-40.0)), std::sin(degToRad(-40.0)), 0.0);
+    });
+    const double z = kStudZ - kLength;                                        // the stud's middle
+    const double tip = std::hypot(kFlatX + kStudLength, kStudDiameter / 2.0); // its farthest
+    const auto at = [](const geom2d::Regions& regions, double u, double v) {
+        return std::any_of(regions.begin(), regions.end(),
+                           [&](const geom2d::Region& r) { return r.contains(Vec2(u, v)); });
+    };
+    const LatheGeometry g = latheGeometry(f.doc, *f.doc.project().findSetup(f.setupId), f.cancel);
+    CHECK_FALSE(g.partIsRound);
+    CHECK(at(g.part, z, tip - 1e-3));
+    CHECK_FALSE(at(g.part, z, tip + 0.05));
+    // Roughed and finished, the stud is still there.
+    f.add("turn_rough", 0);
+    f.add("turn_finish", 0);
+    const SetupSimulation sim = simulateSetup(f.doc, f.setupId, {}, f.cancel, f.progress);
+    REQUIRE(sim.operations.size() == 2);
+    for (const auto& op : sim.operations) {
+        INFO(op.name << ": " << op.error);
+        REQUIRE(op.error.empty());
+    }
+    CHECK(at(sim.operations.back().latheAfter->profile(), z, tip - 1e-3));
+    REQUIRE(sim.comparison);
+    CHECK_FALSE(sim.comparison->hasGouges());
+}
+
+TEST_CASE("a turned thread longer than its room warns, and cuts a gouge (#390)",
+          "[document][lathe][thread]") {
+    using namespace fixtures::bored;
+    tooling::Tool threading = tooling::makeDefaultTool(tooling::ToolType::ThreadingInsert, 3);
+    threading.insert.threadPitch = 1.5;
+    threading = document::testing::withPreset(threading);
+    LatheFixture f("bored.step", kLength, {drill(2, kBoreDiameter), threading}, 3.0);
+    const auto gouge = [&] {
+        const SetupSimulation sim = simulateSetup(f.doc, f.setupId, {}, f.cancel, f.progress);
+        for (const auto& op : sim.operations) {
+            INFO(op.name << ": " << op.error);
+            REQUIRE(op.error.empty());
+        }
+        REQUIRE(sim.comparison);
+        return *sim.comparison;
+    };
+    const auto runsPast = [](const toolpath::Toolpath& tp) {
+        return std::find_if(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+            return w.find("runs past the diameter it is cut on") != std::string::npos;
+        });
+    };
+    const auto setLength = [&](const Uuid& id, double length) {
+        ::ocam::test::edit(f.doc).modify(
+            "length", [&](Project& p) { p.findOperation(id)->parameters["length"] = length; });
+    };
+    SECTION("outside: on the 30 mm shoulder, and on into the 40 mm behind it") {
+        const double before = gouge().gougeVolume;
+        const Uuid id = f.add("turn_thread", 1, Json{{"spindle_rpm", 800}, {"length", 25.0}});
+        const toolpath::Toolpath tp = f.generate(id);
+        REQUIRE(runsPast(tp) != tp.warnings.end());
+        CHECK_THAT(*runsPast(tp), ContainsSubstring("Z-20.000"));
+        const sim::Comparison past = gouge();
+        CHECK(past.gougeVolume > before + 5.0);
+        CHECK(past.maxGouge > 0.5);
+        // Within the shoulder: neither.
+        setLength(id, 15.0);
+        const toolpath::Toolpath fits = f.generate(id);
+        CHECK(runsPast(fits) == fits.warnings.end());
+        CHECK(gouge().gougeVolume == Approx(before).margin(1e-9));
+    }
+    SECTION("inside: down the bore, and on past its floor") {
+        f.addDeep("drill", 0, kBoreDepth);
+        const double before = gouge().gougeVolume;
+        const Uuid id = f.add("turn_thread", 1,
+                              Json{{"spindle_rpm", 800}, {"side", "inside"}, {"length", 40.0}});
+        const toolpath::Toolpath tp = f.generate(id);
+        REQUIRE(runsPast(tp) != tp.warnings.end());
+        CHECK_THAT(*runsPast(tp), ContainsSubstring("Z-35.000"));
+        const sim::Comparison past = gouge();
+        CHECK(past.gougeVolume > before + 5.0);
+        CHECK(past.maxGouge > 0.5);
+        setLength(id, 30.0);
+        const toolpath::Toolpath fits = f.generate(id);
+        CHECK(runsPast(fits) == fits.warnings.end());
+        CHECK(gouge().gougeVolume == Approx(before).margin(1e-9));
+    }
 }
 
 namespace {

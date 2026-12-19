@@ -186,7 +186,9 @@ tab. The feed is the lead (pitch times starts) per revolution.
 | **Run-up** | 0 mm | Distance before the thread where the tool starts, so the axis is up to speed. 0 is 3 leads (3 pitches on a single-start thread). |
 
 If the run-up crosses material, generation warns: start the thread at the front or after a relief
-groove (behind the thread, for a left-hand one). With **Major diameter** at 0 and no part diameter
+groove (behind the thread, for a left-hand one). If the thread is longer than the diameter it is
+cut on (it runs into the shoulder behind it, or past the floor of the bore), generation warns with
+the Z where it reaches the part, and the simulation shows what it cuts there as a gouge. With **Major diameter** at 0 and no part diameter
 (or bore) at the thread start, the operation refuses and asks for the major diameter.
 
 ## Part off

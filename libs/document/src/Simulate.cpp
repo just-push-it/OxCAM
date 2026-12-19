@@ -19,6 +19,7 @@
 #include <ocam/foundation/Version.hpp>
 #include <ocam/geom2d/Clip.hpp>
 #include <ocam/sim/Surface.hpp>
+#include <ocam/strategies/Turning.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 
 #include <fmt/format.h>
@@ -242,7 +243,8 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
                     {{geom2d::Polyline::fromPoints(sim::convexHull(std::move(pts)), true), {}}});
             }
             if (!threaded.empty()) {
-                threaded = geom2d::offset(threaded, margin);
+                // Only on the diameter the thread is cut on: past it, it cuts the part (#390).
+                threaded = geom2d::subtract(geom2d::offset(threaded, margin), os.threadOverrun);
             }
         }
         if (zones.empty() && threaded.empty()) {
@@ -579,6 +581,38 @@ void addCutsToComparison(const SetupSimulation& sim, const sim::LatheStock& stoc
                 c.gougeVolume += h.volume;
                 c.maxGouge = std::max(c.maxGouge, h.deepest);
             }
+        }
+    }
+    // A threading pass past the diameter its thread is cut on (#390): what it took of the part
+    // there, the part shrunk by the tolerance.
+    for (std::size_t k = 0; k < sim.operations.size(); ++k) {
+        const OperationSimulation& os = sim.operations[k];
+        const auto before = sim.latheBefore(k);
+        if (os.threadOverrun.empty() || !os.latheAfter || !before) {
+            continue;
+        }
+        // Its passes, as far as `stock` has them.
+        const auto same = [](const sim::LatheThreadCut& a, const sim::LatheThreadCut& b) {
+            return a.from == b.from && a.to == b.to && a.lead == b.lead && a.turn == b.turn &&
+                   a.insert == b.insert;
+        };
+        std::vector<sim::LatheThreadCut> passes;
+        for (const sim::LatheThreadCut& cut : stock.threads()) {
+            const auto in = [&](const std::vector<sim::LatheThreadCut>& list) {
+                return std::any_of(list.begin(), list.end(),
+                                   [&](const sim::LatheThreadCut& d) { return same(cut, d); });
+            };
+            if (in(os.latheAfter->threads()) && !in(before->threads())) {
+                passes.push_back(cut);
+            }
+        }
+        const sim::ThreadBite bite = sim::threadBite(
+            passes, geom2d::offset(os.threadOverrun, -c.tolerance),
+            [&](const Vec2& p) { return sim.partProfile.isEmpty() ? 0.0 : sim.partProfile(p); });
+        if (bite.volume > 0.0) {
+            ++c.gougeRays;
+            c.gougeVolume += bite.volume;
+            c.maxGouge = std::max(c.maxGouge, bite.deepest);
         }
     }
     if (sim.partBvh && !sim.part.isEmpty()) {
@@ -1045,6 +1079,15 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
                 latheMoves(latheCutPath(doc, setup, op, os.toolpath, cancel, genRange), *tool);
             os.insert = latheCutter(*tool, os.toolpath);
             os.insertThickness = turning ? tool->insert.thickness : tool->mill.diameter;
+            if (op.type == "turn_thread" && !geometry.part.empty()) {
+                try {
+                    os.threadOverrun = strategies::threadOverrun(
+                        geometry.part, strategies::turnThreadParams(op.parameters, nullptr),
+                        tool->insert.threadPitch);
+                } catch (const Error&) {
+                    // generating it refused the same
+                }
+            }
             os.fixtureCollisions =
                 sim::checkTurningFixtures(os.toolpath, os.insert, bodies, 200, &cancel);
             if (turning) {

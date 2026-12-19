@@ -244,8 +244,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // where it stays inside the boundary (#373); 53: under
 // Avoid / trim, the level-based strategies' keep-outs also hold an obstacle's corners down to 30
 // degrees off the middle of an edge's chord (was up to half a grid cell's diagonal short), and
-// grow by 4.73 times the tolerance instead of twice it (#340)
-inline constexpr int kToolpathRevision = 53;
+// grow by 4.73 times the tolerance instead of twice it (#340); 54: a part that is not round
+// turns to its whole silhouette about the spindle axis (was the union of 9 sections, #386), and
+// a turned thread that runs past the diameter it is cut on warns (#390)
+inline constexpr int kToolpathRevision = 54;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
