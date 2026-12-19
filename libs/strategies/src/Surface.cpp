@@ -11,6 +11,7 @@
 #include "Internal.hpp"
 #include "Leads.hpp"
 
+#include <ocam/geom2d/Clip.hpp>
 #include <ocam/geom2d/PathOps.hpp>
 
 #include <tbb/blocked_range.h>
@@ -159,20 +160,22 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
         }
         return true;
     };
-    // And one that stays inside the machining boundary (within the tolerance of its edge).
+    // And one that stays inside the machining boundary (within the tolerance of its edge): the
+    // whole segment, clipped to it, comes back as one piece from end to end.
+    const double edgeTol = std::max(tol, 1e-3);
+    const geom2d::Regions contained =
+        p.machiningBoundary.empty()
+            ? geom2d::Regions{}
+            : geom2d::offset(p.machiningBoundary, edgeTol, geom2d::ClipOptions{tol});
     const auto linkContained = [&](const Vec2& from, const Vec2& to) {
         if (p.machiningBoundary.empty()) {
             return true;
         }
-        const double len = (to - from).norm();
-        const int n = std::max(1, static_cast<int>(std::ceil(len / step)));
-        for (int t = 1; t < n; ++t) {
-            if (!detail::withinRegions(p.machiningBoundary, from + (to - from) * (double(t) / n),
-                                       std::max(tol, 1e-3))) {
-                return false;
-            }
-        }
-        return true;
+        const auto pieces =
+            geom2d::clipPaths({{from, to}}, contained, true, geom2d::ClipOptions{tol});
+        return pieces.size() == 1 && pieces.front().size() >= 2 &&
+               (pieces.front().front() - from).norm() <= edgeTol &&
+               (pieces.front().back() - to).norm() <= edgeTol;
     };
     // `sameArea`: the next line of the same area (byArea), which may be linked further along the
     // surface while the link stays inside the boundary.
