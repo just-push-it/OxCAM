@@ -8,6 +8,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D roughing tries a start again after nearby cuts** (#381). In adaptive clearing, a place
+  to start a cut that found nothing to take was skipped for the rest of the level, even after
+  later cuts had cleared the material around it. Such a start is now tried again once a later
+  cut has taken material within two tool radii of it, in Climb, Conventional and Both. The
+  level can then take that material from there instead of with extra entries and links later.
+  The pass along the walls also comes in facing the way it goes on. Before, it could come in
+  sideways and turn sharply where it met the wall
 - **Avoid / trim keeps clear of a fixture's corners when planning** (#340). When 3D roughing,
   2D pockets, flat area finishing and chamfers were planned around the fixtures, a pass could run
   up to half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner,
