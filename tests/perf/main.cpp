@@ -32,10 +32,12 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <regex>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <vector>
@@ -360,17 +362,29 @@ int main(int argc, char** argv) {
                     times[r.key] = *r.seconds;
                 }
             }
-            // Written beside it and renamed over it, so a failed write keeps the old history.
-            const fs::path temp = historyFile->string() + ".tmp";
-            {
-                std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-                out << Json{{"when", now()}, {"times", times}}.dump(2) << '\n';
-                out.close();
-                if (!out) {
-                    throw std::runtime_error("could not write " + temp.string());
-                }
+            // Written beside it under a name only this run uses ("x": never an existing file)
+            // and renamed over it, so a failed write, or another run writing at the same time,
+            // never leaves a partial history.
+            const fs::path temp = historyFile->string() + "." +
+                                  std::to_string(std::random_device{}()) + "." +
+                                  std::to_string(Clock::now().time_since_epoch().count()) + ".tmp";
+            const std::string text = Json{{"when", now()}, {"times", times}}.dump(2) + '\n';
+            std::FILE* out = std::fopen(temp.string().c_str(), "wbx");
+            if (!out) {
+                throw std::runtime_error("could not create " + temp.string());
             }
-            fs::rename(temp, *historyFile);
+            const bool written = std::fwrite(text.data(), 1, text.size(), out) == text.size();
+            if (std::fclose(out) != 0 || !written) {
+                fs::remove(temp);
+                throw std::runtime_error("could not write " + temp.string());
+            }
+            std::error_code error;
+            fs::rename(temp, *historyFile, error);
+            if (error) {
+                fs::remove(temp);
+                throw std::runtime_error("could not replace " + historyFile->string() + ": " +
+                                         error.message());
+            }
         }
         if (results.empty()) {
             std::printf("no operation matches the filter\n");
