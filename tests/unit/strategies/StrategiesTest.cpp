@@ -47,8 +47,10 @@ TEST_CASE("every strategy says what it is for, every parameter what it does",
         for (const ParamDef& def : info.params) {
             INFO(def.key);
             CHECK_FALSE(def.label.empty());
-            // The machining boundary's containment shows its label alone (#373).
-            if (def.key != ocam::strategies::kBoundaryToolKey) {
+            // The machining boundary's containment and contact point show their labels alone
+            // (#373).
+            if (def.key != ocam::strategies::kBoundaryToolKey &&
+                def.key != ocam::strategies::kBoundaryContactKey) {
                 CHECK_FALSE(def.help.empty());
             }
             for (const auto& [value, label] : def.choices) {

@@ -6,6 +6,7 @@
 #include "Leads.hpp"
 
 #include "Internal.hpp"
+#include "ocam/strategies/Surface.hpp"
 
 #include <ocam/geom2d/Clip.hpp>
 #include <ocam/geom2d/PathOps.hpp>
@@ -310,6 +311,164 @@ bool BoundaryKeeper::keeps(const std::vector<Vec2>& path) const {
     return kept.size() == 1 && kept.front().size() >= 2 &&
            (kept.front().front() - path.front()).norm() <= tolerance_ &&
            (kept.front().back() - path.back()).norm() <= tolerance_;
+}
+
+ContactKeeper::ContactKeeper(const DropCutter& dc, const geom2d::Regions& region, double floor,
+                             double tolerance, double step)
+    : dc_(region.empty() ? nullptr : &dc), region_(&region), floor_(floor), tolerance_(tolerance),
+      step_(std::max(step, tolerance)) {}
+
+bool ContactKeeper::keeps(const Vec2& xy) const {
+    if (!dc_) {
+        return true;
+    }
+    return withinRegions(*region_, dc_->contact(xy, floor_).point.head<2>(), tolerance_);
+}
+
+bool ContactKeeper::keeps(const Vec2& from, const Vec2& to) const {
+    if (!dc_) {
+        return true;
+    }
+    const int n = std::max(1, static_cast<int>(std::ceil((to - from).norm() / step_)));
+    for (int k = 0; k <= n; ++k) {
+        if (!keeps(from + (to - from) * (static_cast<double>(k) / n))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::vector<std::vector<Vec3>> ContactKeeper::pieces(const std::vector<Vec3>& path, bool closed,
+                                                     bool* whole) const {
+    if (whole) {
+        *whole = false;
+    }
+    if (!dc_ || path.size() < 2) {
+        if (whole) {
+            *whole = true;
+        }
+        return {path};
+    }
+    // The positions checked: the path's own points (`own`) and between them `step` apart.
+    struct Sample {
+        Vec3 p;
+        bool own = false;
+        bool in = false;
+    };
+    std::vector<Sample> samples;
+    const std::size_t segments = closed ? path.size() : path.size() - 1;
+    for (std::size_t k = 0; k < segments; ++k) {
+        const Vec3& a = path[k];
+        const Vec3& b = path[(k + 1) % path.size()];
+        const int n = std::max(1, static_cast<int>(std::ceil((b - a).head<2>().norm() / step_)));
+        for (int t = 0; t < n; ++t) {
+            samples.push_back({a + (b - a) * (static_cast<double>(t) / n), t == 0, false});
+        }
+    }
+    if (!closed) {
+        samples.push_back({path.back(), true, false});
+    }
+    bool all = true;
+    bool any = false;
+    for (Sample& s : samples) {
+        s.in = keeps(s.p.head<2>());
+        all = all && s.in;
+        any = any || s.in;
+    }
+    if (all) {
+        if (whole) {
+            *whole = true;
+        }
+        return {path};
+    }
+    if (!any) {
+        return {};
+    }
+    if (closed) {
+        // Start at a position that does not keep, so no piece runs across the seam; the loop
+        // comes back to it at the end.
+        const auto out =
+            std::find_if(samples.begin(), samples.end(), [](const Sample& s) { return !s.in; });
+        std::rotate(samples.begin(), out, samples.end());
+        samples.push_back(samples.front());
+    }
+    // Where the contact crosses the region's edge between `a` (keeps) and `b` (does not).
+    const auto edge = [&](const Vec3& a, const Vec3& b) {
+        Vec3 lo = a;
+        Vec3 hi = b;
+        for (int it = 0; it < 60 && (hi - lo).head<2>().norm() > 0.25 * tolerance_; ++it) {
+            const Vec3 mid = 0.5 * (lo + hi);
+            (keeps(mid.head<2>()) ? lo : hi) = mid;
+        }
+        return lo;
+    };
+    std::vector<std::vector<Vec3>> out;
+    std::vector<Vec3> piece;
+    const auto close = [&] {
+        if (piece.size() >= 2) {
+            out.push_back(std::move(piece));
+        }
+        piece.clear();
+    };
+    for (std::size_t k = 0; k < samples.size(); ++k) {
+        const Sample& s = samples[k];
+        if (s.in) {
+            if (piece.empty() && k > 0) {
+                piece.push_back(edge(s.p, samples[k - 1].p)); // in from the edge
+            }
+            if (piece.empty() || s.own) {
+                piece.push_back(s.p);
+            }
+        } else if (!piece.empty()) {
+            const Vec3 end = edge(samples[k - 1].p, s.p);
+            if (!samples[k - 1].own) {
+                piece.push_back(samples[k - 1].p);
+            }
+            piece.push_back(end);
+            close();
+        }
+    }
+    if (!piece.empty()) {
+        if (!samples.back().own) {
+            piece.push_back(samples.back().p);
+        }
+        close();
+    }
+    // Repeated points (an edge on a sample) would make zero-length moves.
+    for (auto& pc : out) {
+        pc.erase(std::unique(pc.begin(), pc.end(),
+                             [&](const Vec3& a, const Vec3& b) { return (a - b).norm() <= 1e-9; }),
+                 pc.end());
+    }
+    std::erase_if(out, [](const std::vector<Vec3>& pc) { return pc.size() < 2; });
+    return out;
+}
+
+std::vector<geom2d::Polyline> ContactKeeper::pieces(const geom2d::Polyline& path) const {
+    if (!dc_) {
+        return {path};
+    }
+    std::vector<Vec3> pts;
+    for (const Vec2& q : path.discretize(0.25 * tolerance_)) {
+        pts.emplace_back(q.x(), q.y(), 0.0);
+    }
+    if (path.isClosed() && pts.size() > 1 && (pts.back() - pts.front()).norm() <= 1e-12) {
+        pts.pop_back();
+    }
+    bool whole = false;
+    auto kept = pieces(pts, path.isClosed(), &whole);
+    if (whole) {
+        return {path};
+    }
+    std::vector<geom2d::Polyline> out;
+    for (const auto& pc : kept) {
+        std::vector<Vec2> plan;
+        for (const Vec3& q : pc) {
+            plan.push_back(q.head<2>());
+        }
+        out.push_back(geom2d::Polyline::fromPoints(plan, false));
+    }
+    return out;
 }
 
 FinishLeadFitter::FinishLeadFitter(const FinishLeadSizes& sizes,

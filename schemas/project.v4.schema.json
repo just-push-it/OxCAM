@@ -392,7 +392,7 @@
         "geometry": { "type": "array", "items": { "$ref": "#/definitions/shapeRef" } },
         "parameters": {
           "type": "object",
-          "description": "The strategy's parameters by key. A 3D operation's machining boundary: boundary_tool is its containment (inside, center or outside; empty while one must be chosen). boundary_side, written before format 4 was released, is read and dropped: inside keeps boundary_tool as it is; outside, no longer offered, empties boundary_tool and the operation refuses to generate until a containment is chosen (#373)."
+          "description": "The strategy's parameters by key. A 3D operation's machining boundary: boundary_tool is its containment (inside, center or outside; empty while one must be chosen). boundary_side, written before format 4 was released, is read and dropped: inside keeps boundary_tool as it is; outside, no longer offered, empties boundary_tool and the operation refuses to generate until a containment is chosen (#373). boundary_contact (true or false, unset: false) holds the boundary at the point where the tool touches the part; boundary_tool then does not apply (DL-0129)."
         },
         "heights": {
           "type": "object",
