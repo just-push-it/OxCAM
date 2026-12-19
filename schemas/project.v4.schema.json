@@ -85,6 +85,66 @@
       "description": "Boundary sketches (DL-0105): 2D sketches on a plane whose closed profiles are machining boundaries.",
       "type": "array",
       "items": { "$ref": "#/definitions/sketch" }
+    },
+    "inspection": {
+      "description": "The inspection plan and the parts measured against it (DL-0124). Lengths in mm, angles in degrees.",
+      "type": "object",
+      "properties": {
+        "characteristics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+              "id": { "$ref": "#/definitions/uuid" },
+              "number": { "type": "integer", "minimum": 1 },
+              "type": { "enum": ["diameter", "radius", "distance", "depth", "angle", "position", "flatness", "note"] },
+              "features": { "type": "array", "maxItems": 2, "items": { "$ref": "#/definitions/shapeRef" } },
+              "nominal": { "type": "number" },
+              "tolerance": {
+                "type": "object",
+                "properties": {
+                  "form": { "enum": ["symmetric", "deviations", "limits"] },
+                  "plus": { "type": "number", "minimum": 0 },
+                  "upper": { "type": "number" },
+                  "lower": { "type": "number" }
+                },
+                "additionalProperties": false
+              },
+              "method": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+              "id": { "$ref": "#/definitions/uuid" },
+              "serial": { "type": "string" },
+              "date": { "type": "string" },
+              "inspector": { "type": "string" },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["characteristic"],
+                  "properties": {
+                    "characteristic": { "$ref": "#/definitions/uuid" },
+                    "value": { "type": "number" },
+                    "accepted": { "type": "boolean" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,
@@ -375,6 +435,7 @@
             "plunge_feed": { "description": "mm/s", "type": "number", "minimum": 0 },
             "ramp_feed": { "description": "mm/s", "type": "number", "minimum": 0 },
             "lead_feed": { "description": "mm/s", "type": "number", "minimum": 0 },
+            "link_feed": { "description": "mm/s; 0 is kept, and 3D roughing refuses to generate with it", "type": "number", "minimum": 0 },
             "part_off_end_feed": { "description": "mm per revolution", "type": "number", "minimum": 0 },
             "lead_feed_per_rev": { "description": "mm per revolution", "type": "number", "minimum": 0 },
             "pull_feed": { "description": "mm/s", "type": "number", "minimum": 0 },

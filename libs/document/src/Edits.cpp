@@ -374,6 +374,7 @@ const OverrideKey kOverrideKeys[] = {
     {"plunge_feed_mm_min", &PresetOverrides::plungeFeed, kPerMinute},
     {"ramp_feed_mm_min", &PresetOverrides::rampFeed, kPerMinute},
     {"lead_feed_mm_min", &PresetOverrides::leadFeed, kPerMinute},
+    {"link_feed_mm_min", &PresetOverrides::linkFeed, kPerMinute},
     {"part_off_end_feed_per_rev_mm", &PresetOverrides::partOffEndFeed, 1.0},
     {"lead_feed_per_rev_mm", &PresetOverrides::leadFeedPerRev, 1.0},
     {"pull_feed_mm_min", &PresetOverrides::pullFeed, kPerMinute},
@@ -3384,6 +3385,18 @@ tooling::Tool patchTool(const tooling::Tool& tool, const Json& patch, std::strin
 
 std::string checkedName(const Json& value, std::string_view command, std::string_view path) {
     return nameArg(value, command, path);
+}
+
+// -- For the other edits' files ----------------------------------------------------------------
+
+std::vector<ShapeRef> geometryRefs(const Document& doc, const Json& ids, std::string_view command,
+                                   const std::string& path, const std::vector<ShapeRef>& kept) {
+    return shapeRefsFromIds(doc, ids, command, path, kept);
+}
+
+void refuseNewShapes(const Json& before, const Json& after, std::string_view command,
+                     std::string_view path) {
+    refuseNewShapeRefs(before, after, command, path);
 }
 
 } // namespace ocam::document::commands::edits

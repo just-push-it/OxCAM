@@ -21,6 +21,8 @@ ocam_add_executable(oxcam-gui-test
         InProcessStockCheck.hpp
         InsertCheck.cpp
         InsertCheck.hpp
+        InspectionCheck.cpp
+        InspectionCheck.hpp
         JawOffsetCheck.cpp
         JawOffsetCheck.hpp
         JawSets.cpp
@@ -1079,6 +1081,13 @@ add_test(NAME gui.machine_library_inch
             --machine trunnion-demo --machine-unit in)
 set_tests_properties(gui.machine_library_inch PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "unit: in[;] machine unchanged: yes")
+# A rotary axis's Continuous (#328): unticked, the 4th axis gets limits to edit; ticked again,
+# they go (not saved).
+add_test(NAME gui.machine_library_continuous
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+            --screenshot-machines ${PROJECT_BINARY_DIR}/machine_library_continuous.png
+            --machine generic-4axis-vmc --machine-continuous A)
+set_tests_properties(gui.machine_library_continuous PROPERTIES LABELS gui TIMEOUT 60)
 # How a machine stands, chosen in its editor (DL-0077): the demo trunnion stood on its side,
 # Y up and its front at +Z (not saved).
 add_test(NAME gui.machine_library_orientation
@@ -1320,6 +1329,13 @@ add_test(NAME gui.nc_inserts
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/nc-inserts-settings
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --insert-test)
 set_tests_properties(gui.nc_inserts PROPERTIES LABELS gui TIMEOUT 300)
+# Manual inspections (#307): the Inspection page, a characteristic on a picked hole, a part
+# recorded and judged, undo, and the PDF and CSV exports (InspectionCheck.cpp).
+add_test(NAME gui.inspections
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/hole_plate.step --inspection-test
+            --screenshot-window ${PROJECT_BINARY_DIR}/inspection.png)
+set_tests_properties(gui.inspections PROPERTIES LABELS gui TIMEOUT 300)
 add_test(NAME gui.in_process_no_box
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/in-process-box-settings
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam

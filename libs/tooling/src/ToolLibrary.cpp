@@ -15,7 +15,7 @@
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view toolLibrarySchemaV6;
+extern const std::string_view toolLibrarySchemaV7;
 }
 
 namespace ocam::tooling {
@@ -54,6 +54,7 @@ struct Writer {
                {"plunge_feed", mmPerSecToFeedPerMin(p.plungeFeed, unit)},
                {"ramp_feed", mmPerSecToFeedPerMin(p.rampFeed, unit)},
                {"lead_feed", mmPerSecToFeedPerMin(p.leadFeed, unit)},
+               {"link_feed", mmPerSecToFeedPerMin(p.linkFeed, unit)},
                {"part_off_end_feed", len(p.partOffEndFeed)},
                {"lead_feed_per_rev", len(p.leadFeedPerRev)},
                {"pull_feed", mmPerSecToFeedPerMin(p.pullFeed, unit)},
@@ -244,6 +245,7 @@ struct Reader {
         p.plungeFeed = feedPerMinToMmPerSec(j.value("plunge_feed", 0.0), unit);
         p.rampFeed = feedPerMinToMmPerSec(j.value("ramp_feed", 0.0), unit);
         p.leadFeed = feedPerMinToMmPerSec(j.value("lead_feed", 0.0), unit);
+        p.linkFeed = feedPerMinToMmPerSec(j.value("link_feed", 0.0), unit);
         p.partOffEndFeed = len(j, "part_off_end_feed");
         p.leadFeedPerRev = len(j, "lead_feed_per_rev");
         p.pullFeed = feedPerMinToMmPerSec(j.value("pull_feed", 0.0), unit);
@@ -735,6 +737,11 @@ const FormatSpec& toolLibraryFormat() {
         // are the same.
         s.migrations[5] = [](Json&) {
         };
+        // Version 7 gives a preset the feed of 3D roughing's links at depth ("link_feed", #331),
+        // the first field since 0.4.0 wrote version 6 (ADR-0002, 2026-12-18 amendment). A
+        // version 6 preset has none: 0, and 3D roughing refuses to generate until it is set.
+        s.migrations[6] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -742,7 +749,7 @@ const FormatSpec& toolLibraryFormat() {
 
 const SchemaValidator& toolLibrarySchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::toolLibrarySchemaV6, "toollib.v6.schema.json"));
+        parseJson(embedded::toolLibrarySchemaV7, "toollib.v7.schema.json"));
     return validator;
 }
 

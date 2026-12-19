@@ -252,6 +252,9 @@ public:
         case Selection::Kind::Folder:
             s.kind = "folder";
             break;
+        case Selection::Kind::Inspection:
+            s.kind = "inspection";
+            break;
         }
         s.id = item.id;
         if (item.several()) {
@@ -279,6 +282,8 @@ public:
             item.kind = Selection::Kind::Sketch;
         } else if (s.kind == "folder") {
             item.kind = Selection::Kind::Folder;
+        } else if (s.kind == "inspection") {
+            item.kind = Selection::Kind::Inspection;
         }
         item.id = s.id;
         if (item.kind != Selection::Kind::None) {
@@ -3126,6 +3131,7 @@ bool MainWindow::fillContextMenu(QMenu& menu, const Selection& selection, const 
             menu.addAction(deleteAction_);
             break;
         }
+        case Selection::Kind::Inspection: // its page has its commands
         case Selection::Kind::None:
             return false;
         }

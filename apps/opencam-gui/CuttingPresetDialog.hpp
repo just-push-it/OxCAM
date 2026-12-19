@@ -82,6 +82,7 @@ private:
     UnitSpinBox* plungeFeed_ = nullptr;
     UnitSpinBox* rampFeed_ = nullptr;
     UnitSpinBox* leadFeed_ = nullptr;
+    UnitSpinBox* linkFeed_ = nullptr; ///< 3D roughing's links at depth (#331).
     UnitSpinBox* pullFeed_ = nullptr; ///< Bar pullers (DL-0091).
     UnitSpinBox* leadFeedPerRev_ = nullptr;
     QLabel* leadPerRevShare_ = nullptr;
@@ -95,6 +96,7 @@ private:
     QLabel* plungeShare_ = nullptr;
     QLabel* rampShare_ = nullptr;
     QLabel* leadShare_ = nullptr;
+    QLabel* linkShare_ = nullptr;
     QLabel* removalRate_ = nullptr;
     QLabel* problems_ = nullptr;
 };

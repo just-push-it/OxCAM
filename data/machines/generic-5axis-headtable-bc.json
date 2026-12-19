@@ -1,6 +1,6 @@
 {
   "format": "oxcam.machine",
-  "version": 3,
+  "version": 20,
   "id": "generic-5axis-headtable-bc",
   "name": "Generic 5-axis head-table machining centre (B head, C rotary table)",
   "vendor": "",
@@ -10,7 +10,7 @@
     { "name": "Y", "min": -300, "max": 300, "max_rate": 30000 },
     { "name": "Z", "min": -450, "max": 50, "max_rate": 24000 },
     { "name": "B", "min": -110, "max": 110, "max_rate": 12000 },
-    { "name": "C", "min": -9999, "max": 9999, "max_rate": 30000 }
+    { "name": "C", "continuous": true, "max_rate": 30000 }
   ],
   "spindle": { "min_rpm": 100, "max_rpm": 18000 },
   "feed": { "max": 10000, "rapid": 30000 },

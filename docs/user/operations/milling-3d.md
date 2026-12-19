@@ -142,7 +142,7 @@ to -1 mm, to cut below the model: an EDM electrode's spark gap, for example.
 
 **Direction** is **Climb** (the default) or **Conventional**. In a climb cut the teeth enter the
 material at full chip thickness, the usual choice on a CNC machine. Conventional is for loose
-machines or hard skins.
+machines or hard skins. 3D roughing also has **Both**.
 
 **Smoothing (arcs)**, on by default, writes G2/G3 arcs and long lines in place of runs of short
 moves, within **Smoothing tolerance** (0.005 mm, between 0.0005 and 1 mm). Turn it off for a
@@ -196,13 +196,13 @@ outline.
 | **Ramp angle** | The preset's ramp angle, else 2° | Angle of the ramp or helix, 0.1° to 45°. Shown with Helix and Ramp. |
 | **Helix radius** | 80% of the tool radius | Radius of the helical entry. Shown with Helix. |
 | **Smallest helix radius** | 30% of the tool radius | Where the helix or ramp does not fit a closed area, it shrinks, down to this radius. An area too small for it is left uncut. Shown with Helix and Ramp. |
-| **Direction** | **Climb** | **Climb** or **Conventional**. |
+| **Direction** | **Climb** | **Climb**, **Conventional** or **Both**. With Both, a cut runs the other way where that saves a lift, so the tool lifts less. The pass along the walls always climbs. |
 | **Lead radius** | 1.27 mm | Arcs that bring the tool into each cut and take it out again, tangent to the cut. Smaller where this size does not fit. 0: none. |
 | **Smallest path radius** | 0 | The tightest turn the tool's centre makes at depth: in the clearing, the pass along the walls, the leads and the links. Material it leaves in sharp corners is reported, and a link that cannot keep to it lifts instead. At most half the tool radius; a larger value is refused when generating. 0: no limit. |
 | **Largest engagement angle** | 0 (from the stepover) | How much of the tool's edge may be in the material at any point. At 0 it is the angle of a straight cut one stepover wide. The feeds stay as you set them. |
 | **Pass along walls** | On | A last pass along the walls at the radial stock to leave, which takes what the clearing left on them. Off is faster, and what stays on the walls is reported as left material. |
 | **Ignore pieces smaller than** | 0.3 mm² | Pieces of material smaller than this are left uncut. A larger value means fewer lifts; a smaller one leaves less for the finishing tool. |
-| **Maximum stay-down distance** | 20 mm | Longest move at depth, at the cutting feed, from one cut to the next. A longer one lifts, and so does any move that would cut material. 0: always lift. |
+| **Maximum stay-down distance** | 20 mm | Longest move at depth from one cut to the next. A longer one lifts. A move that cuts nothing runs at the link feed; one that cuts, and keeps within the engagement limit, runs at the cutting feed. 0: lift, except for the step or two over to a cut that starts where the last one ended. |
 | **Retract type** | **Minimum** | How high the tool lifts between cuts. **Minimum** lifts the lowest that is safe: just off the floor, the approach height, or over the retract height. **Full (retract height)** always goes over the retract height. |
 | **Fine step down** | 1.25 mm | Extra levels this far apart between the step-down levels, cutting only next to sloped and rounded walls, so the stairs left on fillets, chamfers and drafts are at most about this tall. 0: none. |
 | **Order** | **Level by level** | **Area by area** cuts each area (a pocket, say) through all its levels before moving to the next. |

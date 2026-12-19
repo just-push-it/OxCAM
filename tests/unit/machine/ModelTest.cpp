@@ -19,6 +19,14 @@ using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
+/// The built-in trunnion as its older files saved it: C held to +-360 degrees, where it is
+/// continuous now (#328).
+Machine trunnionAsSaved() {
+    Machine m = genericMill5TableAC();
+    m.axes.back() = {"C", -360, 360, 30000.0 / 60.0};
+    return m;
+}
+
 /// A machine of every mill kinematics type (the built-ins where there is one).
 Machine machineOf(Kinematics k) {
     for (const Machine* m : builtinMachines()) {
@@ -324,7 +332,7 @@ TEST_CASE("STEP parts keep their STEP file next to the machine file", "[machine]
 TEST_CASE("version 1 machine files still load", "[machine][model]") {
     const Machine v1 =
         loadMachine(OCAM_SOURCE_DIR "/tests/unit/machine/data/machine-v1-trunnion-ac.json");
-    CHECK(v1 == genericMill5TableAC());
+    CHECK(v1 == trunnionAsSaved());
     CHECK(v1.model.empty());
     CHECK(toJson(v1).at("version") == kMachineVersion);
 }
@@ -415,7 +423,7 @@ TEST_CASE("version 2 machine files still load", "[machine][model]") {
     Machine plain = v2;
     plain.id = genericMill5TableAC().id;
     plain.model = {};
-    CHECK(plain == genericMill5TableAC());
+    CHECK(plain == trunnionAsSaved());
 }
 
 TEST_CASE("rotary tracks follow the setup's index", "[machine][model]") {
