@@ -188,7 +188,7 @@ The Heights tab also holds the entry gap and the collision settings:
 | Field | Default | What it does |
 |---|---|---|
 | **Entry gap** | 1 mm | On the operations that ramp, helix or plunge into the material level by level: how far above the material each entry starts. The Feed height is where the rapid ends; the tool feeds on down from there to the entry gap and enters. An entry gap above the retract height is lowered to it, with a warning. |
-| **Collisions** | Avoid / trim | What OxCAM does where the tool, its shank or its holder would come within the setup's fixture clearance of the fixtures or workholding, or the shank or holder within the holder gap of the part. **Avoid / trim** leaves those stretches out of a 3-axis toolpath and lifts over them. Multi-axis and wrapped toolpaths keep those places, shown on the operation, and a contact is not posted. **Fail** refuses the toolpath and names the place. **Disabled** checks nothing. |
+| **Collisions** | Avoid / trim | What OxCAM does where the tool, its shank or its holder would come within the setup's fixture clearance of the fixtures or workholding, or the shank or holder within the holder gap of the part. **Avoid / trim** leaves those stretches out of a 3-axis toolpath and lifts over them. Multi-axis and wrapped toolpaths keep those places and show them on the operation. An operation with a contact is not posted. **Fail** refuses the toolpath and names the place. **Disabled** checks nothing. |
 | **Holder gap** | 1 mm | Shown unless collisions are disabled. The closest the holder, and a shank wider than the flutes, may come to the part. |
 | **Shank / neck** | On | Shown unless collisions are disabled. Also keeps the neck, and a shank no wider than the flutes, off the part. |
 

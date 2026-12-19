@@ -46,12 +46,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
-- Help texts that no longer matched the app (#329). Collisions: Avoid / trim adds no warning.
-  Groove: it cuts in side-by-side plunges, with no pass along the walls and floor. Thread
-  Run-up: 0 is 3 leads. Facing: down to the top of the part (it takes no faces). Preferences >
-  Toolbar: pinned buttons go to the right of the Toolpath Display section. British spellings:
-  the **Colours** tab and **Restore Built-in Colours**, **Centre drill**, and "millimetres" in
-  the Fusion tool import's note.
+- Help texts that no longer matched the app (#329). Avoid / trim collisions add no warning.
+  Groove cuts in side-by-side plunges, with no pass along the walls and floor. A thread's
+  Run-up of 0 is 3 leads. Facing goes down to the top of the part and takes no faces. Pinned
+  toolbar buttons sit to the right of the Toolpath Display section, as Preferences > Toolbar
+  now says. British spellings: the **Colours** tab, **Restore Built-in Colours**, **Centre
+  drill**, and "millimetres" in the Fusion tool import's note.
 - Projects are saved as version 4 (#344). OxCAM 0.4.0 and older refuse one as made by a newer
   version, where they reported a schema error about the fields added since. Version 3 projects,
   saved by 0.4.0 or by later builds, open as before
