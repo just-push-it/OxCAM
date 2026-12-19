@@ -721,10 +721,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Flattens the top of the stock with parallel passes across the whole face, down to the top of the part.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Collision detection: what is done where the tool, its shank or its holder would come within the setup&apos;s fixture clearance of the fixtures or workholding, or the shank or holder within the holder gap of the part. Avoid / trim: 3-axis toolpaths leave those stretches out and lift over; multi-axis and wrapped toolpaths keep the places, shown on the operation, and a contact is not posted. Fail: any such place refuses the toolpath, naming it. Disabled: nothing is checked. The stock left by earlier operations is not checked against the holder: the simulation checks it</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1038,6 +1034,10 @@
     </message>
     <message>
         <source>Side</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Flattens the top of the stock with parallel passes across the whole face, down to the Bottom height (the top of the part by default).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7019,6 +7019,12 @@ Open its page on GitHub to download it?</source>
         <source>Program options of %1</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Your defaults were not saved:
+
+%1</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ocam::gui::PostsDialog</name>
@@ -7068,6 +7074,14 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Version / modified</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save as My Defaults</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use Post&apos;s Defaults</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7231,11 +7245,43 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Program options of %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>your default</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your saved default for this post</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a built-in post or one of My posts that loads.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your defaults were not saved:
+
+%1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your defaults were not removed:
+
+%1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>The post does not load, so it cannot be copied.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Only posts of My posts that load can be renamed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your defaults for the post could not be copied to its new id (%1).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

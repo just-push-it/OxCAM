@@ -1447,7 +1447,7 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
     // What each strategy is for (tooltips where operations are added and chosen).
     const std::pair<const char*, const char*> descriptions[] = {
         {"facing", "Flattens the top of the stock with parallel passes across the whole face, "
-                   "down to the top of the part."},
+                   "down to the Bottom height (the top of the part by default)."},
         {"plunge_rough",
          "Clears a pocket with overlapping straight plunges, row by row, then along its wall. "
          "For long tools and deep pockets, where the tool is stiffest along its axis."},

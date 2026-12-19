@@ -10,7 +10,7 @@
 // clang-format off
 static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Facing"),
-    QT_TRANSLATE_NOOP("Strategies", "Flattens the top of the stock with parallel passes across the whole face, down to the top of the part."),
+    QT_TRANSLATE_NOOP("Strategies", "Flattens the top of the stock with parallel passes across the whole face, down to the Bottom height (the top of the part by default)."),
     QT_TRANSLATE_NOOP("Strategies", "Live tool axes"),
     QT_TRANSLATE_NOOP("Strategies", "On a lathe: polar interpolation works on the part's face on any machine with a C axis. The Y axis holds C still and moves X, Y and Z, on the face or across the part."),
     QT_TRANSLATE_NOOP("Strategies", "C and X: polar interpolation"),
