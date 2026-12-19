@@ -219,6 +219,10 @@ ModelInfo computeInfo(const TopoDS_Shape& shape) {
     GProp_GProps volume;
     BRepGProp::VolumeProperties(shape, volume);
     info.volume = volume.Mass();
+    if (info.volume > 0.0) {
+        const gp_Pnt c = volume.CentreOfMass();
+        info.centreOfMass = Vec3(c.X(), c.Y(), c.Z());
+    }
 
     GProp_GProps surface;
     BRepGProp::SurfaceProperties(shape, surface);

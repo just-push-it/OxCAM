@@ -53,6 +53,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- **A dovetail locates the stock from its fixed flank** (#338). A dovetail fixture can now set
+  which flank stays put (**Fixed flank**: Flank A, Flank B, or Self-centring as before) and a
+  centre: a picked bore, pin or mount circle, or on a 4th axis its mount axis. With a fixed flank
+  the stock sits half the tenon's width from that flank. With a centre as well, the tenon width
+  defaults to the one that centres the stock, so a one-piece fixture modelled with its clamp
+  flank open no longer puts the stock off the A axis. Fixtures set up before keep their placement
+  until you set a fixed flank
+- **Off-centre stock and pattern copies are reported** (#338). A setup whose stock's middle is off
+  its dovetail's centre, or off the rotary axis that turns it on a 4th axis, gives the offset in
+  mm. A Rotary circular pattern copy that does not land the part on itself is a warning on the
+  operation ("instance 2 lands the part 0.566 mm from the first")
 - A project with an operation's cutting speed, plunge, ramp, lead or pull feed set to 0 failed
   to open; it opens now (#368). `operation.set` also accepts 0 for these values. Generation still
   refuses the 0 and names the value, and the refusal for a cutting speed of 0 now says where to

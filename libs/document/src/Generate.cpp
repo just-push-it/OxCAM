@@ -4279,6 +4279,29 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
     if (dependsOnStockBefore(doc, setup, op)) {
         checkCopiesApart(setup, wcs, copies);
     }
+    // A copy turned about the 4th axis (a Rotary circular pattern) repeats a feature of a part
+    // that the turn lands on itself: one that does not (its middle off the axis, DL-0127) is
+    // cut that far from where the feature is. Its centre of mass must land where it was.
+    if (const ModelEntry* entry =
+            setup.modelId ? doc.project().findModel(*setup.modelId) : nullptr) {
+        const cad::Model* model = doc.model(entry->id);
+        if (model && !model->isNull() && model->info().volume > 0.0) {
+            const Vec3 centre = modelToWcs(*entry, setup) * model->info().centreOfMass;
+            for (std::size_t c = 1; c < copies.size(); ++c) {
+                const Transform3& t = copies[c].transform;
+                // The turn alone: a linear pattern around the rotary one moves the copy as a
+                // whole, which is not the part landing off itself.
+                const bool aboutRotary = (t.linear().col(0) - Vec3::UnitX()).norm() < 1e-9 &&
+                                         !t.linear().isIdentity(1e-12);
+                const double off = (t.linear() * centre - centre).norm();
+                if (aboutRotary && off > kOffCentreTolerance) {
+                    inFrame.warnings.push_back(fmt::format("{} lands the part {:.3f} mm from the "
+                                                           "first",
+                                                           instanceLabel(setup, copies[c]), off));
+                }
+            }
+        }
+    }
     // A copy the pattern turns away from the setup's Z is indexed for (a circular pattern about
     // the 4th axis): refused here when the machine cannot reach it.
     if (!toolpath::isMultiAxis(inFrame) && !isWrapped(op.type)) {

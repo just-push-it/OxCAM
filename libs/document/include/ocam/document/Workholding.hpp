@@ -37,8 +37,9 @@ class Document;
 
 /// 2: parts on members, datums, stock holdings (version 1 had bodies with jaw roles and one
 /// datum frame; it migrates to a template that holds the stock the same way). 3: chucks and
-/// collets (HoldingKind::Chuck). 4: jaw mounts on chucks and jaw sets (DL-0069).
-inline constexpr int kWorkholdingVersion = 4;
+/// collets (HoldingKind::Chuck). 4: jaw mounts on chucks and jaw sets (DL-0069). 5: a dovetail's
+/// fixed flank and centre (DL-0127).
+inline constexpr int kWorkholdingVersion = 5;
 const FormatSpec& workholdingFormat();
 const SchemaValidator& workholdingSchema();
 
@@ -151,18 +152,47 @@ double holdingOpening(const WorkholdingTemplate& workholding, const StockHolding
 
 /// The tenon of a dovetail holding: its slots as the holding has them (across the dovetail they
 /// are from the middle of the tenon as this width closes the flanks: where only one flank moves,
-/// that is not the middle as modelled the holding measures its pins from), the angles read from the
-/// flank datums' directions against the seat's plane (the template's up), its width `width` when
-/// given (a setup's typed tenon width), else the holding's, else between the flanks at the seat
-/// with the members at `travel` (a setup's typed travels; none = as modelled), as the pose
-/// has it, and its depth: the holding's typed one, else its floor depth less its floor
-/// clearance (StockHolding::tenonDepth). Throws Error(InvalidArgument) for a holding that is no
-/// dovetail, missing datums, a flank that does not lean over the tenon (it would not hold it
-/// down), naming the flank, no depth (none typed, the floor not known), and a typed depth that
-/// leaves less than the floor clearance above the floor, naming the values.
+/// or a fixed flank locates it, that is not the middle as modelled the holding measures its pins
+/// from), the angles read from the flank datums' directions against the seat's plane (the
+/// template's up), its width `width` when given (a setup's typed tenon width), else the holding's,
+/// else (dovetailWidth) the one a fixed flank centres on the fixture's centre, else between the
+/// flanks at the seat with the members at `travel` (a setup's typed travels; none = as modelled),
+/// as the pose has it, and its depth: the holding's typed one, else its floor depth less its
+/// floor clearance (StockHolding::tenonDepth). `rotaryMount`: the fixture stands on a rotary axis
+/// (onRotaryMount), so without a centre datum its mount axis is its centre. Throws
+/// Error(InvalidArgument) for a holding that is no dovetail, missing datums, a flank that does
+/// not lean over the tenon (it would not hold it down), naming the flank, no depth (none typed,
+/// the floor not known), a typed depth that leaves less than the floor clearance above the floor,
+/// naming the values, and a centre on the far side of the fixed flank.
 DovetailTenon dovetailTenon(const WorkholdingTemplate& workholding, const StockHolding& holding,
                             std::optional<double> width = std::nullopt,
-                            const std::map<std::string, double>& travel = {});
+                            const std::map<std::string, double>& travel = {},
+                            bool rotaryMount = false);
+
+/// The tenon width a dovetail holding holds when none is typed (DL-0127): with a fixed flank and
+/// a centre (the holding's centre datum, else on a rotary mount the mount axis), the width whose
+/// middle lands on the centre, twice the fixed flank's distance from it at the seat; otherwise
+/// between the flanks at the seat with the members at `travel`. Throws Error(InvalidArgument) for
+/// a centre on the far side of the fixed flank, and as datumAt does.
+double dovetailWidth(const WorkholdingTemplate& workholding, const StockHolding& holding,
+                     const std::map<std::string, double>& travel = {}, bool rotaryMount = false);
+
+/// How far the middle of the tenon a dovetail holds is off its centre (DL-0127), the tenon as
+/// dovetailTenon has it; nullopt when the holding has no centre. Throws as dovetailTenon does.
+std::optional<double> dovetailOffCentre(const WorkholdingTemplate& workholding,
+                                        const StockHolding& holding,
+                                        std::optional<double> width = std::nullopt,
+                                        const std::map<std::string, double>& travel = {},
+                                        bool rotaryMount = false);
+
+/// How far a stock's middle may be from a dovetail's centre, or from the rotary axis that turns
+/// it, before the setup says so (DL-0127) [mm].
+inline constexpr double kOffCentreTolerance = 0.01;
+
+/// Whether the setup's workholding stands on a rotary axis: its up lies along the innermost
+/// rotary axis carrying the setup's work, as its placement turns it onto the machine (a fixture
+/// on a 4th axis's faceplate, DL-0100). False on lathes and without a machine.
+bool onRotaryMount(const Project& project, const Setup& setup);
 
 /// Stock prepared for a dovetail holding (DL-0113): a box `size` (across the dovetail, along it,
 /// and its height, the tenon included) with the tenon and its locating slots machined on its
@@ -296,6 +326,11 @@ struct WorkholdingPose {
     /// Why the jaws cannot hold the stock at all this way (a jaw set with no step that grips the
     /// way asked): they are drawn where they stand, marked (with `asFarAsItGoes`; else thrown).
     std::string refusal;
+    /// Where a dovetail holds the stock, template coordinates: the middle of the tenon's bottom.
+    std::optional<Vec3> held;
+    /// The warning (one of `warnings`) that the stock's middle is off the dovetail's centre
+    /// (DL-0127); empty when it is not.
+    std::string offCentre;
 };
 
 /// The holding frame of a workholding whose up lies along `up` in the WCS (DL-0100): its Z along
@@ -321,11 +356,15 @@ std::optional<Vec3> snappedWcsAxis(const Vec3& direction);
 /// master jaw, and the chuck's own top jaws are left out.
 /// Stock beyond the members' reach is refused (reachMessage, in mm), or with `asFarAsItGoes`
 /// posed with the members at the end of their travel and said in `outOfReach`.
+/// A dovetail (DL-0127) holds the tenon's middle between its flanks, or with a fixed flank that
+/// flank's distance from it, half the tenon's width; the other flank must open to the tenon. The
+/// stock's middle more than kOffCentreTolerance off its centre (the centre datum, else with
+/// `rotaryMount` the mount axis) is a warning (WorkholdingPose::offCentre).
 WorkholdingPose poseWorkholding(const WorkholdingTemplate& workholding,
                                 const SetupWorkholding& placement, const geom3d::Aabb3& stockWcs,
                                 const WorkholdingTemplate* jawSet = nullptr,
                                 std::optional<double> insideDiameter = std::nullopt,
-                                bool asFarAsItGoes = false);
+                                bool asFarAsItGoes = false, bool rotaryMount = false);
 
 /// The model of a placed part: the project's, with soft jaws' cut taken off (made once and kept).
 /// Nullptr when the part's file is not loaded.
@@ -336,7 +375,9 @@ bool jawSetFits(const WorkholdingTemplate& chuck, const WorkholdingTemplate& jaw
 
 /// The setup's workholding placed around its stock; nullopt without one. Throws
 /// Error(InvalidArgument) when it cannot be placed (missing template, stock that cannot be
-/// resolved, stock beyond its reach: reachMessage in the project's display unit). Stock set in
+/// resolved, stock beyond its reach: reachMessage in the project's display unit). A dovetail on a
+/// rotary mount whose stock's middle is off the rotary axis that turns it is a warning
+/// (DL-0127), in place of one that it is off the fixture's centre. Stock set in
 /// past a jaw set's stop is beyond its reach where a part of the chuck or the jaws (the chuck's
 /// body, unless the stock fits through its bore; a master jaw; a step) is in its way.
 std::optional<WorkholdingPose> setupWorkholdingPose(const Document& doc, const Setup& setup);
@@ -396,6 +437,8 @@ struct WorkholdingAnswers {
     std::optional<WorkholdingPick> axis;  ///< Chuck and collet: a round face on their axis.
     std::optional<WorkholdingPick> xEdge; ///< Seat: the stock's X along this edge (else X).
     std::optional<WorkholdingPick> mount; ///< What it stands on; unset = its bottom centre.
+    /// Dovetail: a round face it is centred on (StockHolding::centre); unset = none.
+    std::optional<WorkholdingPick> centre;
     /// Vises: the jaws' range; dovetail: the tenon's; chuck and collet: the stock diameters
     /// gripped.
     double minOpening = 0.0;
@@ -409,6 +452,8 @@ struct WorkholdingAnswers {
     /// tenon gets a slot per pin (dovetailPins, setDovetailSlots).
     std::vector<WorkholdingPick> pins;
     double slotWidth = 0.0; ///< Dovetail: the slots' width typed; 0 = the thickest pin's diameter.
+    /// Dovetail: the flank that locates the tenon (StockHolding::fixedFlank).
+    FixedFlank fixedFlank = FixedFlank::None;
     std::array<int, 3> anchor{1, 1, 0}; ///< Seat: the stock's point on it (StockHolding::anchor).
 };
 

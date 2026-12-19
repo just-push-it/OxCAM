@@ -226,6 +226,7 @@ private:
     QLabel* membersNote_ = nullptr;
     QLabel* result_ = nullptr;
     QDoubleSpinBox* tenonWidth_ = nullptr;
+    QComboBox* fixedFlank_ = nullptr; ///< The first holding's, kept in its table cell.
     QDoubleSpinBox* tenonDepth_ = nullptr;
     QDoubleSpinBox* floorClearance_ = nullptr;
     QDoubleSpinBox* slotWidth_ = nullptr;
