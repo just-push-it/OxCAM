@@ -468,33 +468,6 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                       &document::PresetOverrides::radialDepth, preset.radialDepth, "radial_depth");
         }
     }
-    if (!drilling) {
-        // The step down and stepover of every strategy are the preset's depths of cut, after
-        // the feeds (#372).
-        auto addLength = [&](const QString& label, const QString& tip,
-                             std::optional<double> document::PresetOverrides::*field,
-                             double presetValue, const char* key) {
-            auto* s = operationLength((po.*field).value_or(presetValue), unit_, 0.0);
-            s->setToolTip(tip);
-            formulaOf(s, field, key);
-            connect(s, &LengthSpinBox::mmChanged, this,
-                    [store, field, presetValue](double v) { store(field, presetValue, v); });
-            form->addRow(label, s);
-        };
-        // The 2D operations show their step down under "Multiple step downs", only when it is on.
-        const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
-        if (!info || !info->find(strategies::kMultipleStepDownsKey)) {
-            addLength(turning ? tr("Depth of cut (ap)") : tr("Axial depth (ap)"),
-                      tr("The step down: the depth of each level or pass, from the tool's "
-                         "cutting preset"),
-                      &document::PresetOverrides::axialDepth, preset.axialDepth, "axial_depth");
-        }
-        if (!turning) {
-            addLength(tr("Radial depth (ae)"),
-                      tr("The stepover: the width of each pass, from the tool's cutting preset"),
-                      &document::PresetOverrides::radialDepth, preset.radialDepth, "radial_depth");
-        }
-    }
 
     // The coolant (DL-0116): one of the machine's options, a group shown by its name. A coolant
     // the machine does not have stays shown, with the reason generation refuses it.
