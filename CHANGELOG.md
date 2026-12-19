@@ -80,9 +80,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 ### UX Improvements
 
 - **Snippet Library: no intro text and no "For one machine or control" option** (#357). The
-  dialog no longer opens with a paragraph of text, and the checkbox, its "(for one machine)" in
-  the list and its note on an insert's page are gone. Snippet files and projects saved with it
-  still open.
+  dialog no longer opens with a paragraph of text. The checkbox is gone, along with the "(for one
+  machine)" it added to names in the list and the note it put on an insert's page. Snippet files
+  and projects saved with the option still open.
 
 - **Your defaults for a post's options, set in Libraries > Posts** (#315). A built-in post or
   one of My posts shows its program options under its details, each with where its value comes
