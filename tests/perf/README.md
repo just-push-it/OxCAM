@@ -2,8 +2,9 @@
 
 Run it after any change to the toolpaths. It generates every operation of the reference projects
 in [projects/](projects), times each one, and simulates each setup. An operation fails when it
-doesn't generate, when its simulation reports an error, when the setup's final stock gouges the
-part, or when it takes longer than its budget.
+doesn't generate, when its simulation reports an error, when its moves gouge the part, or when it
+takes longer than its budget. If the part can't be meshed for the gouge check, the setup's
+operations fail too.
 
 The projects cover every milling strategy in the 2D, Holes and 3D menus at least once (the
 `covers` list in [cases.json](cases.json)); a strategy left out of them fails the run.
@@ -47,4 +48,4 @@ Make or change the project in OxCAM (or with `oxcam-cli edit`), save it in `proj
 its operations' budgets to `cases.json`. A project whose operations are meant to cut into the
 part (back boring a counterbore the model doesn't have) says why under `gouges`, and its gouges
 aren't checked. A gouge that's a known bug goes under `known_gouges`, by operation, with its
-issue: the table shows it but the run doesn't fail. Take it out when the fix lands.
+issue: the table shows it but the run doesn't fail. It covers only what that operation gouges. Take it out when the fix lands.
