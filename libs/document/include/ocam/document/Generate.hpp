@@ -244,8 +244,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // where it stays inside the boundary (#373); 53: under
 // Avoid / trim, the level-based strategies' keep-outs also hold an obstacle's corners down to 30
 // degrees off the middle of an edge's chord (was up to half a grid cell's diagonal short), and
-// grow by 4.73 times the tolerance instead of twice it (#340)
-inline constexpr int kToolpathRevision = 53;
+// grow by 4.73 times the tolerance instead of twice it (#340); 55: a live tool's holes on a
+// lathe that turns the part by C go from hole to hole round the part as C turns it, not straight
+// across (#388)
+inline constexpr int kToolpathRevision = 55;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

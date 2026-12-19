@@ -27,11 +27,13 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -1265,4 +1267,92 @@ TEST_CASE("an older file whose operation chose otherwise than its tool says so a
     CHECK(Document::open(from).openNotes().empty());
     CHECK_FALSE(commands::query(Document::open(from), "project.get", Json::object())
                     .contains("opened_notes"));
+}
+
+namespace {
+
+/// How far the rapids of a toolpath come inside the circle round the spindle's axis that the
+/// nearer of their ends is on [mm]: a straight rapid between two holes of a bolt circle cuts
+/// across it, where the tool turned by C goes round it (#388).
+double insideTheCircle(const toolpath::Toolpath& tp) {
+    double worst = 0.0;
+    const toolpath::Toolpath expanded = toolpath::expandCycles(tp);
+    Vec3 from = expanded.start;
+    for (const toolpath::Move& m : expanded.moves) {
+        if (m.kind == MoveKind::Rapid) {
+            const Vec2 a = from.head<2>();
+            const Vec2 d = m.end.head<2>() - a;
+            const double t =
+                d.squaredNorm() > 0.0 ? std::clamp(-a.dot(d) / d.squaredNorm(), 0.0, 1.0) : 0.0;
+            worst =
+                std::max(worst, std::min(a.norm(), m.end.head<2>().norm()) - (a + t * d).norm());
+        }
+        if (m.kind != MoveKind::Dwell) {
+            from = m.end;
+        }
+    }
+    return worst;
+}
+
+Document openFlange() {
+    return Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "flange_project.ocam");
+}
+
+} // namespace
+
+TEST_CASE("a live tool goes from hole to hole round the part, as C turns it (#388)",
+          "[document][lathe][live][holes]") {
+    CancelToken cancel;
+    NullProgress progress;
+    SECTION("4 holes in a face, on a lathe without Y and with it") {
+        for (const char* machine : {"generic-lathe-live", "generic-lathe-live-y"}) {
+            INFO(machine);
+            LiveFixture f;
+            f.machine(machine);
+            const toolpath::Toolpath bolts = f.generate(2);
+            REQUIRE(std::count_if(bolts.moves.begin(), bolts.moves.end(),
+                                  [](const auto& m) { return m.kind == MoveKind::Cycle; }) == 4);
+            CHECK(insideTheCircle(bolts) < 0.01);
+        }
+    }
+    SECTION("6 holes round a body standing in front of them") {
+        using namespace fixtures::flange;
+        Document doc = openFlange();
+        const Setup& setup = doc.project().setups.front();
+        const toolpath::Toolpath bolts =
+            generateToolpath(doc, setup, setup.operations[1], cancel, progress);
+        std::vector<double> radii;
+        for (const auto& m : bolts.moves) {
+            if (m.kind == MoveKind::Cycle) {
+                radii.push_back(m.end.head<2>().norm());
+            }
+        }
+        REQUIRE(radii.size() == static_cast<std::size_t>(kBolts));
+        for (const double r : radii) {
+            CHECK(r == Approx(kBoltCircleRadius));
+        }
+        CHECK(insideTheCircle(bolts) < 0.01);
+        // So the tool and its shank pass the body: no collision. A straight rapid between two
+        // holes comes within kBoltCircleRadius * cos(30°) - 3 = 19.5 mm of the axis, inside the
+        // body's 21.
+        SimulationOptions options;
+        options.resolution = 0.2;
+        const SetupSimulation sim = simulateSetup(doc, setup.id, options, cancel, progress);
+        for (const auto& op : sim.operations) {
+            INFO(op.name << ": " << op.error);
+            CHECK(op.error.empty());
+            CHECK(op.collisions.empty());
+        }
+        // The program goes round by C alone, one C word for each hole, as it did.
+        const machine::Machine& m = machineFor(doc.project(), setup);
+        const PostOutput out = postSetup(doc, setup.id, m, post::builtinPost("haas-lathe"), cancel,
+                                         progress, Json::object(), {setup.operations[1].id});
+        REQUIRE(out.ok());
+        std::size_t cWords = 0;
+        for (std::size_t c = out.gcode.find(" C"); c != std::string::npos;
+             c = out.gcode.find(" C", c + 1)) {
+            cWords += std::isdigit(static_cast<unsigned char>(out.gcode[c + 2])) ? 1 : 0;
+        }
+        CHECK(cWords == static_cast<std::size_t>(kBolts));
+    }
 }
