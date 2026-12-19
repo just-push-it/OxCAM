@@ -187,6 +187,12 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
                               "the thickest pin's diameter; type more for clearance. A slot is "
                               "as deep as the tenon"));
     form->addRow(tr("Slot width"), slotWidth_);
+    fixedFlank_ = new QComboBox;
+    fixedFlank_->setObjectName(QStringLiteral("wizardFixedFlank"));
+    fixedFlank_->addItem(tr("Self-centring"), static_cast<int>(document::FixedFlank::None));
+    fixedFlank_->addItem(tr("Flank A"), static_cast<int>(document::FixedFlank::FlankA));
+    fixedFlank_->addItem(tr("Flank B"), static_cast<int>(document::FixedFlank::FlankB));
+    form->addRow(tr("Fixed flank"), fixedFlank_);
     asRead_ = new QLabel;
     asRead_->setObjectName(QStringLiteral("wizardDovetailAsRead"));
     asRead_->setWordWrap(true);
@@ -309,6 +315,7 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
         connect(e, &QLineEdit::textEdited, this, [this] { rebuild(); });
     }
     connect(anchor_, &QComboBox::currentIndexChanged, this, [this] { rebuild(); });
+    connect(fixedFlank_, &QComboBox::currentIndexChanged, this, [this] { rebuild(); });
     connect(trial_, &QCheckBox::toggled, this, [this] { rebuild(); });
     for (QDoubleSpinBox* s : trialSize_) {
         connect(s, &QDoubleSpinBox::valueChanged, this, [this] { rebuild(); });
@@ -408,8 +415,9 @@ void WorkholdingWizard::forgetParts(const std::vector<Uuid>& gone,
             list->push_back(*merged);
         }
     }
-    for (std::optional<WorkholdingPick>* pick : {&answers_.axis, &answers_.faceA, &answers_.faceB,
-                                                 &answers_.top, &answers_.xEdge, &answers_.mount}) {
+    for (std::optional<WorkholdingPick>* pick :
+         {&answers_.axis, &answers_.faceA, &answers_.faceB, &answers_.top, &answers_.xEdge,
+          &answers_.mount, &answers_.centre}) {
         if (*pick && isGone((*pick)->part)) {
             pick->reset(); // its face numbers belonged to the old part
         }
@@ -532,6 +540,10 @@ void WorkholdingWizard::buildSteps() {
                              "a pin again to take it out, then press Next. Skip when the fixture "
                              "has no pin."),
                           true});
+        steps_.push_back({Ask::Face, Slot::Centre, tr("Click the fixture's centre"),
+                          tr("A bore, a pin or the mount circle the fixture is centred on. Skip "
+                             "when it has none: on a rotary mount its mount axis is its centre."),
+                          true});
         break;
     case FixtureType::Seat:
         steps_.push_back({Ask::Face, Slot::Top, tr("Click the face the stock sits on"),
@@ -613,6 +625,8 @@ bool WorkholdingWizard::answered(const Step& step) const {
         return answers_.xEdge.has_value();
     case Slot::Mount:
         return answers_.mount.has_value();
+    case Slot::Centre:
+        return answers_.centre.has_value();
     }
     return false;
 }
@@ -668,6 +682,8 @@ QString WorkholdingWizard::answerText(const Step& step) const {
         return pickText(answers_.xEdge);
     case Slot::Mount:
         return pickText(answers_.mount);
+    case Slot::Centre:
+        return pickText(answers_.centre);
     case Slot::None:
         break;
     }
@@ -729,6 +745,9 @@ void WorkholdingWizard::showStep(int index) {
     case Slot::Mount:
         shown = answers_.mount;
         break;
+    case Slot::Centre:
+        shown = answers_.centre;
+        break;
     default:
         break;
     }
@@ -750,6 +769,7 @@ void WorkholdingWizard::showStep(int index) {
         const bool pins = answers_.type == FixtureType::Dovetail && !answers_.pins.empty();
         slotWidth_->setVisible(pins);
         asRead_->setVisible(answers_.type == FixtureType::Dovetail);
+        fixedFlank_->setVisible(answers_.type == FixtureType::Dovetail);
         anchor_->setVisible(seat);
         trial_->setText(chuck() ? tr("Grip a trial round stock") : tr("Close on a trial stock"));
         gripDepth_->setToolTip(chuck() ? tr("How far the stock reaches into the jaws behind "
@@ -759,7 +779,7 @@ void WorkholdingWizard::showStep(int index) {
         auto* form = qobject_cast<QFormLayout*>(finishPage_->layout());
         for (QWidget* w :
              std::initializer_list<QWidget*>{openingRow_, gripDepth_, tenonDepth_, floorClearance_,
-                                             slotWidth_, asRead_, anchor_}) {
+                                             slotWidth_, fixedFlank_, asRead_, anchor_}) {
             if (QWidget* label = form->labelForField(w)) {
                 label->setVisible(w->isVisibleTo(finishPage_));
             }
@@ -831,6 +851,9 @@ void WorkholdingWizard::clearAnswer() {
     case Slot::Mount:
         answers_.mount.reset();
         break;
+    case Slot::Centre:
+        answers_.centre.reset();
+        break;
     case Slot::None:
         return;
     }
@@ -896,9 +919,25 @@ void WorkholdingWizard::answerPart(const WorkholdingPart& part) {
 void WorkholdingWizard::answerShape(const WorkholdingPart& part, cad::SubShapeType type,
                                     int index) {
     const Step& step = steps_[static_cast<std::size_t>(current_)];
-    if (step.ask == Ask::Face && type != cad::SubShapeType::Face) {
+    // The centre is an axis: a round face's, or a circular edge's (the mount circle).
+    const bool centre = step.slot == Slot::Centre;
+    if (step.ask == Ask::Face && type != cad::SubShapeType::Face &&
+        !(centre && type == cad::SubShapeType::Edge)) {
         problem_->setText(tr("Click a face (not an edge or a corner)."));
         return;
+    }
+    if (centre) {
+        const cad::Model* model = modelOf(part);
+        bool axis = false;
+        try {
+            axis = model &&
+                   cad::datumGeometry(*model, type, index).shape == cad::DatumGeometry::Shape::Axis;
+        } catch (const Error&) {
+        }
+        if (!axis) {
+            problem_->setText(tr("Click a round face or a circular edge."));
+            return;
+        }
     }
     if (step.ask == Ask::Edge && type != cad::SubShapeType::Edge) {
         problem_->setText(tr("Click a straight edge."));
@@ -992,6 +1031,9 @@ void WorkholdingWizard::answerShape(const WorkholdingPart& part, cad::SubShapeTy
         break;
     case Slot::Mount:
         answers_.mount = pick;
+        break;
+    case Slot::Centre:
+        answers_.centre = pick;
         break;
     default:
         return;
@@ -1097,6 +1139,7 @@ void WorkholdingWizard::rebuild() {
     answers_.tenonDepth = tenonDepth_->value();
     answers_.floorClearance = floorClearance_->value();
     answers_.slotWidth = slotWidth_->value();
+    answers_.fixedFlank = static_cast<document::FixedFlank>(fixedFlank_->currentData().toInt());
     asRead_->clear();
     const QStringList anchor = anchor_->currentData().toString().split(QLatin1Char(','));
     for (int k = 0; k < 3 && k < anchor.size(); ++k) {
@@ -1132,6 +1175,7 @@ void WorkholdingWizard::rebuild() {
         case document::HoldingKind::Dovetail:
             h.depth = answers_.tenonDepth;
             h.floorClearance = answers_.floorClearance;
+            h.fixedFlank = answers_.fixedFlank;
             if (pins_) {
                 // The slots follow the tenon's depth and the clearance typed here.
                 document::setDovetailSlots(h, *pins_, answers_.slotWidth);
@@ -1187,6 +1231,10 @@ void WorkholdingWizard::rebuild() {
                 }
                 text += tr(". Slots for the pins, %1 mm wide and as deep as the tenon: %2")
                             .arg(mm(t.slotWidth), at.join(QStringLiteral("; ")));
+            }
+            if (const auto off = document::dovetailOffCentre(w, h);
+                off && *off > document::kOffCentreTolerance) {
+                text += tr(". The stock's middle is %1 mm off the centre").arg(mm(*off));
             }
             asRead_->setText(text);
         }
@@ -1291,9 +1339,9 @@ void WorkholdingWizard::updateView() {
     view_->setModels(models);
     // The picked faces and edges (a cross and their direction), and the trial stock.
     OcctView::MachineScene scene;
-    std::vector<std::optional<WorkholdingPick>> drawn{answers_.axis,  answers_.faceA,
-                                                      answers_.faceB, answers_.top,
-                                                      answers_.xEdge, answers_.mount};
+    std::vector<std::optional<WorkholdingPick>> drawn{
+        answers_.axis,  answers_.faceA, answers_.faceB, answers_.top,
+        answers_.xEdge, answers_.mount, answers_.centre};
     drawn.insert(drawn.end(), answers_.pins.begin(), answers_.pins.end());
     for (const auto& one : drawn) {
         const std::optional<WorkholdingPick>* pick = &one;

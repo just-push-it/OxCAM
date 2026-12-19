@@ -258,6 +258,8 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Climb: the teeth enter the material at full chip thickness, the usual choice on CNC machines (better finish and tool life). Conventional: the opposite, for loose machines or hard skins. Both: a cut runs the other way where that saves a lift; the pass along the walls climbs"),
     QT_TRANSLATE_NOOP("Strategies", "Both"),
     QT_TRANSLATE_NOOP("Strategies", "Radius of the arcs that bring the tool into each cut and take it out again, tangent to the cut; smaller where one this size does not fit; 0 = none"),
+    QT_TRANSLATE_NOOP("Strategies", "Smallest path radius"),
+    QT_TRANSLATE_NOOP("Strategies", "Tightest turn of the tool's centre at depth, at most half the tool radius; 0 = no limit"),
     QT_TRANSLATE_NOOP("Strategies", "Largest engagement angle"),
     QT_TRANSLATE_NOOP("Strategies", "Largest angle of the tool's edge in the material; 0 = the angle of a straight cut one stepover wide"),
     QT_TRANSLATE_NOOP("Strategies", "Pass along walls"),

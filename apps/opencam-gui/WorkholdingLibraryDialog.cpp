@@ -160,7 +160,9 @@ enum HoldingColumn {
     kSlotAt,
     kMinDiameter,
     kMaxDiameter,
-    kAnchor
+    kAnchor,
+    kFixedFlank,
+    kCentre
 };
 
 /// The mount's row among the kind's datum rows (the others are holding columns).
@@ -408,7 +410,7 @@ void WorkholdingLibraryDialog::buildUi() {
     auto* sections = new QHBoxLayout;
     holdsBox_ = new QGroupBox(tr("What holds the stock"));
     holdsForm_ = new QFormLayout(holdsBox_);
-    for (const int column : {kAxis, kFaceA, kFaceB, kSeat, kXDatum}) {
+    for (const int column : {kAxis, kFaceA, kFaceB, kSeat, kXDatum, kCentre}) {
         roleRow(holdsForm_, column, new QComboBox);
     }
     anchorRow_ = new QWidget;
@@ -478,6 +480,20 @@ void WorkholdingLibraryDialog::buildUi() {
                                   "flanks as they are modelled"),
                                tr("As modelled"));
     sizeForm_->addRow(tr("Width"), tenonWidth_);
+    fixedFlank_ = new QComboBox;
+    fixedFlank_->setObjectName(QStringLiteral("workholdingFixedFlank"));
+    fixedFlank_->addItem(tr("Self-centring"), static_cast<int>(document::FixedFlank::None));
+    fixedFlank_->addItem(tr("Flank A"), static_cast<int>(document::FixedFlank::FlankA));
+    fixedFlank_->addItem(tr("Flank B"), static_cast<int>(document::FixedFlank::FlankB));
+    connect(fixedFlank_, &QComboBox::currentIndexChanged, this, [this] {
+        if (loading_ || holdings_->rowCount() == 0) {
+            return;
+        }
+        if (auto* cell = qobject_cast<QComboBox*>(holdings_->cellWidget(0, kFixedFlank))) {
+            cell->setCurrentIndex(std::max(0, cell->findData(fixedFlank_->currentData())));
+        }
+    });
+    sizeForm_->addRow(tr("Fixed flank"), fixedFlank_);
     tenonDepth_ = holdingValue(kDepth,
                                tr("The tenon's height below the stock's shoulder. 0: down to the "
                                   "fixture's floor, found where the flanks end, less the floor "
@@ -701,12 +717,12 @@ void WorkholdingLibraryDialog::buildUi() {
            "Each column says what it is when the pointer rests on its heading."));
     holdingsHelp->setWordWrap(true);
     holdingsLayout->addWidget(holdingsHelp);
-    holdings_ = new QTableWidget(0, 17);
+    holdings_ = new QTableWidget(0, 19);
     holdings_->setHorizontalHeaderLabels(
         {tr("Holding"), tr("Kind"), tr("Face A"), tr("Face B"), tr("Seat / tops"), tr("X datum"),
          tr("Axis"), tr("Grip depth"), tr("Tenon depth"), tr("Tenon width"), tr("Floor clearance"),
          tr("Dovetail as read"), tr("Slot width"), tr("Slot positions"), tr("Collet min Ø"),
-         tr("Collet max Ø"), tr("Stock point")});
+         tr("Collet max Ø"), tr("Stock point"), tr("Fixed flank"), tr("Centre")});
     const QString holdingTips[] = {
         tr("The holding's name: a setup chooses the holding by it"),
         tr("Jaws clamp the stock's width, a dovetail holds a tenon, a seat takes the stock on a "
@@ -734,10 +750,10 @@ void WorkholdingLibraryDialog::buildUi() {
         tr("Collet chuck: the largest stock diameter it grips"),
         tr("Seat: which point of the stock goes onto the seat datum"),
     };
-    for (int c = 0; c < holdings_->columnCount(); ++c) {
+    for (int c = 0; c < static_cast<int>(std::size(holdingTips)); ++c) {
         holdings_->horizontalHeaderItem(c)->setToolTip(holdingTips[c]);
     }
-    // Every column at its own width, scrolled sideways: seventeen do not fit.
+    // Every column at its own width, scrolled sideways: nineteen do not fit.
     holdings_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     holdings_->verticalHeader()->hide();
     holdings_->setMinimumHeight(110);
@@ -1625,10 +1641,11 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
                    : column == kSeat  ? tr("Jaw tops")
                                       : QString();
         case FixtureType::Dovetail:
-            return column == kFaceA   ? tr("Flank A")
-                   : column == kFaceB ? tr("Flank B")
-                   : column == kSeat  ? tr("Seat")
-                                      : QString();
+            return column == kFaceA    ? tr("Flank A")
+                   : column == kFaceB  ? tr("Flank B")
+                   : column == kSeat   ? tr("Seat")
+                   : column == kCentre ? tr("Centre")
+                                       : QString();
         case FixtureType::Seat:
             return column == kSeat     ? tr("Seat face")
                    : column == kXDatum ? tr("Stock's X along")
@@ -1660,10 +1677,14 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
                                    : r.column == kFaceB  ? h->faceB
                                    : r.column == kSeat   ? h->seat
                                    : r.column == kXDatum ? h->xDatum
+                                   : r.column == kCentre ? h->centre
                                                          : h->axis;
         const QSignalBlocker block(r.combo);
         r.combo->clear();
-        r.combo->addItem(r.column == kXDatum ? tr("(the fixture's X)") : tr("(choose)"), QString());
+        r.combo->addItem(r.column == kXDatum   ? tr("(the fixture's X)")
+                         : r.column == kCentre ? tr("(none)")
+                                               : tr("(choose)"),
+                         QString());
         for (const auto& d : w.datums) {
             r.combo->addItem(qs(d.name), qs(d.name));
         }
@@ -1689,7 +1710,11 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
     for (QDoubleSpinBox* spin : {tenonWidth_, tenonDepth_, floorClearance_}) {
         sizeForm_->setRowVisible(spin, dovetail);
     }
+    sizeForm_->setRowVisible(fixedFlank_, dovetail);
     if (h) {
+        const QSignalBlocker block(fixedFlank_);
+        fixedFlank_->setCurrentIndex(
+            std::max(0, fixedFlank_->findData(static_cast<int>(h->fixedFlank))));
         tenonWidth_->setValue(h->tenonWidth);
         tenonDepth_->setValue(h->depth);
         floorClearance_->setValue(h->floorClearance);
@@ -1729,6 +1754,10 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
                            .arg(mm(t.slotWidth));
             }
             cut += QLatin1Char('.');
+            if (const auto off = document::dovetailOffCentre(w, *h);
+                off && *off > document::kOffCentreTolerance) {
+                cut += tr(" The stock's middle is %1 mm off the centre.").arg(mm(*off));
+            }
         } catch (const Error&) {
             // Its flanks are not chosen yet, or do not hold a tenon: the issues say which.
         }
@@ -1899,6 +1928,9 @@ QString WorkholdingLibraryDialog::pickedForRole(const WorkholdingPart& part,
     if (pickRole_ == kAxis && d.shape != DatumShape::Axis) {
         return tr("The axis is a round face's or a circular edge's: click one.");
     }
+    if (pickRole_ == kCentre && d.shape != DatumShape::Axis) {
+        return tr("The centre is a round face's or a circular edge's: click one.");
+    }
     if (pickRole_ == kXDatum && d.direction.isZero()) {
         return tr("Click a straight edge or a flat face: the stock's X runs along it.");
     }
@@ -1915,7 +1947,8 @@ QString WorkholdingLibraryDialog::pickedForRole(const WorkholdingPart& part,
             uses += name == chosen ? 1 : 0;
         };
         for (const StockHolding& h : w.holdings) {
-            for (const std::string* name : {&h.faceA, &h.faceB, &h.seat, &h.xDatum, &h.axis}) {
+            for (const std::string* name :
+                 {&h.faceA, &h.faceB, &h.seat, &h.xDatum, &h.axis, &h.centre}) {
                 count(*name);
             }
         }
@@ -2540,9 +2573,11 @@ void WorkholdingLibraryDialog::refreshDatumChoices() {
     refill(datumFrom_, tr("(choose)"));
     refill(datumTo_, tr("(choose)"));
     for (int r = 0; r < holdings_->rowCount(); ++r) {
-        for (const int c : {kFaceA, kFaceB, kSeat, kXDatum, kAxis}) {
+        for (const int c : {kFaceA, kFaceB, kSeat, kXDatum, kAxis, kCentre}) {
             refill(qobject_cast<QComboBox*>(holdings_->cellWidget(r, c)),
-                   c == kXDatum ? tr("(template X)") : tr("(choose)"));
+                   c == kXDatum   ? tr("(template X)")
+                   : c == kCentre ? tr("(none)")
+                                  : tr("(choose)"));
         }
     }
 }
@@ -2605,7 +2640,7 @@ void WorkholdingLibraryDialog::renameDatum(const std::string& from, const std::s
         }
     }
     for (int r = 0; r < holdings_->rowCount(); ++r) {
-        for (const int c : {kFaceA, kFaceB, kSeat, kXDatum, kAxis}) {
+        for (const int c : {kFaceA, kFaceB, kSeat, kXDatum, kAxis, kCentre}) {
             if (auto* combo = qobject_cast<QComboBox*>(holdings_->cellWidget(r, c));
                 combo && combo->currentData().toString() == qs(from)) {
                 const QSignalBlocker block(combo);
@@ -2681,18 +2716,24 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
     holdings_->setCellWidget(r, kHoldingKind, kind);
     for (const auto& [column, value] :
          {std::pair{kFaceA, h.faceA}, std::pair{kFaceB, h.faceB}, std::pair{kSeat, h.seat},
-          std::pair{kXDatum, h.xDatum}, std::pair{kAxis, h.axis}}) {
+          std::pair{kXDatum, h.xDatum}, std::pair{kAxis, h.axis}, std::pair{kCentre, h.centre}}) {
         auto* combo = new QComboBox;
-        combo->addItem(column == kXDatum ? tr("(template X)") : tr("(choose)"), QString());
+        combo->addItem(column == kXDatum   ? tr("(template X)")
+                       : column == kCentre ? tr("(none)")
+                                           : tr("(choose)"),
+                       QString());
         for (const auto& d : datums_) {
             combo->addItem(qs(d.name), qs(d.name));
         }
         combo->setCurrentIndex(std::max(0, combo->findData(qs(value))));
-        if (column == kSeat) {
-            // The up arrow starts at the seat and is coloured by whether up agrees with it.
+        if (column == kSeat || column == kCentre) {
+            // The up arrow starts at the seat and is coloured by whether up agrees with it; a
+            // trial stock in a dovetail sits by its centre.
             connect(combo, &QComboBox::currentIndexChanged, this, [this] {
                 markDirty();
-                updatePreview();
+                if (!loading_) {
+                    updatePreview();
+                }
             });
         } else {
             connect(combo, &QComboBox::currentIndexChanged, this,
@@ -2732,6 +2773,19 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
         std::max(0, anchor->findData(h.anchor[0] + 3 * h.anchor[1] + 9 * h.anchor[2])));
     connect(anchor, &QComboBox::currentIndexChanged, this, &WorkholdingLibraryDialog::markDirty);
     holdings_->setCellWidget(r, kAnchor, anchor);
+    auto* fixed = new QComboBox;
+    fixed->addItem(tr("Self-centring"), static_cast<int>(document::FixedFlank::None));
+    fixed->addItem(tr("Flank A"), static_cast<int>(document::FixedFlank::FlankA));
+    fixed->addItem(tr("Flank B"), static_cast<int>(document::FixedFlank::FlankB));
+    fixed->setCurrentIndex(std::max(0, fixed->findData(static_cast<int>(h.fixedFlank))));
+    // A trial stock in the dovetail moves with the flank that locates it.
+    connect(fixed, &QComboBox::currentIndexChanged, this, [this] {
+        markDirty();
+        if (!loading_) {
+            updatePreview();
+        }
+    });
+    holdings_->setCellWidget(r, kFixedFlank, fixed);
 }
 
 QStringList WorkholdingLibraryDialog::unreadSlotPositions() const {
@@ -2802,6 +2856,11 @@ std::vector<StockHolding> WorkholdingLibraryDialog::editedHoldings() const {
             const int i = anchor->currentData().toInt();
             h.anchor = {i % 3, (i / 3) % 3, i / 9};
         }
+        if (const auto* fixed =
+                qobject_cast<const QComboBox*>(holdings_->cellWidget(r, kFixedFlank))) {
+            h.fixedFlank = static_cast<document::FixedFlank>(fixed->currentData().toInt());
+        }
+        h.centre = comboText(holdings_, r, kCentre);
         out.push_back(std::move(h));
     }
     return out;

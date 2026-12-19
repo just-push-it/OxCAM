@@ -348,19 +348,43 @@ void ToolLibraryDialog::setAddToProjectHandler(AddToProjectHandler handler) {
 }
 
 std::vector<tooling::Holder> ToolLibraryDialog::selectedHolders() const {
+    std::vector<tooling::Holder> holders;
+    for (int i : selectedHolderIndices()) {
+        holders.push_back(lib_.holders[static_cast<std::size_t>(i)]);
+    }
+    return holders;
+}
+
+std::vector<int> ToolLibraryDialog::selectedHolderIndices() const {
     std::set<int> rows;
     for (const auto& range : holderTable_->selectedRanges()) {
         for (int r = range.topRow(); r <= range.bottomRow(); ++r) {
-            rows.insert(r);
+            if (r < static_cast<int>(lib_.holders.size()) && !holderTable_->isRowHidden(r)) {
+                rows.insert(r);
+            }
         }
     }
-    std::vector<tooling::Holder> holders;
-    for (int r : rows) {
-        if (r >= 0 && r < static_cast<int>(lib_.holders.size())) {
-            holders.push_back(lib_.holders[static_cast<std::size_t>(r)]);
-        }
+    return {rows.begin(), rows.end()};
+}
+
+void ToolLibraryDialog::applyHolderFilter(bool keepCurrent) {
+    tooling::HolderFilter filter;
+    filter.text = ss(holderFilterText_->text());
+    int first = -1;
+    for (int r = 0; r < holderTable_->rowCount(); ++r) {
+        const bool show = filter.matches(lib_.holders[static_cast<std::size_t>(r)]) ||
+                          (keepCurrent && r == currentHolder_);
+        holderTable_->setRowHidden(r, !show);
+        first = show && first < 0 ? r : first;
     }
-    return holders;
+    if (!keepCurrent && (currentHolder_ < 0 || holderTable_->isRowHidden(currentHolder_))) {
+        if (first < 0) {
+            const QSignalBlocker block(holderTable_);
+            holderTable_->clearSelection();
+            holderTable_->setCurrentCell(-1, -1);
+        }
+        selectHolder(first);
+    }
 }
 
 void ToolLibraryDialog::setLibraryHolders(LibrarySource source) {
@@ -2173,6 +2197,12 @@ QWidget* ToolLibraryDialog::buildHolderList() {
     }
     layout->addLayout(buttons);
     layout->addSpacing(4);
+    holderFilterText_ = new QLineEdit;
+    holderFilterText_->setObjectName(QStringLiteral("holderFilterText"));
+    holderFilterText_->setPlaceholderText(tr("Search name, vendor, part number or comment"));
+    holderFilterText_->setClearButtonEnabled(true);
+    connect(holderFilterText_, &QLineEdit::textChanged, this, [this] { applyHolderFilter(false); });
+    layout->addWidget(holderFilterText_);
     holderTable_ = new QTableWidget(0, HCount);
     holderTable_->setHorizontalHeaderLabels(
         {tr("Name"), tr("Holds"), tr("Ø"), tr("Length"), tr("Tools")});
@@ -2661,6 +2691,7 @@ void ToolLibraryDialog::rebuildHolderTable() {
         refreshHolderRow();
     }
     currentHolder_ = keep;
+    applyHolderFilter(true); // a new holder shows also when the search would hide it
     refreshHolderCombo();
     updateIssues();
 }
@@ -3148,12 +3179,8 @@ void ToolLibraryDialog::duplicateHolder() {
 }
 
 void ToolLibraryDialog::deleteHolders() {
-    std::set<int, std::greater<>> rows;
-    for (const auto& range : holderTable_->selectedRanges()) {
-        for (int r = range.topRow(); r <= range.bottomRow(); ++r) {
-            rows.insert(r);
-        }
-    }
+    const std::vector<int> shown = selectedHolderIndices();
+    const std::set<int, std::greater<>> rows(shown.begin(), shown.end());
     if (rows.empty()) {
         return;
     }
@@ -3180,6 +3207,15 @@ void ToolLibraryDialog::deleteHolders() {
     }
     currentHolder_ = std::min(currentHolder_, static_cast<int>(lib_.holders.size()) - 1);
     rebuildHolderTable();
+    applyHolderFilter(false); // the next holder may be one the search hides
+    {
+        // The selected rows now hold the holders after the deleted ones: only the current stays.
+        const QSignalBlocker block(holderTable_);
+        holderTable_->clearSelection();
+        if (currentHolder_ >= 0) {
+            holderTable_->selectRow(currentHolder_);
+        }
+    }
     selectHolder(currentHolder_);
 }
 
