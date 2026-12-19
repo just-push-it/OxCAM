@@ -23,9 +23,9 @@
 namespace ocam::strategies {
 namespace {
 
-/// A closed loop's points (not repeating the first) with those within `eps` of the line through
-/// their kept neighbours dropped (Douglas-Peucker): every dropped point is within `eps` of the
-/// loop that is left.
+/// A closed loop's points (not repeating the first) with those within `eps` of the segment between
+/// their kept neighbours dropped (Douglas-Peucker, DL-0128): every dropped point is within `eps`
+/// of the loop that is left.
 std::vector<Vec2> thinLoop(const std::vector<Vec2>& loop, double eps) {
     if (loop.size() < 4) {
         return loop;
@@ -50,14 +50,16 @@ std::vector<Vec2> thinLoop(const std::vector<Vec2>& loop, double eps) {
         if (c <= a + 1) {
             continue;
         }
+        // Distance to the segment, not the line through it: a spur's tip beyond the segment's
+        // end can lie near the line and far from the loop that is left.
         const Vec2 d = pts[c] - pts[a];
-        const double len = d.norm();
+        const double len2 = d.squaredNorm();
         double worst = 0.0;
         std::size_t at = a;
         for (std::size_t i = a + 1; i < c; ++i) {
             const Vec2 v = pts[i] - pts[a];
-            const double dist =
-                len > 1e-12 ? std::abs(d.x() * v.y() - d.y() * v.x()) / len : v.norm();
+            const double t = len2 > 1e-24 ? std::clamp(v.dot(d) / len2, 0.0, 1.0) : 0.0;
+            const double dist = (v - t * d).norm();
             if (dist > worst) {
                 worst = dist;
                 at = i;
