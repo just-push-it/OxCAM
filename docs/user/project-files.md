@@ -60,10 +60,10 @@ newer version of OxCAM saved it.
 
 ## Projects from other versions
 
-`project.json` carries a format version. This version of OxCAM writes format version 3.
+`project.json` carries a format version. This version of OxCAM writes format version 4.
 
-An older project (format version 1 or 2) is brought up to date as it is opened. The file on disk
-changes only when you save. Once saved, the project is in the current format, and an older
+An older project (format version 1, 2 or 3) is brought up to date as it is opened. The file on
+disk changes only when you save. Once saved, the project is in the current format, and an older
 OxCAM that does not know that format refuses it.
 
 A project in a newer format than this OxCAM knows does not open: the message says its version
