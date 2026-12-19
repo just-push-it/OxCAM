@@ -36,6 +36,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -206,34 +207,67 @@ void runProject(const fs::path& file, const Json& entry, const std::optional<std
                 results[it->second].problem = "simulation: " + s.error;
             }
         }
-        if (sim.comparison && sim.comparison->hasGouges() && !gougesExpected) {
-            // Shown on the first operation whose stock reaches into the part (compared without
-            // the chamfers' zones, so a chamfer before the gouge can be blamed for it), or on
-            // every operation when that cannot be told.
-            char text[96];
-            std::snprintf(text, sizeof text, "gouge in %s (%.3f mm deep, %.1f mm3)",
-                          setup.name.c_str(), sim.comparison->maxGouge,
-                          sim.comparison->gougeVolume);
-            std::optional<ocam::Uuid> first;
-            if (sim.partReference) {
-                for (const OperationSimulation& s : sim.operations) {
-                    if (ocam::sim::compareToPart(s.stockAfter, *sim.partReference).hasGouges()) {
-                        first = s.operationId;
-                        break;
+        if (gougesExpected) {
+            continue;
+        }
+        // Without a comparison (the part could not be meshed) nothing was checked for gouges.
+        if (!sim.comparison) {
+            std::string why = "no gouge check";
+            for (const std::string& w : sim.warnings) {
+                if (w.find("part could not be meshed") != std::string::npos) {
+                    why = "no gouge check: " + w;
+                }
+            }
+            if (setup.modelId) {
+                for (const auto& [id, index] : resultOf) {
+                    if (results[index].problem.empty()) {
+                        results[index].problem = why;
                     }
                 }
             }
-            for (const auto& [id, index] : resultOf) {
-                Result& r = results[index];
-                if ((!first || id == *first) && (r.problem.empty() || r.problem == "over budget")) {
-                    const std::string name = r.key.substr(project.size() + 2);
-                    if (known.contains(name)) {
-                        r.known =
-                            std::string(text) + ", known: " + known.at(name).get<std::string>();
-                    } else {
-                        r.problem = text;
-                    }
+            continue;
+        }
+        if (!sim.comparison->hasGouges()) {
+            continue;
+        }
+        // Each operation answers for the gouge its own moves add (its stock against the part,
+        // compared without the chamfers' zones, so a chamfer before it is not blamed): a known
+        // gouge excuses only the operation it is listed under. When that cannot be told, every
+        // operation is shown the setup's gouge.
+        std::map<ocam::Uuid, std::pair<double, double>> added; // operation: depth, volume
+        if (sim.partReference) {
+            double before = 0.0;
+            for (const OperationSimulation& s : sim.operations) {
+                const ocam::sim::Comparison c =
+                    ocam::sim::compareToPart(s.stockAfter, *sim.partReference);
+                if (c.hasGouges() && c.gougeVolume > before + 1e-3) {
+                    added[s.operationId] = {c.maxGouge, c.gougeVolume - before};
                 }
+                before = std::max(before, c.gougeVolume);
+            }
+        }
+        for (const auto& [id, index] : resultOf) {
+            Result& r = results[index];
+            if (!r.problem.empty() && r.problem != "over budget") {
+                continue;
+            }
+            double depth = sim.comparison->maxGouge;
+            double volume = sim.comparison->gougeVolume;
+            if (sim.partReference) {
+                const auto it = added.find(id);
+                if (it == added.end()) {
+                    continue;
+                }
+                std::tie(depth, volume) = it->second;
+            }
+            char text[96];
+            std::snprintf(text, sizeof text, "gouge in %s (%.3f mm deep, %.1f mm3)",
+                          setup.name.c_str(), depth, volume);
+            const std::string name = r.key.substr(project.size() + 2);
+            if (known.contains(name)) {
+                r.known = std::string(text) + ", known: " + known.at(name).get<std::string>();
+            } else {
+                r.problem = text;
             }
         }
     }
