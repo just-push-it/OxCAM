@@ -195,8 +195,12 @@ outline.
 | **Entry** | **Helix (circular)** | **Helix (circular)**, **Ramp along path** or **Plunge**. Plunge needs a centre-cutting tool or a pre-drilled hole. |
 | **Ramp angle** | The preset's ramp angle, else 2° | Angle of the ramp or helix, 0.1° to 45°. Shown with Helix and Ramp. |
 | **Helix radius** | 80% of the tool radius | Radius of the helical entry. Shown with Helix. |
+| **Smallest helix radius** | 30% of the tool radius | Where the helix or ramp does not fit a closed area, it shrinks, down to this radius. An area too small for it is left uncut. Shown with Helix and Ramp. |
 | **Direction** | **Climb** | **Climb** or **Conventional**. |
 | **Lead radius** | 1.27 mm | Arcs that bring the tool into each cut and take it out again, tangent to the cut. Smaller where this size does not fit. 0: none. |
+| **Largest engagement angle** | 0 (from the stepover) | How much of the tool's edge may be in the material at any point. At 0 it is the angle of a straight cut one stepover wide. The feeds stay as you set them. |
+| **Pass along walls** | On | A last pass along the walls at the radial stock to leave, which takes what the clearing left on them. Off is faster, and what stays on the walls is reported as left material. |
+| **Ignore pieces smaller than** | 0.3 mm² | Pieces of material smaller than this are left uncut. A larger value means fewer lifts; a smaller one leaves less for the finishing tool. |
 | **Maximum stay-down distance** | 20 mm | Longest move at depth, at the cutting feed, from one cut to the next. A longer one lifts, and so does any move that would cut material. 0: always lift. |
 | **Retract type** | **Minimum** | How high the tool lifts between cuts. **Minimum** lifts the lowest that is safe: just off the floor, the approach height, or over the retract height. **Full (retract height)** always goes over the retract height. |
 | **Fine step down** | 1.25 mm | Extra levels this far apart between the step-down levels, cutting only next to sloped and rounded walls, so the stairs left on fillets, chamfers and drafts are at most about this tall. 0: none. |

@@ -1089,6 +1089,38 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Smallest helix radius</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Smallest radius the helix or ramp into a closed area shrinks to where its own does not fit; an area too small for it is left. While not set, 30% of the tool radius</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Largest engagement angle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Largest angle of the tool&apos;s edge in the material; 0 = the angle of a straight cut one stepover wide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pass along walls</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A last pass along the walls at the radial stock to leave, taking what the clearing left on them</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ignore pieces smaller than</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Material in pieces smaller than this is left, not entered</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>G96 with the spindle limit; off: the spindle speed you set (G97)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13220,6 +13252,10 @@ The offset goes into the range from the reference. Open: the tool runs out past 
     </message>
     <message>
         <source>Copies the selected holders into the open project; those it has already are left as they are</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Search name, vendor, part number or comment</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

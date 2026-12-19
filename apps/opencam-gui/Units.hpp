@@ -52,10 +52,11 @@ double surfaceSpeedToMmPerSecond(double value, LengthUnit unit);
 QString surfaceSpeedSuffix(LengthUnit unit);
 
 /// The unit a field of a quantity shows, as typed: "mm" / "in", "mm/min" / "in/min", "m/min" /
-/// "ft/min" (surface speed), and the degree sign.
+/// "ft/min" (surface speed), "mm²" / "in²", and the degree sign.
 QString lengthUnitText(LengthUnit unit);
 QString feedUnitText(LengthUnit unit);
 QString surfaceSpeedUnitText(LengthUnit unit);
+QString areaUnitText(LengthUnit unit);
 QString degreeText();
 
 /// What a field needs to take a formula (issue #191).
