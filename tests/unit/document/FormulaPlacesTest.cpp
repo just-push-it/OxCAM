@@ -290,3 +290,49 @@ TEST_CASE("an open contour's extension takes a formula as the contour's settings
     CHECK(op.formulas.count("contour.1.extend_start") == 1);
     CHECK_THAT(op.geometry.front().extendStart, WithinAbs(0.5, 1e-9));
 }
+
+TEST_CASE("a fixture's placement formula broken stops the setup's operations",
+          "[document][formula][scopes]") {
+    PlacesProject f;
+    CancelToken cancel;
+    NullProgress progress;
+    const Uuid fixture = ::ocam::test::edit(f.doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "hole_levels.step", cancel, progress);
+    cmd::applyChange(f.doc, "Fixture", [&](Project& pr) {
+        pr.findSetup(f.setupId)->fixtures = {fixture};
+        pr.findModel(fixture)->formulas["origin_x"] = "#w * 50";
+    });
+    CHECK_THAT(f.doc.project().findModel(fixture)->placement.origin.x(), WithinAbs(100.0, 1e-9));
+    CHECK_NOTHROW(checkFormulas(f.doc.project(), f.drill(), formulaGeometry(f.doc)));
+    (void)cmd::run(f.doc, "variable.remove", Json{{"variable", "w"}});
+    CHECK_THROWS_AS(checkFormulas(f.doc.project(), f.drill(), formulaGeometry(f.doc)), Error);
+}
+
+TEST_CASE("a turn given to operation.set replaces its formula unless the formula is given too",
+          "[document][formula][scopes]") {
+    PlacesProject f;
+    (void)cmd::run(
+        f.doc, "operation.add",
+        Json{{"setup", f.setupId.toString()}, {"type", "contour2d"}, {"name", "Turned"}});
+    const auto spin = [&] {
+        return radToDeg(f.setup().operations.back().orientation->angles().spin);
+    };
+    const auto formulas = [&] {
+        return f.setup().operations.back().formulas;
+    };
+    (void)cmd::run(f.doc, "operation.set",
+                   Json{{"operation", "Turned"}, {"tool_orientation", {{"spin", 10.0}}}});
+    (void)cmd::run(f.doc, "operation.set",
+                   Json{{"operation", "Turned"}, {"formulas", {{"orientation.spin", "#w * 15"}}}});
+    CHECK_THAT(spin(), WithinAbs(30.0, 1e-9));
+    (void)cmd::run(f.doc, "operation.set",
+                   Json{{"operation", "Turned"}, {"tool_orientation", {{"spin", 60.0}}}});
+    CHECK_FALSE(formulas().contains("orientation.spin"));
+    CHECK_THAT(spin(), WithinAbs(60.0, 1e-9));
+    (void)cmd::run(f.doc, "operation.set",
+                   Json{{"operation", "Turned"},
+                        {"tool_orientation", {{"spin", 5.0}}},
+                        {"formulas", {{"orientation.spin", "#w"}}}});
+    CHECK(formulas().at("orientation.spin") == "#w");
+    CHECK_THAT(spin(), WithinAbs(2.0, 1e-9));
+}

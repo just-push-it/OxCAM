@@ -87,13 +87,15 @@ own has `orientation.tilt`, `.lean` and `.spin`, its turns in degrees as the Ori
 shows them (rounded to its three decimals; the axes are set from the turns, `fromAngles`). An
 operation whose geometry has open contours has `contour.<n>.extend_start` and `.extend_end` per
 contour number, set on every edge of the contour. The orientation reset, or the contour gone,
-takes its formulas with it.
+takes its formulas with it. An operation moved or pasted into a setup whose WCS is turned from its own
+keeps its tool's direction on the part, so its turns change and their formulas are removed.
 
 **Model placements (#345).** A model's position and turns, `origin_x` … `_z` and
 `rotation_x` … `_z` (the model page's fields: the display unit, degrees), take formulas of the
 project scope, kept in `ModelEntry::formulas`. The model variables are measured in each model's
 own frame, so a placement's formula cannot read its own result: there is no geometric loop. A
-broken one blocks generating the setups that hold the model, as their part or their stock.
+broken one blocks generating the setups that hold the model, as their part, their stock or a
+fixture.
 
 **Storage.** As for operations (DL-0120): a formula's result, rounded to its field's decimals,
 is stored as the field's value where it always lives (the setup's stock, WCS, supports,

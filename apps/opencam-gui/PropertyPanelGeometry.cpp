@@ -246,22 +246,32 @@ void PropertyPanel::openContourSettings(const Uuid& id, const std::vector<int>& 
         form->addRow(tr("Extend end"), end);
         takeFormula(end, "contour." + std::to_string(ref.contour) + ".extend_end");
         // The values the formulas entered give, as OK will set them.
-        pending->show = [this, id, pending, start = QPointer<LengthSpinBox>(start),
-                         end = QPointer<LengthSpinBox>(end), contour = ref.contour] {
-            if (!doc_ || !start || !end) {
+        // (By a weak pointer: what it shows from owns it.)
+        pending->show = [this, id, state = std::weak_ptr<PendingFormulas>(pending),
+                         start = QPointer<LengthSpinBox>(start), end = QPointer<LengthSpinBox>(end),
+                         contour = ref.contour] {
+            const std::shared_ptr<PendingFormulas> held = state.lock();
+            if (!held || !doc_ || !start || !end) {
                 return;
             }
             Project project = doc_->project();
             try {
-                makeVariables(project, pending->variables);
+                makeVariables(project, held->variables);
             } catch (const Error&) {
-                // One made since it asked: the project's is the one read.
+                // A value no longer a number: the field that asked for it says so.
             }
             document::Operation* o = project.findOperation(id);
             if (!o) {
                 return;
             }
-            for (const auto& [key, formula] : pending->formulas) {
+            // The values typed, which a field without a formula keeps.
+            for (document::ShapeRef& r : o->geometry) {
+                if (r.contour == contour && r.type == cad::SubShapeType::Edge) {
+                    r.extendStart = start->mm();
+                    r.extendEnd = end->mm();
+                }
+            }
+            for (const auto& [key, formula] : held->formulas) {
                 if (formula) {
                     o->formulas[key] = *formula;
                 } else {

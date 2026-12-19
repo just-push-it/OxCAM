@@ -7,6 +7,7 @@
 #include <ocam/foundation/Error.hpp>
 
 #include <QCoreApplication>
+#include <algorithm>
 #include <utility>
 
 namespace ocam::gui {
@@ -48,6 +49,11 @@ QString formulaProblemOf(const std::vector<tooling::FormulaProblem>& problems,
 
 void makeVariables(document::Project& project, const FieldFormula::NewVariables& variables) {
     for (const auto& [name, value] : variables) {
+        // One asked for twice, or made since it was asked for: the project's is the one read.
+        if (std::any_of(project.variables.begin(), project.variables.end(),
+                        [&](const auto& v) { return v.name == name; })) {
+            continue;
+        }
         const std::string checked = document::checkProjectVariableName(project, name);
         if (!document::projectVariableValue(value, project.displayUnit)) {
             throw Error(ErrorCode::InvalidArgument, "'" + value + "' is not a number");

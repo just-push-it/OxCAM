@@ -128,8 +128,8 @@ deleted. The message goes on with the reason and the formula: "correct it or typ
 stops every operation of that setup, and of the setups whose stock comes from it.
 
 "the formula of ... of model 'bracket' cannot be evaluated" means a formula in the model's
-position or rotation, on its page, has no value. The setups that hold the model as their part
-or their stock do not generate until it is fixed.
+position or rotation, on its page, has no value. The setups that hold the model as their part,
+stock or fixture do not generate until it is fixed.
 
 ### The operation is struck out
 

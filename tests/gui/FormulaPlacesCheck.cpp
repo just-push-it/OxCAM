@@ -227,20 +227,28 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
             auto* start = dialog
                               ? findIn<UnitSpinBox>(dialog, QStringLiteral("geometryExtendStart"))
                               : nullptr;
-            check.expect(start != nullptr, QStringLiteral("its settings have Extend start"));
-            if (start) {
+            auto* end =
+                dialog ? findIn<UnitSpinBox>(dialog, QStringLiteral("geometryExtendEnd")) : nullptr;
+            check.expect(start != nullptr && end != nullptr,
+                         QStringLiteral("its settings have Extend start and Extend end"));
+            if (start && end) {
+                // A value typed in the other field stays as the formula's value is shown.
+                enter(end, QStringLiteral("5"));
                 enter(start, QStringLiteral("#w / 4"));
                 check.expect(
                     about(start->value(), 3.0),
                     QStringLiteral("it shows the formula's value (%1 mm)").arg(start->value()));
+                check.expect(about(end->value(), 5.0),
+                             QStringLiteral("Extend end keeps the 5 typed (%1)").arg(end->value()));
                 save(dialog->grab().toImage(), "contour.png");
                 dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
                 settle(500);
                 const document::Operation& op = *doc->project().findOperation(opId);
                 check.expect(
                     formulaOf(op.formulas, "contour.1.extend_start") == "#w / 4" &&
-                        !op.geometry.empty() && about(op.geometry.front().extendStart, 3.0),
-                    QStringLiteral("OK sets Extend start to #w / 4 (%1 mm)")
+                        !op.geometry.empty() && about(op.geometry.front().extendStart, 3.0) &&
+                        about(op.geometry.front().extendEnd, 5.0),
+                    QStringLiteral("OK sets Extend start to #w / 4 (%1 mm) and Extend end to 5")
                         .arg(op.geometry.empty() ? -1.0 : op.geometry.front().extendStart));
             }
         }
@@ -250,15 +258,20 @@ int checkFormulaPlaces(MainWindow& window, const QString& screenshots) {
     if (SetupPlacementPanel* place = probe.placeOnMachine(setupId)) {
         settle(500);
         UnitSpinBox* x = test::SetupPlacementPanelProbe(*place).offsetField(0);
-        enter(x, QStringLiteral("#w"));
+        enter(x, QStringLiteral("#w / 7"));
         save(test::SetupPlacementPanelProbe(*place).snapshot(), "placement.png");
+        // A value typed in another field leaves X its formula and its value unrounded.
+        enter(test::SetupPlacementPanelProbe(*place).offsetField(1), QStringLiteral("1"));
         findIn<QPushButton>(place, QStringLiteral("placementDone"))->click();
         settle(500);
         const document::Setup& s = *doc->project().findSetup(setupId);
-        check.expect(formulaOf(s.formulas, "placement_offset_x") == "#w" && s.placement &&
-                         about(s.placement->offset.x(), 12.0),
-                     QStringLiteral("Place on machine's offset X takes #w (%1 mm)")
-                         .arg(s.placement ? s.placement->offset.x() : -1.0));
+        check.expect(formulaOf(s.formulas, "placement_offset_x") == "#w / 7" && s.placement &&
+                         std::abs(s.placement->offset.x() - 12.0 / 7.0) < 1e-9 &&
+                         about(s.placement->offset.y(), 1.0) &&
+                         formulaOf(s.formulas, "placement_offset_y").empty(),
+                     QStringLiteral("Place on machine's offset X takes #w / 7 and keeps it as Y "
+                                    "is typed (%1 mm)")
+                         .arg(s.placement ? s.placement->offset.x() : -1.0, 0, 'f', 9));
     } else {
         check.expect(false, QStringLiteral("the setup can be placed on its machine"));
     }

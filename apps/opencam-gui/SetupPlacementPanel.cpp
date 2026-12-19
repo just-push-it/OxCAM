@@ -284,7 +284,7 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
         offset_[k]->setToolTip(tr("Moves the work along the machine's %1 axis from where it is "
                                   "mounted")
                                    .arg(QLatin1String(axisNames[k])));
-        connect(offset_[k], &LengthSpinBox::mmChanged, this, &SetupPlacementPanel::fieldsEdited);
+        connect(offset_[k], &LengthSpinBox::mmChanged, this, [this, k] { fieldEdited(false, k); });
         form->addRow(QLatin1String(axisNames[k]), offset_[k]);
     }
     form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Rotation"))));
@@ -297,7 +297,7 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
                                     "on what it is mounted on (Z: spins it on the face)")
                                      .arg(QLatin1String(axisNames[k])));
         connect(rotation_[k], &QDoubleSpinBox::valueChanged, this,
-                &SetupPlacementPanel::fieldsEdited);
+                [this, k] { fieldEdited(true, k); });
         form->addRow(QLatin1String(axisNames[k]), rotation_[k]);
     }
     layout->addLayout(form);
@@ -351,6 +351,7 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
     connect(useDefault, &QPushButton::clicked, this, [this] {
         placement_.reset();
         formulas_.clear(); // no fields of its own
+        newVariables_.clear();
         refresh();
     });
     connect(mountPoint_, &QComboBox::currentIndexChanged, this,
@@ -426,6 +427,7 @@ Vec3 SetupPlacementPanel::upOnMachine(const document::SetupPlacement& p) const {
 void SetupPlacementPanel::restore(Edited e) {
     placement_ = std::move(e.placement);
     formulas_ = std::move(e.formulas);
+    newVariables_ = std::move(e.newVariables);
     dragStart_.reset();
     restoring_ = true;
     refresh();
@@ -582,22 +584,19 @@ void SetupPlacementPanel::refresh() {
     updateScene();
 }
 
-void SetupPlacementPanel::fieldsEdited() {
+void SetupPlacementPanel::fieldEdited(bool rotation, std::size_t axis) {
     if (loading_) {
         return;
     }
+    // The field typed in alone: the others keep their formulas and their values unrounded.
     document::SetupPlacement p = current();
-    for (std::size_t k = 0; k < 3; ++k) {
-        const int a = static_cast<int>(k);
-        // A value typed replaces its field's formula.
-        if (std::abs(offset_[k]->mm() - p.offset[a]) > 1e-12) {
-            formulas_.erase(offsetKey(k));
-        }
-        if (std::abs(rotation_[k]->value() - p.rotation[a]) > 1e-12) {
-            formulas_.erase(rotationKey(k));
-        }
-        p.offset[a] = offset_[k]->mm();
-        p.rotation[a] = rotation_[k]->value();
+    const int a = static_cast<int>(axis);
+    if (rotation) {
+        p.rotation[a] = rotation_[axis]->value();
+        formulas_.erase(rotationKey(axis)); // a value typed replaces its formula
+    } else {
+        p.offset[a] = offset_[axis]->mm();
+        formulas_.erase(offsetKey(axis));
     }
     placement_ = p;
     refresh();

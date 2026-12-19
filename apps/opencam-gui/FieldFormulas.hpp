@@ -60,8 +60,8 @@ FieldFormula editorFormulaField(
     std::function<void(const std::optional<std::string>&, const FieldFormula::NewVariables&)>
         entered);
 
-/// Makes `variables` (name, value) in `project`, checked as when they are made from a field;
-/// throws ocam::Error for one that cannot be made.
+/// Makes `variables` (name, value) in `project`, checked as when they are made from a field,
+/// skipping a name the project has; throws ocam::Error for one that cannot be made.
 void makeVariables(document::Project& project, const FieldFormula::NewVariables& variables);
 
 } // namespace ocam::gui

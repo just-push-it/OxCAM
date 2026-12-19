@@ -769,30 +769,6 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
     if (args.contains("limits")) {
         applyLimits(doc, setup, op, args.at("limits"), command);
     }
-    std::set<std::string> given = formulasGiven;
-    if (args.contains("formulas")) {
-        for (const auto& [key, value] : args.at("formulas").items()) {
-            given.insert(key);
-        }
-    }
-    for (const auto& [key, was] : formulaFieldValues(p, op)) {
-        const auto before = formulaValues.find(key);
-        if (!given.contains(key) && before != formulaValues.end() && before->second != was) {
-            op.formulas.erase(key);
-        }
-    }
-    if (args.contains("formulas")) {
-        applyFormulaArgs(p, op, args.at("formulas"), command);
-        // A formula given must give its field a value (a cycle, an unknown variable or one
-        // without a value is refused); one an input breaks later is the field's problem.
-        for (const tooling::FormulaProblem& problem :
-             operationFormulaProblems(p, op, true, formulaGeometry(doc), &setup)) {
-            const Json& formulas = args.at("formulas");
-            if (formulas.contains(problem.field) && !formulas.at(problem.field).is_null()) {
-                refuse(command, "/formulas/" + problem.field, problem.text());
-            }
-        }
-    }
     if (args.contains("start_point")) {
         const Json& v = args.at("start_point");
         if (v.get<std::string>().empty()) {
@@ -896,6 +872,31 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
                 o.zAxis = f.zAxis;
             }
             op.orientation = o;
+        }
+    }
+    // After every value the command sets, the orientation's turns among them.
+    std::set<std::string> given = formulasGiven;
+    if (args.contains("formulas")) {
+        for (const auto& [key, value] : args.at("formulas").items()) {
+            given.insert(key);
+        }
+    }
+    for (const auto& [key, was] : formulaFieldValues(p, op)) {
+        const auto before = formulaValues.find(key);
+        if (!given.contains(key) && before != formulaValues.end() && before->second != was) {
+            op.formulas.erase(key);
+        }
+    }
+    if (args.contains("formulas")) {
+        applyFormulaArgs(p, op, args.at("formulas"), command);
+        // A formula given must give its field a value (a cycle, an unknown variable or one
+        // without a value is refused); one an input breaks later is the field's problem.
+        for (const tooling::FormulaProblem& problem :
+             operationFormulaProblems(p, op, true, formulaGeometry(doc), &setup)) {
+            const Json& formulas = args.at("formulas");
+            if (formulas.contains(problem.field) && !formulas.at(problem.field).is_null()) {
+                refuse(command, "/formulas/" + problem.field, problem.text());
+            }
         }
     }
 }
@@ -2406,7 +2407,7 @@ bool sameAxes(const Frame& a, const Frame& b) {
 /// setup (stock and part heights, the WCS origin, limits) is measured in `to`: the operation is
 /// computed in `to`'s frame, never in `from`'s.
 /// - A tool orientation of its own is given in the setup's WCS: it is turned so that it keeps its
-///   direction on the part.
+///   direction on the part, and the formulas of its turns are removed.
 /// - When the tool axis would change on the part (the setups' WCS axes differ and it has no
 ///   orientation of its own), when it refers to a model `to` does not hold, or when where it came
 ///   from is unknown, it is turned off, and a note says why: it is not computed or posted until
@@ -2429,6 +2430,9 @@ std::vector<std::string> fitToSetup(const Project& p, const Setup* from, const S
                 const Mat3 turn = toWcs.transpose() * fromWcs;
                 op.orientation->xAxis = turn * op.orientation->xAxis;
                 op.orientation->zAxis = turn * op.orientation->zAxis;
+                // Its turns' formulas gave them in the other WCS: the turned values stay.
+                std::erase_if(op.formulas,
+                              [](const auto& f) { return f.first.starts_with("orientation."); });
             } catch (const Error&) {
                 why.emplace_back("its tool orientation could not be turned into the WCS of '" +
                                  to.name + "'");

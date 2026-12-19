@@ -2332,15 +2332,19 @@ void checkFormulas(const Project& project, const Operation& op, const FormulaGeo
         setups = stockSources(project, *setup);
         setups.push_back(setup);
     }
-    // The placements of the models they take as their part or stock (#345): they place the work.
+    // The placements of the models they take as their part, stock or fixtures (#345): they
+    // place the work and what the tool keeps clear of.
     std::vector<Uuid> models;
+    const auto take = [&](const std::optional<Uuid>& id) {
+        if (id && std::find(models.begin(), models.end(), *id) == models.end()) {
+            models.push_back(*id);
+        }
+    };
     for (const Setup* s : setups) {
-        for (const std::optional<Uuid>& id :
-             {s->modelId,
-              s->stock.kind == StockKind::Model ? s->stock.model : std::optional<Uuid>{}}) {
-            if (id && std::find(models.begin(), models.end(), *id) == models.end()) {
-                models.push_back(*id);
-            }
+        take(s->modelId);
+        take(s->stock.kind == StockKind::Model ? s->stock.model : std::optional<Uuid>{});
+        for (const Uuid& fixture : s->fixtures) {
+            take(fixture);
         }
     }
     for (const Uuid& id : models) {

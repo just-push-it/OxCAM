@@ -83,7 +83,8 @@ private:
     void addWorkholding();
     void refresh();
     void updateScene();
-    void fieldsEdited();
+    /// A value typed in an offset (or rotation) field of the axis.
+    void fieldEdited(bool rotation, std::size_t axis);
     void mountPointChosen();
     void clicked(int index, double x, double y, double z);
     /// Picking the mounting point on the work (the machine hidden), or mounting on the machine.
@@ -146,13 +147,14 @@ private:
     std::map<std::string, std::string> formulas_;    ///< formulas()
     FieldFormula::NewVariables newVariables_;        ///< newVariables()
     std::map<std::string, QString> formulaProblems_; ///< By field key, as last worked out.
-    /// What an undo step takes back: the placement and its formulas.
+    /// What an undo step takes back: the placement, its formulas and the variables they asked for.
     struct Edited {
         std::optional<document::SetupPlacement> placement;
         std::map<std::string, std::string> formulas;
+        FieldFormula::NewVariables newVariables;
         bool operator==(const Edited&) const = default;
     };
-    Edited edited() const { return {placement_, formulas_}; }
+    Edited edited() const { return {placement_, formulas_, newVariables_}; }
     void restore(Edited e);
     /// Undo history: the states before (undo_) and after (redo_) the one shown; `shown_` is the
     /// state last shown, to tell a change.

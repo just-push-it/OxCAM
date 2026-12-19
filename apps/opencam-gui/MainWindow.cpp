@@ -3977,12 +3977,7 @@ void MainWindow::endPlacement(bool apply) {
                 s->formulas.insert(formulas.begin(), formulas.end());
             }
             // The variables its formulas asked for, the ones the project has not made since.
-            for (const auto& [name, value] : variables) {
-                if (std::none_of(p.variables.begin(), p.variables.end(),
-                                 [&](const auto& v) { return v.name == name; })) {
-                    makeVariables(p, {{name, value}});
-                }
-            }
+            makeVariables(p, variables);
         });
     } else if (doc_) {
         refresh();
