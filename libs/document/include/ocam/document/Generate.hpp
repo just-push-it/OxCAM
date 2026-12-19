@@ -238,8 +238,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // the stock's diameter, at most the Spindle limit), and the Spindle limit is in the toolpath
 // only with constant surface speed (#266 follow-up); 51: under Avoid / trim, the level-based
 // strategies' keep-outs follow round obstacles on the field to 0.01 mm, not the sampling grid's
-// staircase, and grow by twice that instead of a grid cell's diagonal (#317)
-inline constexpr int kToolpathRevision = 51;
+// staircase, and grow by twice that instead of a grid cell's diagonal (#317); 52: an offset or a
+// boolean whose result Clipper2 nests wrongly is nested by its loops' orientation: 3D roughing
+// no longer enters the keep-out round a post as an area of its own and cuts into it (#370)
+inline constexpr int kToolpathRevision = 52;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

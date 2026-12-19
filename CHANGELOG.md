@@ -58,6 +58,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- **3D roughing no longer cuts into a post** (#370). On some parts a level's allowed tool
+  positions included the keep-out around a post, so the roughing helixed into the post and cut
+  most of it away, at any Largest engagement angle. The polygon library had nested that level's
+  outlines wrongly. OxCAM now checks the nesting against each outline's direction and rebuilds it
+  when they disagree
 - **A dovetail locates the stock from its fixed flank** (#338). A dovetail fixture can now set
   which flank stays put (**Fixed flank**: Flank A, Flank B, or Self-centring as before) and a
   centre: a picked bore, pin or mount circle, or on a 4th axis its mount axis. With a fixed flank

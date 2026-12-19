@@ -963,6 +963,71 @@ TEST_CASE("constant-engagement clearing: the smallest piece and the smallest hel
     CHECK(cutsAtLevel(runWith(s, helix).tp) > 0);
 }
 
+TEST_CASE("constant-engagement clearing: a set engagement angle keeps off the posts",
+          "[strategies][clearing][engagement]") {
+    // A pocket with two round posts (#370): at 40° the passes cut most of one post away. Whatever
+    // the angle, no feed move below the posts' tops comes closer to a post's axis than its radius
+    // plus the tool's plus the stock to leave (less the mesh's facets).
+    const double toolDiameter = 12.7;
+    const double r = 0.5 * toolDiameter;
+    const double stock = 0.5;
+    const double post = 6.0;
+    const std::vector<Vec2> posts{{-16.0, 0.0}, {16.0, 0.0}};
+    const auto inside = [&](double x, double y) {
+        if (std::abs(x) > 35.0 || std::abs(y) > 22.0) {
+            return true; // the pocket's walls
+        }
+        return std::any_of(posts.begin(), posts.end(),
+                           [&](const Vec2& c) { return (Vec2(x, y) - c).norm() <= post; });
+    };
+    const auto part = heightMesh([&](double x, double y) { return inside(x, y) ? 10.0 : 0.0; },
+                                 -45.0, 45.0, -45.0, 45.0, 450, -1.0);
+    const geom2d::Regions stockArea = box(-40, -27, 40, 27);
+    const auto closest = [&](const toolpath::Toolpath& tp) {
+        double nearest = std::numeric_limits<double>::infinity();
+        for (const auto& run : toolpath::sampleRuns(tp, 0.01)) {
+            if (run.feedClass == FeedClass::Rapid) {
+                continue;
+            }
+            for (std::size_t i = 1; i < run.points.size(); ++i) {
+                const Vec3& a = run.points[i - 1];
+                const Vec3& b = run.points[i];
+                if (std::min(a.z(), b.z()) >= 10.0 - 1e-6) {
+                    continue;
+                }
+                const Vec2 p = a.head<2>();
+                const Vec2 d = b.head<2>() - p;
+                for (const Vec2& c : posts) {
+                    const double t = d.squaredNorm() > 1e-18
+                                         ? std::clamp((c - p).dot(d) / d.squaredNorm(), 0.0, 1.0)
+                                         : 0.0;
+                    nearest = std::min(nearest, (p + t * d - c).norm());
+                }
+            }
+        }
+        return nearest;
+    };
+    for (const double degrees : {0.0, 20.0, 40.0, 90.0}) {
+        Harness h(tooling::makeFlatEndMill(1, toolDiameter, 25.0, 60.0));
+        ZLevelRoughParams p;
+        p.stepDown = 5.0;
+        p.stockToLeaveXY = stock;
+        p.stockToLeaveZ = 0.0;
+        p.flatAreaLevels = false;
+        p.fineStepDown = 0.0;
+        p.stepoverRatio = 0.5;
+        p.leadRadius = 1.27;
+        p.maxStayDown = 20.0;
+        if (degrees > 0.0) {
+            p.maxEngagement = degToRad(degrees);
+        }
+        const toolpath::Toolpath tp = zLevelRough(part, stockArea, 10.0, 0.0, p, h.context());
+        INFO("largest engagement angle " << degrees << "°");
+        CHECK(cutsAtLevel(tp) > 0);
+        CHECK(closest(tp) >= post + r + stock - 0.2);
+    }
+}
+
 TEST_CASE("clearing benchmark", "[.benchmark]") {
     for (const Scenario& s : scenarios()) {
         const double limit =
