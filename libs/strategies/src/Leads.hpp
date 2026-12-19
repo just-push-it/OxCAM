@@ -10,6 +10,7 @@
 #include "ocam/strategies/Common.hpp"
 #include "ocam/strategies/Strategies.hpp"
 
+#include <ocam/geom2d/Region.hpp>
 #include <ocam/toolpath/PathBuilder.hpp>
 
 #include <functional>
@@ -135,12 +136,15 @@ public:
 private:
     /// Clear of the surface and, with `contained`, within the machining boundary.
     bool clearAt(const Vec3& q, bool contained) const;
-    /// The largest size up to `wanted` that `fits` (given what is clear); -1 for a lead left out
-    /// for the machining boundary alone (the surface has room for it).
-    double fit(double wanted, const std::function<bool(double, const LeadClear&)>& fits);
+    /// Within the machining boundary as a whole, every piece of the lead in plan.
+    bool inBoundary(const std::vector<LeadPiece>& pieces) const;
+    /// The largest size up to `wanted` whose lead (`pieces` of that size; a lead-in with `in`)
+    /// fits; -1 for a lead left out for the machining boundary alone (the surface has room).
+    double fit(double wanted, bool in, const std::function<std::vector<LeadPiece>(double)>& pieces);
     FinishLeadSizes sizes_;
     const geom2d::Regions* boundary_ = nullptr;
     double boundaryTolerance_ = 0.0;
+    geom2d::Regions grownBoundary_; ///< The boundary grown by its tolerance.
     bool removedForBoundary_ = false;
     std::function<double(const Vec2&)> tipAt_;
     double slack_;

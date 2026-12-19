@@ -9,6 +9,7 @@
 #include <ocam/strategies/Strategies.hpp>
 #include <ocam/strategies/Surface.hpp>
 #include <ocam/toolpath/Smoothing.hpp>
+#include <ocam/toolpath/Toolpath.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -2111,6 +2112,36 @@ TEST_CASE("waterline leads on to and off each loop", "[strategies][surface][lead
             }
         }
     }
+}
+
+TEST_CASE("parallel finishing links never cross between two machining regions",
+          "[strategies][surface][boundary]") {
+    // Two regions 0.3 apart, closer than the stepover: a pass in one and the next in the other
+    // are near enough to link along the surface, but the link would leave the machining
+    // boundary, so the tool lifts between them (#373).
+    const auto plate = heightMesh([](double, double) { return 5.0; }, -20, 20, -20, 20, 4, -5);
+    Harness h(tooling::makeBallEndMill(1, 6.0, 20.0, 50.0));
+    ParallelParams p;
+    p.stepover = 1.0;
+    p.zigzag = true;
+    p.boundary = {{geom2d::Polyline::rectangle(Vec2(-10, -10), Vec2(-0.15, 10)), {}},
+                  {geom2d::Polyline::rectangle(Vec2(0.15, -10), Vec2(10, 10)), {}}};
+    p.machiningBoundary = p.boundary;
+    const auto tp = parallelFinish(plate, 0.0, p, h.context());
+    bool left = false, right = false;
+    for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+        if (run.feedClass == FeedClass::Rapid) {
+            continue;
+        }
+        for (const Vec3& q : run.points) {
+            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
+            CHECK(std::abs(q.x()) >= 0.15 - 1e-3);
+            left = left || q.x() < 0.0;
+            right = right || q.x() > 0.0;
+        }
+    }
+    CHECK(left);
+    CHECK(right);
 }
 
 TEST_CASE("contour, parallel, pencil and steep and shallow finishing lead on and off",

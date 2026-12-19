@@ -7,6 +7,7 @@
 
 #include "Internal.hpp"
 
+#include <ocam/geom2d/Clip.hpp>
 #include <ocam/geom2d/PathOps.hpp>
 
 #include <algorithm>
@@ -302,6 +303,9 @@ FinishLeadFitter::FinishLeadFitter(const FinishLeadSizes& sizes,
 void FinishLeadFitter::containTo(const geom2d::Regions& boundary, double tolerance) {
     boundary_ = boundary.empty() ? nullptr : &boundary;
     boundaryTolerance_ = tolerance;
+    grownBoundary_ = boundary.empty() ? geom2d::Regions{}
+                                      : geom2d::offset(boundary, tolerance,
+                                                       geom2d::ClipOptions{0.1 * tolerance});
 }
 
 bool FinishLeadFitter::clearAt(const Vec3& q, bool contained) const {
@@ -312,18 +316,48 @@ bool FinishLeadFitter::clearAt(const Vec3& q, bool contained) const {
     return q.z() >= tipAt_(q.head<2>()) - slack_;
 }
 
-double FinishLeadFitter::fit(double wanted,
-                             const std::function<bool(double, const LeadClear&)>& fits) {
+bool FinishLeadFitter::inBoundary(const std::vector<LeadPiece>& pieces) const {
+    // The lead in plan, every piece finely chorded, clipped to the boundary: it must come back
+    // whole, so a gap between two regions narrower than the sampling is not crossed.
+    std::vector<Vec2> path;
+    for (const LeadPiece& piece : pieces) {
+        const double length = piece.sweep == 0.0
+                                  ? (piece.to - piece.from).norm()
+                                  : (piece.from - piece.centre).norm() * std::abs(piece.sweep);
+        const int n = std::max(16, static_cast<int>(std::ceil(length / 0.05)));
+        for (int k = path.empty() ? 0 : 1; k <= n; ++k) {
+            const Vec2 q = piece.at(static_cast<double>(k) / n).head<2>();
+            if (path.empty() || (q - path.back()).norm() > 1e-9) {
+                path.push_back(q);
+            }
+        }
+    }
+    if (path.size() < 2) {
+        return true;
+    }
+    const auto kept = geom2d::clipPaths({path}, grownBoundary_, true,
+                                        geom2d::ClipOptions{0.1 * boundaryTolerance_});
+    return kept.size() == 1 && kept.front().size() >= 2 &&
+           (kept.front().front() - path.front()).norm() <= boundaryTolerance_ &&
+           (kept.front().back() - path.back()).norm() <= boundaryTolerance_;
+}
+
+double FinishLeadFitter::fit(double wanted, bool in,
+                             const std::function<std::vector<LeadPiece>(double)>& pieces) {
     const LeadClear clear = [this](const Vec3& q) {
         return clearAt(q, true);
     };
-    const double size = fitLead(wanted, 1e-6, [&](double s) { return fits(s, clear); });
+    const double size = fitLead(wanted, 1e-6, [&](double s) {
+        const std::vector<LeadPiece> lead = pieces(s);
+        return leadFits(lead, in, clear, step_) && (boundary_ == nullptr || inBoundary(lead));
+    });
     if (size <= 0.0 && wanted > 1e-6 && boundary_ != nullptr) {
         // Left out: for the boundary alone when the surface has room for it.
         const LeadClear surface = [this](const Vec3& q) {
             return clearAt(q, false);
         };
-        if (fitLead(wanted, 1e-6, [&](double s) { return fits(s, surface); }) > 0.0) {
+        if (fitLead(wanted, 1e-6,
+                    [&](double s) { return leadFits(pieces(s), in, surface, step_); }) > 0.0) {
             return -1.0;
         }
     }
@@ -333,19 +367,19 @@ double FinishLeadFitter::fit(double wanted,
 LeadShape FinishLeadFitter::in(const LeadEnd& e) {
     LeadShape s;
     if (sizes_.horizontalIn > 1e-6) {
-        s.arc = fit(sizes_.horizontalIn, [&](double rh, const LeadClear& clear) {
+        s.arc = fit(sizes_.horizontalIn, true, [&](double rh) {
             LeadShape t;
             t.arc = rh;
-            return leadFits(leadInPieces(e, t), true, clear, step_);
+            return leadInPieces(e, t);
         });
         removedHorizontalIn_ = removedHorizontalIn_ || s.arc == 0.0;
         removedForBoundary_ = removedForBoundary_ || s.arc < 0.0;
         s.arc = std::max(s.arc, 0.0);
     }
-    s.vertical = fit(sizes_.verticalIn, [&](double rv, const LeadClear& clear) {
+    s.vertical = fit(sizes_.verticalIn, true, [&](double rv) {
         LeadShape t = s;
         t.vertical = rv;
-        return leadFits(leadInPieces(e, t), true, clear, step_);
+        return leadInPieces(e, t);
     });
     removedIn_ = removedIn_ || (sizes_.verticalIn > 1e-6 && s.vertical == 0.0);
     removedForBoundary_ = removedForBoundary_ || s.vertical < 0.0;
@@ -361,10 +395,10 @@ LeadShape FinishLeadFitter::out(LeadEnd& e, bool eitherSide) {
         for (const Vec2& side : {Vec2(e.side), Vec2(-e.side)}) {
             LeadEnd t = e;
             t.side = side;
-            const double rh = fit(sizes_.horizontalOut, [&](double r, const LeadClear& clear) {
+            const double rh = fit(sizes_.horizontalOut, false, [&](double r) {
                 LeadShape u;
                 u.arc = r;
-                return leadFits(leadOutPieces(t, u), false, clear, step_);
+                return leadOutPieces(t, u);
             });
             forBoundary = forBoundary || rh < 0.0;
             if (rh > s.arc + 1e-9) {
@@ -380,10 +414,10 @@ LeadShape FinishLeadFitter::out(LeadEnd& e, bool eitherSide) {
             (forBoundary ? removedForBoundary_ : removedHorizontalOut_) = true;
         }
     }
-    s.vertical = fit(sizes_.verticalOut, [&](double rv, const LeadClear& clear) {
+    s.vertical = fit(sizes_.verticalOut, false, [&](double rv) {
         LeadShape u = s;
         u.vertical = rv;
-        return leadFits(leadOutPieces(e, u), false, clear, step_);
+        return leadOutPieces(e, u);
     });
     removedOut_ = removedOut_ || (sizes_.verticalOut > 1e-6 && s.vertical == 0.0);
     removedForBoundary_ = removedForBoundary_ || s.vertical < 0.0;
