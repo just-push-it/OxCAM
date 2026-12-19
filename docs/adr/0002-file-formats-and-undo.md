@@ -1,6 +1,6 @@
 # ADR-0002: Persistent file formats and the undo model
 
-- **Status:** accepted
+- **Status:** accepted, amended 2026-12-18 (a format's version after a release; see the end)
 - **Date:** 2026-10-18
 
 ## Context
@@ -92,3 +92,15 @@ On use, the reference is re-matched by signature (see DL-0005).
   sample file from that version in the tests.
 - The loaders are exercised by mutation tests on every CI run and by libFuzzer every night
   (`tests/fuzz`).
+
+## Amendment (2026-12-18): a new field after a release raises the version
+
+An optional field is a format change too. A release reads only the fields its schema knows, so
+a file with a field added after it fails its schema check, where it should be refused as
+newer. The first field added to a format after a release raises that format's version, once,
+for the next release; later fields before that release go in the same new version. Raising it
+takes what any other change does: a schema of the new version, a migration (only the version
+changes, when nothing else does) and a frozen sample of the previous version in the tests.
+
+The project format went from 3 to 4 this way for 0.5.0 (issue #344): variables, formulas, NC
+inserts and the jaw face offset had been added to version 3 after 0.4.0.

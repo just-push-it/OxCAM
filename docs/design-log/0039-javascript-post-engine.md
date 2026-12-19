@@ -318,7 +318,8 @@ when the post takes any (per type from step 6), and the multi-axis mode.
 - **Post Process dialog** (added after step 9). *Setup > Post Process* first shows the post
   (the same choices, only posts for the machine's kinematics) and its program options, then
   posts. Each option starts from the setup's value, else the user's default for that post
-  (*Save as my defaults*: settings key `postDefaults/<post id>`), else the manifest's, and says
+  (*Save as my defaults*: settings key `postDefaults/<post id>`; since #315 a file of the post
+  library, DL-0125), else the manifest's, and says
   which. Posting stores the choice and every program option value in the setup (one undo
   step), so the CLI and Python post the same without the user's settings. Choosing another post
   drops the old post's values (it would refuse them as unknown options).

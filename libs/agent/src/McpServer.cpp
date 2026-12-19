@@ -14,6 +14,7 @@
 #include <ocam/foundation/Log.hpp>
 #include <ocam/foundation/Progress.hpp>
 #include <ocam/foundation/Version.hpp>
+#include <ocam/post/PostFolder.hpp>
 #include <ocam/view/Render.hpp>
 
 #include <fmt/format.h>
@@ -924,6 +925,7 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             readArg(args, "machine", p.machine);
             readArg(args, "output", p.output);
             p.outputOfPost = args.value("output_of_post", false);
+            p.postLibrary = pathFromUtf8(args.value("post_library", std::string()));
             readArg(args, "nc_program", p.includeProgram);
             readArg(args, "verify", p.verify);
             readArg(args, "tolerance", p.tolerance);
@@ -1154,6 +1156,12 @@ struct McpServer::State : std::enable_shared_from_this<State> {
                         utf8(writable(name, "/output", args.at("output").get<std::string>(), {},
                                       "G-code", args.value("overwrite", false)));
                     longArgs["output_of_post"] = attached();
+                }
+                if (name == "post") {
+                    // The user's defaults for the post's options (#315): the window's post
+                    // library, else the user's.
+                    longArgs["post_library"] =
+                        utf8(window ? window->postLibraryFolder() : post::userPostFolder());
                 }
                 if (name == "render" && args.contains("path")) {
                     longArgs["path"] =
