@@ -2926,7 +2926,8 @@ strategies::ReEntry reEntryOf(const Operation& op, const tooling::Tool& tool,
 /// `setup` that frame's setup, `owner` the setup itself): the fixtures and workholding
 /// (DL-0034, DL-0035) against the tool, its shank and its holder at the setup's fixture
 /// clearance, and the part against the shank and holder at the operation's holder clearance.
-/// Avoid / trim keeps a 3-axis toolpath clear (strategies::avoidObstacles, without a warning) and
+/// Avoid / trim keeps a 3-axis toolpath clear (strategies::avoidObstacles, without a warning;
+/// refused when nothing is left to cut or a hole is out of the tool's reach, #402, #403) and
 /// keeps the places on a multi-axis or wrapped one, which cannot go around them
 /// (Toolpath::fixtureHits, DL-0106). Fail refuses the toolpath at any place, naming it.
 void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup,
@@ -3065,18 +3066,31 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     ap.rampFeed = ctx.feeds.ramp;
     ap.reEntry = reEntryOf(op, tool, preset, hv, entryTop);
     ap.chordTolerance = ctx.chordTolerance;
+    // Refused when nothing is left to cut, or a hole is deeper than the tool reaches (#402,
+    // #403): what is trimmed is not said, but an operation that does nothing must not pass.
+    const bool cuts = strategies::cutsMaterial(tp);
     if (fixtures) {
         // Placed on the setup, moved into the operation's frame.
         const strategies::ObstacleField field(fixtureMeshInWcs(doc, owner, frame), tool, holder,
                                               setup.fixtureClearance + offset);
-        strategies::avoidObstacles(tp, field, ap, cancel);
+        const strategies::AvoidanceResult r = strategies::avoidObstacles(tp, field, ap, cancel);
+        if (const std::string why = strategies::trimRefusal(
+                r, cuts && !strategies::cutsMaterial(tp), false, "the workholding", frame);
+            !why.empty()) {
+            throw userError(why);
+        }
     }
     if (model) {
         const strategies::ObstacleField field(
             partMeshInWcs(doc, setup, 0.005), tool, holder, holderClearance + offset,
             checkShank ? strategies::ToolReach::AboveFlutes : strategies::ToolReach::AboveCutter,
             strategies::kShankTouch + offset);
-        strategies::avoidObstacles(tp, field, ap, cancel);
+        const strategies::AvoidanceResult r = strategies::avoidObstacles(tp, field, ap, cancel);
+        if (const std::string why = strategies::trimRefusal(
+                r, cuts && !strategies::cutsMaterial(tp), true, "the part", frame);
+            !why.empty()) {
+            throw userError(why);
+        }
     }
 }
 

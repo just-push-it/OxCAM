@@ -8,6 +8,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Avoid / trim no longer drops holes or whole operations silently** (#402, #403). A drill, tap
+  or bore cycle into a hole deeper than the tool reaches (its shank or holder would touch the
+  part) was left out, and an operation could come out as rapids only, reported ok. Such an
+  operation is now refused, naming the hole ("The hole at X72.000 Y22.000 is deeper than the
+  tool reaches: the shank would touch the part"), and so is any operation that Avoid / trim
+  leaves nothing to cut ("Avoid / trim left nothing to cut: ..."). A contour beside a wall
+  deeper than the tool reaches is no longer entered again on its lead-out after the cut was left
+  out: that piled thousands of ramp moves at one spot. Its levels the tool reaches are cut as before
 - **Avoid / trim keeps clear of a fixture's corners when planning** (#340). When 3D roughing,
   2D pockets, flat area finishing and chamfers were planned around the fixtures, a pass could run
   up to half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner,
