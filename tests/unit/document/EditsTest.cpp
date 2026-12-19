@@ -884,7 +884,7 @@ TEST_CASE("preset overrides: a feed per revolution is per revolution, and rates 
 
     // A rate of 0 cannot be saved: it is refused, naming the field.
     for (const char* key : {"surface_speed_m_min", "plunge_feed_mm_min", "ramp_feed_mm_min",
-                            "lead_feed_mm_min", "link_feed_mm_min", "pull_feed_mm_min"}) {
+                            "lead_feed_mm_min", "pull_feed_mm_min"}) {
         INFO(key);
         const cmd::CommandError zero = refused(f.doc, "operation.set", overrides({{key, 0}}));
         CHECK(zero.path() == std::string("/preset_overrides/") + key);
@@ -892,6 +892,11 @@ TEST_CASE("preset overrides: a feed per revolution is per revolution, and rates 
         CHECK(refused(f.doc, "operation.set", overrides({{key, -1}})).path() ==
               std::string("/preset_overrides/") + key);
     }
+
+    // The link feed's 0 is kept (the project file keeps it; generation refuses it), and a
+    // negative one is refused.
+    CHECK(refused(f.doc, "operation.set", overrides({{"link_feed_mm_min", -1}})).path() ==
+          "/preset_overrides/link_feed_mm_min");
 
     // What an agent can set, the program opens again: every override at its least value.
     (void)cmd::run(f.doc, "operation.set",
@@ -902,7 +907,7 @@ TEST_CASE("preset overrides: a feed per revolution is per revolution, and rates 
                               {"plunge_feed_mm_min", 1e-6},
                               {"ramp_feed_mm_min", 1e-6},
                               {"lead_feed_mm_min", 1e-6},
-                              {"link_feed_mm_min", 1e-6},
+                              {"link_feed_mm_min", 0},
                               {"part_off_end_feed_per_rev_mm", 0},
                               {"lead_feed_per_rev_mm", 0},
                               {"pull_feed_mm_min", 1e-6}}));

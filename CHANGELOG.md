@@ -11,8 +11,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **3D roughing: a Link feed** (#331). Moves at depth from one cut to the next that cut nothing
   run at the cutting preset's new **Link feed**, shown with the other feeds in the preset and in
   the operation's speeds and feeds. Those that cut keep the feed rate. At 0, 3D roughing refuses
-  to generate and names the Link feed. Tool libraries and projects saved before it existed have
-  0 there until you set it, so their 3D roughing does not generate until then. New tools start
+  to generate a toolpath that links at depth and names the Link feed. Tool libraries and
+  projects saved before it existed have 0 there until you set it. New tools start
   with their ramp feed as the link feed, and the sample library's presets have one. Tool library
   files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
   version 6 files open as before.
