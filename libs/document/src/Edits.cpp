@@ -247,6 +247,8 @@ std::string_view unitOf(strategies::ParamKind kind) {
         return " m/min";
     case strategies::ParamKind::Feed:
         return " mm/min";
+    case strategies::ParamKind::Area:
+        return " mm\xC2\xB2";
     default:
         return "";
     }

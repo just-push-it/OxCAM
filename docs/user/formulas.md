@@ -2,16 +2,18 @@
 
 A numeric field can hold a **formula** in place of a number, such as `#tool_diameter * 0.4` or
 `60 / #spindle_rpm`. OxCAM works the formula out, rounds the result to the field's decimals and
-keeps that as the field's value. That value is the one the toolpaths and the G-code use, exactly
-as the field shows it.
+keeps that as the field's value. A field that holds a whole number, such as a count, rounds the
+result to a whole number. The toolpaths and the G-code use that value, exactly as the field shows
+it.
 
 ## Where you can use a formula
 
 - **An operation's fields:** its strategy's numeric parameters, on whichever tab they are; the
   cutting values it sets for itself, such as its speeds, feeds and step down (with a tool and a
   cutting preset); the offsets of its heights; and the offsets of its front and back limits, on
-  the operations that have them. [Other fields that take a formula](#other-fields-that-take-a-formula) lists the ones
-  that are not strategy parameters.
+  the operations that have them.
+  [Other fields that take a formula](#other-fields-that-take-a-formula) lists the ones that are
+  not strategy parameters.
 - **A setup's fields:** the stock's sizes, offsets and position, the WCS origin's offsets, the
   fixture clearance, the workholding's jaw opening, shift, stop offset and grip depth, the
   lathe's tailstock and steady rest, the turret's stickouts and tips, and a pattern folder's
@@ -19,10 +21,13 @@ as the field shows it.
   setup can have by their names.
 - **A project variable's value**, on the project's page: see
   [Project variables](#project-variables).
-- **A cutting preset's fields** in the tool library: Cutting speed, Spindle speed, Feed per
-  tooth, Feed rate, Plunge feed, Ramp feed, Lead feed, Pull feed, Lead feed per revolution,
-  Part-off end feed, Ramp angle, Axial depth and Radial depth. A preset's formulas can use only
-  the [tool variables](#tool-variables), in the tool's unit.
+- **A cutting preset's fields** in the [tool library](tool-library.md#cutting-presets):
+  **Cutting speed**, **Spindle speed**, **Feed per tooth**, **Feed rate**, **Plunge feed**,
+  **Ramp feed**, **Lead feed**, **Pull feed**, **Lead feed per revolution**, **Part-off end
+  feed**, **Ramp angle**, **Axial (step down)** and **Radial (stepover)**. A preset's formulas
+  can use only the [tool variables](#tool-variables), in the tool's unit.
+
+Choices and tick boxes do not take formulas.
 
 ### What a formula can use
 
@@ -35,8 +40,9 @@ What a formula can use depends on where its field is:
 | An operation's field | The tool's, the cutting values, its strategy's parameters, and all a setup's field can use, of its setup |
 | A cutting preset's field | The tool's |
 
-A name that the field's own scope has hides the same name further out: in a setup, `#part_size_x`
-is the part along the setup's WCS axes, not the part's own size.
+A name in the field's own scope hides the same name further out. In a setup, `#part_size_x` is
+the part's size along the setup's WCS axes. In a project variable's value, the same name is the
+part's own size.
 
 ## Entering a formula
 
@@ -45,8 +51,8 @@ read as a number (with or without a unit) is taken as a formula. A leading `=` i
 ignored.
 
 The field then shows the value worked out, with a small italic **f** in front of it. Hold the
-pointer over the field to see the formula in its tooltip. Click in the field to edit the
-formula: the field shows it, selected.
+pointer over the field to see the formula in its tooltip ("Formula: #tool_diameter * 0.4"). Click
+in the field, or on the **f**, to edit the formula: the field shows it, selected.
 
 To remove a formula, type a number in its place. The number becomes the field's value.
 
@@ -57,15 +63,17 @@ rate** are another: a formula in one of them removes the formula of the others.
 ### When a formula cannot be worked out
 
 When a formula cannot be worked out, the field keeps the value it had and its **f** and text
-turn red. Its tooltip says why and where, for example
+turn red. Its tooltip adds "It cannot be evaluated:" with the reason and the place, for example
 `division by zero (at character 7)`. OxCAM refuses to generate the operation's toolpath until
-the formula is corrected or replaced by a number, and says which field it is. A setup's formula
-that cannot be worked out stops every operation of the setup, and of the setups whose stock comes
-from it.
+the formula is corrected or replaced by a number, and says which field it is
+([Troubleshooting](troubleshooting.md)). A setup's formula that cannot be worked out stops every
+operation of the setup, and of the setups whose stock comes from it. The cutting presets dialog
+lists a preset's formulas that cannot be worked out in red under its fields.
 
 A formula cannot be worked out when it has a syntax error, uses an unknown variable or one
-without a value, divides by zero, takes the square root of a negative number, gives a result
-outside the field's range, or depends on itself (through another field's formula, too). A
+without a value, divides by zero, takes the square root of a negative number or the tangent of
+90 degrees, gives a result outside the field's range, or depends on itself (through another
+field's formula, too). A
 setup's formula of the part's position can also have no value to settle on: the stock sized from
 the part's sides moves the WCS origin, which moves the part's sides. Such a field keeps the value
 it had, and its tooltip says that its value does not settle.
@@ -87,8 +95,9 @@ variables, then the setups, then the operations.
 | The constant π | `pi` | `pi * #tool_diameter` |
 
 - A length with a unit is converted to the field's length unit: in a millimetre project,
-  `0.01in` is `0.254`. Only lengths take a unit in a formula. The foot mark `'` is not read in
-  a formula: write `ft`.
+  `0.01in` is `0.254`. Only lengths take a unit in a formula, and only in a field that holds a
+  length. Elsewhere the formula cannot be worked out, and the reason names the unit. The foot
+  mark `'` is not read in a formula: write `ft`.
 - `^` binds tighter than a minus sign in front of a value, so `-2^2` is `-4`, and it groups from
   the right: `2^3^2` is `2^9`.
 - `*` and `/` come before `+` and `-`.
@@ -100,8 +109,8 @@ variables, then the setups, then the operations.
 
 | Function | Result |
 |---|---|
-| `min(a, b, ...)` | The smallest of its values |
-| `max(a, b, ...)` | The largest of its values |
+| `min(a, b, ...)` | The smallest of its values (1 to 64 of them) |
+| `max(a, b, ...)` | The largest of its values (1 to 64 of them) |
 | `abs(x)` | `x` without its sign |
 | `sqrt(x)` | The square root of `x` |
 | `round(x)` | `x` rounded to a whole number |
@@ -128,7 +137,8 @@ without a cutting preset. A formula that uses it cannot be worked out, and says 
 
 In a field that takes a formula, type `#`. A list opens under the cursor with the variables the
 field can use, each with its value and unit, for example `#tool_diameter  = 10 mm`, or why it has
-none. Keep typing to narrow the list to the names that start with what you typed. Hold the
+none: `#tool_pitch  (no value: the tool is not a tap or thread mill)`. Keep typing to narrow the
+list to the names that start with what you typed. Hold the
 pointer over an entry to see what the variable is. Click an entry, or select it and press
 ++enter++, to put it in the formula.
 
@@ -186,6 +196,6 @@ out until you change them or make the variable again.
 
 ## Built-in variables
 
-These tables are written from OxCAM's code, so they list every variable the program has.
+The tables below list every variable the program has.
 
 --8<-- "formula-variables.md"

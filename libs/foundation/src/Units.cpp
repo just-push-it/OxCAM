@@ -60,6 +60,10 @@ constexpr std::array kUnits{
     UnitSpelling{Quantity::Time, "s", 1.0},
     UnitSpelling{Quantity::Time, "ms", 0.001},
     UnitSpelling{Quantity::Time, "min", kSecondsPerMinute},
+    UnitSpelling{Quantity::Area, "mm\xC2\xB2", 1.0},
+    UnitSpelling{Quantity::Area, "mm2", 1.0},
+    UnitSpelling{Quantity::Area, "in\xC2\xB2", kMmPerInch* kMmPerInch},
+    UnitSpelling{Quantity::Area, "in2", kMmPerInch* kMmPerInch},
 };
 
 char lower(char c) noexcept {
