@@ -337,6 +337,13 @@ enum class HoldingKind {
 std::string_view toString(HoldingKind kind) noexcept;
 std::optional<HoldingKind> parseHoldingKind(std::string_view text) noexcept;
 
+/// Which flank of a dovetail locates the tenon across it (DL-0127).
+enum class FixedFlank {
+    None,   ///< Self-centring: both flanks move, the middle between them locates.
+    FlankA, ///< Flank A stays: the tenon's side rests on it, flank B closes onto the tenon.
+    FlankB, ///< Flank B stays, flank A closes.
+};
+
 /// The first two of a dovetail's locating slots that cut into each other (DL-0113), by their
 /// places in `offsets`; nullopt when none do. A slot is `width` wide about its position along
 /// the dovetail, and runs from a half circle about its pin (`across` from the tenon's middle;
@@ -394,6 +401,13 @@ struct StockHolding {
     std::vector<double> slotAcross;
     /// Dovetail: a slot's width along the dovetail [mm]. A slot is as deep as the tenon.
     double slotWidth = 0.0;
+    /// Dovetail: the flank that locates the tenon (DL-0127); None = the middle between the flanks
+    /// as they close, as fixtures without it always had.
+    FixedFlank fixedFlank = FixedFlank::None;
+    /// Dovetail: the datum (a round face's axis) the fixture is centred on, which a tenon's width
+    /// is made to centre the stock on (DL-0127); empty = the mount axis on a rotary mount, else
+    /// none.
+    std::string centre;
     /// Dovetail: the tenon's height below the shoulder: `depth` when typed, else the floor's
     /// depth less the clearance (0 when neither is known).
     double tenonDepth() const noexcept {

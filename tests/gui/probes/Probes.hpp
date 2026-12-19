@@ -728,6 +728,22 @@ public:
     bool selectHoldersNamed(const QStringList& names);
     /// The Holders tab's Copy to Project button.
     QPushButton* copyHoldersButton() const;
+    /// Types `text` in the Holders tab's search field.
+    void setHolderSearch(const QString& text);
+    /// The Holders tab's rows the search shows, top to bottom, by name.
+    QStringList shownHolderNames() const;
+    /// The library's holders, in order, by name.
+    QStringList holderNames() const;
+    /// The current holder's name; empty when there is none.
+    QString currentHolderName() const;
+    /// Adds a stepped milling holder, as New Holder > Milling: stepped holder does.
+    void addMillingHolder();
+    /// Clicks the Holders tab's Delete.
+    void deleteSelectedHolders();
+    /// Clicks the Holders tab's Duplicate.
+    void duplicateCurrentHolder();
+    /// The holders that the Holders tab's buttons act on, by name.
+    QStringList selectedHolderNames() const;
 
 private:
     ToolLibraryDialog& d_;

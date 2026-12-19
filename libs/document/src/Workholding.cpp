@@ -34,7 +34,7 @@
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view workholdingSchemaV4;
+extern const std::string_view workholdingSchemaV5;
 }
 
 namespace ocam::document {
@@ -294,6 +294,23 @@ std::string datumMember(const WorkholdingTemplate& w, std::string_view name, int
     }
 }
 
+/// A member any datum `name` is made from moves with (both points of a midpoint, the base of an
+/// offset), or empty when it stays where it is.
+std::string movingMemberOf(const WorkholdingTemplate& w, std::string_view name, int depth = 0) {
+    const WorkholdingDatum* d = w.findDatum(name);
+    if (!d || depth > 64) {
+        return {};
+    }
+    if (d->kind == DatumKind::Offset || d->kind == DatumKind::Midpoint) {
+        std::string m = movingMemberOf(w, d->from, depth + 1);
+        if (m.empty() && d->kind == DatumKind::Midpoint) {
+            m = movingMemberOf(w, d->to, depth + 1);
+        }
+        return m;
+    }
+    return datumMember(w, name, depth);
+}
+
 DatumValue datumValue(const WorkholdingTemplate& w, std::string_view name,
                       const std::map<std::string, double>& travel, int depth) {
     if (depth > 64) {
@@ -456,8 +473,11 @@ std::pair<Vec3, double> chuckRadial(const WorkholdingTemplate& w, const StockHol
 }
 
 /// The face whose member drives a holding's opening: a jaw holding's moving face B, a chuck's
-/// gripping face.
+/// gripping face. A dovetail with flank B fixed closes by flank A (DL-0127).
 const std::string& drivingFace(const StockHolding& h) {
+    if (h.kind == HoldingKind::Dovetail && h.fixedFlank == FixedFlank::FlankB) {
+        return h.faceA;
+    }
     return h.kind == HoldingKind::Chuck ? h.faceA : h.faceB;
 }
 
@@ -666,6 +686,10 @@ const FormatSpec& workholdingFormat() {
         // its setups go on using (DL-0069).
         s.migrations[3] = [](Json&) {
         };
+        // Version 5 adds a dovetail's fixed flank and centre (DL-0127): a dovetail of version 4
+        // has neither, and holds the tenon's middle between its flanks as before.
+        s.migrations[4] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -673,7 +697,7 @@ const FormatSpec& workholdingFormat() {
 
 const SchemaValidator& workholdingSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::workholdingSchemaV4, "workholding.v4.schema.json"));
+        parseJson(embedded::workholdingSchemaV5, "workholding.v5.schema.json"));
     return validator;
 }
 
@@ -736,6 +760,13 @@ Json toJson(const WorkholdingTemplate& w) {
                                 [](double v) { return v != 0.0; })) {
                     j["slot_across"] = h.slotAcross;
                 }
+            }
+            // Written only when set: a self-centring dovetail without a centre as before.
+            if (h.fixedFlank != FixedFlank::None) {
+                j["fixed_flank"] = h.fixedFlank == FixedFlank::FlankA ? "a" : "b";
+            }
+            if (!h.centre.empty()) {
+                j["centre"] = h.centre;
             }
             break;
         case HoldingKind::Seat:
@@ -852,6 +883,10 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
             h.slotAcross = j.value("slot_across", h.slotAcross);
             h.floorDepth = j.value("floor_depth", h.floorDepth);
             h.floorClearance = j.value("floor_clearance", h.floorClearance);
+            if (const std::string fixed = j.value("fixed_flank", ""); !fixed.empty()) {
+                h.fixedFlank = fixed == "a" ? FixedFlank::FlankA : FixedFlank::FlankB;
+            }
+            h.centre = j.value("centre", "");
             if (j.contains("anchor")) {
                 for (int k = 0; k < 3; ++k) {
                     h.anchor[static_cast<std::size_t>(k)] = j.at("anchor").at(k).get<int>();
@@ -1265,12 +1300,122 @@ double holdingOpening(const WorkholdingTemplate& w, const StockHolding& holding,
     return openingWith(w, holding, holdingAxis(w, holding, travel), travel);
 }
 
+namespace {
+
+/// A dovetail's centre across it, along its X axis `aT` (DL-0127): its centre datum's axis, else
+/// on a rotary mount its mount axis (the mount datum, else the template origin, along up). Nullopt
+/// when it has none.
+std::optional<double> centreAcross(const WorkholdingTemplate& w, const StockHolding& h,
+                                   const Vec3& aT, const std::map<std::string, double>& travel,
+                                   bool rotaryMount) {
+    if (!h.centre.empty()) {
+        // The fixture's centre stays where it is: one carried by a member would move as the
+        // flanks close, and the stock placed on it before would end up off it.
+        if (const std::string member = movingMemberOf(w, h.centre); !member.empty()) {
+            throw userError(fmt::format("the centre '{}' of '{}' moves with '{}': pick a centre "
+                                        "on the fixture's body",
+                                        h.centre, w.name, member));
+        }
+        return datumAt(w, h.centre, travel).point.dot(aT);
+    }
+    if (rotaryMount) {
+        return (w.mount.empty() ? Vec3(Vec3::Zero()) : datumAt(w, w.mount, travel).point).dot(aT);
+    }
+    return std::nullopt;
+}
+
+const std::string& fixedFlankDatum(const StockHolding& h) {
+    return h.fixedFlank == FixedFlank::FlankA ? h.faceA : h.faceB;
+}
+
+/// The tenon's middle across a dovetail (along `aT`) with the members at `travel`, closed on a
+/// tenon `width` wide: midway between the flanks, or half the width from the fixed flank.
+double tenonMiddle(const WorkholdingTemplate& w, const StockHolding& h, const Vec3& aT,
+                   double width, const std::map<std::string, double>& travel) {
+    if (h.fixedFlank == FixedFlank::None) {
+        return 0.5 * (flankAt(w, h, aT, h.faceA, travel) + flankAt(w, h, aT, h.faceB, travel));
+    }
+    const double fixed = flankAt(w, h, aT, fixedFlankDatum(h), travel);
+    return h.fixedFlank == FixedFlank::FlankA ? fixed + 0.5 * width : fixed - 0.5 * width;
+}
+
+/// The members' travel with a dovetail closed on a tenon `width` wide. Self-centring: the member
+/// that moves flank B closes it (travelsForOpening, which refuses another width when none does).
+/// With a fixed flank, the member that moves the other flank closes it and the fixed flank stays
+/// where it is; refused when closing moves the fixed flank. No member moving the flanks: they stay
+/// as modelled (the other flank only has to open to the tenon).
+std::map<std::string, double> closedOnTenon(const WorkholdingTemplate& w, const StockHolding& h,
+                                            double width,
+                                            const std::map<std::string, double>& own) {
+    if (h.fixedFlank == FixedFlank::None) {
+        return travelsForOpening(w, h, width, own);
+    }
+    if (!openingRange(w, h, own)) {
+        return memberTravels(w, own);
+    }
+    const std::map<std::string, double> start = memberTravels(w, own);
+    const Vec3 aT = holdingAxis(w, h, start);
+    const std::string& fixed = fixedFlankDatum(h);
+    // Closed by the other flank's member (drivingFace), as openingRange reports its range.
+    std::map<std::string, double> closed = travelsForOpening(w, h, width, own);
+    const double moved = flankAt(w, h, aT, fixed, closed) - flankAt(w, h, aT, fixed, start);
+    if (std::abs(moved) > kTol) {
+        throw userError(fmt::format("the fixed flank '{}' of '{}' moves {:.3f} mm when the "
+                                    "dovetail closes: make the flank that stays the fixed flank, "
+                                    "or Self-centring",
+                                    fixed, w.name, std::abs(moved)));
+    }
+    return closed;
+}
+
+} // namespace
+
+double dovetailWidth(const WorkholdingTemplate& w, const StockHolding& holding,
+                     const std::map<std::string, double>& own, bool rotaryMount) {
+    const std::map<std::string, double> travel = memberTravels(w, own);
+    const Vec3 aT = holdingAxis(w, holding, travel);
+    if (holding.fixedFlank != FixedFlank::None) {
+        if (const auto centre = centreAcross(w, holding, aT, travel, rotaryMount)) {
+            const std::string& flank = fixedFlankDatum(holding);
+            const double at = flankAt(w, holding, aT, flank, travel);
+            const double half =
+                holding.fixedFlank == FixedFlank::FlankA ? *centre - at : at - *centre;
+            if (!(half > kTol)) {
+                throw userError(fmt::format("the centre of the dovetail '{}' of '{}' is not "
+                                            "between its flanks: it is {:.3f} mm outside the "
+                                            "fixed flank '{}'",
+                                            holding.name, w.name, -half, flank));
+            }
+            return 2.0 * half;
+        }
+    }
+    return openingWith(w, holding, aT, travel);
+}
+
+std::optional<double> dovetailOffCentre(const WorkholdingTemplate& w, const StockHolding& holding,
+                                        std::optional<double> width,
+                                        const std::map<std::string, double>& own,
+                                        bool rotaryMount) {
+    const std::map<std::string, double> travel = memberTravels(w, own);
+    const Vec3 aT = holdingAxis(w, holding, travel);
+    if (!centreAcross(w, holding, aT, travel, rotaryMount)) {
+        return std::nullopt;
+    }
+    const double held = width                      ? *width
+                        : holding.tenonWidth > 0.0 ? holding.tenonWidth
+                                                   : dovetailWidth(w, holding, own, rotaryMount);
+    const std::map<std::string, double> closed = closedOnTenon(w, holding, held, own);
+    return std::abs(tenonMiddle(w, holding, aT, held, closed) -
+                    *centreAcross(w, holding, aT, closed, rotaryMount));
+}
+
 double DovetailTenon::bottomWidth() const {
     return width + depth * (1.0 / std::tan(angleA) + 1.0 / std::tan(angleB));
 }
 
 DovetailTenon dovetailTenon(const WorkholdingTemplate& w, const StockHolding& holding,
-                            std::optional<double> width, const std::map<std::string, double>& own) {
+                            std::optional<double> width, const std::map<std::string, double>& own,
+                            bool rotaryMount) {
     if (holding.kind != HoldingKind::Dovetail) {
         throw userError(
             fmt::format("the holding '{}' of '{}' is not a dovetail", holding.name, w.name));
@@ -1301,7 +1446,7 @@ DovetailTenon dovetailTenon(const WorkholdingTemplate& w, const StockHolding& ho
     t.angleB = angle(holding.faceB);
     t.width = width                      ? *width
               : holding.tenonWidth > 0.0 ? holding.tenonWidth
-                                         : openingWith(w, holding, aT, travel);
+                                         : dovetailWidth(w, holding, own, rotaryMount);
     t.depth = holding.tenonDepth();
     if (!(t.depth > 0.0)) {
         throw userError(
@@ -1323,16 +1468,16 @@ DovetailTenon dovetailTenon(const WorkholdingTemplate& w, const StockHolding& ho
     t.slotOffsets = holding.slotOffsets;
     t.slotAcross = holding.slotAcross;
     // The pins stay where they are and the stock is centred between the flanks as this width
-    // closes them (poseWorkholding). The holding keeps each pin across the dovetail from the
-    // middle between the flanks as modelled (dovetailPins): where one flank stays and the
-    // other moves, that middle moves by half the change in width, and the slots with it.
-    if (!t.slotOffsets.empty() && !w.members.empty()) {
-        const auto centre = [&](const std::map<std::string, double>& at) {
-            return 0.5 * (flankAt(w, holding, aT, holding.faceA, at) +
-                          flankAt(w, holding, aT, holding.faceB, at));
-        };
+    // closes them, or half the width from the fixed flank (poseWorkholding). The holding keeps
+    // each pin across the dovetail from the middle between the flanks as modelled
+    // (dovetailPins): where one flank stays and the other moves, or a fixed flank locates a
+    // tenon of another width, the tenon's middle is elsewhere, and the slots with it.
+    if (!t.slotOffsets.empty() && (!w.members.empty() || holding.fixedFlank != FixedFlank::None)) {
+        const std::map<std::string, double> modelled = memberTravels(w, {});
         const double moved =
-            centre(travelsForOpening(w, holding, t.width, own)) - centre(memberTravels(w, {}));
+            tenonMiddle(w, holding, aT, t.width, closedOnTenon(w, holding, t.width, own)) -
+            0.5 * (flankAt(w, holding, aT, holding.faceA, modelled) +
+                   flankAt(w, holding, aT, holding.faceB, modelled));
         if (std::abs(moved) > 1e-12) {
             // No positions across: every pin on the middle as modelled (the file leaves them
             // out), which is no longer the tenon's middle.
@@ -1869,6 +2014,14 @@ WorkholdingTemplate buildWorkholding(const WorkholdingAnswers& a,
             w.holdings.back().floorDepth =
                 dovetailFloorDepth(w, w.holdings.back(), modelOf).value_or(0.0);
             w.holdings.back().floorClearance = a.floorClearance;
+            w.holdings.back().fixedFlank = a.fixedFlank;
+            if (a.centre) {
+                if (pick(*a.centre, "Centre").shape != DatumShape::Axis) {
+                    throw userError("the fixture's centre is a round face: a bore, a pin or the "
+                                    "mount circle");
+                }
+                w.holdings.back().centre = "Centre";
+            }
             if (!a.pins.empty()) {
                 setDovetailSlots(w.holdings.back(),
                                  dovetailPins(w, w.holdings.back(), a.pins, modelOf), a.slotWidth);
@@ -1967,7 +2120,8 @@ namespace {
 /// returned in the holding frame.
 WorkholdingPose poseUpright(const WorkholdingTemplate& w, const SetupWorkholding& placement,
                             const geom3d::Aabb3& stockWcs, const WorkholdingTemplate* jawSet,
-                            std::optional<double> insideDiameter, bool asFarAsItGoes) {
+                            std::optional<double> insideDiameter, bool asFarAsItGoes,
+                            bool rotaryMount) {
     if (stockWcs.isEmpty()) {
         throw userError("the workholding needs the setup's stock");
     }
@@ -2086,16 +2240,34 @@ WorkholdingPose poseUpright(const WorkholdingTemplate& w, const SetupWorkholding
         const Vec3 bT = up.cross(aT);
         out.opening = placement.jaws == JawSetting::Opening ? placement.opening
                       : holding->tenonWidth > 0.0           ? holding->tenonWidth
-                                                            : openingWith(w, *holding, aT, travel);
-        travel = travelsForOpening(w, *holding, out.opening, own);
-        reach(openingReach(WorkholdingReach::Kind::Tenon, out.opening));
-        const double centre = 0.5 * (flankAt(w, *holding, aT, holding->faceA, travel) +
-                                     flankAt(w, *holding, aT, holding->faceB, travel));
+                                                  : dovetailWidth(w, *holding, own, rotaryMount);
+        travel = closedOnTenon(w, *holding, out.opening, own);
+        if (!reach(openingReach(WorkholdingReach::Kind::Tenon, out.opening)) &&
+            holding->fixedFlank != FixedFlank::None && !openingRange(w, *holding, own)) {
+            // Flanks as modelled, one of them locating (DL-0127): the other must open to the
+            // tenon. How far it closes onto it is not known.
+            const double open = openingWith(w, *holding, aT, travel);
+            if (open < out.opening - kTol) {
+                out.outOfReach =
+                    WorkholdingReach{WorkholdingReach::Kind::Tenon, out.opening, open, open, {}};
+                if (!asFarAsItGoes) {
+                    throw userError(reachMessage(*out.outOfReach, LengthUnit::Millimeter));
+                }
+            }
+        }
+        const double middle = tenonMiddle(w, *holding, aT, out.opening, travel);
         const Vec3 pa = datumAt(w, holding->faceA, travel).point;
         const double seat = datumAt(w, holding->seat, travel).point.dot(up);
         anchorT =
-            centre * aT + (pa.dot(bT) + placement.shift) * bT + (seat - holding->tenonDepth()) * up;
+            middle * aT + (pa.dot(bT) + placement.shift) * bT + (seat - holding->tenonDepth()) * up;
         anchorW = 0.5 * (a0 + a1) * aW + 0.5 * (b0 + b1) * bW + z0 * Vec3::UnitZ();
+        out.held = anchorT;
+        if (const auto centre = centreAcross(w, *holding, aT, travel, rotaryMount);
+            centre && std::abs(middle - *centre) > kOffCentreTolerance) {
+            out.offCentre = fmt::format("the stock's middle is {:.3f} mm off the centre of '{}'",
+                                        std::abs(middle - *centre), w.name);
+            out.warnings.push_back(out.offCentre);
+        }
         break;
     }
     case HoldingKind::Seat: {
@@ -2401,10 +2573,12 @@ WorkholdingPose poseUpright(const WorkholdingTemplate& w, const SetupWorkholding
 
 WorkholdingPose poseWorkholding(const WorkholdingTemplate& w, const SetupWorkholding& placement,
                                 const geom3d::Aabb3& stockWcs, const WorkholdingTemplate* jawSet,
-                                std::optional<double> insideDiameter, bool asFarAsItGoes) {
+                                std::optional<double> insideDiameter, bool asFarAsItGoes,
+                                bool rotaryMount) {
     const Mat3 frame = holdingFrame(placement.up);
     if (frame.isIdentity(1e-12)) {
-        return poseUpright(w, placement, stockWcs, jawSet, insideDiameter, asFarAsItGoes);
+        return poseUpright(w, placement, stockWcs, jawSet, insideDiameter, asFarAsItGoes,
+                           rotaryMount);
     }
     // Posed upright in the holding frame (the stock's box turns exactly onto its axes), then
     // turned into the WCS.
@@ -2412,7 +2586,8 @@ WorkholdingPose poseWorkholding(const WorkholdingTemplate& w, const SetupWorkhol
     toWcs.linear() = frame;
     const geom3d::Aabb3 inFrame =
         stockWcs.isEmpty() ? stockWcs : geom3d::transformed(stockWcs, toWcs.inverse());
-    WorkholdingPose out = poseUpright(w, placement, inFrame, jawSet, insideDiameter, asFarAsItGoes);
+    WorkholdingPose out =
+        poseUpright(w, placement, inFrame, jawSet, insideDiameter, asFarAsItGoes, rotaryMount);
     out.templateToWcs = toWcs * out.templateToWcs;
     for (PosedPart& part : out.parts) {
         part.toWcs = toWcs * part.toWcs;
@@ -2485,13 +2660,14 @@ double gripLength(const Document& doc, const SetupWorkholding& sw, const StockHo
     return sw.gripDepth.value_or(held ? held->gripDepth : 0.0);
 }
 
-/// Why a chuck on a rotary axis (DL-0100) does not turn the stock about its own axis: its axis
-/// lies along the innermost rotary axis carrying the work, but off that axis's line, as the
-/// setup's placement puts it on the machine. Empty otherwise (no rotary axis carries the work, or
-/// the chuck's axis lies across it: a chuck standing on a 4th axis machine's table).
-std::string chuckOffItsAxis(const Document& doc, const Setup& setup, const WorkholdingTemplate& w,
-                            const StockHolding& held, const WorkholdingPose& pose,
-                            const machine::Machine& machine) {
+/// How far a line of the posed workholding (template coordinates: a chuck's axis, the middle of
+/// the stock a dovetail holds, along up) is off the innermost rotary axis carrying the work, as
+/// the setup's placement puts it on the machine (DL-0100, DL-0127), and that axis's name. Nullopt
+/// when no rotary axis carries the work or the line lies across it (a chuck standing on a 4th
+/// axis machine's table).
+std::optional<std::pair<double, std::string>>
+offRotaryAxis(const Document& doc, const Setup& setup, const WorkholdingPose& pose,
+              const machine::Machine& machine, const Vec3& pointT, const Vec3& directionT) {
     Setup placed = setup;
     // withPlacedWorkholding without posing the workholding again.
     const MountPoint mountPoint =
@@ -2519,7 +2695,7 @@ std::string chuckOffItsAxis(const Document& doc, const Setup& setup, const Workh
             }
         }
         if (box.isEmpty()) {
-            return {};
+            return std::nullopt;
         }
         Vec3 along;
         for (int k = 0; k < 3; ++k) {
@@ -2534,31 +2710,24 @@ std::string chuckOffItsAxis(const Document& doc, const Setup& setup, const Workh
         try {
             placed = withPlacedWorkholding(doc, setup); // the stock's or the part's box
         } catch (const Error&) {
-            return {}; // the placement says why
+            return std::nullopt; // the placement says why
         }
     }
     const machine::MachineModel model = machine::effectiveModel(machine);
     std::string name;
     const auto line = machine::rotaryLineOf(model, placementOf(placed, machine).carrier, &name);
     if (!line) {
-        return {};
+        return std::nullopt;
     }
-    const ChuckAxis axis = chuckAxis(w, held, pose.travel);
     const Transform3 toModel = workMount(placed, machine).wcs * pose.templateToWcs;
-    const Vec3 d = (toModel.linear() * axis.direction).normalized();
+    const Vec3 d = (toModel.linear() * directionT).normalized();
     const Vec3 along = line->direction.normalized();
     if (std::abs(std::abs(d.dot(along)) - 1.0) > 1e-6) {
-        return {};
+        return std::nullopt;
     }
-    Vec3 off = toModel * axis.point - line->point;
+    Vec3 off = toModel * pointT - line->point;
     off -= off.dot(along) * along;
-    if (off.norm() < 0.01) {
-        return {};
-    }
-    return fmt::format("the axis of '{}' is {:.3f} mm off the {} axis that turns it, so the stock "
-                       "does not turn about its own axis: centre the stock on the {} axis, or "
-                       "place the setup's work on the machine by its workholding",
-                       w.name, off.norm(), name, name);
+    return std::pair{off.norm(), name};
 }
 
 /// The stock frame (the setup's stock axes at the WCS origin, DL-0103) in the WCS: what the
@@ -2720,7 +2889,9 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
             }
         }
     }
-    WorkholdingPose pose = poseWorkholding(*w, sw, bounds, jawSet, inside, true);
+    WorkholdingPose pose = poseWorkholding(*w, sw, bounds, jawSet, inside, true,
+                                           held && held->kind == HoldingKind::Dovetail &&
+                                               onRotaryMount(doc.project(), setup));
     if (turned) {
         pose.templateToWcs = stockInWcs * pose.templateToWcs;
         for (PosedPart& part : pose.parts) {
@@ -3178,15 +3349,53 @@ std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& s
                                    : w->findHolding(setup.workholding->holding);
     const machine::Machine* machine = findMachineFor(doc.project(), setup);
     if (w && machine && !machine->isLathe() && held && held->kind == HoldingKind::Chuck) {
-        if (std::string off = chuckOffItsAxis(doc, setup, *w, *held, *pose, *machine);
-            !off.empty()) {
-            pose->warnings.push_back(std::move(off));
+        // A chuck on a rotary axis (DL-0100) that does not turn the stock about its own axis.
+        const ChuckAxis axis = chuckAxis(*w, *held, pose->travel);
+        if (const auto off = offRotaryAxis(doc, setup, *pose, *machine, axis.point, axis.direction);
+            off && off->first >= 0.01) {
+            pose->warnings.push_back(fmt::format(
+                "the axis of '{}' is {:.3f} mm off the {} axis that turns it, so the stock does "
+                "not turn about its own axis: centre the stock on the {} axis, or place the "
+                "setup's work on the machine by its workholding",
+                w->name, off->first, off->second, off->second));
+        }
+    }
+    if (w && machine && !machine->isLathe() && held && held->kind == HoldingKind::Dovetail &&
+        pose->held && w->up.norm() > 1e-9) {
+        // A dovetail on a rotary axis (DL-0127): what counts is the stock's middle on the axis
+        // that turns it, whether or not that is the fixture's centre.
+        if (const auto off =
+                offRotaryAxis(doc, setup, *pose, *machine, *pose->held, w->up.normalized())) {
+            std::erase(pose->warnings, pose->offCentre);
+            pose->offCentre.clear();
+            if (off->first > kOffCentreTolerance) {
+                pose->offCentre =
+                    fmt::format("the stock's middle is {:.3f} mm off the {} axis that turns it",
+                                off->first, off->second);
+                pose->warnings.push_back(pose->offCentre);
+            }
         }
     }
     return pose;
 }
 
 } // namespace
+
+bool onRotaryMount(const Project& project, const Setup& setup) {
+    const machine::Machine* machine = findMachineFor(project, setup);
+    if (!setup.workholding || !machine || machine->isLathe()) {
+        return false;
+    }
+    const auto line = machine::rotaryLineOf(machine::effectiveModel(*machine),
+                                            placementOf(setup, *machine).carrier);
+    if (!line) {
+        return false;
+    }
+    // The work's turn onto the machine only: where its mount point is does not matter.
+    const Vec3 up = workMount(setup, *machine).wcs.linear() *
+                    (stockFrameInWcs(setup).linear() * setup.workholding->up.normalized());
+    return std::abs(std::abs(up.normalized().dot(line->direction.normalized())) - 1.0) < 1e-6;
+}
 
 std::optional<WorkholdingPose> setupWorkholdingPose(const Document& doc, const Setup& setup) {
     auto pose = posedForSetup(doc, setup);

@@ -336,6 +336,8 @@ std::string_view paramKindName(strategies::ParamKind kind) {
         return "surface_speed";
     case K::Feed:
         return "feed";
+    case K::Area:
+        return "area";
     }
     return "length";
 }
@@ -353,6 +355,8 @@ std::string_view paramUnit(strategies::ParamKind kind) {
         return "m/min";
     case K::Feed:
         return "mm/min";
+    case K::Area:
+        return "mm2";
     case K::Integer:
     case K::Boolean:
     case K::Choice:

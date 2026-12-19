@@ -405,6 +405,49 @@ std::vector<Vec2> LevelLinks::clearWay(const Vec2& a, const Vec2& c, double budg
     return pathLength(way) <= budget + 1e-9 ? way : std::vector<Vec2>{};
 }
 
+std::vector<Vec2> LevelLinks::turningWay(const Vec2& a, const Vec2& from, const Vec2& c,
+                                         const Vec2& into) const {
+    if ((c - a).norm() > maxLink_) {
+        return {};
+    }
+    // Turn, straight, turn: the tool leaves the cut on its heading and arrives on the lead-in's,
+    // as wide a turn as is clear (a corner in the link stopped the tool twice, and a link
+    // straight back along the cut turned on the spot). Longer than the straight way by the turns
+    // at most. Under a smallest path radius, of the radii no tighter than it, or of it.
+    std::vector<double> radii;
+    for (const double rho : {0.5 * in_.toolRadius, 0.25 * in_.toolRadius}) {
+        if (rho >= in_.minPathRadius) {
+            radii.push_back(rho);
+        }
+    }
+    if (radii.empty()) {
+        radii.push_back(in_.minPathRadius);
+    }
+    const Regions area{in_.area};
+    for (const double rho : radii) {
+        for (const std::vector<Vec2>& way : turnStraightTurn(a, from, c, into, rho, cell_)) {
+            if (pathLength(way) > (c - a).norm() + std::numbers::pi * rho) {
+                break;
+            }
+            if (pathLength(way) > maxLink_ + 1e-9) { // no way at depth is longer
+                continue;
+            }
+            // Clear as any link is, and in the area itself: a turn swings wider than the
+            // straight way, and `travel` holds centres over the allowance a fine level's stair
+            // keeps (a turn there cut into it on a rounded edge).
+            bool clear = true;
+            for (std::size_t k = 1; k < way.size() && clear; ++k) {
+                clear = clearLine(way[k - 1], way[k]) &&
+                        geom2d::segmentInside(area, way[k - 1], way[k], ctx_.chordTolerance);
+            }
+            if (clear) {
+                return way;
+            }
+        }
+    }
+    return {};
+}
+
 std::vector<Vec2> LevelLinks::moveTo(toolpath::PathBuilder& b, const Vec2& e,
                                      const std::optional<Vec2>& from,
                                      const std::optional<Vec2>& into) const {
@@ -412,40 +455,21 @@ std::vector<Vec2> LevelLinks::moveTo(toolpath::PathBuilder& b, const Vec2& e,
     const Vec2 here = here3.head<2>();
     const double z = in_.z;
     const bool atDepth = std::abs(here3.z() - z) < 1e-9;
-    if (atDepth && from && into && (e - here).norm() <= maxLink_) {
-        // Turn, straight, turn: the tool leaves the cut on its heading and arrives on the
-        // lead-in's, as wide a turn as is clear (a corner in the link stopped the tool twice,
-        // and a link straight back along the cut turned on the spot). Longer than the straight
-        // way by the turns at most.
-        const Regions area{in_.area};
-        for (const double rho : {0.5 * in_.toolRadius, 0.25 * in_.toolRadius}) {
-            for (const std::vector<Vec2>& way :
-                 turnStraightTurn(here, *from, e, *into, rho, cell_)) {
-                if (pathLength(way) > (e - here).norm() + std::numbers::pi * rho) {
-                    break;
-                }
-                if (pathLength(way) > maxLink_ + 1e-9) { // no way at depth is longer
-                    continue;
-                }
-                // Clear as any link is, and in the area itself: a turn swings wider than the
-                // straight way, and `travel` holds centres over the allowance a fine level's
-                // stair keeps (a turn there cut into it on a rounded edge).
-                bool clear = true;
-                for (std::size_t k = 1; k < way.size() && clear; ++k) {
-                    clear = clearLine(way[k - 1], way[k]) &&
-                            geom2d::segmentInside(area, way[k - 1], way[k], ctx_.chordTolerance);
-                }
-                if (clear) {
-                    b.follow(geom2d::fitArcs(way, false, 2.0 * ctx_.chordTolerance), z,
-                             FeedClass::Link, ctx_.feeds.cut);
-                    return way;
-                }
-            }
+    if (atDepth && from && into) {
+        const std::vector<Vec2> way = turningWay(here, *from, e, *into);
+        if (!way.empty()) {
+            b.follow(geom2d::fitArcs(way, false, 2.0 * ctx_.chordTolerance), z, FeedClass::Link,
+                     ctx_.feeds.cut);
+            return way;
         }
     }
     const bool straight = atDepth && clearLine(here, e);
+    // (A straight way, or one with corners, turns on the spot at its ends and corners: not
+    // under a smallest path radius.)
     std::vector<Vec2> way;
-    if (straight) {
+    if (in_.minPathRadius > 0.0) {
+        // none at depth
+    } else if (straight) {
         way = {here, e};
     } else if (atDepth) {
         way = clearWay(here, e, maxLink_);

@@ -371,16 +371,16 @@
         "preset_overrides": {
           "type": "object",
           "properties": {
-            "surface_speed": { "type": "number", "exclusiveMinimum": 0 },
+            "surface_speed": { "type": "number", "minimum": 0 },
             "feed_per_tooth": { "type": "number", "minimum": 0 },
             "axial_depth": { "type": "number", "minimum": 0 },
             "radial_depth": { "type": "number", "minimum": 0 },
-            "plunge_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
-            "ramp_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
-            "lead_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
+            "plunge_feed": { "description": "mm/s", "type": "number", "minimum": 0 },
+            "ramp_feed": { "description": "mm/s", "type": "number", "minimum": 0 },
+            "lead_feed": { "description": "mm/s", "type": "number", "minimum": 0 },
             "part_off_end_feed": { "description": "mm per revolution", "type": "number", "minimum": 0 },
             "lead_feed_per_rev": { "description": "mm per revolution", "type": "number", "minimum": 0 },
-            "pull_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
+            "pull_feed": { "description": "mm/s", "type": "number", "minimum": 0 },
             "coolant": {
               "description": "The operation's coolant (DL-0116): a basic coolant, or a set of two or more of them.",
               "oneOf": [

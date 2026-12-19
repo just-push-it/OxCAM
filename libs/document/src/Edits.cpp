@@ -248,6 +248,8 @@ std::string_view unitOf(strategies::ParamKind kind) {
         return " m/min";
     case strategies::ParamKind::Feed:
         return " mm/min";
+    case strategies::ParamKind::Area:
+        return " mm\xC2\xB2";
     default:
         return "";
     }
@@ -360,25 +362,22 @@ struct OverrideKey {
     /// Divides the given value, as the GUI's editors do (a product would differ by an ulp for
     /// some values, and so would the project and its toolpath cache key).
     double divisor;
-    /// Above 0, as project files require (a speed or feed rate of 0 is no override: the
-    /// preset's own value is set to 0 instead); otherwise 0 or more.
-    bool positive;
 };
 constexpr double kPerMinute = 60.0; // mm/min -> mm/s
 const OverrideKey kOverrideKeys[] = {
     // as surfaceSpeedToMmPerSecond
-    {"surface_speed_m_min", &PresetOverrides::surfaceSpeed, 0.06, true},
-    {"feed_per_tooth_mm", &PresetOverrides::feedPerTooth, 1.0, false},
+    {"surface_speed_m_min", &PresetOverrides::surfaceSpeed, 0.06},
+    {"feed_per_tooth_mm", &PresetOverrides::feedPerTooth, 1.0},
     // A turning tool's: one cutting edge, so its feed per tooth is per revolution.
-    {"feed_per_rev_mm", &PresetOverrides::feedPerTooth, 1.0, false},
-    {"axial_depth_mm", &PresetOverrides::axialDepth, 1.0, false},
-    {"radial_depth_mm", &PresetOverrides::radialDepth, 1.0, false},
-    {"plunge_feed_mm_min", &PresetOverrides::plungeFeed, kPerMinute, true},
-    {"ramp_feed_mm_min", &PresetOverrides::rampFeed, kPerMinute, true},
-    {"lead_feed_mm_min", &PresetOverrides::leadFeed, kPerMinute, true},
-    {"part_off_end_feed_per_rev_mm", &PresetOverrides::partOffEndFeed, 1.0, false},
-    {"lead_feed_per_rev_mm", &PresetOverrides::leadFeedPerRev, 1.0, false},
-    {"pull_feed_mm_min", &PresetOverrides::pullFeed, kPerMinute, true},
+    {"feed_per_rev_mm", &PresetOverrides::feedPerTooth, 1.0},
+    {"axial_depth_mm", &PresetOverrides::axialDepth, 1.0},
+    {"radial_depth_mm", &PresetOverrides::radialDepth, 1.0},
+    {"plunge_feed_mm_min", &PresetOverrides::plungeFeed, kPerMinute},
+    {"ramp_feed_mm_min", &PresetOverrides::rampFeed, kPerMinute},
+    {"lead_feed_mm_min", &PresetOverrides::leadFeed, kPerMinute},
+    {"part_off_end_feed_per_rev_mm", &PresetOverrides::partOffEndFeed, 1.0},
+    {"lead_feed_per_rev_mm", &PresetOverrides::leadFeedPerRev, 1.0},
+    {"pull_feed_mm_min", &PresetOverrides::pullFeed, kPerMinute},
 };
 
 /// The names of a machine's coolant options, for a refusal: "off, flood, Flood + TSC".
@@ -450,12 +449,11 @@ void applyOverrides(PresetOverrides& o, const tooling::Tool* tool, const machine
             o.*(it->field) = std::nullopt; // the preset's value again
             continue;
         }
+        // 0 is a value like any other (ADR-0004): it saves, and generation refuses it where a
+        // move or the spindle needs it, naming it.
         if (!value.is_number() || !std::isfinite(value.get<double>()) ||
-            value.get<double>() < 0.0 || (it->positive && value.get<double>() <= 0.0)) {
-            refuse(command, at,
-                   fmt::format("{} must be a number, {}", key,
-                               it->positive ? "above 0 (null takes the preset's value)"
-                                            : "0 or more"));
+            value.get<double>() < 0.0) {
+            refuse(command, at, fmt::format("{} must be a number, 0 or more", key));
         }
         o.*(it->field) = value.get<double>() / it->divisor;
     }

@@ -714,6 +714,7 @@ ZLevelRoughParams zLevelParams(const char* strategy, const Json& values, const t
     const ParamReader r(*findStrategy(strategy), values);
     ZLevelRoughParams p;
     p.leadRadius = r.number("lead_radius");
+    p.minPathRadius = r.number("min_path_radius", tool);
     p.fineStepDown = r.number("fine_step_down");
     p.maxStayDown = r.number("max_stay_down");
     p.fullRetract = r.choice("retract_type") == "full";
@@ -730,8 +731,16 @@ ZLevelRoughParams zLevelParams(const char* strategy, const Json& values, const t
     if (r.isSet("helix_radius")) {
         p.helixRadius = r.number("helix_radius");
     }
+    p.minHelixRadius = r.isSet("min_helix_radius")
+                           ? r.number("min_helix_radius")
+                           : r.info().find("min_helix_radius")->toolDefault(tool);
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
+    if (const double engagement = r.number("max_engagement"); engagement > 0.0) {
+        p.maxEngagement = engagement;
+    }
+    p.wallPass = r.flag("wall_pass");
+    p.minPieceArea = r.number("min_piece_area");
     p.flatAreaLevels = r.flag("flat_levels");
     p.byArea = r.choice("order") == "areas";
     return p;
