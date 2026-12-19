@@ -602,7 +602,7 @@ Besides its strategy's numeric parameters, an operation's formula fields are the
 
 ### Model fields
 
-A model's position and turns, on its page, take a formula of the project's scope: project variables and the models' and the part's variables. They are fields, not variables. An agent sets them by these keys (model.set's `formulas`).
+A model's position and turns on its page take a formula. It can use the project variables and the variables of the models and the part. These are fields, not variables. Agents set them with these keys in `model.set`'s `formulas`.
 
 | Key | Field | Unit |
 |---|---|---|
