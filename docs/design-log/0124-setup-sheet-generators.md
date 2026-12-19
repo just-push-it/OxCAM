@@ -76,8 +76,10 @@ caller's validation: `view::renderOptionsFromJson` in the GUI), whose `Error` be
 at the generator's line, then appended. It returns `"oxcam-picture:<index>"`.
 
 The HTML file gets `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`
-first in its `<head>` (else after the doctype, else first): a browser runs none of a generator's
-scripts and makes no requests (`withContentPolicy`, approved by the maintainer on #314).
+right after its doctype (else first), which a browser makes the first element of the head
+whatever head the sheet writes, and loses every `<meta http-equiv="refresh">`: a browser runs
+none of a generator's scripts, makes no requests and is not sent elsewhere (`withContentPolicy`,
+approved by the maintainer on #314).
 
 `escape(text)` replaces `&`, `<`, `>`, `"` and `'` by entities; anything but a string is an error,
 so `undefined` does not reach the sheet as text by accident.

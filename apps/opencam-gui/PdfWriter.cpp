@@ -101,25 +101,33 @@ QString decodeReferences(QStringView text) {
     return out;
 }
 
-/// Where the comment that starts at `from` ("<!--") ends, as a browser reads it: after "-->" or
-/// "--!>", or at once for "<!-->" and "<!--->"; the end of `html` when it is not closed.
+/// Whether `c` is HTML's ASCII whitespace (not every space Qt knows: a browser takes U+00A0 as
+/// text).
+bool htmlSpace(QChar c) {
+    return c == u' ' || c == u'\t' || c == u'\n' || c == u'\f' || c == u'\r';
+}
+
+/// Where the comment that starts at `from` ("<!--") ends, as a browser reads it: after the first
+/// "-->" or "--!>", or at once for "<!-->" and "<!--->"; the end of `html` when it is not closed.
 qsizetype commentEnd(const QString& html, qsizetype from) {
-    const QStringView rest = QStringView(html).sliced(from + 4);
-    if (rest.startsWith(u'>')) {
-        return from + 5;
+    const qsizetype n = html.size();
+    qsizetype k = from + 4;
+    if (k < n && html[k] == u'>') {
+        return k + 1;
     }
-    if (rest.startsWith(u"->")) {
-        return from + 6;
+    if (k + 1 < n && html[k] == u'-' && html[k + 1] == u'>') {
+        return k + 2;
     }
-    const qsizetype dashes = html.indexOf(u"-->", from + 4);
-    const qsizetype bang = html.indexOf(u"--!>", from + 4);
-    if (dashes < 0 && bang < 0) {
-        return html.size();
+    while ((k = html.indexOf(u"--", k)) >= 0) {
+        if (k + 2 < n && html[k + 2] == u'>') {
+            return k + 3;
+        }
+        if (k + 3 < n && html[k + 2] == u'!' && html[k + 3] == u'>') {
+            return k + 4;
+        }
+        ++k;
     }
-    if (bang < 0 || (dashes >= 0 && dashes < bang)) {
-        return dashes + 3;
-    }
-    return bang + 4;
+    return n;
 }
 
 /// An attribute of a tag: its name and the range of its value (inside the quotes when it has
@@ -131,20 +139,60 @@ struct Attribute {
     bool quoted = false;
 };
 
-/// Calls `f(tag, from, end, attributes)` for each tag of `html` in order, `tag` in lower case and
-/// [from, end) the tag with its '<' and '>', while `f` returns true. Doctypes and end tags are not
-/// tags here; a quoted value is read to its closing quote, whatever it holds. Comments and the
-/// text of script, style, textarea and title elements are skipped, unless `everywhere`: then a
-/// tag in them is a tag too.
-template <class F> void forEachTag(const QString& html, F&& f, bool everywhere = false) {
+/// Reads the attributes of the tag whose name ends at `j` into `attributes`; returns where the tag
+/// ends (after its '>', or the end of `html`). A quoted value is read to its closing quote,
+/// whatever it holds.
+qsizetype readAttributes(const QString& html, qsizetype j, std::vector<Attribute>& attributes) {
     const qsizetype n = html.size();
     const auto space = [&](qsizetype k) {
-        return k < n && html[k].isSpace();
+        return k < n && htmlSpace(html[k]);
     };
+    attributes.clear();
+    while (j < n && html[j] != u'>') {
+        if (space(j) || html[j] == u'/') {
+            ++j;
+            continue;
+        }
+        const qsizetype nameFrom = j;
+        while (j < n && !space(j) && html[j] != u'>' && html[j] != u'/' && html[j] != u'=') {
+            ++j;
+        }
+        const QStringView name = QStringView(html).sliced(nameFrom, j - nameFrom);
+        while (space(j)) {
+            ++j;
+        }
+        if (j >= n || html[j] != u'=') {
+            attributes.push_back({name, j, j, false});
+            continue;
+        }
+        ++j;
+        while (space(j)) {
+            ++j;
+        }
+        if (j < n && (html[j] == u'"' || html[j] == u'\'')) {
+            const qsizetype close = html.indexOf(html[j], j + 1);
+            attributes.push_back({name, j + 1, close < 0 ? n : close, true});
+            j = close < 0 ? n : close + 1;
+        } else {
+            const qsizetype from = j;
+            while (j < n && !space(j) && html[j] != u'>') {
+                ++j;
+            }
+            attributes.push_back({name, from, j, false});
+        }
+    }
+    return j < n ? j + 1 : n;
+}
+
+/// Calls `f(tag, from, end, attributes)` for each tag of `html` in order, `tag` in lower case and
+/// [from, end) the tag with its '<' and '>', while `f` returns true. Comments, doctypes and end
+/// tags are not tags here, and the text of script, style, textarea and title elements is skipped.
+template <class F> void forEachTag(const QString& html, F&& f) {
+    const qsizetype n = html.size();
     std::vector<Attribute> attributes;
     qsizetype i = 0;
     while ((i = html.indexOf(u'<', i)) >= 0) {
-        if (!everywhere && QStringView(html).sliced(i).startsWith(u"<!--")) {
+        if (QStringView(html).sliced(i).startsWith(u"<!--")) {
             i = commentEnd(html, i);
             continue;
         }
@@ -153,57 +201,23 @@ template <class F> void forEachTag(const QString& html, F&& f, bool everywhere =
             i = j;
             continue;
         }
-        while (j < n && !space(j) && html[j] != u'>' && html[j] != u'/') {
+        while (j < n && !htmlSpace(html[j]) && html[j] != u'>' && html[j] != u'/') {
             ++j;
         }
         const QString tag = html.sliced(i + 1, j - i - 1).toLower();
-        attributes.clear();
-        while (j < n && html[j] != u'>') {
-            if (space(j) || html[j] == u'/') {
-                ++j;
-                continue;
-            }
-            const qsizetype nameFrom = j;
-            while (j < n && !space(j) && html[j] != u'>' && html[j] != u'/' && html[j] != u'=') {
-                ++j;
-            }
-            const QStringView name = QStringView(html).sliced(nameFrom, j - nameFrom);
-            while (space(j)) {
-                ++j;
-            }
-            if (j >= n || html[j] != u'=') {
-                attributes.push_back({name, j, j, false});
-                continue;
-            }
-            ++j;
-            while (space(j)) {
-                ++j;
-            }
-            if (j < n && (html[j] == u'"' || html[j] == u'\'')) {
-                const qsizetype close = html.indexOf(html[j], j + 1);
-                attributes.push_back({name, j + 1, close < 0 ? n : close, true});
-                j = close < 0 ? n : close + 1;
-            } else {
-                const qsizetype from = j;
-                while (j < n && !space(j) && html[j] != u'>') {
-                    ++j;
-                }
-                attributes.push_back({name, from, j, false});
-            }
-        }
-        const qsizetype end = j < n ? j + 1 : n;
+        const qsizetype end = readAttributes(html, j, attributes);
         if (!f(QStringView(tag), i, end, std::as_const(attributes))) {
             return;
         }
         i = end;
         // Elements whose content is text up to their end tag: "</name" then a space, '/' or '>'.
-        if (!everywhere &&
-            (tag == u"script" || tag == u"style" || tag == u"textarea" || tag == u"title")) {
+        if (tag == u"script" || tag == u"style" || tag == u"textarea" || tag == u"title") {
             const QString endTag = QStringLiteral("</") + tag;
             qsizetype close = i;
             while ((close = html.indexOf(endTag, close, Qt::CaseInsensitive)) >= 0) {
                 const qsizetype after = close + endTag.size();
-                if (after >= n || space(after) || html[after] == u'/' || html[after] == u'>') {
+                if (after >= n || htmlSpace(html[after]) || html[after] == u'/' ||
+                    html[after] == u'>') {
                     break;
                 }
                 close = after;
@@ -213,40 +227,18 @@ template <class F> void forEachTag(const QString& html, F&& f, bool everywhere =
     }
 }
 
-/// Where `html`'s prolog ends: its leading spaces, comments and doctype.
-qsizetype prologEnd(const QString& html) {
-    const qsizetype n = html.size();
+/// Where the policy goes: after `html`'s doctype when the text starts with one (after ASCII
+/// whitespace), else at its start. A doctype ends at its first '>', as a browser ends it.
+qsizetype policyAt(const QString& html) {
     qsizetype i = 0;
-    for (;;) {
-        while (i < n && html[i].isSpace()) {
-            ++i;
-        }
-        const QStringView rest = QStringView(html).sliced(i);
-        if (rest.startsWith(u"<!--")) {
-            const qsizetype close = commentEnd(html, i);
-            if (close >= html.size()) {
-                return i;
-            }
-            i = close;
-        } else if (rest.startsWith(u"<!doctype", Qt::CaseInsensitive)) {
-            qsizetype j = i + 9;
-            QChar quote;
-            while (j < n && (!quote.isNull() || html[j] != u'>')) {
-                if (quote.isNull() && (html[j] == u'"' || html[j] == u'\'')) {
-                    quote = html[j];
-                } else if (html[j] == quote) {
-                    quote = QChar();
-                }
-                ++j;
-            }
-            if (j >= n) {
-                return i;
-            }
-            i = j + 1;
-        } else {
-            return i;
-        }
+    while (i < html.size() && htmlSpace(html[i])) {
+        ++i;
     }
+    if (!QStringView(html).sliced(i).startsWith(u"<!doctype", Qt::CaseInsensitive)) {
+        return 0;
+    }
+    const qsizetype close = html.indexOf(u'>', i);
+    return close < 0 ? 0 : close + 1;
 }
 
 /// The bytes `text` takes in UTF-8.
@@ -315,45 +307,38 @@ QString withContentPolicy(const QString& html) {
     const QString meta =
         QStringLiteral("<meta http-equiv=\"Content-Security-Policy\" content=\"%1\">")
             .arg(QString::fromLatin1(kSheetContentPolicy));
-    // A refresh is a navigation the policy does not stop: its meta tags go, wherever they are
-    // (in a comment or a script's text too), so no reading of the HTML can keep one.
+    // A refresh is a navigation the policy does not stop: every meta tag that names one goes. Each
+    // "<meta" of the text is read as a tag on its own, in a comment or a script's text too, so no
+    // reading of what comes before it can keep one.
     std::vector<std::pair<qsizetype, qsizetype>> refreshes;
-    forEachTag(
-        html,
-        [&](QStringView tag, qsizetype from, qsizetype end,
-            const std::vector<Attribute>& attributes) {
-            if (tag == u"meta" && std::ranges::any_of(attributes, [&](const Attribute& a) {
-                    return a.name.compare(u"http-equiv", Qt::CaseInsensitive) == 0 &&
-                           decodeReferences(QStringView(html).sliced(a.from, a.to - a.from))
-                                   .trimmed()
-                                   .compare(u"refresh", Qt::CaseInsensitive) == 0;
-                })) {
-                refreshes.emplace_back(from, end);
+    std::vector<Attribute> attributes;
+    const qsizetype n = html.size();
+    for (qsizetype i = 0; (i = html.indexOf(u"<meta", i, Qt::CaseInsensitive)) >= 0; i += 5) {
+        const qsizetype j = i + 5;
+        if (j < n && !htmlSpace(html[j]) && html[j] != u'/' && html[j] != u'>') {
+            continue;
+        }
+        const qsizetype end = readAttributes(html, j, attributes);
+        if (std::ranges::any_of(attributes, [&](const Attribute& a) {
+                return a.name.compare(u"http-equiv", Qt::CaseInsensitive) == 0 &&
+                       decodeReferences(QStringView(html).sliced(a.from, a.to - a.from))
+                               .trimmed()
+                               .compare(u"refresh", Qt::CaseInsensitive) == 0;
+            })) {
+            if (!refreshes.empty() && i < refreshes.back().second) {
+                refreshes.back().second = std::max(refreshes.back().second, end); // nested
+            } else {
+                refreshes.emplace_back(i, end);
             }
-            return true;
-        },
-        true);
+        }
+    }
     QString out = html;
     for (auto it = refreshes.rbegin(); it != refreshes.rend(); ++it) {
         out.remove(it->first, it->second - it->first);
     }
-    // First in the head when nothing but the prolog, spaces and <html> come before it.
-    const qsizetype prolog = prologEnd(out);
-    qsizetype at = prolog;
-    qsizetype seen = prolog;
-    forEachTag(
-        out, [&](QStringView tag, qsizetype from, qsizetype end, const std::vector<Attribute>&) {
-            if (from < prolog || !QStringView(out).sliced(seen, from - seen).trimmed().isEmpty()) {
-                return false;
-            }
-            if (tag == u"head") {
-                at = end;
-                return false;
-            }
-            seen = end;
-            return tag == u"html";
-        });
-    return out.insert(at, meta);
+    // Right after the doctype, a browser makes it the head's first element, whatever head the
+    // sheet writes after it: nothing of the sheet comes before it.
+    return out.insert(policyAt(out), meta);
 }
 
 QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images) {

@@ -204,26 +204,32 @@ export default () => '<!DOCTYPE html><html><head><title>A</title>' +
                                             "content=\"%1\">")
                                  .arg(QString::fromLatin1(kSheetContentPolicy));
         expect(written &&
-                   out.contains(QStringLiteral("<head>") + meta + QStringLiteral("<title>")) &&
+                   out.startsWith(QStringLiteral("<!DOCTYPE html>") + meta +
+                                  QStringLiteral("<html><head><title>")) &&
                    out.indexOf(meta) < out.indexOf(QStringLiteral("<script")) &&
                    out.indexOf(meta) < out.indexOf(QStringLiteral("<img")),
-               "the policy is first in the head, before a script and an external image");
+               "the policy follows the doctype, before the head, a script and an external image");
         expect(withContentPolicy(QStringLiteral("<!doctype html><p>x</p>")) ==
                        QStringLiteral("<!doctype html>") + meta + QStringLiteral("<p>x</p>") &&
                    withContentPolicy(QStringLiteral("<p>x</p>")) ==
                        meta + QStringLiteral("<p>x</p>"),
-               "without a head the policy follows the doctype, or starts the sheet");
-        expect(withContentPolicy(QStringLiteral("<head data-x=\">\"><script>x</script></head>"))
-                   .startsWith(QStringLiteral("<head data-x=\">\">") + meta),
-               "the policy follows the head's whole tag, a '>' in a value included");
+               "the policy follows the doctype, or starts the sheet");
+        expect(withContentPolicy(QStringLiteral("<!DOCTYPE html PUBLIC \"><script>x</script>\">"))
+                       .startsWith(QStringLiteral("<!DOCTYPE html PUBLIC \">") + meta) &&
+                   withContentPolicy(QStringLiteral("<!--><script>x</script><!-- -->"))
+                       .startsWith(meta) &&
+                   withContentPolicy(QStringLiteral("\u00a0<!doctype html><script>x</script>"))
+                       .startsWith(meta),
+               "the policy comes before what a browser reads as content: a doctype ends at its "
+               "first '>', and a comment or a no-break space is content");
         const QString refreshed = withContentPolicy(QStringLiteral(
             "<head><meta http-equiv=\"Refresh\" content=\"0;url=https://example.invalid/\">"
             "<META HTTP-EQUIV=refresh content=1></head><p>meta http-equiv=refresh</p>"
             "<!--><meta http-equiv=refresh content=2>"
-            "<script>'<meta http-equiv=refresh content=3>'</script>"));
-        expect(refreshed == QStringLiteral("<head>") + meta +
-                                QStringLiteral("</head><p>meta http-equiv=refresh</p><!-->"
-                                               "<script>''</script>"),
+            "<script>'<meta http-equiv=refresh content=3>'</script>"
+            "<!-- <a title=\"--><meta http-equiv=refresh content=4>"));
+        expect(refreshed == meta + QStringLiteral("<head></head><p>meta http-equiv=refresh</p><!-->"
+                                                  "<script>''</script><!-- <a title=\"-->"),
                "a refresh is taken out, after a comment closed at once and in a script too; "
                "text that reads like one is kept");
     }

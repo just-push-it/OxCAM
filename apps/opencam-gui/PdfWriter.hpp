@@ -44,8 +44,8 @@ QString withDataUrls(const QString& html, const std::vector<HtmlImage>& images);
 inline constexpr const char* kSheetContentPolicy =
     "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
 /// `html` as a standalone sheet: without meta refresh tags, and with a Content-Security-Policy
-/// meta tag of kSheetContentPolicy first in its <head> when it starts with one (after a doctype,
-/// comments and <html>), else after its doctype and leading comments, else at its start.
+/// meta tag of kSheetContentPolicy right after its doctype when it starts with one, else at its
+/// start. A browser makes that tag the first element of the head, before anything of the sheet.
 QString withContentPolicy(const QString& html);
 
 } // namespace ocam::gui
