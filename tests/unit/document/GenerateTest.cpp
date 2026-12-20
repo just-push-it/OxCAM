@@ -194,7 +194,7 @@ TEST_CASE("a face mill with a lead angle is laid out by its theoretical corner",
     // DL-0111: the corner where its bottom and its leaning edge meet is at its diameter, so
     // every operation lays it out as a sharp-cornered end mill of that diameter.
     using namespace fixtures::block_pocket;
-    tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::FaceMill, 1, 4.0);
+    tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::FaceMill, 1, 20.0);
     REQUIRE(mill.mill.taperAngle > 0.0);
     REQUIRE(mill.validate().empty());
     tooling::Tool flat =
@@ -1619,18 +1619,6 @@ TEST_CASE("3D operations keep to their machining boundary", "[document][generate
         }
         CHECK(lowest < kHeight - kPocketDepth + 1.0); // it roughed the pocket
     }
-    SECTION("roughing outside the boundary keeps the tool out of it") {
-        const auto tp = rough(
-            Json{{"boundary", "box"}, {"boundary_side", "outside"}, {"boundary_offset", -20.0}});
-        const auto points = below(tp);
-        REQUIRE(points.size() > 100);
-        for (const Vec3& q : points) {
-            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
-            // Tool outside: its edge stays out of x 20..80, y 20..40.
-            CHECK((q.x() <= 20.0 - r + 1e-3 || q.x() >= 80.0 + r - 1e-3 ||
-                   q.y() <= 20.0 - r + 1e-3 || q.y() >= 40.0 + r - 1e-3));
-        }
-    }
     SECTION("the silhouette of a block is its outline") {
         // Centred on the boundary: the tool's centre never leaves the part's outline.
         const auto tp = rough(Json{{"boundary", "silhouette"}, {"boundary_tool", "center"}});
@@ -1661,15 +1649,18 @@ TEST_CASE("3D operations keep to their machining boundary", "[document][generate
             }
             return z;
         };
-        // Outside the pocket and a margin round it: the top face only, the tool out of it.
+        // The box 20 mm in from each side, x 20..80, y 20..40: the top face either side of the
+        // pocket and the pocket's floor, the tool's centre within it.
         const auto tp = f.generate(f.addOperation(
             "flat3d", {},
-            Json{{"boundary", "box"}, {"boundary_side", "outside"}, {"boundary_offset", -20.0}}));
-        CHECK(levels(tp) == std::set<double>{-1.0});
+            Json{{"boundary", "box"}, {"boundary_tool", "center"}, {"boundary_offset", -20.0}}));
+        CHECK(levels(tp) == std::set<double>{-1.0 - kPocketDepth, -1.0});
         for (const Vec3& q : below(tp)) {
             INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
-            CHECK((q.x() <= 20.0 - r + 1e-3 || q.x() >= 80.0 + r - 1e-3 ||
-                   q.y() <= 20.0 - r + 1e-3 || q.y() >= 40.0 + r - 1e-3));
+            CHECK(q.x() >= 20.0 - 1e-3);
+            CHECK(q.x() <= 80.0 + 1e-3);
+            CHECK(q.y() >= 20.0 - 1e-3);
+            CHECK(q.y() <= 40.0 + 1e-3);
         }
     }
 }
@@ -1754,14 +1745,6 @@ TEST_CASE("a machining boundary of the stock's box", "[document][generate][bound
         CHECK(b.min.y() >= -grown);
         CHECK(b.max.x() <= kLength + grown);
         CHECK(b.max.y() <= kWidth + grown);
-    }
-    SECTION("machining outside it cuts nothing: all of the stock is inside") {
-        const auto tp =
-            f.generate(rough(Json{{"boundary", "stock_box"}, {"boundary_side", "outside"}}));
-        CHECK(below(tp).empty());
-        for (const toolpath::Move& m : tp.moves) {
-            CHECK(m.feedClass != toolpath::FeedClass::Cut);
-        }
     }
     SECTION("round stock: its box, not its outline") {
         // A bar of 140 mm along Z, its top 1 mm over the part's.
@@ -3110,8 +3093,8 @@ TEST_CASE("turning at a constant rpm turns at the operation's Spindle speed, exa
             "Spindle speed", [&](Project& p) { p.findOperation(opId)->parameters.update(values); });
     };
     set(Json{{"css", false}});
-    CHECK_THROWS_WITH(generate(), ContainsSubstring("Spindle speed (rpm) is 0") &&
-                                      ContainsSubstring("Cutting tab"));
+    CHECK_THROWS_WITH(generate(),
+                      ContainsSubstring("Spindle speed is 0") && ContainsSubstring("Cutting tab"));
     set(Json{{"spindle_rpm", 1234}, {"max_rpm", 500}});
     const toolpath::Toolpath tp = generate();
     CHECK_THAT(tp.spindleSpeed * 60.0, WithinRel(1234.0, 1e-12));

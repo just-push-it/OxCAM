@@ -202,3 +202,35 @@ flutes may touch the part. A straight 6 mm shank on a 6 mm cutter with 15 mm flu
 Tests whose tools had flutes shorter than the depth they cut (checks of contour and rest-machining
 geometry) now use flutes long enough; one chamfer of a plate's bottom outline, impossible from
 above, turns Shank / neck off.
+
+## Amendment: nothing left to cut is an error (2026-12-19)
+
+Issues #402 and #403, found in 0.5.0 testing; the rule is ADR-0013's point 4. Trimming says
+nothing (#176), but it could leave an operation that does nothing and report it ok: a drill or tap
+operation whose every hole was deeper than the tool reaches came out as rapids, with no cycle.
+
+- **Some left out is silent.** Holes out of the shank's or holder's reach are left out without a
+  word, as holes under a clamp or a vise jaw are (DL-0034), and so are trimmed stretches of a cut,
+  as long as something is left to cut. If 10 holes are selected and 5 are left out, the other 5
+  are drilled and nothing is said.
+- **All left out is an error, naming the cause.** An operation that cut before the trim (a feed
+  move at the cutting feed, or a drilling cycle: `strategies::cutsMaterial`) and cuts nothing
+  after it is refused, for every strategy, drilling included: "Avoid / trim left nothing to cut:
+  the shank would touch the part" (the solid of the tool in the way, "the workholding" for the
+  fixtures). Entries, leads and links alone are not a cut. Each field's trim is checked on its own,
+  so the message names the field that emptied it. The message comes from
+  `strategies::trimRefusal`; `checkCollisions` throws it as Fail's are thrown.
+- **No re-entry on a lead-out.** A trimmed cut was entered again wherever the path came free. A
+  contour beside a wall deeper than the tool reaches came free only on its lead-out, a few
+  millimetres off the wall, and was ramped back into it from the feed height at the ramp angle,
+  back and forth over those millimetres down to the full depth: thousands of moves piled at one
+  spot (6183 on the test bracket). A lead-out whose cut was left out is now left out too
+  (`avoidObstacles`). A contour cut in levels keeps the levels the tool reaches, all the way
+  round, and leaves the rest without a word; one cut in a single level the tool cannot reach is
+  refused as above.
+
+**Tests:** `test_strategies` "avoidance: a contour deeper than the flutes is not re-entered on its
+lead-out (#403)", "avoidance: holes deeper than the tool reaches are left out, all of them refused
+(#402)"; `test_document` "avoid / trim leaves out holes the drill cannot reach, and refuses when
+all are (#402)", "avoid / trim cuts a contour down to the tool's reach, or refuses it (#403)" (tag
+`[reach]`).

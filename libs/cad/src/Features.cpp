@@ -15,7 +15,9 @@
 #include <TopoDS_Face.hxx>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <optional>
+#include <utility>
 
 namespace ocam::cad {
 namespace {
@@ -81,15 +83,70 @@ struct CylinderGroup {
     double radius; // [mm]
     double lo, hi; // extent along axis
     std::vector<int> faces;
+    // Angles the faces cover around the axis: [start, start + length] [rad], from a reference
+    // direction common to the group (counter-clockwise about `axis`).
+    std::vector<std::pair<double, double>> arcs;
 };
 
+// How far round the axis a group's faces go [rad], overlaps counted once.
+double coveredAngle(const std::vector<std::pair<double, double>>& arcs) {
+    constexpr double kTwoPi = 2.0 * std::numbers::pi;
+    std::vector<std::pair<double, double>> spans; // [from, to] within [0, 2 pi]
+    for (const auto& [start, length] : arcs) {
+        const double from = start - kTwoPi * std::floor(start / kTwoPi);
+        const double to = from + std::min(length, kTwoPi);
+        if (to <= kTwoPi) {
+            spans.emplace_back(from, to);
+        } else {
+            spans.emplace_back(from, kTwoPi);
+            spans.emplace_back(0.0, to - kTwoPi);
+        }
+    }
+    std::sort(spans.begin(), spans.end());
+    double covered = 0.0;
+    double reached = 0.0;
+    for (const auto& [from, to] : spans) {
+        if (to > reached) {
+            covered += to - std::max(from, reached);
+            reached = to;
+        }
+    }
+    return covered;
+}
+
+// The arc a cylindrical face covers around `axis`, from its U bounds (U is the angle round the
+// cylinder), as [start, length] measured from `ref1` towards `ref2` (= axis x ref1).
+std::pair<double, double> faceArc(const TopoDS_Face& face, const gp_Cylinder& cyl, const Vec3& axis,
+                                  const Vec3& ref1, const Vec3& ref2) {
+    double u0 = 0, u1 = 0, v0 = 0, v1 = 0;
+    BRepTools::UVBounds(face, u0, u1, v0, v1);
+    const Vec3 x = toVec(cyl.Position().XDirection());
+    const Vec3 y = toVec(cyl.Position().YDirection());
+    const auto angleAt = [&](double u) {
+        const Vec3 d = std::cos(u) * x + std::sin(u) * y;
+        return std::atan2(d.dot(ref2), d.dot(ref1));
+    };
+    // U runs counter-clockwise about `axis` when x, y and `axis` are right-handed.
+    const bool forward = x.cross(y).dot(axis) > 0.0;
+    return {forward ? angleAt(u0) : angleAt(u1), u1 - u0};
+}
+
+// Half way round, less a margin for the faces' bounds.
+constexpr double kMinCovered = std::numbers::pi - 1e-3;
+
 /// Cylinders parallel to `axis`, grouped by axis line and radius: concave ones (holes) or convex
-/// ones (bosses).
+/// ones (bosses). With `whole`, a group must go at least half way round its axis: a fillet in a
+/// corner (a pocket's, or a part's outside edge) covers 180 degrees less the corner's angle,
+/// never half, so it is not a hole or a boss. A half cylinder (a slot's end, a half hole at a
+/// part's edge) still is one.
 std::vector<CylinderGroup> cylinderGroups(const ShapeIndexMap& faces, const Vec3& axis, bool convex,
-                                          double cosTol, double lin) {
+                                          double cosTol, double lin, bool whole = true) {
     auto projectLine = [&](const Vec3& p) {
         return Vec3(p - p.dot(axis) * axis);
     };
+    const Vec3 seed = std::abs(axis.x()) < 0.9 ? Vec3(Vec3::UnitX()) : Vec3(Vec3::UnitY());
+    const Vec3 ref1 = projectLine(seed).normalized();
+    const Vec3 ref2 = axis.cross(ref1);
     std::vector<CylinderGroup> groups;
     for (int i = 1; i <= faces.Extent(); ++i) {
         const TopoDS_Face& face = TopoDS::Face(faces(i));
@@ -116,19 +173,87 @@ std::vector<CylinderGroup> cylinderGroups(const ShapeIndexMap& faces, const Vec3
         const Vec3 center = projectLine(loc);
         const AxialExtent ext = axialExtent(face, surf, center, axis);
         const double radius = cyl.Radius();
+        const std::pair<double, double> arc = faceArc(face, cyl, axis, ref1, ref2);
 
         auto it = std::find_if(groups.begin(), groups.end(), [&](const CylinderGroup& g) {
             return (g.center - center).norm() <= lin && std::abs(g.radius - radius) <= lin;
         });
         if (it == groups.end()) {
-            groups.push_back({center, radius, ext.lo, ext.hi, {i}});
+            groups.push_back({center, radius, ext.lo, ext.hi, {i}, {arc}});
         } else {
             it->lo = std::min(it->lo, ext.lo);
             it->hi = std::max(it->hi, ext.hi);
             it->faces.push_back(i);
+            it->arcs.push_back(arc);
         }
     }
+    if (whole) {
+        std::erase_if(groups,
+                      [](const CylinderGroup& g) { return coveredAngle(g.arcs) < kMinCovered; });
+    }
     return groups;
+}
+
+struct Closure {
+    HoleBottom kind = HoleBottom::Through;
+    double tipAngle = 0;
+};
+
+/// What closes a group of cylinders at one end (`endT` along `axis`): a coaxial cone ending in a
+/// point (a drill point), a planar face across it inside its circle, or nothing (Through).
+Closure closureAt(const ShapeIndexMap& faces, const Vec3& axis, double cosTol, double lin,
+                  const CylinderGroup& g, double endT, bool atHighEnd) {
+    auto projectLine = [&](const Vec3& p) {
+        return Vec3(p - p.dot(axis) * axis);
+    };
+    // Direction pointing from this end back into the hole.
+    const Vec3 intoHole = atHighEnd ? Vec3(-axis) : axis;
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        const TopoDS_Face& face = TopoDS::Face(faces(i));
+        BRepAdaptor_Surface surf(face, true);
+        if (surf.GetType() == GeomAbs_Cone) {
+            const gp_Cone cone = surf.Cone();
+            const Vec3 dir = toVec(cone.Axis().Direction());
+            if (std::abs(dir.dot(axis)) < cosTol ||
+                (projectLine(toVec(cone.Axis().Location())) - g.center).norm() > lin) {
+                continue;
+            }
+            const AxialExtent e = axialExtent(face, surf, g.center, axis);
+            // Wide end meets the cylinder at endT; narrow end is a point beyond it.
+            const bool meetsLow = !atHighEnd && std::abs(e.hi - endT) <= lin &&
+                                  std::abs(e.radiusAtHi - g.radius) <= lin && e.radiusAtLo <= lin;
+            const bool meetsHigh = atHighEnd && std::abs(e.lo - endT) <= lin &&
+                                   std::abs(e.radiusAtLo - g.radius) <= lin && e.radiusAtHi <= lin;
+            if (meetsLow || meetsHigh) {
+                return {HoleBottom::Cone, 2.0 * std::abs(cone.SemiAngle())};
+            }
+        } else if (surf.GetType() == GeomAbs_Plane) {
+            const auto pn = midPointAndNormal(face, surf);
+            if (!pn || pn->second.dot(intoHole) < cosTol) {
+                continue;
+            }
+            const AxialExtent e = axialExtent(face, surf, g.center, axis);
+            if (std::abs(e.lo - endT) > lin || std::abs(e.hi - endT) > lin) {
+                continue;
+            }
+            // The face must fit inside the hole's circle, which rules out faces that continue
+            // outward (such as the top face around a hole). The UV bounds of a face are its
+            // bounding square in the plane, whose corners reach r*sqrt(2) for a disc of
+            // radius r centred on the axis.
+            double maxR = 0;
+            double u0 = 0, u1 = 0, v0 = 0, v1 = 0;
+            BRepTools::UVBounds(face, u0, u1, v0, v1);
+            for (double u : {u0, u1}) {
+                for (double v : {v0, v1}) {
+                    maxR = std::max(maxR, (projectLine(toVec(surf.Value(u, v))) - g.center).norm());
+                }
+            }
+            if (maxR <= g.radius * std::sqrt(2.0) + lin) {
+                return {HoleBottom::Flat, 0.0};
+            }
+        }
+    }
+    return {};
 }
 
 } // namespace
@@ -141,76 +266,14 @@ std::vector<Hole> findHoles(const Model& model, const Vec3& axisIn, const Tolera
     ShapeIndexMap faces;
     TopExp::MapShapes(model.impl().shape, TopAbs_FACE, faces);
 
-    auto projectLine = [&](const Vec3& p) {
-        return Vec3(p - p.dot(axis) * axis);
-    };
-
     // 1. Concave cylinders parallel to the axis, grouped by axis line and radius.
     const std::vector<CylinderGroup> groups = cylinderGroups(faces, axis, false, cosTol, lin);
 
     // 2. For each group, look for a bottom closing either end.
-    struct Closure {
-        HoleBottom kind = HoleBottom::Through;
-        double tipAngle = 0;
-    };
-    auto closureAt = [&](const CylinderGroup& g, double endT, bool atHighEnd) -> Closure {
-        // Direction pointing from this end back into the hole.
-        const Vec3 intoHole = atHighEnd ? Vec3(-axis) : axis;
-        for (int i = 1; i <= faces.Extent(); ++i) {
-            const TopoDS_Face& face = TopoDS::Face(faces(i));
-            BRepAdaptor_Surface surf(face, true);
-            if (surf.GetType() == GeomAbs_Cone) {
-                const gp_Cone cone = surf.Cone();
-                const Vec3 dir = toVec(cone.Axis().Direction());
-                if (std::abs(dir.dot(axis)) < cosTol ||
-                    (projectLine(toVec(cone.Axis().Location())) - g.center).norm() > lin) {
-                    continue;
-                }
-                const AxialExtent e = axialExtent(face, surf, g.center, axis);
-                // Wide end meets the cylinder at endT; narrow end is a point beyond it.
-                const bool meetsLow = !atHighEnd && std::abs(e.hi - endT) <= lin &&
-                                      std::abs(e.radiusAtHi - g.radius) <= lin &&
-                                      e.radiusAtLo <= lin;
-                const bool meetsHigh = atHighEnd && std::abs(e.lo - endT) <= lin &&
-                                       std::abs(e.radiusAtLo - g.radius) <= lin &&
-                                       e.radiusAtHi <= lin;
-                if (meetsLow || meetsHigh) {
-                    return {HoleBottom::Cone, 2.0 * std::abs(cone.SemiAngle())};
-                }
-            } else if (surf.GetType() == GeomAbs_Plane) {
-                const auto pn = midPointAndNormal(face, surf);
-                if (!pn || pn->second.dot(intoHole) < cosTol) {
-                    continue;
-                }
-                const AxialExtent e = axialExtent(face, surf, g.center, axis);
-                if (std::abs(e.lo - endT) > lin || std::abs(e.hi - endT) > lin) {
-                    continue;
-                }
-                // The face must fit inside the hole's circle, which rules out faces that continue
-                // outward (such as the top face around a hole). The UV bounds of a face are its
-                // bounding square in the plane, whose corners reach r*sqrt(2) for a disc of
-                // radius r centred on the axis.
-                double maxR = 0;
-                double u0 = 0, u1 = 0, v0 = 0, v1 = 0;
-                BRepTools::UVBounds(face, u0, u1, v0, v1);
-                for (double u : {u0, u1}) {
-                    for (double v : {v0, v1}) {
-                        maxR = std::max(maxR,
-                                        (projectLine(toVec(surf.Value(u, v))) - g.center).norm());
-                    }
-                }
-                if (maxR <= g.radius * std::sqrt(2.0) + lin) {
-                    return {HoleBottom::Flat, 0.0};
-                }
-            }
-        }
-        return {};
-    };
-
     std::vector<Hole> holes;
     for (const auto& g : groups) {
-        const Closure low = closureAt(g, g.lo, false);
-        const Closure high = closureAt(g, g.hi, true);
+        const Closure low = closureAt(faces, axis, cosTol, lin, g, g.lo, false);
+        const Closure high = closureAt(faces, axis, cosTol, lin, g, g.hi, true);
         if (low.kind != HoleBottom::Through && high.kind != HoleBottom::Through) {
             continue; // closed at both ends: an internal void, not a machinable hole
         }
@@ -237,6 +300,38 @@ std::vector<Hole> findHoles(const Model& model, const Vec3& axisIn, const Tolera
                std::tie(b.entry.x(), b.entry.y(), b.entry.z());
     });
     return holes;
+}
+
+std::optional<Hole> partialHole(const Model& model, int faceIndex, const Vec3& axisIn,
+                                const Tolerance& tol) {
+    const Vec3 axis = axisIn.normalized();
+    ShapeIndexMap faces;
+    TopExp::MapShapes(model.impl().shape, TopAbs_FACE, faces);
+    const double cosTol = std::cos(tol.angular);
+    const double lin = std::max(tol.linear, 1e-5);
+    for (const CylinderGroup& g : cylinderGroups(faces, axis, false, cosTol, lin, false)) {
+        if (std::find(g.faces.begin(), g.faces.end(), faceIndex) == g.faces.end()) {
+            continue;
+        }
+        if (coveredAngle(g.arcs) >= kMinCovered) {
+            return std::nullopt; // a hole of findHoles
+        }
+        // Entered from its end along +axis: not when something closes that end (a notch open
+        // underneath, or a void closed at both ends).
+        if (closureAt(faces, axis, cosTol, lin, g, g.hi, true).kind != HoleBottom::Through) {
+            return std::nullopt;
+        }
+        Hole h;
+        h.entry = g.center + g.hi * axis;
+        h.direction = -axis;
+        h.diameter = 2.0 * g.radius;
+        h.depth = g.hi - g.lo;
+        h.bottom = HoleBottom::Flat;
+        h.faces = g.faces;
+        h.partial = true;
+        return h;
+    }
+    return std::nullopt;
 }
 
 std::vector<Boss> findBosses(const Model& model, const Vec3& axisIn, const Tolerance& tol) {

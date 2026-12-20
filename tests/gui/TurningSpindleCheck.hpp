@@ -13,7 +13,7 @@ class MainWindow;
 /// --turning-spindle-test (#266), on a project with turning operations (and optionally others,
 /// such as live-tool milling on a lathe). Every operation is selected in turn:
 /// - a turning operation's Cutting tab has, in this order, Cutting speed, Constant surface speed,
-///   Spindle limit (rpm), Spindle speed (a text, with the limit and where it applies) and Feed
+///   Spindle limit, Spindle speed (a text, with the limit and where it applies) and Feed
 ///   per revolution; the Settings tab has neither field;
 /// - any other operation shows neither field (a live tool's speed is its own);
 /// - on the first turning operation: the Constant surface speed box sets the saved value and the

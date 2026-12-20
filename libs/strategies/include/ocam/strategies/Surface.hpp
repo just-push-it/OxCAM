@@ -55,6 +55,13 @@ private:
     double tanHalf_ = 1.0;   ///< Cone: tan(half point angle).
 };
 
+/// Where the tool touches the part at one position (DL-0129).
+struct ToolContact {
+    double tip = 0.0;          ///< The tool's tip height, as DropCutter::drop.
+    Vec3 point = Vec3::Zero(); ///< The point of the part it touches; none: under the axis.
+    bool touches = false;      ///< False where the tool rests on the floor.
+};
+
 /// Drop-cutter: the lowest tip height at an XY position where the tool touches no triangle of
 /// the mesh. Exact for each triangle (vertices, the facet plane and edges); thread-safe.
 class DropCutter {
@@ -66,6 +73,9 @@ public:
 
     /// max(floor, highest contact) for the tool axis at `xy`.
     double drop(const Vec2& xy, double floor) const;
+    /// drop() and where the tool touches: of the contacts as high as the highest, the one
+    /// nearest the axis (a flat bottom on a flat touches it all over: under the axis).
+    ToolContact contact(const Vec2& xy, double floor) const;
     const Cutter& cutter() const noexcept;
     const geom3d::Aabb3& bounds() const noexcept;
 
@@ -117,6 +127,10 @@ struct ParallelParams {
     /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
     /// shallow finishing.)
     geom2d::Regions machiningBoundary;
+    /// Use contact point (DL-0129): only the tool positions whose contact with the part lies in
+    /// these regions (the machining boundary moved by its offset) are cut, and the links along
+    /// the surface keep to them as well. Empty: off.
+    geom2d::Regions contactBoundary;
     /// On to the passes where they start from above and off them before a retract (DL-0094).
     FinishLeads leads;
 };
@@ -140,6 +154,10 @@ struct WaterlineParams {
     /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
     /// shallow finishing.)
     geom2d::Regions machiningBoundary;
+    /// Use contact point (DL-0129): only the tool positions whose contact with the part lies in
+    /// these regions (the machining boundary moved by its offset) are cut, and the links along
+    /// the surface keep to them as well. Empty: off.
+    geom2d::Regions contactBoundary;
     FinishLeads leads; ///< On to and off each loop (DL-0094).
 };
 
@@ -164,6 +182,10 @@ struct ContourFinishParams {
     /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
     /// shallow finishing.)
     geom2d::Regions machiningBoundary;
+    /// Use contact point (DL-0129): only the tool positions whose contact with the part lies in
+    /// these regions (the machining boundary moved by its offset) are cut, and the links along
+    /// the surface keep to them as well. Empty: off.
+    geom2d::Regions contactBoundary;
     /// On to the loops entered from above and off them before a retract (DL-0094).
     FinishLeads leads;
 };
@@ -322,6 +344,10 @@ struct PencilParams {
     /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
     /// shallow finishing.)
     geom2d::Regions machiningBoundary;
+    /// Use contact point (DL-0129): only the tool positions whose contact with the part lies in
+    /// these regions (the machining boundary moved by its offset) are cut, and the links along
+    /// the surface keep to them as well. Empty: off.
+    geom2d::Regions contactBoundary;
     /// On to the passes entered from above and off them before a retract (DL-0094).
     FinishLeads leads;
 };
@@ -371,6 +397,10 @@ struct SteepShallowParams {
     /// keep inside it. Empty: none. (`boundary` may be less: rest areas, or a zone of steep and
     /// shallow finishing.)
     geom2d::Regions machiningBoundary;
+    /// Use contact point (DL-0129): only the tool positions whose contact with the part lies in
+    /// these regions (the machining boundary moved by its offset) are cut, and the links along
+    /// the surface keep to them as well. Empty: off.
+    geom2d::Regions contactBoundary;
     FinishLeads leads; ///< Of both kinds of passes (DL-0094).
 };
 

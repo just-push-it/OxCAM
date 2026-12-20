@@ -14,7 +14,12 @@
 #include <ocam/toolpath/PathBuilder.hpp>
 
 #include <functional>
+#include <optional>
 #include <vector>
+
+namespace ocam::strategies {
+class DropCutter;
+}
 
 namespace ocam::strategies::detail {
 
@@ -96,6 +101,71 @@ std::pair<Vec2, double> passDirection(const std::vector<Vec3>& pass, bool atEnd)
 /// Inside the regions, or within `tol` of their edge.
 bool withinRegions(const geom2d::Regions& regions, const Vec2& p, double tol);
 
+/// Whether paths in plan keep inside a machining boundary, within `tolerance` of its edge: the
+/// whole path, clipped to the boundary grown by the tolerance, comes back as one piece from end
+/// to end, so it crosses no gap between two regions however narrow. An empty boundary keeps
+/// every path.
+class BoundaryKeeper {
+public:
+    BoundaryKeeper() = default;
+    BoundaryKeeper(const geom2d::Regions& boundary, double tolerance);
+
+    bool keeps(const std::vector<Vec2>& path) const;
+    bool keeps(const Vec2& from, const Vec2& to) const {
+        return keeps(std::vector<Vec2>{from, to});
+    }
+    bool empty() const noexcept { return grown_.empty(); }
+
+private:
+    geom2d::Regions grown_;
+    double tolerance_ = 0.0;
+};
+
+/// Use contact point (DL-0129): whether the point where the tool touches the part, at a tool
+/// position, lies in a region (the machining boundary moved by its offset, within `tolerance`
+/// of its edge), and the stretches of a pass where it does. Where the tool touches nothing, its
+/// axis stands for the contact. Default-constructed: every position keeps.
+class ContactKeeper {
+public:
+    ContactKeeper() = default;
+    /// `region` empty: every position keeps. `step`: the spacing of the positions checked
+    /// along a pass or a link.
+    ContactKeeper(const DropCutter& dc, const geom2d::Regions& region, double floor,
+                  double tolerance, double step);
+
+    bool active() const noexcept { return dc_ != nullptr; }
+    /// The same keeper for passes at one level (waterline, 3D contour): with the tip at
+    /// `level`, a tool that would drop lower is held there by the part beside it (a wall), and
+    /// touches that.
+    ContactKeeper atLevel(double level) const {
+        ContactKeeper k = *this;
+        k.level_ = level;
+        return k;
+    }
+    /// Where the tool touches the part at `xy`, in plan (no contact: the axis).
+    Vec2 contactAt(const Vec2& xy) const;
+    /// The tool's contact at `xy`.
+    bool keeps(const Vec2& xy) const;
+    /// Every position along the straight line, `step` apart.
+    bool keeps(const Vec2& from, const Vec2& to) const;
+    /// The stretches of `path` (closed: a loop, its last point joined to its first) whose
+    /// positions keep, in its direction, each end where its contact meets the region's edge
+    /// (to the tolerance). Keeps the path's own points and adds only those ends. `whole` (if
+    /// given) is set when all of it keeps: the result is then the path itself.
+    std::vector<std::vector<Vec3>> pieces(const std::vector<Vec3>& path, bool closed,
+                                          bool* whole = nullptr) const;
+    /// The same for a path in plan: open pieces, or the path itself when all of it keeps.
+    std::vector<geom2d::Polyline> pieces(const geom2d::Polyline& path) const;
+
+private:
+    const DropCutter* dc_ = nullptr;
+    const geom2d::Regions* region_ = nullptr;
+    double floor_ = 0.0;
+    double tolerance_ = 0.0;
+    double step_ = 0.0;
+    std::optional<double> level_;
+};
+
 /// Unit tangents where a polyline starts and ends (closed: along the segment back to the start),
 /// on its first and last segments that have a length.
 Vec2 startTangentOf(const geom2d::Polyline& path);
@@ -144,7 +214,7 @@ private:
     FinishLeadSizes sizes_;
     const geom2d::Regions* boundary_ = nullptr;
     double boundaryTolerance_ = 0.0;
-    geom2d::Regions grownBoundary_; ///< The boundary grown by its tolerance.
+    BoundaryKeeper keeper_;
     bool removedForBoundary_ = false;
     std::function<double(const Vec2&)> tipAt_;
     double slack_;

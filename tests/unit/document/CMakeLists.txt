@@ -3,6 +3,7 @@
 
 ocam_add_test(document
     SOURCES
+        AvoidReachDocTest.cpp
         AxialLimitsTest.cpp
         BoundaryContainmentTest.cpp
         BackEdgeDocTest.cpp
@@ -10,11 +11,14 @@ ocam_add_test(document
         CentroidPostTest.cpp
         CollisionTest.cpp
         CommandsTest.cpp
+        CornerHolesTest.cpp
         DocumentTest.cpp
         EditsTest.cpp
         ItemCommandsTest.cpp
         FixturePostTest.cpp
+        FloorFacingTest.cpp
         FormulaDocTest.cpp
+        FormulaNoToolTest.cpp
         FormulaPlacesTest.cpp
         FormulaScopesTest.cpp
         ProjectVariablesTest.cpp
@@ -41,12 +45,14 @@ ocam_add_test(document
         LiveMillTest.cpp
         LatheStockTest.cpp
         LatheThreadMillTest.cpp
+        SetupSheetTest.cpp
         SimulateTest.cpp
         SketchTest.cpp
         SwarfTest.cpp
         SmoothStockBench.cpp
         StockDependentTest.cpp
         StockResumeBench.cpp
+        ToolDiameterTest.cpp
         TransferTest.cpp
         TurningBench.cpp
         WcsChangeTest.cpp

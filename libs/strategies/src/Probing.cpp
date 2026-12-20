@@ -68,15 +68,20 @@ std::vector<std::pair<std::string, std::string>> axes() {
 
 /// The parameters every cycle has: its moves' feeds and distances, and what it sets.
 void addCommon(std::vector<ParamDef>& params, bool check) {
-    params.push_back(
+    // The feeds on the Cutting tab, with the probe (#372).
+    ParamDef fast =
         number("fast_feed", "Positioning feed", ParamKind::Feed, 1000.0, 0.0, 1e5,
                "Feed of the protected moves that take the probe to each touch and back, below the "
                "retract height: the control stops them if the stylus touches anything. Check it "
-               "against your probe's data"));
-    params.push_back(number(
+               "against your probe's data");
+    fast.place = ParamPlace::Cutting;
+    params.push_back(fast);
+    ParamDef measure = number(
         "measure_feed", "Measuring feed", ParamKind::Feed, 100.0, 0.0, 1e5,
         "Feed of the moves that touch the surface and measure it; the probe is calibrated at a "
-        "feed, so use that one"));
+        "feed, so use that one");
+    measure.place = ParamPlace::Cutting;
+    params.push_back(measure);
     params.push_back(length("approach", "Approach distance", 5.0, 0.1, 100.0,
                             "How far from the surface each measuring move starts"));
     params.push_back(length("overtravel", "Overtravel", 5.0, 0.1, 100.0,

@@ -58,7 +58,7 @@ Top defaults to the top of the stock, Bottom to the floor you selected.
 | **Direction** | Climb | Climb or conventional. |
 | **Rest machining** | Off | Cut only the material the setup's earlier operations left, found on the simulated stock. |
 | **Rest detection resolution** | 0 (from the stock size) | Shown with rest machining. Smaller finds thinner rest and takes longer. |
-| **Ignore rest thinner than** | 0.02 | Shown with rest machining. |
+| **Thinnest rest** | 0.02 | Shown with rest machining. |
 | **Smoothing (arcs)** | On | Arcs and long lines within the **Smoothing tolerance** (0.005). |
 
 On the Heights tab, **Entry gap** (1 mm) is how far above the material each helix or ramp
@@ -223,7 +223,7 @@ thread runs from each hole's top down to the Bottom height (by default each hole
 | **Thread depth (radial)** | 0 | Depth of the thread form. 0: 0.5413 × pitch internal, 0.6134 × pitch external. |
 | **Hand** | Right hand | Right- or left-hand thread. |
 | **Direction** | Climb | With the hand, sets which way the tool goes around and whether it climbs up or down. |
-| **Tool** | Single point | **Single point**: one turn per pitch over the thread's length. **Multi-form**: one turn for the whole length. |
+| **Tool form** | Single point | **Single point**: one turn per pitch over the thread's length. **Multi-form**: one turn for the whole length. |
 | **Radial passes** | 1 | Equal steps into the thread depth, the last at full depth. |
 | **Spring pass** | Off | Repeats the last pass at full depth. |
 | **Lead radius** | 0.5 × D | External only: the arc on to the thread from outside the major diameter. Must be larger than the thread depth. |
@@ -251,7 +251,7 @@ neck. Select the holes on the Geometry tab; a hole that is not a through hole is
 | **Counterbore diameter** | 0 | With a counterbore. The counterbore's diameter. Must be set, larger than the hole. |
 | **Chamfer width** | 0.5 | With a chamfer. Across the far side, from the hole's edge. |
 | **Chamfer angle** | 45° | With a chamfer. From the hole's axis, 1° to 89°. |
-| **Clearance below the far side** | 2 | How far below the far side the head goes before it moves out or starts turning. |
+| **Clearance below** | 2 | How far below the far side the head goes before it moves out or starts turning. |
 | **Helix pitch** | 1 | With a counterbore. Rise per turn around it. |
 | **Direction** | Climb | The way the tool goes around: climb or conventional. |
 

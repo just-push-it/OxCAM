@@ -8,6 +8,7 @@
 #include "ProjectTree.hpp"
 #include "PropertyPanel.hpp"
 #include "SnippetLibrary.hpp"
+#include "SnippetLibraryDialog.hpp"
 #include "probes/Probes.hpp"
 
 #include <ocam/document/PostSetup.hpp>
@@ -17,9 +18,12 @@
 
 #include <QAction>
 #include <QCoreApplication>
+#include <QDockWidget>
 #include <QEvent>
 #include <QEventLoop>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
@@ -208,6 +212,80 @@ int checkInserts(MainWindow& window) {
         }
     }
     return failed;
+}
+
+int screenshotSnippets(MainWindow& window, const QString& prefix) {
+    MainWindowProbe probe(window);
+    const auto settle = [] {
+        for (int i = 0; i < 10; ++i) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+    };
+    const document::Document& d = *probe.document();
+    if (d.project().setups.empty() || d.project().setups.front().operations.empty()) {
+        std::fprintf(stderr, "needs the sample project\n");
+        return 2;
+    }
+    // A library of its own (the examples), the setting put back as in checkInserts.
+    const QString libraryKey = QStringLiteral("snippetLibraryFolder");
+    const QVariant libraryBefore = QSettings().value(libraryKey);
+    struct RestoreLibrary {
+        QString key;
+        QVariant value;
+        ~RestoreLibrary() {
+            QSettings settings;
+            if (value.isValid()) {
+                settings.setValue(key, value);
+            } else {
+                settings.remove(key);
+            }
+        }
+    } restoreLibrary{libraryKey, libraryBefore};
+    QTemporaryDir dir;
+    QSettings().setValue(libraryKey, dir.filePath(QStringLiteral("snippets")));
+    const std::optional<document::Snippet> example = SnippetLibrary::find("chip-conveyor-on");
+    if (!example) {
+        std::fprintf(stderr, "no chip-conveyor-on example in the new library\n");
+        return 3;
+    }
+    bool saved = true;
+    {
+        SnippetLibraryDialog dialog(SnippetLibraryDialog::Mode::Edit, &window);
+        dialog.setAttribute(Qt::WA_ShowWithoutActivating);
+        dialog.move(-20000, -20000); // off the screen, as --quiet-windows keeps the window
+        dialog.show();
+        settle();
+        auto* list = dialog.findChild<QListWidget*>(QStringLiteral("snippetList"));
+        for (int row = 0; list && row < list->count(); ++row) {
+            if (list->item(row)->text().startsWith(QString::fromStdString(example->name))) {
+                list->setCurrentRow(row);
+            }
+        }
+        settle();
+        saved = dialog.grab().save(prefix + QStringLiteral("_library.png")) && saved;
+        dialog.hide();
+    }
+    const Uuid setupId = d.project().setups.front().id;
+    probe.selectOperation(static_cast<int>(d.project().setups.front().operations.size()) - 1);
+    settle();
+    probe.insertSnippet(*example);
+    settle();
+    probe.selectOperationById(d.project().findSetup(setupId)->operations.back().id);
+    settle();
+    // The panel floated at a tall dock's size, off the screen, as --screenshot-properties does.
+    if (auto* dock = window.findChild<QDockWidget*>(QStringLiteral("propertiesDock"))) {
+        dock->setAttribute(Qt::WA_ShowWithoutActivating);
+        dock->setFloating(true);
+        dock->move(-20000, -20000);
+        dock->resize(360, 700);
+        settle();
+    }
+    saved = probe.propertyPanel()->grab().save(prefix + QStringLiteral("_insert.png")) && saved;
+    if (!saved) {
+        std::fprintf(stderr, "failed to save the screenshots\n");
+    }
+    return saved ? 0 : 4;
 }
 
 } // namespace ocam::gui
