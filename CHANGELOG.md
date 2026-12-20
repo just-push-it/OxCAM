@@ -16,6 +16,32 @@ the GitHub release takes its notes from it, so every release needs its section b
   at each height above its tip, so such a tool cuts only what it can take: the narrow gaps and
   corners the larger tool could not reach. A flat end mill after a bull nose still takes the
   fillet, which is real stock thicker than the operation's Thinnest rest
+- **A part that is not round turns to its whole silhouette** (#386). The turned profile of a
+  part with flats, lugs or a hex was the union of 9 sections through the spindle axis, so
+  anything standing out between them was turned away. It is now what the part sweeps as it turns
+- **A live tool goes from hole to hole round the part** (#388). On a lathe that turns the part by
+  C, the toolpath between face holes was drawn as a straight line across the part, and the
+  simulation reported it as a collision. It now goes round as C turns the part. The G-code is
+  the same
+- **A thread longer than its room warns** (#390). A turned thread that runs past the diameter
+  it is cut on, into a shoulder or the bottom of a bore, warns with the Z where it does, and the
+  simulation counts what it cuts there as a gouge
+- **Turning leaves the stock along a clear path** (#385). Finish turning ended each profile with
+  a rapid straight out, which could go through material. Inside a bore it went out through the
+  wall of a smaller hole behind it. Outside, past the part's back end, it went through the bar
+  left for parting off. A finished bore is now left along Z first. Outside, the tool feeds up the
+  face of the stock behind it until it is clear, then rapids. Roughing's profile pass ends the
+  same way. A finish pass over the whole profile, down a hole drilled past the bore, stops where
+  the bore's stock ends; with a Z range it runs to the range's Z back. The simulation now gives a
+  lathe rapid collision a depth: how deep the insert ran into material
+- **Roughing says what it cannot reach, and finishing says when it would rough** (#393).
+  Roughing warns, with the Z range and the thickness, where its tool cannot reach stock thicker
+  than its depth of cut, for example behind a collar. Finishing and grooving now work on the
+  stock the earlier operations left. Finishing warns where its pass would cut stock more than
+  1 mm thick
+- **Grooving starts each plunge at the stock** (#394). A plunge used to start at the bar's
+  diameter and feed through the air down to the turned part. It now starts just clear of the
+  stock the earlier operations left
 - **Avoid / trim refuses an operation it leaves nothing to cut** (#402, #403). A drill or tap
   operation whose every hole was deeper than the tool reaches (its shank or holder would touch
   the part) came out as rapids only, reported ok. Holes out of reach are still left out without a
@@ -82,6 +108,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   with their ramp feed as the link feed, and the sample library's presets have one. Tool library
   files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
   version 6 files open as before.
+- **A 0 Link feed is said at open and refused at once** (#412). Opening a project saved before
+  the Link feed existed lists, under "Check these operations", each 3D roughing operation whose
+  Link feed is 0. Generating one refuses at its first link at depth, not after computing the
+  whole toolpath, unless another feed at 0 comes first: that one is named once it is computed
 - **3D roughing generates much faster on parts with posts and holes** (#371). Each level's
   outline of the part carried a point every step of the sampling grid, and every area built from
   it took more, so a pocket with two posts and a hole took minutes. The outlines are now thinned
@@ -137,6 +167,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Lathe posts write no `Y0.` on a lathe without a Y axis (#387). The Fanuc, Haas, Centroid and
+  MASSO lathe posts wrote a Y word for a rounding error in Y. A real Y move on a machine without
+  a Y axis now stops the post with an error naming the machine.
+- A threading pass's retract out of its groove is no longer listed as a rapid collision (#389).
+- A lathe's bar behind the part is no longer counted as stock left on it, and a thread on a
+  milled lathe part no longer shows as a gouge along the whole bar (#391).
+- A new setup on a lathe puts its WCS origin on the spindle axis, at the part's front (#392).
+  A WCS off the axis is refused with what to change.
+- Turning inserts have formula variables (#395): `#tool_corner_radius` is the nose radius,
+  `#tool_pitch` a threading insert's pitch, and `#tool_width` a grooving or parting insert's
+  width.
 - **3D roughing no longer cuts into a post** (#370). On some parts a level's allowed tool
   positions included the keep-out around a post, so the roughing helixed into the post and cut
   most of it away, at any Largest engagement angle. The polygon library had nested that level's

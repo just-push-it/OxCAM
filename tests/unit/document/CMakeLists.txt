@@ -40,9 +40,11 @@ ocam_add_test(document
         ProjectLockTest.cpp
         ProjectTest.cpp
         RobustnessTest.cpp
+        LatheDefaultsTest.cpp
         LatheHoleTest.cpp
         LatheMachineTest.cpp
         LiveMillTest.cpp
+        LatheSimReportsTest.cpp
         LatheStockTest.cpp
         LatheThreadMillTest.cpp
         SetupSheetTest.cpp

@@ -20,6 +20,7 @@
 #include <ocam/toolpath/Toolpath.hpp>
 
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <string>
 #include <vector>
@@ -95,6 +96,25 @@ private:
     std::vector<LatheThreadCut> threads_;
     std::vector<LatheHoleCut> holes_;
 };
+
+/// What thread cuts take of an area of the lathe plane (u = z, v = radius) turned about the
+/// axis: the volume, and the deepest any of it lies inside the regions `depthIn` (signed
+/// distance, negative inside; unset: 0). Sampled on a grid of a 24th of the lead along Z, 0.01 mm
+/// across and 48 angles.
+struct ThreadBite {
+    double volume = 0.0;
+    double deepest = 0.0;
+};
+/// Cuts, and the area in which what they take counts.
+struct ThreadBiteArea {
+    std::vector<LatheThreadCut> cuts;
+    geom2d::Regions area;
+};
+/// What all of them take together: material that more than one takes counts once (#390).
+ThreadBite threadBite(const std::vector<ThreadBiteArea>& bites,
+                      const std::function<double(const Vec2&)>& depthIn = {});
+ThreadBite threadBite(const std::vector<LatheThreadCut>& cuts, const geom2d::Regions& area,
+                      const std::function<double(const Vec2&)>& depthIn = {});
 
 struct LatheSimResult {
     std::size_t movesSimulated = 0;

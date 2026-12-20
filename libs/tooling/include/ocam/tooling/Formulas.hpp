@@ -60,7 +60,10 @@ struct FormulaVariable {
 };
 
 /// The tool's variables, in `unit`: #tool_diameter, #tool_corner_radius, #tool_flutes,
-/// #tool_flute_length, #tool_length (stick-out), #tool_tip_angle, #tool_pitch.
+/// #tool_flute_length, #tool_length (stick-out), #tool_tip_angle, #tool_pitch, #tool_width. A
+/// turning tool's are its insert's (#tool_corner_radius its nose radius, #tool_pitch a threading
+/// insert's pitch, #tool_width a grooving or parting insert's width); the milling ones have no
+/// value on it.
 std::vector<FormulaVariable> toolVariables(const Tool& tool, LengthUnit unit);
 
 /// The value of the variable `name` among `variables`. Throws ocam::Error naming it when it is not

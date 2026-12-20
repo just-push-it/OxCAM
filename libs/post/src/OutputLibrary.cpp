@@ -231,7 +231,8 @@ std::optional<double> numberArgument(JSContext* ctx, JSValueConst value, const s
     return number;
 }
 
-/// Comment text the way controls accept it: plain ASCII, without ( ) ; or line breaks.
+/// Comment text the way controls accept it: plain ASCII, without ( ) ; % or line breaks. A %
+/// ends the program where a Fanuc-style control reads one in, also inside a comment.
 std::string cleanComment(std::string text, bool upper) {
     auto replaceAll = [&](std::string_view from, std::string_view to) {
         for (std::size_t pos = 0; (pos = text.find(from, pos)) != std::string::npos;
@@ -243,7 +244,7 @@ std::string cleanComment(std::string text, bool upper) {
     replaceAll("\xC3\xB8", "D");
     replaceAll("\xC2\xB0", "DEG"); // degree sign
     std::erase_if(text, [](char c) {
-        return c == '(' || c == ')' || c == ';' || c == '\n' || c == '\r' ||
+        return c == '(' || c == ')' || c == ';' || c == '%' || c == '\n' || c == '\r' ||
                static_cast<unsigned char>(c) >= 0x80;
     });
     if (upper) {

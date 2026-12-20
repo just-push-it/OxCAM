@@ -139,16 +139,21 @@ degrees and times in seconds. A formula's result is in the unit its field shows.
 
 A variable can have no value: `#tool_pitch` of an end mill, or a cutting value of an operation
 without a cutting preset. A formula that uses it cannot be worked out, and says why, for example
-`#tool_pitch has no value: the tool is not a tap or thread mill`.
+`#tool_pitch has no value: the tool is not a tap, thread mill or threading insert`.
+
+A turning tool's variables are its insert's. `#tool_corner_radius` is the nose radius,
+`#tool_pitch` a threading insert's pitch and `#tool_width` a grooving or parting insert's width.
+The milling ones (`#tool_diameter`, `#tool_flutes`, `#tool_flute_length`, `#tool_tip_angle`)
+have no value on a turning tool.
 
 ## Choosing a variable from a list
 
 In a field that takes a formula, type `#`. A list opens under the cursor with the variables the
 field can use, each with its value and unit, for example `#tool_diameter  = 10 mm`, or why it has
-none: `#tool_pitch  (no value: the tool is not a tap or thread mill)`. Keep typing to narrow the
-list to the names that start with what you typed. Hold the
-pointer over an entry to see what the variable is. Click an entry, or select it and press
-++enter++, to put it in the formula.
+none: `#tool_pitch  (no value: the tool is not a tap, thread mill or threading insert)`. Keep
+typing to narrow the list to the names that start with what you typed. Hold the pointer over an
+entry to see what the variable is. Click an entry, or select it and press ++enter++, to put it in
+the formula.
 
 The list has exactly the variables of the field's scope (see
 [What a formula can use](#what-a-formula-can-use)).

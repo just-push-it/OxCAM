@@ -115,6 +115,26 @@ using geom2d::Region;
 using geom2d::Regions;
 using toolpath::FeedClass;
 
+/// Looks at the moves of `tp` from `checked` on for the first feed move at a feed of 0, as
+/// generating does once the toolpath is done (ADR-0004): a link, at a link feed of 0, throws
+/// ZeroLinkFeed now, before the rest of the roughing is computed (#412). Any other is left for
+/// that check to name, and nothing more is looked at.
+void refuseZeroLinkFeed(const toolpath::Toolpath& tp, std::size_t& checked, const Context& ctx) {
+    if (ctx.feeds.link > 0.0) {
+        return;
+    }
+    for (; checked < tp.moves.size(); ++checked) {
+        const toolpath::Move& m = tp.moves[checked];
+        if ((m.kind == toolpath::MoveKind::Linear || m.isArc()) && m.feedRate <= 0.0) {
+            if (m.feedClass == FeedClass::Link) {
+                throw ZeroLinkFeed();
+            }
+            checked = std::numeric_limits<std::size_t>::max();
+            return;
+        }
+    }
+}
+
 struct Node {
     Region region; ///< Area enclosed by this node's loops (tool-centre space).
     int parent = -1;
@@ -1071,6 +1091,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
 
     toolpath::PathBuilder b(tp);
     const double retract = std::max(ctx.heights.retract, topZ + ctx.heights.feedClearance);
+    std::size_t linksChecked = 0; // refuseZeroLinkFeed
     bool cutAnything = false;
     int stalled = 0;
     double leftoverArea = 0.0;
@@ -1513,6 +1534,8 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         }
 #endif
         const ClearingReport report = clearLevelEngagement(b, in, ctx);
+        // A link at depth at a link feed of 0: refused now, not once every level is cut (#412).
+        refuseZeroLinkFeed(tp, linksChecked, ctx);
         cutAnything = cutAnything || report.cutAnything;
         stalled += report.stalled;
         leftoverArea += report.leftoverArea;

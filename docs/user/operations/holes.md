@@ -194,4 +194,6 @@ a lathe, live tool or not, and **Boring (stop + rapid out)** is refused with a l
 
 With **Live tool** set on the tool in the tool library, the same operations drill off-centre
 holes in the face or the side with the spindle stopped, the holes selected as on a mill. See
-[Turning](turning.md).
+[Turning](turning.md). From one hole in the face to the next, C turns the part, so the tool goes
+round the axis at the holes' radius. The toolpath, the simulation and the program all follow that
+path.

@@ -15,6 +15,7 @@
 #include <ocam/document/Simulate.hpp>
 #include <ocam/document/SimulationCache.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Units.hpp>
 #include <ocam/geom2d/Clip.hpp>
 #include <ocam/post/Post.hpp>
 #include <ocam/sim/Compare.hpp>
@@ -27,11 +28,13 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -791,6 +794,107 @@ TEST_CASE("a thread goes on with the stock to the next setup", "[document][lathe
           one.operations.back().latheAfter->threads().front().turn);
 }
 
+TEST_CASE("a part that is not round keeps what stands out between any planes (#386)",
+          "[document][lathe][envelope]") {
+    using namespace fixtures::stud_bar;
+    LatheFixture f("stud_bar.step", kLength, {insert(1)});
+    // The stud 40 degrees round from the WCS's X: between the planes turning took (17 and 62).
+    ::ocam::test::edit(f.doc).modify("turn", [&](Project& p) {
+        p.findSetup(f.setupId)->wcs.xAxis =
+            Vec3(std::cos(degToRad(-40.0)), std::sin(degToRad(-40.0)), 0.0);
+    });
+    const double z = kStudZ - kLength;                                        // the stud's middle
+    const double tip = std::hypot(kFlatX + kStudLength, kStudDiameter / 2.0); // its farthest
+    const auto at = [](const geom2d::Regions& regions, double u, double v) {
+        return std::any_of(regions.begin(), regions.end(),
+                           [&](const geom2d::Region& r) { return r.contains(Vec2(u, v)); });
+    };
+    const LatheGeometry g = latheGeometry(f.doc, *f.doc.project().findSetup(f.setupId), f.cancel);
+    CHECK_FALSE(g.partIsRound);
+    CHECK(at(g.part, z, tip - 1e-3));
+    CHECK_FALSE(at(g.part, z, tip + 0.05));
+    // Roughed and finished, the stud is still there.
+    f.add("turn_rough", 0);
+    f.add("turn_finish", 0);
+    const SetupSimulation sim = simulateSetup(f.doc, f.setupId, {}, f.cancel, f.progress);
+    REQUIRE(sim.operations.size() == 2);
+    for (const auto& op : sim.operations) {
+        INFO(op.name << ": " << op.error);
+        REQUIRE(op.error.empty());
+    }
+    CHECK(at(sim.operations.back().latheAfter->profile(), z, tip - 1e-3));
+    REQUIRE(sim.comparison);
+    CHECK_FALSE(sim.comparison->hasGouges());
+}
+
+TEST_CASE("a turned thread longer than its room warns, and cuts a gouge (#390)",
+          "[document][lathe][thread]") {
+    using namespace fixtures::bored;
+    tooling::Tool threading = tooling::makeDefaultTool(tooling::ToolType::ThreadingInsert, 3);
+    threading.insert.threadPitch = 1.5;
+    threading = document::testing::withPreset(threading);
+    LatheFixture f("bored.step", kLength, {drill(2, kBoreDiameter), threading}, 3.0);
+    const auto gouge = [&] {
+        const SetupSimulation sim = simulateSetup(f.doc, f.setupId, {}, f.cancel, f.progress);
+        for (const auto& op : sim.operations) {
+            INFO(op.name << ": " << op.error);
+            REQUIRE(op.error.empty());
+        }
+        REQUIRE(sim.comparison);
+        return *sim.comparison;
+    };
+    const auto runsPast = [](const toolpath::Toolpath& tp) {
+        return std::find_if(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+            return w.find("runs past the diameter it is cut on") != std::string::npos;
+        });
+    };
+    const auto setLength = [&](const Uuid& id, double length) {
+        ::ocam::test::edit(f.doc).modify(
+            "length", [&](Project& p) { p.findOperation(id)->parameters["length"] = length; });
+    };
+    SECTION("outside: on the 30 mm shoulder, and on into the 40 mm behind it") {
+        const double before = gouge().gougeVolume;
+        const Uuid id = f.add("turn_thread", 1, Json{{"spindle_rpm", 800}, {"length", 25.0}});
+        const toolpath::Toolpath tp = f.generate(id);
+        REQUIRE(runsPast(tp) != tp.warnings.end());
+        CHECK_THAT(*runsPast(tp), ContainsSubstring("Z-20.000"));
+        const sim::Comparison past = gouge();
+        CHECK(past.gougeVolume > before + 5.0);
+        CHECK(past.maxGouge > 0.5);
+        // Within the shoulder: neither.
+        setLength(id, 15.0);
+        const toolpath::Toolpath fits = f.generate(id);
+        CHECK(runsPast(fits) == fits.warnings.end());
+        CHECK(gouge().gougeVolume == Approx(before).margin(1e-9));
+    }
+    SECTION("two threads into one shoulder: what both cut counts once") {
+        const double before = gouge().gougeVolume;
+        f.add("turn_thread", 1, Json{{"spindle_rpm", 800}, {"length", 25.0}});
+        const double one = gouge().gougeVolume - before;
+        REQUIRE(one > 5.0);
+        // The same thread again in fewer, deeper passes: nothing it takes past the shoulder is
+        // new.
+        f.add("turn_thread", 1, Json{{"spindle_rpm", 800}, {"length", 25.0}, {"passes", 3}});
+        CHECK(gouge().gougeVolume - before == Approx(one).epsilon(1e-6));
+    }
+    SECTION("inside: down the bore, and on past its floor") {
+        f.addDeep("drill", 0, kBoreDepth);
+        const double before = gouge().gougeVolume;
+        const Uuid id = f.add("turn_thread", 1,
+                              Json{{"spindle_rpm", 800}, {"side", "inside"}, {"length", 40.0}});
+        const toolpath::Toolpath tp = f.generate(id);
+        REQUIRE(runsPast(tp) != tp.warnings.end());
+        CHECK_THAT(*runsPast(tp), ContainsSubstring("Z-35.000"));
+        const sim::Comparison past = gouge();
+        CHECK(past.gougeVolume > before + 5.0);
+        CHECK(past.maxGouge > 0.5);
+        setLength(id, 30.0);
+        const toolpath::Toolpath fits = f.generate(id);
+        CHECK(runsPast(fits) == fits.warnings.end());
+        CHECK(gouge().gougeVolume == Approx(before).margin(1e-9));
+    }
+}
+
 namespace {
 
 struct LiveFixture {
@@ -1265,4 +1369,138 @@ TEST_CASE("an older file whose operation chose otherwise than its tool says so a
     CHECK(Document::open(from).openNotes().empty());
     CHECK_FALSE(commands::query(Document::open(from), "project.get", Json::object())
                     .contains("opened_notes"));
+}
+
+namespace {
+
+/// How far the rapids of a toolpath come inside the circle round the spindle's axis that the
+/// nearer of their ends is on [mm]: a straight rapid between two holes of a bolt circle cuts
+/// across it, where the tool turned by C goes round it (#388).
+double insideTheCircle(const toolpath::Toolpath& tp) {
+    double worst = 0.0;
+    const toolpath::Toolpath expanded = toolpath::expandCycles(tp);
+    Vec3 from = expanded.start;
+    for (const toolpath::Move& m : expanded.moves) {
+        if (m.kind == MoveKind::Rapid) {
+            const Vec2 a = from.head<2>();
+            const Vec2 d = m.end.head<2>() - a;
+            const double t =
+                d.squaredNorm() > 0.0 ? std::clamp(-a.dot(d) / d.squaredNorm(), 0.0, 1.0) : 0.0;
+            worst =
+                std::max(worst, std::min(a.norm(), m.end.head<2>().norm()) - (a + t * d).norm());
+        }
+        if (m.kind != MoveKind::Dwell) {
+            from = m.end;
+        }
+    }
+    return worst;
+}
+
+Document openFlange() {
+    return Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "flange_project.ocam");
+}
+
+/// The blocks of a program with a Y word.
+std::vector<std::string> yBlocks(const std::string& gcode) {
+    std::vector<std::string> found;
+    std::size_t from = 0;
+    while (from < gcode.size()) {
+        const std::size_t end = std::min(gcode.find('\n', from), gcode.size());
+        const std::string line = gcode.substr(from, end - from);
+        for (std::size_t y = line.find('Y'); y != std::string::npos; y = line.find('Y', y + 1)) {
+            const bool word = (y == 0 || line[y - 1] == ' ') && y + 1 < line.size() &&
+                              (std::isdigit(static_cast<unsigned char>(line[y + 1])) ||
+                               line[y + 1] == '-' || line[y + 1] == '.');
+            if (word && line.find('(') == std::string::npos) {
+                found.push_back(line);
+                break;
+            }
+        }
+        from = end + 1;
+    }
+    return found;
+}
+
+} // namespace
+
+TEST_CASE("a live tool goes from hole to hole round the part, as C turns it (#388)",
+          "[document][lathe][live][holes]") {
+    CancelToken cancel;
+    NullProgress progress;
+    SECTION("4 holes in a face, on a lathe without Y and with it") {
+        for (const char* machine : {"generic-lathe-live", "generic-lathe-live-y"}) {
+            INFO(machine);
+            LiveFixture f;
+            f.machine(machine);
+            const toolpath::Toolpath bolts = f.generate(2);
+            REQUIRE(std::count_if(bolts.moves.begin(), bolts.moves.end(),
+                                  [](const auto& m) { return m.kind == MoveKind::Cycle; }) == 4);
+            CHECK(insideTheCircle(bolts) < 0.01);
+        }
+    }
+    SECTION("6 holes round a body standing in front of them") {
+        using namespace fixtures::flange;
+        Document doc = openFlange();
+        const Setup& setup = doc.project().setups.front();
+        const toolpath::Toolpath bolts =
+            generateToolpath(doc, setup, setup.operations[1], cancel, progress);
+        std::vector<double> radii;
+        for (const auto& m : bolts.moves) {
+            if (m.kind == MoveKind::Cycle) {
+                radii.push_back(m.end.head<2>().norm());
+            }
+        }
+        REQUIRE(radii.size() == static_cast<std::size_t>(kBolts));
+        for (const double r : radii) {
+            CHECK(r == Approx(kBoltCircleRadius));
+        }
+        CHECK(insideTheCircle(bolts) < 0.01);
+        // So the tool and its shank pass the body: no collision. A straight rapid between two
+        // holes comes within kBoltCircleRadius * cos(30°) - 3 = 19.5 mm of the axis, inside the
+        // body's 21.
+        SimulationOptions options;
+        options.resolution = 0.2;
+        const SetupSimulation sim = simulateSetup(doc, setup.id, options, cancel, progress);
+        for (const auto& op : sim.operations) {
+            INFO(op.name << ": " << op.error);
+            CHECK(op.error.empty());
+            CHECK(op.collisions.empty());
+        }
+        // The program goes round by C alone, one C word for each hole, as it did.
+        const machine::Machine& m = machineFor(doc.project(), setup);
+        const PostOutput out = postSetup(doc, setup.id, m, post::builtinPost("haas-lathe"), cancel,
+                                         progress, Json::object(), {setup.operations[1].id});
+        REQUIRE(out.ok());
+        std::size_t cWords = 0;
+        for (std::size_t c = out.gcode.find(" C"); c != std::string::npos;
+             c = out.gcode.find(" C", c + 1)) {
+            cWords += std::isdigit(static_cast<unsigned char>(out.gcode[c + 2])) ? 1 : 0;
+        }
+        CHECK(cWords == static_cast<std::size_t>(kBolts));
+    }
+}
+
+TEST_CASE("a live hole across the part at an angle writes no Y on a lathe without one (#387)",
+          "[document][post][lathe][live]") {
+    using namespace fixtures::flange;
+    CancelToken cancel;
+    NullProgress progress;
+    const Document doc = openFlange();
+    const Setup& setup = doc.project().setups.front();
+    const machine::Machine& machine = machineFor(doc.project(), setup);
+    REQUIRE_FALSE(machine.hasYAxis());
+    const Json codes = {{"program",
+                         {{"liveToolOn", "M133 P{rpm}"},
+                          {"liveToolOff", "M135"},
+                          {"cAxisOn", "M154"},
+                          {"cAxisOff", "M155"}}}};
+    for (const char* id : {"haas-lathe", "fanuc-generic-lathe", "centroid-cnc12-lathe"}) {
+        INFO(id);
+        const PostOutput out =
+            postSetup(doc, setup.id, machine, post::builtinPost(id), cancel, progress, codes);
+        INFO((out.errors.empty() ? std::string() : out.errors.front()));
+        REQUIRE(out.ok());
+        CHECK_THAT(out.gcode, ContainsSubstring(fmt::format("C{}.", kCrossAngle)));
+        CHECK(yBlocks(out.gcode).empty());
+    }
 }

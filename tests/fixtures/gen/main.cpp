@@ -830,6 +830,23 @@ TopoDS_Shape livePart() {
     return part;
 }
 
+TopoDS_Shape flangePart() {
+    using namespace flange;
+    TopoDS_Shape part = fuse(zCylinder(0, 0, kFlangeDiameter, 0, kFlangeLength),
+                             zCylinder(0, 0, kBodyDiameter, kFlangeLength, kLength));
+    for (int k = 0; k < kBolts; ++k) {
+        const double a = 2.0 * std::numbers::pi * k / kBolts;
+        part = cut(part, zCylinder(kBoltCircleRadius * std::cos(a), kBoltCircleRadius * std::sin(a),
+                                   kBoltDiameter, kFlangeLength - kBoltDepth, kFlangeLength + 1.0));
+    }
+    const double a = kCrossAngle * std::numbers::pi / 180.0;
+    const gp_Dir along(std::cos(a), std::sin(a), 0.0);
+    const gp_Pnt from(-kFlangeDiameter * std::cos(a), -kFlangeDiameter * std::sin(a), kCrossZ);
+    return cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(from, along), kCrossDiameter / 2,
+                                              2.0 * kFlangeDiameter)
+                         .Shape());
+}
+
 TopoDS_Shape millturnPart() {
     using namespace millturn;
     TopoDS_Shape part = zCylinder(0, 0, kDiameter, 0, kLength);
@@ -939,6 +956,7 @@ int main(int argc, char** argv) {
         write(filletPocket(), "fillet_pocket.step");
         write(boredPart(), "bored.step");
         write(livePart(), "live.step");
+        write(flangePart(), "flange.step");
         write(millturnPart(), "millturn.step");
         write(studBar(), "stud_bar.step");
         write(wrappedPart(), "wrapped.step");
@@ -1745,6 +1763,69 @@ int main(int argc, char** argv) {
         });
         saveFixture(liveLathe, out / "live_project.ocam");
         std::printf("wrote %s\n", (out / "live_project.ocam").string().c_str());
+
+        // A flange with a body in front, its holes drilled by live tools on a lathe without Y.
+        document::Document flangeLathe;
+        const Uuid flangeModel =
+            ::ocam::test::edit(flangeLathe).importModel(out / "flange.step", cancel, progress);
+        const Uuid flangeSetup = ::ocam::test::edit(flangeLathe).addSetup(flangeModel);
+        ::ocam::test::edit(flangeLathe).modify("Add the operations", [&](document::Project& p) {
+            p.name = "flange";
+            document::Setup& s = *p.findSetup(flangeSetup);
+            s.name = "Lathe";
+            s.machine = "generic-lathe-live";
+            s.post = document::PostChoice{"haas-lathe", false};
+            s.originFrom.reset();
+            s.wcs.origin = Vec3(0, 0, flange::kLength); // the body's front
+            s.wcs.zAxis = Vec3::UnitZ();
+            s.wcs.xAxis = Vec3::UnitX();
+            s.stock.kind = document::StockKind::Box;
+            s.stock.size = document::StockSize::OffsetFromPart;
+            s.stock.offsetSide = 1.0;
+            s.stock.offsetTop = 1.0;
+            s.stock.offsetBottom = 0.0;
+            tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
+            turn.name = "CNMG 120404";
+            turn.insert.noseRadius = 0.4;
+            const auto makeDrill = [](int number, double diameter, double length) {
+                tooling::Tool drill = tooling::makeDefaultTool(tooling::ToolType::Drill, number);
+                drill.name = "Drill " + std::to_string(diameter);
+                drill.mill.diameter = diameter;
+                drill.mill.shankDiameter = diameter;
+                drill.mill.fluteLength = length;
+                drill.mill.overallLength = length + 40.0;
+                drill.presets = {tooling::defaultPreset(drill)};
+                drill.live = true;
+                return drill;
+            };
+            const tooling::Tool bolt = makeDrill(2, flange::kBoltDiameter, 40.0);
+            const tooling::Tool cross = makeDrill(3, flange::kCrossDiameter, 85.0);
+            auto op = [&](const char* name, const char* type, const tooling::Tool& tool,
+                          std::optional<document::ToolOrientation> orientation = {},
+                          document::PresetOverrides overrides = {}) {
+                document::Operation o;
+                o.name = name;
+                o.type = type;
+                o.toolId = tool.id;
+                o.presetId = tool.presets.front().id;
+                o.parameters = Json::object();
+                o.presetOverrides = overrides;
+                o.orientation = orientation;
+                o.heights = document::defaultHeights(o);
+                s.operations.push_back(o);
+            };
+            // Across the flange: the tool along the hole, kCrossAngle from the WCS's +X.
+            const double a = flange::kCrossAngle * std::numbers::pi / 180.0;
+            document::ToolOrientation across;
+            across.zAxis = Vec3(std::cos(a), std::sin(a), 0.0);
+            across.xAxis = Vec3::UnitZ();
+            op("Rough", "turn_rough", turn, {}, stepDown(3.0));
+            op("Bolt circle", "drill", bolt);
+            op("Cross hole", "drill", cross, across);
+            p.tools.tools = {turn, bolt, cross};
+        });
+        saveFixture(flangeLathe, out / "flange_project.ocam");
+        std::printf("wrote %s\n", (out / "flange_project.ocam").string().c_str());
 
         // A bar turned and then milled by live tools, on a lathe with live tooling and Y.
         document::Document millTurn;

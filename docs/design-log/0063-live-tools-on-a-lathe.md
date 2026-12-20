@@ -84,8 +84,8 @@ the fixtures as on a mill (with the part standing still).
   **excess, in the total only**: nothing says where it lies.
 
 **The part.** A section through the axis would show a cross hole as a gap, and turning would leave one. So a part that is
-not the same all round (`turnsAboutZ`, a look at its faces) turns to the union of nine sections around the axis
-(`axialEnvelope`), which also serves the display's comparison. A round part is the one section it always was, and the
+not the same all round (`turnsAboutZ`, a look at its faces) turns to its silhouette about the axis (`axialEnvelope`,
+DL-0128; it was the union of nine sections around the axis until #386), which also serves the display's comparison. A round part is the one section it always was, and the
 look at its faces costs it no measurable time (DL-0061, Measurements): it moves the shape by a location, with no copy.
 
 ## Sources

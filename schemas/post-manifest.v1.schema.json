@@ -81,6 +81,19 @@
                       }
                     ]
                   }
+                },
+                "axes": {
+                  "description": "The rotary words the post writes under another letter, by the machine's kinematics: { \"mill5_table_ac\": { \"B\": \"C\" } } reads a B word as the C axis on an A/C trunnion.",
+                  "type": "object",
+                  "propertyNames": {
+                    "enum": ["mill3", "mill4_a", "mill5_table_ac", "mill5_table_bc",
+                             "mill5_head_table_bc", "mill5_head_bc", "lathe2"]
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "propertyNames": { "enum": ["A", "B", "C"] },
+                    "additionalProperties": { "enum": ["A", "B", "C"] }
+                  }
                 }
               },
               "additionalProperties": false

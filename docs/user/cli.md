@@ -115,7 +115,7 @@ posting from the window.
 | `-o`, `--output <file>` | Output file (default: standard output). |
 | `--ir <file>` | Also write the NC program (post API JSON) for external post processors. See [The NC program](posts/nc-program.md). With `--ir` alone, without `-o` and `--verify`, only this file is written and nothing is posted. |
 | `--verify` | Back-plot the G-code and compare it with the toolpaths. See [Checking the output](posts/README.md#checking-the-output). |
-| `--tolerance <mm>` | Largest deviation `--verify` accepts, in mm (default 0.0015: 3 decimals). |
+| `--tolerance <mm>` | Largest deviation `--verify` accepts, in mm (default 0.0015: 3 decimals; for a program in inches 0.00381, that is 0.00015 in: 4 decimals). |
 
 The exit code is 1 when the post reports errors, when `--verify` finds a difference, or when
 `--verify` is asked of a post that declares no back-plot dialect.

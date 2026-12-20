@@ -265,10 +265,22 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // cell (#411); a pocket's rounded corner (a cylinder under half way round) is no longer a hole for
 // recognition or "same size"; picked in a hole operation it is a blind hole to the floor around it
 // (no breakthrough), drilled to the operation's Depth, but not when it is closed on the tool's
-// side, and only a picked face (not an edge of the same index) selects it (#406); 61: 3D rest
-// roughing judges the rest near a level by the tool's width at each height: the fillet an earlier
-// tool's corner radius left at the foot of the walls is no longer rest to a tool with as large a
-// corner, which ran the wall passes again where its cells stood past the part zone (#427)
+// side, and only a picked face (not an edge of the same index) selects it (#406); 60, the lathe
+// fixes for 0.5:
+// - a part that is not round turns to its whole silhouette about the spindle axis (was the
+//   union of 9 sections, #386), and a turned thread that runs past the diameter it is cut on
+//   warns (#390);
+// - a live tool's holes on a lathe that turns the part by C go from hole to hole round the part
+//   as C turns it, not straight across (#388);
+// - finish turning leaves a bore along Z and feeds up the face of the stock behind its end
+//   before the rapid out (as does the rough profile pass), and runs down a hole drilled past the
+//   stock it finishes only as far as that stock (#385); roughing and finishing warn of stock
+//   they leave or cut too thick (#393); grooving feeds from just off the stock earlier
+//   operations left, and finishing and grooving work on that stock (#394); with a limited Z
+//   range, finishing and the rough profile pass run to its back Z (#385);
+// 61: 3D rest roughing judges the rest near a level by the tool's width at each height: the fillet
+// an earlier tool's corner radius left at the foot of the walls is no longer rest to a tool with as
+// large a corner, which ran the wall passes again where its cells stood past the part zone (#427)
 inline constexpr int kToolpathRevision = 61;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its

@@ -124,4 +124,12 @@ SolveResult solveIndexed(const Machine& machine, const toolpath::Toolpath& path,
 SolveResult solve(const Machine& machine, const toolpath::Toolpath& path,
                   const Transform3& wcsInTable, const SolveOptions& options);
 
+/// A live tool's toolpath on a lathe that turns the part by C to each position (DL-0063; not
+/// with C held still, polar or wrapped), in the WCS: each rapid that turns C, and the way to a
+/// canned cycle's hole where it does, made into the path the tool takes around the part as the
+/// machine moves C, X and Z together from one end to the other (#388), in rapids within
+/// `tolerance` [mm] of it. solve makes them one move again. Other toolpaths are returned as they
+/// are.
+toolpath::Toolpath followC(const toolpath::Toolpath& path, double tolerance);
+
 } // namespace ocam::machine

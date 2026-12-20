@@ -414,9 +414,16 @@ add_test(NAME gui.operation_coolant
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 1
             --coolant-test)
+# The text of a long check box beside it (the Geometry tab's same-size box): it follows the box's
+# enabled state, a click ticks the box, and it goes with the box when the page does (a sanitizer
+# build checks the box's destruction).
+add_test(NAME gui.check_box_text
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 0
+            --check-box-text-test)
 set_tests_properties(gui.hole_drill_tabs gui.hole_drill_bottom_from_top gui.hole_tap_peck
-    gui.hole_tap_feed gui.operation_coolant gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui
-    TIMEOUT 300)
+    gui.hole_tap_feed gui.operation_coolant gui.hole_bore_tabs gui.contour_post_smoothing
+    gui.check_box_text PROPERTIES LABELS gui TIMEOUT 300)
 # An edit to a setup's first operation (#200): the operations that work on the stock after it
 # wait (an hourglass) and the setup is generated in its order, each on the latest stock; an
 # edit while the first one runs starts it again and the rest keep waiting.
@@ -1635,6 +1642,14 @@ add_test(NAME gui.wrapped_pick
             --wrapped-pick-test)
 set_tests_properties(gui.wrapped_pick PROPERTIES LABELS gui TIMEOUT 180
     PASS_REGULAR_EXPRESSION "wrapped pick check: all ok")
+# These run alone. Their steps need the keyboard focus or the active window while events are
+# handled (keys typed into a field and Tab or Enter ending the edit, the wheel in a focused
+# field, F2 and the rename editor in the tree), which another test's window on a shared display
+# (xvfb) can take at any time; gui.wrapped_pick and gui.geometry_tab_spacing lose their pick in
+# parallel runs. Their 3D views need that display, so Qt's offscreen platform (as
+# gui.formula_fields uses) won't do.
+set_tests_properties(gui.formula_places gui.project_variables gui.tree_rename gui.wheel_guard
+    gui.turret_station_wrap gui.wrapped_pick gui.geometry_tab_spacing PROPERTIES RUN_SERIAL ON)
 # GUI tests never touch the user's simulation cache.
 get_property(guiTests DIRECTORY PROPERTY TESTS)
 set_property(TEST ${guiTests} APPEND PROPERTY ENVIRONMENT "OXCAM_SIMULATION_CACHE=none"

@@ -639,9 +639,11 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
         const bool lathe = plotOptions.lathe;
         const auto plotted = post::backplot(out.gcode, plotOptions);
         double deviation = 0.0;
+        // Unless given, as fine as the program's last decimal allows (#399).
+        const double tolerance = args.tolerance.value_or(post::defaultVerifyTolerance(plotted));
         // Lathe feeds per revolution at constant surface speed have no rpm to compare against.
         const auto diff =
-            post::compareBackplot(out.toolpaths, plotted.path, args.tolerance, &deviation, !lathe);
+            post::compareBackplot(out.toolpaths, plotted.path, tolerance, &deviation, !lathe);
         if (diff) {
             logError("verification failed: {}", *diff);
             r.exitCode = kExitProblems;
@@ -653,6 +655,7 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
                 deviation);
         r.json["verified"] = true;
         r.json["max_deviation"] = deviation;
+        r.json["tolerance"] = tolerance;
     }
     return r;
 }

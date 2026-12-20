@@ -150,7 +150,7 @@ STEP** (++ctrl+i++).
 
 On a lathe, the stock is what the model sweeps turning about the spindle axis. A model that is
 not round about the axis gets the warning "the stock model is not round about the spindle axis:
-its outline is taken from sections through the axis". A model that does not reach the axis is
+its outline is what it sweeps turning about the axis". A model that does not reach the axis is
 refused: "the stock model does not cross the spindle axis plane: place it on the WCS Z axis".
 
 ### Prepared for a dovetail

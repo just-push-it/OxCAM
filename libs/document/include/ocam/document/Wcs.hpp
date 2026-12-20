@@ -57,6 +57,17 @@ void setOrientation(Setup& setup, const WcsOrientation& orientation);
 /// flipped without a pick (AxisPick::current) is accepted.
 void setStockOrientation(Setup& setup, const WcsOrientation& orientation);
 
+/// Where a new setup's WCS origin is kept (Setup::originFrom) on its machine in `project`: on a
+/// lathe, on the spindle axis at the front, the part box's top centre (the stock box's without a
+/// part), as turning needs it (issue #392); on a mill, the stock box's top front left corner.
+WcsOrigin defaultWcsOrigin(const Project& project, const Setup& setup);
+
+/// Keeps the default WCS origin of the project's setups with their machine, with `before` the
+/// project as it was (Document::modify): a setup moved between a mill and a lathe whose Origin
+/// from is still the default of the machine it was on, and was not set in the same change, gets
+/// the new machine's default (defaultWcsOrigin). An origin the user set stays as it is.
+void keepDefaultWcsOrigins(Project& project, const Project& before);
+
 /// Keeps the stock axes of the project's setups (DL-0103), with `before` the project as it was
 /// (Document::modify) or none (a project just read):
 /// - a mill setup without them gets the WCS axes it had, so the stock stays as it lay; a lathe

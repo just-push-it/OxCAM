@@ -78,8 +78,8 @@ function codeKeys(codes = {}) {
   return out;
 }
 
-/// `base` with `changes`: `diameter` and `toolWord` as `changes` gives them, and its `codes` over
-/// the base's (a code set to null is taken out). "G1", "1" and "01" are the same code.
+/// `base` with `changes`: `diameter`, `toolWord` and `axes` as `changes` gives them, and its
+/// `codes` over the base's (a code set to null is taken out). "G1", "1" and "01" are the same code.
 export function verifyDialect(base, changes = {}) {
   return { ...base, ...changes, codes: { ...codeKeys(base.codes), ...codeKeys(changes.codes) } };
 }
@@ -105,6 +105,8 @@ const CYCLE_CODES = {
 };
 // Cycles that dwell at the bottom with P.
 const BOTTOM_DWELL = new Set(["dwell", "bore_dwell", "fine_bore"]);
+// Tapping cycles: F / S is the lead.
+const TAP_CYCLES = new Set(["tap", "tap_left", "tap_peck", "tap_left_peck"]);
 
 /// The coolants of a coolant instruction or an operation, in the order they go on (DL-0116):
 /// `coolants`, or from `coolant` ("off", a name, or names joined with "+") where a caller gives
@@ -128,6 +130,8 @@ export class FanucMill {
     this.units = "mm"; // "mm" or "in": lengths, feeds and thread leads are converted
     this.lineNumbers = { start: 10, step: 10, max: 99999 }; // null: none
     this.decimals = { linear: 3, feed: 0, dwell: 3, rotary: 3, feedPerRev: 3 };
+    // Decimals of a tapping cycle's F, the written S times the pitch (cycleFeedWord).
+    this.tapFeedDecimals = 4;
     this.trailingPoint = true; // "10." rather than "10"
     this.arcFormat = "ijk"; // "ijk" or "r"
     this.maxArcSweep = 180; // [deg] longer arcs are split
@@ -172,6 +176,7 @@ export class FanucMill {
       dwell: number({ decimals: this.decimals.dwell, point }),
       rotary: number({ decimals: this.decimals.rotary, point }),
       inverseTime: number({ decimals: 3, point }),
+      tapFeed: number({ decimals: this.tapFeedDecimals, point }),
       lead: number({ decimals: 4, point }),
       whole: number({ decimals: 0, point: "needed" }),
     };
@@ -269,6 +274,13 @@ export class FanucMill {
     return g;
   }
 
+  /// Whether the machine has a Y axis; true when the program names no machine or no axes.
+  machineHasY() {
+    const machine = this.program.machine;
+    const axes = machine?.axes ?? [];
+    return axes.length === 0 || axes.some((a) => a.name === "Y");
+  }
+
   /// Pushes the axis words of a target onto `words`; null coordinates are not written.
   /// `forceXY` writes X and Y even when unchanged (arcs).
   axes(target, forceXY, words) {
@@ -282,8 +294,13 @@ export class FanucMill {
       this.position.x = x;
     }
     const y = target.y;
-    // A lathe has a Y word only once something has left the spindle's centre: most have no Y axis.
-    if (this.lathe && y) {
+    // A lathe has a Y word only once the tool leaves the spindle's centre as the program writes
+    // it (not by a rounding error, #387): most have no Y axis, and on one without, never.
+    if (this.lathe && y != null && !this.latheY && Number(this.length(y)) !== 0) {
+      if (!this.machineHasY()) {
+        error(`${this.program.post.name}: a move goes ${this.length(y)} off the spindle's centre ` +
+              `in Y, and machine '${this.program.machine.name}' has no Y axis`);
+      }
       this.latheY = true;
     }
     if (y != null && (!this.lathe || this.latheY)) {
@@ -326,11 +343,38 @@ export class FanucMill {
     return inverse ? "G93" : "G94";
   }
 
+  /// Leaves inverse time (G94 into the next block) before a block whose F is not inverse time:
+  /// arcs, canned cycles, probing moves. Only linear() writes G93.
+  leaveInverseTime() {
+    if (this.inverseTimeMode) {
+      this.pending.push("G94");
+      this.inverseTimeMode = false;
+      this.lastFeed = null;
+    }
+  }
+
   /// F word of a feed [mm/min]: per revolution when set and the spindle turns.
   feedWord(feed) {
     const f = this.feedPerRev && this.rpm > 0
                 ? this.formats.feedPerRev.format(this.toUnit((feed / 60) / (this.rpm / 60)))
                 : this.formats.feed.format(this.toUnit(feed));
+    if (f === this.lastFeed) {
+      return "";
+    }
+    this.lastFeed = f;
+    return "F" + f;
+  }
+
+  /// F word of canned cycle `c`. A tapping cycle's F per minute is the spindle speed as S writes
+  /// it (whole rpm) times the tap's pitch, to tapFeedDecimals: the control takes F / S as the
+  /// lead, and the cycle's own feed comes from the speed before rounding. Other cycles, and taps
+  /// fed per revolution, write the cycle's feed.
+  cycleFeedWord(c) {
+    if (!TAP_CYCLES.has(c.type) || !(c.pitch > 0) || this.feedPerRev || !(this.rpm > 0)) {
+      return this.feedWord(c.feed);
+    }
+    const s = Number(this.formats.whole.format(this.rpm));
+    const f = this.formats.tapFeed.format(this.toUnit(s * c.pitch));
     if (f === this.lastFeed) {
       return "";
     }
@@ -452,6 +496,7 @@ export class FanucMill {
     if (this.plane !== "XY") this.selectPlane();
     if (i.pitch > 0) {
       // Thread cut: spindle-synchronized, F is the lead.
+      this.leaveInverseTime();
       const words = this.takePending();
       words.push(this.motionWord("G32"));
       this.axes(i, false, words);
@@ -480,6 +525,7 @@ export class FanucMill {
   }
 
   arc(i) {
+    this.leaveInverseTime();
     const plane = i.plane ?? "XY";
     this.selectPlane(plane);
     // The plane's two coordinates (u, v) and its normal (n), as toolpath::planeCoords: XY is
@@ -609,6 +655,7 @@ export class FanucMill {
   }
 
   cycle(i) {
+    this.leaveInverseTime();
     this.selectPlane();
     const c = i.cycle;
     const cycleCode = CYCLE_CODES[c.type] ?? "G81";
@@ -640,7 +687,7 @@ export class FanucMill {
         words.push(`P${this.formats.whole.format(c.dwell * 1000)}`);
       }
       this.lastFeed = null;
-      words.push(this.feedWord(c.feed));
+      words.push(this.cycleFeedWord(c));
     } else {
       this.axes(hole, false, words);
     }
@@ -740,6 +787,7 @@ export class FanucMill {
             `which ${this.program.post.name} cannot do: the post needs a probeEnd that applies ` +
             "the result (docs/user/posts/fanuc-base.md, Probing)");
     }
+    this.leaveInverseTime();
     this.selectPlane();
     this.flushPending();
     if (!this.probeIsOn) {
@@ -1290,6 +1338,7 @@ export class FanucLathe extends FanucMill {
             `your control`);
     }
     const code = left ? this.tapLeft : "G84";
+    this.leaveInverseTime();
     this.selectPlane();
     const approach = this.takePending();
     approach.unshift(this.motionWord("G0"));

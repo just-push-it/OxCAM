@@ -188,6 +188,17 @@ inline constexpr double kCrossDiameter = 8, kCrossZ = 30;
 inline constexpr double kOffsetDiameter = 5, kOffsetZ = 15, kOffsetY = 8;
 } // namespace livetool
 
+/// flange.step: a flange along +Z with a body standing out of its front, and holes a live tool
+/// drills: a bolt circle in the flange's face round the body, and a hole across the flange at
+/// kCrossAngle from +X, through the axis (flange_project, #387 and #388).
+namespace flange {
+inline constexpr double kFlangeDiameter = 70, kFlangeLength = 15;
+inline constexpr double kBodyDiameter = 42, kLength = 40; // the body in front of the flange
+inline constexpr int kBolts = 6;
+inline constexpr double kBoltCircleRadius = 26, kBoltDiameter = 6, kBoltDepth = 10;
+inline constexpr double kCrossDiameter = 5, kCrossZ = 6, kCrossAngle = 210;
+} // namespace flange
+
 /// millturn.step: a bar turned, then milled by live tools: a pocket on the axis, a counterbore, a
 /// threaded hole and a tapped one in the face, and a flat across the part (millturn_project.ocam).
 namespace millturn {
