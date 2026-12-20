@@ -21,7 +21,7 @@ The first setup of a project starts like this:
 | **Stock** | As described in [Stock and workholding](stock-and-workholding.md) |
 | **Work offset** | The first one the post writes (G54 with the built-in posts) |
 | **Orientation** | **Stock axes** |
-| **Origin from** | **Stock box**, top front left corner (on a lathe, the top centre of the part box) |
+| **Origin from** | **Stock box**, top front left corner. On a lathe: **Part box**, top centre; **Stock box**, top centre without a part |
 
 A setup added after it carries on from the last setup in the tree: see
 [Several setups](#several-setups).
