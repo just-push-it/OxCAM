@@ -562,6 +562,49 @@ TEST_CASE("stock left in a side-wall slot colours only the slot, not the wall ab
     CHECK(blended == 0);
 }
 
+TEST_CASE("stock left out of the comparison is not shown at size (#391)", "[sim][compare]") {
+    // A 20 x 20 bar from Z -40 to 0, the part its front half (Z -20..0) exactly: the bar behind
+    // the part is left out of the comparison. The part's walls are at size, the bar's are stock.
+    const double h = 0.25;
+    const geom3d::Mesh part = boxMesh(box({0, 0, -20}, {20, 20, 0}));
+    const Stock stock = Stock::box(box({0, 0, -40}, {20, 20, 0}), h);
+    PartReference prepared = preparePart(stock, part);
+    ignoreStockBelow(prepared, -20.0);
+    const Comparison c = compareToPart(stock, prepared);
+    CHECK(c.excessVolume < 1.0);
+    for (const bool byCuts : {false, true}) {
+        const std::vector<std::uint8_t> none(
+            static_cast<std::size_t>(stock.grid(2).nu()) * stock.grid(2).nv(), 0);
+        StockDisplay display;
+        display.update(stock, &prepared, 0, true, byCuts ? &none : nullptr, nullptr);
+        int partWall = 0, partAtSize = 0, barWall = 0, barAtSize = 0;
+        for (const auto& chunk : display.chunks()) {
+            if (!chunk) {
+                continue;
+            }
+            for (std::size_t v = 0; v < chunk->positions.size(); ++v) {
+                const auto& p = chunk->positions[v];
+                if (std::abs(chunk->normals[v][2]) > 0.5f) {
+                    continue;
+                }
+                const bool atSize = chunk->colours[v] == kAtSizeColour;
+                if (p[2] > -18.0f) {
+                    ++partWall;
+                    partAtSize += atSize ? 1 : 0;
+                } else if (p[2] < -22.0f) {
+                    ++barWall;
+                    barAtSize += atSize ? 1 : 0;
+                }
+            }
+        }
+        INFO("coloured by cuts: " << byCuts);
+        CHECK(partWall > 0);
+        CHECK(partAtSize == partWall);
+        CHECK(barWall > 0);
+        CHECK(barAtSize == 0);
+    }
+}
+
 // Hidden from the default run (and from CTest's discovery): it measures time, so CTest runs it on
 // its own (tests/unit/sim/CMakeLists.txt) instead of next to other tests.
 TEST_CASE("simulation throughput", "[.][sim][perf]") {

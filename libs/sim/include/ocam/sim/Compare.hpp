@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -28,7 +29,10 @@ struct Comparison {
     int nv = 0;
     double tolerance = 0.0;
     std::vector<float> excess; ///< Stock outside the part, along the ray [mm] (0 = at size).
-    std::vector<float> gouge;  ///< Part material missing beyond the tolerance [mm].
+    /// The stock below this Z along the rays is left out of the comparison (ignoreStockBelow):
+    /// no excess, and not shown at size either.
+    double ignoredBelow = -std::numeric_limits<double>::infinity();
+    std::vector<float> gouge; ///< Part material missing beyond the tolerance [mm].
     /// Where along a gouged ray the part material is missing (lowest and highest Z of it; 0 on
     /// rays without a gouge): the display colours only the surface there, not the whole ray.
     std::vector<float> gougeLo;
@@ -57,6 +61,8 @@ struct PartReference {
     std::vector<IntervalList> part;
     std::vector<IntervalList> eroded;
     std::vector<IntervalList> dilated;
+    /// The stock below this Z along the rays is left out of the comparison (ignoreStockBelow).
+    double ignoredBelow = -std::numeric_limits<double>::infinity();
 
     /// True when prepared on this grid (same origin, spacing and size).
     bool matches(const DexelGrid& grid) const noexcept;

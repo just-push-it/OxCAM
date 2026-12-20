@@ -340,6 +340,7 @@ std::string body(const SetupSimulation& s) {
         w.u32(static_cast<std::uint32_t>(c.nu));
         w.u32(static_cast<std::uint32_t>(c.nv));
         w.f64(c.tolerance);
+        w.f64(c.ignoredBelow);
         w.array(c.excess);
         w.array(c.gouge);
         w.array(c.gougeLo);
@@ -363,6 +364,7 @@ std::string body(const SetupSimulation& s) {
         writeLists(w, p.part);
         writeLists(w, p.eroded);
         writeLists(w, p.dilated);
+        w.f64(p.ignoredBelow);
     }
     writeStrings(w, s.warnings);
     w.boolean(s.latheInitial != nullptr);
@@ -523,6 +525,7 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
         c.nu = static_cast<int>(r.u32());
         c.nv = static_cast<int>(r.u32());
         c.tolerance = r.f64();
+        c.ignoredBelow = r.f64();
         c.excess = r.array<float>();
         c.gouge = r.array<float>();
         c.gougeLo = r.array<float>();
@@ -546,6 +549,7 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
         p->part = readLists(r);
         p->eroded = readLists(r);
         p->dilated = readLists(r);
+        p->ignoredBelow = r.f64();
         s.partReference = std::move(p);
     }
     s.warnings = readStrings(r);
