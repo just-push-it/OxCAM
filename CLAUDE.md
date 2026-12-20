@@ -93,6 +93,26 @@ the side of too little text, never "this might be helpful": no extra captions, h
 to a field ("at Ø…"), explanatory tooltips or intro lines. If you think some text would help,
 ask in the PR rather than add it.
 
+## Sensible defaults, and the user's settings win (ADR-0013)
+
+OxCAM does not protect users from their own settings. Read
+[docs/adr/0013-explicit-settings-win.md](docs/adr/0013-explicit-settings-win.md) before you
+change what an operation does.
+
+- **A setting the user made is used as set.** Never cap, clamp, trim or replace it with a
+  built-in limit because the result might be unsafe or "wrong" (a drill with Depth "Full
+  diameter" goes past a floor; a Z range the user limited is cut in full).
+- **Defaults are the common, reasonable case.** Once the user changes one, stop second-guessing.
+- **No quiet overrides.** When settings conflict, the more specific one wins, or say so clearly.
+- **A setting doing its job is not an override.** With Avoid / trim on, what the tool can't
+  reach is left out without a warning: that is what the user asked for. If nothing at all is
+  left to cut, generation refuses with a message.
+- **A built-in choice the user would reasonably want is a visible parameter**, defaulting to
+  the expected behaviour.
+- Refusing to generate with a clear message is fine when the output cannot work. Real bugs
+  (gouges, collisions) are still fixed.
+- When unsure whether something honours a setting or overrides it, ask the maintainer.
+
 ## The output is exactly what the user sees (ADR-0004)
 
 OxCAM's output drives machine tools. **Every speed and feed in a toolpath or G-code program
