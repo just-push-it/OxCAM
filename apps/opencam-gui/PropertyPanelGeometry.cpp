@@ -757,70 +757,20 @@ void PropertyPanel::startGeometryPick(const Uuid& id) {
     if (!found || !owner) {
         return;
     }
-    // Copies: the commits below replace the project the pointers are into.
-    const document::Operation op = *found;
-    const Setup setup = *owner;
+    const std::vector<PickMode> modes = pickModes(*found);
     cancelPick();
     geometryPick_ = id;
     updatePicking();
-    // Faces and edges already selected in the view are added to the list (each once) and no
-    // longer selected: from here on each click adds an item or takes one out.
-    std::vector<document::ShapeRef> already =
-        pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{};
-    if (!already.empty()) {
-        emit highlightShapes({});
-    }
-    std::erase_if(already, [&](const document::ShapeRef& r) { return !accepts(op, setup, r); });
-    const std::vector<PickMode> modes = pickModes(op);
+    // Each click from here on adds an item or takes one out; what is selected in the view
+    // already is not taken (#437): the view's selection goes.
+    emit highlightShapes({});
     if (!modes.empty() && std::find(modes.begin(), modes.end(), pickMode_) == modes.end()) {
         pickMode_ = modes.front();
     }
     const PickMode mode = modes.empty() ? PickMode::Contour : pickMode_;
-    std::vector<document::ShapeRef> geometry = op.geometry;
-    std::vector<document::ShapeRef> added;
-    std::vector<document::ShapeRef> chain; // Open contour: the edges selected start it
-    for (const document::ShapeRef& r : already) {
-        if (mode == PickMode::OpenContour && r.type != cad::SubShapeType::Edge) {
-            continue; // not what the pick bar takes
-        }
-        if (mode == PickMode::OpenContour) {
-            if (!holds(geometry, r)) {
-                chain.push_back(r);
-            }
-            continue;
-        }
-        const std::vector<document::ShapeRef> item = clickedItem(op, setup, r, false);
-        for (const document::ShapeRef& e : item) {
-            if (!holds(geometry, e)) {
-                geometry.push_back(e);
-                added.push_back(e);
-            }
-        }
-    }
-    for (const document::ShapeRef& hole : withSameSizeHoles(op, setup, added, op.geometry)) {
-        if (!holds(geometry, hole)) {
-            geometry.push_back(hole);
-        }
-    }
-    if (geometry != op.geometry) {
-        commit("Pick operation geometry", [&](Project& pr) {
-            if (document::Operation* o = pr.findOperation(id)) {
-                o->geometry = geometry;
-                fillProbeNominals(*doc_, pr, id);
-            }
-        });
-    }
     emit geometryPickingRequested(true);
     emit pickPrompt(modes.empty() ? tr("Click to add or remove geometry; Done or Esc finishes")
                                   : pickPromptFor(mode));
-    if (!chain.empty()) {
-        if (const Setup* nowOwner = nullptr;
-            const document::Operation* now = doc_->project().findOperation(id, &nowOwner)) {
-            for (const document::ShapeRef& r : chain) {
-                openContourClick(*now, *nowOwner, r);
-            }
-        }
-    }
     refreshLater();
 }
 
@@ -859,11 +809,12 @@ void PropertyPanel::buildStartPoint(QFormLayout* form, const document::Operation
     auto* label = new QLabel(text);
     label->setObjectName(QStringLiteral("startPointValue"));
     auto* pick = pickButton(QStringLiteral("start"), tr("Pick"));
-    pick->setToolTip(op.type == "trace2d"
-                         ? tr("Start each chain at its end, or its point, nearest a vertex or a "
-                              "vertical edge: the selected one, or the next one you pick")
-                         : tr("Start the contour (its lead-in) next to a vertex or a vertical "
-                              "edge: the selected one, or the next one you pick"));
+    pick->setToolTip(
+        op.type == "trace2d"
+            ? tr("Start each chain at its end, or its point, nearest the vertex or vertical "
+                 "edge you pick next")
+            : tr("Start the contour (its lead-in) next to the vertex or vertical edge you "
+                 "pick next"));
     // Back to automatic: only while a point is set (the value says "Automatic" otherwise).
     auto* clear = new QToolButton;
     clear->setObjectName(QStringLiteral("startPointReset"));

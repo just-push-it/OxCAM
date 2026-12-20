@@ -225,13 +225,13 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
         // Sized by the panel, not by its range, so the row fits the dock.
         offset->setSizePolicy(QSizePolicy::Ignored, offset->sizePolicy().verticalPolicy());
         offset->setMinimumWidth(50);
-        // Pick: the selected face or edge, or the next one picked in the view.
+        // Pick: the next face or edge picked in the view.
         auto* pick = new QToolButton;
         pick->setText(tr("Pick"));
         pick->setCheckable(true);
         pick->setChecked(picking);
-        pick->setToolTip(tr("Measure this height from a face or edge: the selected one, or the "
-                            "next one you pick (the Z of its centre)"));
+        pick->setToolTip(tr("Measure this height from the face or edge you pick next (the Z of its "
+                            "centre)"));
         // The reference across the row, the offset and Pick under it: side by side they cut the
         // reference's name short in the dock (#372).
         auto* line = fieldRow();
@@ -278,7 +278,7 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
             });
         };
         const QString heightName = row.name.toLower();
-        // The selected face or edge, or the next one picked in the view, with the row's stored
+        // The next face or edge picked in the view, with the row's stored
         // offset (apply takes it when the pick is made).
         auto startPick = [this, pickId, heightName, apply] {
             withPick(pickId, std::nullopt,
@@ -585,8 +585,8 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         pick->setText(tr("Pick"));
         pick->setCheckable(true);
         pick->setChecked(pending_ && pending_->id == pickId);
-        pick->setToolTip(tr("Measure this limit from a face or edge: the selected one, or the "
-                            "next one you pick (its centre along the axis)"));
+        pick->setToolTip(tr("Measure this limit from the face or edge you pick next (its centre "
+                            "along the axis)"));
         auto* end = new QComboBox;
         end->addItem(tr("Open"), static_cast<int>(LimitEnd::Open));
         end->addItem(tr("Stop"), static_cast<int>(LimitEnd::Stop));

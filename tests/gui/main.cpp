@@ -138,10 +138,11 @@
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
 //   --select-adds-test <x,y,z/x,y,z>  with --smoke-test: add a 2D trace, select the edge at the
-//                                   first point, press Select, then click the second, empty
-//                                   space, the second and the first again; fail unless Select
-//                                   added the first once and deselected it, and each click
-//                                   added or removed one edge and left nothing selected (#112)
+//                                   first point, press Select, then click the first, the
+//                                   second, empty space, the second and the first again; fail
+//                                   unless Select added nothing and deselected the edge (#437),
+//                                   and each click added or removed one edge and left nothing
+//                                   selected (#112)
 //   --contour-settings-place-test <x,y,z>  with --smoke-test: add a 2D contour, make the edge
 //                                   at the point an open contour and open its settings; fail
 //                                   unless they open against the 3D view's left edge, inside it,
@@ -240,7 +241,7 @@
 //   --height-pick-test              with --smoke-test of the dome project: choose "Picked face /
 //                                   edge…" in its 3D roughing's Bottom height, Esc, choose it
 //                                   again and pick a face from the top; then once more with the
-//                                   face selected (#89)
+//                                   face selected: it waits all the same (#89, #437)
 //   --pick-hides-stock-test         with --smoke-test of the dome project: In-Process Stock on,
 //                                   a height pick hides the stock while it waits; Esc, a pick or
 //                                   another operation shows it again; an error alone does not
@@ -296,6 +297,12 @@
 //                                   a click outside the view clears its selection (#275)
 //                                   (PickExitCheck). With --screenshot-window <png>, saves the
 //                                   window at each state next to it instead of checking
+//   --pick-waits-test               with --smoke-test of the sample project: with a face
+//                                   selected in the view, an inspection feature's Pick, a
+//                                   height's Pick and Geometry Select each clear the view's
+//                                   selection and wait for a new pick (#437) (PickWaitsCheck).
+//                                   With --screenshot-window <png>, saves the window at each
+//                                   state next to it instead of checking
 //   --tree-stock-test               with --smoke-test of the sample project: the project tree
 //                                   shows how far each operation's in-process stock has got
 //                                   (ready, computing, waiting) and the setup's progress during
@@ -473,6 +480,7 @@
 #include "OperationDefaultsCheck.hpp"
 #include "OrbitCheck.hpp"
 #include "PickExitCheck.hpp"
+#include "PickWaitsCheck.hpp"
 #include "PostCopyCheck.hpp"
 #include "PostDefaultsCheck.hpp"
 #include "PostDeleteCheck.hpp"
@@ -1444,8 +1452,8 @@ QStringList contourSettingsPlaceCheck(ocam::gui::MainWindow& window, const ocam:
     return problems;
 }
 
-/// --select-adds-test: Select takes what is selected in the view once and deselects it; each
-/// click while picking adds an edge or takes one out and leaves nothing selected, and the view
+/// --select-adds-test: Select deselects what is selected in the view and adds nothing (#437);
+/// each click while picking adds an edge or takes one out and leaves nothing selected, and the view
 /// draws the operation's edges in their own colour (#112). The page shows a new 2D trace. Prints
 /// what is wrong; empty when nothing is.
 QStringList selectAddsCheck(ocam::gui::MainWindow& window, const ocam::Vec3& first,
@@ -1518,7 +1526,7 @@ QStringList selectAddsCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fir
             }
         }
     };
-    // Selected in the view before Select.
+    // Selected in the view before Select: Select clears it and waits (#437).
     if (click(at(first)).isEmpty() || view->selectedShapes().size() != 1) {
         return {QStringLiteral("clicking the first point selected nothing")};
     }
@@ -1533,7 +1541,9 @@ QStringList selectAddsCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fir
     if (PropertyPanelProbe(*probe.propertyPanel()).geometryPicking() != id) {
         problems << QStringLiteral("Select did not start picking the trace's edges");
     }
-    expect("after Select", 1);
+    expect("after Select", 0);
+    click(at(first));
+    expect("clicked the first edge", 1);
     const ocam::document::ShapeRef firstEdge =
         geometry().empty() ? ocam::document::ShapeRef{} : geometry().front();
     click(at(second));
@@ -3515,14 +3525,16 @@ int operationOrientationTest(ocam::gui::MainWindow& window) {
     }
     expect(!op().orientation, QStringLiteral("starts on the setup's WCS"));
 
-    // The front face selected, then Z ⟂ face.
-    panel->setPickedShapesProvider([face = *front] { return std::vector<doc::ShapeRef>{face}; });
+    // Z ⟂ face, then the front face picked.
     auto* zFace = panel->findChild<QPushButton*>(QStringLiteral("opZFace"));
     if (!zFace) {
         std::fprintf(stderr, "operation orientation test: no Z ⟂ face button\n");
         return 2;
     }
     zFace->click();
+    settle();
+    panel->setPickedShapesProvider([face = *front] { return std::vector<doc::ShapeRef>{face}; });
+    panel->viewSelectionChanged(false, false); // as a click in the view does
     settle();
     expect(op().orientation && op().orientation->zAxis.isApprox(-Vec3::UnitY(), 1e-9),
            QStringLiteral("Z ⟂ face turns the tool axis to the face's normal"));
@@ -3775,16 +3787,17 @@ int limitsTest(ocam::gui::MainWindow& window) {
         }
     }
     expect(ringFloor > 0, QStringLiteral("the ring groove's floor"));
-    probe.view()->selectShapes({{*setup.modelId, ocam::cad::SubShapeType::Face, ringFloor}});
-    settle();
     if (auto* pick = namedChild<QToolButton>(window, QStringLiteral("limitPick_front"))) {
         pick->click();
     }
     settle();
+    probe.view()->selectShapes({{*setup.modelId, ocam::cad::SubShapeType::Face, ringFloor}});
+    emit probe.view()->selectionChanged(QString()); // as a click in the view does
+    settle();
     const doc::LimitSetting front =
         probe.document()->project().setups.front().operations.front().limits.front;
     expect(front.from == doc::LimitRef::Picked && front.shape && front.shape->index == ringFloor,
-           QStringLiteral("Pick takes the selected face for the Front"));
+           QStringLiteral("Pick takes the face clicked next for the Front"));
     // The Front is now behind the Back: the page says so, and draws no rings.
     const auto* problem = namedChild<QLabel>(window, QStringLiteral("limitsSummary"));
     expect(problem && problem->text().contains(QStringLiteral("not in front of the Back")),
@@ -4995,7 +5008,7 @@ QPoint domeFacePoint(const ocam::gui::OcctView& view) {
 /// nothing selected, it waits for a pick; Esc puts the list back and changes nothing. Chosen
 /// again, a face picked in the view from the top sets the height from it. Then, with that face
 /// still selected, the list back on Bottom of part and the option chosen once more, the
-/// selected face is used at once. The exit code of the test.
+/// selection is cleared and a pick waits (#437). The exit code of the test.
 int heightPickTest(ocam::gui::MainWindow& window) {
     namespace doc = ocam::document;
     using doc::HeightRef;
@@ -5093,20 +5106,24 @@ int heightPickTest(ocam::gui::MainWindow& window) {
         expect(false, "picked: the bottom height resolves");
     }
 
-    // The face still selected: back to Bottom of part, then the option uses it at once.
+    // The face still selected: back to Bottom of part, then the option waits all the same.
     if (QComboBox* list = bottom()) {
         list->setCurrentIndex(list->findData(static_cast<int>(HeightRef::PartBottom)));
     }
     waitFor(500);
     expect(doc::effectiveHeights(op()).bottom.from == HeightRef::PartBottom,
            "Bottom of part chosen");
+    expect(!view->selectedShapes().empty(), "the face is still selected");
     choose();
-    const doc::HeightSetting again = doc::effectiveHeights(op()).bottom;
-    expect(again.from == HeightRef::Picked && again.shape && set.shape &&
-               again.shape->sameShape(*set.shape),
-           "with a face selected: used at once");
-    expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(),
-           "with a face selected: no pick waits");
+    expect(doc::effectiveHeights(op()).bottom.from == HeightRef::PartBottom,
+           "with a face selected: not used (#437)");
+    expect(PropertyPanelProbe(*panel).pendingPick() == QStringLiteral("height4"),
+           "with a face selected: a pick waits");
+    expect(view->selectedShapes().empty(), "with a face selected: the selection is cleared");
+    if (escape) {
+        escape->trigger();
+    }
+    waitFor(500);
     return failed == 0 ? 0 : 6;
 }
 
@@ -7862,7 +7879,7 @@ int main(int argc, char** argv) {
         QStringLiteral("height-pick-test"),
         QStringLiteral("With --smoke-test of the dome project: choose \"Picked face / edge…\" in "
                        "its 3D roughing's Bottom height, cancel the pick, choose it again and "
-                       "pick a face; then with the face selected (#89)."));
+                       "pick a face; then with the face selected, it waits (#89, #437)."));
     parser.addOption(heightPickTestOption);
     const QCommandLineOption heightChipTestOption(
         QStringLiteral("height-chip-test"),
@@ -7962,6 +7979,12 @@ int main(int argc, char** argv) {
                        "clicking outside the view ends geometry picking, and the view's selection "
                        "is cleared (#275)."));
     parser.addOption(pickExitTestOption);
+    const QCommandLineOption pickWaitsTestOption(
+        QStringLiteral("pick-waits-test"),
+        QStringLiteral("With --smoke-test of the sample project: with a face selected in the "
+                       "view, an inspection feature's Pick, a height's Pick and Geometry Select "
+                       "each clear the view's selection and wait for a new pick (#437)."));
+    parser.addOption(pickWaitsTestOption);
     const QCommandLineOption treeStockTestOption(
         QStringLiteral("tree-stock-test"),
         QStringLiteral("With --smoke-test of the sample project: the project tree shows how far "
@@ -8191,10 +8214,10 @@ int main(int argc, char** argv) {
         QStringLiteral("select-adds-test"),
         QStringLiteral("With --smoke-test: add a 2D trace to the first setup, select the edge at "
                        "the first project point <x,y,z/x,y,z> in the top view, press its "
-                       "geometry's Select, then click the second point, empty space, the second "
-                       "and the first again; fail unless Select added the first edge once and "
-                       "deselected it and each click added or removed one edge, leaving nothing "
-                       "selected."),
+                       "geometry's Select, then click the first point, the second, empty space, "
+                       "the second and the first again; fail unless Select added nothing and "
+                       "deselected the edge and each click added or removed one edge, leaving "
+                       "nothing selected."),
         QStringLiteral("points"));
     parser.addOption(selectAddsTest);
     const QCommandLineOption openContourTest(
@@ -10729,6 +10752,12 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(pickExitTestOption)) {
                     QApplication::exit(ocam::gui::checkPickExit(
+                        window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                               : QString()));
+                    return;
+                }
+                if (parser.isSet(pickWaitsTestOption)) {
+                    QApplication::exit(ocam::gui::checkPickWaits(
                         window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
                                                                : QString()));
                     return;

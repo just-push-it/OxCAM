@@ -206,7 +206,9 @@ coordinate system. Click its faces, edges and corners to look from there.
 When an operation's **Geometry** tab waits for a pick, the status bar says what to pick. While
 you pick a contour, hovering an edge shows the outline it belongs to. ++enter++ finishes an open
 contour being picked. ++esc++, or a click outside the view and the properties panel, stops
-picking.
+picking. A **Pick** or **Select** button always waits for your next click in the view. A click
+outside the view clears the view's selection before it does anything; on a menu or the toolbar
+the selection stays for the command you choose (**New Sketch** on the selected face).
 
 While a pick waits, the view hides the toolpaths and the stock so the part can be picked through
 them. **View > Stock Outline While Picking** draws the initial stock's outline during the pick.

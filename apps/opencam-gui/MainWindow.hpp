@@ -123,10 +123,14 @@ protected:
 private:
     /// A click in this window or one of its dialogs, menus or docks outside the 3D view (#275):
     /// pressing outside the view and the property panel ends picking an operation's geometry as
-    /// Done does, and once the click is handled (what it does may use the view's selection) the
-    /// view's selection is cleared. Clicks in the view, or in a menu it opens, change nothing;
-    /// nor does opening a menu, only choosing one of its actions. `at` is the global position.
-    void clickOutsideView(QWidget* target, bool press, const QPointF& at);
+    /// Done does, and the press clears the view's selection before the click is handled (#437),
+    /// so a pick button waits for a new pick. On the menu bar, a menu or the toolbar, or with
+    /// the right button (a context menu), the selection stays for the action chosen (New Sketch
+    /// on the selected face) and is cleared once it has run. Clicks in the view, or in a menu it
+    /// opens, change nothing; nor does opening a menu. `at` is the global position.
+    void clickOutsideView(QWidget* target, bool press, Qt::MouseButton button, const QPointF& at);
+    /// Clears the 3D view's selection and the status bar's description of it.
+    void clearViewSelection();
     bool viewClearPosted_ = false; ///< A clear of the view's selection is queued.
     /// A click as clickOutsideView's filter saw it: a copy passed on to a parent has the same.
     struct ClickSeen {

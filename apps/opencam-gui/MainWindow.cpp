@@ -2347,13 +2347,14 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         if (!passedOn) {
             lastClick_ = seen;
             lastClickTarget_ = target;
-            clickOutsideView(target, type != QEvent::MouseButtonRelease, seen.at);
+            clickOutsideView(target, type != QEvent::MouseButtonRelease, mouse->button(), seen.at);
         }
     }
     return QMainWindow::eventFilter(watched, event);
 }
 
-void MainWindow::clickOutsideView(QWidget* target, bool press, const QPointF& at) {
+void MainWindow::clickOutsideView(QWidget* target, bool press, Qt::MouseButton button,
+                                  const QPointF& at) {
     if (!view_ || !panel_) {
         return;
     }
@@ -2369,16 +2370,34 @@ void MainWindow::clickOutsideView(QWidget* target, bool press, const QPointF& at
     if (!within(this) || within(view_)) {
         return; // another window's, or the view's own (orbit, pan, pick, its menu)
     }
+    // On the menu bar, in a menu or on the toolbar: a menu's action may use the selection (New
+    // Sketch on the selected face).
+    const auto inMenu = [target] {
+        for (const QWidget* w = target; w; w = w->parentWidget()) {
+            if (qobject_cast<const QMenuBar*>(w) || qobject_cast<const QMenu*>(w) ||
+                qobject_cast<const QToolBar*>(w)) {
+                return true;
+            }
+        }
+        return false;
+    };
     if (press) {
         // The property panel's own clicks (Done, Finish, the pick modes) leave picking on.
         if (!within(panel_)) {
             panel_->stopGeometryPick();
         }
+        // Anywhere else the selection goes before the click is handled, so that what the click
+        // starts (a pick button, Geometry Select) waits for a new pick (#437). A press that
+        // opens a menu (a right-click) or is in one keeps it until one of its actions is chosen.
+        if (button != Qt::RightButton && !inMenu()) {
+            clearViewSelection();
+        }
         return;
     }
     // Opening a menu is no choice yet: a menu's action may use the selection. The release of
-    // the click that opens a menu goes to that menu, over none of its actions.
-    if (qobject_cast<QMenuBar*>(target) || viewClearPosted_) {
+    // the click that opens a menu goes to that menu, over none of its actions, or (a context
+    // menu that opens on the release) is the right button's.
+    if (qobject_cast<QMenuBar*>(target) || button == Qt::RightButton || viewClearPosted_) {
         return;
     }
     if (auto* menu = qobject_cast<QMenu*>(target)) {
@@ -2390,14 +2409,18 @@ void MainWindow::clickOutsideView(QWidget* target, bool press, const QPointF& at
     viewClearPosted_ = true;
     QTimer::singleShot(0, this, [this] {
         viewClearPosted_ = false;
-        if (!view_->selectedShapes().empty()) {
-            view_->selectShapes({});
-            // Its description goes too; a prompt or what the click said stays.
-            if (statusBar()->currentMessage() == selectionText_) {
-                statusBar()->clearMessage();
-            }
-        }
+        clearViewSelection();
     });
+}
+
+void MainWindow::clearViewSelection() {
+    if (!view_->selectedShapes().empty()) {
+        view_->selectShapes({});
+        // Its description goes too; a prompt or what the click said stays.
+        if (statusBar()->currentMessage() == selectionText_) {
+            statusBar()->clearMessage();
+        }
+    }
 }
 
 void MainWindow::addSetup() {

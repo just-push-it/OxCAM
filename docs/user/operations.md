@@ -120,8 +120,7 @@ Hole cycles put their cycle settings on this tab too: the **Cycle**, the **Peck 
 
 The Geometry tab lists what the operation cuts: faces, edges, contours or holes, depending on
 the operation. Click **Select**, then click faces or edges in the 3D view to add them or take
-them out; **Done** or ++esc++ finishes. Faces and edges you selected in the view before clicking
-**Select** go straight into the list. **Remove** takes out the rows selected in the list,
+them out; **Done** or ++esc++ finishes. **Remove** takes out the rows selected in the list,
 **Clear** all of them. Clicking a row shows its geometry in the view.
 
 What a click takes depends on the operation:
@@ -159,8 +158,8 @@ operation. See [Setups](setups.md) and [Multi-axis](operations/multi-axis.md).
 
 Each height is a reference plus an offset. Choose the reference in the list and type the offset
 next to it. The offset is added to the reference along the WCS Z. To measure a height from a
-face or an edge, choose **Picked face / edge…** or click **Pick**: it takes the selected face or
-edge, or the next one you click, at the Z of its centre. A picked height shows its feature under
+face or an edge, choose **Picked face / edge…** or click **Pick**, then click the face or edge
+in the view: the height is at the Z of its centre. A picked height shows its feature under
 the row (*Face 12 · Z -8.000*). Hover it to see it in the view. ✕ goes back to the usual
 reference and keeps the offset. When the model no longer has the feature, the row reads *Picked
 face is missing: pick it again*.

@@ -91,7 +91,7 @@ int checkInspections(MainWindow& window, const QString& screenshots) {
     expect(inspection.characteristics.size() == 1 && inspection.characteristics.front().number == 1,
            "Add adds characteristic 1");
 
-    // The through hole's wall, selected in the view, picked as its feature: its diameter.
+    // The through hole's wall, clicked in the view after Pick, as its feature: its diameter.
     // Its id, not a reference: each edit replaces the project, and the models with it.
     const Uuid modelId = d.project().models.front().id;
     const cad::Model* shape = d.model(modelId);
@@ -105,13 +105,15 @@ int checkInspections(MainWindow& window, const QString& screenshots) {
         }
     }
     expect(wall > 0, "the model has a hole");
-    probe.view()->selectShapes({{modelId, cad::SubShapeType::Face, wall}});
     auto* pick = panel->findChild<QPushButton*>(QStringLiteral("inspectionFeature1"));
     expect(pick != nullptr, "the characteristic has a feature to pick");
     if (pick) {
         pick->click();
         settle();
     }
+    probe.view()->selectShapes({{modelId, cad::SubShapeType::Face, wall}});
+    emit probe.view()->selectionChanged(QString()); // as a click in the view does
+    settle();
     probe.view()->selectShapes({});
     settle();
     expect(!inspection.characteristics.empty() &&
