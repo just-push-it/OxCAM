@@ -607,3 +607,54 @@ TEST_CASE("an older project with a side and a boundary that is not a kind opens"
         CHECK(op->parameters.at("boundary_tool") != kNoContainment);
     }
 }
+
+TEST_CASE("use contact point: an offset that leaves no contact region machines nothing",
+          "[document][boundary][containment][contact]") {
+    // The box is 60 wide: an offset of -31 leaves no contact region, while the tool centres
+    // within the radius of it would still make a strip 4 wide (CodeRabbit on #382).
+    Fixture f;
+    for (const char* type :
+         {"parallel3d", "waterline3d", "contour3d", "pencil3d", "steep_shallow3d"}) {
+        DYNAMIC_SECTION(type) {
+            const auto tp = f.generate(f.add(type, kBox, "inside", -31.0, true));
+            bool cuts = false;
+            for (const toolpath::Move& m : tp.moves) {
+                cuts = cuts || m.feedClass == toolpath::FeedClass::Cut;
+            }
+            CHECK_FALSE(cuts);
+            CHECK(std::find(tp.warnings.begin(), tp.warnings.end(),
+                            "the machining boundary leaves nothing to machine") !=
+                  tp.warnings.end());
+        }
+    }
+}
+
+TEST_CASE("use contact point: waterline and 3D contour finish the walls inside the boundary",
+          "[document][boundary][containment][contact]") {
+    // At the levels down the block's sides the tool is held by the wall beside it: it touches
+    // the wall, which is on the silhouette (CodeRabbit on #382). The passes round the block run
+    // the tool's radius out from its sides.
+    Fixture f;
+    const Source silhouette{"silhouette", {kBlock}};
+    for (const char* type : {"waterline3d", "contour3d"}) {
+        DYNAMIC_SECTION(type) {
+            const auto tp = f.generate(f.add(type, silhouette, "inside", 0.0, true));
+            const Vec3 origin = f.setup().wcs.origin;
+            double along = 0.0; // the length cut round the block's sides, below its top
+            for (const auto& run : toolpath::sampleRuns(tp, 0.5)) {
+                if (run.feedClass != toolpath::FeedClass::Cut) {
+                    continue;
+                }
+                for (std::size_t k = 1; k < run.points.size(); ++k) {
+                    const Vec3 q = run.points[k] + origin;
+                    if (q.z() < kHeight - 1.0 &&
+                        std::abs(signedDistance(silhouette, q.head<2>()) - kR) < 0.1) {
+                        along += (run.points[k] - run.points[k - 1]).head<2>().norm();
+                    }
+                }
+            }
+            // Round the block (320 mm) at least once.
+            CHECK(along > 300.0);
+        }
+    }
+}

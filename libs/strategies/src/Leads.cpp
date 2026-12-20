@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <optional>
 
 namespace ocam::strategies::detail {
@@ -325,11 +326,43 @@ ContactKeeper::ContactKeeper(const DropCutter& dc, const geom2d::Regions& region
     : dc_(region.empty() ? nullptr : &dc), region_(&region), floor_(floor), tolerance_(tolerance),
       step_(std::max(step, tolerance)) {}
 
+Vec2 ContactKeeper::contactAt(const Vec2& xy) const {
+    const ToolContact c = dc_->contact(xy, floor_);
+    // At a level the passes lie on the edge of where the tool stands at it, to the sampling's
+    // accuracy.
+    const double slack = std::max(tolerance_, step_);
+    if (!level_ || (c.touches && c.tip >= *level_ - slack)) {
+        return c.point.head<2>();
+    }
+    // Below the level here: the tool is held at it by the part beside it, a wall within its
+    // radius. Just beside the axis it stands on the wall's top, and touches it there: of the
+    // positions around the axis, ever further out, the first that stand at the level, the
+    // contact nearest the axis.
+    const double radius = dc_->cutter().radius();
+    constexpr int kDirections = 16;
+    for (const double out : {2.0 * slack, 0.05 * radius, 0.25 * radius, radius}) {
+        std::optional<Vec2> best;
+        for (int k = 0; k < kDirections; ++k) {
+            const double a = 2.0 * std::numbers::pi * k / kDirections;
+            const ToolContact side =
+                dc_->contact(xy + out * Vec2(std::cos(a), std::sin(a)), floor_);
+            if (side.touches && side.tip >= *level_ - slack &&
+                (!best || (side.point.head<2>() - xy).norm() < (*best - xy).norm())) {
+                best = side.point.head<2>();
+            }
+        }
+        if (best) {
+            return *best;
+        }
+    }
+    return c.point.head<2>();
+}
+
 bool ContactKeeper::keeps(const Vec2& xy) const {
     if (!dc_) {
         return true;
     }
-    return withinRegions(*region_, dc_->contact(xy, floor_).point.head<2>(), tolerance_);
+    return withinRegions(*region_, contactAt(xy), tolerance_);
 }
 
 bool ContactKeeper::keeps(const Vec2& from, const Vec2& to) const {

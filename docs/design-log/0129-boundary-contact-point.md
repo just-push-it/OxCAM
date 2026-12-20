@@ -41,13 +41,20 @@ because a tool touches within its radius of its axis. The strategy covers `centr
 `contactBoundary`. `detail::ContactKeeper` checks positions against it. Along a pass it checks
 every sampling step. Where a position keeps and the next one does not, it bisects to a quarter
 of the tolerance, so a pass ends at the edge. It keeps the pass's own points and adds only those
-ends.
+ends. An offset that moves the boundary inward past itself leaves no contact region. No position
+can touch inside it, so the operation machines nothing and warns that the boundary leaves
+nothing to machine, as an empty boundary does (selected faces included).
 
 - Parallel: each line's dropped samples, before simplifying. A link along the surface to the
   next pass also has to keep its contact inside, or the tool lifts.
 - Waterline and contour: each level's loops, after the containment to `boundary`. A stretch
   the contact cuts shorter than two cells is left out. Contour finishing's links down to the
-  next level over the surface check their contact too.
+  next level over the surface check their contact too. At a level (`ContactKeeper::atLevel`) a
+  tool that would drop lower is held there by a wall beside it, and the drop cutter's contact
+  (none, or the floor) is not where it touches. Just beside the axis toward the wall it stands
+  on the wall's top: the keeper tries positions round the axis, 16 directions at growing
+  distances up to the radius, and takes the contact nearest the axis of those that stand at the
+  level. On a vertical wall that is on the wall's line.
 - Pencil: each pass's run of points per corner, before simplifying. A loop that loses part
   of itself becomes open pieces. Links along the surface check their contact. In a corner the
   tool touches both faces at once. The one nearest the axis counts, and both lie across the
@@ -93,6 +100,10 @@ None.
   far as that. Finishing keeps the centre within the radius of the moved boundary. Parallel at
   -5, on the block's top where a ball touches under its axis, stops with its centre on the moved
   boundary.
+- An offset of -31 on the 60 mm wide box leaves no contact region: parallel, waterline,
+  contour, pencil and steep and shallow cut nothing and warn. Waterline and contour on the
+  block's silhouette at offset 0 finish its vertical sides: passes the radius out from them,
+  round the block, below its top.
 - GUI `gui.boundary_contact_point`: with the setting on the Geometry tab shows the boundary, Use
   contact point and the offset, and no Containment.
 
@@ -100,5 +111,8 @@ None.
 
 - Where a ball touches two faces at once (pencil, any crease), only the contact nearest the
   axis is checked.
+- At a level, the wall's contact is found where the tool stands on the wall's top just beside
+  the axis. Under an overhang, or on a wall that leans, that point is off the wall's line at the
+  level by as much as the lean.
 - Positions are checked every sampling step along a pass. A boundary narrower than that between
   two checked positions is crossed.

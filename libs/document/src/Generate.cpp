@@ -515,6 +515,8 @@ struct MachiningBoundary {
     /// (the boundary moved by its offset); `centres` then holds every centre whose contact can
     /// be there. Unset: off, or held by the flat bottom (`centres`).
     std::optional<geom2d::Regions> contacts;
+    /// Use contact point is on: `centres` empty then machines nothing, selected faces too.
+    bool contact = false;
     std::string kind; ///< The parameter's value ("none", "faces", ...).
     /// The selected faces, while the boundary is theirs (their heights bound finishing).
     SelectedSurface surface;
@@ -571,13 +573,17 @@ MachiningBoundary machiningBoundary(const Document& doc, const Setup& setup, con
     const geom2d::ClipOptions clip{tol};
     const double offset = reader.number(strategies::kBoundaryOffsetKey);
     if (contact) {
+        out.contact = true;
         if (flatBottom) {
             const double grow = offset - flatRadius;
             out.centres = grow == 0.0 ? shape : geom2d::offset(shape, grow, clip);
         } else {
             // The tool touches within its radius of its axis.
             out.contacts = offset == 0.0 ? shape : geom2d::offset(shape, offset, clip);
-            out.centres = geom2d::offset(shape, offset + r + tol, clip);
+            // No contact region (an offset inward past it): no position keeps, though centres
+            // within the radius of where it was would.
+            out.centres = out.contacts->empty() ? geom2d::Regions{}
+                                                : geom2d::offset(shape, offset + r + tol, clip);
         }
         return out;
     }
@@ -3767,9 +3773,10 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                   clip);
         };
         // (Selected faces whose plan view is empty, walls say, leave each finishing strategy to
-        // its own way, as before boundaries: waterline finishing then goes everywhere.)
+        // its own way, as before boundaries: waterline finishing then goes everywhere. Not with
+        // Use contact point: no contact is inside an empty region.)
         if (limit.centres && limit.centres->empty() &&
-            (limit.kind != "faces" || op.type == "zlevel_rough")) {
+            (limit.kind != "faces" || op.type == "zlevel_rough" || limit.contact)) {
             tp = strategies::beginToolpath(cutCtx, op.type, pb.center().head<2>());
             tp.warnings.push_back(emptyBoundaryWarning(limit, false));
         } else if (op.type == "zlevel_rough") {

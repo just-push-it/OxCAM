@@ -382,6 +382,7 @@ toolpath::Toolpath waterline(const geom3d::Mesh& part, const WaterlineParams& p,
         const double z = levels[li];
         // The offset tool's tip sits `allowance` below the real one.
         const geom2d::Regions forbidden = forbiddenRegions(dc, field, z - allowance, floor, tol);
+        const detail::ContactKeeper contactHere = contact.atLevel(z - allowance);
         std::vector<geom2d::Polyline> loops;
         for (const auto& region : forbidden) {
             loops.push_back(region.outer);
@@ -400,7 +401,7 @@ toolpath::Toolpath waterline(const geom3d::Mesh& part, const WaterlineParams& p,
             }
             std::vector<geom2d::Polyline> kept;
             for (const geom2d::Polyline& piece : detail::containedPieces(loop, p.boundary, tol)) {
-                for (geom2d::Polyline& c : contact.pieces(piece)) {
+                for (geom2d::Polyline& c : contactHere.pieces(piece)) {
                     // A stretch the contact cut off shorter than two cells: left out.
                     if (!contact.active() || c.isClosed() || c.length() >= 2.0 * res) {
                         kept.push_back(std::move(c));
@@ -636,10 +637,12 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
         const double z = levels[li];
         // Regions keep the part on the left; climb milling (M03) needs it on the right.
         std::vector<geom2d::Polyline> loops = loopsAt(z, tol, p.direction == CutDirection::Climb);
+        // The offset tool's tip sits `allowance` below the real one.
+        const detail::ContactKeeper contactHere = contact.atLevel(z - allowance);
         if (contact.active()) {
             std::vector<geom2d::Polyline> kept;
             for (const auto& loop : loops) {
-                for (auto& c : contact.pieces(loop)) {
+                for (auto& c : contactHere.pieces(loop)) {
                     if (c.isClosed() || c.length() >= 2.0 * res) {
                         kept.push_back(std::move(c));
                     }
@@ -672,7 +675,7 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
             done[best] = true;
             const Vec2 s = bestPath.vertices().front().p;
             if (atDepth && bestDistance <= linkMax && keeper.keeps(here, s) &&
-                contact.keeps(here, s)) {
+                contactHere.keeps(here, s)) {
                 // Down to the next pass over the surface: never below the tool's contact height.
                 const Vec3 from = b.position();
                 const int n = std::max(1, static_cast<int>(std::ceil(bestDistance / res)));

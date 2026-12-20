@@ -14,6 +14,7 @@
 #include <ocam/toolpath/PathBuilder.hpp>
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace ocam::strategies {
@@ -133,6 +134,16 @@ public:
                   double tolerance, double step);
 
     bool active() const noexcept { return dc_ != nullptr; }
+    /// The same keeper for passes at one level (waterline, 3D contour): with the tip at
+    /// `level`, a tool that would drop lower is held there by the part beside it (a wall), and
+    /// touches that.
+    ContactKeeper atLevel(double level) const {
+        ContactKeeper k = *this;
+        k.level_ = level;
+        return k;
+    }
+    /// Where the tool touches the part at `xy`, in plan (no contact: the axis).
+    Vec2 contactAt(const Vec2& xy) const;
     /// The tool's contact at `xy`.
     bool keeps(const Vec2& xy) const;
     /// Every position along the straight line, `step` apart.
@@ -152,6 +163,7 @@ private:
     double floor_ = 0.0;
     double tolerance_ = 0.0;
     double step_ = 0.0;
+    std::optional<double> level_;
 };
 
 /// Unit tangents where a polyline starts and ends (closed: along the segment back to the start),
