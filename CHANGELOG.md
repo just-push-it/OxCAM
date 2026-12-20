@@ -36,7 +36,7 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **A 0 Link feed is said at open and refused at once** (#412). Opening a project saved before
   the Link feed existed lists, under "Check these operations", each 3D roughing operation whose
   Link feed is 0. Generating one refuses at its first link at depth, not after computing the
-  whole toolpath
+  whole toolpath, unless another feed at 0 comes first: that one is named once it is computed
 - **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
   turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
   A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can
