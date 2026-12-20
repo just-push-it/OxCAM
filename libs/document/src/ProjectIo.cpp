@@ -1129,7 +1129,8 @@ void adoptLoadLimits(Project& p) {
                         tool ? std::min(*op.presetOverrides.radialDepth, tool->mill.diameter)
                              : *op.presetOverrides.radialDepth;
                     if (const auto f = op.formulas.find("radial_depth"); f != op.formulas.end()) {
-                        op.formulas["load_limit"] = f->second;
+                        op.formulas["load_limit"] =
+                            tool ? "min(" + f->second + ", #tool_diameter)" : f->second;
                     }
                 }
                 op.presetOverrides.radialDepth.reset();
@@ -1933,10 +1934,10 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
                 {name, v.at("value").get<std::string>(), v.value("formula", std::string())});
         }
         adoptStepParameters(p);
-        adoptLoadLimits(p);
         adoptStepDowns(p);
         adoptFaceBoundaries(p);
         mergeRoughingTypes(p);
+        adoptLoadLimits(p); // after the older roughing types become 3D roughing
         adoptExplicitFeeds(p, doc);
         adoptToolLengths(p);
         adoptOutlineSides(p);

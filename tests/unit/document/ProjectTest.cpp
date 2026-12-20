@@ -3,6 +3,7 @@
 
 #include "TestProject.hpp"
 
+#include <ocam/document/Formulas.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectIo.hpp>
@@ -647,6 +648,40 @@ TEST_CASE("3D roughing's engagement opens as a Load limit", "[document][io]") {
         // A Load limit saved since then opens as it is.
         const Operation back = opened(Json{{"load_limit", 1.25}});
         CHECK(back.parameters.at("load_limit").get<double>() == 1.25);
+    }
+    {
+        // A radial depth's formula goes onto the Load limit, at most the tool's diameter as the
+        // stepover was.
+        Project q = p;
+        q.setups.front().operations.front().presetOverrides.radialDepth = 0.4 * r;
+        q.setups.front().operations.front().formulas["radial_depth"] = "#tool_diameter * 0.4";
+        const Operation back = projectFromJson(toJson(q)).setups.front().operations.front();
+        CHECK(back.formulas.at("load_limit") == "min(#tool_diameter * 0.4, #tool_diameter)");
+        CHECK_FALSE(back.formulas.contains("radial_depth"));
+    }
+    {
+        // An older roughing type is 3D roughing by then.
+        Json doc = toJson(p);
+        Json& o = doc.at("setups").at(0).at("operations").at(0);
+        o["type"] = "zlevel_medial";
+        o["parameters"] = Json{{"max_engagement", 40.0}};
+        const Operation back = projectFromJson(doc).setups.front().operations.front();
+        CHECK(back.type == "zlevel_rough");
+        CHECK_FALSE(back.parameters.contains("max_engagement"));
+        CHECK(back.parameters.contains("load_limit"));
+    }
+    {
+        // Formulas read #max_engagement and #load_limit as the editors show them.
+        const Operation back = opened(Json{{"max_engagement", 40.0}});
+        std::map<std::string, double> values;
+        for (const tooling::FormulaVariable& v : operationVariables(p, back)) {
+            if (v.value) {
+                values[v.name] = *v.value;
+            }
+        }
+        CHECK_THAT(values.at("max_engagement"), WithinAbs(40.0, 1e-9));
+        CHECK_THAT(values.at("load_limit"), // the sample project shows inches
+                   WithinRel(r * (1.0 - std::cos(40.0 * std::numbers::pi / 180.0)) / 25.4, 1e-9));
     }
 }
 

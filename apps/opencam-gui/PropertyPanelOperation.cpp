@@ -1097,7 +1097,9 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 } catch (const Error&) {
                     // a value out of range: shown as stored
                 }
-                if (width > 0.0 && !op.formulas.contains("load_limit")) {
+                // A Load limit formula's value is stored: its angle is shown from it.
+                if (width > 0.0 &&
+                    (key == "max_engagement" || !op.formulas.contains("load_limit"))) {
                     engagement =
                         key == "load_limit"
                             ? Json(width)
