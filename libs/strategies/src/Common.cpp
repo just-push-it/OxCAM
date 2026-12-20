@@ -749,8 +749,15 @@ std::vector<StrategyInfo> buildStrategies() {
               return d;
           }(),
           angle("max_engagement", "Largest engagement", 0.0, 0.0, 180.0,
-                "Largest angle of the tool's edge in the material; 0 = the angle of a straight "
-                "cut one stepover wide"),
+                "Largest angle of the tool's edge in the material"),
+          [] {
+              // Stored instead of the angle (#440): the width of a straight cut at the largest
+              // engagement, the preset's radial depth while not set.
+              ParamDef d = length("load_limit", "Load limit", 0.0, 0.0, 1000.0,
+                                  "Width of a straight cut at the largest engagement");
+              d.toolMax = toolDiameter;
+              return d;
+          }(),
           flag("wall_pass", "Pass along walls", true,
                "A last pass along the walls at the radial stock to leave, taking what the "
                "clearing left on them"),
@@ -1813,6 +1820,30 @@ double presetStepoverRatio(const tooling::CuttingPreset* preset, const tooling::
         throw Error(ErrorCode::InvalidArgument, "the stepover needs a tool with a diameter");
     }
     return std::min(ae / tool.mill.diameter, 1.0);
+}
+
+double loadLimitOf(double angle, const tooling::Tool& tool) {
+    return 0.5 * tool.mill.diameter * (1.0 - std::cos(std::clamp(angle, 0.0, kPi)));
+}
+
+double engagementOf(double loadLimit, const tooling::Tool& tool) {
+    const double r = 0.5 * tool.mill.diameter;
+    return r > 0.0 ? std::acos(std::clamp(1.0 - loadLimit / r, -1.0, 1.0)) : 0.0;
+}
+
+double effectiveLoadLimit(const Json& values, const tooling::Tool& tool,
+                          const tooling::CuttingPreset* preset) {
+    const ParamReader r(*findStrategy("zlevel_rough"), values);
+    if (r.isSet("load_limit") && r.number("load_limit") > 0.0) {
+        return r.number("load_limit");
+    }
+    if (const double angle = r.number("max_engagement"); angle > 0.0) {
+        return loadLimitOf(angle, tool);
+    }
+    if (!preset || preset->radialDepth <= 0.0) {
+        return 0.0;
+    }
+    return std::min(preset->radialDepth, tool.mill.diameter);
 }
 
 FacingParams facingParams(const Json& values, const tooling::Tool& tool,
