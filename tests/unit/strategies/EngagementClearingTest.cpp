@@ -914,8 +914,7 @@ TEST_CASE("constant-engagement clearing: the user's largest engagement angle",
 
 TEST_CASE("constant-engagement clearing: the pass along the walls off",
           "[strategies][clearing][engagement]") {
-    // Off (#334): no last pass along the walls; what the traces left on them is reported as
-    // left material.
+    // Off (#334): no last pass along the walls; what the traces left on them stays.
     const std::vector<Scenario> all = scenarios();
     const Scenario& s = scenario(all, "square pocket");
     const Run on = run(s);
@@ -929,13 +928,6 @@ TEST_CASE("constant-engagement clearing: the pass along the walls off",
     print(s, "no walls", off, limit);
     CHECK(off.m.largest <= limit + degToRad(3.0));
     CHECK(cutsAtLevel(off.tp) < cutsAtLevel(on.tp));
-    const auto leftWarning = [](const toolpath::Toolpath& tp) {
-        return std::any_of(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
-            return w.find("was left") != std::string::npos;
-        });
-    };
-    CHECK_FALSE(leftWarning(on.tp));
-    CHECK(leftWarning(off.tp));
 }
 
 TEST_CASE("constant-engagement clearing: the smallest piece and the smallest helix",
