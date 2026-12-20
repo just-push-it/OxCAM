@@ -128,6 +128,7 @@ TEST_CASE("a 3-axis pocket on a face looking down is refused (#404)",
     SECTION("the pocket's floor, facing the tool, is cut inside the pocket") {
         geom3d::Aabb3 box;
         CHECK(f.generate("pocket2d", floor, std::nullopt, &box).empty());
+        REQUIRE_FALSE(box.isEmpty());
         CHECK(box.min.z() > kHeight - kPocketDepth - 1e-3);
     }
     SECTION("the part's bottom face: its whole area would be cut through the part") {
@@ -151,6 +152,7 @@ TEST_CASE("a 4th-axis pocket tilted away from its floor is refused (#404)",
         geom3d::Aabb3 box;
         CHECK(f.generate("pocket2d", front, 90.0, &box).empty());
         // In front of the block (the model's y = 0), never into it.
+        REQUIRE_FALSE(box.isEmpty());
         CHECK(box.max.y() < 1e-3);
     }
     SECTION("tilted away from it, the pocket would go through the block") {
