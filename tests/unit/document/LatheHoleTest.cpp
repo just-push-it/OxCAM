@@ -867,6 +867,16 @@ TEST_CASE("a turned thread longer than its room warns, and cuts a gouge (#390)",
         CHECK(runsPast(fits) == fits.warnings.end());
         CHECK(gouge().gougeVolume == Approx(before).margin(1e-9));
     }
+    SECTION("two threads into one shoulder: what both cut counts once") {
+        const double before = gouge().gougeVolume;
+        f.add("turn_thread", 1, Json{{"spindle_rpm", 800}, {"length", 25.0}});
+        const double one = gouge().gougeVolume - before;
+        REQUIRE(one > 5.0);
+        // The same thread again in fewer, deeper passes: nothing it takes past the shoulder is
+        // new.
+        f.add("turn_thread", 1, Json{{"spindle_rpm", 800}, {"length", 25.0}, {"passes", 3}});
+        CHECK(gouge().gougeVolume - before == Approx(one).epsilon(1e-6));
+    }
     SECTION("inside: down the bore, and on past its floor") {
         f.addDeep("drill", 0, kBoreDepth);
         const double before = gouge().gougeVolume;

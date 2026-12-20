@@ -63,7 +63,8 @@ warns when the cut's Z reaches into it ("the thread runs past the diameter it is
 part at Z…"), as it warns of a run-up crossing material. The simulation keeps it per operation
 (cached): the area a pass sweeps is excused from the dexel comparison only outside it, and in the
 lathe-plane comparison `threadBite` samples what the passes take of it (the part shrunk by the
-tolerance) along the helix, which counts as a gouge.
+tolerance) along the helix, which counts as a gouge. All threading operations are sampled on one
+grid, so what two of them take past the same shoulder counts once.
 
 ## Sources
 
@@ -83,7 +84,8 @@ None.
   stud at 40° between the old planes is in the profile, and roughing and finishing leave it.
 - `LatheHoleTest` "a turned thread longer than its room warns, and cuts a gouge (#390)": an
   outside thread into the shoulder behind it and an inside one past the bore's floor warn at the
-  Z where they meet the part and read as a gouge; at a length that fits, neither.
+  Z where they meet the part and read as a gouge; at a length that fits, neither. A second thread
+  into the same shoulder, in fewer passes, adds nothing to the gouge.
 
 ## Known limitations
 
