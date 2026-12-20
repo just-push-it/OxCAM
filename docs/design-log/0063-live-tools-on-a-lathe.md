@@ -91,11 +91,12 @@ the fixtures as on a mill (with the part standing still).
   rays: a flat milled along the bar counted its length (#431). Points a ray spacing apart along each differing run are
   measured, the longest runs first. A point within the farthest distance found so far costs one box query of the part's
   BVH that stops at the first triangle that near; within half of it, the points half of it further along need no query.
-  Past about 260,000 points they are a coarser lattice, the same whole number of spacings along and between the rays (the
-  rays between keep their runs' ends), so a frame with much stock left stays quick: the 65 mm bar of `adapter_full.ocam`
-  uncut against its part (150,000 mm³ of stock) takes 55 to 80 ms on a 6-core test VM, against 1 ms along the rays; a
-  finished part takes 4 to 18 ms. The per-ray figures (colours, rest material) stay lengths along the rays. Mills keep
-  the lengths along Z for now.
+  Past about 260,000 points they are a coarser lattice, the same whole number of spacings along and between the rays. The
+  rays between are sampled too, at a step that keeps them to about as many points again: a narrow hole through the part
+  that only they hold still reads its depth halfway through. A frame with much stock left stays quick: the 65 mm bar of
+  `adapter_full.ocam` uncut against its part (150,000 mm³ of stock) takes 83 to 85 ms on a 6-core test VM, against 1 ms
+  along the rays; the finished part takes 3 to 4 ms. The per-ray figures (colours, rest material) stay lengths along the
+  rays. Mills keep the lengths along Z for now.
 
 **The part.** A section through the axis would show a cross hole as a gap, and turning would leave one. So a part that is
 not the same all round (`turnsAboutZ`, a look at its faces) turns to its silhouette about the axis (`axialEnvelope`,
