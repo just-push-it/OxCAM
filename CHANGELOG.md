@@ -8,14 +8,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
-- **Avoid / trim no longer drops holes or whole operations silently** (#402, #403). A drill, tap
-  or bore cycle into a hole deeper than the tool reaches (its shank or holder would touch the
-  part) was left out, and an operation could come out as rapids only, reported ok. Such an
-  operation is now refused, naming the hole ("The hole at X72.000 Y22.000 is deeper than the
-  tool reaches: the shank would touch the part"), and so is any operation that Avoid / trim
-  leaves nothing to cut ("Avoid / trim left nothing to cut: ..."). A contour beside a wall
-  deeper than the tool reaches is no longer entered again on its lead-out after the cut was left
-  out: that piled thousands of ramp moves at one spot. Its levels the tool reaches are cut as before
+- **Avoid / trim refuses an operation it leaves nothing to cut** (#402, #403). A drill or tap
+  operation whose every hole was deeper than the tool reaches (its shank or holder would touch
+  the part) came out as rapids only, reported ok. Holes out of reach are still left out without a
+  word while others are drilled, but an operation left with nothing to cut, of any kind, is now
+  refused, saying why ("Avoid / trim left nothing to cut: the shank would touch the part"). A
+  contour beside a wall deeper than the tool reaches is no longer entered again on its lead-out
+  after the cut was left out: that piled thousands of ramp moves at one spot. Its levels the tool
+  reaches are cut as before
 - **A pocket on a floor that faces away from the tool is refused** (#404). A 2D pocket or plunge
   rough whose floor looks away from the tool (a 4th-axis Tool orientation of the wrong sign, a
   face looking down) was cut from the other side, through the part. Generation now refuses it
