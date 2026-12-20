@@ -2081,8 +2081,8 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
                                     : level.area;
         const auto centresOutside = [&](const Regions& out) {
             Regions c = geom2d::subtract(geom2d::offset(surface, rim, clip), out, clip);
-            return withoutSpecks(geom2d::offset(geom2d::offset(c, -noise, clip), noise, clip),
-                                 1e-3, clip, out);
+            return withoutSpecks(geom2d::offset(geom2d::offset(c, -noise, clip), noise, clip), 1e-3,
+                                 clip, out);
         };
         const auto targetOf = [&](const Regions& c) {
             return c.empty() ? Regions{}
@@ -2137,9 +2137,9 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
                 rest.empty()
                     ? Regions{}
                     : geom2d::intersect(centres, geom2d::offset(rest, r + restRim, clip), clip);
-            centres = withoutSpecks(
-                geom2d::offset(geom2d::offset(centres, -noise, clip), noise, clip), 1e-3, clip,
-                forbidden);
+            centres =
+                withoutSpecks(geom2d::offset(geom2d::offset(centres, -noise, clip), noise, clip),
+                              1e-3, clip, forbidden);
             target = centres.empty()
                          ? Regions{}
                          : geom2d::intersect(rest, geom2d::offset(centres, flatR, clip), clip);
