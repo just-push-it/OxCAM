@@ -67,6 +67,8 @@ ocam_add_executable(oxcam-gui-test
         TreeStockCheck.hpp
         TurningSpindleCheck.cpp
         TurningSpindleCheck.hpp
+        LoadLimitCheck.cpp
+        LoadLimitCheck.hpp
         UnitFieldsCheck.cpp
         UnitFieldsCheck.hpp
         OperationDefaultsCheck.cpp
@@ -1380,6 +1382,12 @@ add_test(NAME gui.turning_spindle_live
             --turning-spindle-test)
 set_tests_properties(gui.turning_spindle gui.turning_spindle_live PROPERTIES LABELS gui
                      TIMEOUT 300)
+# 3D roughing's Load limit and Largest engagement (#440): what the check does is in
+# LoadLimitCheck.cpp.
+add_test(NAME gui.load_limit
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --load-limit-test)
+set_tests_properties(gui.load_limit PROPERTIES LABELS gui TIMEOUT 300)
 # Project variables (#302): what the check does is in ProjectVariablesCheck.cpp.
 add_test(NAME gui.project_variables
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-project_variables

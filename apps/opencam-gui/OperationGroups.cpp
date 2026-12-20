@@ -107,15 +107,15 @@ std::map<std::string, std::vector<SettingsGroup>, std::less<>> buildLayouts() {
     l["backbore"] = {plain({"feature", "depth", "chamfer_width", "clearance_below", "shift",
                             "shift_direction", "orient_angle", "dwell"})};
     // Milling, 3D.
-    l["zlevel_rough"] = {
-        stock({"stock_to_leave_xy", "stock_to_leave_z"}),
-        levels({"fine_step_down", "flat_levels", "order"}),
-        {"clearing", kClearing,
-         with({"direction", "max_engagement", "min_path_radius", "wall_pass", "min_piece_area"},
-              kRest)},
-        entry({"entry", "ramp_angle", "helix_radius", "min_helix_radius"}),
-        linking({"lead_radius", "max_stay_down", "retract_type"}),
-        accuracy(with({"resolution"}, kSmoothing))};
+    l["zlevel_rough"] = {stock({"stock_to_leave_xy", "stock_to_leave_z"}),
+                         levels({"fine_step_down", "flat_levels", "order"}),
+                         {"clearing", kClearing,
+                          with({"direction", "max_engagement", "load_limit", "min_path_radius",
+                                "wall_pass", "min_piece_area"},
+                               kRest)},
+                         entry({"entry", "ramp_angle", "helix_radius", "min_helix_radius"}),
+                         linking({"lead_radius", "max_stay_down", "retract_type"}),
+                         accuracy(with({"resolution"}, kSmoothing))};
     l["parallel3d"] = {stock({"stock_to_leave"}),
                        passes(with({"pattern", "angle", "scallop_height"}, kRest)),
                        linking(kFinishLeads), accuracy(with({"sample_step"}, kSmoothing))};
