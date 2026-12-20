@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Clearing.hpp"
+#include "Leads.hpp"
 #include "StrategyTestUtil.hpp"
 
 #include <ocam/foundation/Error.hpp>
@@ -2272,4 +2273,21 @@ TEST_CASE("a 3D lead that does not fit is left out, with a warning",
         }
     }
     CHECK(plunges == leads.out);
+}
+
+TEST_CASE("a link that stays at one point in plan keeps inside the boundary at that point",
+          "[strategies][boundary][links]") {
+    // A vertical link has its ends at one point in plan: the clipper keeps nothing of such a
+    // path, so the point itself decides (CodeRabbit on #380).
+    const detail::BoundaryKeeper keeper(geom2d::Regions{rect(0, 0, 10, 10)}, 0.01);
+    const Vec2 inside(5.0, 5.0);
+    const Vec2 outside(15.0, 5.0);
+    CHECK(keeper.keeps(inside, inside));
+    CHECK(keeper.keeps(inside, inside + Vec2(0.0005, 0.0)));
+    CHECK_FALSE(keeper.keeps(outside, outside));
+    CHECK(keeper.keeps(Vec2(10.005, 5.0), Vec2(10.005, 5.0)));
+    CHECK_FALSE(keeper.keeps(Vec2(10.05, 5.0), Vec2(10.05, 5.0)));
+    // Paths that move are clipped as before.
+    CHECK(keeper.keeps(Vec2(1.0, 1.0), Vec2(9.0, 9.0)));
+    CHECK_FALSE(keeper.keeps(inside, outside));
 }

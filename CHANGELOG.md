@@ -25,6 +25,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   and its straight walls with 64 points for every map cell, and its clearing took hours: a
   groove all round a shaft never finished generating. The outlines keep a point or two a cell
   now, within a thousandth of a millimetre of where they were
+- **Lathe: toolpaths keep clear of the machine's own chuck** (#327). A lathe setup with no
+  fixtures or workholding of its own holds the part in the machine's chuck. The simulation showed
+  that chuck, but generation ignored it, so turning passes could run into it. Generation now keeps
+  clear of it as it does of a setup's own chuck, with the chuck where the simulation has it.
+  Outside passes stop in front of it by the setup's fixture clearance. A turning move or a hole on
+  the spindle's axis that still reaches it is refused, and the message names it. Live-tool milling
+  keeps clear of it under its Collision detection setting
 - **Avoid / trim keeps clear of a fixture's corners when planning** (#340). When 3D roughing,
   2D pockets, flat area finishing and chamfers were planned around the fixtures, a pass could run
   up to half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner,
@@ -37,6 +44,16 @@ the GitHub release takes its notes from it, so every release needs its section b
   would leave the machining boundary". Parallel passes run from edge to edge of their boundary,
   so inside one they now have no leads. A parallel pass also links to the next one along the
   surface only where the link stays inside the boundary
+- **Machining boundary: Use contact point** (#373). A new checkbox under the machining boundary
+  holds the boundary where the tool touches the part, not at the tool. On a slope a ball or bull
+  nose touches uphill of its centre, so parallel, waterline, 3D contour, pencil and steep and
+  shallow finishing now stop where the cut itself reaches the boundary. 3D roughing and flat area
+  finishing keep the tool's flat bottom inside. While it is on, Containment does not apply
+- **Machining boundaries stack** (#373). Several selected contours, or a sketch with several
+  profiles, now nest: each outermost loop is an area to machine, a loop inside it is a hole, and a
+  loop inside that hole is an island machined again. Separate contours are separate areas, and
+  both are machined. Before, a face's outline inside another loop, or loops on different models,
+  were merged into one area. Loops that touch or cross are refused, and the message says where
 - **3D roughing: Direction Both** (#337). Beside Climb and Conventional, 3D roughing's
   Direction has Both: the adaptive clearing runs a cut the other way where that saves a lift, so
   the tool lifts less. The pass along the walls still climbs. The 2D and wrapped pockets keep
@@ -50,6 +67,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   with their ramp feed as the link feed, and the sample library's presets have one. Tool library
   files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
   version 6 files open as before.
+- **3D roughing generates much faster on parts with posts and holes** (#371). Each level's
+  outline of the part carried a point every step of the sampling grid, and every area built from
+  it took more, so a pocket with two posts and a hole took minutes. The outlines are now thinned
+  to the chord tolerance first: that pocket now generates in seconds. The
+  paths move by at most twice the chord tolerance, and never closer to the part
 - **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
   turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
   A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can
@@ -177,6 +199,38 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Machining boundary: one Containment field** (#373). **Tool containment** is now
+  **Containment**, with **Tool inside**, **Tool centred** and **Tool outside**, and the
+  **Machine** field is gone: the tool always stays inside the boundary. A project whose operation
+  machined outside its boundary opens with a note naming the operation, which does not generate
+  until you choose its Containment. Operations that machined inside cut as before. An operation
+  default that machined outside its boundary loses the boundary, so new operations of that type
+  start with none, and OxCAM says which types once at startup (#409)
+- **Operation settings are easier to read** (#372). Operations with many settings now group them
+  under headings on the Settings tab, such as Stock to leave, Levels, Clearing, Entry, Linking
+  and Accuracy. Click a heading to fold its group. OxCAM remembers which groups are folded. On
+  the Heights tab, each height's offset and **Pick** sit on a line under its reference, so the
+  reference's name is no longer cut short. The rotary axis limits and the collision settings
+  each get a heading that folds. The Cutting tab lists the depths of cut after the feeds. Lengths
+  show 3 decimals in mm and 4 in inches. Long labels are shorter now. For example, **Ignore
+  pieces smaller than** is now **Smallest piece**, and **End feed over the last** is now **End
+  feed distance**. Spindle speeds show "rpm" in the field instead of in the label. Saved values
+  and toolpaths do not change.
+- Some settings moved to the **Cutting** tab, next to the speeds and feeds they go with (#372):
+  a probe's **Positioning feed** and **Measuring feed**, the part-off's **End feed distance**
+  (under the **Part-off end feed**), and back boring's **Shift**, **Shift direction**, **Spindle
+  orientation** and **Dwell**. A sub-spindle transfer's **Z2 feed** and **Spindle speed** moved
+  to its **Transfer** tab.
+- **Setup sheets** (#308). **File > Export Setup Sheet** writes a PDF or HTML sheet for the shop
+  floor: the project's part, material and programmer (new fields on the project's page), each
+  setup's program, machine, work offset, stock, workholding and pictures, its tools, and its
+  operations with the speeds and feeds they run at and their times. A JavaScript generator makes
+  the sheet; copy the built-in one in **Libraries > Setup Sheets** to make your own
+  ([docs/user/setup-sheets](docs/user/setup-sheets/README.md))
+- **Snippet Library: no intro text and no "For one machine or control" option** (#357). The
+  dialog no longer opens with a paragraph of text. The checkbox is gone, along with the "(for one
+  machine)" it added to names in the list and the note it put on an insert's page. Snippet files
+  and projects saved with the option still open.
 - **Manual inspections** (#307): an **Inspection** item in the project tree holds the plan, a
   numbered list of characteristics on faces and edges picked on the model. Each is a diameter,
   radius, distance, depth, angle, position, flatness or a note, with a nominal read from the

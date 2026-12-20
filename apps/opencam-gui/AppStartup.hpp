@@ -10,6 +10,8 @@
 
 #include <QString>
 #include <optional>
+#include <string>
+#include <vector>
 
 class QApplication;
 
@@ -27,7 +29,9 @@ struct AppOptions {
 };
 
 /// After the command line is read: the settings (imported from OpenCAM on a first start), the
-/// STEP mesh cache, the operation defaults, translations, tooltips and the theme.
-void configureApplication(QApplication& app, const AppOptions& options = {});
+/// STEP mesh cache, the operation defaults, translations, tooltips and the theme. Returns the
+/// operation types whose saved default lost its machining boundary (migrateOperationDefaults),
+/// for MainWindow::showDroppedBoundaryDefaults.
+std::vector<std::string> configureApplication(QApplication& app, const AppOptions& options = {});
 
 } // namespace ocam::gui

@@ -45,6 +45,7 @@ ocam_add_test(document
         LiveMillTest.cpp
         LatheStockTest.cpp
         LatheThreadMillTest.cpp
+        SetupSheetTest.cpp
         SimulateTest.cpp
         SketchTest.cpp
         SwarfTest.cpp
