@@ -23,8 +23,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   wall of a smaller hole behind it. Outside, past the part's back end, it went through the bar
   left for parting off. A finished bore is now left along Z first. Outside, the tool feeds up the
   face of the stock behind it until it is clear, then rapids. Roughing's profile pass ends the
-  same way. A finish pass down a hole drilled past the bore stops where the bore's stock ends. The
-  simulation now gives a lathe rapid collision a depth: how deep the insert ran into material
+  same way. A finish pass over the whole profile, down a hole drilled past the bore, stops where
+  the bore's stock ends; with a Z range it runs to the range's Z back. The simulation now gives a
+  lathe rapid collision a depth: how deep the insert ran into material
 - **Roughing says what it cannot reach, and finishing says when it would rough** (#393).
   Roughing warns, with the Z range and the thickness, where its tool cannot reach stock thicker
   than its depth of cut, for example behind a collar. Finishing and grooving now work on the
