@@ -285,7 +285,11 @@ Regions isoRegions(const ScalarGrid& g, double level, const std::function<bool(c
             clean.swap(refined);
         } else if (exact && clean.size() >= 3) {
             // Where a chord between two boundary points cuts into the outside (a corner of the
-            // outside within the cell), add the boundary point found across its midpoint.
+            // outside within the cell), add the boundary point found across its midpoint. The
+            // boundary points lie up to the tolerance outside, so a chord along a straight edge
+            // has its midpoint just outside too: within twice the tolerance of the inside, that
+            // is no corner (#411: split to the depth limit, a wrapped pocket's straight walls and
+            // stops came to 64 points a cell, and its clearing to hours).
             const double h = std::min(g.spacing.x(), g.spacing.y());
             std::vector<Vec2> refined;
             std::function<void(const Vec2&, const Vec2&, int)> refine =
@@ -298,6 +302,10 @@ Regions isoRegions(const ScalarGrid& g, double level, const std::function<bool(c
                     const Vec2 d = b - a;
                     // Inside lies to the right of the chord (see the segment table).
                     const Vec2 toInside = Vec2(d.y(), -d.x()).normalized();
+                    if (exact(m + toInside * (2.0 * tolerance))) {
+                        refined.push_back(b);
+                        return;
+                    }
                     for (int k = 1; k <= 16; ++k) {
                         const Vec2 q = m + toInside * (k * h / 8.0);
                         if (exact(q)) {

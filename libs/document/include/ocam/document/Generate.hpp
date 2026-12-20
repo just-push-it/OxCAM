@@ -252,7 +252,21 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // contours and sketch profiles nest even-odd, faces' outlines and loops of different models
 // included (they were united), and loops that touch or cross are refused; 3D contour and pencil
 // finishing link along the surface only where the link stays inside the machining boundary, and
-// no lead or link crosses a gap between two of its regions (#373); 57, the lathe fixes for 0.5:
+// no lead or link crosses a gap between two of its regions (#373); 57: an offset or a boolean
+// whose result Clipper2 nests wrongly is nested by its loops' orientation: 3D roughing no longer
+// enters the keep-out round a post as an area of its own and cuts into it (#370); 58: 3D adaptive
+// roughing tries a start whose trace took nothing again once a later cut has taken material within
+// two tool radii of it (was never again in that level), and the pass along the walls comes in
+// facing the way it goes on (was the way to the line's next point, which at a vertex could be a
+// hundredth of a millimetre off) (#381); 59: under Avoid / trim, a lead-out whose cut was left out
+// is not entered again (#403), and an operation with nothing left to cut is refused (#402, #403); a
+// 2D pocket or plunge rough refuses a selected floor that faces away from the tool (#404); a
+// wrapped pocket's region outlines no longer split straight edges and stops into 64 points a map
+// cell (#411); a pocket's rounded corner (a cylinder under half way round) is no longer a hole for
+// recognition or "same size"; picked in a hole operation it is a blind hole to the floor around it
+// (no breakthrough), drilled to the operation's Depth, but not when it is closed on the tool's
+// side, and only a picked face (not an edge of the same index) selects it (#406); 60, the lathe
+// fixes for 0.5:
 // - a part that is not round turns to its whole silhouette about the spindle axis (was the
 //   union of 9 sections, #386), and a turned thread that runs past the diameter it is cut on
 //   warns (#390);
@@ -262,8 +276,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 //   before the rapid out (as does the rough profile pass), and runs down a hole drilled past the
 //   stock it finishes only as far as that stock (#385); roughing and finishing warn of stock
 //   they leave or cut too thick (#393); grooving feeds from just off the stock earlier
-//   operations left, and finishing and grooving work on that stock (#394)
-inline constexpr int kToolpathRevision = 57;
+//   operations left, and finishing and grooving work on that stock (#394); with a limited Z
+//   range, finishing and the rough profile pass run to its back Z (#385)
+inline constexpr int kToolpathRevision = 60;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

@@ -104,6 +104,9 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
     }
     const int lines = std::max(1, static_cast<int>(std::ceil((vmax - vmin) / stepover - 1e-9)) + 1);
 
+    // Use contact point (DL-0129): the stretches of a line where the tool touches inside.
+    const detail::ContactKeeper contact(dc, p.contactBoundary, floorZ - allowance,
+                                        std::max(tol, 1e-3), step);
     // Runs per line, computed in parallel.
     std::vector<std::vector<std::vector<Vec3>>> runs(static_cast<std::size_t>(lines));
     tbb::parallel_for(tbb::blocked_range<int>(0, lines), [&](const tbb::blocked_range<int>& range) {
@@ -120,7 +123,9 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
                     const double z = dc.drop(xy, floorZ - allowance) + allowance;
                     pts.emplace_back(xy.x(), xy.y(), z);
                 }
-                runs[static_cast<std::size_t>(k)].push_back(simplify(pts, tol));
+                for (const auto& kept : contact.pieces(pts, false)) {
+                    runs[static_cast<std::size_t>(k)].push_back(simplify(kept, tol));
+                }
             }
         }
     });
@@ -164,7 +169,7 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
     // whole segment, clipped to it, comes back as one piece from end to end.
     const detail::BoundaryKeeper keeper(p.machiningBoundary, std::max(tol, 1e-3));
     const auto linkContained = [&](const Vec2& from, const Vec2& to) {
-        return keeper.keeps(from, to);
+        return keeper.keeps(from, to) && contact.keeps(from, to);
     };
     // `sameArea`: the next line of the same area (byArea), which may be linked further along the
     // surface while the link stays inside the boundary.
@@ -369,12 +374,15 @@ toolpath::Toolpath waterline(const geom3d::Mesh& part, const WaterlineParams& p,
         detail::finishLeadSizes(p.leads, 2.0 * r, true),
         [&](const Vec2& xy) { return dc.drop(xy, floor) + allowance; }, 1e-6, res);
     leads.containTo(p.machiningBoundary, std::max(tol, 1e-3));
+    // Use contact point (DL-0129): the stretches of a loop where the tool touches inside.
+    const detail::ContactKeeper contact(dc, p.contactBoundary, floor, tol, 0.5 * res);
     bool any = false;
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
         const double z = levels[li];
         // The offset tool's tip sits `allowance` below the real one.
         const geom2d::Regions forbidden = forbiddenRegions(dc, field, z - allowance, floor, tol);
+        const detail::ContactKeeper contactHere = contact.atLevel(z - allowance);
         std::vector<geom2d::Polyline> loops;
         for (const auto& region : forbidden) {
             loops.push_back(region.outer);
@@ -391,7 +399,16 @@ toolpath::Toolpath waterline(const geom3d::Mesh& part, const WaterlineParams& p,
             if (p.direction == CutDirection::Climb) {
                 loop.reverse();
             }
-            for (geom2d::Polyline& piece : detail::containedPieces(loop, p.boundary, tol)) {
+            std::vector<geom2d::Polyline> kept;
+            for (const geom2d::Polyline& piece : detail::containedPieces(loop, p.boundary, tol)) {
+                for (geom2d::Polyline& c : contactHere.pieces(piece)) {
+                    // A stretch the contact cut off shorter than two cells: left out.
+                    if (!contact.active() || c.isClosed() || c.length() >= 2.0 * res) {
+                        kept.push_back(std::move(c));
+                    }
+                }
+            }
+            for (geom2d::Polyline& piece : kept) {
                 const geom2d::Polyline path =
                     piece.isClosed() ? geom2d::restartAtNearest(piece, b.position().head<2>())
                                      : piece;
@@ -597,6 +614,9 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
     const double linkMax = std::max({2.0 * dzMax, 4.0 * sMax, r});
     // Links at depth stay inside the machining boundary, between two of its regions as well.
     const detail::BoundaryKeeper keeper(p.machiningBoundary, std::max(tol, 1e-3));
+    // Use contact point (DL-0129): the stretches of a loop, and the links at depth, where the
+    // tool touches inside.
+    const detail::ContactKeeper contact(dc, p.contactBoundary, floor, tol, 0.5 * res);
     bool atDepth = false;
     // Leads (DL-0094) on to the loops entered from above and off them before a retract, from
     // their air side, fitted to the surface.
@@ -617,6 +637,19 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
         const double z = levels[li];
         // Regions keep the part on the left; climb milling (M03) needs it on the right.
         std::vector<geom2d::Polyline> loops = loopsAt(z, tol, p.direction == CutDirection::Climb);
+        // The offset tool's tip sits `allowance` below the real one.
+        const detail::ContactKeeper contactHere = contact.atLevel(z - allowance);
+        if (contact.active()) {
+            std::vector<geom2d::Polyline> kept;
+            for (const auto& loop : loops) {
+                for (auto& c : contactHere.pieces(loop)) {
+                    if (c.isClosed() || c.length() >= 2.0 * res) {
+                        kept.push_back(std::move(c));
+                    }
+                }
+            }
+            loops = std::move(kept);
+        }
         std::vector<bool> done(loops.size(), false);
         for (std::size_t count = 0; count < loops.size(); ++count) {
             const Vec2 here = b.position().head<2>();
@@ -641,7 +674,8 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
             }
             done[best] = true;
             const Vec2 s = bestPath.vertices().front().p;
-            if (atDepth && bestDistance <= linkMax && keeper.keeps(here, s)) {
+            if (atDepth && bestDistance <= linkMax && keeper.keeps(here, s) &&
+                contactHere.keeps(here, s)) {
                 // Down to the next pass over the surface: never below the tool's contact height.
                 const Vec3 from = b.position();
                 const int n = std::max(1, static_cast<int>(std::ceil(bestDistance / res)));

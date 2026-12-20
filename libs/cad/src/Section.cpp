@@ -655,7 +655,10 @@ FaceOutline faceOutline(const Model& model, int faceIndex, const Transform3& toF
             loops.emplace_back(std::move(vertices), true);
         }
     }
-    return {geom2d::buildRegions(std::move(loops), curveTolerance), pln.Location().Z()};
+    // The plane's normal is the face's outside unless the face is reversed.
+    const bool reversed = face.Orientation() == TopAbs_REVERSED;
+    const bool up = (pln.Axis().Direction().Z() > 0.0) != reversed;
+    return {geom2d::buildRegions(std::move(loops), curveTolerance), pln.Location().Z(), up};
 }
 
 } // namespace ocam::cad
