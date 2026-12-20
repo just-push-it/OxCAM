@@ -141,10 +141,6 @@ struct AvoidanceResult {
     double trimmedLength = 0.0;      ///< Their length [mm].
     std::size_t raisedRapids = 0;    ///< Rapids routed over the obstacles.
     std::size_t skippedHoles = 0;    ///< Drilling cycles left out.
-    /// Where each of them is (the cycle's position: X and Y of the hole).
-    std::vector<Vec3> skippedHolesAt;
-    /// The solid of the tool that keeps each of them out (ObstacleField::pieceName).
-    std::vector<std::string> skippedHolePieces;
     /// The highest tool tip height of what was left out (feed moves and holes): below it the
     /// tool did not reach; -infinity when nothing was.
     double topLeftOut = -std::numeric_limits<double>::infinity();
@@ -176,12 +172,10 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
 /// drilling cycle. Entries, leads and links alone cut nothing the operation is for.
 bool cutsMaterial(const toolpath::Toolpath& path);
 
-/// Why Avoid / trim must refuse a toolpath it trimmed (#402, #403), or empty: `emptied` when
-/// the toolpath cut before the trim and cuts nothing after it (cutsMaterial), `holes` when a
-/// drilling cycle left out is to refuse it too (the part: a hole deeper than the tool reaches,
-/// not one under a clamp). `obstacle` names what the field holds ("the part", "the
-/// workholding"); `toSetup` takes the toolpath's frame to the setup's WCS, for the hole named.
-std::string trimRefusal(const AvoidanceResult& result, bool emptied, bool holes,
-                        std::string_view obstacle, const Transform3& toSetup);
+/// Why Avoid / trim must refuse a toolpath it trimmed, or empty: `emptied` when the toolpath
+/// cut before the trim and cuts nothing after it (cutsMaterial): every hole left out, every cut
+/// trimmed (#402, #403, ADR-0013). Some left out is what Avoid / trim is for and says nothing.
+/// `obstacle` names what the field holds ("the part", "the workholding").
+std::string trimRefusal(const AvoidanceResult& result, bool emptied, std::string_view obstacle);
 
 } // namespace ocam::strategies

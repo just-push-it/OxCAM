@@ -1,14 +1,13 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Avoid / trim where the tool cannot reach the depth (DL-0114, #402, #403): a hole deeper than
-// the drill's flutes is refused, naming the hole, not left out with an "ok"; a contour deeper
-// than the flutes is cut down to where the tool reaches, without re-entries piled at its
-// lead-out, and refused when nothing is left to cut.
+// Avoid / trim where the tool cannot reach the depth (DL-0114, #402, #403, ADR-0013): holes
+// deeper than the drill reaches are left out, and an operation with none left is refused, not
+// a program of rapids with an "ok"; a contour deeper than the flutes is cut down to where the
+// tool reaches, without re-entries piled at its lead-out, and refused when nothing is left.
 
 #include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
-#include "HolesThatFit.hpp"
 #include "TestProject.hpp"
 
 #include <ocam/cad/Features.hpp>
@@ -125,21 +124,42 @@ CutExtent cutExtent(const toolpath::Toolpath& tp, double atZ) {
 
 } // namespace
 
-TEST_CASE("avoid / trim refuses a hole deeper than the drill reaches (#402)",
+TEST_CASE("avoid / trim leaves out holes the drill cannot reach, and refuses when all are (#402)",
           "[document][generate][collisions][reach]") {
     using namespace fixtures::hole_plate;
-    // The Ø6 drill-point hole, 8 deep, with a Ø6 drill of only 4 mm of flute: its shank, as wide
-    // as the hole, would rub the hole's wall.
+    // A Ø6 drill of only 4 mm of flute. In the Ø6 drill-point hole, 8 deep, its shank, as wide as
+    // the hole, would rub the hole's wall; in the Ø8 flat-bottomed hole, 6 deep, it clears it.
     Bench b("hole_plate.step", tooling::makeDrill(1, kDrillDiameter, kDrillTipAngle, 4.0, 60.0),
             "drill");
-    b.modifyOp([&](Operation& op) { op.geometry = holesThatFit(b.doc, b.setup(), op); });
-    REQUIRE(b.op().geometry.size() == 1);
+    const auto wall = [&](double diameter) {
+        const cad::Model& model = *b.doc.model(b.modelId);
+        for (const auto& hole : cad::findHoles(model)) {
+            if (std::abs(hole.diameter - diameter) < 1e-6) {
+                return ShapeRef{
+                    b.modelId, cad::SubShapeType::Face, hole.faces.front(),
+                    cad::signatureOf(model, cad::SubShapeType::Face, hole.faces.front())};
+            }
+        }
+        FAIL("no hole of diameter " << diameter);
+        return ShapeRef{};
+    };
+    const ShapeRef deep = wall(kDrillDiameter);
+    const ShapeRef wide = wall(kFlatDiameter);
 
-    // Avoid / trim (the default): refused, naming the hole in the setup's WCS (origin at the
-    // stock's corner, 1 mm out), not a program of rapids with an "ok".
+    // Both holes: the one out of reach is left out without a word (ADR-0013), the other drilled.
+    b.modifyOp([&](Operation& op) { op.geometry = {deep, wide}; });
+    b.set("collision_detection", "disabled");
+    const toolpath::Toolpath both = b.generate();
+    CHECK(countKind(both, toolpath::MoveKind::Cycle) == 2);
+    b.set("collision_detection", "avoid");
+    const toolpath::Toolpath some = b.generate();
+    CHECK(countKind(some, toolpath::MoveKind::Cycle) == 1);
+    CHECK(some.warnings == both.warnings);
+
+    // Only the hole out of reach: nothing is left to generate, refused, naming why.
+    b.modifyOp([&](Operation& op) { op.geometry = {deep}; });
     CHECK_THROWS_WITH(b.generate(),
-                      "The hole at X21.000 Y61.000 is deeper than the tool reaches: the shank "
-                      "would touch the part");
+                      "Avoid / trim left nothing to cut: the shank would touch the part");
     // Fail refuses it at the cycle; Disabled drills it.
     b.set("collision_detection", "fail");
     CHECK_THROWS_WITH(b.generate(), StartsWith("Shank "));

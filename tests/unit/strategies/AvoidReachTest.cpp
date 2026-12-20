@@ -3,7 +3,8 @@
 //
 // Avoid / trim where the tool cannot reach (DL-0114, #402, #403): a contour beside a wall deeper
 // than the flutes, and holes deeper than them. What is left out is never entered again just to
-// lead off it, and a toolpath trimmed to nothing, or a hole left out, is a refusal.
+// lead off it; holes out of reach are left out, and a toolpath trimmed to nothing is a
+// refusal (ADR-0013).
 
 #include "StrategyTestUtil.hpp"
 
@@ -11,7 +12,6 @@
 #include <ocam/strategies/Strategies.hpp>
 
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -21,7 +21,6 @@
 using namespace ocam;
 using namespace ocam::strategies;
 using namespace ocam::strategies::testing;
-using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
@@ -102,7 +101,7 @@ TEST_CASE("avoidance: a contour deeper than the flutes is not re-entered on its 
         CHECK(countClass(tp, toolpath::FeedClass::Ramp) == ramps);
         CHECK(tp.moves.size() <= moves);
         CHECK_FALSE(cutsMaterial(tp));
-        CHECK(trimRefusal(r, true, true, "the part", Transform3::Identity()) ==
+        CHECK(trimRefusal(r, true, "the part") ==
               "Avoid / trim left nothing to cut: the shank would touch the part");
     }
     SECTION("levels down to the reach are cut all the way round, the rest left out") {
@@ -115,7 +114,7 @@ TEST_CASE("avoidance: a contour deeper than the flutes is not re-entered on its 
         CHECK(countClass(tp, toolpath::FeedClass::Ramp) == ramps);
         CHECK(tp.moves.size() <= moves);
         CHECK(cutsMaterial(tp));
-        CHECK(trimRefusal(r, false, true, "the part", Transform3::Identity()).empty());
+        CHECK(trimRefusal(r, false, "the part").empty());
         // -5 goes round the block (at -10 the shank's foot is at the block's top: left out);
         // nothing is cut below the reach.
         const geom2d::Aabb2 box = cutExtentAt(tp, -5.0);
@@ -140,7 +139,7 @@ TEST_CASE("avoidance: a contour deeper than the flutes is not re-entered on its 
     }
 }
 
-TEST_CASE("avoidance: a hole deeper than the tool reaches is named (#402)",
+TEST_CASE("avoidance: holes deeper than the tool reaches are left out, all of them refused (#402)",
           "[strategies][avoid][reach]") {
     // A plate 20 thick (top at 0) with a 6.8 mm square hole through it at (10, 10), modelled as
     // four blocks round it; a second hole target at (60, 10) is clear of the plate.
@@ -158,18 +157,10 @@ TEST_CASE("avoidance: a hole deeper than the tool reaches is named (#402)",
         const ObstacleField field(plate, h.tool, nullptr, 1.0, ToolReach::AboveFlutes);
         const AvoidanceResult r = avoidObstacles(tp, field, rampBack(h), h.cancel);
         CHECK(r.skippedHoles == 1);
-        REQUIRE(r.skippedHolesAt.size() == 1);
-        CHECK((r.skippedHolesAt.front().head<2>() - Vec2(10, 10)).norm() < 1e-9);
-        CHECK(r.skippedHolePieces.front() == "tool shank");
-        CHECK(cutsMaterial(tp)); // the other hole is drilled
-        // Named in the setup's WCS.
-        Transform3 toSetup = Transform3::Identity();
-        toSetup.translate(Vec3(100, 0, 0));
-        CHECK(trimRefusal(r, false, true, "the part", toSetup) ==
-              "The hole at X110.000 Y10.000 is deeper than the tool reaches: the shank would "
-              "touch the part");
-        // A hole under a clamp is left out as before (DL-0034): not a refusal by itself.
-        CHECK(trimRefusal(r, false, false, "the workholding", toSetup).empty());
+        // The other hole is drilled: some holes left out is what Avoid / trim is for, and
+        // nothing is said (ADR-0013).
+        CHECK(cutsMaterial(tp));
+        CHECK(trimRefusal(r, false, "the part").empty());
     }
     SECTION("a 10 mm spot drill: the shank wider than the hole") {
         Harness h(tooling::makeDrill(1, 10.0, degToRad(90.0), 6.0, 60.0));
@@ -177,9 +168,10 @@ TEST_CASE("avoidance: a hole deeper than the tool reaches is named (#402)",
         const ObstacleField field(plate, h.tool, nullptr, 1.0, ToolReach::AboveFlutes);
         const AvoidanceResult r = avoidObstacles(tp, field, rampBack(h), h.cancel);
         CHECK(r.skippedHoles == 1);
-        CHECK_FALSE(cutsMaterial(tp)); // only rapids are left
-        const std::string why = trimRefusal(r, true, true, "the part", Transform3::Identity());
-        CHECK_THAT(why, ContainsSubstring("The hole at X10.000 Y10.000 is deeper"));
+        // Every hole left out: only rapids are left, refused, naming why.
+        CHECK_FALSE(cutsMaterial(tp));
+        CHECK(trimRefusal(r, true, "the part") ==
+              "Avoid / trim left nothing to cut: the shank would touch the part");
     }
     SECTION("a drill long enough: nothing to refuse") {
         Harness h(tooling::makeDrill(1, 6.8, degToRad(118.0), 30.0, 70.0));
@@ -187,6 +179,6 @@ TEST_CASE("avoidance: a hole deeper than the tool reaches is named (#402)",
         const ObstacleField field(plate, h.tool, nullptr, 1.0, ToolReach::AboveFlutes);
         const AvoidanceResult r = avoidObstacles(tp, field, rampBack(h), h.cancel);
         CHECK(r.skippedHoles == 0);
-        CHECK(trimRefusal(r, false, true, "the part", Transform3::Identity()).empty());
+        CHECK(trimRefusal(r, false, "the part").empty());
     }
 }

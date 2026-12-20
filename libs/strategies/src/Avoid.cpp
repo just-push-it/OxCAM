@@ -737,10 +737,6 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
             const toolpath::DrillCycle& cycle = path.cycles.at(static_cast<std::size_t>(m.cycle));
             if (const double reached = safe(m.end.head<2>()); cycle.bottomZ < reached - kTol) {
                 ++result.skippedHoles;
-                result.skippedHolesAt.push_back(m.end);
-                std::size_t piece = 0;
-                field.safeHeight(m.end.head<2>(), &piece);
-                result.skippedHolePieces.push_back(field.pieceName(piece));
                 leftOut(Vec3(m.end.x(), m.end.y(), reached));
                 if (!lifted) {
                     lift(false);
@@ -785,31 +781,17 @@ bool cutsMaterial(const toolpath::Toolpath& path) {
     return false;
 }
 
-std::string trimRefusal(const AvoidanceResult& result, bool emptied, bool holes,
-                        std::string_view obstacle, const Transform3& toSetup) {
-    // "tool shank" -> "shank": the tool part as the Fail message names it.
-    const auto part = [](const std::string& piece) {
-        return piece.rfind("tool ", 0) == 0 ? piece.substr(5) : piece;
-    };
-    if (holes && !result.skippedHolesAt.empty()) {
-        // A canned cycle cannot be cut partway: a hole left out would be a hole the program
-        // claims and does not make (#402).
-        const Vec3 at = toSetup * result.skippedHolesAt.front();
-        const std::size_t n = result.skippedHolesAt.size();
-        return fmt::format("{} at X{:.3f} Y{:.3f} {} deeper than the tool reaches: the {} would "
-                           "touch {}",
-                           n == 1 ? std::string("The hole") : fmt::format("{} holes, the first", n),
-                           at.x(), at.y(), n == 1 ? "is" : "are",
-                           part(result.skippedHolePieces.front()), obstacle);
+std::string trimRefusal(const AvoidanceResult& result, bool emptied, std::string_view obstacle) {
+    if (!emptied) {
+        return {};
     }
-    if (emptied) {
-        // Nothing the operation is for is left: it must not pass as done (#402, #403).
-        const std::string piece =
-            result.parts.empty() ? std::string("tool") : part(result.parts.front());
-        return fmt::format("Avoid / trim left nothing to cut: the {} would touch {}", piece,
-                           obstacle);
+    // Nothing the operation is for is left: it must not pass as done. Named by the solid of the
+    // tool in the way lowest down ("tool shank" -> "shank", as the Fail message names it).
+    std::string piece = result.parts.empty() ? std::string("tool") : result.parts.front();
+    if (piece.rfind("tool ", 0) == 0) {
+        piece = piece.substr(5);
     }
-    return {};
+    return fmt::format("Avoid / trim left nothing to cut: the {} would touch {}", piece, obstacle);
 }
 
 } // namespace ocam::strategies
