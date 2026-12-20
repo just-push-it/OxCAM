@@ -1073,7 +1073,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             const std::string key = def.key;
             const Json* current = op.parameters.contains(key) ? &op.parameters.at(key) : nullptr;
             // A number may be a formula's (issue #191): a value typed replaces it.
-            const std::optional<FieldFormula> formula = operationFormula(op, key);
+            std::optional<FieldFormula> formula = operationFormula(op, key);
             std::function<void(const Json&)> changed = [edit, key](const Json& v) {
                 edit("Change " + key, [&](document::Operation& o) {
                     o.parameters[key] = v;
@@ -1097,7 +1097,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 } catch (const Error&) {
                     // a value out of range: shown as stored
                 }
-                if (width > 0.0 && !formula) {
+                if (width > 0.0 && !op.formulas.contains("load_limit")) {
                     engagement =
                         key == "load_limit"
                             ? Json(width)
@@ -1106,6 +1106,9 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 }
                 const tooling::Tool tool = *selectedTool;
                 const bool angle = key == "max_engagement";
+                if (angle) {
+                    formula.reset(); // the width is stored: a formula goes on the Load limit
+                }
                 changed = [edit, key, tool, angle](const Json& v) {
                     edit("Change " + key, [&](document::Operation& o) {
                         o.parameters["load_limit"] =
