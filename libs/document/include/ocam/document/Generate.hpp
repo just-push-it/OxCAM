@@ -264,7 +264,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // wrapped pocket's region outlines no longer split straight edges and stops into 64 points a map
 // cell (#411); a pocket's rounded corner (a cylinder under half way round) is no longer a hole for
 // recognition or "same size"; picked in a hole operation it is a blind hole to the floor around it
-// (no breakthrough), drilled to the operation's Depth (#406)
+// (no breakthrough), drilled to the operation's Depth, but not when it is closed on the tool's
+// side, and only a picked face (not an edge of the same index) selects it (#406)
 inline constexpr int kToolpathRevision = 59;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
