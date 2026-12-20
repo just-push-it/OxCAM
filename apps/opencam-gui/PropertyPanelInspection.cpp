@@ -94,6 +94,43 @@ document::ShapeRef plainFeature(document::ShapeRef ref) {
 
 } // namespace
 
+void PropertyPanel::setDimensions(const std::vector<view::Dimension>& dimensions) {
+    if (dimensions == dimensions_) {
+        return;
+    }
+    dimensions_ = dimensions;
+    emit dimensionsShown(isVisible() ? dimensions : std::vector<view::Dimension>{});
+}
+
+void PropertyPanel::pickInspectionFeature(const Uuid& id, std::size_t at) {
+    withPick(QStringLiteral("inspectionFeature%1").arg(at + 1), std::nullopt, QString(),
+             [this, id, at](const document::ShapeRef& ref) {
+                 bool more = false;
+                 commit("Pick feature", [&](Project& pr) {
+                     for (Characteristic& c : pr.inspection.characteristics) {
+                         if (c.id != id || at > c.features.size()) {
+                             continue;
+                         }
+                         if (at < c.features.size()) {
+                             c.features[at] = plainFeature(ref);
+                         } else {
+                             c.features.push_back(plainFeature(ref));
+                         }
+                         // The nominal is the model's, where it gives one.
+                         if (const auto nominal =
+                                 document::modelNominal(*doc_, c.type, c.features)) {
+                             c.nominal = *nominal;
+                         }
+                         more = at + 1 < static_cast<std::size_t>(document::maxFeatures(c.type));
+                     }
+                     document::dropUnfitValues(pr.inspection, id);
+                 });
+                 if (more) {
+                     pickInspectionFeature(id, at + 1); // the next feature, from the same Pick
+                 }
+             });
+}
+
 void PropertyPanel::buildInspection() {
     const Project& p = doc_->project();
     const document::Inspection& inspection = p.inspection;
@@ -182,7 +219,12 @@ void PropertyPanel::buildInspection() {
             inspectionRow_ ? inspection.findCharacteristic(*inspectionRow_) : nullptr) {
         const Characteristic c = *shown;
         const Uuid id = c.id;
-        emit featureHighlighted(c.features);
+        // Its features highlighted, and it drawn as a dimension with its nominal, while shown.
+        setChipHighlight(c.features);
+        if (const auto geometry = document::measurementDimension(*doc_, c)) {
+            // OCCT puts the diameter's Ø, the radius's R and the angle's ° to it.
+            setDimensions({{*geometry, document::valueText(c.type, c.nominal, unit_)}});
+        }
         // One change of the characteristic, as one undo step. The parts' values its type no
         // longer takes go in the same step, as characteristic.set drops them.
         const auto edit = [this, id](const std::string& label,
@@ -259,19 +301,8 @@ void PropertyPanel::buildInspection() {
             auto* pick = pickButton(pickId, has ? featureText(p, c.features[at]) : tr("Pick"));
             pick->setObjectName(pickId);
             pick->setEnabled(at <= c.features.size()); // the second after the first
-            connect(pick, &QPushButton::clicked, this, [this, pickId, edit, fromModel, at] {
-                withPick(pickId, std::nullopt, QString(),
-                         [edit, fromModel, at](const document::ShapeRef& ref) {
-                             edit("Pick feature", [&](Characteristic& changed) {
-                                 if (at < changed.features.size()) {
-                                     changed.features[at] = plainFeature(ref);
-                                 } else {
-                                     changed.features.push_back(plainFeature(ref));
-                                 }
-                                 fromModel(changed);
-                             });
-                         });
-            });
+            connect(pick, &QPushButton::clicked, this,
+                    [this, id, at] { pickInspectionFeature(id, at); });
             auto* clear = new QToolButton;
             clear->setObjectName(pickId + QStringLiteral("Clear"));
             clear->setText(QStringLiteral("✕"));

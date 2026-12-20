@@ -11,6 +11,7 @@
 #include "ocam/view/Colors.hpp"
 
 #include <ocam/cad/Model.hpp>
+#include <ocam/document/Inspection.hpp>
 #include <ocam/document/Project.hpp>
 #include <ocam/document/Stock.hpp>
 #include <ocam/geom2d/Polyline.hpp>
@@ -161,6 +162,14 @@ struct HeightPlane {
     bool operator==(const HeightPlane&) const = default;
 };
 
+/// The inspection measurement being edited (#438), drawn as a drawing dimension over the part,
+/// with its nominal. Never picked.
+struct Dimension {
+    document::MeasurementDimension geometry; ///< Project frame.
+    std::string text;                        ///< The nominal as shown ("10.000").
+    bool operator==(const Dimension&) const = default;
+};
+
 /// A face or edge of a shown model drawn in the geometry colour: what an operation holds.
 struct MarkedShape {
     Uuid model;
@@ -238,6 +247,8 @@ public:
     void setLimitRings(const std::vector<LimitRing>& rings);
     /// The heights being edited (#195), or none.
     void setHeightPlanes(const std::vector<HeightPlane>& planes);
+    /// The inspection measurement being edited (#438), or none.
+    void setDimensions(const std::vector<Dimension>& dimensions);
     /// Shows exactly these toolpaths (unchanged ones are not re-displayed).
     void setToolpaths(const std::vector<ToolpathView>& paths);
     /// Shows a machine, or none. The machine library's preview uses it alone; the simulation sets
@@ -341,6 +352,10 @@ private:
     std::vector<occ::handle<AIS_InteractiveObject>> limitPrs_;
     std::vector<HeightPlane> heightPlanes_;
     std::vector<occ::handle<AIS_InteractiveObject>> heightPrs_;
+    std::vector<Dimension> dimensions_;
+    std::vector<occ::handle<AIS_InteractiveObject>> dimensionPrs_;
+    /// Draws dimensions_ again.
+    void showDimensions();
     bool simActive_ = false;
     bool modelsHidden_ = false;
     bool fixturesHidden_ = false;

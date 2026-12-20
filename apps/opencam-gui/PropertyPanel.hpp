@@ -209,6 +209,9 @@ signals:
     /// Draw these faces and edges in the view in the selection colour without selecting them
     /// (a height's picked feature, #195); none removes them.
     void featureHighlighted(const std::vector<ocam::document::ShapeRef>& shapes);
+    /// The inspection measurement being edited, to draw in the view as a dimension (#438):
+    /// while the inspection page shows it; empty otherwise.
+    void dimensionsShown(const std::vector<ocam::view::Dimension>& dimensions);
 
 public:
     /// The station chosen in the setup's turret table (its row marked), as the turret preview
@@ -283,6 +286,9 @@ private:
     void buildSketch(const document::Sketch& sketch);
     /// The inspection plan's page (DL-0124), in PropertyPanelInspection.cpp.
     void buildInspection();
+    /// Waits for a feature of characteristic `id` clicked in the view for its slot `at`, then
+    /// for each slot after it its type takes: one Pick, a click per feature (#438).
+    void pickInspectionFeature(const Uuid& id, std::size_t at);
     /// The characteristic and the recorded part its tables show selected.
     std::optional<Uuid> inspectionRow_;
     std::optional<Uuid> inspectionPart_;
@@ -436,6 +442,9 @@ private:
     /// The feature a chip highlights now (hovered or pinned), as the view was told.
     std::vector<document::ShapeRef> chipHighlight_;
     void setChipHighlight(const std::vector<document::ShapeRef>& shapes);
+    /// The measurement the inspection page draws in the view, as the view was told.
+    std::vector<view::Dimension> dimensions_;
+    void setDimensions(const std::vector<view::Dimension>& dimensions);
     /// Work coordinate system rows of the setup page.
     void buildWcs(QFormLayout* form, const document::Setup& setup);
     /// The setup's post processor (DL-0039): the machine's, a built-in, one the project carries,

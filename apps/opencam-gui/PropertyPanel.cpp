@@ -1130,6 +1130,7 @@ void PropertyPanel::showSelection(const Selection& selection) {
     heightHovered_.clear();
     heightFocused_.clear();
     setChipHighlight({});
+    setDimensions({});
     QTimer::singleShot(0, this, [this] { showHeightsOverlay(); });
     const auto compact = qScopeGuard([this] { compactPage(); });
     if (!doc_) {

@@ -262,6 +262,12 @@
 //   --inspection-test               with --smoke-test of hole_plate.step: an inspection plan,
 //                                   a part recorded, undo, the PDF and CSV (InspectionCheck.cpp);
 //                                   with --screenshot-window, pictures of the steps
+//   --inspection-pick-test          with --smoke-test of hole_plate.step: one Pick takes a
+//                                   measurement's features click by click, Esc stops it, and
+//                                   the measurement shown is drawn as a dimension (#438)
+//   --inspection-dimension-screenshots <prefix>  with --smoke-test of hole_plate.step: a
+//                                   distance, a diameter and an angle on the inspection page,
+//                                   the window saved for each (<prefix>_distance.png, ...)
 //   --insert-test                   with --smoke-test of the sample project: G-code inserts
 //                                   (#247) added from the G-code menu and from a snippet of a
 //                                   new library, shown in the tree and on their page, posted,
@@ -456,6 +462,7 @@
 #include "InProcessStockCheck.hpp"
 #include "InsertCheck.hpp"
 #include "InspectionCheck.hpp"
+#include "InspectionPickCheck.hpp"
 #include "JawOffsetCheck.hpp"
 #include "JawSets.hpp"
 #include "LatheBlockFieldsCheck.hpp"
@@ -7916,6 +7923,19 @@ int main(int argc, char** argv) {
                        "Inspection page, a part recorded, undo, and the PDF and CSV exports "
                        "(#307); with --screenshot-window, pictures of the steps."));
     parser.addOption(inspectionTestOption);
+    const QCommandLineOption inspectionPickTestOption(
+        QStringLiteral("inspection-pick-test"),
+        QStringLiteral("With --smoke-test of hole_plate.step: one Pick takes a measurement's "
+                       "features click by click, Esc stops it, and the measurement shown is "
+                       "drawn in the view as a dimension (#438)."));
+    parser.addOption(inspectionPickTestOption);
+    const QCommandLineOption inspectionDimensionScreenshotsOption(
+        QStringLiteral("inspection-dimension-screenshots"),
+        QStringLiteral("With --smoke-test of hole_plate.step: a distance, a diameter and an "
+                       "angle shown on the inspection page, the window saved as "
+                       "<prefix>_distance.png, <prefix>_diameter.png and <prefix>_angle.png."),
+        QStringLiteral("prefix"));
+    parser.addOption(inspectionDimensionScreenshotsOption);
     const QCommandLineOption inProcessNoBoxTestOption(
         QStringLiteral("in-process-no-box-test"),
         QStringLiteral("With --smoke-test of the sample project: with In-Process on the stock box "
@@ -10717,6 +10737,15 @@ int main(int argc, char** argv) {
                     QApplication::exit(ocam::gui::checkInspections(
                         window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
                                                                : QString()));
+                    return;
+                }
+                if (parser.isSet(inspectionPickTestOption)) {
+                    QApplication::exit(ocam::gui::checkInspectionPicks(window));
+                    return;
+                }
+                if (parser.isSet(inspectionDimensionScreenshotsOption)) {
+                    QApplication::exit(ocam::gui::screenshotInspectionDimensions(
+                        window, parser.value(inspectionDimensionScreenshotsOption)));
                     return;
                 }
                 if (parser.isSet(inProcessNoBoxTestOption)) {

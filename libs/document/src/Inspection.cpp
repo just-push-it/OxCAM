@@ -60,7 +60,9 @@ struct Datum {
     Vec3 point = Vec3::Zero();
     Vec3 direction = Vec3::Zero(); ///< A plane's outward normal, an axis's direction (unit).
     double radius = 0.0;
-    double length = 0.0; ///< A cylinder or cone: along its axis.
+    double length = 0.0;           ///< A cylinder or cone: along its axis.
+    Vec3 axisStart = Vec3::Zero(); ///< A cylinder or cone: its axis level with its ends.
+    Vec3 axisEnd = Vec3::Zero();
 };
 
 std::optional<Datum> datumOf(const Document& doc, const ShapeRef& ref) {
@@ -91,6 +93,8 @@ std::optional<Datum> datumOf(const Document& doc, const ShapeRef& ref) {
     case K::Cone:
         d.kind = Datum::Kind::Axis;
         d.length = (g.axisEnd - g.axisStart).norm();
+        d.axisStart = toProject * g.axisStart;
+        d.axisEnd = toProject * g.axisEnd;
         break;
     case K::Circle:
     case K::Line:
@@ -178,6 +182,130 @@ std::optional<double> angleBetween(const Datum& a, const Datum& b) {
         return 90.0 - acute; // between the axis and the plane
     }
     return acute;
+}
+
+/// A unit vector across the unit `d`.
+Vec3 across(const Vec3& d) {
+    const Vec3 other = std::abs(d.z()) < 0.9 ? Vec3::UnitZ() : Vec3::UnitX();
+    return d.cross(other).normalized();
+}
+
+/// The foot of `p` on the line through `a` along the unit `d`.
+Vec3 onLine(const Vec3& p, const Vec3& a, const Vec3& d) {
+    return a + d * d.dot(p - a);
+}
+
+/// The foot of `p` on a plane datum.
+Vec3 onPlane(const Vec3& p, const Datum& plane) {
+    return p - plane.direction * plane.direction.dot(p - plane.point);
+}
+
+/// The ends of the line a distance between two datums is drawn as: the shortest line between
+/// them, near where they are (as distanceBetween measures it).
+std::optional<std::pair<Vec3, Vec3>> distancePoints(const Datum& a, const Datum& b) {
+    using D = Datum::Kind;
+    if (!distanceBetween(a, b)) {
+        return std::nullopt;
+    }
+    if (b.kind == D::Plane && a.kind != D::Plane) {
+        return distancePoints(b, a);
+    }
+    if (b.kind == D::Axis && a.kind == D::Point) {
+        return distancePoints(b, a);
+    }
+    const Vec3 middle = 0.5 * (a.point + b.point);
+    if (a.kind == D::Plane) {
+        const Vec3 to = b.kind == D::Plane  ? onPlane(middle, b)
+                        : b.kind == D::Axis ? onLine(middle, b.point, b.direction)
+                                            : b.point;
+        return std::pair(onPlane(to, a), to);
+    }
+    if (a.kind == D::Axis) {
+        const Vec3 to = b.kind == D::Axis ? onLine(middle, b.point, b.direction) : b.point;
+        return std::pair(onLine(to, a.point, a.direction), to);
+    }
+    return std::pair(a.point, b.point);
+}
+
+/// The angle between two datums as a vertex and a point on each side (as angleBetween measures
+/// it): where they meet, along each towards where it is.
+std::optional<MeasurementDimension> angleDimension(const Datum& a, const Datum& b) {
+    using D = Datum::Kind;
+    if (!angleBetween(a, b)) {
+        return std::nullopt;
+    }
+    if (b.kind == D::Plane && a.kind == D::Axis) {
+        return angleDimension(b, a);
+    }
+    // Two planes or two axes that are parallel, or an axis along a plane: no angle to draw.
+    if (a.kind == b.kind ? parallel(a.direction, b.direction)
+                         : std::abs(a.direction.dot(b.direction)) < kParallel) {
+        return std::nullopt;
+    }
+    MeasurementDimension dim;
+    dim.kind = MeasurementDimension::Kind::Angle;
+    Vec3 first = Vec3::Zero();
+    Vec3 second = Vec3::Zero();
+    if (a.kind == D::Plane && b.kind == D::Plane) {
+        // The faces meet along a line: the vertex on it nearest the faces, each side across it
+        // away from its face (the same angle, drawn past the edge, off the part).
+        const Vec3 line = a.direction.cross(b.direction).normalized();
+        Mat3 rows;
+        rows.row(0) = a.direction;
+        rows.row(1) = b.direction;
+        rows.row(2) = line;
+        const Vec3 middle = 0.5 * (a.point + b.point);
+        dim.centre = rows.inverse() *
+                     Vec3(a.direction.dot(a.point), b.direction.dot(b.point), line.dot(middle));
+        first = a.point - dim.centre;
+        second = b.point - dim.centre;
+        first = line * line.dot(first) - first;
+        second = line * line.dot(second) - second;
+    } else if (a.kind == D::Plane) {
+        // An axis through a plane: where it crosses it; one side along the axis, the other its
+        // shadow on the plane.
+        const double t = a.direction.dot(a.point - b.point) / a.direction.dot(b.direction);
+        dim.centre = b.point + b.direction * t;
+        first = b.point - dim.centre;
+        if (first.norm() < 1e-9) {
+            first = b.direction * (b.direction.dot(a.direction) < 0 ? -1.0 : 1.0);
+        }
+        second = first - a.direction * a.direction.dot(first);
+        if (second.norm() < 1e-9 * first.norm()) {
+            second = onPlane(a.point, a) - dim.centre; // straight across it
+            if (second.norm() < 1e-9) {
+                second = across(a.direction);
+            }
+        }
+        std::swap(first, second); // the plane's side first, as the features were given
+    } else {
+        // Two axes: from the point of the first nearest the second, along each towards where
+        // it is, the acute angle between them.
+        const Vec3 w = a.point - b.point;
+        const double ab = a.direction.dot(b.direction);
+        const double t = (ab * b.direction.dot(w) - a.direction.dot(w)) / (1.0 - ab * ab);
+        dim.centre = a.point + a.direction * t;
+        first = a.direction * (a.point - dim.centre).dot(a.direction);
+        if (first.norm() < 1e-9) {
+            first = a.direction;
+        }
+        second = b.direction * (b.point - dim.centre).dot(b.direction);
+        if (second.norm() < 1e-9) {
+            second = b.direction;
+        }
+        if (first.dot(second) < 0) {
+            second = -second;
+        }
+    }
+    if (first.norm() < 1e-9 || second.norm() < 1e-9) {
+        return std::nullopt;
+    }
+    // Sides of one length, the mean of the two, so the arc between them is round.
+    const double side = 0.5 * (first.norm() + second.norm());
+    dim.first = dim.centre + first.normalized() * side;
+    dim.second = dim.centre + second.normalized() * side;
+    dim.normal = first.cross(second).normalized();
+    return dim;
 }
 
 std::string trimmed(double value, int decimals, int atLeast) {
@@ -575,6 +703,72 @@ std::optional<double> modelNominal(const Document& doc, MeasurementType type,
             return angleBetween(datums[0], datums[1]);
         }
         return std::nullopt;
+    default:
+        return std::nullopt;
+    }
+}
+
+std::optional<MeasurementDimension> measurementDimension(const Document& doc,
+                                                         const Characteristic& c) {
+    using K = cad::SubShapeGeometry::Kind;
+    using Dim = MeasurementDimension;
+    if (c.features.empty() || c.features.size() > static_cast<std::size_t>(maxFeatures(c.type))) {
+        return std::nullopt;
+    }
+    std::vector<Datum> datums;
+    for (const ShapeRef& ref : c.features) {
+        const auto d = datumOf(doc, ref);
+        if (!d) {
+            return std::nullopt;
+        }
+        datums.push_back(*d);
+    }
+    const Datum& a = datums.front();
+    Dim dim;
+    switch (c.type) {
+    case MeasurementType::Diameter:
+    case MeasurementType::Radius: {
+        if (a.shape != K::Cylinder && a.shape != K::Circle && a.shape != K::Sphere) {
+            return std::nullopt;
+        }
+        dim.kind = c.type == MeasurementType::Diameter ? Dim::Kind::Diameter : Dim::Kind::Radius;
+        dim.centre = a.point;
+        dim.normal = a.shape == K::Sphere ? Vec3::UnitZ() : a.direction;
+        dim.radius = a.radius;
+        dim.first = dim.centre + across(dim.normal) * a.radius;
+        return dim.radius > 0.0 ? std::optional(dim) : std::nullopt;
+    }
+    case MeasurementType::Depth:
+        if (datums.size() == 1) {
+            // A hole's depth: along its wall, from end to end.
+            if (a.shape != K::Cylinder && a.shape != K::Cone) {
+                return std::nullopt;
+            }
+            const Vec3 side = across(a.direction);
+            dim.first = a.axisStart + side * a.radius;
+            dim.second = a.axisEnd + side * a.radius;
+            dim.normal = a.direction.cross(side).normalized();
+            return (dim.second - dim.first).norm() > 1e-9 ? std::optional(dim) : std::nullopt;
+        }
+        [[fallthrough]];
+    case MeasurementType::Distance: {
+        if (datums.size() != 2) {
+            return std::nullopt;
+        }
+        const auto ends = distancePoints(datums[0], datums[1]);
+        if (!ends || (ends->second - ends->first).norm() < 1e-9) {
+            return std::nullopt; // the same place: no line to draw
+        }
+        dim.first = ends->first;
+        dim.second = ends->second;
+        dim.normal = across((dim.second - dim.first).normalized());
+        return dim;
+    }
+    case MeasurementType::Angle:
+        if (datums.size() != 2) {
+            return std::nullopt;
+        }
+        return angleDimension(datums[0], datums[1]);
     default:
         return std::nullopt;
     }

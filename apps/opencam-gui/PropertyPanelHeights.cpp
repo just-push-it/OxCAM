@@ -464,12 +464,14 @@ void PropertyPanel::showEvent(QShowEvent* event) {
     QScrollArea::showEvent(event);
     showHeightsOverlay();
     emit featureHighlighted(chipHighlight_);
+    emit dimensionsShown(dimensions_);
 }
 
 void PropertyPanel::hideEvent(QHideEvent* event) {
     QScrollArea::hideEvent(event);
     showHeightsOverlay();
     emit featureHighlighted({});
+    emit dimensionsShown({});
 }
 
 void PropertyPanel::showHeightsOverlay() {

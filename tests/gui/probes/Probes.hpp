@@ -55,6 +55,10 @@ public:
     /// and labels) the view displays now.
     std::vector<HeightPlane> heightPlanes() const { return s_.heightPlanes_; }
     std::size_t heightPresentationsDisplayed() const;
+    /// The measurements it was given to draw as dimensions (#438), and the OCCT dimensions it
+    /// displays now, by kind ("length", "diameter", "radius", "angle").
+    std::vector<Dimension> dimensions() const { return s_.dimensions_; }
+    std::vector<std::string> dimensionsDisplayed() const;
     /// How many faces and edges it highlights without selecting them (setHighlightedShapes).
     std::size_t highlightedShapes() const;
     /// Whether the stock overlay is drawn now as its outline only (no fill).
@@ -137,6 +141,10 @@ public:
     /// displays now.
     std::vector<view::HeightPlane> heightPlanes() const;
     std::size_t heightPresentationsDisplayed() const;
+    /// The inspection measurement the view was given to draw as a dimension (#438), and the
+    /// dimensions it displays now, by kind ("length", "diameter", "radius", "angle").
+    std::vector<view::Dimension> dimensions() const;
+    std::vector<std::string> dimensionsDisplayed() const;
     /// What the scene draws now (the 3D view's); nullopt before the view has a scene.
     std::optional<std::vector<view::LimitRing>> limitRings() const;
     /// How many contour runs the view draws (the side and direction of each contour, #117).

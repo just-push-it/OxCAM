@@ -338,6 +338,12 @@ void OcctView::setHeightPlanes(const std::vector<view::HeightPlane>& planes) {
     requestRedraw();
 }
 
+void OcctView::setDimensions(const std::vector<view::Dimension>& dimensions) {
+    ensureViewer();
+    scene_->setDimensions(dimensions);
+    requestRedraw();
+}
+
 void OcctView::setToolpaths(const std::vector<ToolpathView>& paths) {
     ensureViewer();
     scene_->setToolpaths(paths);
