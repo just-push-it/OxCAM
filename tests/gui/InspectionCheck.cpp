@@ -92,8 +92,9 @@ int checkInspections(MainWindow& window, const QString& screenshots) {
            "Add adds characteristic 1");
 
     // The through hole's wall, selected in the view, picked as its feature: its diameter.
-    const document::ModelEntry& model = d.project().models.front();
-    const cad::Model* shape = d.model(model.id);
+    // Its id, not a reference: each edit replaces the project, and the models with it.
+    const Uuid modelId = d.project().models.front().id;
+    const cad::Model* shape = d.model(modelId);
     int wall = 0;
     double radius = 0.0;
     for (int i = 1; shape && i <= cad::subShapeCount(*shape, cad::SubShapeType::Face); ++i) {
@@ -104,7 +105,7 @@ int checkInspections(MainWindow& window, const QString& screenshots) {
         }
     }
     expect(wall > 0, "the model has a hole");
-    probe.view()->selectShapes({{model.id, cad::SubShapeType::Face, wall}});
+    probe.view()->selectShapes({{modelId, cad::SubShapeType::Face, wall}});
     auto* pick = panel->findChild<QPushButton*>(QStringLiteral("inspectionFeature1"));
     expect(pick != nullptr, "the characteristic has a feature to pick");
     if (pick) {
@@ -179,7 +180,7 @@ int checkInspections(MainWindow& window, const QString& screenshots) {
         while (other == wall) {
             ++other;
         }
-        probe.view()->selectShapes({{model.id, cad::SubShapeType::Face, other}});
+        probe.view()->selectShapes({{modelId, cad::SubShapeType::Face, other}});
         settle();
         probe.view()->selectShapes({});
         settle();
@@ -210,10 +211,13 @@ int checkInspections(MainWindow& window, const QString& screenshots) {
     bool judged = false;
     bool filled = false;
     auto fill = std::make_shared<std::function<void()>>();
-    *fill = [&, fill] {
+    // A weak pointer: the function holding itself would never be freed.
+    *fill = [&, weak = std::weak_ptr(fill)] {
         auto* dialog = qobject_cast<InspectionPartDialog*>(QApplication::activeModalWidget());
         if (!dialog) {
-            QTimer::singleShot(50, *fill);
+            if (const auto again = weak.lock()) {
+                QTimer::singleShot(50, *again);
+            }
             return;
         }
         auto* serial = dialog->findChild<QLineEdit*>(QStringLiteral("inspectionSerial"));
@@ -274,10 +278,12 @@ int checkInspections(MainWindow& window, const QString& screenshots) {
     const auto editPart = [&](const std::function<void(InspectionPartDialog&, QLineEdit&)>& act) {
         bool opened = false;
         auto step = std::make_shared<std::function<void()>>();
-        *step = [&, step] {
+        *step = [&, weak = std::weak_ptr(step)] {
             auto* dialog = qobject_cast<InspectionPartDialog*>(QApplication::activeModalWidget());
             if (!dialog) {
-                QTimer::singleShot(50, *step);
+                if (const auto again = weak.lock()) {
+                    QTimer::singleShot(50, *again);
+                }
                 return;
             }
             opened = true;
