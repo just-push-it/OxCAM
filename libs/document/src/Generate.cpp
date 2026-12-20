@@ -3037,15 +3037,15 @@ toolpath::Toolpath transferToolpath(const Document& doc, const Setup& owner, con
 
 /// The lowest height above the tip, less its clearance, of what of the tool assembly is above its
 /// cutting part and can reach the part: a shank wider than the cutting part or the holder (at
-/// `holderClearance`), and with `checkShank` the rest of the shank and the neck (at
-/// strategies::kShankTouch); infinity: none.
+/// `holderClearance`), and with `checkShank` the rest of the shank and the neck (from the flutes'
+/// top: strategies::kShankTouch keeps them clear sideways only); infinity: none.
 double aboveCutter(const sim::ToolShape& shape, double holderClearance, bool checkShank) {
     double above = std::numeric_limits<double>::infinity();
     for (const sim::SolidPiece& p : shape.shankPieces()) {
         if (std::max(p.r0, p.r1) > shape.cutRadius() + 1e-6) {
             above = std::min(above, p.h0 - holderClearance);
         } else if (checkShank) {
-            above = std::min(above, p.h0 - strategies::kShankTouch);
+            above = std::min(above, p.h0);
         }
     }
     for (const sim::SolidPiece& p : shape.holderPieces()) {

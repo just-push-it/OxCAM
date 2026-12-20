@@ -164,7 +164,10 @@ ObstacleField::ObstacleField(const geom3d::Mesh& obstacles, const tooling::Tool&
     m.reach = m.cutterReach;
     for (const Step& s : steps) {
         m.pieces.emplace_back(obstacles, Cutter::torus(s.r, 0.0));
-        m.bases.push_back(s.h0 - s.c);
+        // Grown down by its clearance, except a band kept `touch` clear: that allowance is for
+        // the tessellated wall beside it, and a shank flush with the top of the hole or wall its
+        // flutes reached does not rub (the perf suite's tap: 20 mm of flute, 20 mm deep).
+        m.bases.push_back(s.touch ? s.h0 : s.h0 - s.c);
         m.names.emplace_back(s.holder ? "tool holder" : "tool shank");
         m.reach = std::max(m.reach, s.r);
         if (m.cutterReach <= 0.0) {

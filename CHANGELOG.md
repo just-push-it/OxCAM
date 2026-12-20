@@ -167,6 +167,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- With Shank / neck on, a tool whose flutes are exactly as long as a hole is deep reaches its
+  bottom again. The shank was counted from 0.05 mm below the flutes' top, so a 20 mm tap in a
+  20 mm hole was refused with "Avoid / trim left nothing to cut".
 - Lathe posts write no `Y0.` on a lathe without a Y axis (#387). The Fanuc, Haas, Centroid and
   MASSO lathe posts wrote a Y word for a rounding error in Y. A real Y move on a machine without
   a Y axis now stops the post with an error naming the machine.
