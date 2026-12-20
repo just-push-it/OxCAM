@@ -351,7 +351,13 @@ bool UnitSpinBox::finishFormula(bool now) {
     if (completer_) {
         completer_->popup()->hide(); // the list of variables is done with too
     }
-    const QString text = lineEdit()->text().trimmed();
+    QString text = lineEdit()->text().trimmed();
+    // The unit shown after the number is no part of a formula ("#speed rpm" when "#speed" was
+    // typed over the number alone).
+    if (const QString unit = unitSuffix().trimmed();
+        !unit.isEmpty() && text.endsWith(unit) && read(text).state != TypedState::Acceptable) {
+        text = text.chopped(unit.size()).trimmed();
+    }
     const auto later = [this, now](std::optional<std::string> value) {
         if (now) {
             // Before a save: set now, last (setting it may rebuild the page this field is on).

@@ -85,6 +85,7 @@ class ProjectTree;
 class PropertyPanel;
 struct Selection;
 class SetupPlacementPanel;
+class SetupSheetsDialog;
 class SimulationPanel;
 class SketchEditor;
 class ImportReportDialog;
@@ -805,7 +806,7 @@ public:
     /// The text of a tapping operation's Feed row on the Cutting tab (none without one).
     QString tappingFeed() const;
     /// The rows an operation page's Cutting tab shows, top to bottom: each row's label, and for
-    /// a field its object name after '=' ("Spindle limit (rpm)=param_max_rpm"). Empty without
+    /// a field its object name after '=' ("Spindle limit=param_max_rpm"). Empty without
     /// the tab.
     QStringList cuttingRows() const;
     /// A turning operation's Cutting speed at a constant rpm, next to its Spindle speed (#291):
@@ -842,6 +843,19 @@ public:
 
 private:
     UnitSpinBox& b_;
+};
+
+/// Libraries > Setup Sheets (#308).
+class SetupSheetsDialogProbe {
+public:
+    explicit SetupSheetsDialogProbe(SetupSheetsDialog& dialog) : d_(dialog) {}
+    /// Selects the row of the user's file `file`; false when there is none.
+    bool selectFile(const std::filesystem::path& file);
+    /// Copy... on the selected row, taking the name it proposes.
+    void copySelected();
+
+private:
+    SetupSheetsDialog& d_;
 };
 
 /// Libraries > Posts (#262): its list, details and what its buttons do, without their prompts.

@@ -39,6 +39,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ocam::document::commands {
@@ -1251,6 +1252,13 @@ Json projectSet(Document& doc, const Json& args) {
         }
         if (args.contains("notes")) {
             p.notes = args.at("notes").get<std::string>();
+        }
+        for (const auto& [key, text] :
+             {std::pair{"part", &p.part}, std::pair{"material", &p.material},
+              std::pair{"programmer", &p.programmer}}) {
+            if (args.contains(key)) {
+                *text = args.at(key).get<std::string>();
+            }
         }
     });
     return queries::projectGet(doc, Json::object());

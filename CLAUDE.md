@@ -35,6 +35,14 @@ projects keep showing the old toolpaths until a parameter changes. While iterati
 commits the key does not change from build to build: use **Regenerate Toolpaths** to see a
 new build's output.
 
+## Run the performance suite after toolpath changes
+
+After any change to how a strategy cuts or how fast it generates, run
+`bash ~/.oxcam/vm-test.sh --perf` on the test VMs ([tests/perf/README.md](tests/perf/README.md)).
+It generates every operation of the reference projects, checks them in the simulation (no errors,
+no gouges) and fails any that goes over its time budget. Put its table in the PR. Lower a budget
+when a change makes its operation faster; raise one only with the reason in the PR.
+
 ## No test code in the shipped programs (ADR-0009)
 
 Test code never goes in `apps/` or `libs/`: they are linked into what users install. See

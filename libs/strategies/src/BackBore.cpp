@@ -559,7 +559,7 @@ StrategyInfo backBoreParameters() {
                   "edge points against the shift direction";
     s.params.push_back(when(orient, "method", {"oriented"}));
 
-    s.params.push_back(length("clearance_below", "Clearance below the far side", 2.0, 0.0, 100.0,
+    s.params.push_back(length("clearance_below", "Clearance below", 2.0, 0.0, 100.0,
                               "How far below the far side the head comes before it moves out "
                               "or starts turning"));
     ParamDef dwell;

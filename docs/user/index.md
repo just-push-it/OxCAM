@@ -26,6 +26,7 @@ program.
 | [Simulation](simulation.md) | Cutting the stock with the toolpaths and checking every move for collisions. |
 | [Posting a program](posting.md) | Posting a setup from the window: the post, its options and the program. |
 | [Post processors](posts/README.md) | How posting works, the built-in posts, and how to write a post for your machine. |
+| [Setup sheets](setup-sheets/README.md) | Exporting a sheet for the shop floor, and writing your own generator. |
 | [The command line](cli.md) | `oxcam-cli`: posting, simulating, querying and editing projects without the window. |
 | [AI agents](ai-agents.md) | Letting an AI agent work on a project, in the window or on files. |
 | [Troubleshooting](troubleshooting.md) | What the common messages mean and what to do. |
