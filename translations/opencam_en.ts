@@ -1012,27 +1012,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Machine</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Inside: the tool stays within the boundary. Outside: it keeps out of the boundary, and goes everywhere else</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Inside the boundary</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Outside the boundary</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Tool containment</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Where the tool stands to the boundary: wholly on the machined side of it, its centre on it, or its edge just past it, so it reaches all of the boundary</source>
+        <source>Containment</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1040,7 +1020,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Tool centre on the boundary</source>
+        <source>Tool centred</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1052,7 +1032,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Moves the boundary out (positive) or in (negative) before the tool containment</source>
+        <source>Moves the boundary out (positive) or in (negative) before the containment</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6896,6 +6876,14 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Opening %1 changed what these operations cut:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Check these operation defaults</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Machining outside the machining boundary is no longer offered. New operations of these types start with no machining boundary:</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

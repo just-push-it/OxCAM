@@ -248,7 +248,11 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // in the machine's own chuck keeps turning and holes on the spindle's axis clear of that chuck as
 // of a chuck of its own, and live-tool milling under its Collision detection (#327); 55: Z-level
 // roughing thins each level's outline of the part and its pieces of tool centres to the chord
-// tolerance, so its paths move by up to twice that (#371); 56, the lathe fixes for 0.5:
+// tolerance, so its paths move by up to twice that (#371); 56: a machining boundary's selected
+// contours and sketch profiles nest even-odd, faces' outlines and loops of different models
+// included (they were united), and loops that touch or cross are refused; 3D contour and pencil
+// finishing link along the surface only where the link stays inside the machining boundary, and
+// no lead or link crosses a gap between two of its regions (#373); 57, the lathe fixes for 0.5:
 // - a part that is not round turns to its whole silhouette about the spindle axis (was the
 //   union of 9 sections, #386), and a turned thread that runs past the diameter it is cut on
 //   warns (#390);
@@ -259,7 +263,11 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 //   stock it finishes only as far as that stock (#385); roughing and finishing warn of stock
 //   they leave or cut too thick (#393); grooving feeds from just off the stock earlier
 //   operations left, and finishing and grooving work on that stock (#394)
-inline constexpr int kToolpathRevision = 56;
+inline constexpr int kToolpathRevision = 57;
+
+/// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
+/// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
+inline constexpr const char* kNoContainment = "";
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

@@ -55,8 +55,10 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <tuple>
+#include <utility>
 
 namespace ocam::document {
 namespace {
@@ -321,9 +323,87 @@ struct NumberedContour {
 std::vector<NumberedContour> numberedContours(const Document& doc, const Setup& setup,
                                               const Operation& op, double tol);
 
+/// The distance between segments ab and cd, and a point of ab where it is that close.
+std::pair<double, Vec2> segmentGap(const Vec2& a, const Vec2& b, const Vec2& c, const Vec2& d) {
+    const auto cross = [](const Vec2& u, const Vec2& v) {
+        return u.x() * v.y() - u.y() * v.x();
+    };
+    const Vec2 r = b - a;
+    const Vec2 s = d - c;
+    const double den = cross(r, s);
+    if (std::abs(den) > 1e-15) {
+        const double t = cross(c - a, s) / den;
+        const double u = cross(c - a, r) / den;
+        if (t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0) {
+            return {0.0, a + t * r};
+        }
+    }
+    const auto toSegment = [](const Vec2& p, const Vec2& from, const Vec2& to) {
+        const Vec2 e = to - from;
+        const double len2 = e.squaredNorm();
+        const double t = len2 > 0.0 ? std::clamp((p - from).dot(e) / len2, 0.0, 1.0) : 0.0;
+        return (p - (from + t * e)).norm();
+    };
+    std::pair<double, Vec2> best{toSegment(a, c, d), a};
+    for (const auto& [gap, at] : {std::pair<double, Vec2>{toSegment(b, c, d), b},
+                                  std::pair<double, Vec2>{toSegment(c, a, b), c},
+                                  std::pair<double, Vec2>{toSegment(d, a, b), d}}) {
+        if (gap < best.first) {
+            best = {gap, at};
+        }
+    }
+    return best;
+}
+
+/// Where two of the loops touch or cross (come within `tol`), if any do. Loops apart from one
+/// another nest even-odd into regions (geom2d::buildRegions); touching or crossing ones do not.
+std::optional<Vec2> touchingLoops(const std::vector<geom2d::Polyline>& loops, double tol) {
+    std::vector<std::vector<Vec2>> points;
+    std::vector<geom2d::Aabb2> bounds;
+    for (const geom2d::Polyline& loop : loops) {
+        points.push_back(loop.discretize(tol));
+        points.back().push_back(points.back().front());
+        bounds.push_back(loop.bounds());
+    }
+    for (std::size_t i = 0; i < loops.size(); ++i) {
+        for (std::size_t j = i + 1; j < loops.size(); ++j) {
+            if (bounds[i].min.x() > bounds[j].max.x() + tol ||
+                bounds[j].min.x() > bounds[i].max.x() + tol ||
+                bounds[i].min.y() > bounds[j].max.y() + tol ||
+                bounds[j].min.y() > bounds[i].max.y() + tol) {
+                continue;
+            }
+            const auto& p = points[i];
+            const auto& q = points[j];
+            for (std::size_t a = 0; a + 1 < p.size(); ++a) {
+                for (std::size_t c = 0; c + 1 < q.size(); ++c) {
+                    const auto [gap, at] = segmentGap(p[a], p[a + 1], q[c], q[c + 1]);
+                    if (gap <= tol) {
+                        return at;
+                    }
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+/// The regions of a machining boundary's loops, nested even-odd (#373): each outermost loop
+/// bounds a region, a loop inside it a hole, a loop inside that an island, and so on. Refuses
+/// loops that touch or cross, saying where (`what`: the loops).
+geom2d::Regions nestedBoundary(std::vector<geom2d::Polyline> loops, double tol,
+                               const std::string& what) {
+    if (const auto at = touchingLoops(loops, tol)) {
+        throw userError(fmt::format("{} touch or cross at X{:.3f} Y{:.3f}: a machining boundary "
+                                    "takes loops that lie apart",
+                                    what, at->x(), at->y()));
+    }
+    return geom2d::buildRegions(std::move(loops), tol);
+}
+
 /// The selected contours of a machining boundary (DL-0103), in the setup's WCS seen along its Z:
 /// closed chains of edges (several, on any model: the part or a fixture), and faces by their
-/// outer outline (any face: its plan view).
+/// outer outline (any face: its plan view). They nest even-odd (nestedBoundary).
 geom2d::Regions selectedContours(const Document& doc, const Setup& setup, const Operation& op,
                                  double tol) {
     if (op.geometry.empty()) {
@@ -336,7 +416,7 @@ geom2d::Regions selectedContours(const Document& doc, const Setup& setup, const 
                             "takes closed contours and faces; remove the open one");
         }
     }
-    geom2d::Regions out;
+    std::vector<geom2d::Polyline> loops;
     std::map<Uuid, std::vector<int>> edges; // by model, chained into loops
     for (const ShapeRef& ref : op.geometry) {
         const ModelEntry* entry = doc.project().findModel(ref.modelId);
@@ -360,20 +440,23 @@ geom2d::Regions selectedContours(const Document& doc, const Setup& setup, const 
         geom3d::Mesh mesh = cad::tessellateFaces(model, {*index}, {0.005, 0.2});
         mesh.transform(modelToWcs(*entry, setup));
         for (geom2d::Region& piece : planView(mesh, tol, false)) {
-            out.push_back({std::move(piece.outer), {}});
+            loops.push_back(std::move(piece.outer));
         }
     }
     for (const auto& [modelId, indices] : edges) {
         const ModelEntry* entry = doc.project().findModel(modelId);
         try {
-            const cad::FaceOutline loops =
+            const cad::FaceOutline chained =
                 cad::edgeLoops(requireModel(doc, modelId), indices, modelToWcs(*entry, setup), tol);
-            out.insert(out.end(), loops.regions.begin(), loops.regions.end());
+            for (const geom2d::Region& region : chained.regions) {
+                loops.push_back(region.outer);
+                loops.insert(loops.end(), region.holes.begin(), region.holes.end());
+            }
         } catch (const Error& e) {
             throw userError(e.what());
         }
     }
-    return geom2d::unite(out, {}, {tol});
+    return nestedBoundary(std::move(loops), tol, "the selected contours");
 }
 
 /// The closed profiles of the operation's boundary sketch (DL-0105), in the setup's WCS seen
@@ -418,7 +501,7 @@ geom2d::Regions sketchBoundary(const Document& doc, const Setup& setup, const Op
             map(hole);
         }
     }
-    return geom2d::buildRegions(std::move(loops), tol);
+    return nestedBoundary(std::move(loops), tol, fmt::format("profiles of sketch '{}'", sk->name));
 }
 
 /// The refusal of a stock bounding box boundary on a setup whose stock cannot be had.
@@ -435,16 +518,20 @@ struct MachiningBoundary {
 };
 
 /// The machining boundary of `op` from its parameters, for a tool of radius `r` over `part` (in
-/// the operation's frame). `extent` is everywhere the strategy goes without a boundary, which
-/// an outside boundary is cut out of.
+/// the operation's frame).
 MachiningBoundary machiningBoundary(const Document& doc, const Setup& setup, const Operation& op,
                                     const strategies::ParamReader& reader, const geom3d::Mesh& part,
-                                    double r, const geom2d::Aabb2& extent, double tol) {
+                                    double r, double tol) {
     MachiningBoundary out;
     out.kind = reader.choice(strategies::kBoundaryKey);
     geom2d::Regions shape;
     if (out.kind == "none") {
         return out;
+    }
+    if (const auto it = op.parameters.find(std::string(strategies::kBoundaryToolKey));
+        it != op.parameters.end() && *it == Json(kNoContainment)) {
+        throw userError("choose the machining boundary's Containment (on the Geometry tab): the "
+                        "operation machined outside its boundary, which is no longer offered");
     }
     if (out.kind == "faces") {
         if (op.geometry.empty()) {
@@ -484,13 +571,7 @@ MachiningBoundary machiningBoundary(const Document& doc, const Setup& setup, con
     } else if (tool == "outside") {
         grow += r + std::max(0.05, 0.05 * r);
     }
-    const geom2d::ClipOptions clip{tol};
-    geom2d::Regions centres = grow == 0.0 ? shape : geom2d::offset(shape, grow, clip);
-    if (reader.choice(strategies::kBoundarySideKey) == "outside") {
-        centres = geom2d::subtract({{geom2d::Polyline::rectangle(extent.min, extent.max), {}}},
-                                   centres, clip);
-    }
-    out.centres = std::move(centres);
+    out.centres = grow == 0.0 ? shape : geom2d::offset(shape, grow, geom2d::ClipOptions{tol});
     return out;
 }
 
@@ -3664,21 +3745,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         const bool rest = restStock.has_value();
         const double r = tool->mill.diameter / 2.0;
         const geom2d::ClipOptions clip{ctx.chordTolerance};
-        // Everywhere the strategy goes without a boundary, which an outside boundary is cut out
-        // of: around the stock for roughing, around the part for finishing.
-        geom2d::Aabb2 extent;
-        extent.extend(pb.min.head<2>());
-        extent.extend(pb.max.head<2>());
-        if (op.type == "zlevel_rough") {
-            for (const geom2d::Region& piece : stock.outline) {
-                extent.extend(piece.bounds());
-            }
-        }
-        const double around = op.type == "zlevel_rough" ? 4.0 * r + 10.0 : r + 0.1 * r + 1.0;
-        extent.min -= Vec2::Constant(around);
-        extent.max += Vec2::Constant(around);
         const MachiningBoundary limit =
-            machiningBoundary(doc, setup, op, reader, part, r, extent, ctx.chordTolerance);
+            machiningBoundary(doc, setup, op, reader, part, r, ctx.chordTolerance);
         const bool onFaces = !limit.surface.mesh.isEmpty();
         // Rest: where the in-process stock stands above the part, reached by the tool.
         const auto remaining = [&](double reach) {
