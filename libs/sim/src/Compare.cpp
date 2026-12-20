@@ -180,11 +180,12 @@ double distanceTo(const geom3d::TriangleBvh& surface, const Vec3& p, double from
 /// How far the points of `pieces` (per ray, along it) reach from the surface at most: points
 /// a ray spacing apart along each piece, its ends included. With more than about kSamples of
 /// them, a coarser lattice of points: the step along the rays and between them is the same
-/// (a whole number of spacings), and the rays between those keep only their pieces' ends, so a
-/// small piece still counts. The rays are taken longest first, and a point within the farthest
-/// distance found so far costs one query that stops at the first triangle that near; within half
-/// of it, the points half of it further along need none (a point's distance changes no faster
-/// than the point moves).
+/// (a whole number of spacings). The rays between those are sampled too, so a piece only they
+/// hold still counts all along (a narrow hole through the part, deepest halfway), a step apart
+/// that keeps them to about kSamples more points. The rays are taken longest first, and a point
+/// within the farthest distance found so far costs one query that stops at the first triangle that
+/// near; within half of it, the points half of it further along need none (a point's distance
+/// changes no faster than the point moves).
 double farthestFrom(const geom3d::TriangleBvh& surface, const DexelGrid& g,
                     const std::vector<std::pair<std::size_t, IntervalList>>& pieces) {
     constexpr double kSamples = 1 << 18;
@@ -204,6 +205,8 @@ double farthestFrom(const geom3d::TriangleBvh& surface, const DexelGrid& g,
     // total / h points at the spacing; k spacings apart in all three directions, k^3 fewer.
     const int every = std::max(1, static_cast<int>(std::ceil(std::cbrt(total / h / kSamples))));
     const double step = every * h;
+    // Off the lattice: (total - total / every^2) / offStep points at most.
+    const double offStep = std::max(step, total / kSamples);
     const auto nu = static_cast<std::size_t>(g.nu());
     std::atomic<double> farthest{0.0};
     const auto measure = [&](std::size_t idx, const IntervalList& list) {
@@ -215,7 +218,7 @@ double farthestFrom(const geom3d::TriangleBvh& surface, const DexelGrid& g,
         for (const Interval& in : list) {
             const double lo = in.lo, hi = in.hi;
             const int count =
-                onLattice ? std::max(1, static_cast<int>(std::ceil((hi - lo) / step))) : 1;
+                std::max(1, static_cast<int>(std::ceil((hi - lo) / (onLattice ? step : offStep))));
             double covered = -std::numeric_limits<double>::infinity();
             for (int m = 0; m <= count; ++m) {
                 const double z = lo + (hi - lo) * m / count;
