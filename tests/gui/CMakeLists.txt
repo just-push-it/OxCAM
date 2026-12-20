@@ -1622,11 +1622,12 @@ set_tests_properties(gui.wrapped_pick PROPERTIES LABELS gui TIMEOUT 180
     PASS_REGULAR_EXPRESSION "wrapped pick check: all ok")
 # These run alone. Their steps need the keyboard focus or the active window while events are
 # handled (keys typed into a field and Tab or Enter ending the edit, the wheel in a focused
-# field, F2 and the rename editor in the tree; gui.wrapped_pick's pick bar was lost in parallel
-# runs), which another test's window on a shared display (xvfb) can take at any time. Their 3D
-# views need that display, so Qt's offscreen platform (as gui.formula_fields uses) won't do.
+# field, F2 and the rename editor in the tree), which another test's window on a shared display
+# (xvfb) can take at any time; gui.wrapped_pick and gui.geometry_tab_spacing lose their pick in
+# parallel runs. Their 3D views need that display, so Qt's offscreen platform (as
+# gui.formula_fields uses) won't do.
 set_tests_properties(gui.formula_places gui.project_variables gui.tree_rename gui.wheel_guard
-    gui.turret_station_wrap gui.wrapped_pick PROPERTIES RUN_SERIAL ON)
+    gui.turret_station_wrap gui.wrapped_pick gui.geometry_tab_spacing PROPERTIES RUN_SERIAL ON)
 # GUI tests never touch the user's simulation cache.
 get_property(guiTests DIRECTORY PROPERTY TESTS)
 set_property(TEST ${guiTests} APPEND PROPERTY ENVIRONMENT "OXCAM_SIMULATION_CACHE=none"
