@@ -36,7 +36,8 @@ Change is against the last run on the same VM: each build folder keeps its times
 
 The VMs share their host's cores. While the other VMs are busy, every operation can take up to
 twice as long with the same code (#439). Above the table, `Reference work` is the time of a fixed
-piece of polygon work, measured before and after the run, and its change since the last run. When
+piece of polygon work in Clipper2 alone (none of OxCAM's code, so a slower OxCAM doesn't move
+it), measured before and after the run, and its change since the last run. When
 it moved by more than a quarter, the line says so: the changes in the table are then partly the
 host's. Run again when the VMs are quieter before you read a slowdown into them.
 

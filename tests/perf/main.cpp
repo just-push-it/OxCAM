@@ -17,9 +17,10 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Progress.hpp>
-#include <ocam/geom2d/Clip.hpp>
 #include <ocam/sim/Compare.hpp>
 #include <ocam/strategies/Common.hpp>
+
+#include <clipper2/clipper.h>
 
 #include <algorithm>
 #include <chrono>
@@ -113,20 +114,27 @@ double secondsSince(Clock::time_point t0) {
 /// VMs are busy every operation runs slower, by up to twice, with no change in the code: this
 /// time moves with them, so the table can say when the host and not the program was slow.
 double referenceSeconds() {
-    ocam::geom2d::Regions ring;
+    // Clipper2 alone, none of OxCAM's code: a slower OxCAM shows in the operations, not here.
+    namespace c2 = Clipper2Lib;
+    c2::PathsD ring;
     for (int i = 0; i < 24; ++i) {
         const double a = 2.0 * std::numbers::pi * i / 24.0;
-        ring.push_back(ocam::geom2d::Region{
-            ocam::geom2d::Polyline::circle(ocam::Vec2(40.0 * std::cos(a), 40.0 * std::sin(a)), 9.0),
-            {}});
+        c2::PathD circle;
+        for (int j = 0; j < 720; ++j) {
+            const double b = 2.0 * std::numbers::pi * j / 720.0;
+            circle.emplace_back(40.0 * std::cos(a) + 9.0 * std::cos(b),
+                                40.0 * std::sin(a) + 9.0 * std::sin(b));
+        }
+        ring.push_back(std::move(circle));
     }
-    const ocam::geom2d::ClipOptions options{0.001};
     const Clock::time_point t0 = Clock::now();
     std::size_t points = 0;
-    for (int k = 0; k < 480; ++k) {
-        for (const ocam::geom2d::Region& r :
-             ocam::geom2d::offset(ring, 0.5 + 0.1 * (k % 40), options)) {
-            points += r.outer.vertices().size();
+    for (int k = 0; k < 180; ++k) {
+        const c2::PathsD grown = c2::InflatePaths(ring, 0.5 + 0.1 * (k % 40), c2::JoinType::Round,
+                                                  c2::EndType::Polygon, 2.0, 6, 0.001);
+        const c2::PathsD merged = c2::Union(grown, c2::FillRule::NonZero, 6);
+        for (const c2::PathD& path : merged) {
+            points += path.size();
         }
     }
     const double seconds = secondsSince(t0);
@@ -375,7 +383,7 @@ int main(int argc, char** argv) {
         if (lastReference > 0.0) {
             const double ratio = reference / lastReference;
             std::printf(" (%+.0f%%)", 100.0 * (ratio - 1.0));
-            if (ratio > 1.25 || ratio < 0.8) {
+            if (ratio > 1.25 || ratio < 0.75) {
                 std::printf(": the host ran at a different speed from the last run, so the "
                             "changes below are partly the host's");
             }
