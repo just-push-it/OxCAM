@@ -153,8 +153,10 @@ With **In control (G41/G42)**, the control needs the tool's nose radius and tip 
 offset page, and the tool's **Orientation** in OxCAM must be the one the cut needs: generation
 refuses otherwise and says which.
 
-Finishing works on the stock the earlier operations left. Where the pass would cut stock more than
-1 mm thick, generation warns and gives the Z range and the thickness: rough that part first.
+Finishing works on the stock the earlier operations left. Over the whole profile the pass stops
+where that stock ends, such as at a hole drilled before it; a **Z range** runs to its **Z back**.
+Where the pass would cut stock more than 1 mm thick, generation warns and gives the Z range and the
+thickness: rough that part first.
 
 At the end of the pass, an outside tool that finishes against stock still standing behind the
 part, such as the bar left for parting off, feeds up that stock's face until it is clear of it,

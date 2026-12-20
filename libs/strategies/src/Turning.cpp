@@ -819,9 +819,12 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
             noseCentrePath(g.part, p.stockToLeave, rn, shape.trailingAngle,
                            od ? std::max(zBack, g.backStop + rn) : zBack, p.side, shape.leadAngle);
         std::erase_if(centre, [](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
-        centre = trimmedToStock(std::move(centre), g, p.stockToLeave, rn);
+        // A limited Z range is the user's: the pass runs to its back Z whatever stock is there.
+        // The full part stops where the stock earlier operations left ends.
         if (p.zRange) {
             centre = fromFront(std::move(centre), rangeFront + rn);
+        } else {
+            centre = trimmedToStock(std::move(centre), g, p.stockToLeave, rn);
         }
         if (centre.size() >= 2) {
             std::vector<Vec2> prog;
@@ -887,9 +890,12 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
                                               zBack, p.side, shape.leadAngle);
     // Inside: only where there is a bore to run in.
     std::erase_if(centre, [&](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
-    centre = trimmedToStock(std::move(centre), g, p.stockToLeave, rn);
+    // A limited Z range is the user's: the pass runs to its back Z whatever stock is there.
+    // The full part stops where the stock earlier operations left ends.
     if (p.zRange) {
         centre = fromFront(std::move(centre), rangeFront + offset);
+    } else {
+        centre = trimmedToStock(std::move(centre), g, p.stockToLeave, rn);
     }
     if (centre.size() < 2) {
         tp.warnings.push_back("no profile to finish");

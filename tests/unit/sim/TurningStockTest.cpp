@@ -173,6 +173,41 @@ TEST_CASE("finish boring leaves along Z, inside the hole drilled past it (#385)"
     }
 }
 
+TEST_CASE("a limited Z range runs to its back Z past where the stock left ends",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    // The bush's Ø16 hole is drilled already: over the whole profile a bore pass stops at the
+    // bore's floor (Z-14); the user's range to Z-20 takes it down the hole to there. The bar is
+    // faced, so no stock stands in front of the range.
+    const Regions part = bush();
+    const Regions drilled = geom2d::subtract(rect(-60, 0, 0, 21), rect(-35, 2, 0, 8));
+    Bench b{plainInsert(0.4)};
+    const auto deepest = [](const toolpath::Toolpath& tp) {
+        double z = 0.0;
+        for (const toolpath::Move& m : tp.moves) {
+            if (m.kind != toolpath::MoveKind::Rapid) {
+                z = std::min(z, m.end.z());
+            }
+        }
+        return z;
+    };
+    const TurnZRange range{0.0, -20.0};
+    SECTION("finishing") {
+        TurnFinishParams finish;
+        finish.side = tooling::TurningSide::Inside;
+        CHECK(deepest(turnFinish({part, drilled}, finish, b.context())) > -16.0);
+        finish.zRange = range;
+        CHECK(deepest(turnFinish({part, drilled}, finish, b.context())) < -19.0);
+    }
+    SECTION("roughing's profile pass") {
+        TurnRoughParams rough;
+        rough.side = tooling::TurningSide::Inside;
+        CHECK(deepest(turnRough({part, drilled}, rough, b.context())) > -16.0);
+        rough.zRange = range;
+        CHECK(deepest(turnRough({part, drilled}, rough, b.context())) < -19.0);
+    }
+}
+
 TEST_CASE("roughing says what its tool cannot reach, finishing what is a roughing cut (#393)",
           "[sim][lathe][turning]") {
     using namespace strategies;
