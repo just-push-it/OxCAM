@@ -5802,6 +5802,25 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         h.update(fmt::format("spindle {} {:.6f}|", in.id.toString(),
                              m ? highestSpindleRpm(*m, turned) : 0.0));
     }
+    // The coolants of the machines the earlier operations run on: a toolpath kept from before is
+    // refused once its machine lacks its coolant (checkCoolant), and its cut is then left out of
+    // the stock rest machining and the operations of a lathe work on.
+    if (rest || lathe) {
+        for (const Setup& in : subset.setups) {
+            const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
+            const machine::Machine* m = findMachineFor(p, own ? *own : in);
+            std::string coolants = m ? "" : "none";
+            if (m) {
+                for (const tooling::CoolantSet& option : m->coolantOptions()) {
+                    for (const tooling::Coolant c : option.members()) {
+                        coolants += fmt::format("{}+", tooling::toString(c));
+                    }
+                    coolants += ',';
+                }
+            }
+            h.update(fmt::format("coolants {} {}|", in.id.toString(), coolants));
+        }
+    }
     // The setup's post is left out of the key (#316), but peck tapping is refused when it takes
     // no such cycle (requirePostCycle): whether the post takes each cycle a setup's operations
     // ask of it is hashed, so only a post that takes one of them and another that does not

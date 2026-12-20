@@ -13,6 +13,7 @@
 #include <ocam/document/Simulate.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Progress.hpp>
+#include <ocam/machine/Machine.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -332,4 +333,27 @@ TEST_CASE("a kept simulation takes the names the project has now (#239)", "[docu
     CHECK(renamed->operations[0].name == "Skim");
     CHECK(renamed->operations[1].name == "Clean up");
     CHECK(kept->operations[0].name == "Face"); // the kept one as it was
+}
+
+TEST_CASE("the machine's coolants change the keys of what works on the stock earlier operations "
+          "cut",
+          "[document][keys][lathe]") {
+    // A cut whose coolant the machine no longer has is refused, and left out of the stock the
+    // later operations of a lathe work on: their kept toolpaths must not be served.
+    Document doc = Document::open(kFixtures / "grooved_project.ocam");
+    test::edit(doc).modify("the machine in the project", [&](Project& p) {
+        const machine::Machine* builtin = machine::builtinMachine(p.setups.front().machine);
+        REQUIRE(builtin);
+        REQUIRE(builtin->coolants.contains(tooling::Coolant::Flood));
+        p.machines.push_back(*builtin);
+    });
+    const Setup& setup = doc.project().setups.front();
+    REQUIRE(setup.operations.size() > 1);
+    const Operation& finish = setup.operations[1]; // after the facing
+    const std::string before = toolpathInputKey(doc, setup, finish);
+    test::edit(doc).modify("no flood", [&](Project& p) {
+        p.machines.front().coolants.erase(tooling::Coolant::Flood);
+    });
+    CHECK(toolpathInputKey(doc, doc.project().setups.front(),
+                           doc.project().setups.front().operations[1]) != before);
 }
