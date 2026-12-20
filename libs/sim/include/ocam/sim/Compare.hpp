@@ -8,6 +8,8 @@
 
 #include "ocam/sim/Dexel.hpp"
 
+#include <ocam/geom3d/Bvh.hpp>
+
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -39,6 +41,8 @@ struct Comparison {
     std::vector<float> gougeHi;
     double excessVolume = 0.0; ///< Stock beyond the tolerance outside the part [mm^3].
     double gougeVolume = 0.0;  ///< Part material removed beyond the tolerance [mm^3].
+    /// The thickest stock left and the deepest gouge beyond the tolerance: their lengths along
+    /// the Z rays, or with PartReference::surface, how far they reach from the part's surface.
     double maxExcess = 0.0;
     double maxGouge = 0.0;
     std::size_t gougeRays = 0;
@@ -63,6 +67,12 @@ struct PartReference {
     std::vector<IntervalList> dilated;
     /// The stock below this Z along the rays is left out of the comparison (ignoreStockBelow).
     double ignoredBelow = -std::numeric_limits<double>::infinity();
+    /// The part's surface (its closed mesh). With it, the deepest gouge and the thickest stock
+    /// left are how far the missing and the extra material reach from the part's surface, as
+    /// for a turned part (compareProfile), rather than their lengths along the Z rays: on a
+    /// lathe the rays run along the spindle, so a flat milled along the bar would count its
+    /// length (#431). The per-ray figures stay lengths along the rays.
+    std::shared_ptr<const geom3d::TriangleBvh> surface;
 
     /// True when prepared on this grid (same origin, spacing and size).
     bool matches(const DexelGrid& grid) const noexcept;

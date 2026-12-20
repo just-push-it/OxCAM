@@ -562,6 +562,47 @@ TEST_CASE("stock left in a side-wall slot colours only the slot, not the wall ab
     CHECK(blended == 0);
 }
 
+TEST_CASE("the deepest gouge and the stock left measured from the part's surface (#431)",
+          "[sim][compare]") {
+    // A 30 mm tall block, the part a millimetre narrower at X 0: a millimetre wall of stock left
+    // all the way up. A cutter down the other side takes a millimetre of the part, as high as its
+    // 25 mm flutes reach. Along the Z rays they are 30 and 24 mm long; from the part's surface
+    // each is a millimetre deep.
+    const double h = 0.25;
+    const geom3d::Mesh part = boxMesh(box({1, 0, 0}, {60, 40, 30}));
+    Stock s = Stock::box(box({0, 0, 0}, {60, 40, 30}), h);
+    PathWriter w({62, -10, 40});
+    w.rapid({62, -10, -1}).line({62, 50, -1});
+    simulateToolpath(s, flat(6), w.path);
+
+    PartReference prepared = preparePart(s, part);
+    const Comparison along = compareToPart(s, prepared);
+    REQUIRE(along.hasGouges());
+    CHECK(along.maxGouge == Approx(24.0).margin(0.1));
+    CHECK(along.maxExcess == Approx(30.0).margin(0.1));
+
+    prepared.surface = std::make_shared<const geom3d::TriangleBvh>(part);
+    const Comparison c = compareToPart(s, prepared);
+    // The rays nearest the faces are half a spacing in.
+    CHECK(c.maxGouge > 1.0 - h);
+    CHECK(c.maxGouge < 1.0 + 0.05);
+    CHECK(c.maxExcess > 1.0 - h);
+    CHECK(c.maxExcess < 1.0 + 0.05);
+    // The rest is as before: the volumes, and the per-ray figures along the rays.
+    CHECK(c.gougeVolume == Approx(along.gougeVolume));
+    CHECK(c.excessVolume == Approx(along.excessVolume));
+    CHECK(c.gouge == along.gouge);
+    CHECK(c.excess == along.excess);
+
+    // The playback's totals measure the same way.
+    StockDisplay display;
+    display.update(s, &prepared, -1, true);
+    const auto frame = display.comparison();
+    REQUIRE(frame);
+    CHECK(frame->maxGouge == Approx(c.maxGouge));
+    CHECK(frame->maxExcess == Approx(c.maxExcess));
+}
+
 TEST_CASE("stock left out of the comparison is not shown at size (#391)", "[sim][compare]") {
     // A 20 x 20 bar from Z -40 to 0, the part its front half (Z -20..0) exactly: the bar behind
     // the part is left out of the comparison. The part's walls are at size, the bar's are stock.

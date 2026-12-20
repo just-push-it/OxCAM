@@ -180,6 +180,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 - A threading pass's retract out of its groove is no longer listed as a rapid collision (#389).
 - A lathe's bar behind the part is no longer counted as stock left on it, and a thread on a
   milled lathe part no longer shows as a gouge along the whole bar (#391).
+- After a live tool mills a lathe part, the simulation's deepest gouge and thickest stock left
+  are how far they reach into or out of the part (#431). They were the lengths along the bar of
+  what differs from the part, so a flat left unmilled read as 60 mm of stock instead of 3 mm.
 - A new setup on a lathe puts its WCS origin on the spindle axis, at the part's front (#392).
   A WCS off the axis is refused with what to change.
 - Turning inserts have formula variables (#395): `#tool_corner_radius` is the nose radius,
