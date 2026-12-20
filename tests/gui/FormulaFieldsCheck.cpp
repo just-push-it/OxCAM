@@ -239,6 +239,19 @@ int checkFormulaFields() {
                      !hasMark(e->field),
                  QStringLiteral("the value shown typed removes the formula"));
 
+    // A formula typed over the number alone leaves the unit after it: not part of the formula.
+    e->set.clear();
+    test::takeFocus(e->field, Qt::TabFocusReason);
+    settle();
+    edit->setText(QStringLiteral("#tool_diameter / 2 mm"));
+    press(e->field, Qt::Key_Return);
+    settle();
+    check.expect(e->set.size() == 1 && e->set.back() == std::string("#tool_diameter / 2"),
+                 QStringLiteral("the unit after a formula is left out of it (%1)")
+                     .arg(e->set.empty() || !e->set.back()
+                              ? QStringLiteral("none")
+                              : QString::fromStdString(*e->set.back())));
+
     std::printf("formula fields check: %s\n", check.failed() == 0 ? "all ok" : "FAILED");
     return check.failed();
 }

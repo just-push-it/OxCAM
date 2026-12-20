@@ -9,7 +9,6 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 
-#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFontDatabase>
@@ -48,15 +47,6 @@ SnippetLibraryDialog::SnippetLibraryDialog(Mode mode, QWidget* parent)
     resize(900, 560);
 
     auto* root = new QVBoxLayout(this);
-    auto* intro = new QLabel(
-        tr("G-code templates for G-code inserts. An insert copies the snippet into the project, "
-           "so the project posts the same on another computer. {name} in the G-code is "
-           "replaced by the parameter of that key; other braces are written as they are. The "
-           "text is written to the program exactly as it is here: check it against your "
-           "machine's manual."));
-    intro->setWordWrap(true);
-    root->addWidget(intro);
-
     auto* split = new QSplitter;
     root->addWidget(split, 1);
 
@@ -94,11 +84,6 @@ SnippetLibraryDialog::SnippetLibraryDialog(Mode mode, QWidget* parent)
     description_ = new QLineEdit;
     description_->setToolTip(tr("What the snippet does, shown when one is chosen"));
     form->addRow(tr("Description"), description_);
-    machineSpecific_ = new QCheckBox(tr("For one machine or control"));
-    machineSpecific_->setToolTip(
-        tr("Its codes are not common to Fanuc-style controls: shown with a warning to check it "
-           "against the machine"));
-    form->addRow(QString(), machineSpecific_);
     text_ = new QPlainTextEdit;
     text_->setObjectName(QStringLiteral("snippetText"));
     text_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
@@ -152,7 +137,6 @@ SnippetLibraryDialog::SnippetLibraryDialog(Mode mode, QWidget* parent)
     });
     connect(name_, &QLineEdit::textEdited, this, &SnippetLibraryDialog::markEdited);
     connect(description_, &QLineEdit::textEdited, this, &SnippetLibraryDialog::markEdited);
-    connect(machineSpecific_, &QCheckBox::toggled, this, &SnippetLibraryDialog::markEdited);
     connect(text_, &QPlainTextEdit::textChanged, this, &SnippetLibraryDialog::markEdited);
     connect(parameters_, &QTableWidget::itemChanged, this, &SnippetLibraryDialog::markEdited);
     connect(addParam, &QPushButton::clicked, this, [this] {
@@ -207,8 +191,7 @@ void SnippetLibraryDialog::reload(const std::string& select) {
     int row = snippets_.empty() ? -1 : 0;
     for (std::size_t i = 0; i < snippets_.size(); ++i) {
         const document::Snippet& s = snippets_[i];
-        auto* item = new QListWidgetItem(
-            s.machineSpecific ? tr("%1 (for one machine)").arg(qs(s.name)) : qs(s.name));
+        auto* item = new QListWidgetItem(qs(s.name));
         item->setToolTip(qs(s.description));
         list_->addItem(item);
         if (s.id == select) {
@@ -237,14 +220,13 @@ void SnippetLibraryDialog::showSnippet(int row) {
         any ? snippets_[static_cast<std::size_t>(row)] : document::Snippet{};
     name_->setText(qs(s.name));
     description_->setText(qs(s.description));
-    machineSpecific_->setChecked(s.machineSpecific);
     text_->setPlainText(qs(s.text));
     parameters_->setRowCount(0);
     for (const document::SnippetParameter& p : s.parameters) {
         addParameterRow(p);
     }
-    for (QWidget* w : std::initializer_list<QWidget*>{name_, description_, machineSpecific_, text_,
-                                                      parameters_, duplicate_, delete_, export_}) {
+    for (QWidget* w : std::initializer_list<QWidget*>{name_, description_, text_, parameters_,
+                                                      duplicate_, delete_, export_}) {
         w->setEnabled(any);
     }
     if (insert_) {
@@ -285,7 +267,6 @@ document::Snippet SnippetLibraryDialog::edited() const {
     }
     s.name = ss(name_->text().trimmed());
     s.description = ss(description_->text().trimmed());
-    s.machineSpecific = machineSpecific_->isChecked();
     s.text = ss(text_->toPlainText());
     s.parameters.clear();
     for (int r = 0; r < parameters_->rowCount(); ++r) {

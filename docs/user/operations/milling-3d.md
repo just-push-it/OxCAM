@@ -43,7 +43,7 @@ change both for one operation on its **Cutting** tab ([Operations](../operations
 | 3D contour finishing | | |
 | 3D waterline finishing | Step between the Z levels | |
 | 3D flat area finishing | | Stepover of the loops on each flat |
-| 3D steep and shallow finishing | Step between the constant-height passes, while **Steep cusp height** is 0 | Stepover of the parallel passes, while **Shallow scallop height** is 0 |
+| 3D steep and shallow finishing | Step between the constant-height passes, while **Steep scallop height** is 0 | Stepover of the parallel passes, while **Shallow scallop height** is 0 |
 | 3D pencil finishing | | Stepover of the offset passes, while **Scallop height** is 0 |
 
 An operation that needs one of them and finds it at 0 has no toolpath. The message names the
@@ -84,13 +84,22 @@ Picking works as on the other operations: **Select**, click in the view, then **
 ++esc++ ([Operations](../operations.md#geometry)). An open contour does not enclose an area. Its
 row reads *open, not a boundary* and it is left out.
 
-With any boundary but **None**, three more fields appear:
+Several contours, or a sketch with several profiles, stack. Each outermost loop bounds an area
+to machine, a loop inside it is a hole that is left alone, a loop inside that hole is an island
+that is machined again, and so on. Two contours side by side are two areas, and both are
+machined. Loops that touch or cross are refused, and the message says where.
+
+With any boundary but **None**, more fields appear:
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| **Machine** | **Inside the boundary** | **Inside the boundary** keeps the tool within it. **Outside the boundary** keeps the tool out of it and lets it go everywhere else. |
-| **Tool containment** | **Tool outside** | **Tool inside** keeps the whole tool on the machined side. **Tool centre on the boundary** puts its centre on the boundary. **Tool outside** lets its edge reach just past, so all of the boundary area gets cut. |
-| **Boundary offset** | 0 mm | Moves the boundary out (positive) or in (negative) before the tool containment is applied. |
+| **Use contact point** | Off | Holds the boundary where the tool touches the part instead of the tool itself. On a slope a ball or bull nose touches uphill of its centre, so the passes stop where the cut reaches the line. **Containment** is then hidden. 3D roughing and flat area finishing keep the tool's flat bottom inside the boundary. |
+| **Containment** | **Tool outside** | **Tool inside** keeps the whole tool inside the area: inside its outer loop and outside its holes. **Tool centred** keeps the tool's centre inside. **Tool outside** lets the tool's edge reach just past, so all of the area gets cut. |
+| **Boundary offset** | 0 mm | Moves the boundary out (positive) or in (negative) before the containment or the contact point is applied. A positive offset grows the area and shrinks its holes. |
+
+A project from before this change whose operation machined outside its boundary opens with a
+note about that operation. Machining outside a boundary is no longer offered, so that operation
+does not generate until you choose its **Containment**.
 
 With **Selected faces**, contour, waterline and steep and shallow finishing also cut only between
 the highest and lowest points of those faces, unless the **Top** and **Bottom** heights on the
@@ -110,7 +119,7 @@ earlier operations and cuts only where they left material. Two fields come with 
 | Parameter | Default | What it does |
 | --- | --- | --- |
 | **Rest detection resolution** | 0 (from the stock size) | Spacing of the simulated stock used to find the rest. Smaller finds thinner rest and takes longer. Up to 5 mm. |
-| **Ignore rest thinner than** | 0.05 mm | Rest thinner than this is left alone, so the tool does not chase slivers. |
+| **Thinnest rest** | 0.05 mm | Rest thinner than this is left alone, so the tool does not chase slivers. |
 
 The rest is what the earlier operations really left, allowance included. A rest roughing pass
 with a 6 mm end mill after a 10 mm one with the same **Radial stock to leave** cuts the corners
@@ -199,10 +208,10 @@ outline.
 | **Direction** | **Climb** | **Climb**, **Conventional** or **Both**. With Both, a cut runs the other way where that saves a lift, so the tool lifts less. The pass along the walls always climbs. |
 | **Lead radius** | 1.27 mm | Arcs that bring the tool into each cut and take it out again, tangent to the cut. Smaller where this size does not fit. 0: none. |
 | **Smallest path radius** | 0 | The tightest turn the tool's centre makes at depth: in the clearing, the pass along the walls, the leads and the links. Material it leaves in sharp corners is reported, and a link that cannot keep to it lifts instead. At most half the tool radius; a larger value is refused when generating. 0: no limit. |
-| **Largest engagement angle** | 0 (from the stepover) | How much of the tool's edge may be in the material at any point. At 0 it is the angle of a straight cut one stepover wide. The feeds stay as you set them. |
+| **Largest engagement** | 0 (from the stepover) | How much of the tool's edge may be in the material at any point. At 0 it is the angle of a straight cut one stepover wide. The feeds stay as you set them. |
 | **Pass along walls** | On | A last pass along the walls at the radial stock to leave, which takes what the clearing left on them. Off is faster, and what stays on the walls is reported as left material. |
-| **Ignore pieces smaller than** | 0.3 mm² | Pieces of material smaller than this are left uncut. A larger value means fewer lifts; a smaller one leaves less for the finishing tool. |
-| **Maximum stay-down distance** | 20 mm | Longest move at depth from one cut to the next. A longer one lifts. A move that cuts nothing runs at the link feed; one that cuts, and keeps within the engagement limit, runs at the cutting feed. 0: lift, except for the step or two over to a cut that starts where the last one ended. |
+| **Smallest piece** | 0.3 mm² | Pieces of material smaller than this are left uncut. A larger value means fewer lifts; a smaller one leaves less for the finishing tool. |
+| **Longest stay-down** | 20 mm | Longest move at depth from one cut to the next. A longer one lifts. A move that cuts nothing runs at the link feed; one that cuts, and keeps within the engagement limit, runs at the cutting feed. 0: lift, except for the step or two over to a cut that starts where the last one ended. |
 | **Retract type** | **Minimum** | How high the tool lifts between cuts. **Minimum** lifts the lowest that is safe: just off the floor, the approach height, or over the retract height. **Full (retract height)** always goes over the retract height. |
 | **Fine step down** | 1.25 mm | Extra levels this far apart between the step-down levels, cutting only next to sloped and rounded walls, so the stairs left on fillets, chamfers and drafts are at most about this tall. 0: none. |
 | **Order** | **Level by level** | **Area by area** cuts each area (a pocket, say) through all its levels before moving to the next. |
@@ -253,7 +262,7 @@ Use a ball or bull-nose end mill.
 | Parameter | Default | What it does |
 | --- | --- | --- |
 | **Scallop height** | 0.01 mm | The cusp left between passes. It sets the step down from the wall's slope. From 0.0005 to 5 mm. |
-| **Max step down** | 0 | Caps the step on steep walls. 0: as the scallop height allows. |
+| **Largest step down** | 0 | Caps the step on steep walls. 0: as the scallop height allows. |
 | **Shallowest wall** | 5° | Walls shallower than this do not set the step. |
 | **Stock to leave** | 0 mm | Material left on the surface. Negative, down to -1 mm, cuts below it. |
 | **Surface resolution** | 0 (from the tool) | See [above](#settings-shared-by-several-operations). |
@@ -304,7 +313,7 @@ Use a tool with a flat bottom: a flat or bull-nose end mill. Any other tool is r
 | **Ramp angle** | The preset's ramp angle, else 2° | Shown with Ramp and Helix. |
 | **Direction** | **Climb** | **Climb** or **Conventional**. |
 | **Machine over openings** | Off | Cuts across holes, slots and pockets in a flat as if the flat went on over them. |
-| **Max empty travel** | 12.7 mm | Shown with **Machine over openings**: the widest opening crossed, measured as the largest circle that fits in it. Wider ones, such as a large bore, are gone around. |
+| **Longest empty travel** | 12.7 mm | Shown with **Machine over openings**: the widest opening crossed, measured as the largest circle that fits in it. Wider ones, such as a large bore, are gone around. |
 | **Rest machining** | Off | Finishes only the flats where earlier operations left stock. See [Rest machining](#rest-machining). |
 | **Smoothing (arcs)** | On | With **Smoothing tolerance**, 0.005 mm. |
 
@@ -330,7 +339,7 @@ Use a ball or bull-nose end mill.
 | --- | --- | --- |
 | **Steep from** | 40° | Surfaces steeper than this (from horizontal) get constant-height passes, shallower ones parallel passes. From 5° to 85°. |
 | **Overlap** | 0.5 mm | Width of the band, about the line where the slope crosses the threshold, that both kinds of passes cover. |
-| **Steep cusp height** | 0 | Spaces the constant-height passes by the wall's slope to leave this cusp. 0: the preset's ap apart. |
+| **Steep scallop height** | 0 | Spaces the constant-height passes by the wall's slope to leave this cusp. 0: the preset's ap apart. |
 | **Shallow scallop height** | 0 | Sets the stepover of the parallel passes. 0: the preset's ae. |
 | **Pass angle** | 0° | Direction of the parallel passes, measured from the X axis. |
 | **Pattern** | **Zig-zag** | **Zig-zag** cuts both ways. **One way** cuts every parallel pass in the same direction and returns above the part. |
@@ -343,7 +352,7 @@ Use a ball or bull-nose end mill.
 | **Horizontal lead-in radius**, **Vertical lead-in radius**, **Horizontal lead-out radius**, **Vertical lead-out radius** | Half the tool diameter | See [Leads on the finishing passes](#leads-on-the-finishing-passes). |
 | **Smoothing (arcs)** | On | With **Smoothing tolerance**, 0.005 mm. |
 
-With **Steep cusp height** at 0 and the preset's ap at 0, the operation has no toolpath: set one
+With **Steep scallop height** at 0 and the preset's ap at 0, the operation has no toolpath: set one
 of the two. With **Selected faces** as the boundary it finishes between those faces' heights.
 
 ## 3D pencil finishing
@@ -389,7 +398,7 @@ Edge break needs a milling machine: it is refused in a lathe setup.
 | **Tip below the edge** | 0.3 mm | Chamfer mills: how far the tip goes below the break's lower edge, so the flank cuts the break and the tip stays clear. |
 | **Lead line length** | A quarter of the tool diameter | Horizontal lead onto and off each edge, away from the part, where the tool is clear along it. Elsewhere the tool comes straight down. |
 | **Gouge tolerance** | 0.01 mm | How far the tool may reach into the part beyond the break before an edge is skipped. |
-| **Point spacing** | 0.5 mm | Largest distance between the points along each edge. From 0.01 to 10 mm. |
+| **Sample spacing** | 0.5 mm | Largest distance between the points along each edge. From 0.01 to 10 mm. |
 
 Edge break has no machining boundary, rest machining or smoothing. **Collisions** is on its
 **Heights** tab. Use it on edges a 2D chamfer cannot follow, such as the rim of a pocket whose

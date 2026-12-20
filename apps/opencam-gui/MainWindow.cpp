@@ -16,6 +16,8 @@
 #include "PreferencesDialog.hpp"
 #include "PropertyPanel.hpp"
 #include "SetupPlacementPanel.hpp"
+#include "SetupSheetExport.hpp"
+#include "SetupSheetsDialog.hpp"
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
 #include "SnippetLibraryDialog.hpp"
@@ -61,6 +63,7 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDesktopServices>
+#include <QDir>
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -747,6 +750,9 @@ void MainWindow::createActions() {
         command("file.importFixture", fileCategory, tr("Import Fixture"),
                 file->addAction(tr("Import &Fixture"), this, [this] { importFixtureDialog(); })));
     file->addSeparator();
+    command("file.exportSetupSheet", fileCategory, tr("Export Setup Sheet"),
+            file->addAction(tr("&Export Setup Sheet"), this, &MainWindow::exportSetupSheet));
+    file->addSeparator();
     QAction* startHub =
         command("file.startHub", fileCategory, tr("Start Hub"),
                 file->addAction(tr("Start &Hub"), QKeySequence(QStringLiteral("Ctrl+Shift+H")),
@@ -844,6 +850,11 @@ void MainWindow::createActions() {
             libraries->addAction(tr("&Machine Library"), this, &MainWindow::showMachineLibrary));
     command("tools.postLibrary", librariesCategory, tr("Posts"),
             libraries->addAction(tr("&Posts"), this, &MainWindow::showPostsLibrary));
+    command("tools.setupSheetLibrary", librariesCategory, tr("Setup Sheets"),
+            libraries->addAction(tr("Set&up Sheets"), this, [this] {
+                SetupSheetsDialog dialog(this);
+                dialog.exec();
+            }));
     command("tools.workholdingLibrary", librariesCategory, tr("Workholding Library"),
             libraries->addAction(tr("&Workholding Library"), this,
                                  &MainWindow::showWorkholdingLibrary));
@@ -2500,6 +2511,14 @@ PostsDialog::ProjectHooks MainWindow::postsHooks() {
     return hooks;
 }
 
+void MainWindow::exportSetupSheet() {
+    panel_->commitTyping(); // a field still being typed in (the part) is on the sheet too
+    const QString written = gui::exportSetupSheet(this, *doc_);
+    if (!written.isEmpty()) {
+        statusBar()->showMessage(tr("Exported %1").arg(QDir::toNativeSeparators(written)));
+    }
+}
+
 void MainWindow::showPostsLibrary() {
     PostsDialog dialog(postsHooks(), this);
     dialog.exec();
@@ -3797,6 +3816,26 @@ void MainWindow::showStartHub() {
     case StartHub::Action::None:
         break;
     }
+}
+
+void MainWindow::showDroppedBoundaryDefaults(const std::vector<std::string>& types) {
+    if (types.empty()) {
+        return;
+    }
+    QStringList names;
+    for (const std::string& type : types) {
+        const strategies::StrategyInfo* info = strategies::findStrategy(type);
+        names << (info ? trStrategy(info->label) : QString::fromStdString(type));
+    }
+    auto* box = new QMessageBox(
+        QMessageBox::Warning, tr("Check these operation defaults"),
+        tr("Machining outside the machining boundary is no longer offered. New operations of "
+           "these types start with no machining boundary:"),
+        QMessageBox::Ok, this);
+    box->setObjectName(QStringLiteral("droppedBoundaryDefaults"));
+    box->setInformativeText(names.join(QStringLiteral("\n")));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open();
 }
 
 void MainWindow::checkForUpdatesIfDue() {

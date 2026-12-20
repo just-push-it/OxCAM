@@ -54,6 +54,7 @@
 #include <QTimer>
 #include <algorithm>
 #include <functional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -490,6 +491,21 @@ void PropertyPanel::buildProject() {
         commit("Rename project", [&](Project& pr) { pr.name = ss(name->text()); });
     });
     form->addRow(tr("Name"), name);
+    // For the setup sheet (#308).
+    for (const auto& row :
+         {std::tuple{tr("Part"), &Project::part, "Edit part"},
+          std::tuple{tr("Material"), &Project::material, "Edit material"},
+          std::tuple{tr("Programmer"), &Project::programmer, "Edit programmer"}}) {
+        const auto field = std::get<1>(row);
+        const char* edit = std::get<2>(row);
+        auto* line = new QLineEdit(qs(p.*field));
+        connect(line, &QLineEdit::editingFinished, this, [this, line, field, edit] {
+            if (ss(line->text()) != doc_->project().*field) {
+                commit(edit, [&](Project& pr) { pr.*field = ss(line->text()); });
+            }
+        });
+        form->addRow(std::get<0>(row), line);
+    }
 
     auto* unit = new QComboBox;
     unit->addItem(tr("Millimetres"), static_cast<int>(LengthUnit::Millimeter));

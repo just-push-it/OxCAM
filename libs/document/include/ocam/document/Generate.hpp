@@ -244,8 +244,26 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // where it stays inside the boundary (#373); 53: under
 // Avoid / trim, the level-based strategies' keep-outs also hold an obstacle's corners down to 30
 // degrees off the middle of an edge's chord (was up to half a grid cell's diagonal short), and
-// grow by 4.73 times the tolerance instead of twice it (#340)
-inline constexpr int kToolpathRevision = 53;
+// grow by 4.73 times the tolerance instead of twice it (#340); 54: a lathe setup holding its part
+// in the machine's own chuck keeps turning and holes on the spindle's axis clear of that chuck as
+// of a chuck of its own, and live-tool milling under its Collision detection (#327); 55: Z-level
+// roughing thins each level's outline of the part and its pieces of tool centres to the chord
+// tolerance, so its paths move by up to twice that (#371); 56: a machining boundary's selected
+// contours and sketch profiles nest even-odd, faces' outlines and loops of different models
+// included (they were united), and loops that touch or cross are refused; 3D contour and pencil
+// finishing link along the surface only where the link stays inside the machining boundary, and
+// no lead or link crosses a gap between two of its regions (#373); 57: an offset or a boolean
+// whose result Clipper2 nests wrongly is nested by its loops' orientation: 3D roughing no longer
+// enters the keep-out round a post as an area of its own and cuts into it (#370); 58: 3D adaptive
+// roughing tries a start whose trace took nothing again once a later cut has taken material within
+// two tool radii of it (was never again in that level), and the pass along the walls comes in
+// facing the way it goes on (was the way to the line's next point, which at a vertex could be a
+// hundredth of a millimetre off) (#381)
+inline constexpr int kToolpathRevision = 58;
+
+/// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
+/// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
+inline constexpr const char* kNoContainment = "";
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
@@ -368,6 +386,22 @@ std::vector<LatheSupport> latheSupports(const Document& doc, const Setup& setup)
 /// The setup's fixtures and workholding bodies as the areas they sweep turning with the spindle
 /// (sim::revolvedEnvelope), grown by `grow` [mm]. Throws like fixtureBodiesInWcs.
 std::vector<sim::LatheBody> latheBodies(const Document& doc, const Setup& setup, double grow);
+
+/// The machine's own chuck, when a lathe setup holds its part in it on the main spindle
+/// (usesMachineChuck), as a coarse mesh in the setup's WCS: where the simulation has it
+/// (machine::latheSolids on latheWorkMount). None for any other setup, or when the machine gives
+/// its chuck no size. Throws like latheGeometry.
+std::optional<sim::FixtureBody> machineChuckInWcs(const Document& doc, const Setup& setup);
+
+/// Whether generation has anything to keep the setup's tools clear of (DL-0114): its fixtures and
+/// workholding (hasFixtures), or the machine's own chuck (machineChuckInWcs, #327).
+bool keepsClearOfChuck(const Document& doc, const Setup& setup);
+
+/// What generation keeps the setup's tools clear of: fixtureBodiesInWcs, then machineChuckInWcs.
+std::vector<sim::FixtureBody> keepClearBodiesInWcs(const Document& doc, const Setup& setup);
+
+/// keepClearBodiesInWcs as the areas they sweep turning with the spindle, as latheBodies.
+std::vector<sim::LatheBody> latheKeepClear(const Document& doc, const Setup& setup, double grow);
 
 /// Soft jaws bored to fit (DL-0069), in the setup's lathe plane (WCS Z, radius): the jaws where
 /// they stand while bored (clamping the ring or plug), before and after the bore, and the bore.

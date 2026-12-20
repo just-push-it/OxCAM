@@ -1,0 +1,43 @@
+{
+  "covers": [
+    "facing", "pocket2d", "contour2d", "chamfer2d", "trace2d", "plunge_rough", "bore",
+    "threadmill", "backbore_interpolated", "drill", "tap", "backbore",
+    "zlevel_rough", "parallel3d", "contour3d", "waterline3d", "flat3d", "steep_shallow3d",
+    "pencil3d", "edgebreak3d"
+  ],
+  "projects": [
+    {
+      "file": "projects/pocket_test.ocam",
+      "budgets": { "3D rough": 30 }
+    },
+    {
+      "file": "projects/block_2d.ocam",
+      "budgets": { "Face top": 5, "Pocket": 5, "Profile": 5, "Chamfer": 5, "Plunge rough": 5 }
+    },
+    {
+      "file": "projects/trace_2d.ocam",
+      "budgets": { "Face top": 5, "Engrave corner": 5, "Beside the pocket": 5 }
+    },
+    {
+      "file": "projects/thread_mill.ocam",
+      "budgets": { "Clear around the boss": 5, "M20 thread": 5 }
+    },
+    {
+      "file": "projects/holes.ocam",
+      "budgets": { "Drill": 5, "Tap": 5, "Bore": 5, "Profile": 5 }
+    },
+    {
+      "file": "projects/back_boring.ocam",
+      "gouges": "Back boring cuts a counterbore on the far side of the hole that the plate does not model.",
+      "budgets": { "Drill": 5, "Back bore": 5, "Back bore interpolated": 5 }
+    },
+    {
+      "file": "projects/fillet_pocket_3d.ocam",
+      "budgets": { "Rough": 10, "Finish": 10, "Pencil": 6, "Contour finish": 25, "Flats": 5, "Edge break": 5 }
+    },
+    {
+      "file": "projects/dome_3d.ocam",
+      "budgets": { "Rough": 20, "Rest rough": 35, "Finish": 5, "Walls": 20 }
+    }
+  ]
+}
