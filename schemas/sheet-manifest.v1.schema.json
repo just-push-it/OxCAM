@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://oxcam.invalid/schemas/sheet-manifest.v1.schema.json",
+  "title": "OxCAM setup sheet generator manifest, engine version 1",
+  "description": "The 'manifest' export of a JavaScript setup sheet generator (ADR-0012, DL-0124).",
+  "type": "object",
+  "required": ["id", "name", "version", "engine"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+    "name": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)*([-+][0-9A-Za-z.-]+)?$" },
+    "description": { "description": "What the generator makes, shown in Libraries > Setup Sheets.", "type": "string" },
+    "engine": { "type": "integer", "minimum": 1 },
+    "page": {
+      "description": "The PDF page. Without a size: Letter where the system's locale measures in US units, else A4.",
+      "type": "object",
+      "properties": {
+        "size": { "enum": ["a4", "letter"] },
+        "orientation": { "enum": ["portrait", "landscape"] },
+        "margin": { "description": "[mm] on every side; default 12.", "type": "number", "minimum": 0, "maximum": 50 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

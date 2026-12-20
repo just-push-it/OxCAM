@@ -71,6 +71,10 @@
 //   --check-unit-fields             type values with units into fields: other units of the same
 //                                   quantity convert, others are refused, focus selects the
 //                                   number; then exit (UnitFieldsCheck)
+//   --check-operation-defaults      saved operation defaults of an earlier version with the
+//                                   machining boundary's side (#409); needs --settings-dir; with
+//                                   --screenshot, saves the window's message; then exit
+//                                   (OperationDefaultsCheck)
 //   --check-formula-fields          drive a field with a formula: focused it shows the formula,
 //                                   left the value; a formula or a number typed, '#' lists the
 //                                   variables; then exit (FormulaFieldsCheck)
@@ -94,6 +98,9 @@
 //                                   --place-mouse-drag <ring|arrow> drags it with the mouse,
 //                                   --place-undo then Edit > Undo and Redo),
 //                                   print, save the window, exit
+//   --screenshot-tooltip <png>      with --select-operation: show the tooltip of the page's field
+//                                   --tooltip-of <key|type>[=<item>] (a parameter, or the Type
+//                                   list; with <item>, that item of the list), save it, exit
 //   --set-choice <key>=<value>      with --select-operation: choose it in that parameter's list
 //                                   (or in a list by its object name; by value or by text)
 //   --expect-params <k[@tab],...>   with --select-operation: the page shows these parameters
@@ -247,6 +254,9 @@
 //                                   it waits; Done and Esc show what was shown before; with
 //                                   View > Stock Outline While Picking on, the box shows as its
 //                                   outline while a pick waits (#225)
+//   --screenshot-snippets <prefix>  with --smoke-test of the sample project: save the Snippet
+//                                   Library and an insert's page (from the chip conveyor on
+//                                   example) as <prefix>_library.png and <prefix>_insert.png
 //   --inspection-test               with --smoke-test of hole_plate.step: an inspection plan,
 //                                   a part recorded, undo, the PDF and CSV (InspectionCheck.cpp);
 //                                   with --screenshot-window, pictures of the steps
@@ -266,6 +276,9 @@
 //                                   a time, nothing on leaving the field), and the project's
 //                                   list of variables; screenshots in <dir> when it is not ""
 //                                   (#302, ProjectVariablesCheck)
+//   --setup-sheet-test <dir>        with --smoke-test of the sample project and --settings-dir:
+//                                   the built-in setup sheet written to <dir> as a PDF and as
+//                                   HTML (#308) (SetupSheetCheck)
 //   --in-process-no-box-test        with --smoke-test of the sample project: Show Stock and
 //                                   In-Process on, the box is never drawn and an operation's
 //                                   in-process stock shows only once it is fully computed:
@@ -451,6 +464,7 @@
 #include "OcctView.hpp"
 #include "OpenCamSettings.hpp"
 #include "OperationDefaults.hpp"
+#include "OperationDefaultsCheck.hpp"
 #include "OrbitCheck.hpp"
 #include "PickExitCheck.hpp"
 #include "PostCopyCheck.hpp"
@@ -467,6 +481,7 @@
 #include "ProjectVariablesCheck.hpp"
 #include "PropertyPanel.hpp"
 #include "SetupPlacementPanel.hpp"
+#include "SetupSheetCheck.hpp"
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
 #include "StartHub.hpp"
@@ -567,6 +582,7 @@
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
+#include <QToolTip>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QWheelEvent>
@@ -7586,6 +7602,18 @@ int main(int argc, char** argv) {
                        "until Reset to preset, and a coolant the machine lacks is shown with the "
                        "refusal; 19 otherwise."));
     parser.addOption(coolantCheck);
+    const QCommandLineOption screenshotTooltip(
+        QStringLiteral("screenshot-tooltip"),
+        QStringLiteral("With --select-operation, show the tooltip of --tooltip-of, save it to "
+                       "<png>, then exit."),
+        QStringLiteral("png"));
+    parser.addOption(screenshotTooltip);
+    const QCommandLineOption tooltipOf(
+        QStringLiteral("tooltip-of"),
+        QStringLiteral("With --screenshot-tooltip, the field: a parameter's key or 'type' (the "
+                       "operation's Type list); <field>=<item> for an item of a list, by value."),
+        QStringLiteral("field[=item]"));
+    parser.addOption(tooltipOf);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
         QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list (or "
@@ -7799,6 +7827,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --smoke-test of the sample project: G-code inserts added from the "
                        "G-code menu and from a snippet, shown, posted and updated (#247)."));
     parser.addOption(insertTestOption);
+    const QCommandLineOption screenshotSnippetsOption(
+        QStringLiteral("screenshot-snippets"),
+        QStringLiteral("With --smoke-test of the sample project: save the Snippet Library and an "
+                       "insert's page as <prefix>_library.png and <prefix>_insert.png."),
+        QStringLiteral("prefix"));
+    parser.addOption(screenshotSnippetsOption);
     const QCommandLineOption inspectionTestOption(
         QStringLiteral("inspection-test"),
         QStringLiteral("With --smoke-test of hole_plate.step: an inspection plan made on the "
@@ -7825,6 +7859,12 @@ int main(int argc, char** argv) {
                        "variables (#302); screenshots in <dir> unless it is empty."),
         QStringLiteral("dir"));
     parser.addOption(projectVariablesTestOption);
+    const QCommandLineOption setupSheetTestOption(
+        QStringLiteral("setup-sheet-test"),
+        QStringLiteral("With --smoke-test of the sample project and --settings-dir: the built-in "
+                       "setup sheet written to <dir> as a PDF and as HTML (#308)."),
+        QStringLiteral("dir"));
+    parser.addOption(setupSheetTestOption);
     const QCommandLineOption formulaPlacesTestOption(
         QStringLiteral("formula-places-test"),
         QStringLiteral("With --smoke-test of the vise project: a formula in the model's position, "
@@ -8347,6 +8387,11 @@ int main(int argc, char** argv) {
         QStringLiteral("check-unit-fields"),
         QStringLiteral("Type values with units into fields, check how they read, then exit"));
     parser.addOption(checkUnitFields);
+    const QCommandLineOption checkOperationDefaultsOption(
+        QStringLiteral("check-operation-defaults"),
+        QStringLiteral("Migrate operation defaults an earlier version saved, check them, then exit "
+                       "(needs --settings-dir)"));
+    parser.addOption(checkOperationDefaultsOption);
     const QCommandLineOption checkFormulaFields(
         QStringLiteral("check-formula-fields"),
         QStringLiteral("Type formulas and numbers into a field with a formula, check what it "
@@ -8371,6 +8416,11 @@ int main(int argc, char** argv) {
                          parser.value(simLook).toUtf8().constData());
             return 2;
         }
+    }
+    // It sets and removes the setup sheet library folder: never in the user's own settings.
+    if (parser.isSet(setupSheetTestOption) && !parser.isSet(settingsDir)) {
+        std::fprintf(stderr, "--setup-sheet-test needs --settings-dir\n");
+        return 2;
     }
     for (decltype(postsCheckOptions.size()) i = 0; i < postsCheckOptions.size(); ++i) {
         // It writes and removes your defaults kept in the settings: never in the user's own.
@@ -8415,6 +8465,13 @@ int main(int argc, char** argv) {
     }
     if (parser.isSet(checkToolFolders)) {
         return ocam::gui::checkToolFolders(parser.value(checkToolFolders), files);
+    }
+    if (parser.isSet(checkOperationDefaultsOption)) {
+        if (!parser.isSet(settingsDir)) {
+            std::fprintf(stderr, "--check-operation-defaults needs --settings-dir\n");
+            return 2;
+        }
+        return ocam::gui::checkOperationDefaults(parser.value(screenshot));
     }
     if (parser.isSet(checkUnitFields)) {
         return ocam::gui::checkUnitFields();
@@ -10139,18 +10196,29 @@ int main(int argc, char** argv) {
                     QApplication::exit(2);
                     return;
                 }
-                if (parser.isSet(setFlag)) {
-                    // As clicking it: through the check box's own signals.
+                // As clicking it: through the check box's own signals. A box that shows only
+                // once the --set-choice is made (Use contact point under a boundary) is set
+                // after it.
+                bool flagLater = false;
+                const auto setTheFlag = [&](bool last) {
                     const QStringList kv = parser.value(setFlag).split(QLatin1Char('='));
                     auto* check =
                         window.findChild<QCheckBox*>(QStringLiteral("param_") + kv.value(0));
                     if (!check) {
+                        if (!last && parser.isSet(setChoice)) {
+                            flagLater = true;
+                            return true;
+                        }
                         std::fprintf(stderr, "no box %s\n", qPrintable(parser.value(setFlag)));
                         QApplication::exit(2);
-                        return;
+                        return false;
                     }
                     check->setChecked(kv.value(1) == QStringLiteral("on"));
                     QApplication::processEvents();
+                    return true;
+                };
+                if (parser.isSet(setFlag) && !setTheFlag(false)) {
+                    return;
                 }
                 if (parser.isSet(setChoice)) {
                     // As choosing it from the list: through the combo box's own signals.
@@ -10171,6 +10239,81 @@ int main(int argc, char** argv) {
                     }
                     combo->setCurrentIndex(at);
                     QApplication::processEvents();
+                }
+                if (flagLater && !setTheFlag(true)) {
+                    return;
+                }
+                if (parser.isSet(screenshotTooltip)) {
+                    // --run-command first, as for the other screenshots.
+                    if (parser.isSet(runCommand)) {
+                        const ocam::gui::Command* c =
+                            window.commands().find(parser.value(runCommand));
+                        if (!c) {
+                            std::fprintf(stderr, "unknown command\n");
+                            QApplication::exit(7);
+                            return;
+                        }
+                        c->action->trigger();
+                    }
+                    // The tooltip a pause of the mouse on the field shows, once the page has
+                    // redrawn for the choices above.
+                    QTimer::singleShot(500, &app, [&] {
+                        const QStringList fi = parser.value(tooltipOf).split(QLatin1Char('='));
+                        QWidget* field = nullptr;
+                        if (fi.value(0) == QStringLiteral("type")) {
+                            // The operation's Type list: the field of the "Type" row.
+                            for (QLabel* l : window.findChildren<QLabel*>()) {
+                                if (l->text() == QStringLiteral("Type") && l->buddy()) {
+                                    field = l->buddy();
+                                }
+                            }
+                        } else {
+                            field =
+                                window.findChild<QWidget*>(QStringLiteral("param_") + fi.value(0));
+                        }
+                        // The page moves a field's tooltip to its row's label.
+                        QWidget* at = field;
+                        QString text = field ? field->toolTip() : QString();
+                        for (QLabel* l : window.findChildren<QLabel*>()) {
+                            if (field && l->buddy() &&
+                                (l->buddy() == field || l->buddy()->isAncestorOf(field)) &&
+                                !l->toolTip().isEmpty()) {
+                                at = l;
+                                text = l->toolTip();
+                            }
+                        }
+                        if (field && fi.size() > 1) {
+                            auto* combo = qobject_cast<QComboBox*>(field);
+                            const int at = combo ? combo->findData(fi.value(1)) : -1;
+                            text = at < 0 ? QString()
+                                          : combo->itemData(at, Qt::ToolTipRole).toString();
+                        }
+                        if (text.isEmpty()) {
+                            std::fprintf(stderr, "no tooltip of %s\n",
+                                         qPrintable(parser.value(tooltipOf)));
+                            QApplication::exit(2);
+                            return;
+                        }
+                        if (fi.size() > 1) {
+                            at = field;
+                        }
+                        QToolTip::showText(at->mapToGlobal(at->rect().center()), text, at);
+                        QTimer::singleShot(500, &app, [&] {
+                            QWidget* tip = nullptr;
+                            for (QWidget* w : QApplication::topLevelWidgets()) {
+                                if (w->inherits("QTipLabel") && w->isVisible()) {
+                                    tip = w;
+                                }
+                            }
+                            const bool saved =
+                                tip && tip->grab().save(parser.value(screenshotTooltip));
+                            if (!saved) {
+                                std::fprintf(stderr, "failed to save the tooltip\n");
+                            }
+                            QApplication::exit(saved ? 0 : 4);
+                        });
+                    });
+                    return;
                 }
                 if (parser.isSet(screenshotProperties)) {
                     // --run-command first, as for the other screenshots: the panel is saved
@@ -10408,8 +10551,18 @@ int main(int argc, char** argv) {
                         window, parser.value(projectVariablesTestOption)));
                     return;
                 }
+                if (parser.isSet(setupSheetTestOption)) {
+                    QApplication::exit(
+                        ocam::gui::checkSetupSheet(window, parser.value(setupSheetTestOption)));
+                    return;
+                }
                 if (parser.isSet(insertTestOption)) {
                     QApplication::exit(ocam::gui::checkInserts(window));
+                    return;
+                }
+                if (parser.isSet(screenshotSnippetsOption)) {
+                    QApplication::exit(ocam::gui::screenshotSnippets(
+                        window, parser.value(screenshotSnippetsOption)));
                     return;
                 }
                 if (parser.isSet(inspectionTestOption)) {

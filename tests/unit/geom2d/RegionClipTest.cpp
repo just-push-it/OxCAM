@@ -7,6 +7,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
+
 using namespace ocam;
 using namespace ocam::geom2d;
 using Catch::Matchers::WithinAbs;
@@ -119,4 +121,70 @@ TEST_CASE("clipping open paths keeps their direction", "[geom2d][clip]") {
         area += kept[0][i].x() * kept[0][i + 1].y() - kept[0][i + 1].x() * kept[0][i].y();
     }
     CHECK(area < 0.0);
+}
+
+TEST_CASE("offset nests a ring by its loops' orientation (#370)", "[geom2d][clip]") {
+    // The tool centres of a pocket's level (an outer with one hole) and a ring of them round a
+    // post standing in that hole, cut down from 3D roughing's (#370). Grown by 0.02 mm, Clipper2's
+    // tree put the ring's outer loop under the pocket's outer and its hole a level deeper: read
+    // by the tree, the ring's hole (the post and its keep-out) became an area the tool may go.
+    const auto loop = [](std::vector<Vec2> pts) {
+        return Polyline::fromPoints(std::move(pts), true);
+    };
+    const Region pocket{loop({{235.2030553817749, 22.707987785339355},
+                              {234.84267616271973, 106.98989105224609},
+                              {233.49312686920166, 108.12146282196045},
+                              {21.363784790039062, 107.25973320007324},
+                              {21.724116325378418, 21.376567840576172},
+                              {230.50498676300049, 20.578581809997559}}),
+                        {loop({{21.961196899414062, 24.272768020629883},
+                               {22.436376571655273, 106.36682796478271},
+                               {198.30709457397461, 98.923365592956543},
+                               {198.10146999359131, 98.893894195556641},
+                               {198.08187580108643, 98.890766143798828},
+                               {198.08185195922852, 98.890772819519043},
+                               {198.08185386657715, 98.890765190124512},
+                               {198.04861259460449, 98.885497093200684},
+                               {214.49343776702881, 33.973213195800781},
+                               {214.49346542358398, 33.973237037658691},
+                               {214.49386692047119, 33.973383903503418},
+                               {214.49389457702637, 33.973381042480469},
+                               {214.49389457702637, 33.973381996154785},
+                               {214.81025123596191, 34.088621139526367},
+                               {230.50495624542236, 21.961196899414062}})}};
+    const Region ring{loop({{55.483779907226562, 40.366303443908691},
+                            {59.94066047668457, 40.770705223083496},
+                            {73.729778289794922, 48.642403602600098},
+                            {76.294840812683105, 52.188182830810547},
+                            {79.542195320129395, 66.993762016296387},
+                            {78.690336227416992, 71.312475204467773},
+                            {72.320489883422852, 81.842189788818359},
+                            {63.450249671936035, 87.301127433776855},
+                            {47.697094917297363, 87.326851844787598},
+                            {37.057470321655273, 80.024828910827637},
+                            {32.323129653930664, 71.104284286499023},
+                            {31.666719436645508, 60.932597160339355},
+                            {34.573171615600586, 52.541435241699219},
+                            {40.385116577148438, 45.714633941650391}}),
+                      {loop({{56.708867073059082, 87.223381996154785},
+                             {70.933773994445801, 81.248715400695801},
+                             {55.285072326660156, 41.748275756835938}})}};
+    REQUIRE(pocket.outer.isCounterClockwise());
+    REQUIRE_FALSE(ring.holes[0].isCounterClockwise());
+    const Regions grown = offset({pocket, ring}, 0.02, ClipOptions{0.002});
+    const Vec2 inRingHole(60.98, 70.07);
+    const Vec2 onRing(37.0, 60.0);
+    REQUIRE(ring.holes[0].contains(inRingHole));
+    REQUIRE(ring.contains(onRing));
+    CHECK(grown.size() == 2);
+    for (const Region& piece : grown) {
+        CHECK_FALSE(piece.contains(inRingHole));
+        CHECK(piece.outer.isCounterClockwise());
+    }
+    CHECK(std::any_of(grown.begin(), grown.end(),
+                      [&](const Region& piece) { return piece.contains(onRing); }));
+    // Grown by a fiftieth of a millimetre all round: a little more than it was.
+    const double before = pocket.area() + ring.area();
+    CHECK(totalArea(grown) > before);
+    CHECK(totalArea(grown) < before + 50.0);
 }

@@ -314,3 +314,16 @@ None: nothing here follows a source further than the kinematics above.
 - **Mill-turn:** not built. The tree takes a B head and second channels (above). What it does not yet have: tool numbers per turret, a head that tilts between
   operations, or two channels' timing.
 - **Not run on a machine.** The geometry is not from any real machine, and the built-ins' numbers are placeholders.
+
+## Amendment: generation keeps clear of the machine's chuck (#327)
+
+A setup with no fixtures and no workholding holds its work in the machine's chuck (`usesMachineChuck`). The simulation had that chuck; generation
+kept clear only of what the setup brings (`hasFixtures`), so turning could run into the machine's chuck, seen only in the simulation.
+Generation now takes the machine's chuck as one more body to keep clear of (`machineChuckInWcs`): the `Chuck` solid of `machine::latheSolids`,
+moved into the setup's WCS by `latheWorkMount` on the setup's stock, so it stands where the simulation has it. It is added to the setup's own
+bodies wherever generation uses them (`keepClearBodiesInWcs`, `latheKeepClear`): turning's back stop and move check, holes on the spindle's axis
+(off with Collision detection Disabled, DL-0114) and live tools' collision detection. On a machine whose layout gives the chuck no size, and on
+a sub-spindle, there is none. The chuck is the solid cylinder the simulation has, so a hole on the axis is refused where it reaches the chuck's
+front, though a real chuck has a bore. `document` `LatheMachineTest` "toolpaths keep clear of the machine's own chuck": its place, roughing and
+finishing stopping in front of it (and not on a lathe without one), parting off in it refused, a drill into it refused and allowed with
+Collision detection Disabled.

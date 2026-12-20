@@ -2,6 +2,149 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="en">
 <context>
+    <name>InspectionReport</name>
+    <message>
+        <source>Inspection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>inspection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Diameter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Radius</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Distance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Depth</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Angle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Flatness</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Note</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Limits</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Face %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edge %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vertex %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pass</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fail</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Plan</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Feature</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nominal</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tolerance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lower</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Upper</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Method</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Part %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Inspector</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measured</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export PDF</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>PDF (*.pdf)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export CSV</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CSV (*.csv)</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>PropertyPanel</name>
     <message>
         <source>left</source>
@@ -122,6 +265,78 @@
         <source>Chuck</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>The file is not there any more.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>An id is lower-case letters, digits, &apos;.&apos;, &apos;_&apos; and &apos;-&apos;, starting with a letter or a digit.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; is the id of a built-in post.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>My posts already has a file %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The post in %1 has the id &apos;%2&apos;.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Set the editor to open posts with in Preferences &gt; General &gt; Post editor (for example: gedit, or code --wait).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; did not start. Check the post editor in Preferences &gt; General.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3-axis mill</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>4-axis mill</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>5-axis mill</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>lathe</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Id</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mill</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lathe</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Based on</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Give the post a name.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The name cannot have a line break in it.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ShowBuiltins</name>
@@ -138,10 +353,6 @@
     <name>Strategies</name>
     <message>
         <source>Facing</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Flattens the top of the stock with parallel passes across the whole face, down to the top of the part or the selected faces.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -749,10 +960,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Longest move at depth, at the cutting feed, from one cut to the next; a longer one lifts. A move that would cut material lifts whatever its length. 0 = always lift</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Retract type</source>
         <translation type="unfinished"></translation>
     </message>
@@ -805,27 +1012,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Machine</source>
+        <source>Use contact point</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Inside: the tool stays within the boundary. Outside: it keeps out of the boundary, and goes everywhere else</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Inside the boundary</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Outside the boundary</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Tool containment</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Where the tool stands to the boundary: wholly on the machined side of it, its centre on it, or its edge just past it, so it reaches all of the boundary</source>
+        <source>Containment</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -833,7 +1024,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Tool centre on the boundary</source>
+        <source>Tool centred</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -845,7 +1036,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Moves the boundary out (positive) or in (negative) before the tool containment</source>
+        <source>Moves the boundary out (positive) or in (negative) before the containment</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -965,11 +1156,15 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Flattens the top of the stock with parallel passes across the whole face, down to the Bottom height (the top of the part by default).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Collisions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Collision detection: what is done where the tool, its shank or its holder would come within the setup&apos;s fixture clearance of the fixtures or workholding, or the shank or holder within the holder gap of the part. Avoid / trim: 3-axis toolpaths leave those stretches out and lift over, with a warning; multi-axis and wrapped toolpaths keep the places, shown on the operation, and a contact is not posted. Fail: any such place refuses the toolpath, naming it. Disabled: nothing is checked. The stock left by earlier operations is not checked against the holder: the simulation checks it</source>
+        <source>Collision detection: what OxCAM does where the tool, its shank or its holder would come within the setup&apos;s fixture clearance of the fixtures or workholding, or the shank or holder within the holder gap of the part. Avoid / trim: 3-axis toolpaths leave those stretches out and lift over them; multi-axis and wrapped toolpaths keep those places and show them on the operation, and an operation with a contact is not posted. Fail: refuses the toolpath at any such place and names it. Disabled: checks nothing. The holder is not checked against the stock that earlier operations left; the simulation checks that</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -998,6 +1193,90 @@
     </message>
     <message>
         <source>Also keep the tool&apos;s neck, and its shank where it is no wider than the cutting part, off the part: nothing but the flutes may touch it. Off: only a shank wider than the cutting part and the holder are checked, at the holder gap</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Entry gap</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far above the material each entry starts: the ramp, helix or plunge feeds down from this height into the material it enters (the top on the first level, the level above on the others, the in-process stock&apos;s top with rest machining), and the tool hops between entries at it. 0 = at the material. The Feed height is different: one height above the top, where the tool stops rapiding down and starts to feed; it feeds on down to this gap and enters. Where this gap is the higher, the entry starts at it. Lowered to the retract height, with a warning, when above it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far above the material the tool starts to feed down on to each level&apos;s start (and its vertical lead-in): above the top on the first level, the level above on the others. 0 = at the material. The Feed height is different: one height above the top, where the tool stops rapiding down and starts to feed. Where this gap is the higher, the feed down starts at it. Lowered to the retract height, with a warning, when above it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far above each hole&apos;s top the helix starts: the tool feeds down from the R plane (the Feed height) to here, then goes down on the helix. 0 = at the hole&apos;s top. Lowered to the R plane, with a warning, when above it. Not used by reamers and boring bars, which bore in a cycle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Smallest helix radius</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Smallest radius the helix or ramp into a closed area shrinks to where its own does not fit; an area too small for it is left. While not set, 30% of the tool radius</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Both</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Smallest path radius</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tightest turn of the tool&apos;s centre at depth, at most half the tool radius; 0 = no limit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Largest engagement angle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Largest angle of the tool&apos;s edge in the material; 0 = the angle of a straight cut one stepover wide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pass along walls</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A last pass along the walls at the radial stock to leave, taking what the clearing left on them</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ignore pieces smaller than</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Material in pieces smaller than this is left, not entered</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Longest move at depth from one cut to the next; a longer one lifts. One that cuts nothing runs at the link feed; one that cuts, within the engagement limit, at the cutting feed. 0 = lift, except over the step or two to a cut that starts where the last one ended</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>G96 with the spindle limit; off: the spindle speed you set (G97)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Spindle speed (rpm)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cuts grooves with a grooving insert in side-by-side plunges.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0 = 3 leads</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1949,10 +2228,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>G96 with the spindle limit; off: constant rpm (G97)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Clearance</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2102,10 +2377,6 @@
     </message>
     <message>
         <source>Turning: groove</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Cuts grooves with a grooving insert: side-by-side plunges, then the groove&apos;s walls and floor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2274,10 +2545,6 @@
     </message>
     <message>
         <source>Run-up</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>0 = 3 pitches</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2456,7 +2723,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Center drill</source>
+        <source>Centre drill</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3020,6 +3287,10 @@ Once allowed, AI agents can read the project open here, change it (each change i
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Link feed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Feed rate of a bar pull, the chuck open</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3406,6 +3677,57 @@ Once allowed, AI agents can read the project open here, change it (each change i
     </message>
     <message>
         <source>The library shown no longer has this tool.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ocam::gui::InspectionPartDialog</name>
+    <message>
+        <source>Record Part</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Part</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Inspector</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nominal</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lower</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Upper</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measured</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Result</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -4216,6 +4538,10 @@ Once allowed, AI agents can read the project open here, change it (each change i
     </message>
     <message>
         <source>Live tool max</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Continuous</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5673,6 +5999,14 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Posts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Posts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>With Show on, show the stock after the selected operation and the ones before it (simulated as needed) in place of the initial stock</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5710,6 +6044,10 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Your G-code templates for G-code inserts: new, edit, delete, duplicate, import and export</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The post processors: built in, your own and the project&apos;s; copy, rename, delete, import, export and edit their JavaScript</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6002,6 +6340,30 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Generating…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Computing…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Waiting (operation %1 of %2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not simulated (see the simulation)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not computed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>In-process stock</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6450,10 +6812,6 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Name:</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>(none)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6522,6 +6880,14 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Opening %1 changed what these operations cut:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Check these operation defaults</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Machining outside the machining boundary is no longer offered. New operations of these types start with no machining boundary:</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -6658,6 +7024,109 @@ Open its page on GitHub to download it?</source>
     </message>
 </context>
 <context>
+    <name>ocam::gui::PostEditor</name>
+    <message>
+        <source>Save</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Find...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Replace...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open in External Editor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit a Copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Read-only</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The file changed on disk.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reload</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep Mine</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Find</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Previous</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Replace with</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Replace All</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 - Post Editor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The post loads.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The post does not load (line %1): %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The post does not load: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save Post</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reload Post</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The file was removed or renamed outside OxCAM.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Post Editor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save the changes to %1?</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>ocam::gui::PostOptionsForm</name>
     <message>
         <source>post default</source>
@@ -6788,6 +7257,426 @@ Open its page on GitHub to download it?</source>
         <source>Program options of %1</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Your defaults were not saved:
+
+%1</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ocam::gui::PostsDialog</name>
+    <message>
+        <source>Posts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Any machine</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3-axis mills</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>4-axis mills</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>5-axis mills</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lathes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Id</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Control</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Machines</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Version / modified</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save as My Defaults</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use Post&apos;s Defaults</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open in External Editor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy to My Posts...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rename...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Update from Library...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save to My Posts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Post...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Import...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open Folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>  (not loaded: a built-in post&apos;s id)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>  (does not load)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Built in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>My posts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>In this project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Duplicate...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This post is not loaded: built-in post ids are reserved.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This post does not load:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The same as %1 in My posts.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Differs&lt;/b&gt; from %1 in My posts.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The same as the built-in post.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not in My posts.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Built into OxCAM</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>In the project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>In the project: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Description</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Canned cycles</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>none</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Multi-axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>tool centre point control</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>machine positions, inverse-time feeds</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default post of</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Option</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>For</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>program</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>each operation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Program options of %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>your default</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your saved default for this post</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a built-in post or one of My posts that loads.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your defaults were not saved:
+
+%1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your defaults were not removed:
+
+%1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The post does not load, so it cannot be copied.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Only posts of My posts that load can be renamed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your defaults for the post could not be copied to its new id (%1).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 was written, but a machine could not be changed to it (%2). %3 stays for the machines that still name &apos;%4&apos;.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 was written, but %2 could not be removed (%3): remove it yourself.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Only posts of My posts can be deleted.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>the system gave no reason</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The program is locked while the simulation is open: close the simulation first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>My posts has no post with the id &apos;%1&apos;.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The project was not changed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Only the project&apos;s posts that load can be saved to My posts.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy it to My posts instead: the copy gets an id of its own.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (built in)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (in this project)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit a Copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (my copy)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Duplicate Post</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy to My Posts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (copy)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy Post</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rename Post</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>These machines in your machine library use &apos;%1&apos; as their default post:
+
+%2
+
+Change them to &apos;%3&apos;?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>These machines still name &apos;%1&apos;, which no post of My posts has now:
+
+%2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move %1 to the trash?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>These machines use it as their default post:
+%1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Projects that carry a copy of it keep their copy and post the same.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete Post</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be moved to the trash (%2).
+
+Delete it permanently? This cannot be undone.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Post</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>My post</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Import Posts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Post processors (*.js)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 as %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Imported under ids of their own, as theirs were taken:
+
+%1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not imported, as they do not load:
+
+%1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export Post</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Update from Library</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Replace the project&apos;s copy of %1 with the one in My posts?
+
+The programs the project&apos;s setups post with it may change: post them again and check them before cutting. Undo puts the old copy back.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ocam::gui::PreferencesDialog</name>
@@ -6809,10 +7698,6 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Operation Defaults</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Colors</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6864,6 +7749,22 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Turntable</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Free</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How a left drag turns the 3D view. Turntable: about the point under the cursor, across turns about the view&apos;s up and up or down tilts, no further than looking straight down or up; the up stays up. Free: a trackball about that point, which can tip the view over.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Orbit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Show the start hub when OxCAM starts</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6893,6 +7794,22 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>AI agents</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Notepad</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The default text editor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>None set</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Post editor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6960,7 +7877,19 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Pinned commands get a button on the toolbar, to the right of the Toolpath Display section, in this order.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Restore Built-in Colours</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Shortcut in use</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Colours</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6969,10 +7898,6 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Esc stops picking in the view; it cannot run a command.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Pinned commands get a button on the toolbar, to the right of the Stock section, in this order.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7021,10 +7946,6 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Back to the built-in colour</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Restore Built-in Colors</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7077,6 +7998,10 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>stock %1/%2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Estimated run time of the setup: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7086,6 +8011,10 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Tool changes: %1 × %2 = %3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>In-process stock: %1 of %2 operations ready</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7114,6 +8043,10 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Inspection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8740,6 +9673,98 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Value</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Inspection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Plan</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nominal</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tolerance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Method</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Feature</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Feature 2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Upper</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lower</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Parts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Part</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Inspector</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Record Part…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export PDF…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export CSV…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Generated dovetail blank</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9860,6 +10885,18 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The cutting speed at the thread&apos;s major diameter at the Spindle speed: cutting speed = π × diameter × rpm. Typing one sets the Spindle speed to the whole rpm it gives.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The cutting speed at the stock&apos;s diameter at the Spindle speed: cutting speed = π × diameter × rpm. Typing one sets the Spindle speed to the whole rpm it gives.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>(choose a sketch)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9889,6 +10926,10 @@ The offset goes into the range from the reference. Open: the tool runs out past 
     </message>
     <message>
         <source>Select from library…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Link feed rate</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -12504,6 +13545,10 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Search name, vendor, part number or comment</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>The unit this holder&apos;s dimensions are shown and entered in</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13116,6 +14161,10 @@ It cannot be evaluated: %2</source>
     </message>
     <message>
         <source>Formula: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Submit</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -13877,7 +14926,19 @@ It cannot be evaluated: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Self-centring</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Flank B</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fixed flank</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Centre</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -13906,6 +14967,10 @@ It cannot be evaluated: %2</source>
     </message>
     <message>
         <source>(the fixture&apos;s X)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(none)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -13941,6 +15006,10 @@ It cannot be evaluated: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source> The stock&apos;s middle is %1 mm off the centre.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Choose what kind of workholding this is, to see its settings.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13962,6 +15031,10 @@ It cannot be evaluated: %2</source>
     </message>
     <message>
         <source>The axis is a round face&apos;s or a circular edge&apos;s: click one.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The centre is a round face&apos;s or a circular edge&apos;s: click one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -14731,7 +15804,19 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Jaw face offset</source>
+        <source>How far the stock&apos;s end stands out from the bore&apos;s floor: 0 against it. The floor is a stop: to hold the stock deeper, bore the jaws deeper</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far the stock&apos;s end stands out from the step&apos;s stop face: 0 against it. Negative: that far in past the stop, deeper into the jaws and the chuck, as far as they let it (the chuck&apos;s body, unless the stock fits through its bore)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Offset from bore floor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Offset from stop face</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -14895,6 +15980,22 @@ Keep this exact direction as up? No takes %4.</source>
     </message>
     <message>
         <source>Slot width</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Self-centring</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Flank A</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Flank B</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fixed flank</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -15098,6 +16199,18 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Click the fixture&apos;s centre</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A bore, a pin or the mount circle the fixture is centred on. Skip when it has none: on a rotary mount its mount axis is its centre.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click a round face or a circular edge.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Click the round side of a pin (a cylinder).</source>
         <translation type="unfinished"></translation>
     </message>
@@ -15127,6 +16240,10 @@ Keep this exact direction as up? No takes %4.</source>
     </message>
     <message>
         <source>. Slots for the pins, %1 mm wide and as deep as the tenon: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>. The stock&apos;s middle is %1 mm off the centre</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
