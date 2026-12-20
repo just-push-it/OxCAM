@@ -637,9 +637,9 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         };
         // The setting with what the row shows; the offset is the one typed, else apply takes the
         // stored one (the field shows it rounded).
-        auto settingNow = [ref, end, current](double offset) {
+        auto settingNow = [ref, end, current](double typedOffset) {
             const auto from = static_cast<LimitRef>(ref->currentData().toInt());
-            return LimitSetting{from, offset,
+            return LimitSetting{from, typedOffset,
                                 from == LimitRef::Picked ? current.shape
                                                          : std::optional<document::ShapeRef>{},
                                 static_cast<LimitEnd>(end->currentData().toInt())};
