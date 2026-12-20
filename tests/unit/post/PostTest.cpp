@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <numbers>
 #include <sstream>
 
 using namespace ocam;
@@ -293,6 +294,130 @@ TEST_CASE("back-plotter handles common G-code forms", "[post][backplot]") {
     REQUIRE(zx.path.moves.size() == 2);
     CHECK(zx.path.moves.back().plane == toolpath::ArcPlane::ZX);
     CHECK((zx.path.moves.back().center - Vec3(0, 0, 10)).norm() < 1e-12);
+}
+
+TEST_CASE("a cycle's dwell does not outlive its cancel (#397)", "[post][backplot][verify]") {
+    // G80 cancels the cycle and its P: the peck after a bore with dwell has no dwell.
+    const auto g80 = backplot("G21 G90 G17\nG0 X0 Y0 Z10\n"
+                              "G99 G89 X21. Y21. Z-25.004 R1. P300 F446.\nG80\n"
+                              "G99 G83 X21. Y21. Z-25.004 R1. Q3. F446.\nG80\n");
+    CHECK(g80.warnings.empty());
+    REQUIRE(g80.path.cycles.size() == 2);
+    CHECK(g80.path.cycles[0].type == toolpath::CycleType::BoreDwell);
+    CHECK_THAT(g80.path.cycles[0].dwell, WithinAbs(0.3, 1e-12));
+    CHECK(g80.path.cycles[1].type == toolpath::CycleType::Peck);
+    CHECK(g80.path.cycles[1].dwell == 0.0);
+    CHECK_THAT(g80.path.cycles[1].peck, WithinAbs(3.0, 1e-12));
+
+    // G00 and G01 cancel it too: a chip break after a drill with dwell, and a peck after a chip
+    // break with a dwell and pecks getting shallower (I J K).
+    const auto g0 = backplot("G21 G90 G17\nG0 X0 Y0 Z10\n"
+                             "G98 G82 X5 Y5 Z-3 R1 P500 F100\nX15\nG0 Z10\n"
+                             "G98 G73 X5 Y15 Z-8 R1 Q2 P250 I3 J1 K1 F100\nG1 Z10 F100\n"
+                             "G98 G83 X15 Y15 Z-8 R1 Q2 F100\nG80\n");
+    CHECK(g0.warnings.empty());
+    REQUIRE(g0.path.cycles.size() == 3);
+    // Within the cycle P stays: both holes drill the one cycle.
+    CHECK(g0.path.cycles[0].type == toolpath::CycleType::Dwell);
+    CHECK_THAT(g0.path.cycles[0].dwell, WithinAbs(0.5, 1e-12));
+    CHECK(std::ranges::count_if(g0.path.moves, [](const toolpath::Move& m) {
+              return m.kind == toolpath::MoveKind::Cycle && m.cycle == 0;
+          }) == 2);
+    CHECK(g0.path.cycles[1].type == toolpath::CycleType::ChipBreak);
+    CHECK_THAT(g0.path.cycles[1].dwell, WithinAbs(0.25, 1e-12));
+    CHECK_THAT(g0.path.cycles[1].peck, WithinAbs(3.0, 1e-12)); // I: the first peck
+    CHECK(g0.path.cycles[2].type == toolpath::CycleType::Peck);
+    CHECK(g0.path.cycles[2].dwell == 0.0);
+    CHECK_THAT(g0.path.cycles[2].peck, WithinAbs(2.0, 1e-12));
+    CHECK(g0.path.cycles[2].peckReduction == 0.0);
+
+    // Not cancelled, a cycle takes the P of the one before it (as on a Haas).
+    const auto kept = backplot("G21 G90 G17\nG0 X0 Y0 Z10\n"
+                               "G98 G82 X5 Y5 Z-3 R1 P500 F100\nG83 X15 Z-8 Q2\nG80\n");
+    REQUIRE(kept.path.cycles.size() == 2);
+    CHECK_THAT(kept.path.cycles[1].dwell, WithinAbs(0.5, 1e-12));
+}
+
+namespace {
+
+/// A toolpath from the origin through `moves` (linear, or a CCW arc about the origin in XY when
+/// `arc` is set for it) at 600 mm/min.
+toolpath::Toolpath through(const std::vector<std::pair<Vec3, bool>>& moves) {
+    toolpath::Toolpath path;
+    path.start = Vec3::Zero();
+    for (const auto& [end, arc] : moves) {
+        toolpath::Move m;
+        m.kind = arc ? toolpath::MoveKind::ArcCCW : toolpath::MoveKind::Linear;
+        m.feedClass = toolpath::FeedClass::Cut;
+        m.feedRate = 10.0;
+        m.end = end;
+        m.center = Vec3::Zero();
+        path.moves.push_back(m);
+    }
+    return path;
+}
+
+std::string compareWith(const toolpath::Toolpath& path, const std::string& program) {
+    const auto plotted = backplot("G21 G90 G17\nG0 X0 Y0 Z0\n" + program);
+    return compareBackplot({path}, plotted.path, 0.0015).value_or("");
+}
+
+} // namespace
+
+TEST_CASE("moves near the tolerance keep the comparison in step (#405)",
+          "[post][backplot][verify]") {
+    // Over the tolerance in the toolpath (0.0016 mm there and back), under it at 3 decimals
+    // (0.001 mm): the program has them, and the next pass is compared with the next pass.
+    const toolpath::Toolpath reversing = through({{Vec3(9.9996, 0, 0), false},
+                                                  {Vec3(10.0012, 0, 0), false},
+                                                  {Vec3(9.9996, 0, 0), false},
+                                                  {Vec3(20, 0, 0), false}});
+    CHECK(compareWith(reversing, "G1 X10. F600\nX10.001\nX10.\nX20.\n") == "");
+    // The same with the post leaving the short moves out.
+    CHECK(compareWith(reversing, "G1 X10. F600\nX20.\n") == "");
+    // Under the tolerance in the toolpath (0.0014 mm), over it at 3 decimals (0.002 mm), before
+    // an arc.
+    const toolpath::Toolpath beforeArc = through(
+        {{Vec3(5.0004, 0, 0), false}, {Vec3(5.0018, 0, 0), false}, {Vec3(0, 5.0018, 0), true}});
+    CHECK(compareWith(beforeArc, "G1 X5. F600\nX5.002\nG3 X0. Y5.002 I-5.002 J0.\n") == "");
+
+    // A real difference is still found, at its move.
+    CHECK(compareWith(reversing, "G1 X10. F600\nX10.012\nX10.\nX20.\n") ==
+          "toolpath 1, move 2 (linear): end point differs by 0.010800 mm");
+    CHECK(compareWith(reversing, "G1 X10. F600\nX10.001\nX10.\nX20.01\n") ==
+          "toolpath 1, move 4 (linear): end point differs by 0.010000 mm");
+    CHECK(compareWith(beforeArc, "G1 X5. F600\nX5.002\nG3 X0. Y5.012 I-5.002 J0.\n")
+              .starts_with("toolpath 1, move 3 (arc_ccw): "));
+
+    // A short move that turns the tool axis is compared, on either side.
+    const auto withAxes = [](toolpath::Toolpath path, const std::vector<Vec3>& axes) {
+        for (std::size_t k = 0; k < axes.size(); ++k) {
+            path.moves[k].axis = axes[k];
+        }
+        return path;
+    };
+    const Vec3 z = Vec3::UnitZ(), x = Vec3::UnitX();
+    const toolpath::Toolpath turning = withAxes(
+        through({{Vec3(10, 0, 0), false}, {Vec3(10.002, 0, 0), false}, {Vec3(20, 0, 0), false}}),
+        {z, x, z});
+    const toolpath::Toolpath straight =
+        withAxes(through({{Vec3(10.001, 0, 0), false}, {Vec3(20, 0, 0), false}}), {z, z});
+    CHECK(compareBackplot({turning}, straight, 0.0015).value_or("") ==
+          "toolpath 1, move 2 (linear): end point differs by 9.998000 mm");
+    const toolpath::Toolpath tilted =
+        withAxes(through({{Vec3(10, 0, 0), false}, {Vec3(20, 0, 0), false}}), {x, x});
+    const toolpath::Toolpath plottedTurn = withAxes(
+        through({{Vec3(10, 0, 0), false}, {Vec3(10.0012, 0, 0), false}, {Vec3(20, 0, 0), false}}),
+        {x, z, x});
+    CHECK(compareBackplot({tilted}, plottedTurn, 0.0015).value_or("") ==
+          "toolpath 1, move 2 (linear): end point differs by 9.998800 mm");
+}
+
+TEST_CASE("verify's default tolerance follows the program's units (#399)",
+          "[post][backplot][verify]") {
+    CHECK(defaultVerifyTolerance(backplot("G21 G90\nG0 X1 Y2 Z0.5\n")) == 0.0015);
+    CHECK_THAT(defaultVerifyTolerance(backplot("G20 G90\nG0 X1 Y2 Z0.5\n")),
+               WithinAbs(0.00381, 1e-12));
 }
 
 TEST_CASE("arcs in the ZX and YZ planes post as G18 and G19 and back-plot", "[post][backplot]") {
@@ -741,6 +866,148 @@ TEST_CASE("Haas peck tapping repeats G84 or G74 a peck deeper, with Setting 133 
         for (std::size_t k = 0; k < depths.size(); ++k) {
             CHECK_THAT(back.cycles[k].bottomZ, WithinAbs(depths[k], 1e-9));
             CHECK_THAT(back.cycles[k].retractZ, WithinAbs(5.0, 1e-9));
+        }
+    }
+}
+
+namespace {
+
+/// One tap at (10, 10) of `diameter` and `pitch` [mm] at a surface speed [m/min], fed at the
+/// speed times the pitch from the unrounded rpm, as strategies::tappingFeed gives it.
+PostJob tapAt(double diameter, double pitch, double metresPerMinute,
+              toolpath::CycleType type = toolpath::CycleType::Tap) {
+    PostJob job = leftHandTap();
+    job.name = "Tap";
+    const bool left =
+        type == toolpath::CycleType::TapLeft || type == toolpath::CycleType::TapLeftPeck;
+    job.path.spindleReverse = left;
+    job.path.spindleSpeed = metresPerMinute * 1000.0 / (std::numbers::pi * diameter) / 60.0;
+    toolpath::DrillCycle& c = job.path.cycles[0];
+    c.type = type;
+    c.pitch = pitch;
+    c.feedRate = job.path.spindleSpeed * pitch;
+    if (type == toolpath::CycleType::TapPeck || type == toolpath::CycleType::TapLeftPeck) {
+        c.peck = 4.0;
+    }
+    return job;
+}
+
+/// The number after `letter` in the first block holding `code` (from `from` on).
+double wordIn(const std::string& gcode, const std::string& code, char letter,
+              std::size_t from = 0) {
+    const auto at = gcode.find(code, from);
+    REQUIRE(at != std::string::npos);
+    const auto start = gcode.rfind('\n', at) + 1;
+    const std::string block = gcode.substr(start, gcode.find('\n', at) - start);
+    INFO(block);
+    const auto w = block.find(std::string(" ") + letter);
+    REQUIRE(w != std::string::npos);
+    return std::stod(block.substr(w + 2));
+}
+
+/// The S word of the program's spindle start.
+double spindleWord(const std::string& gcode) {
+    const auto m = gcode.find(" M03") != std::string::npos ? gcode.find(" M03") : gcode.find(" M3");
+    REQUIRE(m != std::string::npos);
+    const auto s = gcode.rfind('S', m);
+    REQUIRE(s != std::string::npos);
+    return std::stod(gcode.substr(s + 1));
+}
+
+std::string tapProgram(const PostScript& post, const PostJob& job, const Json& options = {}) {
+    CancelToken cancel;
+    return post
+        .run(lower({job}, "tap", 1000, lowerOptionsFor(post.manifest())),
+             post.optionValues(options.is_null() ? Json::object() : options), cancel)
+        .text;
+}
+
+const PostScript& exampleVmc() {
+    static const PostScript post = [] {
+        CancelToken cancel;
+        const auto file =
+            std::filesystem::path(OCAM_SOURCE_DIR) / "examples" / "posts" / "example-vmc.js";
+        return PostScript::load(readFileBytes(file), "example-vmc.js", cancel);
+    }();
+    return post;
+}
+
+} // namespace
+
+TEST_CASE("a tap's F over S is its pitch: M10 x 1.5 at 10.01 m/min (#396)",
+          "[post][tap][tap-feed]") {
+    // 318.63 rpm: S319, and the toolpath's 477.94 mm/min would round to F478 (1.4984 mm/rev).
+    const PostJob job = tapAt(10.0, 1.5, 10.01);
+    const std::string gcode = tapProgram(builtinPost("fanuc-generic-mill"), job);
+    INFO(gcode);
+    CHECK_THAT(gcode, ContainsSubstring("S319 M03"));
+    CHECK_THAT(gcode, ContainsSubstring("G99 G84 X10. Y10. Z-10. R5. F478.5\n"));
+    CHECK(wordIn(gcode, "G84", 'F') / spindleWord(gcode) == 1.5);
+    // The verification takes the tap's F as the post writes it.
+    CHECK(compareBackplot({job.path}, backplot(gcode).path, 2e-3).value_or("") == "");
+}
+
+TEST_CASE("a tap's F over S is its pitch: M30 x 3.5 at 5 m/min on CNC12 (#396)",
+          "[post][tap][tap-feed]") {
+    // 53.05 rpm: S53, and the toolpath's 185.68 mm/min would round to F186 (3.509 mm/rev).
+    const PostJob job = tapAt(30.0, 3.5, 5.0);
+    const PostScript& centroid = builtinPost("centroid-cnc12-mill");
+    for (const bool rigid : {false, true}) {
+        CAPTURE(rigid);
+        const std::string gcode = tapProgram(centroid, job, {{"rigidTapping", rigid}});
+        INFO(gcode);
+        CHECK(spindleWord(gcode) == 53.0);
+        CHECK(wordIn(gcode, "G84", 'F') == 185.5);
+        CHECK(wordIn(gcode, "G84", 'F') / spindleWord(gcode) == 3.5);
+    }
+}
+
+TEST_CASE("every built-in mill post writes a tap's F as S times the pitch (#396)",
+          "[post][tap][tap-feed]") {
+    struct Case {
+        const PostScript* post;
+        Json options;
+        toolpath::CycleType type;
+        bool inch;
+    };
+    using toolpath::CycleType;
+    const Json haasPeck{{"repeatRigidTap", true}};
+    const std::vector<Case> cases{
+        {&builtinPost("fanuc-generic-mill"), {}, CycleType::TapLeft, false},
+        {&builtinPost("fanuc-generic-mill"), {}, CycleType::TapPeck, false},
+        {&builtinPost("fanuc-generic-mill-4axis"), {}, CycleType::TapLeftPeck, false},
+        {&builtinPost("haas-classic-mill"), {}, CycleType::Tap, false},
+        {&builtinPost("haas-classic-mill"), {{"units", "inch"}}, CycleType::Tap, true},
+        {&builtinPost("haas-classic-mill"), haasPeck, CycleType::TapPeck, false},
+        {&builtinPost("haas-classic-mill"),
+         {{"repeatRigidTap", true}, {"units", "inch"}},
+         CycleType::TapLeftPeck,
+         true},
+        {&builtinPost("centroid-cnc12-mill"), {{"units", "inch"}}, CycleType::TapLeft, true},
+        {&exampleVmc(), {}, CycleType::Tap, false},
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.post->manifest().id, c.options.dump(), toolpath::toString(c.type));
+        // M8 x 1.25 at 7.3 m/min: 290.46 rpm, S290.
+        const PostJob job = tapAt(8.0, 1.25, 7.3, c.type);
+        const std::string gcode = tapProgram(*c.post, job, c.options);
+        INFO(gcode);
+        const std::string code =
+            c.type == CycleType::TapLeft || c.type == CycleType::TapLeftPeck ? "G74" : "G84";
+        const auto m = gcode.find(code == "G74" ? " M04" : " M03");
+        const auto m3 = gcode.find(code == "G74" ? " M4\n" : " M3\n");
+        const auto start = m != std::string::npos ? m : m3;
+        REQUIRE(start != std::string::npos);
+        const double s = std::stod(gcode.substr(gcode.rfind('S', start) + 1));
+        CHECK(s == 290.0);
+        const double f = wordIn(gcode, code, 'F');
+        if (c.inch) {
+            // 1.25 mm is 0.04921... in: F to 4 decimals, 14.2717 in/min.
+            CHECK(f == 14.2717);
+            CHECK_THAT(f / s, WithinAbs(1.25 / 25.4, 0.5e-4 / s));
+        } else {
+            CHECK(f == 362.5);
+            CHECK(f / s == 1.25);
         }
     }
 }

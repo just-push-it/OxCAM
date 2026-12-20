@@ -190,6 +190,13 @@ int cycleMotion(GMeaning m) {
     }
 }
 
+constexpr machine::Kinematics kKinematics[] = {
+    machine::Kinematics::Mill3,        machine::Kinematics::Mill5TableAC,
+    machine::Kinematics::Mill5TableBC, machine::Kinematics::Lathe2,
+    machine::Kinematics::Mill4A,       machine::Kinematics::Mill5HeadTableBC,
+    machine::Kinematics::Mill5HeadBC,
+};
+
 /// The largest G code a dialect can name, in tenths (G9999.9): every code fits an int.
 constexpr int kMaxCodeTenths = 99999;
 
@@ -308,6 +315,40 @@ BackplotDialect backplotDialectFromJson(const Json& j, const std::string& name) 
         }
         d.codes[*code] = std::move(rule);
     }
+    const Json axes = j.value("axes", Json::object());
+    if (!axes.is_object()) {
+        throw Error(ErrorCode::Parse, fmt::format("{}: verify.axes: expected an object", name));
+    }
+    const auto rotaryLetter = [](const Json& v) -> char {
+        if (!v.is_string() || v.get<std::string>().size() != 1) {
+            return 0;
+        }
+        const char c =
+            static_cast<char>(std::toupper(static_cast<unsigned char>(v.get<std::string>()[0])));
+        return c == 'A' || c == 'B' || c == 'C' ? c : 0;
+    };
+    for (const auto& [kinematics, letters] : axes.items()) {
+        const std::string where = fmt::format("{}: verify.axes[\"{}\"]", name, kinematics);
+        if (std::ranges::none_of(kKinematics, [&](machine::Kinematics k) {
+                return machine::toString(k) == kinematics;
+            })) {
+            throw Error(ErrorCode::Parse, fmt::format("{}: not a machine's kinematics", where));
+        }
+        if (!letters.is_object()) {
+            throw Error(ErrorCode::Parse, fmt::format("{}: expected an object", where));
+        }
+        std::map<char, char>& map = d.axes[kinematics];
+        for (const auto& [written, axis] : letters.items()) {
+            const char from = rotaryLetter(Json(written));
+            const char to = rotaryLetter(axis);
+            if (from == 0 || to == 0) {
+                throw Error(ErrorCode::Parse,
+                            fmt::format("{}[\"{}\"]: a rotary word A, B or C for an axis A, B or C",
+                                        where, written));
+            }
+            map[from] = to;
+        }
+    }
     return d;
 }
 
@@ -325,7 +366,23 @@ Json toJson(const BackplotDialect& dialect) {
             codes[codeName(code)] = meaningsToJson(rule.meanings);
         }
     }
-    return {{"diameter", dialect.diameter}, {"toolWord", dialect.toolWord}, {"codes", codes}};
+    Json out = {{"diameter", dialect.diameter}, {"toolWord", dialect.toolWord}, {"codes", codes}};
+    if (!dialect.axes.empty()) {
+        Json axes = Json::object();
+        for (const auto& [kinematics, letters] : dialect.axes) {
+            Json map = Json::object();
+            for (const auto& [from, to] : letters) {
+                map[std::string(1, from)] = std::string(1, to);
+            }
+            axes[kinematics] = std::move(map);
+        }
+        out["axes"] = std::move(axes);
+    }
+    return out;
+}
+
+double defaultVerifyTolerance(const BackplotResult& plotted) {
+    return plotted.inch ? toMm(0.00015, LengthUnit::Inch) : 0.0015;
 }
 
 BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) {
@@ -341,6 +398,12 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
     Vec3 pos = Vec3::Zero();
     double cycleZ = 0.0, cycleR = 0.0, cycleQ = 0.0, cycleP = 0.0;
     double cycleI = 0.0, cycleJ = 0.0, cycleK = 0.0; // peck cycles' first peck, reduction, minimum
+    // A cycle cancelled (cycle_cancel, rapid, linear) takes its dwell and peck words with it: the
+    // next cycle has none it does not give (#397). Z and R stay: a cycle states them anyway.
+    auto clearCycleWords = [&] {
+        cycleP = cycleQ = 0.0;
+        cycleI = cycleJ = cycleK = 0.0;
+    };
     bool polar = false;       // polar interpolation on: X and Y in the part's frame
     bool polarRadial = false; // X is a radius there
     bool polarC = false;      // C is the Y there
@@ -354,6 +417,13 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
     double inverseF = 0.0;       // inverse-time F [1/min]
     machine::IndexAngles rotary; // A B C [rad]
     Vec3 axis = Vec3::UnitZ();   // tool axis from the rotary positions
+    // The rotary words the post writes under another letter on this machine.
+    const std::map<char, char>* rotaryLetters = nullptr;
+    if (options.machine) {
+        const auto it =
+            options.dialect.axes.find(std::string(machine::toString(options.machine->kinematics)));
+        rotaryLetters = it == options.dialect.axes.end() ? nullptr : &it->second;
+    }
 
     std::string text(gcode);
     // The user's own G-code (G-code inserts): blanked, its lines kept for the line numbers.
@@ -391,7 +461,13 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
             } else if (word.letter == 'M') {
                 ms.push_back(static_cast<int>(std::lround(word.value)));
             } else {
-                w[word.letter] = word.value;
+                char letter = word.letter;
+                if (rotaryLetters) {
+                    if (const auto to = rotaryLetters->find(letter); to != rotaryLetters->end()) {
+                        letter = to->second;
+                    }
+                }
+                w[letter] = word.value;
                 if (word.letter == 'P') {
                     dwellP = word.point ? word.value : word.value / 1000.0;
                 }
@@ -439,9 +515,11 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
                     break;
                 case GMeaning::Rapid:
                     motion = 0;
+                    clearCycleWords();
                     break;
                 case GMeaning::Linear:
                     motion = 1;
+                    clearCycleWords();
                     break;
                 case GMeaning::ArcCw:
                     motion = 2;
@@ -466,6 +544,7 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
                     break;
                 case GMeaning::Inch:
                     unit = LengthUnit::Inch;
+                    result.inch = true;
                     break;
                 case GMeaning::Millimetre:
                     unit = LengthUnit::Millimeter;
@@ -510,6 +589,7 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
                     break;
                 case GMeaning::CycleCancel:
                     motion = -1;
+                    clearCycleWords();
                     break;
                 case GMeaning::ReturnInitial:
                     returnToR = false;
@@ -852,10 +932,12 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
     double maxDev = 0.0;
     std::size_t pi = 0;
     Vec3 ppos = plotted.start;
+    Vec3 paxis = Vec3::UnitZ(); // the tool axis there
     auto advance = [&]() {
         const Move& m = plotted.moves[pi++];
         if (m.kind != MoveKind::Dwell) {
             ppos = m.end;
+            paxis = m.axis;
         }
     };
     auto finish = [&](std::optional<std::string> r) {
@@ -866,7 +948,18 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
     };
 
     for (std::size_t k = 0; k < expected.size(); ++k) {
-        const toolpath::Toolpath e = toolpath::expandCycles(expected[k]);
+        std::vector<std::size_t> firstOf;
+        const toolpath::Toolpath e = toolpath::expandCycles(expected[k], {}, &firstOf);
+        // The pitch of the tapping cycle expanded move `mi` comes from, else 0.
+        const auto tapPitch = [&](std::size_t mi) {
+            const Move& source = expected[k].moves[toolpath::moveBeforeExpansion(firstOf, mi)];
+            if (source.kind != MoveKind::Cycle || source.cycle < 0) {
+                return 0.0;
+            }
+            const toolpath::DrillCycle& c =
+                expected[k].cycles.at(static_cast<std::size_t>(source.cycle));
+            return toolpath::isTap(c.type) ? c.pitch : 0.0;
+        };
         const bool multiAxis = toolpath::isMultiAxis(e);
         // A toolpath of dwells only (a dwell insert, DL-0122) does not move the tool: it is found
         // as the program's next dwell wherever the tool is, also after raw code the back-plot
@@ -896,10 +989,23 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                 fmt::format("toolpath {}: the program never reaches its start position", k + 1));
         }
         Vec3 epos = e.start;
+        // The tool axis there: a move that turns it is compared, however short (multi-axis).
+        Vec3 eaxis = paxis;
+        for (const Move& m : e.moves) {
+            if (m.kind != MoveKind::Dwell) {
+                eaxis = m.axis;
+                break;
+            }
+        }
+        const auto sameAxis = [&](const Vec3& a, const Vec3& b) {
+            return !multiAxis || (a - b).norm() <= 1e-4;
+        };
         for (std::size_t mi = 0; mi < e.moves.size(); ++mi) {
             const Move& em = e.moves[mi];
-            if (em.kind != MoveKind::Dwell && moveLength(epos, em) < tol) {
+            if (em.kind != MoveKind::Dwell && moveLength(epos, em) < tol &&
+                sameAxis(em.axis, paxis)) {
                 epos = em.end;
+                eaxis = em.axis;
                 continue;
             }
             // A machine function with no dwell is a code the program does not move by (DL-0091).
@@ -907,9 +1013,50 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                 em.dwell <= 0.0) {
                 continue;
             }
-            while (pi < plotted.moves.size() && plotted.moves[pi].kind != MoveKind::Dwell &&
-                   moveLength(ppos, plotted.moves[pi]) < tol) {
+            // Moves near the tolerance may be kept on one side and not the other: rounded to the
+            // program's resolution, a toolpath move just over it is just under it, or the other
+            // way round (#405). A short move one side has and the other does not is passed over
+            // where it leaves the tool where the other side stands, so the two stay in step.
+            const auto same = [&](const Move& pm, const Move& want) {
+                return (pm.kind == want.kind ||
+                        (want.kind == MoveKind::Rapid && pm.kind == MoveKind::Linear)) &&
+                       (pm.end - want.end).norm() <= tol;
+            };
+            const auto matches = [&](const Move& pm) {
+                return same(pm, em);
+            };
+            const auto extra = [&](const Move& pm) {
+                const double length = moveLength(ppos, pm);
+                return pm.kind != MoveKind::Dwell && !matches(pm) && sameAxis(pm.axis, eaxis) &&
+                       (length < tol || (length < 2.0 * tol && (pm.end - epos).norm() <= tol));
+            };
+            while (pi < plotted.moves.size() && extra(plotted.moves[pi])) {
                 advance();
+            }
+            // Short toolpath moves the program has not: they stay where the program stands, and
+            // the program's next move is the toolpath's move after them.
+            const auto passedOver = [&] {
+                if (pi >= plotted.moves.size() || matches(plotted.moves[pi])) {
+                    return false;
+                }
+                Vec3 from = epos;
+                for (std::size_t j = mi; j < e.moves.size(); ++j) {
+                    const Move& next = e.moves[j];
+                    if (j > mi && same(plotted.moves[pi], next)) {
+                        return true;
+                    }
+                    if (next.kind == MoveKind::Dwell || moveLength(from, next) >= 2.0 * tol ||
+                        !sameAxis(next.axis, paxis) || (next.end - ppos).norm() > tol) {
+                        return false;
+                    }
+                    from = next.end;
+                }
+                return false;
+            };
+            if (em.kind != MoveKind::Dwell && passedOver()) {
+                epos = em.end;
+                eaxis = em.axis;
+                continue;
             }
             if (pi >= plotted.moves.size()) {
                 return finish(
@@ -965,6 +1112,9 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                 }
             }
             double feedTol = std::max(0.51 / 60.0, 1e-6 * em.feedRate);
+            // A tap's F is the whole rpm S times its pitch: the rpm rounds by up to half a turn
+            // per minute.
+            feedTol += 0.5 * tapPitch(mi) / 60.0;
             if (multiAxis) {
                 // Inverse-time feeds of short moves: rounding of the positions shows in the feed
                 // along them.
@@ -979,6 +1129,9 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
             }
             advance();
             epos = em.end;
+            if (em.kind != MoveKind::Dwell) {
+                eaxis = em.axis;
+            }
         }
     }
     return finish(std::nullopt);
