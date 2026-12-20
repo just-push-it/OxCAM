@@ -121,7 +121,7 @@ TEST_CASE("a threading pass's retract out of its groove is no rapid collision (#
         CHECK(named(sim, "Tapered").collisions.empty());
         // The left-hand thread runs up behind it in the bar, with no relief groove: its rapids in
         // to each pass go through material, and stay collisions. Its retracts do not.
-        const OperationSimulation& left = named(sim, "Left hand");
+        const OperationSimulation left = named(sim, "Left hand");
         REQUIRE_FALSE(left.collisions.empty());
         for (const sim::Collision& c : left.collisions) {
             CHECK(c.kind == sim::CollisionKind::Rapid);
