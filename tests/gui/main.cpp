@@ -9798,7 +9798,12 @@ int main(int argc, char** argv) {
                     return;
                 }
                 QApplication::processEvents();
-                notes->grab().save(parser.value(screenshotOpenNotes));
+                if (!notes->grab().save(parser.value(screenshotOpenNotes))) {
+                    std::fprintf(stderr, "could not save the open notes box to %s\n",
+                                 qPrintable(parser.value(screenshotOpenNotes)));
+                    QApplication::exit(12);
+                    return;
+                }
             }
             // Wait for background toolpath generation, let the window paint, then capture.
             auto* poll = new QTimer(&app);

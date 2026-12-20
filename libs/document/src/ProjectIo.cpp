@@ -1338,10 +1338,10 @@ void noteZeroLinkFeeds(const Project& p, std::vector<std::string>* notes) {
                 continue;
             }
             notes->push_back(fmt::format(
-                "Operation '{}' (setup '{}') links at depth at the Link feed, which earlier "
-                "versions did not have: that of the cutting preset '{}' of T{} is 0. Set it in "
-                "the preset or in the operation's speeds and feeds; until then the toolpath is "
-                "refused.",
+                "Operation '{}' (setup '{}') runs its links at depth at the Link feed, which "
+                "earlier versions did not have: that of the cutting preset '{}' of T{} is 0. Set "
+                "it in the preset or in the operation's speeds and feeds; until then a toolpath "
+                "that links at depth is refused.",
                 op.name, s.name, preset->name, tool->number));
         }
     }
@@ -1782,9 +1782,14 @@ Json toJson(const Project& project) {
 
 Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::string>* notes) {
     // Saved before presets had a Link feed (tool library version 7, #331): noteZeroLinkFeeds.
-    const bool beforeLinkFeed = doc.is_object() && doc.contains("tools") &&
-                                doc.at("tools").is_object() &&
-                                doc.at("tools").value("version", 0) < 7;
+    // (A version that is not a number is left to the upgrade and the schema to refuse.)
+    bool beforeLinkFeed = false;
+    if (doc.is_object() && doc.contains("tools") && doc.at("tools").is_object()) {
+        const Json& tools = doc.at("tools");
+        const auto version = tools.find("version");
+        beforeLinkFeed =
+            version == tools.end() || (version->is_number() && version->get<double>() < 7.0);
+    }
     projectFormat().upgrade(doc, sourceName);
     projectSchema().validate(doc, sourceName);
     try {
