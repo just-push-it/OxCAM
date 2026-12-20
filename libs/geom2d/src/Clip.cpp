@@ -67,7 +67,106 @@ void collect(const c2::PolyPathD& node, Regions& out) {
     }
 }
 
+// Loops of this area or less [mm²] are slivers: their orientation tells nothing.
+constexpr double kSliverArea = 1e-6;
+
+// Whether each loop of the tree lies at a depth its orientation agrees with: outer polygons
+// (anticlockwise: Clipper2's solutions have positive outers) at even depths, holes at odd ones.
+bool nestingAgrees(const c2::PolyPathD& node, int depth) {
+    for (std::size_t i = 0; i < node.Count(); ++i) {
+        const c2::PolyPathD& child = *node.Child(i);
+        const double area = c2::Area(child.Polygon());
+        if (std::abs(area) > kSliverArea && (area > 0.0) != (depth % 2 == 0)) {
+            return false;
+        }
+        if (!nestingAgrees(child, depth + 1)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void gather(const c2::PolyPathD& node, std::vector<const c2::PathD*>& out) {
+    for (std::size_t i = 0; i < node.Count(); ++i) {
+        out.push_back(&node.Child(i)->Polygon());
+        gather(*node.Child(i), out);
+    }
+}
+
+// Whether `inner` (a loop that does not cross `outer`) lies inside `outer`: at its first
+// vertex not on `outer`.
+bool insideLoop(const c2::PathD& inner, const c2::PathD& outer) {
+    for (const c2::PointD& p : inner) {
+        const c2::PointInPolygonResult at = c2::PointInPolygon(p, outer);
+        if (at != c2::PointInPolygonResult::IsOn) {
+            return at == c2::PointInPolygonResult::IsInside;
+        }
+    }
+    return true;
+}
+
+// The regions of the tree's loops nested by their orientation, not by the tree: each hole in
+// the smallest outer polygon around it. Clipper2's tree has been seen to put a ring under the
+// wrong parent (the offset of a ring of tool centres round a post inside a pocket, #370): its
+// outer loop came out as a hole of the pocket's region and its hole as a region, so the keep-out
+// around the post became an area the tool may go.
+Regions nestByOrientation(const c2::PolyTreeD& tree) {
+    std::vector<const c2::PathD*> loops;
+    gather(tree, loops);
+    struct Outer {
+        const c2::PathD* path;
+        double area;
+        c2::RectD bounds;
+    };
+    std::vector<Outer> outers;
+    std::vector<const c2::PathD*> holes;
+    for (const c2::PathD* loop : loops) {
+        const double area = c2::Area(*loop);
+        if (area > kSliverArea) {
+            outers.push_back({loop, area, c2::GetBounds(*loop)});
+        } else if (area < -kSliverArea) {
+            holes.push_back(loop);
+        }
+    }
+    Regions out;
+    for (const Outer& outer : outers) {
+        Region region{fromPath(*outer.path), {}};
+        if (!region.outer.isCounterClockwise()) {
+            region.outer.reverse();
+        }
+        out.push_back(std::move(region));
+    }
+    std::vector<std::size_t> bySize(outers.size());
+    for (std::size_t k = 0; k < bySize.size(); ++k) {
+        bySize[k] = k;
+    }
+    std::sort(bySize.begin(), bySize.end(),
+              [&](std::size_t a, std::size_t b) { return outers[a].area < outers[b].area; });
+    for (const c2::PathD* hole : holes) {
+        const double area = -c2::Area(*hole);
+        const c2::RectD hb = c2::GetBounds(*hole);
+        for (const std::size_t k : bySize) {
+            const Outer& outer = outers[k];
+            if (outer.area < area || hb.left < outer.bounds.left || hb.right > outer.bounds.right ||
+                hb.top < outer.bounds.top || hb.bottom > outer.bounds.bottom ||
+                !insideLoop(*hole, *outer.path)) {
+                continue;
+            }
+            Polyline h = fromPath(*hole);
+            if (h.isCounterClockwise()) {
+                h.reverse();
+            }
+            out[k].holes.push_back(std::move(h));
+            break;
+        }
+    }
+    return out;
+}
+
 Regions toRegions(const c2::PolyTreeD& tree) {
+    if (!nestingAgrees(tree, 0)) {
+        return nestByOrientation(tree);
+    }
     Regions out;
     collect(tree, out);
     return out;
