@@ -264,6 +264,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **3D roughing: a Load limit next to Largest engagement** (#440). Load limit is the width of a
+  straight cut at the largest engagement, in the length unit of the project. The two fields
+  change together: on a 1/2" tool, 6.35 mm shows 90°, and 140° shows 11.2 mm. A new operation
+  shows its cutting preset's Radial depth as the Load limit, with its angle, so Largest engagement
+  no longer shows 0 for an angle it was really using. The width is what the operation keeps: on
+  another tool the angle changes and the width stays. Radial depth is no longer on 3D roughing's
+  Cutting tab, since the Load limit is its stepover. In older projects a saved angle becomes its
+  width on the operation's tool, and a radial depth the operation set for itself becomes its Load
+  limit. Operations that never set the angle cut exactly as before. One with a saved angle cuts to
+  the same limit, but a few of its passes can run differently: the width and the angle round
+  differently (Pocket Test at 40°: 47,078 moves instead of 47,102, 0.4% shorter)
 - **Machining boundary: one Containment field** (#373). **Tool containment** is now
   **Containment**, with **Tool inside**, **Tool centred** and **Tool outside**, and the
   **Machine** field is gone: the tool always stays inside the boundary. A project whose operation

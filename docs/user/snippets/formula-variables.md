@@ -217,7 +217,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#min_helix_radius` | Smallest helix radius | Settings | mm or in | Smallest radius the helix or ramp into a closed area shrinks to where its own does not fit; an area too small for it is left. While not set, 30% of the tool radius |
 | `#lead_radius` | Lead radius | Settings | mm or in | Radius of the arcs that bring the tool into each cut and take it out again, tangent to the cut; smaller where one this size does not fit; 0 = none |
 | `#min_path_radius` | Smallest path radius | Settings | mm or in | Tightest turn of the tool's centre at depth, at most half the tool radius; 0 = no limit |
-| `#max_engagement` | Largest engagement | Settings | ° | Largest angle of the tool's edge in the material; 0 = the angle of a straight cut one stepover wide |
+| `#max_engagement` | Largest engagement | Settings | ° | Largest angle of the tool's edge in the material |
+| `#load_limit` | Load limit | Settings | mm or in | Width of a straight cut at the largest engagement |
 | `#min_piece_area` | Smallest piece | Settings | mm² or in² | Material in pieces smaller than this is left, not entered |
 | `#max_stay_down` | Longest stay-down | Settings | mm or in | Longest move at depth from one cut to the next; a longer one lifts. One that cuts nothing runs at the link feed; one that cuts, within the engagement limit, at the cutting feed. 0 = lift, except over the step or two to a cut that starts where the last one ended |
 | `#fine_step_down` | Fine step down | Settings | mm or in | Extra levels this far apart between the step-down levels, cutting only next to sloped and rounded walls (fillets, chamfers, drafts), so the stairs left on them are at most about this tall; 0 = none |

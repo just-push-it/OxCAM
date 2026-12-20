@@ -3,6 +3,7 @@
 
 #include "TestProject.hpp"
 
+#include <ocam/document/Formulas.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectIo.hpp>
@@ -609,6 +610,78 @@ TEST_CASE("the trial roughing types load as 3D roughing", "[document][io]") {
         CHECK_FALSE(first.at(0).parameters.contains("clearing_method"));
         CHECK_FALSE(first.at(0).parameters.contains("link_lift"));
         CHECK(first.at(1).type == otherType);
+    }
+}
+
+TEST_CASE("3D roughing's engagement opens as a Load limit", "[document][io]") {
+    // The width is stored (#440): a saved angle becomes its width on the tool, a 0 is unset (the
+    // preset's radial depth), and a radial depth set on the operation becomes its Load limit.
+    Project p = testing::sampleProject();
+    Operation& op = p.setups.front().operations.front();
+    op.type = "zlevel_rough";
+    const tooling::Tool* tool = p.tools.findTool(*op.toolId);
+    REQUIRE(tool != nullptr);
+    const double r = 0.5 * tool->mill.diameter;
+    const auto opened = [&](const Json& params, std::optional<double> radialDepth = {}) {
+        Project q = p;
+        q.setups.front().operations.front().parameters = params;
+        q.setups.front().operations.front().presetOverrides.radialDepth = radialDepth;
+        return projectFromJson(toJson(q)).setups.front().operations.front();
+    };
+    {
+        const Operation back = opened(Json{{"max_engagement", 40.0}});
+        CHECK_FALSE(back.parameters.contains("max_engagement"));
+        CHECK_THAT(back.parameters.at("load_limit").get<double>(),
+                   WithinRel(r * (1.0 - std::cos(40.0 * std::numbers::pi / 180.0)), 1e-12));
+    }
+    {
+        const Operation back = opened(Json{{"max_engagement", 0.0}, {"load_limit", 0.0}});
+        CHECK_FALSE(back.parameters.contains("max_engagement"));
+        CHECK_FALSE(back.parameters.contains("load_limit"));
+    }
+    {
+        const Operation back = opened(Json::object(), 0.4 * r);
+        CHECK_FALSE(back.presetOverrides.radialDepth.has_value());
+        CHECK_THAT(back.parameters.at("load_limit").get<double>(), WithinRel(0.4 * r, 1e-12));
+    }
+    {
+        // A Load limit saved since then opens as it is.
+        const Operation back = opened(Json{{"load_limit", 1.25}});
+        CHECK(back.parameters.at("load_limit").get<double>() == 1.25);
+    }
+    {
+        // A radial depth's formula goes onto the Load limit, at most the tool's diameter as the
+        // stepover was.
+        Project q = p;
+        q.setups.front().operations.front().presetOverrides.radialDepth = 0.4 * r;
+        q.setups.front().operations.front().formulas["radial_depth"] = "#tool_diameter * 0.4";
+        const Operation back = projectFromJson(toJson(q)).setups.front().operations.front();
+        CHECK(back.formulas.at("load_limit") == "min(#tool_diameter * 0.4, #tool_diameter)");
+        CHECK_FALSE(back.formulas.contains("radial_depth"));
+    }
+    {
+        // An older roughing type is 3D roughing by then.
+        Json doc = toJson(p);
+        Json& o = doc.at("setups").at(0).at("operations").at(0);
+        o["type"] = "zlevel_medial";
+        o["parameters"] = Json{{"max_engagement", 40.0}};
+        const Operation back = projectFromJson(doc).setups.front().operations.front();
+        CHECK(back.type == "zlevel_rough");
+        CHECK_FALSE(back.parameters.contains("max_engagement"));
+        CHECK(back.parameters.contains("load_limit"));
+    }
+    {
+        // Formulas read #max_engagement and #load_limit as the editors show them.
+        const Operation back = opened(Json{{"max_engagement", 40.0}});
+        std::map<std::string, double> values;
+        for (const tooling::FormulaVariable& v : operationVariables(p, back)) {
+            if (v.value) {
+                values[v.name] = *v.value;
+            }
+        }
+        CHECK_THAT(values.at("max_engagement"), WithinAbs(40.0, 1e-9));
+        CHECK_THAT(values.at("load_limit"), // the sample project shows inches
+                   WithinRel(r * (1.0 - std::cos(40.0 * std::numbers::pi / 180.0)) / 25.4, 1e-9));
     }
 }
 
