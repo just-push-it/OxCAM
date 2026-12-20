@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <utility>
 
 namespace ocam::document {
 
@@ -29,6 +31,32 @@ std::vector<cad::Hole> holesAlongToolAxis(const cad::Model& model, const Vec3& a
     // Not drillable from the top of this setup.
     std::erase_if(found, [&](const cad::Hole& h) { return h.direction.dot(axisInModel) > -0.999; });
     return found;
+}
+
+std::vector<cad::Hole> selectedHolesAlongToolAxis(const cad::Model& model, const Vec3& axisInModel,
+                                                  const std::set<int>& selected, bool bosses) {
+    std::vector<cad::Hole> holes;
+    std::set<int> taken;
+    for (cad::Hole& hole : holesAlongToolAxis(model, axisInModel, bosses)) {
+        if (std::any_of(hole.faces.begin(), hole.faces.end(),
+                        [&](int f) { return selected.contains(f); })) {
+            taken.insert(hole.faces.begin(), hole.faces.end());
+            holes.push_back(std::move(hole));
+        }
+    }
+    if (bosses) {
+        return holes;
+    }
+    for (const int face : selected) {
+        if (taken.contains(face)) {
+            continue;
+        }
+        if (std::optional<cad::Hole> part = cad::partialHole(model, face, axisInModel)) {
+            taken.insert(part->faces.begin(), part->faces.end());
+            holes.push_back(std::move(*part));
+        }
+    }
+    return holes;
 }
 
 bool picksBosses(const Operation& op) {

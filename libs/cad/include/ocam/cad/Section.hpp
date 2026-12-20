@@ -34,6 +34,9 @@ geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame, dou
 struct FaceOutline {
     geom2d::Regions regions; ///< Outer boundary and inner loops (holes) in frame XY.
     double z = 0.0;          ///< Height of the face plane in the frame.
+    /// Whether the face's outside (away from the material) faces the frame's +Z: a floor a tool
+    /// along that Z comes down onto. False for a face looking down, away from such a tool.
+    bool facesUp = true;
 };
 
 /// Outline of a planar face (1-based index) expressed in another frame: `toFrame` maps model

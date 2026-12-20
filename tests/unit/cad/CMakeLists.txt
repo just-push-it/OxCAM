@@ -7,6 +7,7 @@ ocam_add_test(cad
         DatumTest.cpp
         EdgeLoopAroundTest.cpp
         EdgePathTest.cpp
+        HoleSpanTest.cpp
         ImportTest.cpp
         RevolveTest.cpp
         SectionFeatureTest.cpp

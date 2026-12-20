@@ -187,7 +187,7 @@ TEST_CASE("back boring the far side of a through hole", "[document][backbore]") 
         CHECK_THROWS_WITH(f.generate(tight), ContainsSubstring("cannot pass through the hole"));
     }
     SECTION("interpolated, its own operation: a slot cutter circles the far edge (#185)") {
-        tooling::Tool cutter = tooling::makeDefaultTool(tooling::ToolType::SlotCutter, 8, 8.0);
+        tooling::Tool cutter = tooling::makeDefaultTool(tooling::ToolType::SlotCutter, 8, 24.0);
         cutter.mill.diameter = 8.0;
         cutter.mill.fluteLength = 2.0;
         cutter.mill.neckDiameter = 2.0;
