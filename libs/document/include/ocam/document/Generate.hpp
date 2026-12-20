@@ -258,8 +258,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // plunge rough refuses a selected floor that faces away from the tool (#404); a wrapped pocket's
 // region outlines no longer split straight edges and stops into 64 points a map cell (#411); a
 // pocket's rounded corner (a cylinder under half way round) is no longer a hole for recognition or
-// "same size", and picked in a hole operation it is drilled at its axis to the floor around it,
-// the drill's point stopping on the floor (#406)
+// "same size"; picked in a hole operation it is a blind hole to the floor around it (no
+// breakthrough), drilled to the operation's Depth (#406)
 inline constexpr int kToolpathRevision = 57;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
