@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // A pick button waits for a new pick in the 3D view (#437): it never takes what is selected there
-// already, and a press outside the view clears the view's selection before it is handled.
+// already, and clears the view's selection.
 
 #pragma once
 

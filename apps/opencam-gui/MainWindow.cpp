@@ -2370,27 +2370,10 @@ void MainWindow::clickOutsideView(QWidget* target, bool press, Qt::MouseButton b
     if (!within(this) || within(view_)) {
         return; // another window's, or the view's own (orbit, pan, pick, its menu)
     }
-    // On the menu bar, in a menu or on the toolbar: a menu's action may use the selection (New
-    // Sketch on the selected face).
-    const auto inMenu = [target] {
-        for (const QWidget* w = target; w; w = w->parentWidget()) {
-            if (qobject_cast<const QMenuBar*>(w) || qobject_cast<const QMenu*>(w) ||
-                qobject_cast<const QToolBar*>(w)) {
-                return true;
-            }
-        }
-        return false;
-    };
     if (press) {
         // The property panel's own clicks (Done, Finish, the pick modes) leave picking on.
         if (!within(panel_)) {
             panel_->stopGeometryPick();
-        }
-        // Anywhere else the selection goes before the click is handled, so that what the click
-        // starts (a pick button, Geometry Select) waits for a new pick (#437). A press that
-        // opens a menu (a right-click) or is in one keeps it until one of its actions is chosen.
-        if (button != Qt::RightButton && !inMenu()) {
-            clearViewSelection();
         }
         return;
     }
@@ -2409,18 +2392,14 @@ void MainWindow::clickOutsideView(QWidget* target, bool press, Qt::MouseButton b
     viewClearPosted_ = true;
     QTimer::singleShot(0, this, [this] {
         viewClearPosted_ = false;
-        clearViewSelection();
-    });
-}
-
-void MainWindow::clearViewSelection() {
-    if (!view_->selectedShapes().empty()) {
-        view_->selectShapes({});
-        // Its description goes too; a prompt or what the click said stays.
-        if (statusBar()->currentMessage() == selectionText_) {
-            statusBar()->clearMessage();
+        if (!view_->selectedShapes().empty()) {
+            view_->selectShapes({});
+            // Its description goes too; a prompt or what the click said stays.
+            if (statusBar()->currentMessage() == selectionText_) {
+                statusBar()->clearMessage();
+            }
         }
-    }
+    });
 }
 
 void MainWindow::addSetup() {
