@@ -1159,12 +1159,51 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         std::erase_if(regions, [](const Region& piece) { return piece.area() < 1e-3; });
         return regions;
     };
+    // In rest roughing, the in-process material a level's tool can take: outside the part zone,
+    // and near the level, where the tool is narrower than its radius (its corner radius, a
+    // ball, a cone), outside the zone of its width there. The foot of each wall an earlier
+    // tool's corner radius left on a floor counted as rest wherever the stock's cells stood
+    // past the part zone's slack, and a tool with as large a corner ran the whole wall again
+    // to leave it as it was (#427).
+    const Cutter shape(ctx.tool);
+    const double cornerHeight = shape.lo(r);
+    const auto widthAt = [&](double h) { // the tool's radius h above its tip
+        double lo = 0.0;
+        double hi = r;
+        for (int k = 0; k < 40; ++k) {
+            const double mid = 0.5 * (lo + hi);
+            (shape.lo(mid) <= h ? lo : hi) = mid;
+        }
+        return lo;
+    };
+    const int bands = cornerHeight > 1e-9 ? std::clamp(static_cast<int>(std::ceil(
+                                                            cornerHeight / 0.1)),
+                                                        2, 8)
+                                          : 0;
+    const auto restMaterial = [&](const Plan& plan) {
+        // From the height where the tool has its whole radius (within a slab thinner than
+        // twice that, from half the slab), outside the part zone.
+        const double full = std::min(bands > 0 ? cornerHeight : 0.0, 0.5 * (plan.zAbove - plan.z));
+        Regions out = geom2d::subtract(zp.material(plan.z + full, plan.zAbove), plan.partZone, clip);
+        // Below it, band by band: material standing above the band's foot, outside the zone of
+        // the tool's width there.
+        for (int k = 0; k < bands; ++k) {
+            const double h = cornerHeight * k / bands;
+            if (h >= full) {
+                break;
+            }
+            const Regions zone =
+                geom2d::offset(plan.forbidden, -widthAt(h) + zp.materialSlack, clip);
+            out = geom2d::unite(
+                out, geom2d::subtract(zp.material(plan.z + h, plan.zAbove), zone, clip), clip);
+        }
+        return out;
+    };
     std::vector<std::size_t> order = coarseIndex;
     if (zp.material) {
         for (const std::size_t li : coarseIndex) {
             Plan& plan = plans[li];
-            plan.material =
-                tidy(geom2d::subtract(zp.material(plan.z, plan.zAbove), plan.partZone, clip));
+            plan.material = tidy(restMaterial(plan));
         }
     } else {
         std::vector<Regions> reach(levels.size()); // material the tool can reach at the level
@@ -1210,9 +1249,9 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         // level under it (the next fine one, or the step-down one) cannot reach, being in its
         // part zone: each point goes to the deepest level that reaches it.
         Plan& plan = plans[li];
-        const Regions here =
-            zp.material ? geom2d::subtract(zp.material(plan.z, plan.zAbove), plan.partZone, clip)
-                        : geom2d::subtract(stockOutline, plan.partZone, clip);
+        const Regions here = zp.material
+                                 ? restMaterial(plan)
+                                 : geom2d::subtract(stockOutline, plan.partZone, clip);
         // (Its part zone grown by the cell the clearing's pass along a wall leaves past the
         // allowance: that film over a wall the level under ends at, the edge of a pocket under a
         // flat, is this level's to cut. Left to the level under, which cuts to the film, it stood
