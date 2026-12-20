@@ -227,6 +227,9 @@ struct HoleTarget {
     double depth = 0.0;    ///< How deep the operation goes below topZ (the Bottom height).
     bool through = false;  ///< Breakthrough applies: a through hole, to its bottom.
     double diameter = 0.0; ///< Hole diameter (0 = unknown); used by boring and thread milling.
+    /// The bottom is a floor that goes on around the hole (a picked pocket corner, #406): a
+    /// drill's tip stops on it, whatever the Depth.
+    bool floor = false;
 };
 
 enum class DepthMode { Tip, FullDiameter };

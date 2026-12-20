@@ -1,27 +1,34 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// A pocket's rounded corners are not holes (#406): hole operations, "Select all holes of the
-// same size" and model.holes leave them out, and the holes among them are still found.
+// A pocket's rounded corners are not holes (#406): "Select all holes of the same size" and
+// model.holes leave them out, and the holes among them are still found. A corner picked in a
+// hole operation is one, though: drilled at its axis down to the pocket's floor, never below.
 
 #include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 
+#include <ocam/cad/Features.hpp>
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/HoleSelection.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::document;
 namespace cmd = ocam::document::commands;
+using Catch::Matchers::WithinAbs;
 
 namespace {
 
@@ -64,12 +71,20 @@ struct Fixture {
         return {};
     }
 
-    toolpath::Toolpath drill(const std::vector<ShapeRef>& geometry) {
+    /// A tool more in the project, for operations of `type` (tap, bore, ...).
+    void addTool(tooling::Tool tool) {
+        tool = testing::withPreset(std::move(tool));
+        ::ocam::test::edit(doc).modify("tool", [&](Project& p) { p.tools.tools.push_back(tool); });
+    }
+
+    toolpath::Toolpath drill(const std::vector<ShapeRef>& geometry,
+                             const std::string& type = "drill", std::size_t tool = 0) {
         Operation op;
-        op.name = "Drill";
-        op.type = "drill";
-        op.toolId = toolId;
-        op.presetId = presetId;
+        op.name = type;
+        op.type = type;
+        const tooling::Tool& t = doc.project().tools.tools.at(tool);
+        op.toolId = t.id;
+        op.presetId = t.presets.front().id;
         op.geometry = geometry;
         op.heights = defaultHeights(op);
         ::ocam::test::edit(doc).modify(
@@ -83,6 +98,17 @@ struct Fixture {
 constexpr const char* kNotAHole = "none of the selected faces belongs to a hole drillable along "
                                   "the tool axis";
 
+/// Where a toolpath's cycles are, in the model's (x, y).
+std::vector<Vec2> cycleAt(const toolpath::Toolpath& tp, const Vec3& origin) {
+    std::vector<Vec2> at;
+    for (const toolpath::Move& m : tp.moves) {
+        if (m.kind == toolpath::MoveKind::Cycle) {
+            at.emplace_back(m.end.x() + origin.x(), m.end.y() + origin.y());
+        }
+    }
+    return at;
+}
+
 bool warns(const toolpath::Toolpath& tp, const char* text) {
     return std::any_of(tp.warnings.begin(), tp.warnings.end(),
                        [&](const std::string& w) { return w.find(text) != std::string::npos; });
@@ -90,23 +116,60 @@ bool warns(const toolpath::Toolpath& tp, const char* text) {
 
 } // namespace
 
-TEST_CASE("a pocket's rounded corner is not drilled", "[document][generate][holes]") {
+TEST_CASE("a picked pocket corner is drilled to the pocket's floor",
+          "[document][generate][holes]") {
     using namespace fixtures::block_pocket;
     Fixture f("block_pocket.step");
-    const ShapeRef corner =
-        f.cylinderAt(kPocketX + kCornerRadius, kPocketY + kCornerRadius, kCornerRadius);
-    // Not a hole: "same size" adds nothing, and a drill on it drills nothing and says so.
+    const Vec3 origin = f.setup().wcs.origin;
+    const Vec2 axis(kPocketX + kCornerRadius, kPocketY + kCornerRadius);
+    const ShapeRef corner = f.cylinderAt(axis.x(), axis.y(), kCornerRadius);
+    // Not a hole for "same size" or model.holes.
     CHECK(sameSizeHoles(f.doc, f.setup(), corner, false, false).empty());
-    const toolpath::Toolpath tp = f.drill({corner});
-    CHECK(tp.cycles.empty());
-    CHECK(warns(tp, kNotAHole));
     CHECK(cmd::query(f.doc, "model.holes", Json{{"setup", f.setup().name}}).at("holes").empty());
+    // Picked, it is drilled at its axis to the floor: the drill's tip stops on it (Depth: full
+    // diameter would put it below).
+    const double floor = kHeight - kPocketDepth - origin.z();
+    const toolpath::Toolpath tp = f.drill({corner});
+    REQUIRE(tp.cycles.size() == 1);
+    CHECK_THAT(tp.cycles[0].topZ, WithinAbs(kHeight - origin.z(), 1e-6));
+    CHECK_THAT(tp.cycles[0].bottomZ, WithinAbs(floor, 1e-6));
+    const std::vector<Vec2> at = cycleAt(tp, origin);
+    REQUIRE(at.size() == 1);
+    CHECK((at[0] - axis).norm() < 1e-6);
+    CHECK_FALSE(warns(tp, kNotAHole));
+
+    SECTION("tapped and bored to the floor too") {
+        tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 2, 10.0);
+        tap.mill.threadPitch = 1.5;
+        f.addTool(tap);
+        f.addTool(tooling::makeDefaultTool(tooling::ToolType::Reamer, 3, 10.0));
+        for (const auto& [type, tool] : {std::pair<std::string, std::size_t>{"tap", 1},
+                                         std::pair<std::string, std::size_t>{"bore", 2}}) {
+            const toolpath::Toolpath cut = f.drill({corner}, type, tool);
+            INFO(type);
+            REQUIRE(cut.cycles.size() == 1);
+            CHECK_THAT(cut.cycles[0].bottomZ, WithinAbs(floor, 1e-6));
+        }
+    }
+    SECTION("a face of no cylinder is still not a hole") {
+        for (const cad::PlanarFace& p : cad::findPlanarFaces(f.model())) {
+            if (std::abs(p.height - (kHeight - kPocketDepth)) < 1e-6 && p.facingUp) {
+                const ShapeRef pocketFloor{
+                    f.modelId, cad::SubShapeType::Face, p.face,
+                    cad::signatureOf(f.model(), cad::SubShapeType::Face, p.face)};
+                const toolpath::Toolpath none = f.drill({pocketFloor});
+                CHECK(none.cycles.empty());
+                CHECK(warns(none, kNotAHole));
+            }
+        }
+    }
 }
 
 TEST_CASE("holes of a pocket's corner size: the corners are left out",
           "[document][generate][holes]") {
     using namespace fixtures::corner_holes;
     Fixture f("corner_holes.step");
+    const Vec3 origin = f.setup().wcs.origin;
     // The blind hole is as wide as the pocket's corners: "same size" picks it alone.
     const ShapeRef blind = f.cylinderAt(kBlind[0], kBlind[1], kBlindDiameter / 2);
     const std::vector<ShapeRef> same = sameSizeHoles(f.doc, f.setup(), blind, false, false);
@@ -126,13 +189,23 @@ TEST_CASE("holes of a pocket's corner size: the corners are left out",
     }
     CHECK(twoFaces == 1);
 
-    // The blind hole drilled to its depth; a corner beside it not at all.
-    const toolpath::Toolpath tp = f.drill({blind});
-    REQUIRE(tp.cycles.size() == 1);
+    // The blind hole and a corner picked together: the hole to its depth plus the drill's point,
+    // the corner to the pocket's floor.
+    const Vec2 axis(kPocketX + kCornerRadius, kPocketY + kCornerRadius);
+    const ShapeRef corner = f.cylinderAt(axis.x(), axis.y(), kCornerRadius);
+    const toolpath::Toolpath tp = f.drill({blind, corner});
+    REQUIRE(tp.cycles.size() == 2);
     CHECK_FALSE(warns(tp, kNotAHole));
-    const ShapeRef corner =
-        f.cylinderAt(kPocketX + kCornerRadius, kPocketY + kCornerRadius, kCornerRadius);
-    const toolpath::Toolpath none = f.drill({corner});
-    CHECK(none.cycles.empty());
-    CHECK(warns(none, kNotAHole));
+    const std::vector<Vec2> at = cycleAt(tp, origin);
+    REQUIRE(at.size() == 2);
+    for (std::size_t i = 0; i < 2; ++i) {
+        const toolpath::DrillCycle& c = tp.cycles[i];
+        CHECK_THAT(c.topZ, WithinAbs(kHeight - origin.z(), 1e-6));
+        if ((at[i] - axis).norm() < 1e-6) {
+            CHECK_THAT(c.bottomZ, WithinAbs(kHeight - kPocketDepth - origin.z(), 1e-6));
+        } else {
+            CHECK((at[i] - Vec2(kBlind[0], kBlind[1])).norm() < 1e-6);
+            CHECK(c.bottomZ < kHeight - kBlindDepth - origin.z() - 1.0); // full diameter
+        }
+    }
 }

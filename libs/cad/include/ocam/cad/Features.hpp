@@ -30,6 +30,8 @@ struct Hole {
     HoleBottom bottom = HoleBottom::Through;
     double tipAngle = 0;    ///< Included angle of a Cone bottom [rad]; 0 otherwise.
     std::vector<int> faces; ///< 1-based face indices (TopExp face map order) of the walls.
+    /// Less than half way round (partialHole): its bottom is a floor that goes on around it.
+    bool partial = false;
 };
 
 /// Finds cylindrical holes whose axis is parallel to `axis` (either sense). Concave cylinders
@@ -37,6 +39,14 @@ struct Hole {
 /// reported as separate holes. Results are sorted by entry point (x, then y, then z).
 std::vector<Hole> findHoles(const Model& model, const Vec3& axis = Vec3::UnitZ(),
                             const Tolerance& tol = {1e-6, 1e-6});
+
+/// A concave cylinder face parallel to `axis` (1-based index) that goes less than half way round
+/// its axis, with the faces of the same cylinder: no hole for findHoles (a pocket's rounded
+/// corner), but one a hole operation goes into when it is picked (#406). A blind hole from its
+/// end along +`axis`, to its other end (the floor around it): a flat bottom, never through.
+/// nullopt for other faces, and for a wall of a hole findHoles finds.
+std::optional<Hole> partialHole(const Model& model, int face, const Vec3& axis = Vec3::UnitZ(),
+                                const Tolerance& tol = {1e-6, 1e-6});
 
 /// A cylindrical boss or stud: a convex cylinder, the outside of which a tool can go around.
 struct Boss {

@@ -1013,15 +1013,12 @@ std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Set
                 }
             }
         }
-        for (const cad::Hole& hole : holesAlongToolAxis(model, axisInModel, bosses)) {
-            const bool picked = std::any_of(hole.faces.begin(), hole.faces.end(),
-                                            [&](int f) { return selectedFaces.contains(f); });
-            if (!picked) {
-                continue;
-            }
+        for (const cad::Hole& hole :
+             selectedHolesAlongToolAxis(model, axisInModel, selectedFaces, bosses)) {
             const Vec3 entryWcs = toWcs * hole.entry;
             targets.push_back({entryWcs.head<2>(), entryWcs.z(), hole.depth,
-                               hole.bottom == cad::HoleBottom::Through, hole.diameter});
+                               hole.bottom == cad::HoleBottom::Through, hole.diameter,
+                               hole.partial});
         }
     }
     if (targets.empty()) {
