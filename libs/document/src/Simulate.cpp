@@ -624,7 +624,8 @@ void addCutsToComparison(const SetupSimulation& sim, const sim::LatheStock& stoc
         }
     }
     // A threading pass past the diameter its thread is cut on (#390): what it took of the part
-    // there, the part shrunk by the tolerance.
+    // there, the part shrunk by the tolerance. Material two operations take counts once.
+    std::vector<sim::ThreadBiteArea> overruns;
     for (std::size_t k = 0; k < sim.operations.size(); ++k) {
         const OperationSimulation& os = sim.operations[k];
         const auto before = sim.latheBefore(k);
@@ -646,9 +647,12 @@ void addCutsToComparison(const SetupSimulation& sim, const sim::LatheStock& stoc
                 passes.push_back(cut);
             }
         }
-        const sim::ThreadBite bite = sim::threadBite(
-            passes, geom2d::offset(os.threadOverrun, -c.tolerance),
-            [&](const Vec2& p) { return sim.partProfile.isEmpty() ? 0.0 : sim.partProfile(p); });
+        overruns.push_back({std::move(passes), geom2d::offset(os.threadOverrun, -c.tolerance)});
+    }
+    if (!overruns.empty()) {
+        const sim::ThreadBite bite = sim::threadBite(overruns, [&](const Vec2& p) {
+            return sim.partProfile.isEmpty() ? 0.0 : sim.partProfile(p);
+        });
         if (bite.volume > 0.0) {
             ++c.gougeRays;
             c.gougeVolume += bite.volume;
