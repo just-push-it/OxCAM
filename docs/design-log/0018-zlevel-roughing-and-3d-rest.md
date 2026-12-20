@@ -280,8 +280,11 @@ alignment decided, it was rest, and a 3/8" R0.03" rest rough ran the wall pass r
 along the walls, leaving the fillet as its own corner does. The rest a level's tool can take is
 now judged by the tool's width at each height: from the height where it has its whole radius
 (the corner radius; within a thinner slab, half the slab), outside the part zone; below it, in
-bands of at most 0.1 mm up to eight, material standing above the band's foot outside the zone
-of the tool's width there (forbidden centres shrunk by that width, plus the same slack). A flat
+bands, material standing above the band's foot outside the zone of the tool's width at the
+band's top (forbidden centres shrunk by that width, plus the same slack). The bands are so thin
+that the tool's height and width change by at most half the slack across one (up to 32 bands,
+coarser past that): stock the tool reaches anywhere in a band is kept, and the fillet of a corner
+as large stays inside the zone, within half the slack of its edge. A flat
 end mill has one band, as before, and takes the fillet a bull nose left: it is material, by the
 thinnest rest the user set. On the maintainer's Pocket Test (copy in tests/perf) the rest rough
 went from 1105 mm of cutting feed to 733 mm, the gap by the large post only; `GenerateTest` "3D

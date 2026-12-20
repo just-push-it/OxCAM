@@ -1176,25 +1176,39 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         }
         return lo;
     };
-    const int bands =
-        cornerHeight > 1e-9 ? std::clamp(static_cast<int>(std::ceil(cornerHeight / 0.1)), 2, 8) : 0;
+    // The band feet, from the tip to the top of the corner, so close that the tool's height and
+    // width change by at most half the part zone's slack from one foot to the next.
+    std::vector<double> feet;
+    if (cornerHeight > 1e-9) {
+        for (double step = std::max(0.5 * zp.materialSlack, 0.02);; step *= 2.0) {
+            feet.assign(1, 0.0);
+            while (feet.back() < cornerHeight && feet.size() <= 32) {
+                const double h = feet.back();
+                feet.push_back(
+                    std::min({h + step, shape.lo(std::min(widthAt(h) + step, r)), cornerHeight}));
+            }
+            if (feet.back() >= cornerHeight) {
+                break;
+            }
+        }
+    }
     const auto restMaterial = [&](const Plan& plan) {
         // From the height where the tool has its whole radius (within a slab thinner than
         // twice that, from half the slab), outside the part zone.
-        const double full = std::min(bands > 0 ? cornerHeight : 0.0, 0.5 * (plan.zAbove - plan.z));
+        const double full =
+            std::min(feet.empty() ? 0.0 : cornerHeight, 0.5 * (plan.zAbove - plan.z));
         Regions out =
             geom2d::subtract(zp.material(plan.z + full, plan.zAbove), plan.partZone, clip);
         // Below it, band by band: material standing above the band's foot, outside the zone of
-        // the tool's width there.
-        for (int k = 0; k < bands; ++k) {
-            const double h = cornerHeight * k / bands;
-            if (h >= full) {
-                break;
-            }
+        // the tool's width at the band's top. Stock the tool reaches anywhere in the band is
+        // kept; the fillet a corner as large leaves stays out, its foot within a step of the
+        // zone.
+        for (std::size_t k = 0; k + 1 < feet.size() && feet[k] < full; ++k) {
             const Regions zone =
-                geom2d::offset(plan.forbidden, -widthAt(h) + zp.materialSlack, clip);
+                geom2d::offset(plan.forbidden, -widthAt(feet[k + 1]) + zp.materialSlack, clip);
             out = geom2d::unite(
-                out, geom2d::subtract(zp.material(plan.z + h, plan.zAbove), zone, clip), clip);
+                out, geom2d::subtract(zp.material(plan.z + feet[k], plan.zAbove), zone, clip),
+                clip);
         }
         return out;
     };
