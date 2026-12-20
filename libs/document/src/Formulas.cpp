@@ -13,6 +13,7 @@
 #include <ocam/foundation/Formula.hpp>
 #include <ocam/machine/Machine.hpp>
 #include <ocam/strategies/Common.hpp>
+#include <ocam/strategies/Strategies.hpp>
 
 #include <fmt/format.h>
 
@@ -351,6 +352,23 @@ std::optional<double> parameterValue(const Context& c, const Operation& op,
             stored = def.toolDefault(*c.tool);
         } catch (const Error&) {
             // a tool without that size: the plain default, as the editor shows it
+        }
+    }
+    // 3D roughing's Load limit and Largest engagement show the width cut and its angle (#440).
+    if (op.type == "zlevel_rough" && c.tool &&
+        (def.key == "load_limit" || def.key == "max_engagement")) {
+        const std::optional<tooling::CuttingPreset> effective =
+            c.preset ? std::optional(op.presetOverrides.appliedTo(*c.preset)) : std::nullopt;
+        try {
+            const double width = strategies::effectiveLoadLimit(op.parameters, *c.tool,
+                                                                effective ? &*effective : nullptr);
+            if (width > 0.0) {
+                stored = def.key == "load_limit"
+                             ? width
+                             : radToDeg(strategies::engagementOf(width, *c.tool));
+            }
+        } catch (const Error&) {
+            // a value out of range: as stored
         }
     }
     return stored / parameterScale(q, unit);

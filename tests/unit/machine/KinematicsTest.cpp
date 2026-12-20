@@ -380,12 +380,12 @@ TEST_CASE("polar interpolation checks the C the control turns, feeds and arcs to
         tp.live = true;
         tp.liveAxes = toolpath::LiveAxes::Polar;
         tp.start = Vec3(0.0199, 0, 5);
-        toolpath::Move circle;
-        circle.kind = kind;
-        circle.end = tp.start;
-        circle.center = Vec3(0.0099, 0, 5);
-        circle.feedRate = 10.0;
-        tp.moves.push_back(circle);
+        toolpath::Move arc;
+        arc.kind = kind;
+        arc.end = tp.start;
+        arc.center = Vec3(0.0099, 0, 5);
+        arc.feedRate = 10.0;
+        tp.moves.push_back(arc);
         return tp;
     };
     const toolpath::Toolpath ccw = around(toolpath::MoveKind::ArcCCW);

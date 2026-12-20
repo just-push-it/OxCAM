@@ -766,7 +766,17 @@ ZLevelRoughParams zLevelParams(const char* strategy, const Json& values, const t
     p.maxStayDown = r.number("max_stay_down");
     p.fullRetract = r.choice("retract_type") == "full";
     p.stepDown = presetStepDown(preset);
-    p.stepoverRatio = presetStepoverRatio(preset, tool);
+    // The engagement limit is the width of a straight cut (#440): the Load limit, or the preset's
+    // radial depth while it is not set. A Largest engagement angle set without it (an edit that
+    // gives only the angle) is that angle's width on this tool.
+    if (const double width = r.isSet("load_limit") ? r.number("load_limit", tool) : 0.0;
+        width > 0.0) {
+        p.stepoverRatio = width / tool.mill.diameter;
+    } else if (const double angle = r.number("max_engagement"); angle > 0.0) {
+        p.stepoverRatio = loadLimitOf(angle, tool) / tool.mill.diameter;
+    } else {
+        p.stepoverRatio = presetStepoverRatio(preset, tool);
+    }
     p.stockToLeaveXY = r.number("stock_to_leave_xy");
     p.stockToLeaveZ = r.number("stock_to_leave_z");
     p.resolution = r.number("resolution");
@@ -785,9 +795,6 @@ ZLevelRoughParams zLevelParams(const char* strategy, const Json& values, const t
     p.direction = direction == "conventional" ? CutDirection::Conventional
                   : direction == "both"       ? CutDirection::Both
                                               : CutDirection::Climb;
-    if (const double engagement = r.number("max_engagement"); engagement > 0.0) {
-        p.maxEngagement = engagement;
-    }
     p.wallPass = r.flag("wall_pass");
     p.minPieceArea = r.number("min_piece_area");
     p.flatAreaLevels = r.flag("flat_levels");
