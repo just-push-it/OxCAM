@@ -7,6 +7,7 @@
 #include "StrategyTestUtil.hpp"
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Progress.hpp>
 #include <ocam/strategies/MultiAxis.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -14,8 +15,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <future>
-#include <thread>
+#include <string_view>
 #include <vector>
 
 using namespace ocam;
@@ -92,9 +95,16 @@ toolpath::Toolpath pocketGroove(const Groove& g, std::chrono::seconds limit) {
     });
     if (run.wait_for(limit) == std::future_status::timeout) {
         h.cancel.requestCancel();
-        // Otherwise this hangs here: the clearing does not check its cancel token.
-        const bool stopped = run.wait_for(std::chrono::seconds(30)) == std::future_status::ready;
-        CHECK(stopped);
+        if (run.wait_for(std::chrono::seconds(30)) != std::future_status::ready) {
+            // The clearing does not check its cancel token: the future's destructor would wait
+            // for it without end. End the program instead, so the test fails.
+            std::fprintf(stderr,
+                         "the wrapped pocket did not finish in %lld s, nor stop within "
+                         "30 s of its cancel\n",
+                         static_cast<long long>(limit.count()));
+            std::fflush(stderr);
+            std::_Exit(EXIT_FAILURE);
+        }
         FAIL("the wrapped pocket did not finish in " << limit.count() << " s");
     }
     UNSCOPED_INFO("generated in "
@@ -150,6 +160,15 @@ TEST_CASE("a wrapped pocket in a groove all round the part is cut all round (#41
 
 TEST_CASE("a wrapped pocket in a groove all round the part can be cancelled (#411)",
           "[strategies][multiaxis][rotary][rotary_groove]") {
+    // Cancelled from its own progress report, after the first level: while it is generating.
+    struct CancelOnReport final : ProgressSink {
+        CancelToken* cancel = nullptr;
+        int reports = 0;
+        void report(double, std::string_view) override {
+            ++reports;
+            cancel->requestCancel();
+        }
+    };
     const geom3d::Mesh part = groovedShaft(0.0, 100.0, 25.0, 60.0, 68.0, 3.0);
     Harness h(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
     h.heights = {36.0, 31.0, 1.0};
@@ -157,19 +176,19 @@ TEST_CASE("a wrapped pocket in a groove all round the part can be cancelled (#41
     p.stepDown = 4.0;
     p.stepoverRatio = 0.05;
     p.stopAtXMin = true;
-    auto run = std::async(std::launch::async,
-                          [&] { return rotaryPocket(part, 26.0, -20.0, 100.0, p, h.context()); });
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    h.cancel.requestCancel();
-    const auto cancelled = std::chrono::steady_clock::now();
-    REQUIRE(run.wait_for(std::chrono::seconds(30)) == std::future_status::ready);
-    INFO("stopped "
-         << std::chrono::duration<double>(std::chrono::steady_clock::now() - cancelled).count()
-         << " s after the cancel");
-    // Stopped by it (or done before it).
+    CancelOnReport progress;
+    progress.cancel = &h.cancel;
+    const Context ctx{h.tool, h.feeds, h.heights, 0.002, h.cancel, progress};
     try {
-        (void)run.get();
+        (void)rotaryPocket(part, 26.0, -20.0, 100.0, p, ctx);
+        FAIL("the wrapped pocket finished after its cancel (" << progress.reports
+                                                              << " progress reports)");
     } catch (const Error& e) {
         CHECK(e.code() == ErrorCode::Cancelled);
     }
+    CHECK(progress.reports >= 1);
+    // Not cancelled, the same pocket completes (as the test above also checks).
+    Harness fresh(h.tool);
+    fresh.heights = h.heights;
+    CHECK_FALSE(rotaryPocket(part, 26.0, -20.0, 100.0, p, fresh.context()).moves.empty());
 }
