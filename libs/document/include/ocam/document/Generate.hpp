@@ -254,15 +254,18 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // finishing link along the surface only where the link stays inside the machining boundary, and
 // no lead or link crosses a gap between two of its regions (#373); 57: an offset or a boolean
 // whose result Clipper2 nests wrongly is nested by its loops' orientation: 3D roughing no longer
-// enters the keep-out round a post as an area of its own and cuts into it (#370); 58: under Avoid /
-// trim, a lead-out whose cut was left out is not entered again (#403), and an operation is refused
-// when a drilling cycle into the part is left out or nothing is left to cut (#402, #403); a 2D
-// pocket or plunge rough refuses a selected floor that faces away from the tool (#404); a wrapped
-// pocket's region outlines no longer split straight edges and stops into 64 points a map cell
-// (#411); a pocket's rounded corner (a cylinder under half way round) is no longer a hole for
+// enters the keep-out round a post as an area of its own and cuts into it (#370); 58: 3D adaptive
+// roughing tries a start whose trace took nothing again once a later cut has taken material within
+// two tool radii of it (was never again in that level), and the pass along the walls comes in
+// facing the way it goes on (was the way to the line's next point, which at a vertex could be a
+// hundredth of a millimetre off) (#381); 59: under Avoid / trim, a lead-out whose cut was left out
+// is not entered again (#403), and an operation with nothing left to cut is refused (#402, #403); a
+// 2D pocket or plunge rough refuses a selected floor that faces away from the tool (#404); a
+// wrapped pocket's region outlines no longer split straight edges and stops into 64 points a map
+// cell (#411); a pocket's rounded corner (a cylinder under half way round) is no longer a hole for
 // recognition or "same size"; picked in a hole operation it is a blind hole to the floor around it
 // (no breakthrough), drilled to the operation's Depth (#406)
-inline constexpr int kToolpathRevision = 58;
+inline constexpr int kToolpathRevision = 59;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

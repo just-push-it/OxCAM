@@ -51,6 +51,8 @@ public:
     bool touches(const Vec2& centre, double radius) const;
     /// True when a set cell's centre lies within `radius` of `centre`: the disk holds material.
     bool anyWithin(const Vec2& centre, double radius) const;
+    /// The set cells whose centres lie within `radius` of `centre`.
+    int countWithin(const Vec2& centre, double radius) const;
     /// Clears the cells within `radius` of `centre`, appending their indices to `cleared` (an
     /// undo log) when given.
     void clearDisk(const Vec2& centre, double radius,
@@ -64,6 +66,36 @@ private:
     int nx_ = 0;
     int ny_ = 0;
     std::vector<std::uint8_t> bits_;
+};
+
+/// The starts of a level's traces that took nothing (#381), each with the side it cut on and
+/// the material on the grid within `near` of it when it failed. A start is not tried again on
+/// its side while that material stands as it was; once a cut has taken some of it, the start is
+/// free again. The material near a start only ever shrinks, so a start is retried at most once
+/// per change there and the retries end.
+class FailedStarts {
+public:
+    /// `near`: how far from a start the material counts; `toolRadius`: the cuts' reach.
+    FailedStarts(double near, double toolRadius) : near_(near), toolRadius_(toolRadius) {}
+
+    /// Records a start whose trace took nothing, with the material on `grid` near it now.
+    void add(const Vec2& p, bool climb, const CellGrid& grid);
+    /// Whether a start at `q` on side `climb` lies within `within` of a failed one on that side.
+    bool blocked(const Vec2& q, bool climb, double within) const;
+    /// After cuts along `paths` (tool centres) were made on `grid`: frees each start whose
+    /// material they reached and changed. Returns how many it freed.
+    std::size_t update(const std::vector<std::vector<Vec2>>& paths, const CellGrid& grid);
+    std::size_t size() const noexcept { return starts_.size(); }
+
+private:
+    struct Start {
+        Vec2 p;
+        bool climb;
+        int material; ///< Set cells within `near_` when it failed.
+    };
+    double near_;
+    double toolRadius_;
+    std::vector<Start> starts_;
 };
 
 /// The engagement angle of a straight cut `width` wide with a tool of `radius`.
