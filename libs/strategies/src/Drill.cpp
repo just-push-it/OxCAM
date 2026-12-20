@@ -67,9 +67,8 @@ toolpath::Toolpath drill(const std::vector<HoleTarget>& holes, const DrillParams
                                               h.position.x(), h.position.y()));
             continue;
         }
-        const double extra =
-            (p.depthMode == DepthMode::FullDiameter && !h.floor ? tipLength : 0.0) +
-            (h.through ? p.breakthrough : 0.0);
+        const double extra = (p.depthMode == DepthMode::FullDiameter ? tipLength : 0.0) +
+                             (h.through ? p.breakthrough : 0.0);
         toolpath::DrillCycle c;
         c.topZ = h.topZ;
         c.bottomZ = h.topZ - h.depth - extra;

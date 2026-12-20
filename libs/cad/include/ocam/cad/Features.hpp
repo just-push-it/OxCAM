@@ -30,7 +30,7 @@ struct Hole {
     HoleBottom bottom = HoleBottom::Through;
     double tipAngle = 0;    ///< Included angle of a Cone bottom [rad]; 0 otherwise.
     std::vector<int> faces; ///< 1-based face indices (TopExp face map order) of the walls.
-    /// Less than half way round (partialHole): its bottom is a floor that goes on around it.
+    /// Less than half way round (partialHole): a picked face, not one findHoles finds.
     bool partial = false;
 };
 

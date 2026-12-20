@@ -34,9 +34,10 @@ Seed drilling and facing operations from the B-rep:
    round end. The same rule applies to bosses, so a part's rounded outside edges are not bosses.
    A face of such a cylinder that the user picks in a hole operation is still machined
    (`partialHole`, `selectedHolesAlongToolAxis`): a blind hole from its end along the tool axis
-   to its other end, flat-bottomed, never through. That bottom is a floor that goes on around
-   the hole (the pocket's), so a drill's point stops on it whatever the operation's Depth
-   (`HoleTarget::floor`); automatic picking ("same size", `model.holes`) never offers it.
+   to its other end (the pocket's floor), flat-bottomed, never through. It is drilled as any
+   blind hole, to the operation's Depth: with Full diameter the drill's point goes below the
+   floor by its length, with Tip it stops on it. Automatic picking ("same size", `model.holes`)
+   never offers it.
 5. **Extent.** The axial extent of each group is the min/max over a UV-grid sample of its faces.
 6. **Bottom closure at each end.** Check for either of these:
    - a coaxial cone whose wide end meets the wall at that end (radius equals the wall radius)

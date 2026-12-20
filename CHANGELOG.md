@@ -89,7 +89,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   walls must now go at least half way round, so corners (and a part's rounded outside edges, as
   bosses) are left out of the hole list; half holes, such as one at a part's edge, are still
   holes. A corner picked in a drilling, tapping, boring or thread milling operation is still
-  machined, at its axis, down to the pocket's floor: a drill's point stops on the floor
+  machined, at its axis, as a blind hole whose bottom is the pocket's floor, to the operation's
+  Depth like any blind hole (Full diameter takes the drill's point below the floor)
 - A rotary axis can be continuous, and a limited one is checked (#328). The machine library's
   axes have a **Continuous** column for A, B and C. The built-in 4-axis A and 5-axis C tables
   are continuous, and machines saved with a rotary axis of ±9999° or wider open with it ticked
