@@ -61,7 +61,8 @@ pick the faces again to use the model's.
 
 ## Settings
 
-Every probing operation has these on its **Settings** tab:
+Every probing operation has these. The two feeds are on its **Cutting** tab, under the probe;
+the rest are on its **Settings** tab.
 
 | Parameter | Default | What it does |
 | --- | --- | --- |

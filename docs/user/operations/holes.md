@@ -160,7 +160,8 @@ For a tool that circles the far edge instead, use
 | **Clearance below** | 2 | How far below the far side the head goes before it moves out or starts turning. |
 | **Dwell** | 0 s | Pause at the top of the cut, for a clean spot face. |
 
-The Heights tab has the Clearance, Retract and **Feed (R plane)**; the depth comes from the hole
+**Shift**, **Shift direction**, **Spindle orientation** and **Dwell** are on the **Cutting** tab,
+under the coolant; the rest are on the **Settings** tab. The Heights tab has the Clearance, Retract and **Feed (R plane)**; the depth comes from the hole
 and the parameters above. A hole that is not a through hole, or one the bar's head is not
 larger than, is skipped with a warning. OxCAM checks the bar's passage through each hole, shifted,
 and refuses the toolpath with the shift that would fit when it hits the wall.

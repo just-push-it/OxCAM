@@ -29,8 +29,8 @@ the earlier operations left. A typical job on a Ø50 mm 6061 bar, on an XZ+C lat
 5. **Part off** with a 3 mm parting blade.
 
 The tabs every operation has are described in [Operations](../operations.md). The parameters in
-the tables on this page are on the operation's **Settings** tab, except the spindle settings,
-which are on the **Cutting** tab.
+the tables on this page are on the operation's **Settings** tab, except the spindle settings and
+the part-off's **End feed distance**, which are on the **Cutting** tab.
 
 ## Inserts and holders
 
@@ -201,7 +201,8 @@ the back face.
 | **Peck depth** | 0 mm | Depth of each peck; 0 is one plunge. |
 | **End feed distance** | 2 mm | The last radial distance runs at the **Part-off end feed**, as the part comes off. 0 runs the feed per revolution all the way. |
 
-The **Part-off end feed** is in the cutting preset and on the operation's **Cutting** tab. With
+The **Part-off end feed** is in the cutting preset and on the operation's **Cutting** tab, with
+**End feed distance** under it. With
 **End feed distance** above 0 and a part-off end feed of 0, the operation refuses.
 
 ## Bar pull
@@ -232,7 +233,8 @@ setup whose **Spindle** is **Sub-spindle** and whose stock is **From earlier set
 
 In place of the **Cutting** tab the operation has a **Transfer** tab. **Takes the part at** shows
 the Z2 position where the sub-spindle takes the part, the grip, and the setup it hands the part
-to, or says what is missing.
+to, or says what is missing. **Z2 feed** and **Spindle speed** are on the **Transfer** tab too;
+the rest of the table is on the **Settings** tab.
 
 | Parameter | Default | What it does |
 | --- | --- | --- |
