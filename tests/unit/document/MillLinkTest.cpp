@@ -139,9 +139,10 @@ TEST_CASE("a mill's moves between operations are the program's", "[document][sim
               Json{{"multiple_step_downs", true}}, testing::stepDown(5.0));
         f.add(p, "contour2d", f.big, {faceAtHeight(f.doc, f.modelId, 0.0)},
               Json{{"bottom_offset", 0.5}, {"multiple_step_downs", true}}, testing::stepDown(10.0));
-        // The same tool again: no tool change.
+        // The same tool again: no tool change. Shank / neck off: one level 29.5 deep, past the
+        // 22 mm of flute, and Avoid / trim would refuse it (#403). The link is the point here.
         f.add(p, "contour2d", f.big, {faceAtHeight(f.doc, f.modelId, 0.0)},
-              Json{{"bottom_offset", 0.5}}, testing::stepDown(31.0));
+              Json{{"bottom_offset", 0.5}, {"check_shank", false}}, testing::stepDown(31.0));
     });
     SimulationOptions options;
     options.resolution = 0.5;
