@@ -1180,12 +1180,64 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         std::erase_if(regions, [](const Region& piece) { return piece.area() < 1e-3; });
         return regions;
     };
+    // In rest roughing, the in-process material a level's tool can take: outside the part zone,
+    // and near the level, where the tool is narrower than its radius (its corner radius, a
+    // ball, a cone), outside the zone of its width there. The foot of each wall an earlier
+    // tool's corner radius left on a floor counted as rest wherever the stock's cells stood
+    // past the part zone's slack, and a tool with as large a corner ran the whole wall again
+    // to leave it as it was (#427).
+    const Cutter shape(ctx.tool);
+    const double cornerHeight = shape.lo(r);
+    const auto widthAt = [&](double h) { // the tool's radius h above its tip
+        double lo = 0.0;
+        double hi = r;
+        for (int k = 0; k < 40; ++k) {
+            const double mid = 0.5 * (lo + hi);
+            (shape.lo(mid) <= h ? lo : hi) = mid;
+        }
+        return lo;
+    };
+    // The band feet, from the tip to the top of the corner, so close that the tool's height and
+    // width change by at most half the part zone's slack from one foot to the next.
+    std::vector<double> feet;
+    if (cornerHeight > 1e-9) {
+        for (double step = std::max(0.5 * zp.materialSlack, 0.02);; step *= 2.0) {
+            feet.assign(1, 0.0);
+            while (feet.back() < cornerHeight && feet.size() <= 32) {
+                const double h = feet.back();
+                feet.push_back(
+                    std::min({h + step, shape.lo(std::min(widthAt(h) + step, r)), cornerHeight}));
+            }
+            if (feet.back() >= cornerHeight) {
+                break;
+            }
+        }
+    }
+    const auto restMaterial = [&](const Plan& plan) {
+        // From the height where the tool has its whole radius (within a slab thinner than
+        // twice that, from half the slab), outside the part zone.
+        const double full =
+            std::min(feet.empty() ? 0.0 : cornerHeight, 0.5 * (plan.zAbove - plan.z));
+        Regions out =
+            geom2d::subtract(zp.material(plan.z + full, plan.zAbove), plan.partZone, clip);
+        // Below it, band by band: material standing above the band's foot, outside the zone of
+        // the tool's width at the band's top. Stock the tool reaches anywhere in the band is
+        // kept; the fillet a corner as large leaves stays out, its foot within a step of the
+        // zone.
+        for (std::size_t k = 0; k + 1 < feet.size() && feet[k] < full; ++k) {
+            const Regions zone =
+                geom2d::offset(plan.forbidden, -widthAt(feet[k + 1]) + zp.materialSlack, clip);
+            out = geom2d::unite(
+                out, geom2d::subtract(zp.material(plan.z + feet[k], plan.zAbove), zone, clip),
+                clip);
+        }
+        return out;
+    };
     std::vector<std::size_t> order = coarseIndex;
     if (zp.material) {
         for (const std::size_t li : coarseIndex) {
             Plan& plan = plans[li];
-            plan.material =
-                tidy(geom2d::subtract(zp.material(plan.z, plan.zAbove), plan.partZone, clip));
+            plan.material = tidy(restMaterial(plan));
         }
     } else {
         std::vector<Regions> reach(levels.size()); // material the tool can reach at the level
@@ -1232,8 +1284,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         // part zone: each point goes to the deepest level that reaches it.
         Plan& plan = plans[li];
         const Regions here =
-            zp.material ? geom2d::subtract(zp.material(plan.z, plan.zAbove), plan.partZone, clip)
-                        : geom2d::subtract(stockOutline, plan.partZone, clip);
+            zp.material ? restMaterial(plan) : geom2d::subtract(stockOutline, plan.partZone, clip);
         // (Its part zone grown by the cell the clearing's pass along a wall leaves past the
         // allowance: that film over a wall the level under ends at, the edge of a pocket under a
         // flat, is this level's to cut. Left to the level under, which cuts to the film, it stood

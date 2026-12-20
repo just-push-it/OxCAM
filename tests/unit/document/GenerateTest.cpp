@@ -17,6 +17,7 @@
 #include <ocam/foundation/Json.hpp>
 #include <ocam/sim/Dexel.hpp>
 #include <ocam/strategies/Common.hpp>
+#include <ocam/toolpath/Smoothing.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -2633,6 +2634,71 @@ TEST_CASE("rest machining in an operation's own frame", "[document][generate][or
     const auto plainBox = toolpath::computeStats(plainPath).bounds;
     CHECK((box.min - plainBox.min).norm() < 1.0);
     CHECK((box.max - plainBox.max).norm() < 1.0);
+}
+
+TEST_CASE("3D rest roughing leaves the fillet the earlier tool's corner left at the foot of "
+          "the walls to a tool with as large a corner (#427)",
+          "[document][generate][rest]") {
+    // A 1/2" R0.03" tool roughs the pocket, then a 3/8" R0.03" tool rests it. The first leaves
+    // its corner's fillet on the floor at the foot of every wall and post, which the second's
+    // corner leaves just the same: it cuts the gap by the large post and the pocket's corners,
+    // not around the small post or along the walls.
+    using namespace fixtures::posts_pocket;
+    constexpr double kInch = 25.4;
+    constexpr double kAllowance = 0.508;
+    Fixture f("posts_pocket.step",
+              tooling::makeBullNoseEndMill(1, 0.5 * kInch, 0.03 * kInch, 30.0, 70.0));
+    const tooling::Tool small = testing::withPreset(
+        tooling::makeBullNoseEndMill(2, 0.375 * kInch, 0.03 * kInch, 30.0, 70.0));
+    ::ocam::test::edit(f.doc).modify("small tool",
+                                     [&](Project& p) { p.tools.tools.push_back(small); });
+    const Json allowance{{"stock_to_leave_xy", kAllowance}, {"stock_to_leave_z", kAllowance}};
+    (void)f.addOperation("zlevel_rough", {}, allowance);
+    Json restParams = allowance;
+    restParams["rest_machining"] = true;
+    const Uuid rest = f.addOperation("zlevel_rough", {}, restParams);
+    ::ocam::test::edit(f.doc).modify("rest tool", [&](Project& p) {
+        p.findOperation(rest)->toolId = small.id;
+        p.findOperation(rest)->presetId = small.presets.front().id;
+    });
+    toolpath::Toolpath tp = f.generate(rest);
+    toolpath::linearizeArcs(tp, 0.01);
+    // The model's coordinates: the WCS origin is at the stock's top corner.
+    const Vec3 origin = f.setup().wcs.origin;
+    const double reach = kAllowance + 0.375 * kInch / 2.0 + 1.0;
+    int inGap = 0;
+    int nearSmallPost = 0;
+    int alongWall = 0;
+    Vec3 at = tp.moves.front().end + origin;
+    for (const toolpath::Move& m : tp.moves) {
+        const Vec3 from = at;
+        at = m.end + origin;
+        if (m.kind != toolpath::MoveKind::Linear || m.feedClass != toolpath::FeedClass::Cut) {
+            continue;
+        }
+        const int n = std::max(1, static_cast<int>(std::ceil((at - from).norm() / 0.5)));
+        for (int k = 0; k <= n; ++k) {
+            const Vec3 p = from + (at - from) * (static_cast<double>(k) / n);
+            // Nowhere beside the small post, which the 1/2" tool goes all round. (On its top the
+            // cusp between the 1/2" tool's passes is rest.)
+            if (p.z() < kHeight - 1.0 &&
+                (p.head<2>() - Vec2(kSmallX, kSmallY)).norm() < kSmallDiameter / 2.0 + reach) {
+                ++nearSmallPost;
+            }
+            // Not along the near long wall away from the corners.
+            if (p.x() > kPocketX + kCornerRadius + 10.0 && p.x() < kLargeX - 20.0 &&
+                p.y() < kPocketY + reach) {
+                ++alongWall;
+            }
+            if (std::abs(p.x() - kLargeX) < 5.0 && p.y() > kLargeY + kLargeDiameter / 2.0) {
+                ++inGap;
+            }
+        }
+    }
+    CHECK(nearSmallPost == 0);
+    CHECK(alongWall == 0);
+    // The gap by the large post is the second tool's to cut.
+    CHECK(inGap > 10);
 }
 
 TEST_CASE("lowerSetup gives the NC program its project, tools, operations and machine",

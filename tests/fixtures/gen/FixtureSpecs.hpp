@@ -116,6 +116,21 @@ inline constexpr double kBossX = 30, kBossY = 30, kBossDiameter = 20, kBossHeigh
 inline constexpr double kHoleX = 10, kHoleY = 10, kHoleDiameter = 6;
 } // namespace boss_plate
 
+/// posts_pocket.step: a block with a pocket (its vertical corners rounded) and two round posts
+/// standing to the block's top, the larger one close to a wall: the gap between them takes a
+/// 3/8" tool and its allowance, not a 1/2" one (#427).
+namespace posts_pocket {
+inline constexpr double kLength = 150, kWidth = 80, kHeight = 25;
+inline constexpr double kPocketX = 10, kPocketY = 10; // pocket min corner
+inline constexpr double kPocketLength = 130, kPocketWidth = 60, kPocketDepth = 12;
+inline constexpr double kCornerRadius = 6;
+inline constexpr double kSmallX = 40, kSmallY = 40, kSmallDiameter = 20;
+inline constexpr double kGap = 12; // from the large post to the pocket's far long wall
+inline constexpr double kLargeDiameter = 30, kLargeX = 112;
+inline constexpr double kLargeY = kPocketY + kPocketWidth - kGap - kLargeDiameter / 2;
+inline constexpr double kFloorZ = kHeight - kPocketDepth;
+} // namespace posts_pocket
+
 /// shaft.step: a stepped turned shaft along +Z.
 namespace shaft {
 inline constexpr double kMajorDiameter = 30, kMajorLength = 50;

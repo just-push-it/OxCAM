@@ -277,8 +277,11 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 //   stock it finishes only as far as that stock (#385); roughing and finishing warn of stock
 //   they leave or cut too thick (#393); grooving feeds from just off the stock earlier
 //   operations left, and finishing and grooving work on that stock (#394); with a limited Z
-//   range, finishing and the rough profile pass run to its back Z (#385)
-inline constexpr int kToolpathRevision = 60;
+//   range, finishing and the rough profile pass run to its back Z (#385);
+// 61: 3D rest roughing judges the rest near a level by the tool's width at each height: the fillet
+// an earlier tool's corner radius left at the foot of the walls is no longer rest to a tool with as
+// large a corner, which ran the wall passes again where its cells stood past the part zone (#427)
+inline constexpr int kToolpathRevision = 61;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

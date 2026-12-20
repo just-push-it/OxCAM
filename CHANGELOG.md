@@ -8,6 +8,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D rest roughing no longer runs the walls again after a bull nose** (#427). A rough with a
+  corner-radius tool leaves a small fillet of stock on the floor at the foot of every wall and
+  post. A rest roughing operation with a tool whose corner is as large took that fillet as rest
+  in places and ran a pass round the posts and along the walls, which cut nothing, since its own
+  corner leaves the same fillet. Rest material near each level is now judged by the tool's width
+  at each height above its tip, so such a tool cuts only what it can take: the narrow gaps and
+  corners the larger tool could not reach. A flat end mill after a bull nose still takes the
+  fillet, which is real stock thicker than the operation's Thinnest rest
 - **A part that is not round turns to its whole silhouette** (#386). The turned profile of a
   part with flats, lugs or a hex was the union of 9 sections through the spindle axis, so
   anything standing out between them was turned away. It is now what the part sweeps as it turns
