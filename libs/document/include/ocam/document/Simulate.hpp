@@ -116,6 +116,9 @@ struct OperationSimulation {
     /// A live tool off the spindle's axis: what its holes take off ((distance from the tip,
     /// radius); sim::cutHoles). `tool` is the tool drawn, and `insert` stays empty.
     std::vector<Vec2> holeProfile;
+    /// A lathe's threading: the part past the diameter its thread is cut on
+    /// (strategies::threadOverrun, #390). What its passes take of it is a gouge.
+    geom2d::Regions threadOverrun;
 };
 
 struct SetupSimulation {

@@ -19,7 +19,9 @@ worse than DL-0063 said:
 **A turning insert.** `simulateTurning` sweeps every move, so at a rapid it looks first: the insert's hull along the
 rapid against the profile at that moment. More than 0.001 mm² of overlap reports a `Rapid` collision, and the sweep goes on
 as before, so the stock shown still has the damage. The threshold is for an insert resting on a wall it has just cut, whose
-overlap is a rounding error. It is reported with the operation's other collisions, in the same list and panel.
+overlap is a rounding error. It is reported with the operation's other collisions, in the same list and panel. Its depth is
+how far the insert goes into the material: the deepest sampled point of the overlap below the material's surface, the
+spindle axis not counting as a surface (#389; it was 0). Where one collision covers several moves, it is the largest.
 
 The check is against the profile. A thread or a hole off the axis is not in it, so a rapid through a thread's groove reads
 as through material. Threading's rapids stand outside the thread, so this has not shown in practice.

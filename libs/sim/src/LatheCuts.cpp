@@ -739,6 +739,107 @@ void LatheStock::takeCuts(const LatheStock& other, const Transform3& move) {
     }
 }
 
+ThreadBite threadBite(const std::vector<ThreadBiteArea>& bites,
+                      const std::function<double(const Vec2&)>& depthIn) {
+    // Each group of passes, the area it counts in and the box of the lathe plane it can take.
+    struct Part {
+        ThreadGroup group;
+        const ProfileInside* inside = nullptr;
+        geom2d::Aabb2 box;
+    };
+    std::vector<ProfileInside> insides;
+    insides.reserve(bites.size());
+    std::vector<Part> parts;
+    geom2d::Aabb2 all;
+    double step = std::numeric_limits<double>::infinity(); // along Z
+    for (const ThreadBiteArea& b : bites) {
+        insides.emplace_back(b.area);
+        if (b.cuts.empty() || b.area.empty()) {
+            continue;
+        }
+        geom2d::Aabb2 box;
+        for (const auto& r : b.area) {
+            box.extend(r.bounds());
+        }
+        for (ThreadGroup& g : threadGroups(b.cuts)) {
+            // How far across the groove reaches: from its floor to the insert's other side.
+            double bottom = g.outside ? std::numeric_limits<double>::infinity()
+                                      : -std::numeric_limits<double>::infinity();
+            for (const LatheThreadCut* p : g.passes) {
+                for (const double v : {p->from.y(), p->to.y()}) {
+                    bottom = g.outside ? std::min(bottom, v + *std::min_element(g.shape.lo.begin(),
+                                                                                g.shape.lo.end()))
+                                       : std::max(bottom, v + *std::max_element(g.shape.hi.begin(),
+                                                                                g.shape.hi.end()));
+                }
+            }
+            const double z0 = std::max(box.min.x(), g.zMin);
+            const double z1 = std::min(box.max.x(), g.zMax);
+            const double r0 = g.outside ? std::max(box.min.y(), bottom) : box.min.y();
+            const double r1 = g.outside ? box.max.y() : std::min(box.max.y(), bottom);
+            if (z1 <= z0 || r1 <= r0) {
+                continue;
+            }
+            step = std::min(step, g.lead / 24.0);
+            Part part{std::move(g), &insides.back(), {}};
+            part.box.extend(Vec2(z0, r0));
+            part.box.extend(Vec2(z1, r1));
+            all.extend(part.box);
+            parts.push_back(std::move(part));
+        }
+    }
+    ThreadBite out;
+    if (parts.empty()) {
+        return out;
+    }
+    // One grid for all of them, so a cell any of them takes counts once.
+    const double z0 = all.min.x(), r0 = all.min.y();
+    const int nz = std::clamp(static_cast<int>(std::ceil((all.max.x() - z0) / step)), 1, 2000);
+    const int nr = std::clamp(static_cast<int>(std::ceil((all.max.y() - r0) / 0.01)), 1, 200);
+    constexpr int kAround = 48;
+    const double dz = (all.max.x() - z0) / nz, dr = (all.max.y() - r0) / nr;
+    const double dphi = 2.0 * kPi / kAround;
+    std::vector<const Part*> here;
+    for (int i = 0; i < nz; ++i) {
+        const double z = z0 + (i + 0.5) * dz;
+        for (int j = 0; j < nr; ++j) {
+            const double r = r0 + (j + 0.5) * dr;
+            here.clear();
+            for (const Part& p : parts) {
+                if (z >= p.box.min.x() && z <= p.box.max.x() && r >= p.box.min.y() &&
+                    r <= p.box.max.y() && (*p.inside)(Vec2(z, r))) {
+                    here.push_back(&p);
+                }
+            }
+            if (here.empty()) {
+                continue;
+            }
+            bool cut = false;
+            for (int k = 0; k < kAround; ++k) {
+                const double phi = (k + 0.5) * dphi;
+                for (const Part* p : here) {
+                    const ThreadGroup& g = p->group;
+                    const double s = g.surface(z, phi, g.outside ? r : -1.0);
+                    if (g.outside ? s < r : s > r) {
+                        out.volume += r * dz * dr * dphi;
+                        cut = true;
+                        break;
+                    }
+                }
+            }
+            if (cut && depthIn) {
+                out.deepest = std::max(out.deepest, -depthIn(Vec2(z, r)));
+            }
+        }
+    }
+    return out;
+}
+
+ThreadBite threadBite(const std::vector<LatheThreadCut>& cuts, const geom2d::Regions& area,
+                      const std::function<double(const Vec2&)>& depthIn) {
+    return threadBite(std::vector<ThreadBiteArea>{{cuts, area}}, depthIn);
+}
+
 double LatheStock::volume() const {
     double v = revolvedVolume(profile_);
     if (!hasCuts()) {

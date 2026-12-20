@@ -19,6 +19,7 @@
 #include <ocam/foundation/Version.hpp>
 #include <ocam/geom2d/Clip.hpp>
 #include <ocam/sim/Surface.hpp>
+#include <ocam/strategies/Turning.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 
 #include <fmt/format.h>
@@ -242,7 +243,8 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
                     {{geom2d::Polyline::fromPoints(sim::convexHull(std::move(pts)), true), {}}});
             }
             if (!threaded.empty()) {
-                threaded = geom2d::offset(threaded, margin);
+                // Only on the diameter the thread is cut on: past it, it cuts the part (#390).
+                threaded = geom2d::subtract(geom2d::offset(threaded, margin), os.threadOverrun);
             }
         }
         if (zones.empty() && threaded.empty()) {
@@ -401,10 +403,15 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
 }
 
 /// The final comparison, with the part prepared once for the playback frames as well. The
-/// chamfered material is not required of the stock: chamfers are seldom modelled.
-void compareFinal(const SimulationOptions& options, SetupSimulation& out) {
+/// chamfered material is not required of the stock: chamfers are seldom modelled. The stock below
+/// `stockFrom` along Z is left out (a lathe's bar behind the part, #391).
+void compareFinal(const SimulationOptions& options, SetupSimulation& out,
+                  std::optional<double> stockFrom = std::nullopt) {
     auto prepared = std::make_shared<sim::PartReference>(
         sim::preparePart(out.finalStock(), out.part, {options.tolerance}));
+    if (stockFrom) {
+        sim::ignoreStockBelow(*prepared, *stockFrom);
+    }
     if (out.chamfered.size() == prepared->eroded.size()) {
         for (std::size_t idx = 0; idx < out.chamfered.size(); ++idx) {
             for (const sim::Interval& in : out.chamfered[idx]) {
@@ -567,6 +574,41 @@ std::vector<HoleInPart> holesInPart(const SetupSimulation& sim, const sim::Lathe
     return out;
 }
 
+/// Where a lathe's stock is compared with the part, along Z (#391): the bar behind the part, held
+/// in the chuck or left there by a part-off, is not excess on the part. From the part's back end,
+/// or once a part-off has cut the part free, from the front of the bar it left.
+double latheStockFrom(const geom2d::Regions& part, const sim::LatheStock& stock) {
+    double from = std::numeric_limits<double>::infinity();
+    for (const geom2d::Region& r : part) {
+        from = std::min(from, r.bounds().min.x());
+    }
+    const geom2d::Regions held = stock.heldBar();
+    if (!held.empty() && held.size() < stock.profile().size()) {
+        double front = -std::numeric_limits<double>::infinity();
+        for (const geom2d::Region& r : held) {
+            front = std::max(front, r.bounds().max.x());
+        }
+        from = std::min(from, front);
+    }
+    return from;
+}
+
+/// A lathe profile from `z` on along Z.
+geom2d::Regions profileFrom(const geom2d::Regions& profile, double z) {
+    geom2d::Aabb2 box;
+    for (const geom2d::Region& r : profile) {
+        box.extend(r.bounds());
+    }
+    if (profile.empty() || !std::isfinite(z) || box.min.x() >= z) {
+        return profile;
+    }
+    const geom2d::Region keep{
+        geom2d::Polyline::rectangle(Vec2(z, box.min.y() - 1.0),
+                                    Vec2(box.max.x() + 1.0, box.max.y() + 1.0)),
+        {}};
+    return geom2d::intersect(profile, {keep}, {1e-4});
+}
+
 /// The comparison of the profile, with what the cuts add. A hole through material the part has is
 /// a gouge. A part hollower than its revolved profile (a modelled hole, or a modelled thread)
 /// that the cuts have not taken yet is excess, in total only: nothing says where it lies.
@@ -579,6 +621,42 @@ void addCutsToComparison(const SetupSimulation& sim, const sim::LatheStock& stoc
                 c.gougeVolume += h.volume;
                 c.maxGouge = std::max(c.maxGouge, h.deepest);
             }
+        }
+    }
+    // A threading pass past the diameter its thread is cut on (#390): what it took of the part
+    // there, the part shrunk by the tolerance. Material two operations take counts once.
+    std::vector<sim::ThreadBiteArea> overruns;
+    for (std::size_t k = 0; k < sim.operations.size(); ++k) {
+        const OperationSimulation& os = sim.operations[k];
+        const auto before = sim.latheBefore(k);
+        if (os.threadOverrun.empty() || !os.latheAfter || !before) {
+            continue;
+        }
+        // Its passes, as far as `stock` has them.
+        const auto same = [](const sim::LatheThreadCut& a, const sim::LatheThreadCut& b) {
+            return a.from == b.from && a.to == b.to && a.lead == b.lead && a.turn == b.turn &&
+                   a.insert == b.insert;
+        };
+        std::vector<sim::LatheThreadCut> passes;
+        for (const sim::LatheThreadCut& cut : stock.threads()) {
+            const auto in = [&](const std::vector<sim::LatheThreadCut>& list) {
+                return std::any_of(list.begin(), list.end(),
+                                   [&](const sim::LatheThreadCut& d) { return same(cut, d); });
+            };
+            if (in(os.latheAfter->threads()) && !in(before->threads())) {
+                passes.push_back(cut);
+            }
+        }
+        overruns.push_back({std::move(passes), geom2d::offset(os.threadOverrun, -c.tolerance)});
+    }
+    if (!overruns.empty()) {
+        const sim::ThreadBite bite = sim::threadBite(overruns, [&](const Vec2& p) {
+            return sim.partProfile.isEmpty() ? 0.0 : sim.partProfile(p);
+        });
+        if (bite.volume > 0.0) {
+            ++c.gougeRays;
+            c.gougeVolume += bite.volume;
+            c.maxGouge = std::max(c.maxGouge, bite.deepest);
         }
     }
     if (sim.partBvh && !sim.part.isEmpty()) {
@@ -1045,6 +1123,15 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
                 latheMoves(latheCutPath(doc, setup, op, os.toolpath, cancel, genRange), *tool);
             os.insert = latheCutter(*tool, os.toolpath);
             os.insertThickness = turning ? tool->insert.thickness : tool->mill.diameter;
+            if (op.type == "turn_thread" && !geometry.part.empty()) {
+                try {
+                    os.threadOverrun = strategies::threadOverrun(
+                        geometry.part, strategies::turnThreadParams(op.parameters, nullptr),
+                        tool->insert.threadPitch);
+                } catch (const Error&) {
+                    // generating it refused the same
+                }
+            }
             os.fixtureCollisions =
                 sim::checkTurningFixtures(os.toolpath, os.insert, bodies, 200, &cancel);
             if (turning) {
@@ -1116,12 +1203,13 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
         if (comesOff.hasCuts() || !geometry.partIsRound) {
             out.partBvh = std::make_shared<const geom3d::TriangleBvh>(out.part);
         }
+        const double stockFrom = latheStockFrom(out.partRegions, comesOff);
         if (options.compare && milled) {
             out.chamfered = chamferedMaterial(doc, setup, options, out);
-            compareFinal(options, out);
+            compareFinal(options, out, stockFrom);
         } else if (options.compare) {
-            out.comparison =
-                sim::compareProfile(comesOff.profile(), out.partRegions, options.tolerance);
+            out.comparison = sim::compareProfile(profileFrom(comesOff.profile(), stockFrom),
+                                                 out.partRegions, options.tolerance);
             addCutsToComparison(out, comesOff, *out.comparison);
         }
     }
@@ -2021,9 +2109,9 @@ std::optional<sim::Comparison> latheComparison(const SetupSimulation& simulation
     if (!simulation.latheInitial || simulation.partRegions.empty()) {
         return std::nullopt;
     }
-    sim::Comparison c =
-        sim::compareProfile(stock.profile(), simulation.partRegions,
-                            simulation.comparison ? simulation.comparison->tolerance : 0.02);
+    sim::Comparison c = sim::compareProfile(
+        profileFrom(stock.profile(), latheStockFrom(simulation.partRegions, stock)),
+        simulation.partRegions, simulation.comparison ? simulation.comparison->tolerance : 0.02);
     addCutsToComparison(simulation, stock, c);
     return c;
 }

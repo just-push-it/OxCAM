@@ -4,13 +4,16 @@
 ocam_add_test(strategies
     SOURCES
         AvoidanceTest.cpp
+        AvoidReachTest.cpp
         BackEdgeTest.cpp
         ClearingTest.cpp
+        ContactPointTest.cpp
         EngagementClearingTest.cpp
         HoleOpsTest.cpp
         MultiAxisTest.cpp
         PocketPropertyTest.cpp
         RotaryContourTest.cpp
+        RotaryGrooveTest.cpp
         ProbingTest.cpp
         StrategiesTest.cpp
         SurfaceTest.cpp

@@ -8,12 +8,13 @@ Every operation's formulas can use these, and so can the fields of a cutting pre
 | Variable | Meaning | Unit |
 |---|---|---|
 | `#tool_diameter` | the tool's diameter | mm or in |
-| `#tool_corner_radius` | the tool's corner radius | mm or in |
+| `#tool_corner_radius` | the tool's corner radius, or a turning insert's nose radius | mm or in |
 | `#tool_flutes` | the tool's number of flutes | whole number |
 | `#tool_flute_length` | the tool's flute length | mm or in |
 | `#tool_length` | the tool's stick-out from its holder | mm or in |
 | `#tool_tip_angle` | the tool's tip angle | ° |
-| `#tool_pitch` | the thread pitch of a tap or thread mill | mm or in |
+| `#tool_pitch` | the thread pitch of a tap, thread mill or threading insert | mm or in |
+| `#tool_width` | the width of a grooving or parting insert | mm or in |
 
 ### Cutting values
 
@@ -222,7 +223,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#fine_step_down` | Fine step down | Settings | mm or in | Extra levels this far apart between the step-down levels, cutting only next to sloped and rounded walls (fillets, chamfers, drafts), so the stairs left on them are at most about this tall; 0 = none |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
 | `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
-| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
+| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the containment |
 | `#smoothing_tolerance` | Smoothing tolerance | Settings | mm or in | How far the arcs and lines may stray from the moves they replace |
 | `#entry_clearance` | Entry gap | Heights | mm or in | How far above the material each entry starts: the ramp, helix or plunge feeds down from this height into the material it enters (the top on the first level, the level above on the others, the in-process stock's top with rest machining), and the tool hops between entries at it. 0 = at the material. The Feed height is different: one height above the top, where the tool stops rapiding down and starts to feed; it feeds on down to this gap and enters. Where this gap is the higher, the entry starts at it. Lowered to the retract height, with a warning, when above it |
 | `#holder_clearance` | Holder gap | Heights | mm or in | The closest the tool's shank (where it is wider than the cutting part) and its holder may come to the part. The cutting part is meant to touch it and is not checked |
@@ -238,7 +239,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the surface; negative cuts below it (an electrode's spark gap, say) |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
 | `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
-| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
+| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the containment |
 | `#vertical_lead_in` | Vertical lead-in radius | Settings | mm or in | Radius of the arc in the vertical plane that sweeps the tool down on to the start of the cut from above, so it does not plunge there; 0 = straight down. While not set, it follows the tool's size |
 | `#lead_out_radius` | Horizontal lead-out radius | Settings | mm or in | Radius of the arc that turns the tool sideways off the end of each pass, level (rising with a pass that climbs there), before the vertical lead-out; 0 = none. While not set, it follows the tool's size |
 | `#vertical_lead_out` | Vertical lead-out radius | Settings | mm or in | Radius of the arc in the vertical plane that lifts the tool off the end of the cut, so it leaves no mark there; 0 = straight up. While not set, it follows the tool's size |
@@ -256,7 +257,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#resolution` | Surface resolution | Settings | mm or in | Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size |
 | `#ramp_angle` | Ramp angle | Settings | ° | Angle of the ramp or helix entry; the cutting preset's ramp angle when not set here |
 | `#bridge_max` | Longest empty travel | Settings | mm or in | With machining over openings: the widest opening crossed (the largest circle that fits in it) |
-| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
+| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the containment |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
 | `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
 | `#smoothing_tolerance` | Smoothing tolerance | Settings | mm or in | How far the arcs and lines may stray from the moves they replace |
@@ -270,7 +271,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the surface; negative cuts below it (an electrode's spark gap, say) |
 | `#resolution` | Surface resolution | Settings | mm or in | Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size |
-| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
+| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the containment |
 | `#lead_in_radius` | Horizontal lead-in radius | Settings | mm or in | Radius of the arc that brings the tool on to the start of each loop from the air beside it, at the loop's height, after the vertical lead-in; 0 = none. While not set, it follows the tool's size |
 | `#vertical_lead_in` | Vertical lead-in radius | Settings | mm or in | Radius of the arc in the vertical plane that sweeps the tool down on to the start of the cut from above, so it does not plunge there; 0 = straight down. While not set, it follows the tool's size |
 | `#lead_out_radius` | Horizontal lead-out radius | Settings | mm or in | Radius of the arc that turns the tool sideways off the end of each pass, level (rising with a pass that climbs there), before the vertical lead-out; 0 = none. While not set, it follows the tool's size |
@@ -288,7 +289,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#min_slope` | Shallowest wall | Settings | ° | Walls shallower than this do not set the step (leave them to flat or parallel finishing) |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the surface; negative cuts below it (an electrode's spark gap, say) |
 | `#resolution` | Surface resolution | Settings | mm or in | Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size |
-| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
+| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the containment |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
 | `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
 | `#lead_in_radius` | Horizontal lead-in radius | Settings | mm or in | Radius of the arc that brings the tool on to the start of each loop from the air beside it, at the loop's height, after the vertical lead-in; 0 = none. While not set, it follows the tool's size |
@@ -309,7 +310,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#scallop_height` | Scallop height | Settings | mm or in | Sets the stepover of the offset passes; 0 = the cutting preset's radial depth (ae) |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the surface; negative cuts below it (an electrode's spark gap, say) |
 | `#resolution` | Surface resolution | Settings | mm or in | Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size |
-| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
+| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the containment |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
 | `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
 | `#vertical_lead_in` | Vertical lead-in radius | Settings | mm or in | Radius of the arc in the vertical plane that sweeps the tool down on to the start of the cut from above, so it does not plunge there; 0 = straight down. While not set, it follows the tool's size |
@@ -331,7 +332,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#sample_step` | Sample spacing | Settings | mm or in | Spacing of the points along each pass: smaller follows small details and takes longer; 0 = from the tool size |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the surface; negative cuts below it (an electrode's spark gap, say) |
 | `#resolution` | Surface resolution | Settings | mm or in | Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size |
-| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the tool containment |
+| `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the containment |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
 | `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
 | `#lead_in_radius` | Horizontal lead-in radius | Settings | mm or in | Radius of the arc that brings the tool on to the start of each loop from the air beside it, at the loop's height, after the vertical lead-in; 0 = none. While not set, it follows the tool's size |

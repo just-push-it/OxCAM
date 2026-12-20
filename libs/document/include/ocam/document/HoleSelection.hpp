@@ -11,6 +11,7 @@
 
 #include <ocam/cad/Features.hpp>
 
+#include <set>
 #include <vector>
 
 namespace ocam::document {
@@ -23,6 +24,14 @@ inline constexpr double kHoleSizeTolerance = 0.05;
 /// as holes (their free end the entry, their length the depth, a flat bottom).
 std::vector<cad::Hole> holesAlongToolAxis(const cad::Model& model, const Vec3& axisInModel,
                                           bool bosses = false);
+
+/// The holes a hole operation with the faces `selected` (1-based indices of `model`) goes into:
+/// those of holesAlongToolAxis with a selected wall, and each selected face of a cylinder too
+/// little of which is there to be a hole (a pocket's rounded corner, cad::partialHole), drilled
+/// to its own bottom from along the tool axis (#406). In model coordinates.
+std::vector<cad::Hole> selectedHolesAlongToolAxis(const cad::Model& model, const Vec3& axisInModel,
+                                                  const std::set<int>& selected,
+                                                  bool bosses = false);
 
 /// Whether a hole operation goes around bosses rather than into holes (an external thread mill).
 bool picksBosses(const Operation& op);

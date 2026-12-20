@@ -963,6 +963,71 @@ TEST_CASE("constant-engagement clearing: the smallest piece and the smallest hel
     CHECK(cutsAtLevel(runWith(s, helix).tp) > 0);
 }
 
+TEST_CASE("constant-engagement clearing: a set engagement angle keeps off the posts",
+          "[strategies][clearing][engagement]") {
+    // A pocket with two round posts (#370): at 40° the passes cut most of one post away. Whatever
+    // the angle, no feed move below the posts' tops comes closer to a post's axis than its radius
+    // plus the tool's plus the stock to leave (less the mesh's facets).
+    const double toolDiameter = 12.7;
+    const double r = 0.5 * toolDiameter;
+    const double stock = 0.5;
+    const double post = 6.0;
+    const std::vector<Vec2> posts{{-16.0, 0.0}, {16.0, 0.0}};
+    const auto inside = [&](double x, double y) {
+        if (std::abs(x) > 35.0 || std::abs(y) > 22.0) {
+            return true; // the pocket's walls
+        }
+        return std::any_of(posts.begin(), posts.end(),
+                           [&](const Vec2& c) { return (Vec2(x, y) - c).norm() <= post; });
+    };
+    const auto part = heightMesh([&](double x, double y) { return inside(x, y) ? 10.0 : 0.0; },
+                                 -45.0, 45.0, -45.0, 45.0, 450, -1.0);
+    const geom2d::Regions stockArea = box(-40, -27, 40, 27);
+    const auto closest = [&](const toolpath::Toolpath& tp) {
+        double nearest = std::numeric_limits<double>::infinity();
+        for (const auto& run : toolpath::sampleRuns(tp, 0.01)) {
+            if (run.feedClass == FeedClass::Rapid) {
+                continue;
+            }
+            for (std::size_t i = 1; i < run.points.size(); ++i) {
+                const Vec3& a = run.points[i - 1];
+                const Vec3& b = run.points[i];
+                if (std::min(a.z(), b.z()) >= 10.0 - 1e-6) {
+                    continue;
+                }
+                const Vec2 p = a.head<2>();
+                const Vec2 d = b.head<2>() - p;
+                for (const Vec2& c : posts) {
+                    const double t = d.squaredNorm() > 1e-18
+                                         ? std::clamp((c - p).dot(d) / d.squaredNorm(), 0.0, 1.0)
+                                         : 0.0;
+                    nearest = std::min(nearest, (p + t * d - c).norm());
+                }
+            }
+        }
+        return nearest;
+    };
+    for (const double degrees : {0.0, 20.0, 40.0, 90.0}) {
+        Harness h(tooling::makeFlatEndMill(1, toolDiameter, 25.0, 60.0));
+        ZLevelRoughParams p;
+        p.stepDown = 5.0;
+        p.stockToLeaveXY = stock;
+        p.stockToLeaveZ = 0.0;
+        p.flatAreaLevels = false;
+        p.fineStepDown = 0.0;
+        p.stepoverRatio = 0.5;
+        p.leadRadius = 1.27;
+        p.maxStayDown = 20.0;
+        if (degrees > 0.0) {
+            p.maxEngagement = degToRad(degrees);
+        }
+        const toolpath::Toolpath tp = zLevelRough(part, stockArea, 10.0, 0.0, p, h.context());
+        INFO("largest engagement angle " << degrees << "°");
+        CHECK(cutsAtLevel(tp) > 0);
+        CHECK(closest(tp) >= post + r + stock - 0.2);
+    }
+}
+
 TEST_CASE("constant-engagement clearing: the direction Both",
           "[strategies][clearing][engagement]") {
     // Each trace on its side, changing side to save a lift (DL-0127): held to the limit as one
@@ -1034,6 +1099,89 @@ TEST_CASE("constant-engagement clearing: the direction Both under a smallest pat
             CHECK(r.m.largest <= limit + degToRad(3.0));
             CHECK(r.m.overLength < 1.0);
             CHECK(r.m.reachLeft < 50.0);
+        }
+    }
+}
+
+TEST_CASE("constant-engagement clearing: a failed start is tried again once a cut changes the "
+          "material near it",
+          "[strategies][clearing][retry]") {
+    // A start whose trace took nothing (#381): blocked on its side, freed once a later cut takes
+    // some of the material within two tool radii of it.
+    const double r = 3.0;
+    const double cell = 0.1;
+    CellGrid grid(geom2d::Aabb2{Vec2(-5.0, -5.0), Vec2(45.0, 25.0)}, cell);
+    grid.fill(box(0.0, 0.0, 40.0, 20.0), true, 0.001);
+    FailedStarts failed(2.0 * r, r);
+    const Vec2 start(10.0, 10.0);
+    failed.add(start, true, grid);
+    CHECK(failed.blocked(start, true, 0.75));
+    CHECK(failed.blocked(start + Vec2(0.5, 0.0), true, 0.75));
+    // Under Both, the other side's start there is not.
+    CHECK_FALSE(failed.blocked(start, false, 0.75));
+    // A neighbouring trace cuts within the tool's radius of the start's material.
+    const std::vector<Vec2> trace{{2.0, 15.5}, {6.0, 15.5}, {10.0, 15.5}, {14.0, 15.5}};
+    for (const Vec2& q : trace) {
+        for (double u = 0.0; u <= 1.0; u += 0.05) {
+            grid.clearDisk(q + Vec2(4.0 * u, 0.0), r);
+        }
+    }
+    CHECK(failed.update({trace}, grid) == 1);
+    CHECK_FALSE(failed.blocked(start, true, 0.75));
+    CHECK(failed.size() == 0);
+}
+
+TEST_CASE("constant-engagement clearing: a failed start is not tried again while the material "
+          "near it stands",
+          "[strategies][clearing][retry]") {
+    const double r = 3.0;
+    const double cell = 0.1;
+    CellGrid grid(geom2d::Aabb2{Vec2(-5.0, -5.0), Vec2(65.0, 25.0)}, cell);
+    grid.fill(box(0.0, 0.0, 60.0, 20.0), true, 0.001);
+    FailedStarts failed(2.0 * r, r);
+    const Vec2 start(10.0, 10.0);
+    failed.add(start, true, grid);
+    // A cut far from it: the material near it is as it was.
+    const std::vector<Vec2> far{{40.0, 10.0}, {55.0, 10.0}};
+    for (double x = 40.0; x <= 55.0; x += 0.1) {
+        grid.clearDisk(Vec2(x, 10.0), r);
+    }
+    // A path past it that took nothing there, round after round: never freed, so never tried
+    // again.
+    const std::vector<Vec2> through{{4.0, 10.0}, {16.0, 10.0}};
+    for (int round = 0; round < 1000; ++round) {
+        REQUIRE(failed.update({far, through}, grid) == 0);
+    }
+    CHECK(failed.blocked(start, true, 0.75));
+    // Freed after a change, it fails again on what is left there: blocked again until the next.
+    const std::vector<Vec2> near{{5.0, 6.0}, {5.0, 7.0}};
+    grid.clearDisk(Vec2(5.0, 6.0), r);
+    CHECK(failed.update({near}, grid) == 1);
+    failed.add(start, true, grid);
+    CHECK(failed.update({near}, grid) == 0);
+    CHECK(failed.blocked(start, true, 0.75));
+}
+
+TEST_CASE("constant-engagement clearing: conventional",
+          "[strategies][clearing][engagement][retry]") {
+    // Conventional milling, held to the limit as climbing is, with nothing left within reach.
+    const std::vector<Scenario> all = scenarios();
+    for (const char* name : {"L boss", "star boss", "square pocket", "pocket round an island"}) {
+        const Scenario& s = scenario(all, name);
+        const double limit =
+            engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
+        DYNAMIC_SECTION(name) {
+            Options o;
+            o.tweak = [](ZLevelRoughParams& p) {
+                p.direction = CutDirection::Conventional;
+            };
+            o.tag = "conventional";
+            const Run r = runWith(s, o);
+            print(s, o.tag, r, limit);
+            INFO("largest at " << r.m.at.transpose());
+            CHECK(r.m.largest <= limit + degToRad(3.0));
+            CHECK(r.m.overLength < 1.0);
+            CHECK(r.m.reachLeft < 2.0);
         }
     }
 }

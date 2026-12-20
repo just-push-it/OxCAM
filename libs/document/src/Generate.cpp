@@ -30,6 +30,7 @@
 #include <ocam/foundation/Sha256.hpp>
 #include <ocam/foundation/Version.hpp>
 #include <ocam/geom2d/Clip.hpp>
+#include <ocam/machine/Kinematics.hpp>
 #include <ocam/sim/Compare.hpp>
 #include <ocam/sim/Rest.hpp>
 #include <ocam/strategies/Avoidance.hpp>
@@ -54,8 +55,10 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <tuple>
+#include <utility>
 
 namespace ocam::document {
 namespace {
@@ -64,6 +67,15 @@ using strategies::Context;
 
 Error userError(const std::string& message) {
     return Error(ErrorCode::InvalidArgument, message);
+}
+
+/// The refusal of a toolpath with a feed move at a feed of 0 (ADR-0004): what the toolpath does
+/// at that feed ("cuts") and which feed of the cutting preset it is ("feed rate").
+Error zeroFeedError(std::string_view does, std::string_view feed, const std::string& presetName,
+                    int toolNumber) {
+    return userError(fmt::format("the toolpath {} but the {} of the cutting preset '{}' of T{} is "
+                                 "0: set it in the preset or in the operation's speeds and feeds",
+                                 does, feed, presetName, toolNumber));
 }
 
 /// Why a turning tool (or a hole tool on a lathe) is refused near the chuck, as the fixture hits
@@ -245,9 +257,37 @@ cad::FaceOutline selectedFaces(const Document& doc, const Setup& setup, const Op
                 throw userError("selected faces must lie at the same height");
             }
             combined.regions = geom2d::unite(combined.regions, face.regions, {tol});
+            combined.facesUp = combined.facesUp && face.facesUp;
         }
     }
     return combined;
+}
+
+/// Refuses a floor that faces away from the tool (#404): cleared from the top down to it, its
+/// area goes through the part. Names the operation's orientation and the one that faces it.
+void requireFloorFacesTool(const cad::FaceOutline& floor, const Operation& op) {
+    if (floor.facesUp) {
+        return;
+    }
+    if (!op.orientation) {
+        throw userError("the selected floor faces away from the tool: machine it from the other "
+                        "side (Tool orientation Tilt 180°, or another setup)");
+    }
+    const auto degrees = [](double a) {
+        const double d = std::remainder(radToDeg(a), 360.0);
+        return std::abs(d) < 1e-6 ? 0.0 : std::round(d * 1e3) / 1e3;
+    };
+    const auto angles = [&](double tilt, double lean) {
+        const double t = degrees(tilt) <= -180.0 + 1e-9 ? 180.0 : degrees(tilt);
+        const double l = degrees(lean);
+        return l == 0.0 ? fmt::format("Tilt {:g}°", t)
+                        : fmt::format("Tilt {:g}°, Lean {:g}°", t, l);
+    };
+    // The tool axis turned round: Tilt by half a turn, Lean the other way.
+    const OrientationAngles now = op.orientation->angles();
+    throw userError(
+        fmt::format("the selected floor faces away from the tool at Tool orientation {}: use {}",
+                    angles(now.tilt, now.lean), angles(now.tilt + kPi, -now.lean)));
 }
 
 /// A mesh seen from above: the union of its triangles' projections, hairline gaps closed. Only
@@ -320,9 +360,87 @@ struct NumberedContour {
 std::vector<NumberedContour> numberedContours(const Document& doc, const Setup& setup,
                                               const Operation& op, double tol);
 
+/// The distance between segments ab and cd, and a point of ab where it is that close.
+std::pair<double, Vec2> segmentGap(const Vec2& a, const Vec2& b, const Vec2& c, const Vec2& d) {
+    const auto cross = [](const Vec2& u, const Vec2& v) {
+        return u.x() * v.y() - u.y() * v.x();
+    };
+    const Vec2 r = b - a;
+    const Vec2 s = d - c;
+    const double den = cross(r, s);
+    if (std::abs(den) > 1e-15) {
+        const double t = cross(c - a, s) / den;
+        const double u = cross(c - a, r) / den;
+        if (t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0) {
+            return {0.0, a + t * r};
+        }
+    }
+    const auto toSegment = [](const Vec2& p, const Vec2& from, const Vec2& to) {
+        const Vec2 e = to - from;
+        const double len2 = e.squaredNorm();
+        const double t = len2 > 0.0 ? std::clamp((p - from).dot(e) / len2, 0.0, 1.0) : 0.0;
+        return (p - (from + t * e)).norm();
+    };
+    std::pair<double, Vec2> best{toSegment(a, c, d), a};
+    for (const auto& [gap, at] : {std::pair<double, Vec2>{toSegment(b, c, d), b},
+                                  std::pair<double, Vec2>{toSegment(c, a, b), c},
+                                  std::pair<double, Vec2>{toSegment(d, a, b), d}}) {
+        if (gap < best.first) {
+            best = {gap, at};
+        }
+    }
+    return best;
+}
+
+/// Where two of the loops touch or cross (come within `tol`), if any do. Loops apart from one
+/// another nest even-odd into regions (geom2d::buildRegions); touching or crossing ones do not.
+std::optional<Vec2> touchingLoops(const std::vector<geom2d::Polyline>& loops, double tol) {
+    std::vector<std::vector<Vec2>> points;
+    std::vector<geom2d::Aabb2> bounds;
+    for (const geom2d::Polyline& loop : loops) {
+        points.push_back(loop.discretize(tol));
+        points.back().push_back(points.back().front());
+        bounds.push_back(loop.bounds());
+    }
+    for (std::size_t i = 0; i < loops.size(); ++i) {
+        for (std::size_t j = i + 1; j < loops.size(); ++j) {
+            if (bounds[i].min.x() > bounds[j].max.x() + tol ||
+                bounds[j].min.x() > bounds[i].max.x() + tol ||
+                bounds[i].min.y() > bounds[j].max.y() + tol ||
+                bounds[j].min.y() > bounds[i].max.y() + tol) {
+                continue;
+            }
+            const auto& p = points[i];
+            const auto& q = points[j];
+            for (std::size_t a = 0; a + 1 < p.size(); ++a) {
+                for (std::size_t c = 0; c + 1 < q.size(); ++c) {
+                    const auto [gap, at] = segmentGap(p[a], p[a + 1], q[c], q[c + 1]);
+                    if (gap <= tol) {
+                        return at;
+                    }
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+/// The regions of a machining boundary's loops, nested even-odd (#373): each outermost loop
+/// bounds a region, a loop inside it a hole, a loop inside that an island, and so on. Refuses
+/// loops that touch or cross, saying where (`what`: the loops).
+geom2d::Regions nestedBoundary(std::vector<geom2d::Polyline> loops, double tol,
+                               const std::string& what) {
+    if (const auto at = touchingLoops(loops, tol)) {
+        throw userError(fmt::format("{} touch or cross at X{:.3f} Y{:.3f}: a machining boundary "
+                                    "takes loops that lie apart",
+                                    what, at->x(), at->y()));
+    }
+    return geom2d::buildRegions(std::move(loops), tol);
+}
+
 /// The selected contours of a machining boundary (DL-0103), in the setup's WCS seen along its Z:
 /// closed chains of edges (several, on any model: the part or a fixture), and faces by their
-/// outer outline (any face: its plan view).
+/// outer outline (any face: its plan view). They nest even-odd (nestedBoundary).
 geom2d::Regions selectedContours(const Document& doc, const Setup& setup, const Operation& op,
                                  double tol) {
     if (op.geometry.empty()) {
@@ -335,7 +453,7 @@ geom2d::Regions selectedContours(const Document& doc, const Setup& setup, const 
                             "takes closed contours and faces; remove the open one");
         }
     }
-    geom2d::Regions out;
+    std::vector<geom2d::Polyline> loops;
     std::map<Uuid, std::vector<int>> edges; // by model, chained into loops
     for (const ShapeRef& ref : op.geometry) {
         const ModelEntry* entry = doc.project().findModel(ref.modelId);
@@ -359,20 +477,23 @@ geom2d::Regions selectedContours(const Document& doc, const Setup& setup, const 
         geom3d::Mesh mesh = cad::tessellateFaces(model, {*index}, {0.005, 0.2});
         mesh.transform(modelToWcs(*entry, setup));
         for (geom2d::Region& piece : planView(mesh, tol, false)) {
-            out.push_back({std::move(piece.outer), {}});
+            loops.push_back(std::move(piece.outer));
         }
     }
     for (const auto& [modelId, indices] : edges) {
         const ModelEntry* entry = doc.project().findModel(modelId);
         try {
-            const cad::FaceOutline loops =
+            const cad::FaceOutline chained =
                 cad::edgeLoops(requireModel(doc, modelId), indices, modelToWcs(*entry, setup), tol);
-            out.insert(out.end(), loops.regions.begin(), loops.regions.end());
+            for (const geom2d::Region& region : chained.regions) {
+                loops.push_back(region.outer);
+                loops.insert(loops.end(), region.holes.begin(), region.holes.end());
+            }
         } catch (const Error& e) {
             throw userError(e.what());
         }
     }
-    return geom2d::unite(out, {}, {tol});
+    return nestedBoundary(std::move(loops), tol, "the selected contours");
 }
 
 /// The closed profiles of the operation's boundary sketch (DL-0105), in the setup's WCS seen
@@ -417,7 +538,7 @@ geom2d::Regions sketchBoundary(const Document& doc, const Setup& setup, const Op
             map(hole);
         }
     }
-    return geom2d::buildRegions(std::move(loops), tol);
+    return nestedBoundary(std::move(loops), tol, fmt::format("profiles of sketch '{}'", sk->name));
 }
 
 /// The refusal of a stock bounding box boundary on a setup whose stock cannot be had.
@@ -428,22 +549,35 @@ constexpr const char* kNoStockForBoundary =
 /// centre may go. None (`centres` unset) means everywhere.
 struct MachiningBoundary {
     std::optional<geom2d::Regions> centres;
+    /// Use contact point (DL-0129), finishing: where the tool's contact with the part may be
+    /// (the boundary moved by its offset); `centres` then holds every centre whose contact can
+    /// be there. Unset: off, or held by the flat bottom (`centres`).
+    std::optional<geom2d::Regions> contacts;
+    /// Use contact point is on: `centres` empty then machines nothing, selected faces too.
+    bool contact = false;
     std::string kind; ///< The parameter's value ("none", "faces", ...).
     /// The selected faces, while the boundary is theirs (their heights bound finishing).
     SelectedSurface surface;
 };
 
 /// The machining boundary of `op` from its parameters, for a tool of radius `r` over `part` (in
-/// the operation's frame). `extent` is everywhere the strategy goes without a boundary, which
-/// an outside boundary is cut out of.
+/// the operation's frame). With Use contact point (DL-0129) an operation that cuts with the
+/// tool's flat bottom (`flatBottom`: roughing, flat finishing) keeps the edge of that flat
+/// bottom, `flatRadius` from the axis, inside; the others the point where the tool touches.
 MachiningBoundary machiningBoundary(const Document& doc, const Setup& setup, const Operation& op,
                                     const strategies::ParamReader& reader, const geom3d::Mesh& part,
-                                    double r, const geom2d::Aabb2& extent, double tol) {
+                                    double r, double flatRadius, bool flatBottom, double tol) {
     MachiningBoundary out;
     out.kind = reader.choice(strategies::kBoundaryKey);
     geom2d::Regions shape;
     if (out.kind == "none") {
         return out;
+    }
+    const bool contact = reader.flag(strategies::kBoundaryContactKey);
+    if (const auto it = op.parameters.find(std::string(strategies::kBoundaryToolKey));
+        !contact && it != op.parameters.end() && *it == Json(kNoContainment)) {
+        throw userError("choose the machining boundary's Containment (on the Geometry tab): the "
+                        "operation machined outside its boundary, which is no longer offered");
     }
     if (out.kind == "faces") {
         if (op.geometry.empty()) {
@@ -474,22 +608,33 @@ MachiningBoundary machiningBoundary(const Document& doc, const Setup& setup, con
         const geom3d::Aabb3 b = part.bounds();
         shape = {{geom2d::Polyline::rectangle(b.min.head<2>(), b.max.head<2>()), {}}};
     }
+    const geom2d::ClipOptions clip{tol};
+    const double offset = reader.number(strategies::kBoundaryOffsetKey);
+    if (contact) {
+        out.contact = true;
+        if (flatBottom) {
+            const double grow = offset - flatRadius;
+            out.centres = grow == 0.0 ? shape : geom2d::offset(shape, grow, clip);
+        } else {
+            // The tool touches within its radius of its axis.
+            out.contacts = offset == 0.0 ? shape : geom2d::offset(shape, offset, clip);
+            // No contact region (an offset inward past it): no position keeps, though centres
+            // within the radius of where it was would.
+            out.centres = out.contacts->empty() ? geom2d::Regions{}
+                                                : geom2d::offset(shape, offset + r + tol, clip);
+        }
+        return out;
+    }
     // The tool's edge just past the boundary takes a little more than its radius, so all of the
     // boundary is reached (the selected faces' containment before boundaries had it).
     const std::string tool = reader.choice(strategies::kBoundaryToolKey);
-    double grow = reader.number(strategies::kBoundaryOffsetKey);
+    double grow = offset;
     if (tool == "inside") {
         grow -= r;
     } else if (tool == "outside") {
         grow += r + std::max(0.05, 0.05 * r);
     }
-    const geom2d::ClipOptions clip{tol};
-    geom2d::Regions centres = grow == 0.0 ? shape : geom2d::offset(shape, grow, clip);
-    if (reader.choice(strategies::kBoundarySideKey) == "outside") {
-        centres = geom2d::subtract({{geom2d::Polyline::rectangle(extent.min, extent.max), {}}},
-                                   centres, clip);
-    }
-    out.centres = std::move(centres);
+    out.centres = grow == 0.0 ? shape : geom2d::offset(shape, grow, clip);
     return out;
 }
 
@@ -1007,18 +1152,15 @@ std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Set
         const Vec3 axisInModel = toWcs.linear().transpose() * Vec3::UnitZ();
         std::set<int> selectedFaces;
         for (const auto& ref : op.geometry) {
-            if (ref.modelId == modelId) {
+            // Faces only: an edge's index is no face's (#406).
+            if (ref.modelId == modelId && ref.type == cad::SubShapeType::Face) {
                 if (auto idx = cad::matchSubShape(model, ref.type, ref.signature, ref.index)) {
                     selectedFaces.insert(*idx);
                 }
             }
         }
-        for (const cad::Hole& hole : holesAlongToolAxis(model, axisInModel, bosses)) {
-            const bool picked = std::any_of(hole.faces.begin(), hole.faces.end(),
-                                            [&](int f) { return selectedFaces.contains(f); });
-            if (!picked) {
-                continue;
-            }
+        for (const cad::Hole& hole :
+             selectedHolesAlongToolAxis(model, axisInModel, selectedFaces, bosses)) {
             const Vec3 entryWcs = toWcs * hole.entry;
             targets.push_back({entryWcs.head<2>(), entryWcs.z(), hole.depth,
                                hole.bottom == cad::HoleBottom::Through, hole.diameter});
@@ -1555,6 +1697,23 @@ Transform3 sketchPlane(const Document& doc, const Sketch& sketch) {
 
 namespace {
 
+/// Refuses turning when the stock, its `axis` and `base` in the WCS, is not on the spindle axis
+/// (the WCS Z), naming what to change: the WCS axes, or its origin (issue #392). `checkBase`:
+/// whether the base must be on the axis too.
+void checkOnSpindleAxis(std::string_view kind, const Vec3& axis, const Vec3& base, bool checkBase) {
+    if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6) {
+        throw userError(fmt::format("the {} stock must lie along the WCS Z axis (the spindle "
+                                    "axis): turn the setup's WCS so its Z runs along the stock",
+                                    kind));
+    }
+    if (checkBase && base.head<2>().norm() > 1e-6) {
+        throw userError(fmt::format(
+            "the setup's WCS origin is off the {} stock's axis (the spindle axis): move it on to "
+            "the axis with Origin from in the setup's properties",
+            kind));
+    }
+}
+
 geom2d::Regions carriedLatheStock(const Document& doc, const Setup& setup,
                                   const geom2d::Regions& part, std::vector<std::string>& warnings,
                                   sim::LatheStock& cuts, CancelToken& cancel);
@@ -1598,7 +1757,7 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
         } else {
             g.stock = cad::axialEnvelope(stockModel, stockFrame, 1e-3);
             g.warnings.push_back("the stock model is not round about the spindle axis: its "
-                                 "outline is taken from sections through the axis");
+                                 "outline is what it sweeps turning about the axis");
         }
         if (g.stock.empty()) {
             throw userError("the stock model does not cross the spindle axis plane: place it "
@@ -1619,10 +1778,7 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
         const Transform3 toWcs = setup.wcs.toParent().inverse();
         const Vec3 base = toWcs * shape->base;
         const Vec3 axis = (toWcs.linear() * shape->axis).normalized();
-        if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6 ||
-            (st.size == StockSize::Fixed && base.head<2>().norm() > 1e-6)) {
-            throw userError("the hex stock must lie on the WCS Z axis (the spindle axis)");
-        }
+        checkOnSpindleAxis("hex", axis, base, st.size == StockSize::Fixed);
         z0 = std::min(base.z(), base.z() + axis.z() * shape->length);
         z1 = std::max(base.z(), base.z() + axis.z() * shape->length);
         rOut = base.head<2>().norm() + shape->outerRadius();
@@ -1634,9 +1790,7 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
         const Transform3 toWcs = setup.wcs.toParent().inverse();
         const Vec3 base = toWcs * shape->base;
         const Vec3 axis = (toWcs.linear() * shape->axis).normalized();
-        if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6 || base.head<2>().norm() > 1e-6) {
-            throw userError("the cylinder stock must lie on the WCS Z axis (the spindle axis)");
-        }
+        checkOnSpindleAxis("cylinder", axis, base, true);
         z0 = std::min(base.z(), base.z() + axis.z() * shape->length);
         z1 = std::max(base.z(), base.z() + axis.z() * shape->length);
         rIn = shape->innerDiameter / 2.0;
@@ -2984,7 +3138,8 @@ strategies::ReEntry reEntryOf(const Operation& op, const tooling::Tool& tool,
 /// `setup` that frame's setup, `owner` the setup itself): the fixtures and workholding
 /// (DL-0034, DL-0035) against the tool, its shank and its holder at the setup's fixture
 /// clearance, and the part against the shank and holder at the operation's holder clearance.
-/// Avoid / trim keeps a 3-axis toolpath clear (strategies::avoidObstacles, without a warning) and
+/// Avoid / trim keeps a 3-axis toolpath clear (strategies::avoidObstacles, without a warning;
+/// refused when nothing is left to cut, #402, #403) and
 /// keeps the places on a multi-axis or wrapped one, which cannot go around them
 /// (Toolpath::fixtureHits, DL-0106). Fail refuses the toolpath at any place, naming it.
 void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup,
@@ -3123,18 +3278,31 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     ap.rampFeed = ctx.feeds.ramp;
     ap.reEntry = reEntryOf(op, tool, preset, hv, entryTop);
     ap.chordTolerance = ctx.chordTolerance;
+    // Refused when nothing is left to cut (#402, #403, ADR-0013): what is trimmed, holes
+    // included, is not said, but an operation that does nothing must not pass.
+    const bool cuts = strategies::cutsMaterial(tp);
     if (fixtures) {
         // Placed on the setup, moved into the operation's frame.
         const strategies::ObstacleField field(fixtureMeshInWcs(doc, owner, frame), tool, holder,
                                               setup.fixtureClearance + offset);
-        strategies::avoidObstacles(tp, field, ap, cancel);
+        const strategies::AvoidanceResult r = strategies::avoidObstacles(tp, field, ap, cancel);
+        if (const std::string why = strategies::trimRefusal(
+                r, cuts && !strategies::cutsMaterial(tp), "the workholding");
+            !why.empty()) {
+            throw userError(why);
+        }
     }
     if (model) {
         const strategies::ObstacleField field(
             partMeshInWcs(doc, setup, 0.005), tool, holder, holderClearance + offset,
             checkShank ? strategies::ToolReach::AboveFlutes : strategies::ToolReach::AboveCutter,
             strategies::kShankTouch + offset);
-        strategies::avoidObstacles(tp, field, ap, cancel);
+        const strategies::AvoidanceResult r = strategies::avoidObstacles(tp, field, ap, cancel);
+        if (const std::string why =
+                strategies::trimRefusal(r, cuts && !strategies::cutsMaterial(tp), "the part");
+            !why.empty()) {
+            throw userError(why);
+        }
     }
 }
 
@@ -3389,6 +3557,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                 strategies::facingParams(op.parameters, *tool, preset), ctx);
     } else if (op.type == "pocket2d") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
+        requireFloorFacesTool(floor, op);
         strategies::PocketParams params = strategies::pocketParams(op.parameters, *tool, preset);
         if (restStock) {
             const double minThickness = restStock->minThickness;
@@ -3403,6 +3572,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                 hv.bottom.value_or(floor.z), params, cutCtx);
     } else if (op.type == "plunge_rough") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
+        requireFloorFacesTool(floor, op);
         tp = strategies::plungeRough(floor.regions, hv.top.value_or(stock.top),
                                      hv.bottom.value_or(floor.z),
                                      strategies::plungeParams(op.parameters, *tool, preset), ctx);
@@ -3454,12 +3624,13 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                            cancel,
                            progress};
         // The bores of earlier hole operations; otherwise the stock stays the setup's, which sets
-        // the passes' start and approach. A Z range works on what the earlier operations left, or
-        // it would see stock in its way that is long gone.
+        // roughing's passes' start and approach. Finishing, grooving and a Z range work on what
+        // the earlier operations left: what is left to cut, and where it stands.
         strategies::TurnGeometry tg{
-            lg.part, latheStockBefore(doc, owner, lg.stock, op.id,
-                                      !strategies::turnHasZRange(op.type, op.parameters), cancel)
-                         .profile()};
+            lg.part,
+            latheStockBefore(doc, owner, lg.stock, op.id,
+                             !strategies::turnWorksOnStockLeft(op.type, op.parameters), cancel)
+                .profile()};
         // The chuck (fixtures and workholding turning with the spindle, else the machine's own
         // chuck holding the work, #327, grown by the clearance):
         // outside passes stop in front of what is behind the part's front, by the insert's
@@ -3650,21 +3821,13 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         const bool rest = restStock.has_value();
         const double r = tool->mill.diameter / 2.0;
         const geom2d::ClipOptions clip{ctx.chordTolerance};
-        // Everywhere the strategy goes without a boundary, which an outside boundary is cut out
-        // of: around the stock for roughing, around the part for finishing.
-        geom2d::Aabb2 extent;
-        extent.extend(pb.min.head<2>());
-        extent.extend(pb.max.head<2>());
-        if (op.type == "zlevel_rough") {
-            for (const geom2d::Region& piece : stock.outline) {
-                extent.extend(piece.bounds());
-            }
-        }
-        const double around = op.type == "zlevel_rough" ? 4.0 * r + 10.0 : r + 0.1 * r + 1.0;
-        extent.min -= Vec2::Constant(around);
-        extent.max += Vec2::Constant(around);
-        const MachiningBoundary limit =
-            machiningBoundary(doc, setup, op, reader, part, r, extent, ctx.chordTolerance);
+        const bool flatBottom = op.type == "zlevel_rough" || op.type == "flat3d";
+        const MachiningBoundary limit = machiningBoundary(
+            doc, setup, op, reader, part, r,
+            reader.flag(strategies::kBoundaryContactKey) ? strategies::Cutter(*tool).flatRadius()
+                                                         : 0.0,
+            flatBottom, ctx.chordTolerance);
+        const geom2d::Regions contacts = limit.contacts.value_or(geom2d::Regions{});
         const bool onFaces = !limit.surface.mesh.isEmpty();
         // Rest: where the in-process stock stands above the part, reached by the tool.
         const auto remaining = [&](double reach) {
@@ -3674,9 +3837,10 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                   clip);
         };
         // (Selected faces whose plan view is empty, walls say, leave each finishing strategy to
-        // its own way, as before boundaries: waterline finishing then goes everywhere.)
+        // its own way, as before boundaries: waterline finishing then goes everywhere. Not with
+        // Use contact point: no contact is inside an empty region.)
         if (limit.centres && limit.centres->empty() &&
-            (limit.kind != "faces" || op.type == "zlevel_rough")) {
+            (limit.kind != "faces" || op.type == "zlevel_rough" || limit.contact)) {
             tp = strategies::beginToolpath(cutCtx, op.type, pb.center().head<2>());
             tp.warnings.push_back(emptyBoundaryWarning(limit, false));
         } else if (op.type == "zlevel_rough") {
@@ -3698,8 +3862,14 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             }
             zp.keepOut = keepOut;
             const double bottom = hv.bottom.value_or(std::max(stock.bottom, pb.min.z()));
-            tp = strategies::zLevelRough(part, stock.outline, hv.top.value_or(stock.top), bottom,
-                                         zp, cutCtx);
+            try {
+                tp = strategies::zLevelRough(part, stock.outline, hv.top.value_or(stock.top),
+                                             bottom, zp, cutCtx);
+            } catch (const strategies::ZeroLinkFeed&) {
+                // Its first link at depth, the rest not computed (#412): as the check below says.
+                throw zeroFeedError("links from one cut to the next at depth", "link feed",
+                                    preset->name, tool->number);
+            }
         } else if (op.type == "parallel3d") {
             strategies::ParallelParams pp =
                 strategies::parallelParams(op.parameters, *tool, preset);
@@ -3711,6 +3881,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 pp.boundary =
                     rest ? geom2d::intersect(pp.boundary, *limit.centres, clip) : *limit.centres;
                 pp.machiningBoundary = *limit.centres;
+                pp.contactBoundary = contacts;
             }
             if ((rest || limit.centres) && pp.boundary.empty()) {
                 tp = strategies::beginToolpath(cutCtx, "parallel3d", pb.center().head<2>());
@@ -3773,6 +3944,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 }
                 if (limit.centres) {
                     pp.machiningBoundary = *limit.centres;
+                    pp.contactBoundary = contacts;
                 }
                 tp = strategies::pencilFinish(part, pp, cutCtx);
             } else {
@@ -3785,6 +3957,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 }
                 if (limit.centres) {
                     sp.machiningBoundary = *limit.centres;
+                    sp.contactBoundary = contacts;
                 }
                 tp = strategies::steepShallowFinish(part, sp, cutCtx);
             }
@@ -3814,6 +3987,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 }
                 if (limit.centres) {
                     cp.machiningBoundary = *limit.centres;
+                    cp.contactBoundary = contacts;
                 }
                 tp = strategies::contourFinish(part, cp, cutCtx);
             }
@@ -3824,6 +3998,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             if (limit.centres) {
                 wp.boundary = *limit.centres;
                 wp.machiningBoundary = *limit.centres;
+                wp.contactBoundary = contacts;
             }
             if (onFaces) {
                 wp.topZ = hv.top.value_or(limit.surface.mesh.bounds().max.z());
@@ -4000,6 +4175,16 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         if (live && !liveAround) {
             checkLiveHoles(tp, machineFor(project, setup), op);
             tp.live = true;
+            // From hole to hole C turns the part: the toolpath goes round as the tool does
+            // (#388), in the WCS, where the machine's C is.
+            if (!op.orientation) {
+                tp = machine::followC(tp, ctx.chordTolerance);
+            } else if (const Transform3 frame = operationFrame(op);
+                       frame.linear().col(2).z() > 1.0 - 1e-9) {
+                tp = toolpath::transformed(
+                    machine::followC(toolpath::transformed(tp, frame), ctx.chordTolerance),
+                    frame.inverse());
+            }
             if (op.type == "tap") {
                 checkTapHoles(doc, setup, op, *tool, tp, cancel);
             }
@@ -4137,20 +4322,18 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             // others at the cutting feed.)
             const bool link = m.feedClass == toolpath::FeedClass::Link && !cycle &&
                               op.type == "zlevel_rough" && ctx.feeds.link <= 0.0;
-            throw userError(fmt::format(
-                "the toolpath {} but the {} of the cutting preset '{}' of T{} is 0: set it in the "
-                "preset or in the operation's speeds and feeds",
-                plunge ? "plunges"
-                : ramp ? "ramps in"
-                : lead ? "leads on or off the cut"
-                : link ? "links from one cut to the next at depth"
-                       : "cuts",
-                plunge ? "plunge feed"
-                : ramp ? "ramp feed"
-                : lead ? "lead feed"
-                : link ? "link feed"
-                       : "feed rate",
-                preset->name, tool->number));
+            // (zLevelRough refuses a link at depth as soon as it makes one: this is the net.)
+            throw zeroFeedError(plunge ? "plunges"
+                                : ramp ? "ramps in"
+                                : lead ? "leads on or off the cut"
+                                : link ? "links from one cut to the next at depth"
+                                       : "cuts",
+                                plunge ? "plunge feed"
+                                : ramp ? "ramp feed"
+                                : lead ? "lead feed"
+                                : link ? "link feed"
+                                       : "feed rate",
+                                preset->name, tool->number);
         }
     }
     if (tp.spindleSpeed <= 0.0 && !tp.isTurning()) {
@@ -5382,8 +5565,8 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         }
     }
     // Rest machining depends on every earlier operation of the setup (and their tools). So do
-    // holes, wrapped operations and turning with a Z range on a lathe, which work on the stock
-    // the earlier operations leave; other turning depends on the earlier holes
+    // holes, wrapped operations, finishing, grooving and turning with a Z range on a lathe, which
+    // work on the stock the earlier operations leave; other turning depends on the earlier holes
     // (latheStockBefore).
     const bool rest = restRequested(op);
     // Asked for what is shown as well: without a machine, generating is what refuses.
@@ -5396,8 +5579,9 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
                 break;
             }
             if (rest || isHoleOperation(op.type) || isWrapped(op.type) ||
-                isHoleOperation(other.type) || strategies::turnHasZRange(op.type, op.parameters) ||
-                op.type == "bar_pull" || other.type == "bar_pull") {
+                isHoleOperation(other.type) ||
+                strategies::turnWorksOnStockLeft(op.type, op.parameters) || op.type == "bar_pull" ||
+                other.type == "bar_pull") {
                 ops.push_back(other);
             }
         }
@@ -5630,6 +5814,25 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         const machine::Machine* m = findMachineFor(p, turned);
         h.update(fmt::format("spindle {} {:.6f}|", in.id.toString(),
                              m ? highestSpindleRpm(*m, turned) : 0.0));
+    }
+    // The coolants of the machines the earlier operations run on: a toolpath kept from before is
+    // refused once its machine lacks its coolant (checkCoolant), and its cut is then left out of
+    // the stock rest machining and the operations of a lathe work on.
+    if (rest || lathe) {
+        for (const Setup& in : subset.setups) {
+            const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
+            const machine::Machine* m = findMachineFor(p, own ? *own : in);
+            std::string coolants = m ? "" : "none";
+            if (m) {
+                for (const tooling::CoolantSet& option : m->coolantOptions()) {
+                    for (const tooling::Coolant c : option.members()) {
+                        coolants += fmt::format("{}+", tooling::toString(c));
+                    }
+                    coolants += ',';
+                }
+            }
+            h.update(fmt::format("coolants {} {}|", in.id.toString(), coolants));
+        }
     }
     // The setup's post is left out of the key (#316), but peck tapping is refused when it takes
     // no such cycle (requirePostCycle): whether the post takes each cycle a setup's operations

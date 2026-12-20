@@ -84,13 +84,22 @@ Picking works as on the other operations: **Select**, click in the view, then **
 ++esc++ ([Operations](../operations.md#geometry)). An open contour does not enclose an area. Its
 row reads *open, not a boundary* and it is left out.
 
-With any boundary but **None**, three more fields appear:
+Several contours, or a sketch with several profiles, stack. Each outermost loop bounds an area
+to machine, a loop inside it is a hole that is left alone, a loop inside that hole is an island
+that is machined again, and so on. Two contours side by side are two areas, and both are
+machined. Loops that touch or cross are refused, and the message says where.
+
+With any boundary but **None**, more fields appear:
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| **Machine** | **Inside the boundary** | **Inside the boundary** keeps the tool within it. **Outside the boundary** keeps the tool out of it and lets it go everywhere else. |
-| **Tool containment** | **Tool outside** | **Tool inside** keeps the whole tool on the machined side. **Tool centre on the boundary** puts its centre on the boundary. **Tool outside** lets its edge reach just past, so all of the boundary area gets cut. |
-| **Boundary offset** | 0 mm | Moves the boundary out (positive) or in (negative) before the tool containment is applied. |
+| **Use contact point** | Off | Holds the boundary where the tool touches the part instead of the tool itself. On a slope a ball or bull nose touches uphill of its centre, so the passes stop where the cut reaches the line. **Containment** is then hidden. 3D roughing and flat area finishing keep the tool's flat bottom inside the boundary. |
+| **Containment** | **Tool outside** | **Tool inside** keeps the whole tool inside the area: inside its outer loop and outside its holes. **Tool centred** keeps the tool's centre inside. **Tool outside** lets the tool's edge reach just past, so all of the area gets cut. |
+| **Boundary offset** | 0 mm | Moves the boundary out (positive) or in (negative) before the containment or the contact point is applied. A positive offset grows the area and shrinks its holes. |
+
+A project from before this change whose operation machined outside its boundary opens with a
+note about that operation. Machining outside a boundary is no longer offered, so that operation
+does not generate until you choose its **Containment**.
 
 With **Selected faces**, contour, waterline and steep and shallow finishing also cut only between
 the highest and lowest points of those faces, unless the **Top** and **Bottom** heights on the

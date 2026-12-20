@@ -32,8 +32,8 @@ fixtures (`Project::validate`, `resolveStock` refuses it).
   of the mesh's points and their highest and lowest Z in the WCS (`stockInWcs`). A 4th-axis
   setup's stock radius is the mesh's largest radius about WCS X.
 - Lathe setups turn the model about the spindle axis: its exact axial profile when it is the same
-  all round (`cad::turnsAboutZ`), otherwise the union of its sections through the axis
-  (`cad::axialEnvelope`), with a warning.
+  all round (`cad::turnsAboutZ`), otherwise its silhouette about the axis (`cad::axialEnvelope`,
+  DL-0128), with a warning.
 - **In-process stock carries on.** A later setup with *From earlier setup* resolves to its source's
   stock, here the model, and then carries what the earlier setups cut, exactly as after a box
   (`carryEarlierSetups`, `resampleStock`). Nothing new is needed beyond the mesh.
@@ -102,8 +102,8 @@ taken as 0.
 
 - The stock mesh is made each time the stock is needed (no cache); large castings cost some time
   per simulation.
-- A lathe stock model that is not round is approximated from below by its sections through the
-  axis (warned).
+- A lathe stock model that is not round turns to its silhouette about the axis (DL-0128; it was
+  approximated from below by its sections through the axis until #386), with a warning.
 - Project files are version 2 (`schemas/project.v2.schema.json`; version 1 files open
   unchanged): a build that read a model stock as something else would change the stock silently,
   so older builds refuse version 2 files instead. No existing project's toolpaths change.

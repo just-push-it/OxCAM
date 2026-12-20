@@ -5,6 +5,7 @@
 
 #include "ocam/document/Folders.hpp"
 #include "ocam/document/Formulas.hpp"
+#include "ocam/document/Generate.hpp"
 #include "ocam/document/Inspection.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/PostSetup.hpp"
@@ -1322,6 +1323,67 @@ void adoptLiveTool(Project& p, std::vector<std::string>* notes) {
     }
 }
 
+// 3D roughing feeds its links at depth at its cutting preset's Link feed (#331), which tool
+// libraries before version 7 (0.4.0) did not have: it reads as 0, and generating refuses a
+// toolpath that links at depth. Each 3D roughing operation it leaves at 0 is said once, at open
+// (#412), not after the wait for generating; nothing is set.
+void noteZeroLinkFeeds(const Project& p, std::vector<std::string>* notes) {
+    for (const Setup& s : p.setups) {
+        for (const Operation& op : s.operations) {
+            const tooling::Tool* tool =
+                op.type == "zlevel_rough" && op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+            const tooling::CuttingPreset* preset =
+                tool && op.presetId ? tool->findPreset(*op.presetId) : nullptr;
+            if (!preset || op.presetOverrides.appliedTo(*preset).linkFeed > 0.0) {
+                continue;
+            }
+            notes->push_back(fmt::format(
+                "Operation '{}' (setup '{}') runs its links at depth at the Link feed, which "
+                "earlier versions did not have: that of the cutting preset '{}' of T{} is 0. Set "
+                "it in the preset or in the operation's speeds and feeds; until then a toolpath "
+                "that links at depth is refused.",
+                op.name, s.name, preset->name, tool->number));
+        }
+    }
+}
+
+// A 3D operation's machining boundary had a side, "boundary_side" (DL-0103): the tool kept
+// inside the boundary, or outside it. Outside is no longer offered (#373). An operation that
+// machined inside keeps its containment as it was. One that machined outside would cut
+// elsewhere now, so its containment is left to choose (kNoContainment), with a note: it refuses
+// to generate until one is chosen.
+void adoptBoundarySides(Project& p, std::vector<std::string>* notes) {
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            if (!op.parameters.is_object()) {
+                continue;
+            }
+            const auto it = op.parameters.find("boundary_side");
+            if (it == op.parameters.end()) {
+                continue;
+            }
+            const bool outside = it->is_string() && it->get<std::string>() == "outside";
+            op.parameters.erase(it);
+            // A boundary that is not a kind (null in a hand-edited file) bounds nothing, as none.
+            const auto boundary = op.parameters.find(std::string(strategies::kBoundaryKey));
+            const std::string kind = boundary != op.parameters.end() && boundary->is_string()
+                                         ? boundary->get<std::string>()
+                                         : std::string("none");
+            // Selected faces with none selected, and none, bounded nothing either way.
+            if (!outside || kind == "none" || (kind == "faces" && op.geometry.empty())) {
+                continue;
+            }
+            op.parameters[std::string(strategies::kBoundaryToolKey)] = kNoContainment;
+            if (notes) {
+                notes->push_back(fmt::format(
+                    "Operation '{}' (setup '{}') machined outside its machining boundary, which is "
+                    "no longer offered. Choose its Containment before generating it.",
+                    op.name, s.name));
+            }
+        }
+    }
+}
+
 // The front clearing (`zlevel_fronts`) and medial-axis (`zlevel_medial`) roughing types were
 // trials beside `zlevel_rough`; the medial-axis method is `zlevel_rough` now (DL-0031). Their
 // operations become `zlevel_rough`, and the traced clearing's "clearing" choice (an
@@ -1719,6 +1781,15 @@ Json toJson(const Project& project) {
 }
 
 Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::string>* notes) {
+    // Saved before presets had a Link feed (tool library version 7, #331): noteZeroLinkFeeds.
+    // (A version that is not a number is left to the upgrade and the schema to refuse.)
+    bool beforeLinkFeed = false;
+    if (doc.is_object() && doc.contains("tools") && doc.at("tools").is_object()) {
+        const Json& tools = doc.at("tools");
+        const auto version = tools.find("version");
+        beforeLinkFeed =
+            version == tools.end() || (version->is_number() && version->get<double>() < 7.0);
+    }
     projectFormat().upgrade(doc, sourceName);
     projectSchema().validate(doc, sourceName);
     try {
@@ -1823,6 +1894,10 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         adoptOutlineSides(p);
         adoptBackBoreMethods(p);
         adoptLiveTool(p, notes);
+        if (beforeLinkFeed && notes) {
+            noteZeroLinkFeeds(p, notes);
+        }
+        adoptBoundarySides(p, notes);
         keepLinkedWorkholdings(p);
         return p;
     } catch (const Json::exception& e) {

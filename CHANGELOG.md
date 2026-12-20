@@ -8,6 +8,56 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **A part that is not round turns to its whole silhouette** (#386). The turned profile of a
+  part with flats, lugs or a hex was the union of 9 sections through the spindle axis, so
+  anything standing out between them was turned away. It is now what the part sweeps as it turns
+- **A live tool goes from hole to hole round the part** (#388). On a lathe that turns the part by
+  C, the toolpath between face holes was drawn as a straight line across the part, and the
+  simulation reported it as a collision. It now goes round as C turns the part. The G-code is
+  the same
+- **A thread longer than its room warns** (#390). A turned thread that runs past the diameter
+  it is cut on, into a shoulder or the bottom of a bore, warns with the Z where it does, and the
+  simulation counts what it cuts there as a gouge
+- **Turning leaves the stock along a clear path** (#385). Finish turning ended each profile with
+  a rapid straight out, which could go through material. Inside a bore it went out through the
+  wall of a smaller hole behind it. Outside, past the part's back end, it went through the bar
+  left for parting off. A finished bore is now left along Z first. Outside, the tool feeds up the
+  face of the stock behind it until it is clear, then rapids. Roughing's profile pass ends the
+  same way. A finish pass over the whole profile, down a hole drilled past the bore, stops where
+  the bore's stock ends; with a Z range it runs to the range's Z back. The simulation now gives a
+  lathe rapid collision a depth: how deep the insert ran into material
+- **Roughing says what it cannot reach, and finishing says when it would rough** (#393).
+  Roughing warns, with the Z range and the thickness, where its tool cannot reach stock thicker
+  than its depth of cut, for example behind a collar. Finishing and grooving now work on the
+  stock the earlier operations left. Finishing warns where its pass would cut stock more than
+  1 mm thick
+- **Grooving starts each plunge at the stock** (#394). A plunge used to start at the bar's
+  diameter and feed through the air down to the turned part. It now starts just clear of the
+  stock the earlier operations left
+- **Avoid / trim refuses an operation it leaves nothing to cut** (#402, #403). A drill or tap
+  operation whose every hole was deeper than the tool reaches (its shank or holder would touch
+  the part) came out as rapids only, reported ok. Holes out of reach are still left out without a
+  word while others are drilled, but an operation left with nothing to cut, of any kind, is now
+  refused, saying why ("Avoid / trim left nothing to cut: the shank would touch the part"). A
+  contour beside a wall deeper than the tool reaches is no longer entered again on its lead-out
+  after the cut was left out: that piled thousands of ramp moves at one spot. Its levels the tool
+  reaches are cut as before
+- **A pocket on a floor that faces away from the tool is refused** (#404). A 2D pocket or plunge
+  rough whose floor looks away from the tool (a 4th-axis Tool orientation of the wrong sign, a
+  face looking down) was cut from the other side, through the part. Generation now refuses it
+  and names the Tool orientation that faces the floor
+- **Wrapped pockets with a stop generate in seconds again** (#411). With a Front or Back limit
+  that stops (as at the stock's end) and stock over the part, a wrapped pocket outlined the stop
+  and its straight walls with 64 points for every map cell, and its clearing took hours: a
+  groove all round a shaft never finished generating. The outlines keep a point or two a cell
+  now, within a thousandth of a millimetre of where they were
+- **3D roughing tries a start again after nearby cuts** (#381). In adaptive clearing, a place
+  to start a cut that found nothing to take was skipped for the rest of the level, even after
+  later cuts had cleared the material around it. Such a start is now tried again once a later
+  cut has taken material within two tool radii of it, in Climb, Conventional and Both. The
+  level can then take that material from there instead of with extra entries and links later.
+  The pass along the walls also comes in facing the way it goes on. Before, it could come in
+  sideways and turn sharply where it met the wall
 - **Lathe: toolpaths keep clear of the machine's own chuck** (#327). A lathe setup with no
   fixtures or workholding of its own holds the part in the machine's chuck. The simulation showed
   that chuck, but generation ignored it, so turning passes could run into it. Generation now keeps
@@ -27,6 +77,16 @@ the GitHub release takes its notes from it, so every release needs its section b
   would leave the machining boundary". Parallel passes run from edge to edge of their boundary,
   so inside one they now have no leads. A parallel pass also links to the next one along the
   surface only where the link stays inside the boundary
+- **Machining boundary: Use contact point** (#373). A new checkbox under the machining boundary
+  holds the boundary where the tool touches the part, not at the tool. On a slope a ball or bull
+  nose touches uphill of its centre, so parallel, waterline, 3D contour, pencil and steep and
+  shallow finishing now stop where the cut itself reaches the boundary. 3D roughing and flat area
+  finishing keep the tool's flat bottom inside. While it is on, Containment does not apply
+- **Machining boundaries stack** (#373). Several selected contours, or a sketch with several
+  profiles, now nest: each outermost loop is an area to machine, a loop inside it is a hole, and a
+  loop inside that hole is an island machined again. Separate contours are separate areas, and
+  both are machined. Before, a face's outline inside another loop, or loops on different models,
+  were merged into one area. Loops that touch or cross are refused, and the message says where
 - **3D roughing: Direction Both** (#337). Beside Climb and Conventional, 3D roughing's
   Direction has Both: the adaptive clearing runs a cut the other way where that saves a lift, so
   the tool lifts less. The pass along the walls still climbs. The 2D and wrapped pockets keep
@@ -40,6 +100,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   with their ramp feed as the link feed, and the sample library's presets have one. Tool library
   files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
   version 6 files open as before.
+- **A 0 Link feed is said at open and refused at once** (#412). Opening a project saved before
+  the Link feed existed lists, under "Check these operations", each 3D roughing operation whose
+  Link feed is 0. Generating one refuses at its first link at depth, not after computing the
+  whole toolpath, unless another feed at 0 comes first: that one is named once it is computed
 - **3D roughing generates much faster on parts with posts and holes** (#371). Each level's
   outline of the part carried a point every step of the sampling grid, and every area built from
   it took more, so a pocket with two posts and a hole took minutes. The outlines are now thinned
@@ -95,6 +159,22 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Lathe posts write no `Y0.` on a lathe without a Y axis (#387). The Fanuc, Haas, Centroid and
+  MASSO lathe posts wrote a Y word for a rounding error in Y. A real Y move on a machine without
+  a Y axis now stops the post with an error naming the machine.
+- A threading pass's retract out of its groove is no longer listed as a rapid collision (#389).
+- A lathe's bar behind the part is no longer counted as stock left on it, and a thread on a
+  milled lathe part no longer shows as a gouge along the whole bar (#391).
+- A new setup on a lathe puts its WCS origin on the spindle axis, at the part's front (#392).
+  A WCS off the axis is refused with what to change.
+- Turning inserts have formula variables (#395): `#tool_corner_radius` is the nose radius,
+  `#tool_pitch` a threading insert's pitch, and `#tool_width` a grooving or parting insert's
+  width.
+- **3D roughing no longer cuts into a post** (#370). On some parts a level's allowed tool
+  positions included the keep-out around a post, so the roughing helixed into the post and cut
+  most of it away, at any Largest engagement angle. The polygon library had nested that level's
+  outlines wrongly. OxCAM now checks the nesting against each outline's direction and rebuilds it
+  when they disagree
 - Help texts that no longer matched the app (#329). Avoid / trim collisions add no warning.
   Groove cuts in side-by-side plunges, with no pass along the walls and floor. A thread's
   Run-up of 0 is 3 leads. Facing goes down to its Bottom height, the top of the part by default,
@@ -102,6 +182,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   as Preferences > Toolbar now says. The Fusion tool import's unit note quotes the values it
   accepts. British spellings: the **Colours** tab, **Restore Built-in Colours** and **Centre
   drill**.
+- A pocket's rounded corners are no longer holes (#406). Hole recognition took the corner fillets
+  of a pocket for through holes of twice their radius: "Select all holes of the same size" picked
+  them with real holes of that size, and a drill on one went into the pocket's floor. A hole's
+  walls must now go at least half way round, so corners (and a part's rounded outside edges, as
+  bosses) are left out of the hole list; half holes, such as one at a part's edge, are still
+  holes. A corner picked in a drilling, tapping, boring or thread milling operation is still
+  machined, at its axis, as a blind hole whose bottom is the pocket's floor, to the operation's
+  Depth like any blind hole (Full diameter takes the drill's point below the floor)
 - A rotary axis can be continuous, and a limited one is checked (#328). The machine library's
   axes have a **Continuous** column for A, B and C. The built-in 4-axis A and 5-axis C tables
   are continuous, and machines saved with a rotary axis of ±9999° or wider open with it ticked
@@ -155,9 +243,23 @@ the GitHub release takes its notes from it, so every release needs its section b
   per revolution
 - A wrapped pocket or contour on a lathe generates anew when an earlier operation of its setup
   changes: it kept the toolpath it had cut from the stock as it was (#305)
+- A face mill, slot cutter or dovetail cutter added with a diameter (tool.add, toollib.add, or a
+  type changed in the tool library) has that cutting diameter, its neck, shank and body sized
+  from it: a face mill came out at five times the diameter given, a slot cutter three times and a
+  dovetail cutter twice (#407)
+- An operation with no tool is refused with "choose a tool for this operation" when one of its
+  speeds and feeds has a formula too: the formula was blamed, as a field the operation does not
+  have. The formula waits for a tool and is not listed as a problem (#408)
 
 ### UX Improvements
 
+- **Machining boundary: one Containment field** (#373). **Tool containment** is now
+  **Containment**, with **Tool inside**, **Tool centred** and **Tool outside**, and the
+  **Machine** field is gone: the tool always stays inside the boundary. A project whose operation
+  machined outside its boundary opens with a note naming the operation, which does not generate
+  until you choose its Containment. Operations that machined inside cut as before. An operation
+  default that machined outside its boundary loses the boundary, so new operations of that type
+  start with none, and OxCAM says which types once at startup (#409)
 - **Operation settings are easier to read** (#372). Operations with many settings now group them
   under headings on the Settings tab, such as Stock to leave, Levels, Clearing, Entry, Linking
   and Accuracy. Click a heading to fold its group. OxCAM remembers which groups are folded. On

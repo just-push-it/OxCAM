@@ -57,6 +57,7 @@ const char* const kProjects[] = {
     "vise_project.ocam",
     "holders_project.ocam",
     "live_project.ocam",
+    "flange_project.ocam",
     "millturn_project.ocam",
     "wrapped_project.ocam",
     "turret_project.ocam",
@@ -79,12 +80,14 @@ const char* const kNotPosted[] = {
     "problems_project.ocam",
 };
 
-/// Posts every setup of a fixture project with its machine's built-in post (or `with`, for the
-/// setups whose machine it is for) and back-plots the program onto the toolpaths; returns the
-/// posts used. `programs` receives the programs.
-std::set<std::string> comparePosts(const char* file, const post::PostScript* with = nullptr,
-                                   std::string* programs = nullptr) {
-    const Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / file);
+/// Posts every setup of a project with its machine's built-in post (or `with`, for the setups
+/// whose machine it is for, with the program options `options`) and back-plots the program onto
+/// the toolpaths, as `--verify` does at its default tolerance; returns the posts used.
+/// `programs` receives the programs.
+std::set<std::string> comparePosts(const Document& doc, const char* file,
+                                   const post::PostScript* with = nullptr,
+                                   std::string* programs = nullptr,
+                                   const Json& options = Json::object()) {
     std::set<std::string> posts;
     for (const Setup& setup : doc.project().setups) {
         CAPTURE(file, setup.name);
@@ -97,18 +100,20 @@ std::set<std::string> comparePosts(const char* file, const post::PostScript* wit
         const post::PostScript& script = with ? *with : defaultPostFor(machine);
         CancelToken cancel;
         NullProgress progress;
-        const PostOutput out = postSetup(doc, setup.id, machine, script, cancel, progress);
+        const PostOutput out =
+            postSetup(doc, setup.id, machine, script, cancel, progress, Json{{"program", options}});
         if (!out.ok()) {
             continue; // setups that cannot be posted
         }
         REQUIRE(script.manifest().verify);
         REQUIRE(out.backplot);
         const bool lathe = machine.isLathe();
-        post::BackplotOptions options = *out.backplot;
-        options.machine = &machine;
-        const post::BackplotResult plotted = post::backplot(out.gcode, options);
-        // 3 decimals: end points and arc centres within one and a half units.
-        CHECK(post::compareBackplot(out.toolpaths, plotted.path, 1.5e-3, nullptr, !lathe)
+        post::BackplotOptions reading = *out.backplot;
+        reading.machine = &machine;
+        const post::BackplotResult plotted = post::backplot(out.gcode, reading);
+        // End points and arc centres within one and a half units of the last decimal.
+        CHECK(post::compareBackplot(out.toolpaths, plotted.path,
+                                    post::defaultVerifyTolerance(plotted), nullptr, !lathe)
                   .value_or("") == "");
         posts.insert(script.manifest().id);
         if (programs) {
@@ -116,6 +121,13 @@ std::set<std::string> comparePosts(const char* file, const post::PostScript* wit
         }
     }
     return posts;
+}
+
+std::set<std::string> comparePosts(const char* file, const post::PostScript* with = nullptr,
+                                   std::string* programs = nullptr,
+                                   const Json& options = Json::object()) {
+    return comparePosts(Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / file), file, with,
+                        programs, options);
 }
 
 } // namespace
@@ -181,6 +193,71 @@ TEST_CASE("fixture posts: holes drilled, tapped and bored", "[document][post][bu
           std::set<std::string>{"haas-classic-mill"});
     CHECK(program.find("G84") != std::string::npos);
 }
+namespace {
+
+/// The hole plate with two copies of its Drill operation after it, with the cycles (and their
+/// parameters) `first` and `second`.
+Document holesWithCycles(const Json& first, const Json& second) {
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "holes_project.ocam");
+    ::ocam::test::edit(doc).modify("Two cycles", [&](Project& p) {
+        std::vector<Operation>& ops = p.setups.front().operations;
+        const auto drill =
+            std::ranges::find_if(ops, [](const Operation& op) { return op.name == "Drill"; });
+        REQUIRE(drill != ops.end());
+        std::vector<Operation> added;
+        for (const Json& params : {first, second}) {
+            Operation op = *drill;
+            op.id = Uuid::generate();
+            op.name = params.at("cycle").get<std::string>();
+            op.parameters = params;
+            added.push_back(op);
+        }
+        ops.insert(drill + 1, added.begin(), added.end());
+    });
+    return doc;
+}
+
+} // namespace
+
+TEST_CASE("fixture posts: a cycle after one with a dwell has none (#397)",
+          "[document][post][builtin][verify]") {
+    // A bore with dwell (G89 P), cancelled, then a peck (G83 without P).
+    const Document bored = holesWithCycles({{"cycle", "bore_dwell"}, {"dwell", 0.3}},
+                                           {{"cycle", "peck"}, {"peck_depth", 3.0}});
+    for (const char* id : {"fanuc-generic-mill", "fanuc-generic-mill-4axis"}) {
+        std::string program;
+        CHECK(comparePosts(bored, "holes, bore dwell then peck", &post::builtinPost(id),
+                           &program) == std::set<std::string>{id});
+        const auto g89 = program.find(" G89 ");
+        REQUIRE(g89 != std::string::npos);
+        CHECK(program.find(" P300 ", g89) != std::string::npos);
+        CHECK(program.find(" G83 ", g89) != std::string::npos);
+    }
+    // A drill with dwell (G82 P), cancelled, then a chip break (G73 without P).
+    const Document dwelled = holesWithCycles({{"cycle", "dwell"}, {"dwell", 0.5}},
+                                             {{"cycle", "chip_break"}, {"peck_depth", 2.0}});
+    std::string program;
+    CHECK(comparePosts(dwelled, "holes, dwell then chip break",
+                       &post::builtinPost("fanuc-generic-mill-4axis"),
+                       &program) == std::set<std::string>{"fanuc-generic-mill-4axis"});
+    const auto g82 = program.find(" G82 ");
+    REQUIRE(g82 != std::string::npos);
+    CHECK(program.find(" G73 ", g82) != std::string::npos);
+}
+
+TEST_CASE("fixture posts: inch programs verify at their last decimal (#399)",
+          "[document][post][builtin][verify]") {
+    const Json inch = {{"units", "inch"}};
+    std::string program;
+    CHECK(comparePosts("holes_project.ocam", &post::builtinPost("haas-classic-mill"), &program,
+                       inch) == std::set<std::string>{"haas-classic-mill"});
+    CHECK(program.find("G20") != std::string::npos);
+    program.clear();
+    CHECK(comparePosts("boss_thread_project.ocam", &post::builtinPost("centroid-cnc12-mill"),
+                       &program, inch) == std::set<std::string>{"centroid-cnc12-mill"});
+    CHECK(program.find("G20") != std::string::npos);
+}
+
 TEST_CASE("fixture posts: sample", "[document][post][builtin]") {
     CHECK(comparePosts("sample_project.ocam") == std::set<std::string>{"fanuc-generic-mill"});
 }
@@ -192,6 +269,8 @@ TEST_CASE("fixture posts: shaft", "[document][post][builtin]") {
     CHECK(comparePosts("millturn_project.ocam", &post::builtinPost("haas-lathe")) ==
           std::set<std::string>{"haas-lathe"});
     CHECK(comparePosts("live_project.ocam", &post::builtinPost("haas-lathe")) ==
+          std::set<std::string>{"haas-lathe"});
+    CHECK(comparePosts("flange_project.ocam", &post::builtinPost("haas-lathe")) ==
           std::set<std::string>{"haas-lathe"});
     CHECK(comparePosts("wrapped_project.ocam", &post::builtinPost("haas-lathe")) ==
           std::set<std::string>{"haas-lathe"});
@@ -380,15 +459,18 @@ struct MassoPosted {
 };
 
 /// Posts the setups of a fixture project that the MASSO post is for (all their operations, or
-/// all but those named in `skip`) and back-plots each program.
+/// all but those named in `skip`) and back-plots each program, on the setup's machine or
+/// `machineGiven`.
 MassoPosted massoPost(const char* file, const char* postId,
-                      const std::vector<std::string>& skip = {}) {
+                      const std::vector<std::string>& skip = {},
+                      const machine::Machine* machineGiven = nullptr) {
     const Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / file);
     const post::PostScript& script = post::builtinPost(postId);
     MassoPosted result;
     for (const Setup& setup : doc.project().setups) {
         CAPTURE(file, setup.name);
-        const machine::Machine& machine = machineFor(doc.project(), setup);
+        const machine::Machine machine =
+            machineGiven ? *machineGiven : machineFor(doc.project(), setup);
         if (std::ranges::find(script.manifest().machines,
                               std::string(machine::toString(machine.kinematics))) ==
             script.manifest().machines.end()) {
@@ -419,7 +501,8 @@ MassoPosted massoPost(const char* file, const char* postId,
         post::BackplotOptions options = *out.backplot;
         options.machine = &machine;
         const post::BackplotResult plotted = post::backplot(out.gcode, options);
-        CHECK(post::compareBackplot(out.toolpaths, plotted.path, 1.5e-3, nullptr, !lathe)
+        CHECK(post::compareBackplot(out.toolpaths, plotted.path,
+                                    post::defaultVerifyTolerance(plotted), nullptr, !lathe)
                   .value_or("") == "");
         result.programs += out.gcode;
         ++result.posted;
@@ -464,6 +547,36 @@ TEST_CASE("MASSO G3 mill post: rotary (4-axis)", "[document][post][builtin][mass
     CHECK(out.programs.find("G93") != std::string::npos);
     CHECK(out.programs.find(" A") != std::string::npos);
     CHECK_FALSE(hasCWord(out.programs));
+}
+TEST_CASE("MASSO G3 mill post: 5-axis trunnions, C written as B or A (#398)",
+          "[document][post][builtin][masso][verify]") {
+    // A/C trunnions: C goes out as B, and is read back as C.
+    for (const char* file :
+         {"plate32_project.ocam", "plate32_machine_project.ocam", "swarf_project.ocam"}) {
+        const MassoPosted out = massoPost(file, "masso-g3-mill");
+        CAPTURE(file, out.errors);
+        CHECK(out.errors.empty());
+        CHECK(out.posted > 0);
+        CHECK_FALSE(hasCWord(out.programs));
+        CHECK(out.programs.find(" B") != std::string::npos);
+    }
+    // A B/C trunnion: C goes out as A.
+    const Document doc =
+        Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "plate32_project.ocam");
+    machine::Machine bc = machineFor(doc.project(), doc.project().setups.front());
+    REQUIRE(bc.kinematics == machine::Kinematics::Mill5TableAC);
+    bc.kinematics = machine::Kinematics::Mill5TableBC;
+    for (machine::Axis& axis : bc.axes) {
+        if (axis.name == "A") {
+            axis.name = "B";
+        }
+    }
+    const MassoPosted out = massoPost("plate32_project.ocam", "masso-g3-mill", {}, &bc);
+    CAPTURE(out.errors);
+    CHECK(out.errors.empty());
+    CHECK(out.posted > 0);
+    CHECK_FALSE(hasCWord(out.programs));
+    CHECK(out.programs.find(" A") != std::string::npos);
 }
 TEST_CASE("MASSO G3 mill post: no tapping or boring cycle", "[document][post][builtin][masso]") {
     // MASSO documents G73, G81, G82 and G83 only: the tapped hole is refused.

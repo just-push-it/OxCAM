@@ -19,6 +19,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ocam::strategies {
@@ -159,10 +160,22 @@ struct AvoidanceResult {
 ///    `reEntry` (a plunge only with a plunge entry or into air). Where the entry does not fit,
 ///    the cut is left out up to the next rapid, or the next place it comes free again;
 ///  - rapids that would come too close go up, across and down over the obstacle instead;
-///  - drilling cycles whose hole the tool cannot reach are left out.
+///  - drilling cycles whose hole the tool cannot reach are left out;
+///  - a lead-out whose cut was left out is left out too: nothing is entered again to lead off
+///    a cut that is not there (#403).
 /// Adds no warnings: under Avoid / trim, what it changes is what was asked for. Throws
 /// Error(InvalidArgument) for multi-axis toolpaths and OperationCancelled when cancelled.
 AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& field,
                                const AvoidanceParams& params, CancelToken& cancel);
+
+/// Whether `path` cuts: a feed move at the cutting feed (FeedClass::Cut) of some length, or a
+/// drilling cycle. Entries, leads and links alone cut nothing the operation is for.
+bool cutsMaterial(const toolpath::Toolpath& path);
+
+/// Why Avoid / trim must refuse a toolpath it trimmed, or empty: `emptied` when the toolpath
+/// cut before the trim and cuts nothing after it (cutsMaterial): every hole left out, every cut
+/// trimmed (#402, #403, ADR-0013). Some left out is what Avoid / trim is for and says nothing.
+/// `obstacle` names what the field holds ("the part", "the workholding").
+std::string trimRefusal(const AvoidanceResult& result, bool emptied, std::string_view obstacle);
 
 } // namespace ocam::strategies

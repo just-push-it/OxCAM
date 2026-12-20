@@ -13,6 +13,8 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QTimer>
+#include <string>
+#include <vector>
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
@@ -26,10 +28,11 @@ int main(int argc, char** argv) {
                                  QStringLiteral("Project (.ocam) or STEP file."));
     parser.process(app);
 
-    ocam::gui::configureApplication(app);
+    const std::vector<std::string> droppedBoundaries = ocam::gui::configureApplication(app);
 
     ocam::gui::MainWindow window;
     window.show();
+    window.showDroppedBoundaryDefaults(droppedBoundaries);
     // Not in oxcam-gui-test: its checks never go on the network.
     window.checkForUpdatesIfDue();
     const QStringList files = parser.positionalArguments();

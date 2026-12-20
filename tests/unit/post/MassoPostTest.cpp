@@ -103,7 +103,11 @@ TEST_CASE("the MASSO posts are built in and declare the control", "[post][builti
     CHECK_FALSE(mill.tcp); // no tool centre point control: machine positions
     CHECK(mill.machines ==
           std::vector<std::string>{"mill3", "mill4_a", "mill5_table_ac", "mill5_table_bc"});
-    CHECK(mill.verify == builtinPost("fanuc-generic-mill").manifest().verify);
+    // The Fanuc-style mill's codes, with a trunnion's C read from the letter it is written as.
+    REQUIRE(mill.verify);
+    CHECK(mill.verify->codes == builtinPost("fanuc-generic-mill").manifest().verify->codes);
+    CHECK(mill.verify->axes.at("mill5_table_ac").at('B') == 'C');
+    CHECK(mill.verify->axes.at("mill5_table_bc").at('A') == 'C');
     // G81, G82 and G83 only.
     CHECK(lowerOptionsFor(mill).cycleTypes == std::vector{toolpath::CycleType::Drill,
                                                           toolpath::CycleType::Dwell,

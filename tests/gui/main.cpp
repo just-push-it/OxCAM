@@ -8,6 +8,8 @@
 //   --smoke-test <file>             open the file, render, and exit (0 on success)
 //   --screenshot <png>              with --smoke-test: save the 3D view
 //   --screenshot-window <png>       with --smoke-test: save the whole window (docks included)
+//   --screenshot-open-notes <png>   with --smoke-test: save the "Check these operations" box the
+//                                   file opened with (fails without one)
 //   --screenshot-tools <png> <lib>  save the tool library dialog showing <lib>, then exit
 //   --screenshot-sim <png>          with --smoke-test: simulate the first setup, save the 3D view
 //   --sim-last-setup                with --screenshot-sim: simulate the last setup instead
@@ -71,6 +73,10 @@
 //   --check-unit-fields             type values with units into fields: other units of the same
 //                                   quantity convert, others are refused, focus selects the
 //                                   number; then exit (UnitFieldsCheck)
+//   --check-operation-defaults      saved operation defaults of an earlier version with the
+//                                   machining boundary's side (#409); needs --settings-dir; with
+//                                   --screenshot, saves the window's message; then exit
+//                                   (OperationDefaultsCheck)
 //   --check-formula-fields          drive a field with a formula: focused it shows the formula,
 //                                   left the value; a formula or a number typed, '#' lists the
 //                                   variables; then exit (FormulaFieldsCheck)
@@ -464,6 +470,7 @@
 #include "OcctView.hpp"
 #include "OpenCamSettings.hpp"
 #include "OperationDefaults.hpp"
+#include "OperationDefaultsCheck.hpp"
 #include "OrbitCheck.hpp"
 #include "PickExitCheck.hpp"
 #include "PostCopyCheck.hpp"
@@ -7317,6 +7324,12 @@ int main(int argc, char** argv) {
     parser.addOption(smokeTest);
     parser.addOption(screenshot);
     parser.addOption(screenshotWindow);
+    const QCommandLineOption screenshotOpenNotes(
+        QStringLiteral("screenshot-open-notes"),
+        QStringLiteral("With --smoke-test, save the \"Check these operations\" box the file "
+                       "opened with to <file>; fail without one."),
+        QStringLiteral("file"));
+    parser.addOption(screenshotOpenNotes);
     const QCommandLineOption screenshotPost(
         QStringLiteral("screenshot-post"),
         QStringLiteral(
@@ -8452,6 +8465,11 @@ int main(int argc, char** argv) {
         QStringLiteral("check-unit-fields"),
         QStringLiteral("Type values with units into fields, check how they read, then exit"));
     parser.addOption(checkUnitFields);
+    const QCommandLineOption checkOperationDefaultsOption(
+        QStringLiteral("check-operation-defaults"),
+        QStringLiteral("Migrate operation defaults an earlier version saved, check them, then exit "
+                       "(needs --settings-dir)"));
+    parser.addOption(checkOperationDefaultsOption);
     const QCommandLineOption checkFormulaFields(
         QStringLiteral("check-formula-fields"),
         QStringLiteral("Type formulas and numbers into a field with a formula, check what it "
@@ -8525,6 +8543,13 @@ int main(int argc, char** argv) {
     }
     if (parser.isSet(checkToolFolders)) {
         return ocam::gui::checkToolFolders(parser.value(checkToolFolders), files);
+    }
+    if (parser.isSet(checkOperationDefaultsOption)) {
+        if (!parser.isSet(settingsDir)) {
+            std::fprintf(stderr, "--check-operation-defaults needs --settings-dir\n");
+            return 2;
+        }
+        return ocam::gui::checkOperationDefaults(parser.value(screenshot));
     }
     if (parser.isSet(checkUnitFields)) {
         return ocam::gui::checkUnitFields();
@@ -9886,6 +9911,21 @@ int main(int argc, char** argv) {
                 QApplication::exit(3);
                 return;
             }
+            if (parser.isSet(screenshotOpenNotes)) {
+                auto* notes = window.findChild<QMessageBox*>(QStringLiteral("openNotes"));
+                if (!notes) {
+                    std::fprintf(stderr, "no open notes box\n");
+                    QApplication::exit(12);
+                    return;
+                }
+                QApplication::processEvents();
+                if (!notes->grab().save(parser.value(screenshotOpenNotes))) {
+                    std::fprintf(stderr, "could not save the open notes box to %s\n",
+                                 qPrintable(parser.value(screenshotOpenNotes)));
+                    QApplication::exit(12);
+                    return;
+                }
+            }
             // Wait for background toolpath generation, let the window paint, then capture.
             auto* poll = new QTimer(&app);
             QObject::connect(poll, &QTimer::timeout, &app, [&, poll] {
@@ -10300,18 +10340,29 @@ int main(int argc, char** argv) {
                     QApplication::exit(2);
                     return;
                 }
-                if (parser.isSet(setFlag)) {
-                    // As clicking it: through the check box's own signals.
+                // As clicking it: through the check box's own signals. A box that shows only
+                // once the --set-choice is made (Use contact point under a boundary) is set
+                // after it.
+                bool flagLater = false;
+                const auto setTheFlag = [&](bool last) {
                     const QStringList kv = parser.value(setFlag).split(QLatin1Char('='));
                     auto* check =
                         window.findChild<QCheckBox*>(QStringLiteral("param_") + kv.value(0));
                     if (!check) {
+                        if (!last && parser.isSet(setChoice)) {
+                            flagLater = true;
+                            return true;
+                        }
                         std::fprintf(stderr, "no box %s\n", qPrintable(parser.value(setFlag)));
                         QApplication::exit(2);
-                        return;
+                        return false;
                     }
                     check->setChecked(kv.value(1) == QStringLiteral("on"));
                     QApplication::processEvents();
+                    return true;
+                };
+                if (parser.isSet(setFlag) && !setTheFlag(false)) {
+                    return;
                 }
                 if (parser.isSet(setChoice)) {
                     // As choosing it from the list: through the combo box's own signals.
@@ -10332,6 +10383,9 @@ int main(int argc, char** argv) {
                     }
                     combo->setCurrentIndex(at);
                     QApplication::processEvents();
+                }
+                if (flagLater && !setTheFlag(true)) {
+                    return;
                 }
                 if (parser.isSet(screenshotTooltip)) {
                     // --run-command first, as for the other screenshots.

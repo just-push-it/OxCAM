@@ -503,6 +503,48 @@ TEST_CASE("Z-level roughing of a large open area stays down between passes",
     }
 }
 
+TEST_CASE("Z-level roughing at a link feed of 0 stops at its first link at depth (#412)",
+          "[strategies][clearing][links]") {
+    // An open area as in the test above, smaller, in four levels: each links at depth.
+    Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    ZLevelRoughParams p;
+    p.stepDown = 2.5;
+    p.stockToLeaveXY = 0.5;
+    p.stockToLeaveZ = 0.0;
+    p.flatAreaLevels = false;
+    p.maxStayDown = 20.0;
+    const auto boss =
+        heightMesh([](double x, double y) { return x * x + y * y <= 36.0 ? 10.0 : 0.0; }, -25, 25,
+                   -25, 25, 200, -1);
+    const geom2d::Regions stock = box(-20, -20, 20, 20);
+    struct Levels final : ProgressSink {
+        int done = 0; // levels (areas of a level) cut
+        void report(double, std::string_view) override { ++done; }
+    };
+    Levels levels;
+    const auto rough = [&] {
+        levels.done = 0;
+        return zLevelRough(boss, stock, 10.0, 0.0, p,
+                           Context{h.tool, h.feeds, h.heights, 0.002, h.cancel, levels});
+    };
+    const auto tp = rough();
+    const int all = levels.done;
+    REQUIRE(all >= 4);
+    REQUIRE(std::any_of(tp.moves.begin(), tp.moves.end(), [](const toolpath::Move& m) {
+        return m.feedClass == FeedClass::Link && m.feedRate > 0.0;
+    }));
+    // At 0 it is refused as ZeroLinkFeed, which generating names the preset for, as soon as a
+    // level has linked: the levels after it are not computed.
+    h.feeds.link = 0.0;
+    CHECK_THROWS_AS(rough(), ZeroLinkFeed);
+    CHECK(levels.done < all - 1);
+    // Another feed at 0 comes first (a link joins cuts): that one is for generating to name, and
+    // the roughing is not stopped.
+    h.feeds.cut = h.feeds.plunge = h.feeds.ramp = h.feeds.lead = 0.0;
+    CHECK_NOTHROW(rough());
+    CHECK(levels.done == all);
+}
+
 TEST_CASE("Z-level roughing takes the stock over a face at one fine level, from the air",
           "[strategies][clearing]") {
     // A low round boss (top at 4) in a wide stock, one step-down level at the bottom and fine

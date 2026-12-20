@@ -592,6 +592,51 @@ TopoDS_Shape slotPlate() {
         s, zCylinder(kSlotHole[0], kSlotHole[1], kHoleDiameter, -kOvershoot, kFloor + kOvershoot));
 }
 
+// Rounds the edges of `shape` parallel to Z.
+TopoDS_Shape roundVerticalEdges(const TopoDS_Shape& shape, double radius) {
+    BRepFilletAPI_MakeFillet fillet(shape);
+    for (TopExp_Explorer ex(shape, TopAbs_EDGE); ex.More(); ex.Next()) {
+        const TopoDS_Edge& edge = TopoDS::Edge(ex.Current());
+        TopExp_Explorer vx(edge, TopAbs_VERTEX);
+        const gp_Pnt a = BRep_Tool::Pnt(TopoDS::Vertex(vx.Current()));
+        vx.Next();
+        const gp_Pnt b = BRep_Tool::Pnt(TopoDS::Vertex(vx.Current()));
+        if (std::abs(a.X() - b.X()) < 1e-9 && std::abs(a.Y() - b.Y()) < 1e-9) {
+            fillet.Add(radius, edge);
+        }
+    }
+    return fillet.Shape();
+}
+
+TopoDS_Shape cornerHoles() {
+    using namespace corner_holes;
+    TopoDS_Shape s =
+        roundVerticalEdges(box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kHeight)), kOutsideRadius);
+    s = cut(s, roundVerticalEdges(box(Vec3(kPocketX, kPocketY, kHeight - kPocketDepth),
+                                      Vec3(kPocketX + kPocketLength, kPocketY + kPocketWidth,
+                                           kHeight + kOvershoot)),
+                                  kCornerRadius));
+    s = cut(s, zCylinder(kBlind[0], kBlind[1], kBlindDiameter, kHeight - kBlindDepth,
+                         kHeight + kOvershoot));
+    // Two half cylinders cut one after the other: the wall stays two faces, as in many STEP files.
+    for (const double side : {1.0, -1.0}) {
+        const gp_Ax2 at(gp_Pnt(kSplit[0], kSplit[1], -kOvershoot), gp_Dir(0, 0, 1),
+                        gp_Dir(side, 0, 0));
+        s = cut(s, BRepPrimAPI_MakeCylinder(at, kSplitDiameter / 2, kHeight + 2 * kOvershoot,
+                                            std::numbers::pi)
+                       .Shape());
+    }
+    return cut(s, zCylinder(kHalf[0], kHalf[1], kHalfDiameter, -kOvershoot, kHeight + kOvershoot));
+}
+
+TopoDS_Shape notchBlock() {
+    using namespace notch_block;
+    TopoDS_Shape s = box(Vec3(0, 0, 0), Vec3(kSize, kSize, kHeight));
+    s = cut(s, zCylinder(0, 0, 2 * kRadius, -kOvershoot, kNotchDepth));
+    return cut(s,
+               zCylinder(kSize, kSize, 2 * kRadius, kHeight - kNotchDepth, kHeight + kOvershoot));
+}
+
 TopoDS_Shape bossPlate() {
     using namespace boss_plate;
     TopoDS_Shape s = BRepPrimAPI_MakeBox(kSize, kSize, kThickness).Shape();
@@ -774,6 +819,23 @@ TopoDS_Shape livePart() {
     return part;
 }
 
+TopoDS_Shape flangePart() {
+    using namespace flange;
+    TopoDS_Shape part = fuse(zCylinder(0, 0, kFlangeDiameter, 0, kFlangeLength),
+                             zCylinder(0, 0, kBodyDiameter, kFlangeLength, kLength));
+    for (int k = 0; k < kBolts; ++k) {
+        const double a = 2.0 * std::numbers::pi * k / kBolts;
+        part = cut(part, zCylinder(kBoltCircleRadius * std::cos(a), kBoltCircleRadius * std::sin(a),
+                                   kBoltDiameter, kFlangeLength - kBoltDepth, kFlangeLength + 1.0));
+    }
+    const double a = kCrossAngle * std::numbers::pi / 180.0;
+    const gp_Dir along(std::cos(a), std::sin(a), 0.0);
+    const gp_Pnt from(-kFlangeDiameter * std::cos(a), -kFlangeDiameter * std::sin(a), kCrossZ);
+    return cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2(from, along), kCrossDiameter / 2,
+                                              2.0 * kFlangeDiameter)
+                         .Shape());
+}
+
 TopoDS_Shape millturnPart() {
     using namespace millturn;
     TopoDS_Shape part = zCylinder(0, 0, kDiameter, 0, kLength);
@@ -875,11 +937,14 @@ int main(int argc, char** argv) {
         write(holePlate(), "hole_plate.step");
         write(holeLevels(), "hole_levels.step");
         write(bossPlate(), "boss_plate.step");
+        write(cornerHoles(), "corner_holes.step");
+        write(notchBlock(), "notch_block.step");
         write(slotPlate(), "slot_plate.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");
         write(boredPart(), "bored.step");
         write(livePart(), "live.step");
+        write(flangePart(), "flange.step");
         write(millturnPart(), "millturn.step");
         write(studBar(), "stud_bar.step");
         write(wrappedPart(), "wrapped.step");
@@ -1686,6 +1751,69 @@ int main(int argc, char** argv) {
         });
         saveFixture(liveLathe, out / "live_project.ocam");
         std::printf("wrote %s\n", (out / "live_project.ocam").string().c_str());
+
+        // A flange with a body in front, its holes drilled by live tools on a lathe without Y.
+        document::Document flangeLathe;
+        const Uuid flangeModel =
+            ::ocam::test::edit(flangeLathe).importModel(out / "flange.step", cancel, progress);
+        const Uuid flangeSetup = ::ocam::test::edit(flangeLathe).addSetup(flangeModel);
+        ::ocam::test::edit(flangeLathe).modify("Add the operations", [&](document::Project& p) {
+            p.name = "flange";
+            document::Setup& s = *p.findSetup(flangeSetup);
+            s.name = "Lathe";
+            s.machine = "generic-lathe-live";
+            s.post = document::PostChoice{"haas-lathe", false};
+            s.originFrom.reset();
+            s.wcs.origin = Vec3(0, 0, flange::kLength); // the body's front
+            s.wcs.zAxis = Vec3::UnitZ();
+            s.wcs.xAxis = Vec3::UnitX();
+            s.stock.kind = document::StockKind::Box;
+            s.stock.size = document::StockSize::OffsetFromPart;
+            s.stock.offsetSide = 1.0;
+            s.stock.offsetTop = 1.0;
+            s.stock.offsetBottom = 0.0;
+            tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
+            turn.name = "CNMG 120404";
+            turn.insert.noseRadius = 0.4;
+            const auto makeDrill = [](int number, double diameter, double length) {
+                tooling::Tool drill = tooling::makeDefaultTool(tooling::ToolType::Drill, number);
+                drill.name = "Drill " + std::to_string(diameter);
+                drill.mill.diameter = diameter;
+                drill.mill.shankDiameter = diameter;
+                drill.mill.fluteLength = length;
+                drill.mill.overallLength = length + 40.0;
+                drill.presets = {tooling::defaultPreset(drill)};
+                drill.live = true;
+                return drill;
+            };
+            const tooling::Tool bolt = makeDrill(2, flange::kBoltDiameter, 40.0);
+            const tooling::Tool cross = makeDrill(3, flange::kCrossDiameter, 85.0);
+            auto op = [&](const char* name, const char* type, const tooling::Tool& tool,
+                          std::optional<document::ToolOrientation> orientation = {},
+                          document::PresetOverrides overrides = {}) {
+                document::Operation o;
+                o.name = name;
+                o.type = type;
+                o.toolId = tool.id;
+                o.presetId = tool.presets.front().id;
+                o.parameters = Json::object();
+                o.presetOverrides = overrides;
+                o.orientation = orientation;
+                o.heights = document::defaultHeights(o);
+                s.operations.push_back(o);
+            };
+            // Across the flange: the tool along the hole, kCrossAngle from the WCS's +X.
+            const double a = flange::kCrossAngle * std::numbers::pi / 180.0;
+            document::ToolOrientation across;
+            across.zAxis = Vec3(std::cos(a), std::sin(a), 0.0);
+            across.xAxis = Vec3::UnitZ();
+            op("Rough", "turn_rough", turn, {}, stepDown(3.0));
+            op("Bolt circle", "drill", bolt);
+            op("Cross hole", "drill", cross, across);
+            p.tools.tools = {turn, bolt, cross};
+        });
+        saveFixture(flangeLathe, out / "flange_project.ocam");
+        std::printf("wrote %s\n", (out / "flange_project.ocam").string().c_str());
 
         // A bar turned and then milled by live tools, on a lathe with live tooling and Y.
         document::Document millTurn;

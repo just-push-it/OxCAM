@@ -45,7 +45,7 @@
 //     move and none on G00 [G: G93]: rapids stay G00, and arcs and cycles go back to G94 first.
 
 import { out, word, error } from "oxcam:post";
-import { FanucMill, coolantsOf, millVerify } from "oxcam:fanuc";
+import { FanucMill, coolantsOf, millVerify, verifyDialect } from "oxcam:fanuc";
 
 export const manifest = {
   id: "masso-g3-mill",
@@ -58,7 +58,10 @@ export const manifest = {
   // G81, G82 and G83 [G]; the rest is moves (chip breaking, boring) or refused (tapping).
   cycles: ["drill", "dwell", "peck"],
   multiAxis: "machine",
-  verify: millVerify,
+  // A trunnion's C axis is written as the letter the machine does not use (programBegin).
+  verify: verifyDialect(millVerify, {
+    axes: { mill5_table_ac: { B: "C" }, mill5_table_bc: { A: "C" } },
+  }),
   workOffsets: [
     { from: 1, to: 6, code: "G{}", start: 54, name: "Standard" },
     { from: 7, to: 106, code: "G54.1 P{}", start: 1, name: "Extended" },
@@ -276,7 +279,7 @@ export default class MassoMill extends FanucMill {
   }
 
   programEnd(program) {
-    this.feedPerMinute(); // the next program does not start in G93
+    this.leaveInverseTime(); // the next program does not start in G93
     this.flushPending();
     this.coolant({ coolants: [] });
     if (this.opt("unwindRotary") && program.machine?.kinematics !== "mill3") {
@@ -398,15 +401,6 @@ export default class MassoMill extends FanucMill {
 
   // -- Motion -------------------------------------------------------------------------------
 
-  /// Leaves inverse time before a move whose F is per minute (arcs, cycles).
-  feedPerMinute() {
-    if (this.inverseTimeMode) {
-      this.pending.push("G94");
-      this.inverseTimeMode = false;
-      this.lastFeed = null;
-    }
-  }
-
   /// After G40, the first move states X and Y [G: G40].
   afterCompensation(i) {
     if (!this.forceXY) return i;
@@ -497,7 +491,6 @@ export default class MassoMill extends FanucMill {
             "the compensation in OxCAM for this operation");
     }
     this.inPlane(i);
-    this.feedPerMinute();
     super.arc(i);
     this.rotaryFrom(i);
   }
@@ -545,7 +538,7 @@ export default class MassoMill extends FanucMill {
   }
 
   cycle(i) {
-    this.feedPerMinute();
+    this.leaveInverseTime();
     // A new cycle needs G80 first [G: G81].
     const signature = JSON.stringify(i.cycle);
     if (this.cycleSignature !== null && signature !== this.cycleSignature) {
@@ -594,7 +587,7 @@ export default class MassoMill extends FanucMill {
       }
     }
     this.endCycle();
-    this.feedPerMinute();
+    this.leaveInverseTime();
     this.selectPlane();
     this.flushPending();
     this.note(`PROBE ${i.feature.toUpperCase()} CENTRE: SET ${this.workOffsetCode(i.work_offset)} ` +
@@ -637,7 +630,7 @@ export default class MassoMill extends FanucMill {
   }
 
   homeZ(i) {
-    this.feedPerMinute();
+    this.leaveInverseTime();
     this.flushPending();
     super.homeZ(i);
   }

@@ -347,6 +347,7 @@ void Document::modify(const std::string& label, const std::function<void(Project
     change(next);
     keepLinkedWorkholdings(next, &project_);
     keepStockAxes(next, &project_);
+    keepDefaultWcsOrigins(next, project_);
     keepWcsOrigins(next);
     // Values set by formulas follow what changed, in the same undo step (issue #191).
     settleFormulas(next, project_);
@@ -1174,11 +1175,11 @@ Uuid Document::addSetup(const std::optional<Uuid>& modelId) {
         const geom3d::Aabb3 b = stock->bounds();
         setup.wcs.origin = Vec3(b.min.x(), b.min.y(), b.max.z());
     }
-    // The stock along the part's own axes, the WCS along the stock (DL-0103), its origin at the
-    // stock box's top front left corner (kept there).
+    // The stock along the part's own axes, the WCS along the stock (DL-0103), its origin kept at
+    // the machine's default: the stock box's top front left corner on a mill, on the spindle axis
+    // on a lathe (moved there when the setup is added, as every kept origin is).
     setup.orientation = WcsOrientation{};
-    setup.originFrom = WcsOrigin{};
-    setup.originFrom->box = {0, 0, 2};
+    setup.originFrom = defaultWcsOrigin(probe, setup);
     const Uuid id = setup.id;
     modify("Add " + setup.name, [&](Project& p) { p.setups.push_back(setup); });
     return id;

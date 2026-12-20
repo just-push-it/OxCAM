@@ -27,13 +27,18 @@ geom2d::Regions axialProfile(const Model& model, const Transform3& toFrame,
 /// True when every face of the model is the same all round the frame's Z axis.
 bool turnsAboutZ(const Model& model, const Transform3& toFrame);
 /// What turning leaves of the model: its axialProfile when it is the same all round (turnsAboutZ),
-/// otherwise those of several planes around the axis together. A cross hole, a flat or a keyway
-/// lies in only some of them, so it does not make turning leave a gap for it.
+/// otherwise its silhouette turning about the axis (#386): at each Z every radius at which some
+/// angle meets the model (faces that are not the same all round are taken from their triangles,
+/// within the tolerance). A cross hole, a flat or a keyway does not make turning leave a gap for
+/// it; a gap closed off from outside (a hole across the axis) is filled.
 geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame, double curveTolerance);
 
 struct FaceOutline {
     geom2d::Regions regions; ///< Outer boundary and inner loops (holes) in frame XY.
     double z = 0.0;          ///< Height of the face plane in the frame.
+    /// Whether the face's outside (away from the material) faces the frame's +Z: a floor a tool
+    /// along that Z comes down onto. False for a face looking down, away from such a tool.
+    bool facesUp = true;
 };
 
 /// Outline of a planar face (1-based index) expressed in another frame: `toFrame` maps model

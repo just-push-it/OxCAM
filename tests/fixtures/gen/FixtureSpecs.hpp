@@ -83,6 +83,31 @@ inline constexpr double kHoleDiameter = 8;
 inline constexpr double kTopHole[2] = {15, 20}, kSlotHole[2] = {60, 20};
 } // namespace slot_plate
 
+/// corner_holes.step: a block with its vertical outside edges rounded and a pocket with rounded
+/// corners (the size of the blind hole), among real holes (#406): a blind hole, a through hole
+/// whose wall is two half cylinders, and a half hole through the block's front side (y = 0).
+/// The fillets are not holes or bosses; the holes are.
+namespace corner_holes {
+inline constexpr double kLength = 100, kWidth = 70, kHeight = 20;
+inline constexpr double kOutsideRadius = 6;
+inline constexpr double kPocketX = 20, kPocketY = 15; // pocket min corner
+inline constexpr double kPocketLength = 60, kPocketWidth = 40, kPocketDepth = 8;
+inline constexpr double kCornerRadius = 5;
+inline constexpr double kBlindDiameter = 10, kBlindDepth = 12; // = the corners' 2 x radius
+inline constexpr double kBlind[2] = {10, 35};
+inline constexpr double kSplitDiameter = 6; // through, two half-cylinder faces
+inline constexpr double kSplit[2] = {90, 35};
+inline constexpr double kHalfDiameter = 8; // through, its axis on the front side
+inline constexpr double kHalf[2] = {50, 0};
+} // namespace corner_holes
+
+/// notch_block.step: a block with a quarter-cylinder notch cut into two of its vertical edges
+/// (#406): at (0, 0) from the underside up to kNotchDepth, closed above (no entry from the top),
+/// and at (kSize, kSize) from the top down, open above (a picked one is drilled from the top).
+namespace notch_block {
+inline constexpr double kSize = 40, kHeight = 20, kRadius = 6, kNotchDepth = 10;
+} // namespace notch_block
+
 /// boss_plate.step: a plate with a cylindrical boss (must not be recognized as a hole) and one
 /// small through hole.
 namespace boss_plate {
@@ -147,6 +172,17 @@ inline constexpr double kBoltCircleRadius = 12, kBoltDiameter = 6, kBoltDepth = 
 inline constexpr double kCrossDiameter = 8, kCrossZ = 30;
 inline constexpr double kOffsetDiameter = 5, kOffsetZ = 15, kOffsetY = 8;
 } // namespace livetool
+
+/// flange.step: a flange along +Z with a body standing out of its front, and holes a live tool
+/// drills: a bolt circle in the flange's face round the body, and a hole across the flange at
+/// kCrossAngle from +X, through the axis (flange_project, #387 and #388).
+namespace flange {
+inline constexpr double kFlangeDiameter = 70, kFlangeLength = 15;
+inline constexpr double kBodyDiameter = 42, kLength = 40; // the body in front of the flange
+inline constexpr int kBolts = 6;
+inline constexpr double kBoltCircleRadius = 26, kBoltDiameter = 6, kBoltDepth = 10;
+inline constexpr double kCrossDiameter = 5, kCrossZ = 6, kCrossAngle = 210;
+} // namespace flange
 
 /// millturn.step: a bar turned, then milled by live tools: a pocket on the axis, a counterbore, a
 /// threaded hole and a tapped one in the face, and a flat across the part (millturn_project.ocam).

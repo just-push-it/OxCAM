@@ -194,7 +194,7 @@ TEST_CASE("a face mill with a lead angle is laid out by its theoretical corner",
     // DL-0111: the corner where its bottom and its leaning edge meet is at its diameter, so
     // every operation lays it out as a sharp-cornered end mill of that diameter.
     using namespace fixtures::block_pocket;
-    tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::FaceMill, 1, 4.0);
+    tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::FaceMill, 1, 20.0);
     REQUIRE(mill.mill.taperAngle > 0.0);
     REQUIRE(mill.validate().empty());
     tooling::Tool flat =
@@ -720,6 +720,46 @@ TEST_CASE("3D roughing's links at depth feed at the link feed", "[document][gene
         p.tools.tools.front().presets.front().linkFeed = 0.0;
     });
     CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("link feed"));
+}
+
+TEST_CASE("a 0.4.0 project's 3D roughing without a link feed is said at open and refused",
+          "[document][generate][feeds][legacy]") {
+    // opencam-0.1/sample_project.ocam with a 3D roughing operation, the others disabled, saved by
+    // the 0.4.0 CLI (tests/fixtures/opencam-0.4; never regenerate it): its preset has no link
+    // feed (#331), so 0.
+    const auto file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/opencam-0.4/sample_rough.ocam";
+    Document doc = Document::open(file);
+    // Said at open (#412), naming the operation and the preset, nothing set.
+    REQUIRE(doc.openNotes().size() == 1);
+    CHECK_THAT(doc.openNotes().front(),
+               ContainsSubstring("Operation '3D rough' (setup 'Setup 1')"));
+    CHECK_THAT(doc.openNotes().front(), ContainsSubstring("'Default' of T1 is 0"));
+    CHECK(doc.project().tools.tools.front().presets.front().linkFeed == 0.0);
+    // Generating refuses it, with the message the check after generating gives.
+    const Setup* owner = nullptr;
+    const Operation* op = nullptr;
+    for (const Setup& s : doc.project().setups) {
+        for (const Operation& o : s.operations) {
+            if (o.type == "zlevel_rough") {
+                owner = &s;
+                op = &o;
+            }
+        }
+    }
+    REQUIRE(op);
+    CancelToken cancel;
+    NullProgress progress;
+    CHECK_THROWS_WITH(generateToolpath(doc, *owner, *op, cancel, progress),
+                      "the toolpath links from one cut to the next at depth but the link feed of "
+                      "the cutting preset 'Default' of T1 is 0: set it in the preset or in the "
+                      "operation's speeds and feeds");
+    // Saved again, the file has the link feed (its 0): nothing to say.
+    const auto saved = std::filesystem::temp_directory_path() /
+                       fmt::format("oxcam-sample-rough-{}.ocam", Uuid::generate().toString());
+    doc.save(saved);
+    CHECK(Document::open(saved).openNotes().empty());
+    std::filesystem::remove(saved);
 }
 
 TEST_CASE("an operation's speed or feed of 0 saves, opens again and is refused, naming it",
@@ -1619,18 +1659,6 @@ TEST_CASE("3D operations keep to their machining boundary", "[document][generate
         }
         CHECK(lowest < kHeight - kPocketDepth + 1.0); // it roughed the pocket
     }
-    SECTION("roughing outside the boundary keeps the tool out of it") {
-        const auto tp = rough(
-            Json{{"boundary", "box"}, {"boundary_side", "outside"}, {"boundary_offset", -20.0}});
-        const auto points = below(tp);
-        REQUIRE(points.size() > 100);
-        for (const Vec3& q : points) {
-            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
-            // Tool outside: its edge stays out of x 20..80, y 20..40.
-            CHECK((q.x() <= 20.0 - r + 1e-3 || q.x() >= 80.0 + r - 1e-3 ||
-                   q.y() <= 20.0 - r + 1e-3 || q.y() >= 40.0 + r - 1e-3));
-        }
-    }
     SECTION("the silhouette of a block is its outline") {
         // Centred on the boundary: the tool's centre never leaves the part's outline.
         const auto tp = rough(Json{{"boundary", "silhouette"}, {"boundary_tool", "center"}});
@@ -1661,15 +1689,18 @@ TEST_CASE("3D operations keep to their machining boundary", "[document][generate
             }
             return z;
         };
-        // Outside the pocket and a margin round it: the top face only, the tool out of it.
+        // The box 20 mm in from each side, x 20..80, y 20..40: the top face either side of the
+        // pocket and the pocket's floor, the tool's centre within it.
         const auto tp = f.generate(f.addOperation(
             "flat3d", {},
-            Json{{"boundary", "box"}, {"boundary_side", "outside"}, {"boundary_offset", -20.0}}));
-        CHECK(levels(tp) == std::set<double>{-1.0});
+            Json{{"boundary", "box"}, {"boundary_tool", "center"}, {"boundary_offset", -20.0}}));
+        CHECK(levels(tp) == std::set<double>{-1.0 - kPocketDepth, -1.0});
         for (const Vec3& q : below(tp)) {
             INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
-            CHECK((q.x() <= 20.0 - r + 1e-3 || q.x() >= 80.0 + r - 1e-3 ||
-                   q.y() <= 20.0 - r + 1e-3 || q.y() >= 40.0 + r - 1e-3));
+            CHECK(q.x() >= 20.0 - 1e-3);
+            CHECK(q.x() <= 80.0 + 1e-3);
+            CHECK(q.y() >= 20.0 - 1e-3);
+            CHECK(q.y() <= 40.0 + 1e-3);
         }
     }
 }
@@ -1754,14 +1785,6 @@ TEST_CASE("a machining boundary of the stock's box", "[document][generate][bound
         CHECK(b.min.y() >= -grown);
         CHECK(b.max.x() <= kLength + grown);
         CHECK(b.max.y() <= kWidth + grown);
-    }
-    SECTION("machining outside it cuts nothing: all of the stock is inside") {
-        const auto tp =
-            f.generate(rough(Json{{"boundary", "stock_box"}, {"boundary_side", "outside"}}));
-        CHECK(below(tp).empty());
-        for (const toolpath::Move& m : tp.moves) {
-            CHECK(m.feedClass != toolpath::FeedClass::Cut);
-        }
     }
     SECTION("round stock: its box, not its outline") {
         // A bar of 140 mm along Z, its top 1 mm over the part's.
@@ -2509,9 +2532,11 @@ TEST_CASE("a turned-over operation on a 4th axis posts the work turned by A, on 
         s->machine = "generic-4axis-vmc";
         s->workOffset = 2;
     });
-    // A 2D contour turned over: from under the part, around its top face's outline.
-    const Uuid under = f.addOperation("contour2d", {f.faceAtHeight(kHeight)}, Json::object(),
-                                      testing::stepDown(10.0));
+    // A 2D contour turned over: from under the part, around its top face's outline. Shank / neck
+    // off: it is one level 31 deep, past the 15 mm of flute, and Avoid / trim would refuse it
+    // (#403). Where the program puts the work is the point here.
+    const Uuid under = f.addOperation("contour2d", {f.faceAtHeight(kHeight)},
+                                      Json{{"check_shank", false}}, testing::stepDown(10.0));
     ::ocam::test::edit(f.doc).modify("turn over", [&](Project& p) {
         p.findOperation(under)->orientation =
             ToolOrientation::fromAngles({degToRad(180.0), 0.0, 0.0});

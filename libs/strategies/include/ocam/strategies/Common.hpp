@@ -7,6 +7,7 @@
 #pragma once
 
 #include <ocam/foundation/Cancel.hpp>
+#include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Progress.hpp>
 #include <ocam/geom2d/Region.hpp>
@@ -33,6 +34,16 @@ struct Feeds {
     double pull = 0.0;       ///< A bar pull, the chuck open (DL-0091).
     double spindle = 0.0;
     tooling::CoolantSet coolant = tooling::Coolant::Flood;
+};
+
+/// Thrown by 3D roughing (zLevelRough) as soon as it has linked at depth at a link feed of 0,
+/// before it computes the rest of the toolpath (#412): such a toolpath is refused (#331).
+/// Generating says which preset to set it in.
+class ZeroLinkFeed : public Error {
+public:
+    ZeroLinkFeed()
+        : Error(ErrorCode::InvalidArgument,
+                "the toolpath links from one cut to the next at depth but the link feed is 0") {}
 };
 
 /// The feeds of a cutting preset for the given tool, exactly as the preset gives them: the
@@ -194,13 +205,16 @@ inline constexpr std::string_view kRestResolutionKey = "rest_resolution";
 inline constexpr std::string_view kRestMinThicknessKey = "rest_min_thickness";
 
 /// The machining boundary of the 3D roughing and finishing operations (DL-0103): what it is
-/// ("none", "faces", "contours", "sketch", "silhouette", "box", "stock_box"), which side is
-/// machined ("inside", "outside"), where the tool stands to it ("inside", "center", "outside") and
-/// how far it is offset.
+/// ("none", "faces", "contours", "sketch", "silhouette", "box", "stock_box"), its containment:
+/// where the tool stands to it ("inside", "center", "outside"; an empty value while the
+/// operation must choose one, see document::kNoContainment), and how far it is offset. The
+/// tool is always kept inside it (#373).
 inline constexpr std::string_view kBoundaryKey = "boundary";
-inline constexpr std::string_view kBoundarySideKey = "boundary_side";
 inline constexpr std::string_view kBoundaryToolKey = "boundary_tool";
 inline constexpr std::string_view kBoundaryOffsetKey = "boundary_offset";
+/// Use contact point (DL-0129): the boundary holds where the tool touches the part, not the
+/// tool; the containment then does not apply.
+inline constexpr std::string_view kBoundaryContactKey = "boundary_contact";
 
 /// How a milling operation deals with collisions of the tool assembly with the fixtures and
 /// workholding, and of its shank and holder with the part (DL-0114): "disabled", "avoid"
