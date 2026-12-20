@@ -130,7 +130,7 @@ TEST_CASE("exact regions keep a straight edge to a point or two a cell (#411)",
         INFO("slant " << slant);
         REQUIRE(regions.size() == 1);
         // Two edges of 200 cells each, and the ends: a point or two a cell, not 64.
-        CHECK(regions.front().outer.vertices().size() < 4 * g.ny);
+        CHECK(regions.front().outer.vertices().size() < 4 * static_cast<std::size_t>(g.ny));
         // Still on the edges: every point within twice the tolerance outside them.
         for (const Vertex& v : regions.front().outer.vertices()) {
             const double x = v.p.x() - slant * v.p.y();
