@@ -20,7 +20,7 @@ namespace ocam::document {
 /// The format, and the simulation's results: raise it whenever simulations of the same inputs
 /// come out differently (a fix in the removal, the checks or the comparison), so simulations
 /// cached by earlier builds are not shown (as kToolpathRevision for toolpaths).
-inline constexpr int kSimulationCacheVersion = 24; // 24: lathe fixes (#385, #389-#391)
+inline constexpr int kSimulationCacheVersion = 25; // 25: the bar left out of the compare (#391)
 
 /// The simulation's bytes under `key` (its simulationInputKey).
 std::string encodeSimulation(const SetupSimulation& simulation, const std::string& key);

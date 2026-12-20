@@ -123,8 +123,8 @@ When a live tool mills in the setup, the simulation goes on with a 3D stock from
 milling operation, as on a mill.
 
 The comparison leaves out the bar behind the part's back end, in the chuck or left there by a
-part-off, so it does not count as stock left. A threading pass's rapid out of the groove it has
-just cut is not a rapid collision.
+part-off, so it does not count as stock left. When a threading pass's rapid leaves the groove the
+pass has just cut, the groove is not a rapid collision; material outside it is.
 
 On a lathe with a machine model, the turret is shown with every tool in it, and the axis
 positions include the C angle and the turret's **Station**. The machine check covers the turret

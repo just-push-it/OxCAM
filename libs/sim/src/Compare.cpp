@@ -166,6 +166,7 @@ PartReference preparePart(const Stock& stock, const geom3d::Mesh& part,
 void ignoreStockBelow(PartReference& part, double z) {
     // As if the part filled the ray below `z`: the stock there leaves no excess. The material the
     // part requires (`eroded`) stays as it is.
+    part.ignoredBelow = std::max(part.ignoredBelow, z);
     const IntervalList below{{-1e6f, static_cast<float>(z)}};
     for (std::size_t idx = 0; idx < part.part.size(); ++idx) {
         part.part[idx] = unite(part.part[idx], below);
@@ -184,6 +185,7 @@ Comparison compareToPart(const Stock& stock, const PartReference& ref) {
         throw Error(ErrorCode::InvalidArgument, "the part was prepared on a different stock grid");
     }
     Comparison c;
+    c.ignoredBelow = ref.ignoredBelow;
     c.nu = g.nu();
     c.nv = g.nv();
     c.tolerance = ref.tolerance;
@@ -308,6 +310,8 @@ struct Cell {
     /// (sorted, merged), not one span over them all (#255): a wall between stock left in an
     /// engraving and stock left on the top face is at size.
     bool compared = false;
+    /// Surfaces below this Z are not compared (the stock left out, less a lattice cube).
+    float ignoredBelow = -std::numeric_limits<float>::max();
     IntervalList excess;
     Rgb sizeColour{};
 
@@ -325,7 +329,8 @@ struct Cell {
             return z >= static_cast<double>(e.lo) - margin &&
                    z <= static_cast<double>(e.hi) + margin;
         };
-        return compared && (keepsColour || std::none_of(excess.begin(), excess.end(), reaches));
+        return compared && z >= static_cast<double>(ignoredBelow) &&
+               (keepsColour || std::none_of(excess.begin(), excess.end(), reaches));
     }
 };
 
@@ -390,6 +395,8 @@ struct RayColours {
     /// is where the excess lies. Without it the excess counts for the whole ray.
     const IntervalList* dilated = nullptr;
     double tolerance = 0.0;
+    /// The stock below this Z is not compared: it shows as stock or by its cuts, never at size.
+    double ignoredBelow = -std::numeric_limits<double>::infinity();
     const std::uint8_t* cutBy = nullptr;
     double excessScale = 2.0;
     Rgb stock = kStockColour; ///< Uncut material.
@@ -471,8 +478,15 @@ void computeCell(const DexelGrid& g, const RayColours& rc, CellGrid& cg, int ci,
     std::nth_element(tops.begin(), mid, tops.end());
     cell.top = *mid;
     cell.bottom = std::min(bottom, cell.top);
-    const bool compared = rc.excess != nullptr;
+    // A cell wholly in the stock left out of the comparison (a lathe's bar behind the part) is
+    // shown as stock, not at size.
+    const bool compared = rc.excess != nullptr && static_cast<double>(cell.top) >= rc.ignoredBelow;
     const bool atSize = compared && excessCount * 2 < filled;
+    if (std::isfinite(rc.ignoredBelow)) {
+        // The display's surface lies within a lattice cube of the stock's: the part's own end
+        // face, at that Z, stays compared.
+        cell.ignoredBelow = static_cast<float>(rc.ignoredBelow - 1.5 * k * g.spacing());
+    }
     cell.keepsColour = atSize;
     cell.compared = compared;
     if (compared && !excess.empty()) {
@@ -592,10 +606,14 @@ SurfaceColour surfaceColours(const CellGrid& cg, const CutColours* cuts = nullpt
         }
         if (n.z() < -0.5) {
             const Cell* own = filledNear(p.x(), p.y());
-            return own && (!cg.colouredByCuts || own->keepsColour) ? own->colour : cg.stock;
+            return own && (!cg.colouredByCuts || own->keepsColour) &&
+                           p.z() >= static_cast<double>(own->ignoredBelow)
+                       ? own->colour
+                       : cg.stock;
         }
         if (!cg.colouredByCuts) {
-            return inner ? inner->colour : cg.stock;
+            return inner && p.z() >= static_cast<double>(inner->ignoredBelow) ? inner->colour
+                                                                              : cg.stock;
         }
         const auto [bi, bj] = index(p.x() + n.x() * 0.5 * cell, p.y() + n.y() * 0.5 * cell);
         const Cell* beside = cg.any(bi, bj);
@@ -635,6 +653,7 @@ DisplayMesh buildDisplayMesh(const Stock& stock, const Comparison* comparison,
             rc.gougeHi = comparison->gougeHi.data();
         }
         rc.tolerance = comparison->tolerance;
+        rc.ignoredBelow = comparison->ignoredBelow;
     }
     if (options.cutBy && options.cutBy->size() == count) {
         rc.cutBy = options.cutBy->data();
@@ -701,6 +720,7 @@ void StockDisplay::update(const Stock& stock, const PartReference* part, int cut
             rc.gougeAt = s.gougeAt.data();
             rc.dilated = part->dilated.data();
             rc.tolerance = part->tolerance;
+            rc.ignoredBelow = part->ignoredBelow;
         }
         rc.cutBy = s.cutBy.data();
         rc.current = cutting;

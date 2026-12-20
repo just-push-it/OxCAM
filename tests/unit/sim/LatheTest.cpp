@@ -818,13 +818,17 @@ TEST_CASE("a threading pass's retract out of its groove is no rapid collision (#
         CHECK(hits[0].firstMove == path.moves.size() - 1);
         CHECK(hits[0].depth == Approx(2.0).margin(0.1));
     }
-    SECTION("a retract deeper than the pass cut is one") {
-        // Down 0.5 past the last pass's groove at its end, then out.
+    SECTION("a rapid deeper than the pass, straight after it, is one") {
+        // The last pass without its retract and return: then a rapid 0.5 down past its groove at
+        // its end, the move the groove allowance applies to.
+        path.moves.resize(path.moves.size() - 2);
+        REQUIRE(path.moves.back().pitch > 0.0);
         to(Vec3(8.6, 0.0, -25.0));
-        to(Vec3(15.0, 0.0, -25.0));
         simulateTurning(stock, shape, path, 0, path.moves.size(), nullptr, &hits);
-        REQUIRE_FALSE(hits.empty());
-        CHECK(hits[0].firstMove == path.moves.size() - 2);
+        REQUIRE(hits.size() == 1);
+        CHECK(hits[0].kind == CollisionKind::Rapid);
+        CHECK(hits[0].firstMove == path.moves.size() - 1);
+        CHECK(hits[0].depth > 0.1);
     }
 }
 
