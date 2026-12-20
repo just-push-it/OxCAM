@@ -403,14 +403,18 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
 }
 
 /// The final comparison, with the part prepared once for the playback frames as well. The
-/// chamfered material is not required of the stock: chamfers are seldom modelled. The stock below
-/// `stockFrom` along Z is left out (a lathe's bar behind the part, #391).
+/// chamfered material is not required of the stock: chamfers are seldom modelled. On a lathe
+/// (`stockFrom`), the stock below `stockFrom` along Z is left out (the bar behind the part, #391),
+/// and the deepest gouge and the thickest stock left are measured from the part's surface: the Z
+/// rays run along the spindle (#431).
 void compareFinal(const SimulationOptions& options, SetupSimulation& out,
                   std::optional<double> stockFrom = std::nullopt) {
     auto prepared = std::make_shared<sim::PartReference>(
         sim::preparePart(out.finalStock(), out.part, {options.tolerance}));
     if (stockFrom) {
         sim::ignoreStockBelow(*prepared, *stockFrom);
+        prepared->surface =
+            out.partBvh ? out.partBvh : std::make_shared<const geom3d::TriangleBvh>(out.part);
     }
     if (out.chamfered.size() == prepared->eroded.size()) {
         for (std::size_t idx = 0; idx < out.chamfered.size(); ++idx) {
