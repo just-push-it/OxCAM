@@ -8,6 +8,18 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Lathe: toolpaths keep clear of the machine's own chuck** (#327). A lathe setup with no
+  fixtures or workholding of its own holds the part in the machine's chuck. The simulation showed
+  that chuck, but generation ignored it, so turning passes could run into it. Generation now keeps
+  clear of it as it does of a setup's own chuck, with the chuck where the simulation has it.
+  Outside passes stop in front of it by the setup's fixture clearance. A turning move or a hole on
+  the spindle's axis that still reaches it is refused, and the message names it. Live-tool milling
+  keeps clear of it under its Collision detection setting
+- **Avoid / trim keeps clear of a fixture's corners when planning** (#340). When 3D roughing,
+  2D pockets, flat area finishing and chamfers were planned around the fixtures, a pass could run
+  up to half a grid cell's diagonal (0.35 mm at the usual 0.5 mm grid) into a fixture's corner,
+  and the trim then cut that part out. The keep-out now covers corners down to 30 degrees, so
+  those passes go round them, and the passes keep up to 0.03 mm more from the fixtures
 - **3D finishing leads stay inside the machining boundary** (#373). The leads of parallel,
   waterline, 3D contour, pencil and steep and shallow finishing ignored the boundary and could
   reach past it by the lead's radius, whatever the containment. A lead now shrinks to fit inside
@@ -33,6 +45,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   with their ramp feed as the link feed, and the sample library's presets have one. Tool library
   files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
   version 6 files open as before.
+- **3D roughing generates much faster on parts with posts and holes** (#371). Each level's
+  outline of the part carried a point every step of the sampling grid, and every area built from
+  it took more, so a pocket with two posts and a hole took minutes. The outlines are now thinned
+  to the chord tolerance first: that pocket now generates in seconds. The
+  paths move by at most twice the chord tolerance, and never closer to the part
 - **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
   turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
   A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can
@@ -83,6 +100,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Help texts that no longer matched the app (#329). Avoid / trim collisions add no warning.
+  Groove cuts in side-by-side plunges, with no pass along the walls and floor. A thread's
+  Run-up of 0 is 3 leads. Facing goes down to its Bottom height, the top of the part by default,
+  and takes no faces. Pinned toolbar buttons sit to the right of the Toolpath Display section,
+  as Preferences > Toolbar now says. The Fusion tool import's unit note quotes the values it
+  accepts. British spellings: the **Colours** tab, **Restore Built-in Colours** and **Centre
+  drill**.
 - A rotary axis can be continuous, and a limited one is checked (#328). The machine library's
   axes have a **Continuous** column for A, B and C. The built-in 4-axis A and 5-axis C tables
   are continuous, and machines saved with a rotary axis of ±9999° or wider open with it ticked
@@ -146,6 +170,31 @@ the GitHub release takes its notes from it, so every release needs its section b
   until you choose its Containment. Operations that machined inside cut as before. An operation
   default that machined outside its boundary loses the boundary, so new operations of that type
   start with none, and OxCAM says which types once at startup (#409)
+- **Operation settings are easier to read** (#372). Operations with many settings now group them
+  under headings on the Settings tab, such as Stock to leave, Levels, Clearing, Entry, Linking
+  and Accuracy. Click a heading to fold its group. OxCAM remembers which groups are folded. On
+  the Heights tab, each height's offset and **Pick** sit on a line under its reference, so the
+  reference's name is no longer cut short. The rotary axis limits and the collision settings
+  each get a heading that folds. The Cutting tab lists the depths of cut after the feeds. Lengths
+  show 3 decimals in mm and 4 in inches. Long labels are shorter now. For example, **Ignore
+  pieces smaller than** is now **Smallest piece**, and **End feed over the last** is now **End
+  feed distance**. Spindle speeds show "rpm" in the field instead of in the label. Saved values
+  and toolpaths do not change.
+- Some settings moved to the **Cutting** tab, next to the speeds and feeds they go with (#372):
+  a probe's **Positioning feed** and **Measuring feed**, the part-off's **End feed distance**
+  (under the **Part-off end feed**), and back boring's **Shift**, **Shift direction**, **Spindle
+  orientation** and **Dwell**. A sub-spindle transfer's **Z2 feed** and **Spindle speed** moved
+  to its **Transfer** tab.
+- **Setup sheets** (#308). **File > Export Setup Sheet** writes a PDF or HTML sheet for the shop
+  floor: the project's part, material and programmer (new fields on the project's page), each
+  setup's program, machine, work offset, stock, workholding and pictures, its tools, and its
+  operations with the speeds and feeds they run at and their times. A JavaScript generator makes
+  the sheet; copy the built-in one in **Libraries > Setup Sheets** to make your own
+  ([docs/user/setup-sheets](docs/user/setup-sheets/README.md))
+- **Snippet Library: no intro text and no "For one machine or control" option** (#357). The
+  dialog no longer opens with a paragraph of text. The checkbox is gone, along with the "(for one
+  machine)" it added to names in the list and the note it put on an insert's page. Snippet files
+  and projects saved with the option still open.
 - **Manual inspections** (#307): an **Inspection** item in the project tree holds the plan, a
   numbered list of characteristics on faces and edges picked on the model. Each is a diameter,
   radius, distance, depth, angle, position, flatness or a note, with a nominal read from the

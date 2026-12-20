@@ -512,7 +512,7 @@ ImportedTools importFusionTools(const Json& doc, std::string_view sourceName) {
             const auto unit = unitOf(entry);
             if (!unit) {
                 reader.note(ImportNote::Kind::LeftOut, name,
-                            "its unit '{}' is not millimeters or inches: left out",
+                            "its unit '{}' is not 'millimeters' or 'inches': left out",
                             text(entry, "unit"));
                 continue;
             }

@@ -3093,8 +3093,8 @@ TEST_CASE("turning at a constant rpm turns at the operation's Spindle speed, exa
             "Spindle speed", [&](Project& p) { p.findOperation(opId)->parameters.update(values); });
     };
     set(Json{{"css", false}});
-    CHECK_THROWS_WITH(generate(), ContainsSubstring("Spindle speed (rpm) is 0") &&
-                                      ContainsSubstring("Cutting tab"));
+    CHECK_THROWS_WITH(generate(),
+                      ContainsSubstring("Spindle speed is 0") && ContainsSubstring("Cutting tab"));
     set(Json{{"spindle_rpm", 1234}, {"max_rpm", 500}});
     const toolpath::Toolpath tp = generate();
     CHECK_THAT(tp.spindleSpeed * 60.0, WithinRel(1234.0, 1e-12));

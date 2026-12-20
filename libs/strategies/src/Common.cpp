@@ -302,8 +302,7 @@ std::vector<ParamDef> restParams(std::string what, double minThickness) {
                         "material: smaller finds thinner rest and takes longer; 0 = from the "
                         "stock size"),
                  "rest_machining", {"on"}),
-            when(length("rest_min_thickness", "Ignore rest thinner than", minThickness, 0.0, 10.0,
-                        kRestThin),
+            when(length("rest_min_thickness", "Thinnest rest", minThickness, 0.0, 10.0, kRestThin),
                  "rest_machining", {"on"})};
 }
 
@@ -315,14 +314,14 @@ std::vector<ParamDef> collisionParams() {
         on(ParamPlace::Heights,
            choice(key, "Collisions",
                   {{"disabled", "Disabled"}, {"avoid", "Avoid / trim"}, {"fail", "Fail"}}, "avoid",
-                  "Collision detection: what is done where the tool, its shank or its holder "
-                  "would come within the setup's fixture clearance of the fixtures or "
-                  "workholding, or the shank or holder within the holder gap of the part. Avoid "
-                  "/ trim: 3-axis toolpaths leave those stretches out and lift over, with a "
-                  "warning; multi-axis and wrapped toolpaths keep the places, shown on the "
-                  "operation, and a contact is not posted. Fail: any such place refuses the "
-                  "toolpath, naming it. Disabled: nothing is checked. The stock left by earlier "
-                  "operations is not checked against the holder: the simulation checks it")),
+                  "Collision detection: what OxCAM does where the tool, its shank or its holder "
+                  "would come within the setup's fixture clearance of the fixtures or workholding, "
+                  "or the shank or holder within the holder gap of the part. Avoid / trim: 3-axis "
+                  "toolpaths leave those stretches out and lift over them; multi-axis and wrapped "
+                  "toolpaths keep those places and show them on the operation, and an operation "
+                  "with a contact is not posted. Fail: refuses the toolpath at any such place and "
+                  "names it. Disabled: checks nothing. The holder is not checked against the stock "
+                  "that earlier operations left; the simulation checks that")),
         on(ParamPlace::Heights,
            when(length(std::string(kHolderClearanceKey), "Holder gap", 1.0, 0.0, 50.0,
                        "The closest the tool's shank (where it is wider than the cutting part) "
@@ -672,7 +671,7 @@ std::vector<StrategyInfo> buildStrategies() {
                  "down. Climb: counter-clockwise in a hole, clockwise around a boss. A right-hand "
                  "thread goes up counter-clockwise and down clockwise; a left-hand one the other "
                  "way"),
-          choice("form", "Tool",
+          choice("form", "Tool form",
                  {{"single", "Single point: one turn per pitch"},
                   {"multi", "Multi-form: one turn for the whole length"}},
                  "single",
@@ -747,14 +746,14 @@ std::vector<StrategyInfo> buildStrategies() {
               };
               return d;
           }(),
-          angle("max_engagement", "Largest engagement angle", 0.0, 0.0, 180.0,
+          angle("max_engagement", "Largest engagement", 0.0, 0.0, 180.0,
                 "Largest angle of the tool's edge in the material; 0 = the angle of a straight "
                 "cut one stepover wide"),
           flag("wall_pass", "Pass along walls", true,
                "A last pass along the walls at the radial stock to leave, taking what the "
                "clearing left on them"),
           {"min_piece_area",
-           "Ignore pieces smaller than",
+           "Smallest piece",
            ParamKind::Area,
            kMinPieceArea,
            0.0,
@@ -762,7 +761,7 @@ std::vector<StrategyInfo> buildStrategies() {
            {},
            {},
            "Material in pieces smaller than this is left, not entered"},
-          length("max_stay_down", "Maximum stay-down distance", 20.0, 0.0, 1000.0,
+          length("max_stay_down", "Longest stay-down", 20.0, 0.0, 1000.0,
                  "Longest move at depth from one cut to the next; a longer one lifts. One that "
                  "cuts nothing runs at the link feed; one that cuts, within the engagement "
                  "limit, at the cutting feed. 0 = lift, except over the step or two to a cut "
@@ -827,7 +826,7 @@ std::vector<StrategyInfo> buildStrategies() {
            "Cut across holes, slots and pockets in a flat as if it went on over them, when they "
            "are at most the max empty travel wide; wider ones (a large bore) are gone around"},
           when(
-              length("bridge_max", "Max empty travel", 12.7, 0.0, 1000.0,
+              length("bridge_max", "Longest empty travel", 12.7, 0.0, 1000.0,
                      "With machining over openings: the widest opening crossed (the largest circle "
                      "that fits in it)"),
               "bridge_openings", {"on"})}});
@@ -842,7 +841,7 @@ std::vector<StrategyInfo> buildStrategies() {
          {length("scallop_height", "Scallop height", 0.01, 0.0005, 5.0,
                  "Sets the step down between the passes from the wall's slope: steeper walls get "
                  "larger steps, curved blends (fillets) as many as the scallop height needs"),
-          length("max_step_down", "Max step down", 0.0, 0.0, 100.0,
+          length("max_step_down", "Largest step down", 0.0, 0.0, 100.0,
                  "Caps the step on steep walls; 0 = as the scallop height allows"),
           angle("min_slope", "Shallowest wall", 5.0, 0.0, 89.0,
                 "Walls shallower than this do not set the step (leave them to flat or parallel "
@@ -886,7 +885,7 @@ std::vector<StrategyInfo> buildStrategies() {
           length("overlap", "Overlap", 0.5, 0.0, 50.0,
                  "Width of the band, about the line where the slope crosses the threshold, that "
                  "both kinds of passes cover, so no line is left between them"),
-          length("steep_scallop", "Steep cusp height", 0.0, 0.0, 5.0,
+          length("steep_scallop", "Steep scallop height", 0.0, 0.0, 5.0,
                  "Spaces the constant-height passes by the wall's slope to leave this cusp; 0 = "
                  "the cutting preset's axial depth (ap) apart"),
           length("shallow_scallop", "Shallow scallop height", 0.0, 0.0, 5.0,
@@ -912,7 +911,7 @@ std::vector<StrategyInfo> buildStrategies() {
         const bool threading = std::string_view(id) == "turn_thread";
         ParamDef rpm = on(ParamPlace::Cutting,
                           {"spindle_rpm",
-                           "Spindle speed (rpm)",
+                           "Spindle speed",
                            ParamKind::Integer,
                            0,
                            0,
@@ -936,7 +935,7 @@ std::vector<StrategyInfo> buildStrategies() {
                               "G96 with the spindle limit; off: the spindle speed you set (G97)"}));
             own.push_back(when(on(ParamPlace::Cutting,
                                   {"max_rpm",
-                                   "Spindle limit (rpm)",
+                                   "Spindle limit",
                                    ParamKind::Integer,
                                    3000,
                                    1,
@@ -987,7 +986,7 @@ std::vector<StrategyInfo> buildStrategies() {
                     "Material left on the profile for the finishing operation"),
              length("retract", "Pull-off", 0.5, 0.0, 10.0,
                     "Distance the tool pulls off at 45° after each pass"),
-             length("back_limit", "Run past the part's back end", 0.0, 0.0, 100.0,
+             length("back_limit", "Past back end", 0.0, 0.0, 100.0,
                     "How far beyond the part's back end the passes may run"),
              {"profile_pass",
               "Profile pass",
@@ -1032,7 +1031,7 @@ std::vector<StrategyInfo> buildStrategies() {
                   "z_range", {"limited"}),
              length("stock_to_leave", "Stock to leave", 0.0, -1.0, 10.0,
                     "Material left on the profile; negative cuts under it"),
-             length("back_limit", "Run past the part's back end", 0.0, 0.0, 100.0,
+             length("back_limit", "Past back end", 0.0, 0.0, 100.0,
                     "How far beyond the part's back end the pass may run")});
     turning("turn_groove", "Turning: groove",
             {choice("side", "Side",
@@ -1092,17 +1091,19 @@ std::vector<StrategyInfo> buildStrategies() {
               {},
               {},
               "Extra passes at full depth that clean up what deflection left"},
-             length("lead_in", "Run-up", 0.0, 0.0, 100.0, "0 = 3 pitches")});
-    turning("turn_partoff", "Turning: part off",
-            {length("z_offset", "Behind the part's back face", 0.0, 0.0, 100.0,
-                    "Where the cut is, measured behind the part's back face"),
-             length("x_end", "End radius", -0.5, -10.0, 1000.0,
-                    "Radius where the cut ends; below 0 goes past the centreline so the part "
-                    "comes off"),
-             length("peck", "Peck depth", 0.0, 0.0, 50.0, "0 = single plunge"),
-             length("slow_distance", "End feed over the last", 2.0, 0.0, 100.0,
-                    "The cutting preset's part-off end feed runs over this last radial distance, "
-                    "as the part comes off; 0 = the feed per revolution all the way")});
+             length("lead_in", "Run-up", 0.0, 0.0, 100.0, "0 = 3 leads")});
+    turning(
+        "turn_partoff", "Turning: part off",
+        {length("z_offset", "Behind back face", 0.0, 0.0, 100.0,
+                "Where the cut is, measured behind the part's back face"),
+         length("x_end", "End radius", -0.5, -10.0, 1000.0,
+                "Radius where the cut ends; below 0 goes past the centreline so the part "
+                "comes off"),
+         length("peck", "Peck depth", 0.0, 0.0, 50.0, "0 = single plunge"),
+         on(ParamPlace::Cutting,
+            length("slow_distance", "End feed distance", 2.0, 0.0, 100.0,
+                   "The cutting preset's part-off end feed runs over this last radial distance, "
+                   "as the part comes off; 0 = the feed per revolution all the way"))});
 
     // Bar work (DL-0091): a puller on the turret takes the bar out of the open chuck. No spindle
     // and no cutting data: the feeds are the puller's preset's plunge and pull feeds.
@@ -1141,15 +1142,17 @@ std::vector<StrategyInfo> buildStrategies() {
                  "machine's sub-spindle grip"),
           length("clearance", "Clearance", 2.0, 0.0, 100.0,
                  "In front of the part, where Z2's rapid stops and its feed starts"),
-          {"z2_feed",
-           "Z2 feed",
-           ParamKind::Feed,
-           0.0,
-           0.0,
-           100000.0,
-           {},
-           {},
-           "Z2's feed over the last stretch onto the part. Yours to set: 0 refuses"},
+          // Z2's feed and the spindles' speed on the Transfer tab (#372).
+          on(ParamPlace::Cutting,
+             {"z2_feed",
+              "Z2 feed",
+              ParamKind::Feed,
+              0.0,
+              0.0,
+              100000.0,
+              {},
+              {},
+              "Z2's feed over the last stretch onto the part. Yours to set: 0 refuses"}),
           choice("spindles", "Spindles",
                  {{"synchronised", "Synchronised"},
                   {"synchronised_angle", "Synchronised, at an angle"},
@@ -1161,15 +1164,16 @@ std::vector<StrategyInfo> buildStrategies() {
           when(angle("angle", "Angle", 0.0, -360.0, 360.0,
                      "The sub-spindle's angle to the main spindle"),
                "spindles", {"synchronised_angle"}),
-          when({"rpm",
-                "Speed (rpm)",
-                ParamKind::Integer,
-                0,
-                0,
-                100000,
-                {},
-                {},
-                "The spindles' speed while the part is taken. Yours to set: 0 refuses"},
+          when(on(ParamPlace::Cutting,
+                  {"rpm",
+                   "Spindle speed",
+                   ParamKind::Integer,
+                   0,
+                   0,
+                   100000,
+                   {},
+                   {},
+                   "The spindles' speed while the part is taken. Yours to set: 0 refuses"}),
                "spindles", {"synchronised", "synchronised_angle"}),
           choice("then", "Then",
                  {{"part_off", "Part off: a part-off follows, both spindles holding the part"},
@@ -1220,7 +1224,7 @@ std::vector<StrategyInfo> buildStrategies() {
          "Wrapped pocket",
          {length("stock_to_leave_xy", "Radial stock to leave", 0.0, 0.0, 20.0, kLeaveWalls),
           length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 20.0, kLeaveFloors),
-          length("resolution", "Height map resolution", 0.0, 0.0, 5.0, "0 = from the tool size"),
+          length("resolution", "Surface resolution", 0.0, 0.0, 5.0, "0 = from the tool size"),
           choice("entry", "Entry",
                  {{"ramp", "Ramp along path"}, {"helix", "Helix (circular)"}, {"plunge", "Plunge"}},
                  "ramp", kEntry),
@@ -1244,8 +1248,7 @@ std::vector<StrategyInfo> buildStrategies() {
                  "How far below the selected edges or floor the tool goes; 0 = to them"),
           length("stock_to_leave_xy", "Radial stock to leave", 0.0, -1.0, 20.0, kLeaveWalls),
           length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 20.0, kLeaveFloors),
-          choice("entry", "Entry", {{"plunge", "Plunge"}, {"ramp", "Ramp along the path"}},
-                 "plunge",
+          choice("entry", "Entry", {{"plunge", "Plunge"}, {"ramp", "Ramp along path"}}, "plunge",
                  "How the tool gets down to each level: a plunge, beside the wall at the start of "
                  "the lead arc where there is one, or a ramp forth and back along the start of "
                  "the path, with no lead in"),
@@ -1328,7 +1331,7 @@ std::vector<StrategyInfo> buildStrategies() {
           angle("max_tilt", "Largest tilt from Z", 60.0, 0.0, 120.0,
                 "Walls whose rulings lean further than this from the Z axis are refused: the "
                 "tool axis is never tilted away from a ruling"),
-          length("lead_distance", "Lead distance", 2.0, 0.0, 50.0,
+          length("lead_distance", "Lead line length", 2.0, 0.0, 50.0,
                  "The tool comes down the axis this far off the wall, along its normal, leads onto "
                  "the wall and off it again at the lead feed"),
           choice("direction", "Direction", kDirections, "climb", kDirection),
@@ -1475,7 +1478,7 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
     // What each strategy is for (tooltips where operations are added and chosen).
     const std::pair<const char*, const char*> descriptions[] = {
         {"facing", "Flattens the top of the stock with parallel passes across the whole face, "
-                   "down to the top of the part or the selected faces."},
+                   "down to the Bottom height (the top of the part by default)."},
         {"plunge_rough",
          "Clears a pocket with overlapping straight plunges, row by row, then along its wall. "
          "For long tools and deep pockets, where the tool is stiffest along its axis."},
@@ -1519,8 +1522,7 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
         {"turn_soft_jaws", "Bores the setup's soft jaws to fit, as its workholding says: a bore "
                            "into the jaws for an outside grip, a step on their outside for an "
                            "inside one, with the jaws clamping a ring or plug."},
-        {"turn_groove", "Cuts grooves with a grooving insert: side-by-side plunges, then the "
-                        "groove's walls and floor."},
+        {"turn_groove", "Cuts grooves with a grooving insert in side-by-side plunges."},
         {"turn_thread", "Cuts a thread on a lathe with a threading insert, in several passes to "
                         "the full depth."},
         {"turn_partoff", "Cuts the finished part off the bar with a parting insert."},

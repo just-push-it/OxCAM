@@ -9,6 +9,7 @@
 
 #include "NcFields.hpp"
 #include "OutputLibrary.hpp"
+#include "Sandbox.hpp"
 #include "ocam/post/PostFolder.hpp"
 
 #include <ocam/foundation/DataDirectory.hpp>
@@ -47,43 +48,6 @@ using detail::toText;
 
 constexpr std::string_view kModulePrefix = "oxcam:";
 
-/// Owns one reference to a JSValue.
-class Value {
-public:
-    Value() = default;
-    Value(JSContext* ctx, JSValue value) : ctx_(ctx), value_(value) {}
-    ~Value() {
-        if (ctx_) {
-            JS_FreeValue(ctx_, value_);
-        }
-    }
-    Value(Value&& other) noexcept
-        : ctx_(std::exchange(other.ctx_, nullptr)), value_(other.value_) {}
-    Value& operator=(Value&& other) noexcept {
-        if (this != &other) {
-            if (ctx_) {
-                JS_FreeValue(ctx_, value_);
-            }
-            ctx_ = std::exchange(other.ctx_, nullptr);
-            value_ = other.value_;
-        }
-        return *this;
-    }
-    Value(const Value&) = delete;
-    Value& operator=(const Value&) = delete;
-
-    JSValue get() const noexcept { return value_; }
-    /// Gives up ownership (for functions that take it).
-    JSValue release() noexcept {
-        ctx_ = nullptr;
-        return value_;
-    }
-
-private:
-    JSContext* ctx_ = nullptr;
-    JSValue value_ = JS_UNDEFINED;
-};
-
 std::string handlerName(std::string_view op) {
     // NC program ops are snake_case ("tool_change"); handlers are camelCase ("toolChange").
     std::string name;
@@ -99,288 +63,27 @@ std::string handlerName(std::string_view op) {
     return name;
 }
 
-/// The memory of one runtime, with the post's limit. QuickJS checks its own limit before it
-/// calls the allocator and then fails with nothing to report (it cannot allocate the error
-/// either); counting here tells a post that ran out of memory from any other failure.
-struct Heap {
-    std::size_t limit = 0;
-    std::size_t used = 0;
-    bool exhausted = false;
-};
+using detail::Value;
 
-/// Each block starts with its size, so the usable size needs no platform function. 16 bytes
-/// keep the blocks as aligned as malloc's.
-constexpr std::size_t kBlockHeader = 16;
+constexpr detail::SandboxWords kPostWords{
+    "post", "posts", "post",
+    "Math.random is not available in posts: the same program must give the same output"};
 
-void* heapAllocate(void* opaque, std::size_t size) {
-    auto& heap = *static_cast<Heap*>(opaque);
-    if (size > heap.limit - std::min(heap.limit, heap.used) ||
-        size > std::numeric_limits<std::size_t>::max() - kBlockHeader) {
-        heap.exhausted = true;
-        return nullptr;
-    }
-    auto* block = static_cast<unsigned char*>(std::malloc(kBlockHeader + size));
-    if (!block) {
-        heap.exhausted = true;
-        return nullptr;
-    }
-    std::memcpy(block, &size, sizeof size);
-    heap.used += size;
-    return block + kBlockHeader;
-}
-
-std::size_t heapBlockSize(const void* ptr) {
-    std::size_t size = 0;
-    std::memcpy(&size, static_cast<const unsigned char*>(ptr) - kBlockHeader, sizeof size);
-    return size;
-}
-
-void* heapCalloc(void* opaque, std::size_t count, std::size_t size) {
-    if (size != 0 && count > std::numeric_limits<std::size_t>::max() / size) {
-        static_cast<Heap*>(opaque)->exhausted = true;
-        return nullptr;
-    }
-    void* ptr = heapAllocate(opaque, count * size);
-    if (ptr) {
-        std::memset(ptr, 0, count * size);
-    }
-    return ptr;
-}
-
-void heapFree(void* opaque, void* ptr) {
-    if (ptr) {
-        static_cast<Heap*>(opaque)->used -= heapBlockSize(ptr);
-        std::free(static_cast<unsigned char*>(ptr) - kBlockHeader);
-    }
-}
-
-void* heapRealloc(void* opaque, void* ptr, std::size_t size) {
-    if (!ptr) {
-        return heapAllocate(opaque, size);
-    }
-    auto& heap = *static_cast<Heap*>(opaque);
-    const std::size_t old = heapBlockSize(ptr);
-    if ((size > old && size - old > heap.limit - std::min(heap.limit, heap.used)) ||
-        size > std::numeric_limits<std::size_t>::max() - kBlockHeader) {
-        heap.exhausted = true;
-        return nullptr;
-    }
-    auto* block = static_cast<unsigned char*>(
-        std::realloc(static_cast<unsigned char*>(ptr) - kBlockHeader, kBlockHeader + size));
-    if (!block) {
-        heap.exhausted = true; // the old block stays valid
-        return nullptr;
-    }
-    std::memcpy(block, &size, sizeof size);
-    heap.used = heap.used - old + size;
-    return block + kBlockHeader;
-}
-
-constexpr JSMallocFunctions kHeapFunctions{&heapCalloc, &heapAllocate, &heapFree, &heapRealloc,
-                                           &heapBlockSize};
-
-struct RuntimeDeleter {
-    void operator()(JSRuntime* rt) const { JS_FreeRuntime(rt); }
-};
-struct ContextDeleter {
-    void operator()(JSContext* ctx) const { JS_FreeContext(ctx); }
-};
-
-class Sandbox;
-Sandbox& sandbox(JSContext* ctx) {
-    return *static_cast<Sandbox*>(JS_GetContextOpaque(ctx));
-}
-
-/// One QuickJS runtime and context for one load or run of a post.
-class Sandbox {
+/// The sandbox of one load or run of a post: oxcam:post and oxcam:fanuc, the output library, and
+/// the program the handlers walk.
+class PostSandbox final : public detail::Sandbox {
 public:
-    Sandbox(std::string name, const EngineLimits& limits, CancelToken& cancel)
-        : name_(std::move(name)), cancel_(cancel) {
-        heap_.limit = limits.memory;
-        rt_.reset(JS_NewRuntime2(&kHeapFunctions, &heap_));
-        if (!rt_) {
-            throw Error(ErrorCode::Internal, "the post engine could not start");
-        }
-        JS_SetMaxStackSize(rt_.get(), limits.stack);
-        JS_SetInterruptHandler(rt_.get(), &Sandbox::interrupt, this);
-        JS_SetModuleLoaderFunc(rt_.get(), &Sandbox::normalizeModule, &Sandbox::loadModule, this);
-        ctx_.reset(JS_NewContextRaw(rt_.get()));
-        if (!ctx_) {
-            throw Error(ErrorCode::Internal, "the post engine could not start");
-        }
-        JS_SetContextOpaque(ctx_.get(), this);
-        // The language without anything that reads the clock or depends on the garbage
-        // collector (Date, performance, WeakRef): the same post and program give the same text.
-        if (JS_AddIntrinsicBaseObjects(ctx_.get()) < 0 || JS_AddIntrinsicEval(ctx_.get()) < 0 ||
-            JS_AddIntrinsicRegExp(ctx_.get()) < 0 || JS_AddIntrinsicJSON(ctx_.get()) < 0 ||
-            JS_AddIntrinsicProxy(ctx_.get()) < 0 || JS_AddIntrinsicMapSet(ctx_.get()) < 0 ||
-            JS_AddIntrinsicTypedArrays(ctx_.get()) < 0 || JS_AddIntrinsicPromise(ctx_.get()) < 0) {
-            throw Error(ErrorCode::Internal, "the post engine could not start");
-        }
-        const Value global(ctx(), JS_GetGlobalObject(ctx()));
-        const Value math(ctx(), JS_GetPropertyStr(ctx(), global.get(), "Math"));
-        JS_SetPropertyStr(ctx(), math.get(), "random",
-                          JS_NewCFunction(ctx(), &Sandbox::noRandom, "random", 0));
+    PostSandbox(std::string name, const EngineLimits& limits, CancelToken& cancel)
+        : detail::Sandbox(std::move(name), limits.memory, limits.stack, cancel, kPostWords) {
         if (!detail::registerOutputLibrary(ctx(), output)) {
             throw Error(ErrorCode::Internal, "the post engine could not start");
         }
     }
 
-    ~Sandbox() {
-        if (ctx_) {
-            for (const auto& [key, atom] : atoms_) {
-                JS_FreeAtom(ctx(), atom);
-            }
+    ~PostSandbox() override {
+        if (ctx()) {
             detail::releaseOutputLibrary(ctx(), output);
         }
-    }
-
-    Sandbox(const Sandbox&) = delete;
-    Sandbox& operator=(const Sandbox&) = delete;
-
-    JSContext* ctx() const noexcept { return ctx_.get(); }
-    const std::string& name() const noexcept { return name_; }
-
-    /// Takes a returned value: throws the pending exception as an Error with `code`.
-    Value check(JSValue value, ErrorCode code) {
-        if (JS_IsException(value)) {
-            fail(code);
-        }
-        return Value(ctx(), value);
-    }
-
-    /// Throws the pending JavaScript exception as an Error with `code` (OperationCancelled when
-    /// the run was cancelled).
-    [[noreturn]] void fail(ErrorCode code) {
-        const Value exception(ctx(), JS_GetException(ctx()));
-        if (cancel_.isCancelled()) {
-            throw OperationCancelled();
-        }
-        if (heap_.exhausted) {
-            throw Error(code, fmt::format("{}: the post ran out of memory (limit {} MiB)", name_,
-                                          heap_.limit >> 20));
-        }
-        throw Error(code, describe(exception.get()));
-    }
-
-    /// Compiles and evaluates the post module; returns its namespace.
-    Value evaluate(const std::string& source) { return evaluate(source, name_); }
-
-    /// The same for a module of OxCAM's own named `moduleName`.
-    Value evaluate(const std::string& source, const std::string& moduleName) {
-        JS_UpdateStackTop(rt_.get());
-        // JS_Eval reads up to the terminating NUL, which std::string keeps.
-        Value compiled = check(JS_Eval(ctx(), source.c_str(), source.size(), moduleName.c_str(),
-                                       JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY),
-                               ErrorCode::Parse);
-        auto* module = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(compiled.get()));
-        if (JS_ResolveModule(ctx(), compiled.get()) < 0) {
-            fail(ErrorCode::Parse);
-        }
-        const Value result = check(JS_EvalFunction(ctx(), compiled.release()), ErrorCode::Parse);
-        runJobs(ErrorCode::Parse);
-        switch (JS_PromiseState(ctx(), result.get())) {
-        case JS_PROMISE_REJECTED:
-            JS_Throw(ctx(), JS_PromiseResult(ctx(), result.get()));
-            fail(ErrorCode::Parse);
-        case JS_PROMISE_PENDING:
-            throw Error(ErrorCode::Parse,
-                        fmt::format("{}: the module's top-level code did not finish (posts "
-                                    "cannot wait for anything)",
-                                    name_));
-        default:
-            break;
-        }
-        return check(JS_GetModuleNamespace(ctx(), module), ErrorCode::Parse);
-    }
-
-    /// The export `key` of a module namespace (undefined when missing).
-    Value property(const Value& object, const char* key, ErrorCode code) {
-        return check(JS_GetPropertyStr(ctx(), object.get(), key), code);
-    }
-
-    /// A JSON copy of a JavaScript value; nullopt for values JSON cannot hold (undefined,
-    /// functions).
-    std::optional<Json> toJson(const Value& value, ErrorCode code) {
-        const Value text =
-            check(JS_JSONStringify(ctx(), value.get(), JS_UNDEFINED, JS_UNDEFINED), code);
-        if (JS_IsUndefined(text.get())) {
-            return std::nullopt;
-        }
-        const auto s = toText(ctx(), text.get());
-        if (!s) {
-            fail(code);
-        }
-        return parseJson(*s, name_);
-    }
-
-    Value fromJson(const Json& json, ErrorCode code) { return check(toValue(ctx(), json), code); }
-
-    /// A JavaScript copy of a JSON value (JS_EXCEPTION on failure), built directly: every
-    /// instruction passes through here.
-    static JSValue toValue(JSContext* ctx, const Json& json) {
-        switch (json.type()) {
-        case Json::value_t::null:
-        case Json::value_t::discarded:
-            return JS_NULL;
-        case Json::value_t::boolean:
-            return JS_NewBool(ctx, json.get<bool>());
-        case Json::value_t::number_integer:
-            return JS_NewInt64(ctx, json.get<std::int64_t>());
-        case Json::value_t::number_unsigned:
-            return JS_NewNumber(ctx, static_cast<double>(json.get<std::uint64_t>()));
-        case Json::value_t::number_float:
-            return JS_NewFloat64(ctx, json.get<double>());
-        case Json::value_t::string: {
-            const auto& s = json.get_ref<const std::string&>();
-            return JS_NewStringLen(ctx, s.data(), s.size());
-        }
-        case Json::value_t::array: {
-            const JSValue array = JS_NewArray(ctx);
-            if (JS_IsException(array)) {
-                return array;
-            }
-            std::uint32_t index = 0;
-            for (const Json& item : json) {
-                const JSValue value = toValue(ctx, item);
-                if (JS_IsException(value) ||
-                    JS_DefinePropertyValueUint32(ctx, array, index++, value, JS_PROP_C_W_E) < 0) {
-                    JS_FreeValue(ctx, array);
-                    return JS_EXCEPTION;
-                }
-            }
-            return array;
-        }
-        case Json::value_t::object:
-        case Json::value_t::binary:
-            break;
-        }
-        const JSValue object = JS_NewObject(ctx);
-        if (JS_IsException(object)) {
-            return object;
-        }
-        for (const auto& [key, item] : json.items()) {
-            const JSValue value = toValue(ctx, item);
-            if (JS_IsException(value) ||
-                JS_DefinePropertyValueStr(ctx, object, key.c_str(), value, JS_PROP_C_W_E) < 0) {
-                JS_FreeValue(ctx, object);
-                return JS_EXCEPTION;
-            }
-        }
-        return object;
-    }
-
-    /// The atom of a key, made once per run. Keys are string literals or names that live as long
-    /// as the run.
-    JSAtom atom(const char* key) {
-        if (const auto it = atoms_.find(key); it != atoms_.end()) {
-            return it->second;
-        }
-        const JSAtom atom = JS_NewAtom(ctx(), key);
-        if (atom != JS_ATOM_NULL) {
-            atoms_.emplace(key, atom);
-        }
-        return atom;
     }
 
     /// The JavaScript object of an instruction, built from its JSON fields directly
@@ -388,7 +91,7 @@ public:
     JSValue instructionValue(const NcInstr& instruction) {
         class Sink final : public detail::FieldSink {
         public:
-            Sink(Sandbox& box, JSValue object) : box_(box) { stack_.push_back(object); }
+            Sink(PostSandbox& box, JSValue object) : box_(box) { stack_.push_back(object); }
             void number(const char* key, double v) override {
                 define(key, JS_NewFloat64(box_.ctx(), v));
             }
@@ -453,7 +156,7 @@ public:
                     failed = true;
                 }
             }
-            Sandbox& box_;
+            PostSandbox& box_;
             std::vector<JSValue> stack_;         ///< [0] is the caller's
             std::vector<std::uint32_t> next_{0}; ///< The next element's index, per level
         };
@@ -478,7 +181,7 @@ public:
     /// program.peek(k): the k-th instruction after the one being handled (in programBegin: the
     /// k-th of the program), or null past the end and in programEnd.
     static JSValue peek(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-        Sandbox& box = sandbox(ctx);
+        auto& box = static_cast<PostSandbox&>(detail::Sandbox::of(ctx));
         double k = 1.0;
         if (argc > 0 && !JS_IsUndefined(argv[0]) &&
             (!JS_IsNumber(argv[0]) || JS_ToFloat64(ctx, &k, argv[0]) < 0)) {
@@ -529,7 +232,7 @@ public:
             check(JS_GetProperty(ctx(), self.get(), handler), ErrorCode::InvalidArgument);
         if (!JS_IsFunction(ctx(), function.get())) {
             throw Error(ErrorCode::InvalidArgument,
-                        fmt::format("{}: the post has no handler '{}'", name_, method));
+                        fmt::format("{}: the post has no handler '{}'", name(), method));
         }
         JSValue args[] = {arg.get()};
         const Value result =
@@ -538,173 +241,39 @@ public:
             throw Error(ErrorCode::InvalidArgument,
                         fmt::format("{}: handler '{}' is async; handlers must finish before "
                                     "they return",
-                                    name_, method));
+                                    name(), method));
         }
     }
 
     /// What the post writes (oxcam:post).
     detail::Output output;
 
-private:
-    static int interrupt(JSRuntime*, void* opaque) {
-        auto* box = static_cast<Sandbox*>(opaque);
-        if (box->cancel_.isCancelled()) {
-            return 1;
+protected:
+    bool importable(std::string_view name, std::string& refusal) const override {
+        if (name.starts_with(kModulePrefix)) {
+            return true;
         }
-        if (box->deadline_ && std::chrono::steady_clock::now() > *box->deadline_) {
-            box->timedOut_ = true;
-            return 1;
-        }
-        return 0;
+        refusal = fmt::format("posts can import only oxcam: modules, not '{}'", name);
+        return false;
     }
 
-public:
-    /// Stops what runs after `time` from now (the host's clock: the post cannot read it).
-    void setDeadline(std::chrono::milliseconds time) {
-        deadline_ = std::chrono::steady_clock::now() + time;
-    }
-    bool timedOut() const noexcept { return timedOut_; }
-
-private:
-    std::optional<std::chrono::steady_clock::time_point> deadline_;
-    bool timedOut_ = false;
-
-    static char* normalizeModule(JSContext* ctx, const char*, const char* name, void*) {
-        if (std::string_view(name).starts_with(kModulePrefix)) {
-            return js_strdup(ctx, name);
+    JSModuleDef* loadModule(std::string_view name) override {
+        if (name == "oxcam:post") {
+            return detail::createPostModule(ctx());
         }
-        JS_ThrowReferenceError(ctx, "posts can import only oxcam: modules, not '%s'", name);
+        if (name == "oxcam:fanuc") {
+            return compileModule(ctx(), "oxcam:fanuc", embedded::fanucModule);
+        }
+        const std::string text(name);
+        JS_ThrowReferenceError(ctx(), "there is no module '%s'", text.c_str());
         return nullptr;
     }
-
-    static JSModuleDef* loadModule(JSContext* ctx, const char* name, void*) {
-        if (std::string_view(name) == "oxcam:post") {
-            return detail::createPostModule(ctx);
-        }
-        if (std::string_view(name) == "oxcam:fanuc") {
-            return compileModule(ctx, name, embedded::fanucModule);
-        }
-        JS_ThrowReferenceError(ctx, "there is no module '%s'", name);
-        return nullptr;
-    }
-
-    /// One of OxCAM's JavaScript modules (the module stays in the context).
-    static JSModuleDef* compileModule(JSContext* ctx, const char* name, std::string_view source) {
-        try {
-            const std::string text(source); // JS_Eval reads up to a terminating NUL
-            const JSValue compiled = JS_Eval(ctx, text.c_str(), text.size(), name,
-                                             JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
-            if (JS_IsException(compiled)) {
-                return nullptr;
-            }
-            auto* module = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(compiled));
-            JS_FreeValue(ctx, compiled);
-            return module;
-        } catch (const std::bad_alloc&) {
-            JS_ThrowOutOfMemory(ctx);
-            return nullptr;
-        }
-    }
-
-    static JSValue noRandom(JSContext* ctx, JSValueConst, int, JSValueConst*) {
-        return JS_ThrowTypeError(
-            ctx, "Math.random is not available in posts: the same program must give the same "
-                 "output");
-    }
-
-    void runJobs(ErrorCode code) {
-        JSContext* jobContext = nullptr;
-        int status = 0;
-        while ((status = JS_ExecutePendingJob(rt_.get(), &jobContext)) > 0) {
-        }
-        if (status < 0) {
-            fail(code);
-        }
-    }
-
-    /// A string property of an error object, "" when it has none (or reading it fails).
-    std::string errorProperty(JSValueConst error, const char* key) {
-        const JSValue value = JS_GetPropertyStr(ctx(), error, key);
-        if (JS_IsException(value)) {
-            JS_FreeValue(ctx(), JS_GetException(ctx()));
-            return {};
-        }
-        const Value owned(ctx(), value);
-        if (JS_IsUndefined(value) || JS_IsNull(value)) {
-            return {};
-        }
-        auto text = toText(ctx(), value);
-        if (!text) {
-            JS_FreeValue(ctx(), JS_GetException(ctx()));
-            return {};
-        }
-        return std::move(*text);
-    }
-
-    /// "<file>:<line>:<column>" of the post's first frame in a stack trace, else "<file>".
-    std::string location(const std::string& stack) const {
-        // QuickJS frames read "    at f (post.js:12:5)" or "    at post.js:12:5".
-        const std::string key = name_ + ":";
-        for (std::size_t pos = stack.find(key); pos != std::string::npos;
-             pos = stack.find(key, pos + 1)) {
-            if (pos > 0 && stack[pos - 1] != '(' && stack[pos - 1] != ' ') {
-                continue;
-            }
-            std::size_t end = pos + key.size();
-            auto digits = [&] {
-                const std::size_t start = end;
-                while (end < stack.size() && std::isdigit(static_cast<unsigned char>(stack[end]))) {
-                    ++end;
-                }
-                return stack.substr(start, end - start);
-            };
-            const std::string line = digits();
-            if (line.empty()) {
-                continue;
-            }
-            std::string column;
-            if (end < stack.size() && stack[end] == ':') {
-                ++end;
-                column = digits();
-            }
-            return column.empty() ? fmt::format("{}:{}", name_, line)
-                                  : fmt::format("{}:{}:{}", name_, line, column);
-        }
-        return name_;
-    }
-
-    std::string describe(JSValueConst exception) {
-        if (JS_IsError(exception)) {
-            const std::string message = errorProperty(exception, "message");
-            const Value tag(ctx(), JS_GetPropertyStr(ctx(), exception, kPostErrorTag));
-            if (JS_IsException(tag.get())) {
-                JS_FreeValue(ctx(), JS_GetException(ctx()));
-            } else if (JS_ToBool(ctx(), tag.get()) > 0) {
-                return fmt::format("{}: {}", name_, message);
-            }
-            const std::string type = errorProperty(exception, "name");
-            return fmt::format("{}: {}: {}", location(errorProperty(exception, "stack")),
-                               type.empty() ? "Error" : type, message);
-        }
-        auto text = toText(ctx(), exception);
-        if (!text) {
-            JS_FreeValue(ctx(), JS_GetException(ctx()));
-        }
-        return fmt::format("{}: uncaught {}", name_, text.value_or("exception"));
-    }
-
-    std::string name_;
-    CancelToken& cancel_;
-    Heap heap_; // declared before rt_: outlives the runtime that allocates from it
-    std::unique_ptr<JSRuntime, RuntimeDeleter> rt_;
-    std::unique_ptr<JSContext, ContextDeleter> ctx_; // declared after rt_: freed first
-    std::unordered_map<const char*, JSAtom> atoms_;
 };
 
 } // namespace
 
 detail::Output& detail::outputOf(JSContext* ctx) {
-    return sandbox(ctx).output;
+    return static_cast<PostSandbox&>(detail::Sandbox::of(ctx)).output;
 }
 
 namespace {
@@ -877,7 +446,7 @@ PostScript PostScript::load(std::string source, std::string name, CancelToken& c
     script.name_ = std::move(name);
     script.limits_ = limits;
 
-    Sandbox box(script.name_, limits, cancel);
+    PostSandbox box(script.name_, limits, cancel);
     if (limits.loadTime.count() > 0) {
         box.setDeadline(limits.loadTime);
     }
@@ -979,7 +548,7 @@ Json PostScript::checkedOptions(const Json& values, PostOption::Scope scope) con
 PostResult PostScript::run(const NcProgram& program, const Json& optionValues,
                            CancelToken& cancel) const {
     constexpr ErrorCode kFailed = ErrorCode::InvalidArgument;
-    Sandbox box(name_, limits_, cancel);
+    PostSandbox box(name_, limits_, cancel);
     // A fresh evaluation, so nothing a load or an earlier run left behind reaches this one.
     const Value exports = box.evaluate(source_);
     const Value constructor = box.property(exports, "default", kFailed);
@@ -1002,7 +571,7 @@ PostResult PostScript::run(const NcProgram& program, const Json& optionValues,
     doc["options"] = optionValues;
     const Value programInfo = box.fromJson(doc, kFailed);
     if (JS_SetPropertyStr(box.ctx(), programInfo.get(), "peek",
-                          JS_NewCFunction(box.ctx(), &Sandbox::peek, "peek", 1)) < 0) {
+                          JS_NewCFunction(box.ctx(), &PostSandbox::peek, "peek", 1)) < 0) {
         box.fail(kFailed);
     }
     box.program = &program;

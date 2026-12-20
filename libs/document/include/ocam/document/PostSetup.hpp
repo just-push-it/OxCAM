@@ -14,6 +14,7 @@
 #include <ocam/post/Post.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
+#include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -165,6 +166,12 @@ Json postOptionsFor(const Project& project, const Setup& setup, const machine::M
 /// The highest work offset a setup can use with a post on a machine: the last the post declares
 /// (post::lastWorkOffset), at most the machine's count (Machine::workOffsets; 0: no limit).
 int lastWorkOffset(const post::PostManifest& post, const machine::Machine& machine);
+
+/// The name of the setup's program, as posting gives it: "<project> <setup>".
+std::string programName(const Project& project, const Setup& setup);
+/// The number of the program of the setup at `setupIndex` (0 = the first) in the project, as
+/// posting gives it.
+int programNumber(std::size_t setupIndex);
 
 /// How a work offset of the setup is written by its post ("G154 P1"); the generic name
 /// (workOffsetName(int)) when its post cannot be resolved.
