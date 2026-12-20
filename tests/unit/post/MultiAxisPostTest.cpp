@@ -252,3 +252,143 @@ TEST_CASE("Haas-style post: a trunnion's C axis as B", "[post][multiaxis][haas]"
     }
     CHECK(renamed == b);
 }
+
+namespace {
+
+/// The wound groove on the 4-axis mill as machine positions: its feed moves are G93 moves, and
+/// the control is still in G93 after its last rapid.
+PostJob woundJob() {
+    machine::SolveOptions opt;
+    opt.tcp = false;
+    const machine::SolveResult solved =
+        machine::solve(machine::genericMill4A(), wrappedGroove(), Transform3::Identity(), opt);
+    REQUIRE(solved.ok());
+    REQUIRE(solved.rotary);
+    PostJob job{"wound", solved.path, "ball 6", 1, std::nullopt, "", solved.rotary};
+    job.tool = NcTool{solved.path.toolNumber, "ball 6"};
+    job.tool->gaugeLength = 50.0;
+    return job;
+}
+
+/// A 3-axis job with the same tool after it, the table turned back to 0: two drilled holes,
+/// the first feed after the G93 moves being the drilling cycle's.
+PostJob drillAfter() {
+    toolpath::Toolpath path;
+    path.toolNumber = 3;
+    path.spindleSpeed = 8000.0 / 60.0;
+    path.start = Vec3(5, 5, 30);
+    toolpath::DrillCycle drill;
+    drill.type = toolpath::CycleType::Drill;
+    drill.bottomZ = 10.0;
+    drill.retractZ = 22.0;
+    drill.feedRate = 446.0 / 60.0;
+    path.cycles.push_back(drill);
+    for (const Vec3& at : {Vec3(5, 5, 22), Vec3(25, 5, 22)}) {
+        toolpath::Move hole;
+        hole.kind = toolpath::MoveKind::Cycle;
+        hole.cycle = 0;
+        hole.end = at;
+        path.moves.push_back(hole);
+    }
+    return PostJob{"holes", path, "ball 6", 1, machine::IndexAngles{}, "A"};
+}
+
+/// A 3-axis job whose first feed move is an arc: a helix down on a circle of radius 6 in XY,
+/// then a full circle at the bottom.
+PostJob helixAfter() {
+    toolpath::Toolpath path;
+    path.toolNumber = 3;
+    path.spindleSpeed = 8000.0 / 60.0;
+    path.start = Vec3(16, 0, 30);
+    path.moves.push_back(move(toolpath::MoveKind::Rapid, Vec3(16, 0, 21), Vec3::UnitZ(), 0));
+    toolpath::Move down =
+        move(toolpath::MoveKind::ArcCCW, Vec3(4, 0, 19), Vec3::UnitZ(), 1146.0 / 60.0);
+    down.center = Vec3(10, 0, 21);
+    path.moves.push_back(down);
+    toolpath::Move half =
+        move(toolpath::MoveKind::ArcCCW, Vec3(16, 0, 19), Vec3::UnitZ(), 1146.0 / 60.0);
+    half.center = Vec3(10, 0, 19);
+    path.moves.push_back(half);
+    path.moves.push_back(move(toolpath::MoveKind::Rapid, Vec3(16, 0, 30), Vec3::UnitZ(), 0));
+    return PostJob{"helix", path, "ball 6", 1, machine::IndexAngles{}, "A"};
+}
+
+/// The program of `jobs` from `post` on the 4-axis mill.
+std::string postOn4Axis(const PostScript& post, const std::vector<PostJob>& jobs) {
+    NcProgram program = lower(jobs, "after g93", 1000, lowerOptionsFor(post.manifest()));
+    program.machine = ncMachine(machine::genericMill4A());
+    CancelToken cancel;
+    return post.run(program, post.optionValues({}), cancel).text;
+}
+
+/// The program from its last G93 to the end of the first block after it holding `code`: where
+/// G94 must come once.
+std::string afterLastG93(const std::string& gcode, const std::string& code) {
+    const auto g93 = gcode.rfind("G93");
+    REQUIRE(g93 != std::string::npos);
+    const auto at = gcode.find(code, g93);
+    REQUIRE(at != std::string::npos);
+    return gcode.substr(g93, gcode.find('\n', at) - g93);
+}
+
+std::size_t countOf(const std::string& text, const std::string& word) {
+    std::size_t n = 0;
+    for (auto at = text.find(word); at != std::string::npos; at = text.find(word, at + 1)) {
+        ++n;
+    }
+    return n;
+}
+
+/// A user's post on FanucMill for a 4-axis mill with machine positions, as the docs describe.
+const PostScript& user4Axis() {
+    static const PostScript post = millWith("", R"(
+  machines: ["mill3", "mill4_a"], multiAxis: "machine",
+  arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
+  cycles: ["drill", "peck", "tap"],)");
+    return post;
+}
+
+} // namespace
+
+TEST_CASE("a drilling cycle after inverse-time moves is written in G94 (#400)",
+          "[post][multiaxis][inverse-time]") {
+    const std::string gcode =
+        postOn4Axis(builtinPost("fanuc-generic-mill-4axis"), {woundJob(), drillAfter()});
+    const std::string between = afterLastG93(gcode, "G81");
+    INFO(between.substr(between.size() > 600 ? between.size() - 600 : 0));
+    CHECK(countOf(between, "G94") == 1);
+    CHECK_THAT(gcode, ContainsSubstring("G94 G99 G81 X5. Y5. Z10. R22. F446.\n"));
+    // Read back, the holes are fed at 446 mm/min, not 446 times a minute.
+    BackplotOptions bo = readingOf(builtinPost("fanuc-generic-mill-4axis"));
+    const machine::Machine& m4 = machine::genericMill4A();
+    bo.machine = &m4;
+    const toolpath::Toolpath back = backplot(gcode, bo).path;
+    REQUIRE_FALSE(back.cycles.empty());
+    CHECK_THAT(back.cycles.back().feedRate * 60.0, Catch::Matchers::WithinAbs(446.0, 1e-9));
+}
+
+TEST_CASE("an arc after inverse-time moves is written in G94 (#400)",
+          "[post][multiaxis][inverse-time]") {
+    const std::string gcode = postOn4Axis(user4Axis(), {woundJob(), helixAfter()});
+    const std::string between = afterLastG93(gcode, "G3");
+    INFO(between.substr(between.size() > 600 ? between.size() - 600 : 0));
+    CHECK(countOf(between, "G94") == 1);
+    CHECK_THAT(gcode, ContainsSubstring("G94 G3 X4. Y0. Z19. I-6. J0. F1146.\n"));
+}
+
+TEST_CASE("every machine-position post leaves G93 once before an arc or a cycle (#400)",
+          "[post][multiaxis][inverse-time]") {
+    for (const char* id : {"fanuc-generic-mill-4axis", "haas-classic-mill", "centroid-cnc12-mill",
+                           "masso-g3-mill"}) {
+        CAPTURE(id);
+        const PostScript& post = builtinPost(id);
+        const std::string drilled = postOn4Axis(post, {woundJob(), drillAfter()});
+        const std::string toCycle = afterLastG93(drilled, "G81");
+        INFO(toCycle.substr(toCycle.size() > 400 ? toCycle.size() - 400 : 0));
+        CHECK(countOf(toCycle, "G94") == 1);
+        const std::string helix = postOn4Axis(post, {woundJob(), helixAfter()});
+        const std::string toArc = afterLastG93(helix, "G3");
+        INFO(toArc.substr(toArc.size() > 400 ? toArc.size() - 400 : 0));
+        CHECK(countOf(toArc, "G94") == 1);
+    }
+}

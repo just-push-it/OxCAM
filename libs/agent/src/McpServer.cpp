@@ -189,7 +189,9 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
           arg("verify", T::Boolean, false,
               "Back-plot the G-code and compare it with the "
               "toolpaths."),
-          arg("tolerance", T::Number, false, "The largest deviation verify accepts [mm].")});
+          arg("tolerance", T::Number, false,
+              "The largest deviation verify accepts [mm] (default 0.0015, 0.00381 for an inch "
+              "program).")});
     tool("render",
          "A PNG of the project as the GUI's 3D view shows it, drawn without a window: the part, "
          "the stock, fixtures and workholding, toolpaths, or the simulated stock at a position. "
@@ -928,7 +930,9 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             p.postLibrary = pathFromUtf8(args.value("post_library", std::string()));
             readArg(args, "nc_program", p.includeProgram);
             readArg(args, "verify", p.verify);
-            readArg(args, "tolerance", p.tolerance);
+            if (args.contains("tolerance")) {
+                p.tolerance = args.at("tolerance").get<double>();
+            }
             report = projectPost(doc, p, &cancel, &progress);
         }
         cancel.throwIfCancelled();

@@ -200,7 +200,7 @@ oxcam-cli project post part.ocam --setup "Setup 1" -o part.nc --verify
 | `--post <id or file.js>` | Posts with another post than the setup's. |
 | `--option name=value` | Sets a program option over the setup's own value. Repeatable. `true`, `false` and numbers are read as such; anything else is text. |
 | `--ir program.json` | Also writes the NC program the post receives. |
-| `--verify` | Reads the program back ([below](#checking-the-output)), within `--tolerance` mm (default 0.0015). |
+| `--verify` | Reads the program back ([below](#checking-the-output)), within `--tolerance` mm (default 0.0015, or 0.00381 for an inch program). |
 
 In Python:
 
