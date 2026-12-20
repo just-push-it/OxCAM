@@ -8,6 +8,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D roughing tries a start again after nearby cuts** (#381). In adaptive clearing, a place
+  to start a cut that found nothing to take was skipped for the rest of the level, even after
+  later cuts had cleared the material around it. Such a start is now tried again once a later
+  cut has taken material within two tool radii of it, in Climb, Conventional and Both. The
+  level can then take that material from there instead of with extra entries and links later.
+  The pass along the walls also comes in facing the way it goes on. Before, it could come in
+  sideways and turn sharply where it met the wall
 - **Lathe: toolpaths keep clear of the machine's own chuck** (#327). A lathe setup with no
   fixtures or workholding of its own holds the part in the machine's chuck. The simulation showed
   that chuck, but generation ignored it, so turning passes could run into it. Generation now keeps

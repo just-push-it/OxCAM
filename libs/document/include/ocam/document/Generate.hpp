@@ -254,8 +254,12 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // finishing link along the surface only where the link stays inside the machining boundary, and
 // no lead or link crosses a gap between two of its regions (#373); 57: an offset or a boolean
 // whose result Clipper2 nests wrongly is nested by its loops' orientation: 3D roughing no longer
-// enters the keep-out round a post as an area of its own and cuts into it (#370)
-inline constexpr int kToolpathRevision = 57;
+// enters the keep-out round a post as an area of its own and cuts into it (#370); 58: 3D adaptive
+// roughing tries a start whose trace took nothing again once a later cut has taken material within
+// two tool radii of it (was never again in that level), and the pass along the walls comes in
+// facing the way it goes on (was the way to the line's next point, which at a vertex could be a
+// hundredth of a millimetre off) (#381)
+inline constexpr int kToolpathRevision = 58;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
