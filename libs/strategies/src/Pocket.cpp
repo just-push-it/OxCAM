@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <optional>
 
@@ -1814,14 +1815,19 @@ namespace {
 /// The regions less their pieces and holes smaller than `minArea`. Clipping and offsetting leave
 /// specks of either along curved edges: an opening (in by a hair, then out again) left holes a
 /// few microns across beside a post, and each was cut as a loop of its own, with an entry and no
-/// cutting (#435).
-Regions withoutSpecks(Regions regions, double minArea) {
+/// cutting (#435). The pieces of `keepOut` as small as that (a tiny island in a machining
+/// boundary) stay out of the result: a hole that is one of them is no speck.
+Regions withoutSpecks(Regions regions, double minArea, const geom2d::ClipOptions& clip,
+                      const Regions& keepOut = {}) {
     std::erase_if(regions, [&](const Region& piece) { return piece.area() < minArea; });
     for (Region& piece : regions) {
         std::erase_if(piece.holes,
                       [&](const Polyline& hole) { return std::abs(hole.signedArea()) < minArea; });
     }
-    return regions;
+    Regions tiny;
+    std::copy_if(keepOut.begin(), keepOut.end(), std::back_inserter(tiny),
+                 [&](const Region& piece) { return piece.area() < minArea; });
+    return tiny.empty() || regions.empty() ? regions : geom2d::subtract(regions, tiny, clip);
 }
 
 /// The regions with their holes no wider than `maxWidth` filled: a hole is that narrow when no
@@ -2050,7 +2056,8 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
     const double restOpening = std::max(noise, fp.restOpening);
     const auto opened = [&](Regions regions) {
         return withoutSpecks(
-            geom2d::offset(geom2d::offset(regions, -restOpening, clip), restOpening, clip), 1e-3);
+            geom2d::offset(geom2d::offset(regions, -restOpening, clip), restOpening, clip), 1e-3,
+            clip);
     };
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
@@ -2075,7 +2082,7 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         const auto centresOutside = [&](const Regions& out) {
             Regions c = geom2d::subtract(geom2d::offset(surface, rim, clip), out, clip);
             return withoutSpecks(geom2d::offset(geom2d::offset(c, -noise, clip), noise, clip),
-                                 1e-3);
+                                 1e-3, clip, out);
         };
         const auto targetOf = [&](const Regions& c) {
             return c.empty() ? Regions{}
@@ -2131,7 +2138,8 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
                     ? Regions{}
                     : geom2d::intersect(centres, geom2d::offset(rest, r + restRim, clip), clip);
             centres = withoutSpecks(
-                geom2d::offset(geom2d::offset(centres, -noise, clip), noise, clip), 1e-3);
+                geom2d::offset(geom2d::offset(centres, -noise, clip), noise, clip), 1e-3, clip,
+                forbidden);
             target = centres.empty()
                          ? Regions{}
                          : geom2d::intersect(rest, geom2d::offset(centres, flatR, clip), clip);
@@ -2213,7 +2221,7 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
             const auto paths = pathsAtDepth(tp, levelFirstMove, levelStart, z, tol);
             Regions residual = geom2d::subtract(target, geom2d::sweep(paths, flatR, clip), clip);
             residual = withoutSpecks(
-                geom2d::offset(geom2d::offset(residual, -noise, clip), noise, clip), 1e-3);
+                geom2d::offset(geom2d::offset(residual, -noise, clip), noise, clip), 1e-3, clip);
             if (residual.empty()) {
                 break;
             }
