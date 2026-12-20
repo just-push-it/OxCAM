@@ -2606,8 +2606,8 @@ TEST_CASE("3D rest roughing leaves the fillet the earlier tool's corner left at 
     constexpr double kAllowance = 0.508;
     Fixture f("posts_pocket.step",
               tooling::makeBullNoseEndMill(1, 0.5 * kInch, 0.03 * kInch, 30.0, 70.0));
-    const tooling::Tool small =
-        testing::withPreset(tooling::makeBullNoseEndMill(2, 0.375 * kInch, 0.03 * kInch, 30.0, 70.0));
+    const tooling::Tool small = testing::withPreset(
+        tooling::makeBullNoseEndMill(2, 0.375 * kInch, 0.03 * kInch, 30.0, 70.0));
     ::ocam::test::edit(f.doc).modify("small tool",
                                      [&](Project& p) { p.tools.tools.push_back(small); });
     const Json allowance{{"stock_to_leave_xy", kAllowance}, {"stock_to_leave_z", kAllowance}};

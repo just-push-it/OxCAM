@@ -1176,15 +1176,14 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         }
         return lo;
     };
-    const int bands = cornerHeight > 1e-9 ? std::clamp(static_cast<int>(std::ceil(
-                                                            cornerHeight / 0.1)),
-                                                        2, 8)
-                                          : 0;
+    const int bands =
+        cornerHeight > 1e-9 ? std::clamp(static_cast<int>(std::ceil(cornerHeight / 0.1)), 2, 8) : 0;
     const auto restMaterial = [&](const Plan& plan) {
         // From the height where the tool has its whole radius (within a slab thinner than
         // twice that, from half the slab), outside the part zone.
         const double full = std::min(bands > 0 ? cornerHeight : 0.0, 0.5 * (plan.zAbove - plan.z));
-        Regions out = geom2d::subtract(zp.material(plan.z + full, plan.zAbove), plan.partZone, clip);
+        Regions out =
+            geom2d::subtract(zp.material(plan.z + full, plan.zAbove), plan.partZone, clip);
         // Below it, band by band: material standing above the band's foot, outside the zone of
         // the tool's width there.
         for (int k = 0; k < bands; ++k) {
@@ -1249,9 +1248,8 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         // level under it (the next fine one, or the step-down one) cannot reach, being in its
         // part zone: each point goes to the deepest level that reaches it.
         Plan& plan = plans[li];
-        const Regions here = zp.material
-                                 ? restMaterial(plan)
-                                 : geom2d::subtract(stockOutline, plan.partZone, clip);
+        const Regions here =
+            zp.material ? restMaterial(plan) : geom2d::subtract(stockOutline, plan.partZone, clip);
         // (Its part zone grown by the cell the clearing's pass along a wall leaves past the
         // allowance: that film over a wall the level under ends at, the edge of a pocket under a
         // flat, is this level's to cut. Left to the level under, which cuts to the film, it stood

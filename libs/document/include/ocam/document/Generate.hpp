@@ -265,8 +265,11 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // cell (#411); a pocket's rounded corner (a cylinder under half way round) is no longer a hole for
 // recognition or "same size"; picked in a hole operation it is a blind hole to the floor around it
 // (no breakthrough), drilled to the operation's Depth, but not when it is closed on the tool's
-// side, and only a picked face (not an edge of the same index) selects it (#406)
-inline constexpr int kToolpathRevision = 59;
+// side, and only a picked face (not an edge of the same index) selects it (#406); 61: 3D rest
+// roughing judges the rest near a level by the tool's width at each height: the fillet an earlier
+// tool's corner radius left at the foot of the walls is no longer rest to a tool with as large a
+// corner, which ran the wall passes again where its cells stood past the part zone (#427)
+inline constexpr int kToolpathRevision = 61;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
