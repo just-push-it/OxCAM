@@ -207,6 +207,53 @@ void setStockOrientation(Setup& setup, const WcsOrientation& orientation) {
     setup.stockAxes = StockAxes{after.xAxis, after.zAxis, withoutUnflipped(orientation)};
 }
 
+namespace {
+
+bool onLathe(const Project& project, const Setup& setup) {
+    const machine::Machine* m = findMachineFor(project, setup);
+    return m && m->isLathe();
+}
+
+bool isDefaultOrigin(const WcsOrigin& origin, bool lathe) {
+    if (origin.from != OriginFrom::StockBox && (!lathe || origin.from != OriginFrom::PartBox)) {
+        return false;
+    }
+    const std::array<int, 3> box =
+        lathe ? std::array<int, 3>{1, 1, 2} : std::array<int, 3>{0, 0, 2};
+    return origin.box == box && origin.offset == Vec3::Zero() && !origin.point &&
+           !origin.workholdingPoint;
+}
+
+} // namespace
+
+WcsOrigin defaultWcsOrigin(const Project& project, const Setup& setup) {
+    WcsOrigin origin;
+    if (onLathe(project, setup)) {
+        // Turning needs the origin on the spindle axis: the stock lies along the WCS Z through
+        // the part box's middle unless it was moved off it.
+        origin.from = setup.modelId ? OriginFrom::PartBox : OriginFrom::StockBox;
+        origin.box = {1, 1, 2};
+    } else {
+        origin.from = OriginFrom::StockBox;
+        origin.box = {0, 0, 2};
+    }
+    return origin;
+}
+
+void keepDefaultWcsOrigins(Project& project, const Project& before) {
+    for (Setup& s : project.setups) {
+        const Setup* was = before.findSetup(s.id);
+        if (!was || !s.originFrom || was->originFrom != s.originFrom) {
+            continue;
+        }
+        const bool lathe = onLathe(project, s);
+        const bool wasLathe = onLathe(before, *was);
+        if (lathe != wasLathe && isDefaultOrigin(*s.originFrom, wasLathe)) {
+            s.originFrom = defaultWcsOrigin(project, s);
+        }
+    }
+}
+
 void keepStockAxes(Project& project, const Project* before) {
     for (Setup& s : project.setups) {
         const machine::Machine* machine = findMachineFor(project, s);

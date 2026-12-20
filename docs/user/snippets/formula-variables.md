@@ -8,12 +8,13 @@ Every operation's formulas can use these, and so can the fields of a cutting pre
 | Variable | Meaning | Unit |
 |---|---|---|
 | `#tool_diameter` | the tool's diameter | mm or in |
-| `#tool_corner_radius` | the tool's corner radius | mm or in |
+| `#tool_corner_radius` | the tool's corner radius, or a turning insert's nose radius | mm or in |
 | `#tool_flutes` | the tool's number of flutes | whole number |
 | `#tool_flute_length` | the tool's flute length | mm or in |
 | `#tool_length` | the tool's stick-out from its holder | mm or in |
 | `#tool_tip_angle` | the tool's tip angle | ° |
-| `#tool_pitch` | the thread pitch of a tap or thread mill | mm or in |
+| `#tool_pitch` | the thread pitch of a tap, thread mill or threading insert | mm or in |
+| `#tool_width` | the width of a grooving or parting insert | mm or in |
 
 ### Cutting values
 

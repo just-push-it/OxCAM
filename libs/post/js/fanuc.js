@@ -274,6 +274,13 @@ export class FanucMill {
     return g;
   }
 
+  /// Whether the machine has a Y axis; true when the program names no machine or no axes.
+  machineHasY() {
+    const machine = this.program.machine;
+    const axes = machine?.axes ?? [];
+    return axes.length === 0 || axes.some((a) => a.name === "Y");
+  }
+
   /// Pushes the axis words of a target onto `words`; null coordinates are not written.
   /// `forceXY` writes X and Y even when unchanged (arcs).
   axes(target, forceXY, words) {
@@ -287,8 +294,13 @@ export class FanucMill {
       this.position.x = x;
     }
     const y = target.y;
-    // A lathe has a Y word only once something has left the spindle's centre: most have no Y axis.
-    if (this.lathe && y) {
+    // A lathe has a Y word only once the tool leaves the spindle's centre as the program writes
+    // it (not by a rounding error, #387): most have no Y axis, and on one without, never.
+    if (this.lathe && y != null && !this.latheY && Number(this.length(y)) !== 0) {
+      if (!this.machineHasY()) {
+        error(`${this.program.post.name}: a move goes ${this.length(y)} off the spindle's centre ` +
+              `in Y, and machine '${this.program.machine.name}' has no Y axis`);
+      }
       this.latheY = true;
     }
     if (y != null && (!this.lathe || this.latheY)) {

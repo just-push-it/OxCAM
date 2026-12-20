@@ -10,7 +10,9 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <random>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::machine;
@@ -807,5 +809,68 @@ TEST_CASE("positional solve in an operation's own frame", "[machine][kinematics]
     SECTION("rotary positions that do not give the frame's axis are refused") {
         const Machine ac = testMachine(Kinematics::Mill5TableAC);
         CHECK_FALSE(solveIndexed(ac, tp, frame, IndexAngles{}, {}, {}).ok());
+    }
+}
+
+TEST_CASE("a rapid that turns C and changes radius keeps within tolerance of its spiral (#388)",
+          "[machine][kinematics][live]") {
+    // From radius 1 at C 0 to radius 100 at C 10 degrees, along Z: the machine turns C and moves
+    // X together, a spiral in the part. Sized from the radius alone, the first piece was 0.088
+    // mm off it.
+    const double tolerance = 0.01;
+    const double z = 5.0;
+    const Vec3 from(1.0, 0.0, z);
+    const Vec3 to(100.0 * std::cos(degToRad(10.0)), 100.0 * std::sin(degToRad(10.0)), z);
+    const auto spiral = [&](double t) {
+        const double r = 1.0 + 99.0 * t;
+        const double c = degToRad(10.0) * t;
+        return Vec3(r * std::cos(c), r * std::sin(c), z);
+    };
+    // The furthest a point of the spiral is from the path's pieces, from `from` to `to`.
+    const auto furthest = [&](const toolpath::Toolpath& out) {
+        std::vector<Vec3> points{from};
+        for (const toolpath::Move& m : out.moves) {
+            if (m.kind == toolpath::MoveKind::Rapid) {
+                points.push_back(m.end);
+            }
+        }
+        REQUIRE(points.back().isApprox(to, 1e-9));
+        double most = 0.0;
+        for (int i = 0; i <= 2000; ++i) {
+            const Vec3 p = spiral(i / 2000.0);
+            double nearest = std::numeric_limits<double>::infinity();
+            for (std::size_t k = 1; k < points.size(); ++k) {
+                const Vec3 d = points[k] - points[k - 1];
+                const double t = std::clamp((p - points[k - 1]).dot(d) / d.squaredNorm(), 0.0, 1.0);
+                nearest = std::min(nearest, (p - (points[k - 1] + t * d)).norm());
+            }
+            most = std::max(most, nearest);
+        }
+        return most;
+    };
+    toolpath::Toolpath tp;
+    tp.live = true;
+    tp.start = from;
+    toolpath::Move m;
+    m.kind = toolpath::MoveKind::Rapid;
+    m.feedClass = toolpath::FeedClass::Rapid;
+    m.axis = Vec3::UnitZ();
+    SECTION("a rapid") {
+        m.end = to;
+        tp.moves.push_back(m);
+        CHECK(furthest(followC(tp, tolerance)) <= tolerance + 1e-9);
+    }
+    SECTION("a canned cycle's way to its hole") {
+        toolpath::DrillCycle cycle;
+        cycle.topZ = 0.0;
+        cycle.bottomZ = -10.0;
+        cycle.retractZ = z;
+        tp.cycles.push_back(cycle);
+        m.kind = toolpath::MoveKind::Cycle;
+        m.feedClass = toolpath::FeedClass::Cut;
+        m.cycle = 0;
+        m.end = Vec3(to.x(), to.y(), cycle.bottomZ);
+        tp.moves.push_back(m);
+        CHECK(furthest(followC(tp, tolerance)) <= tolerance + 1e-9);
     }
 }
