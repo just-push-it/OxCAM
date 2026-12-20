@@ -1007,7 +1007,8 @@ std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Set
         const Vec3 axisInModel = toWcs.linear().transpose() * Vec3::UnitZ();
         std::set<int> selectedFaces;
         for (const auto& ref : op.geometry) {
-            if (ref.modelId == modelId) {
+            // Faces only: an edge's index is no face's (#406).
+            if (ref.modelId == modelId && ref.type == cad::SubShapeType::Face) {
                 if (auto idx = cad::matchSubShape(model, ref.type, ref.signature, ref.index)) {
                     selectedFaces.insert(*idx);
                 }

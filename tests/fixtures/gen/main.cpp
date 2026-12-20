@@ -629,6 +629,14 @@ TopoDS_Shape cornerHoles() {
     return cut(s, zCylinder(kHalf[0], kHalf[1], kHalfDiameter, -kOvershoot, kHeight + kOvershoot));
 }
 
+TopoDS_Shape notchBlock() {
+    using namespace notch_block;
+    TopoDS_Shape s = box(Vec3(0, 0, 0), Vec3(kSize, kSize, kHeight));
+    s = cut(s, zCylinder(0, 0, 2 * kRadius, -kOvershoot, kNotchDepth));
+    return cut(s,
+               zCylinder(kSize, kSize, 2 * kRadius, kHeight - kNotchDepth, kHeight + kOvershoot));
+}
+
 TopoDS_Shape bossPlate() {
     using namespace boss_plate;
     TopoDS_Shape s = BRepPrimAPI_MakeBox(kSize, kSize, kThickness).Shape();
@@ -913,6 +921,7 @@ int main(int argc, char** argv) {
         write(holeLevels(), "hole_levels.step");
         write(bossPlate(), "boss_plate.step");
         write(cornerHoles(), "corner_holes.step");
+        write(notchBlock(), "notch_block.step");
         write(slotPlate(), "slot_plate.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");
