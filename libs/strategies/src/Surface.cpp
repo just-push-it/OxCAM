@@ -162,20 +162,9 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
     };
     // And one that stays inside the machining boundary (within the tolerance of its edge): the
     // whole segment, clipped to it, comes back as one piece from end to end.
-    const double edgeTol = std::max(tol, 1e-3);
-    const geom2d::Regions contained =
-        p.machiningBoundary.empty()
-            ? geom2d::Regions{}
-            : geom2d::offset(p.machiningBoundary, edgeTol, geom2d::ClipOptions{tol});
+    const detail::BoundaryKeeper keeper(p.machiningBoundary, std::max(tol, 1e-3));
     const auto linkContained = [&](const Vec2& from, const Vec2& to) {
-        if (p.machiningBoundary.empty()) {
-            return true;
-        }
-        const auto pieces =
-            geom2d::clipPaths({{from, to}}, contained, true, geom2d::ClipOptions{tol});
-        return pieces.size() == 1 && pieces.front().size() >= 2 &&
-               (pieces.front().front() - from).norm() <= edgeTol &&
-               (pieces.front().back() - to).norm() <= edgeTol;
+        return keeper.keeps(from, to);
     };
     // `sameArea`: the next line of the same area (byArea), which may be linked further along the
     // surface while the link stays inside the boundary.
@@ -606,6 +595,8 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
     const double retract =
         std::max(ctx.heights.retract, bounds.max.z() + allowance + ctx.heights.feedClearance);
     const double linkMax = std::max({2.0 * dzMax, 4.0 * sMax, r});
+    // Links at depth stay inside the machining boundary, between two of its regions as well.
+    const detail::BoundaryKeeper keeper(p.machiningBoundary, std::max(tol, 1e-3));
     bool atDepth = false;
     // Leads (DL-0094) on to the loops entered from above and off them before a retract, from
     // their air side, fitted to the surface.
@@ -650,7 +641,7 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
             }
             done[best] = true;
             const Vec2 s = bestPath.vertices().front().p;
-            if (atDepth && bestDistance <= linkMax) {
+            if (atDepth && bestDistance <= linkMax && keeper.keeps(here, s)) {
                 // Down to the next pass over the surface: never below the tool's contact height.
                 const Vec3 from = b.position();
                 const int n = std::max(1, static_cast<int>(std::ceil(bestDistance / res)));

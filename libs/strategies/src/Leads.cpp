@@ -295,6 +295,30 @@ FinishLeadSizes finishLeadSizes(const FinishLeads& leads, double toolDiameter, b
     return s;
 }
 
+BoundaryKeeper::BoundaryKeeper(const geom2d::Regions& boundary, double tolerance)
+    : grown_(boundary.empty()
+                 ? geom2d::Regions{}
+                 : geom2d::offset(boundary, tolerance, geom2d::ClipOptions{0.1 * tolerance})),
+      tolerance_(tolerance) {}
+
+bool BoundaryKeeper::keeps(const std::vector<Vec2>& path) const {
+    if (grown_.empty() || path.size() < 2) {
+        return true;
+    }
+    // A path that stays at one point in plan (a vertical link) leaves the clipper nothing to
+    // keep: the point itself must be inside.
+    const double same = 0.1 * tolerance_;
+    if (std::all_of(path.begin(), path.end(),
+                    [&](const Vec2& q) { return (q - path.front()).norm() <= same; })) {
+        return withinRegions(grown_, path.front(), 0.0);
+    }
+    const auto kept =
+        geom2d::clipPaths({path}, grown_, true, geom2d::ClipOptions{0.1 * tolerance_});
+    return kept.size() == 1 && kept.front().size() >= 2 &&
+           (kept.front().front() - path.front()).norm() <= tolerance_ &&
+           (kept.front().back() - path.back()).norm() <= tolerance_;
+}
+
 FinishLeadFitter::FinishLeadFitter(const FinishLeadSizes& sizes,
                                    std::function<double(const Vec2&)> tipAt, double slack,
                                    double step)
@@ -303,9 +327,7 @@ FinishLeadFitter::FinishLeadFitter(const FinishLeadSizes& sizes,
 void FinishLeadFitter::containTo(const geom2d::Regions& boundary, double tolerance) {
     boundary_ = boundary.empty() ? nullptr : &boundary;
     boundaryTolerance_ = tolerance;
-    grownBoundary_ = boundary.empty() ? geom2d::Regions{}
-                                      : geom2d::offset(boundary, tolerance,
-                                                       geom2d::ClipOptions{0.1 * tolerance});
+    keeper_ = BoundaryKeeper(boundary, tolerance);
 }
 
 bool FinishLeadFitter::clearAt(const Vec3& q, bool contained) const {
@@ -332,14 +354,7 @@ bool FinishLeadFitter::inBoundary(const std::vector<LeadPiece>& pieces) const {
             }
         }
     }
-    if (path.size() < 2) {
-        return true;
-    }
-    const auto kept = geom2d::clipPaths({path}, grownBoundary_, true,
-                                        geom2d::ClipOptions{0.1 * boundaryTolerance_});
-    return kept.size() == 1 && kept.front().size() >= 2 &&
-           (kept.front().front() - path.front()).norm() <= boundaryTolerance_ &&
-           (kept.front().back() - path.back()).norm() <= boundaryTolerance_;
+    return keeper_.keeps(path);
 }
 
 double FinishLeadFitter::fit(double wanted, bool in,

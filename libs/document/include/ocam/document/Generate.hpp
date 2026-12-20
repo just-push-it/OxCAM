@@ -248,8 +248,16 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // in the machine's own chuck keeps turning and holes on the spindle's axis clear of that chuck as
 // of a chuck of its own, and live-tool milling under its Collision detection (#327); 55: Z-level
 // roughing thins each level's outline of the part and its pieces of tool centres to the chord
-// tolerance, so its paths move by up to twice that (#371)
-inline constexpr int kToolpathRevision = 55;
+// tolerance, so its paths move by up to twice that (#371); 56: a machining boundary's selected
+// contours and sketch profiles nest even-odd, faces' outlines and loops of different models
+// included (they were united), and loops that touch or cross are refused; 3D contour and pencil
+// finishing link along the surface only where the link stays inside the machining boundary, and
+// no lead or link crosses a gap between two of its regions (#373)
+inline constexpr int kToolpathRevision = 56;
+
+/// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
+/// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
+inline constexpr const char* kNoContainment = "";
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

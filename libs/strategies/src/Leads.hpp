@@ -96,6 +96,26 @@ std::pair<Vec2, double> passDirection(const std::vector<Vec3>& pass, bool atEnd)
 /// Inside the regions, or within `tol` of their edge.
 bool withinRegions(const geom2d::Regions& regions, const Vec2& p, double tol);
 
+/// Whether paths in plan keep inside a machining boundary, within `tolerance` of its edge: the
+/// whole path, clipped to the boundary grown by the tolerance, comes back as one piece from end
+/// to end, so it crosses no gap between two regions however narrow. An empty boundary keeps
+/// every path.
+class BoundaryKeeper {
+public:
+    BoundaryKeeper() = default;
+    BoundaryKeeper(const geom2d::Regions& boundary, double tolerance);
+
+    bool keeps(const std::vector<Vec2>& path) const;
+    bool keeps(const Vec2& from, const Vec2& to) const {
+        return keeps(std::vector<Vec2>{from, to});
+    }
+    bool empty() const noexcept { return grown_.empty(); }
+
+private:
+    geom2d::Regions grown_;
+    double tolerance_ = 0.0;
+};
+
 /// Unit tangents where a polyline starts and ends (closed: along the segment back to the start),
 /// on its first and last segments that have a length.
 Vec2 startTangentOf(const geom2d::Polyline& path);
@@ -144,7 +164,7 @@ private:
     FinishLeadSizes sizes_;
     const geom2d::Regions* boundary_ = nullptr;
     double boundaryTolerance_ = 0.0;
-    geom2d::Regions grownBoundary_; ///< The boundary grown by its tolerance.
+    BoundaryKeeper keeper_;
     bool removedForBoundary_ = false;
     std::function<double(const Vec2&)> tipAt_;
     double slack_;

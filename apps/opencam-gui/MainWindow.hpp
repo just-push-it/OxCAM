@@ -23,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -86,6 +87,9 @@ public:
     /// day old (oxcam-gui calls it once at startup). A newer release shows in the status bar
     /// and the start hub.
     void checkForUpdatesIfDue();
+    /// Says once that these operation types' saved defaults machined outside their machining
+    /// boundary, which is gone, so new ones start with none (configureApplication, #409).
+    void showDroppedBoundaryDefaults(const std::vector<std::string>& types);
     /// The machine library; with a current setup, offers to use a machine for it.
     void showMachineLibrary();
     /// The workholding library; with a current setup, offers to use a vise for it.

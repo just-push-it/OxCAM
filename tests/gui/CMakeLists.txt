@@ -69,6 +69,8 @@ ocam_add_executable(oxcam-gui-test
         TurningSpindleCheck.hpp
         UnitFieldsCheck.cpp
         UnitFieldsCheck.hpp
+        OperationDefaultsCheck.cpp
+        OperationDefaultsCheck.hpp
         MenuScreenshot.cpp
         MenuScreenshot.hpp
         WrappedPickCheck.cpp
@@ -322,12 +324,12 @@ add_test(NAME gui.boundary_rough_none
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
             --expect-params boundary@geometry
-            --expect-no-params boundary_side,boundary_tool,boundary_offset,operationGeometryList)
+            --expect-no-params boundary_tool,boundary_offset,operationGeometryList)
 add_test(NAME gui.boundary_rough_silhouette
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
             --panel-tab geometry --set-choice boundary=silhouette
-            --expect-params boundary@geometry,boundary_side@geometry,boundary_tool@geometry,boundary_offset@geometry
+            --expect-params boundary@geometry,boundary_tool@geometry,boundary_offset@geometry
             --expect-no-params operationGeometryList)
 add_test(NAME gui.boundary_rough_contours
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
@@ -338,7 +340,7 @@ add_test(NAME gui.boundary_finish_none
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
             --expect-params boundary@geometry
-            --expect-no-params boundary_side,boundary_tool,boundary_offset,operationGeometryList)
+            --expect-no-params boundary_tool,boundary_offset,operationGeometryList)
 add_test(NAME gui.boundary_finish_faces
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
@@ -1575,6 +1577,12 @@ add_test(NAME gui.unit_fields
             --quiet-windows --check-unit-fields)
 set_tests_properties(gui.unit_fields PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "unit fields check: all ok")
+# Operation defaults an earlier version saved (issue #409): OperationDefaultsCheck.cpp.
+add_test(NAME gui.operation_defaults
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-operation_defaults
+            --quiet-windows --check-operation-defaults)
+set_tests_properties(gui.operation_defaults PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "operation defaults check: all ok")
 # Fields with formulas (issue #191): what the checks do is in FormulaFieldsCheck.cpp.
 add_test(NAME gui.formula_fields
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-formula_fields

@@ -27,6 +27,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   would leave the machining boundary". Parallel passes run from edge to edge of their boundary,
   so inside one they now have no leads. A parallel pass also links to the next one along the
   surface only where the link stays inside the boundary
+- **Machining boundaries stack** (#373). Several selected contours, or a sketch with several
+  profiles, now nest: each outermost loop is an area to machine, a loop inside it is a hole, and a
+  loop inside that hole is an island machined again. Separate contours are separate areas, and
+  both are machined. Before, a face's outline inside another loop, or loops on different models,
+  were merged into one area. Loops that touch or cross are refused, and the message says where
 - **3D roughing: Direction Both** (#337). Beside Climb and Conventional, 3D roughing's
   Direction has Both: the adaptive clearing runs a cut the other way where that saves a lift, so
   the tool lifts less. The pass along the walls still climbs. The 2D and wrapped pockets keep
@@ -158,6 +163,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Machining boundary: one Containment field** (#373). **Tool containment** is now
+  **Containment**, with **Tool inside**, **Tool centred** and **Tool outside**, and the
+  **Machine** field is gone: the tool always stays inside the boundary. A project whose operation
+  machined outside its boundary opens with a note naming the operation, which does not generate
+  until you choose its Containment. Operations that machined inside cut as before. An operation
+  default that machined outside its boundary loses the boundary, so new operations of that type
+  start with none, and OxCAM says which types once at startup (#409)
 - **Operation settings are easier to read** (#372). Operations with many settings now group them
   under headings on the Settings tab, such as Stock to leave, Levels, Clearing, Entry, Linking
   and Accuracy. Click a heading to fold its group. OxCAM remembers which groups are folded. On
