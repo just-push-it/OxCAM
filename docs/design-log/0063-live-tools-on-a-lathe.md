@@ -88,14 +88,14 @@ the fixtures as on a mill (with the part standing still).
 - Once a live tool mills, the comparison is on the dexels, whose Z rays run along the spindle. The **deepest gouge** and
   the **thickest stock left** are then how far the missing and the extra material reach from the part's mesh
   (`PartReference::surface`), as the lathe-plane comparison measures them from the profile, not their lengths along the
-  rays: a flat milled along the bar counted its length (#431). Points a ray spacing apart along each differing run are
-  measured, the longest runs first. A point within the farthest distance found so far costs one box query of the part's
-  BVH that stops at the first triangle that near; within half of it, the points half of it further along need no query.
-  Past about 260,000 points they are a coarser lattice, the same whole number of spacings along and between the rays. The
-  rays between are sampled too, at a step that keeps them to about as many points again: a narrow hole through the part
-  that only they hold still reads its depth halfway through. A frame with much stock left stays quick: the 65 mm bar of
-  `adapter_full.ocam` uncut against its part (150,000 mm³ of stock) takes 83 to 85 ms on a 6-core test VM, against 1 ms
-  along the rays; the finished part takes 3 to 4 ms. The per-ray figures (colours, rest material) stay lengths along the
+  rays: a flat milled along the bar counted its length (#431). A point's distance from the part changes no faster than
+  the point moves, so between two points of a run `da` and `db` from it none is further than `(da + db + length) / 2`.
+  Each run is measured at its ends (`TriangleBvh::distance`, nearest boxes first), then halved while that bound says a
+  point in it could be further than the farthest found so far, down to a ray spacing; the longest runs go first. The
+  figure is right to within half a ray spacing wherever the run is, however much else differs: a narrow hole through a
+  240 mm block beside a 30 mm deep gouge everywhere else still reads its depth halfway through. The 65 mm bar of
+  `adapter_full.ocam` uncut against its part (150,000 mm³ of stock) takes 175 to 185 ms on a 6-core test VM, against
+  1 ms along the rays; the finished part takes 4 ms. The per-ray figures (colours, rest material) stay lengths along the
   rays. Mills keep the lengths along Z for now.
 
 **The part.** A section through the axis would show a cross hole as a gap, and turning would leave one. So a part that is

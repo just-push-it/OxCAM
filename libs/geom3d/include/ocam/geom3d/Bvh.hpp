@@ -49,6 +49,11 @@ public:
     std::optional<RayHit> raycast(const Vec3& origin, const Vec3& direction,
                                   double tMax = std::numeric_limits<double>::infinity()) const;
 
+    /// The distance from `p` to the nearest triangle, when less than `limit` (infinity otherwise,
+    /// and for an empty hierarchy). Nearer boxes first; a box no nearer than the best so far is
+    /// skipped.
+    double distance(const Vec3& p, double limit = std::numeric_limits<double>::infinity()) const;
+
     /// The three corners of a triangle.
     std::array<Vec3, 3> triangle(std::size_t t) const;
 

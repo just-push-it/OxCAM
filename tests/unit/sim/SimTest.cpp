@@ -638,6 +638,32 @@ TEST_CASE("a narrow hole through the part counts its depth halfway through (#431
     CHECK(frame->maxGouge == Approx(c.maxGouge));
 }
 
+TEST_CASE("a narrow hole through the part counts its depth beside much shallower gouge (#431)",
+          "[sim][compare]") {
+    // A 240 x 240 x 100 mm block, its stock 30 mm short on top: 30 mm of gouge on every ray, and
+    // one ray emptied, a hole straight through the part 50 mm from its surface halfway. So much
+    // gouge was sampled coarsely, and a ray between the samples only at its ends.
+    const double h = 0.25;
+    const geom3d::Mesh part = boxMesh(box({0, 0, 0}, {240, 240, 100}));
+    Stock s = Stock::box(box({0, 0, 0}, {240, 240, 100}), h, false);
+    DexelGrid& g = s.grid(2);
+    for (int j = 0; j < g.nv(); ++j) {
+        for (int i = 0; i < g.nu(); ++i) {
+            subtract(g.mutableRay(i, j), 70.0, 101.0);
+        }
+    }
+    const int hole = 481; // odd, near the middle
+    REQUIRE(std::abs(g.u(hole) - 120.0) < 0.5);
+    g.mutableRay(hole, hole).clear();
+
+    PartReference prepared = preparePart(s, part);
+    prepared.surface = std::make_shared<const geom3d::TriangleBvh>(part);
+    const Comparison c = compareToPart(s, prepared);
+    REQUIRE(c.hasGouges());
+    CHECK(c.maxGouge > 49.0);
+    CHECK(c.maxGouge < 50.0);
+}
+
 TEST_CASE("stock left out of the comparison is not shown at size (#391)", "[sim][compare]") {
     // A 20 x 20 bar from Z -40 to 0, the part its front half (Z -20..0) exactly: the bar behind
     // the part is left out of the comparison. The part's walls are at size, the bar's are stock.
