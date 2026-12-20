@@ -131,13 +131,16 @@ std::pair<double, double> faceArc(const TopoDS_Face& face, const gp_Cylinder& cy
     return {forward ? angleAt(u0) : angleAt(u1), u1 - u0};
 }
 
+// Half way round, less a margin for the faces' bounds.
+constexpr double kMinCovered = std::numbers::pi - 1e-3;
+
 /// Cylinders parallel to `axis`, grouped by axis line and radius: concave ones (holes) or convex
-/// ones (bosses). A group must go at least half way round its axis: a fillet in a corner (a
-/// pocket's, or a part's outside edge) covers 180 degrees less the corner's angle, never half,
-/// so it is not a hole or a boss. A half cylinder (a slot's end, a half hole at a part's edge)
-/// still is one.
+/// ones (bosses). With `whole`, a group must go at least half way round its axis: a fillet in a
+/// corner (a pocket's, or a part's outside edge) covers 180 degrees less the corner's angle,
+/// never half, so it is not a hole or a boss. A half cylinder (a slot's end, a half hole at a
+/// part's edge) still is one.
 std::vector<CylinderGroup> cylinderGroups(const ShapeIndexMap& faces, const Vec3& axis, bool convex,
-                                          double cosTol, double lin) {
+                                          double cosTol, double lin, bool whole = true) {
     auto projectLine = [&](const Vec3& p) {
         return Vec3(p - p.dot(axis) * axis);
     };
@@ -184,10 +187,10 @@ std::vector<CylinderGroup> cylinderGroups(const ShapeIndexMap& faces, const Vec3
             it->arcs.push_back(arc);
         }
     }
-    // Half way round, less a margin for the faces' bounds.
-    constexpr double kMinCovered = std::numbers::pi - 1e-3;
-    std::erase_if(groups,
-                  [](const CylinderGroup& g) { return coveredAngle(g.arcs) < kMinCovered; });
+    if (whole) {
+        std::erase_if(groups,
+                      [](const CylinderGroup& g) { return coveredAngle(g.arcs) < kMinCovered; });
+    }
     return groups;
 }
 
@@ -297,6 +300,32 @@ std::vector<Hole> findHoles(const Model& model, const Vec3& axisIn, const Tolera
                std::tie(b.entry.x(), b.entry.y(), b.entry.z());
     });
     return holes;
+}
+
+std::optional<Hole> partialHole(const Model& model, int faceIndex, const Vec3& axisIn,
+                                const Tolerance& tol) {
+    const Vec3 axis = axisIn.normalized();
+    ShapeIndexMap faces;
+    TopExp::MapShapes(model.impl().shape, TopAbs_FACE, faces);
+    for (const CylinderGroup& g : cylinderGroups(faces, axis, false, std::cos(tol.angular),
+                                                 std::max(tol.linear, 1e-5), false)) {
+        if (std::find(g.faces.begin(), g.faces.end(), faceIndex) == g.faces.end()) {
+            continue;
+        }
+        if (coveredAngle(g.arcs) >= kMinCovered) {
+            return std::nullopt; // a hole of findHoles
+        }
+        Hole h;
+        h.entry = g.center + g.hi * axis;
+        h.direction = -axis;
+        h.diameter = 2.0 * g.radius;
+        h.depth = g.hi - g.lo;
+        h.bottom = HoleBottom::Flat;
+        h.faces = g.faces;
+        h.partial = true;
+        return h;
+    }
+    return std::nullopt;
 }
 
 std::vector<Boss> findBosses(const Model& model, const Vec3& axisIn, const Tolerance& tol) {

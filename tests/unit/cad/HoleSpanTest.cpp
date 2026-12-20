@@ -7,10 +7,12 @@
 #include "FixtureSpecs.hpp"
 
 #include <ocam/cad/Features.hpp>
+#include <ocam/cad/SubShape.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <cmath>
 #include <filesystem>
 
 using namespace ocam;
@@ -21,6 +23,18 @@ namespace {
 
 cad::Model load(const char* name) {
     return cad::Model::importStep(std::filesystem::path(OCAM_FIXTURE_DIR) / name);
+}
+
+/// The vertical cylinder face of this radius whose axis is at (x, y); 0 when there is none.
+int cylinderAt(const cad::Model& model, double x, double y, double radius) {
+    for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Face); ++i) {
+        const cad::SubShapeGeometry g = cad::subShapeGeometry(model, cad::SubShapeType::Face, i);
+        if (g.kind == cad::SubShapeGeometry::Kind::Cylinder && std::abs(g.radius - radius) < 1e-6 &&
+            std::hypot(g.point.x() - x, g.point.y() - y) < 1e-6) {
+            return i;
+        }
+    }
+    return 0;
 }
 
 } // namespace
@@ -61,4 +75,30 @@ TEST_CASE("holes among rounded corners and edges", "[cad][features][holes]") {
 
     // The rounded outside edges are quarter cylinders, convex: not bosses.
     CHECK(cad::findBosses(model).empty());
+}
+
+TEST_CASE("a picked corner is a blind hole to the floor around it", "[cad][features][holes]") {
+    using namespace corner_holes;
+    const cad::Model model = load("corner_holes.step");
+    const int corner =
+        cylinderAt(model, kPocketX + kCornerRadius, kPocketY + kCornerRadius, kCornerRadius);
+    REQUIRE(corner > 0);
+    const auto hole = cad::partialHole(model, corner);
+    REQUIRE(hole);
+    CHECK(hole->partial);
+    CHECK((hole->entry - Vec3(kPocketX + kCornerRadius, kPocketY + kCornerRadius, kHeight)).norm() <
+          1e-6);
+    CHECK((hole->direction - Vec3(0, 0, -1)).norm() < 1e-9);
+    CHECK_THAT(hole->diameter, WithinAbs(2 * kCornerRadius, 1e-6));
+    CHECK_THAT(hole->depth, WithinAbs(kPocketDepth, 1e-6));
+    CHECK(hole->bottom == cad::HoleBottom::Flat);
+    // Not along another axis; and a hole's own wall is findHoles' business.
+    CHECK_FALSE(cad::partialHole(model, corner, Vec3::UnitX()));
+    const int blind = cylinderAt(model, kBlind[0], kBlind[1], kBlindDiameter / 2);
+    REQUIRE(blind > 0);
+    CHECK_FALSE(cad::partialHole(model, blind));
+    // A rounded outside edge is convex: no hole.
+    const int outside = cylinderAt(model, kOutsideRadius, kOutsideRadius, kOutsideRadius);
+    REQUIRE(outside > 0);
+    CHECK_FALSE(cad::partialHole(model, outside));
 }

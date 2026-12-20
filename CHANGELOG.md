@@ -108,10 +108,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   accepts. British spellings: the **Colours** tab, **Restore Built-in Colours** and **Centre
   drill**.
 - A pocket's rounded corners are no longer holes (#406). Hole recognition took the corner fillets
-  of a pocket for holes of twice their radius: a drilling operation accepted one, "Select all
-  holes of the same size" picked them all, and the drill went into the pocket's floor. A hole's
+  of a pocket for through holes of twice their radius: "Select all holes of the same size" picked
+  them with real holes of that size, and a drill on one went into the pocket's floor. A hole's
   walls must now go at least half way round, so corners (and a part's rounded outside edges, as
-  bosses) are left out; half holes, such as one at a part's edge, are still holes
+  bosses) are left out of the hole list; half holes, such as one at a part's edge, are still
+  holes. A corner picked in a drilling, tapping, boring or thread milling operation is still
+  machined, at its axis, down to the pocket's floor: a drill's point stops on the floor
 - A rotary axis can be continuous, and a limited one is checked (#328). The machine library's
   axes have a **Continuous** column for A, B and C. The built-in 4-axis A and 5-axis C tables
   are continuous, and machines saved with a rotary axis of ±9999° or wider open with it ticked
