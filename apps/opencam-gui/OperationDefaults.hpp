@@ -9,7 +9,9 @@
 
 #include <ocam/foundation/Json.hpp>
 
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace ocam::gui {
 
@@ -20,8 +22,10 @@ Json operationDefaults(std::string_view type);
 void setOperationDefaults(std::string_view type, const Json& values);
 
 /// Moves earlier versions' settings into the operation defaults: the general "smoothing on in
-/// new operations" choice becomes the smoothing default of each type that has smoothing.
-void migrateOperationDefaults();
+/// new operations" choice becomes the smoothing default of each type that has smoothing, and
+/// the machining boundary's side goes (#373). Returns the types whose default machined outside
+/// its boundary: their boundary goes too, so new operations start with none (#409).
+std::vector<std::string> migrateOperationDefaults();
 
 /// Whether `value` suits the parameter `key` of strategy `type` (kind and range).
 bool validParameterValue(std::string_view type, const std::string& key, const Json& value);

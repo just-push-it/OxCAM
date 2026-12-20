@@ -382,9 +382,6 @@ Json toJson(const Snippet& snippet) {
     if (!snippet.parameters.empty()) {
         j["parameters"] = std::move(params);
     }
-    if (snippet.machineSpecific) {
-        j["machine_specific"] = true;
-    }
     if (!snippet.modified.empty()) {
         j["modified"] = snippet.modified;
     }
@@ -416,6 +413,7 @@ Snippet snippetFromJson(const Json& j, std::string_view source) {
                                   j.at("version").get<int>() > kSnippetFileVersion)) {
         throw bad("a snippet file of a newer OxCAM");
     }
+    // "machine_specific" was written up to #357: read and ignored.
     static const std::vector<std::string> known{
         "format",     "version",          "id",      "name", "text", "description",
         "parameters", "machine_specific", "modified"};
@@ -439,12 +437,6 @@ Snippet snippetFromJson(const Json& j, std::string_view source) {
     s.text = text(j, "text");
     s.description = text(j, "description");
     s.modified = text(j, "modified");
-    if (j.contains("machine_specific")) {
-        if (!j.at("machine_specific").is_boolean()) {
-            throw bad("'machine_specific' is true or false");
-        }
-        s.machineSpecific = j.at("machine_specific").get<bool>();
-    }
     if (j.contains("parameters")) {
         if (!j.at("parameters").is_array()) {
             throw bad("'parameters' is a list");

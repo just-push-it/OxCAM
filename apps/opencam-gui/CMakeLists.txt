@@ -51,10 +51,14 @@ add_library(oxcam_gui_lib STATIC
     OpenCamSettings.hpp
     OperationDefaults.cpp
     OperationDefaults.hpp
+    OperationGroups.cpp
+    OperationGroups.hpp
     ParamEditors.cpp
     ParamEditors.hpp
     PartTable.cpp
     PartTable.hpp
+    PdfWriter.cpp
+    PdfWriter.hpp
     PdfReport.cpp
     PdfReport.hpp
     PostChoices.cpp
@@ -88,6 +92,12 @@ add_library(oxcam_gui_lib STATIC
     PropertyPanelTurret.cpp
     SetupPlacementPanel.cpp
     SetupPlacementPanel.hpp
+    SetupSheetExport.cpp
+    SetupSheetExport.hpp
+    SetupSheetLibrary.cpp
+    SetupSheetLibrary.hpp
+    SetupSheetsDialog.cpp
+    SetupSheetsDialog.hpp
     ShowBuiltins.hpp
     SketchEditor.cpp
     SketchEditor.hpp

@@ -7,6 +7,8 @@
 
 #include <QSettings>
 #include <algorithm>
+#include <string>
+#include <vector>
 
 namespace ocam::gui {
 namespace {
@@ -14,6 +16,41 @@ namespace {
 QString settingsKey(std::string_view type) {
     return QStringLiteral("operationDefaults/") +
            QString::fromUtf8(type.data(), static_cast<int>(type.size()));
+}
+
+// What the settings hold for `type`, as saved (an object, or empty).
+Json storedDefaults(std::string_view type) {
+    const QByteArray text = QSettings().value(settingsKey(type)).toString().toUtf8();
+    if (text.isEmpty()) {
+        return Json::object();
+    }
+    Json stored = Json::parse(text.constData(), text.constData() + text.size(), nullptr,
+                              /*allow_exceptions=*/false);
+    return stored.is_object() ? stored : Json::object();
+}
+
+// A 3D operation's machining boundary had a side, "boundary_side" (DL-0103), gone in #373: the
+// tool keeps inside the boundary. A default that machined outside a boundary would now cut
+// inside it, so the boundary goes with the side and new operations start with none (#409), as
+// a project's operation refuses to generate until its containment is chosen.
+std::vector<std::string> dropBoundarySides() {
+    std::vector<std::string> dropped;
+    for (const strategies::StrategyInfo& info : strategies::strategies()) {
+        Json values = storedDefaults(info.id);
+        const auto it = values.find("boundary_side");
+        if (it == values.end()) {
+            continue;
+        }
+        const bool outside = it->is_string() && it->get<std::string>() == "outside";
+        values.erase(it);
+        const std::string key(strategies::kBoundaryKey);
+        if (outside && values.contains(key) && values[key] != Json("none")) {
+            values.erase(key);
+            dropped.push_back(info.id);
+        }
+        setOperationDefaults(info.id, values);
+    }
+    return dropped;
 }
 
 } // namespace
@@ -39,15 +76,7 @@ bool validParameterValue(std::string_view type, const std::string& key, const Js
 
 Json operationDefaults(std::string_view type) {
     Json values = Json::object();
-    const QByteArray text = QSettings().value(settingsKey(type)).toString().toUtf8();
-    if (text.isEmpty()) {
-        return values;
-    }
-    const Json stored = Json::parse(text.constData(), text.constData() + text.size(), nullptr,
-                                    /*allow_exceptions=*/false);
-    if (!stored.is_object()) {
-        return values;
-    }
+    const Json stored = storedDefaults(type);
     for (const auto& [key, value] : stored.items()) {
         if (validParameterValue(type, key, value)) {
             values[key] = value;
@@ -65,27 +94,25 @@ void setOperationDefaults(std::string_view type, const Json& values) {
     }
 }
 
-void migrateOperationDefaults() {
+std::vector<std::string> migrateOperationDefaults() {
     QSettings settings;
     const QString legacy = QStringLiteral("smoothingDefault");
-    if (!settings.contains(legacy)) {
-        return;
-    }
-    const bool on = settings.value(legacy, true).toBool();
-    settings.remove(legacy);
-    if (on) {
-        return; // the strategies' own default
-    }
-    for (const strategies::StrategyInfo& info : strategies::strategies()) {
-        if (!info.find("smoothing")) {
-            continue;
-        }
-        Json values = operationDefaults(info.id);
-        if (!values.contains("smoothing")) {
-            values["smoothing"] = false;
-            setOperationDefaults(info.id, values);
+    // Off moves to each type's smoothing; on is the strategies' own default.
+    if (settings.contains(legacy)) {
+        const bool on = settings.value(legacy, true).toBool();
+        settings.remove(legacy);
+        for (const strategies::StrategyInfo& info : strategies::strategies()) {
+            if (on || !info.find("smoothing")) {
+                continue;
+            }
+            Json values = storedDefaults(info.id);
+            if (!values.contains("smoothing")) {
+                values["smoothing"] = false;
+                setOperationDefaults(info.id, values);
+            }
         }
     }
+    return dropBoundarySides();
 }
 
 } // namespace ocam::gui

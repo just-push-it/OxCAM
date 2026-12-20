@@ -14,7 +14,6 @@
 #include <optional>
 #include <vector>
 
-class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -69,7 +68,6 @@ private:
     QLabel* problems_ = nullptr;
     QLineEdit* name_ = nullptr;
     QLineEdit* description_ = nullptr;
-    QCheckBox* machineSpecific_ = nullptr;
     QPlainTextEdit* text_ = nullptr;
     QTableWidget* parameters_ = nullptr;
     QPushButton* save_ = nullptr;
