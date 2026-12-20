@@ -286,7 +286,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // is deep reach its bottom again (the perf suite's tap was refused)
 // 65: 3D roughing's engagement limit comes from its Load limit, a width: a Largest engagement
 // angle set on the operation is read as its width, and the passes can differ by rounding (#440)
-inline constexpr int kToolpathRevision = 65;
+// 67: 3D flat finishes one area before the next, the nearest first, and the loops round a post one
+// after another; specks the clipping left in its tool-centre area are dropped, which made passes
+// that cut nothing (#435)
+inline constexpr int kToolpathRevision = 67;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
