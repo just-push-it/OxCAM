@@ -281,7 +281,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 61: 3D rest roughing judges the rest near a level by the tool's width at each height: the fillet
 // an earlier tool's corner radius left at the foot of the walls is no longer rest to a tool with as
 // large a corner, which ran the wall passes again where its cells stood past the part zone (#427)
-inline constexpr int kToolpathRevision = 61;
+// 62: under Shank / neck, a shank or neck no wider than the cutting part starts at the flutes'
+// top: the 0.05 mm it is kept clear of the part is sideways only. Flutes exactly as long as a hole
+// is deep reach its bottom again (the perf suite's tap was refused)
+inline constexpr int kToolpathRevision = 62;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

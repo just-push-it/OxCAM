@@ -173,6 +173,21 @@ TEST_CASE("avoidance: holes deeper than the tool reaches are left out, all of th
         CHECK(trimRefusal(r, true, "the part") ==
               "Avoid / trim left nothing to cut: the shank would touch the part");
     }
+    SECTION("a tap with as much flute as the hole is deep: its shank starts at the top") {
+        // As the perf suite's holes project: the straight shank comes down to the plate's top
+        // and no further. It does not rub, and the hole is tapped.
+        tooling::Tool t = tooling::makeDefaultTool(tooling::ToolType::Tap, 1, 6.8);
+        t.mill.fluteLength = 18.0;
+        t.mill.overallLength = 60.0;
+        t.mill.shankDiameter = 0.0;
+        Harness h(t);
+        toolpath::Toolpath tp = tap({holes.front()}, TapParams{}, h.context());
+        REQUIRE(cutsMaterial(tp));
+        const ObstacleField field(plate, h.tool, nullptr, 1.0, ToolReach::AboveFlutes);
+        const AvoidanceResult r = avoidObstacles(tp, field, rampBack(h), h.cancel);
+        CHECK(r.skippedHoles == 0);
+        CHECK(cutsMaterial(tp));
+    }
     SECTION("a drill long enough: nothing to refuse") {
         Harness h(tooling::makeDrill(1, 6.8, degToRad(118.0), 30.0, 70.0));
         toolpath::Toolpath tp = drill(holes, dp, h.context());
