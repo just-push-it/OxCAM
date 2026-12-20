@@ -1012,6 +1012,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Use contact point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Containment</source>
         <translation type="unfinished"></translation>
     </message>

@@ -10196,18 +10196,29 @@ int main(int argc, char** argv) {
                     QApplication::exit(2);
                     return;
                 }
-                if (parser.isSet(setFlag)) {
-                    // As clicking it: through the check box's own signals.
+                // As clicking it: through the check box's own signals. A box that shows only
+                // once the --set-choice is made (Use contact point under a boundary) is set
+                // after it.
+                bool flagLater = false;
+                const auto setTheFlag = [&](bool last) {
                     const QStringList kv = parser.value(setFlag).split(QLatin1Char('='));
                     auto* check =
                         window.findChild<QCheckBox*>(QStringLiteral("param_") + kv.value(0));
                     if (!check) {
+                        if (!last && parser.isSet(setChoice)) {
+                            flagLater = true;
+                            return true;
+                        }
                         std::fprintf(stderr, "no box %s\n", qPrintable(parser.value(setFlag)));
                         QApplication::exit(2);
-                        return;
+                        return false;
                     }
                     check->setChecked(kv.value(1) == QStringLiteral("on"));
                     QApplication::processEvents();
+                    return true;
+                };
+                if (parser.isSet(setFlag) && !setTheFlag(false)) {
+                    return;
                 }
                 if (parser.isSet(setChoice)) {
                     // As choosing it from the list: through the combo box's own signals.
@@ -10228,6 +10239,9 @@ int main(int argc, char** argv) {
                     }
                     combo->setCurrentIndex(at);
                     QApplication::processEvents();
+                }
+                if (flagLater && !setTheFlag(true)) {
+                    return;
                 }
                 if (parser.isSet(screenshotTooltip)) {
                     // --run-command first, as for the other screenshots.

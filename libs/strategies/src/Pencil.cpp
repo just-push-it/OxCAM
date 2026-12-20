@@ -486,7 +486,10 @@ toolpath::Toolpath pencilFinish(const geom3d::Mesh& part, const PencilParams& p,
     ctx.cancel.throwIfCancelled();
     ctx.progress.report(0.9, "Pencil passes");
 
-    // Pieces: runs of the points a pass has, split where a gap is wider than a few cells.
+    // Pieces: runs of the points a pass has, split where a gap is wider than a few cells, and
+    // with Use contact point (DL-0129) where the tool touches outside.
+    const detail::ContactKeeper contact(dc, p.contactBoundary, floor - allowance,
+                                        std::max(tol, 1e-3), 0.5 * h);
     const double gap = 3.0 * h;
     struct Group {
         std::vector<std::vector<Piece>> byPass; ///< Index -sides..sides.
@@ -527,7 +530,14 @@ toolpath::Toolpath pencilFinish(const geom3d::Mesh& part, const PencilParams& p,
                     runs.erase(runs.begin());
                 }
             }
-            for (auto& rr : runs) {
+            std::vector<std::pair<std::vector<Vec3>, bool>> keptRuns; // (run, closed)
+            for (const auto& rr : runs) {
+                bool whole = false;
+                for (auto& kept : contact.pieces(rr, closed, &whole)) {
+                    keptRuns.emplace_back(std::move(kept), closed && whole);
+                }
+            }
+            for (auto& [rr, closedRun] : keptRuns) {
                 if (rr.size() < 2) {
                     continue;
                 }
@@ -539,12 +549,12 @@ toolpath::Toolpath pencilFinish(const geom3d::Mesh& part, const PencilParams& p,
                     continue;
                 }
                 Piece piece;
-                piece.closed = closed;
-                if (closed) {
+                piece.closed = closedRun;
+                if (closedRun) {
                     rr.push_back(rr.front());
                 }
                 piece.points = detail::simplify3d(rr, tol);
-                if (closed && piece.points.size() > 1) {
+                if (closedRun && piece.points.size() > 1) {
                     piece.points.pop_back();
                 }
                 g.byPass[s].push_back(std::move(piece));
@@ -687,7 +697,8 @@ toolpath::Toolpath pencilFinish(const geom3d::Mesh& part, const PencilParams& p,
                 const Piece piece = oriented(passes[s][best], at);
                 const Vec3& start = piece.points.front();
                 const double distance = (start.head<2>() - at).norm();
-                if (!first && distance <= linkMax && keeper.keeps(at, start.head<2>())) {
+                if (!first && distance <= linkMax && keeper.keeps(at, start.head<2>()) &&
+                    contact.keeps(at, start.head<2>())) {
                     // Over to the next pass along the surface (dropped: it cannot gouge).
                     const Vec2 from = at;
                     const int steps =

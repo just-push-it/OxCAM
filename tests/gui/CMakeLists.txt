@@ -324,13 +324,20 @@ add_test(NAME gui.boundary_rough_none
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
             --expect-params boundary@geometry
-            --expect-no-params boundary_tool,boundary_offset,operationGeometryList)
+            --expect-no-params boundary_tool,boundary_contact,boundary_offset,operationGeometryList)
 add_test(NAME gui.boundary_rough_silhouette
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
             --panel-tab geometry --set-choice boundary=silhouette
-            --expect-params boundary@geometry,boundary_tool@geometry,boundary_offset@geometry
+            --expect-params boundary@geometry,boundary_contact@geometry,boundary_tool@geometry,boundary_offset@geometry
             --expect-no-params operationGeometryList)
+# Use contact point (DL-0129): the containment no longer applies, so it does not show.
+add_test(NAME gui.boundary_contact_point
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
+            --panel-tab geometry --set-choice boundary=silhouette --set-flag boundary_contact=on
+            --expect-params boundary@geometry,boundary_contact@geometry,boundary_offset@geometry
+            --expect-no-params boundary_tool,operationGeometryList)
 add_test(NAME gui.boundary_rough_contours
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
@@ -340,7 +347,7 @@ add_test(NAME gui.boundary_finish_none
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
             --expect-params boundary@geometry
-            --expect-no-params boundary_tool,boundary_offset,operationGeometryList)
+            --expect-no-params boundary_tool,boundary_contact,boundary_offset,operationGeometryList)
 add_test(NAME gui.boundary_finish_faces
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
@@ -358,7 +365,7 @@ add_test(NAME gui.sketch_mode
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam
             --sketch-test ${PROJECT_BINARY_DIR}/sketch_mode.png)
-set_tests_properties(gui.boundary_rough_none gui.boundary_rough_silhouette
+set_tests_properties(gui.boundary_rough_none gui.boundary_rough_silhouette gui.boundary_contact_point
     gui.boundary_rough_contours gui.boundary_finish_none gui.boundary_finish_faces
     gui.boundary_rough_sketch
     gui.sketch_mode PROPERTIES LABELS gui TIMEOUT 300)

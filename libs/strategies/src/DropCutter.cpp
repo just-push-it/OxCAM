@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <unordered_map>
 
 namespace ocam::strategies {
@@ -181,13 +182,37 @@ struct DropCutter::Impl {
 
     explicit Impl(const Cutter& c) : cutter(c) {}
 
-    double contact(const Tri& t, const Vec2& c, double best) const {
+    /// The highest contact so far and, when `hit` is set, the point of the mesh it is at: among
+    /// contacts as high (within kTie), the one nearest the axis.
+    struct Hit {
+        Vec3 point = Vec3::Zero();
+        double distance = std::numeric_limits<double>::infinity();
+        bool touches = false;
+    };
+    static constexpr double kTie = 1e-9;
+
+    double contact(const Tri& t, const Vec2& c, double best, Hit* hit = nullptr) const {
         const double R = cutter.radius();
+        // A contact `value` (tip height) at the mesh point `p`.
+        const auto take = [&](double value, const Vec3& p) {
+            if (!hit) {
+                best = std::max(best, value);
+                return;
+            }
+            const double d = (p.head<2>() - c).norm();
+            if (value > best + kTie ||
+                (value >= best - kTie && hit->touches && d < hit->distance)) {
+                best = std::max(best, value);
+                hit->point = p;
+                hit->distance = d;
+                hit->touches = true;
+            }
+        };
         // Vertices.
         for (const Vec3& v : t.p) {
             const double d = (v.head<2>() - c).norm();
             if (d <= R) {
-                best = std::max(best, v.z() - cutter.lo(d));
+                take(v.z() - cutter.lo(d), v);
             }
         }
         // Facet interior.
@@ -199,7 +224,7 @@ struct DropCutter::Impl {
             const Vec2 q = s > 1e-15 ? Vec2(c + g * (r / s)) : c;
             if (insideTriangle(q, t.p[0].head<2>(), t.p[1].head<2>(), t.p[2].head<2>())) {
                 const double zc = t.p[0].z() + g.dot(c - t.p[0].head<2>());
-                best = std::max(best, zc + value);
+                take(zc + value, Vec3(q.x(), q.y(), t.p[0].z() + g.dot(q - t.p[0].head<2>())));
             }
         }
         // Edges.
@@ -212,7 +237,8 @@ struct DropCutter::Impl {
                 continue; // vertical edge: its vertices decide
             }
             const double dmin = distToSegment2(c, a.head<2>(), b.head<2>());
-            if (dmin > R || std::max(a.z(), b.z()) - cutter.lo(dmin) <= best) {
+            const double bound = std::max(a.z(), b.z()) - cutter.lo(dmin);
+            if (dmin > R || (hit ? bound < best - kTie : bound <= best)) {
                 continue;
             }
             const Vec2 w = a.head<2>() - c;
@@ -231,7 +257,17 @@ struct DropCutter::Impl {
             auto f = [&](double u) {
                 return a.z() + u * (b.z() - a.z()) - cutter.lo((w + u * e).norm());
             };
-            best = std::max({best, f(t0), f(t1)});
+            const auto at = [&](double u) {
+                return Vec3(a + u * (b - a));
+            };
+            take(f(t0), at(t0));
+            take(f(t1), at(t1));
+            if (hit) {
+                // The point of the edge nearest the axis: of a level edge under a flat bottom,
+                // where every point touches as high, the contact nearest the axis.
+                const double u = std::clamp(-w.dot(e) / l2, t0, t1);
+                take(f(u), at(u));
+            }
             constexpr double phi = 0.6180339887498949;
             double x1 = t1 - phi * (t1 - t0);
             double x2 = t0 + phi * (t1 - t0);
@@ -251,7 +287,8 @@ struct DropCutter::Impl {
                     f1 = f(x1);
                 }
             }
-            best = std::max({best, f1, f2});
+            take(f1, at(x1));
+            take(f2, at(x2));
         }
         return best;
     }
@@ -312,8 +349,11 @@ const geom3d::Aabb3& DropCutter::bounds() const noexcept {
     return impl_->bounds;
 }
 
-double DropCutter::drop(const Vec2& c, double floor) const {
-    const Impl& m = *impl_;
+namespace {
+
+/// The highest contact of the tool at `c` over the mesh (at least `floor`), and with `hit` where.
+template <class ImplT, class HitT>
+double search(const ImplT& m, const Vec2& c, double floor, HitT* hit) {
     if (m.tris.empty()) {
         return floor;
     }
@@ -342,8 +382,9 @@ double DropCutter::drop(const Vec2& c, double floor) const {
               [&](std::uint32_t a, std::uint32_t b) { return m.tris[a].maxZ > m.tris[b].maxZ; });
     double best = floor;
     for (const std::uint32_t id : candidates) {
-        const Tri& t = m.tris[id];
-        if (t.maxZ <= best) {
+        const auto& t = m.tris[id];
+        // With `hit`, triangles as high as the best so far may hold a contact nearer the axis.
+        if (hit ? t.maxZ < best - ImplT::kTie : t.maxZ <= best) {
             break;
         }
         const geom2d::Aabb2& b = t.box;
@@ -352,9 +393,25 @@ double DropCutter::drop(const Vec2& c, double floor) const {
         if (dx * dx + dy * dy > R * R) {
             continue;
         }
-        best = m.contact(t, c, best);
+        best = m.contact(t, c, best, hit);
     }
     return best;
+}
+
+} // namespace
+
+double DropCutter::drop(const Vec2& c, double floor) const {
+    return search(*impl_, c, floor, static_cast<Impl::Hit*>(nullptr));
+}
+
+ToolContact DropCutter::contact(const Vec2& c, double floor) const {
+    Impl::Hit hit;
+    ToolContact out;
+    out.tip = search(*impl_, c, floor, &hit);
+    // A contact below the floor (the floor is higher) is no contact.
+    out.touches = hit.touches && out.tip > floor;
+    out.point = out.touches ? hit.point : Vec3(c.x(), c.y(), out.tip);
+    return out;
 }
 
 // -- Height field and forbidden regions ------------------------------------------------------

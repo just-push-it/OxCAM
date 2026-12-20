@@ -201,6 +201,9 @@ inline constexpr std::string_view kRestMinThicknessKey = "rest_min_thickness";
 inline constexpr std::string_view kBoundaryKey = "boundary";
 inline constexpr std::string_view kBoundaryToolKey = "boundary_tool";
 inline constexpr std::string_view kBoundaryOffsetKey = "boundary_offset";
+/// Use contact point (DL-0129): the boundary holds where the tool touches the part, not the
+/// tool; the containment then does not apply.
+inline constexpr std::string_view kBoundaryContactKey = "boundary_contact";
 
 /// How a milling operation deals with collisions of the tool assembly with the fixtures and
 /// workholding, and of its shank and holder with the part (DL-0114): "disabled", "avoid"

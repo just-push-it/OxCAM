@@ -17,6 +17,7 @@
 #include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/Sketch.hpp>
 #include <ocam/foundation/Json.hpp>
+#include <ocam/strategies/Common.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -39,7 +40,8 @@ namespace {
 using namespace fixtures::block_pocket;
 using Catch::Matchers::ContainsSubstring;
 
-constexpr double kR = 3.0; // every tool's radius
+constexpr double kR = 3.0;      // every tool's radius
+constexpr double kCorner = 1.0; // the bull nose's corner radius
 
 /// A loop of a boundary source, in the model's plan: a rectangle, its corners rounded.
 struct Loop {
@@ -199,15 +201,21 @@ struct Fixture {
         return s.id;
     }
 
-    /// Adds an operation of `type` with the source as its machining boundary.
+    /// Adds an operation of `type` with the source as its machining boundary; `contact`: Use
+    /// contact point (DL-0129), roughing and flat area finishing then with a bull nose (corner
+    /// kCorner), whose flat bottom is narrower than the tool.
     Uuid add(const std::string& type, const Source& source, const std::string& containment,
-             double offset) {
+             double offset, bool contact = false) {
         const bool ball = type == "parallel3d" || type == "pencil3d" || type == "steep_shallow3d";
-        tooling::Tool tool =
-            testing::withPreset(ball ? tooling::makeBallEndMill(1, 2.0 * kR, 20.0, 60.0)
-                                     : tooling::makeFlatEndMill(1, 2.0 * kR, 20.0, 60.0));
+        tooling::Tool tool = testing::withPreset(
+            ball      ? tooling::makeBallEndMill(1, 2.0 * kR, 20.0, 60.0)
+            : contact ? tooling::makeBullNoseEndMill(1, 2.0 * kR, kCorner, 20.0, 60.0)
+                      : tooling::makeFlatEndMill(1, 2.0 * kR, 20.0, 60.0));
         Json params{
             {"boundary", source.kind}, {"boundary_tool", containment}, {"boundary_offset", offset}};
+        if (contact) {
+            params[std::string(strategies::kBoundaryContactKey)] = true;
+        }
         PresetOverrides overrides = testing::stepDown(5.0);
         if (type == "zlevel_rough") {
             // A boundary leaves a ring of stock standing round it: the slot inside it, closed,
@@ -304,13 +312,12 @@ std::vector<Vec3> dense(const std::vector<Vec3>& points) {
 }
 
 /// The farthest the tool's centre goes past the source's outline under the stock's top, every
-/// move taken (the toolpath is in the WCS, the source in the model). Checks it against the
-/// containment, naming the first move that breaks it. `cuts`: the toolpath must go under the
-/// stock's top.
-double checkContained(const Fixture& f, const toolpath::Toolpath& tp, const Source& source,
-                      const std::string& containment, double offset, bool cuts = true) {
+/// move taken (the toolpath is in the WCS, the source in the model). Checks it against `limit`
+/// (checkContained: the containment's), naming the first move that breaks it. `cuts`: the
+/// toolpath must go under the stock's top.
+double checkWithin(const Fixture& f, const toolpath::Toolpath& tp, const Source& source,
+                   double limit, bool cuts = true) {
     const Vec3 origin = f.setup().wcs.origin; // model = WCS + origin
-    const double limit = allowed(containment, offset);
     double farthest = -1e9;
     std::size_t under = 0;
     bool reported = false;
@@ -354,6 +361,11 @@ double checkContained(const Fixture& f, const toolpath::Toolpath& tp, const Sour
         CHECK(under > 0);
     }
     return farthest;
+}
+
+double checkContained(const Fixture& f, const toolpath::Toolpath& tp, const Source& source,
+                      const std::string& containment, double offset, bool cuts = true) {
+    return checkWithin(f, tp, source, allowed(containment, offset), cuts);
 }
 
 /// Every one of the source's reach points has a cut near it (within the tool's radius, in plan,
@@ -469,6 +481,54 @@ TEST_CASE("machining boundary containment: steep and shallow",
     checkStrategy("steep_shallow3d");
 }
 
+TEST_CASE("use contact point: every 3D strategy", "[document][boundary][containment][contact]") {
+    // The containment no longer applies ("outside" would let the centre past the boundary).
+    // Roughing and flat area finishing keep the bull nose's flat bottom inside: the centre comes
+    // to the flat's radius inside. Finishing keeps the contact inside: the centre within the
+    // tool's radius of it, and on the block's flat top, where a ball touches under its axis,
+    // inside.
+    Fixture f;
+    for (const char* type : {"zlevel_rough", "flat3d", "parallel3d", "waterline3d", "contour3d",
+                             "pencil3d", "steep_shallow3d"}) {
+        for (const double offset : {5.0, -5.0}) {
+            DYNAMIC_SECTION(type << " at offset " << offset) {
+                const std::string t = type;
+                const auto tp = f.generate(f.add(t, kBox, "outside", offset, true));
+                std::string warnings;
+                for (const std::string& w : tp.warnings) {
+                    warnings += "\n  " + w;
+                }
+                INFO("warnings:" << warnings);
+                if (t == "zlevel_rough" || t == "flat3d") {
+                    const double limit = offset - (kR - kCorner);
+                    const double farthest = checkWithin(f, tp, kBox, limit);
+                    if (t == "zlevel_rough") {
+                        CHECK(farthest >= limit - 0.1);
+                    }
+                } else {
+                    checkWithin(f, tp, kBox, offset + kR, t != "pencil3d");
+                    if (t == "parallel3d" && offset < 0.0) {
+                        // The cuts (the leads keep to the radius round it).
+                        const Vec3 origin = f.setup().wcs.origin;
+                        double farthest = -1e9;
+                        for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+                            if (run.feedClass != toolpath::FeedClass::Cut) {
+                                continue;
+                            }
+                            for (const Vec3& q : dense(run.points)) {
+                                farthest = std::max(farthest,
+                                                    signedDistance(kBox, (q + origin).head<2>()));
+                            }
+                        }
+                        CHECK(farthest <= offset + kTol);
+                        CHECK(farthest >= offset - 0.1);
+                    }
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("a machining boundary's loops that touch or cross are refused",
           "[document][boundary][containment]") {
     Fixture f;
@@ -545,5 +605,56 @@ TEST_CASE("an older project with a side and a boundary that is not a kind opens"
         REQUIRE(op);
         CHECK_FALSE(op->parameters.contains("boundary_side"));
         CHECK(op->parameters.at("boundary_tool") != kNoContainment);
+    }
+}
+
+TEST_CASE("use contact point: an offset that leaves no contact region machines nothing",
+          "[document][boundary][containment][contact]") {
+    // The box is 60 wide: an offset of -31 leaves no contact region, while the tool centres
+    // within the radius of it would still make a strip 4 wide (CodeRabbit on #382).
+    Fixture f;
+    for (const char* type :
+         {"parallel3d", "waterline3d", "contour3d", "pencil3d", "steep_shallow3d"}) {
+        DYNAMIC_SECTION(type) {
+            const auto tp = f.generate(f.add(type, kBox, "inside", -31.0, true));
+            bool cuts = false;
+            for (const toolpath::Move& m : tp.moves) {
+                cuts = cuts || m.feedClass == toolpath::FeedClass::Cut;
+            }
+            CHECK_FALSE(cuts);
+            CHECK(std::find(tp.warnings.begin(), tp.warnings.end(),
+                            "the machining boundary leaves nothing to machine") !=
+                  tp.warnings.end());
+        }
+    }
+}
+
+TEST_CASE("use contact point: waterline and 3D contour finish the walls inside the boundary",
+          "[document][boundary][containment][contact]") {
+    // At the levels down the block's sides the tool is held by the wall beside it: it touches
+    // the wall, which is on the silhouette (CodeRabbit on #382). The passes round the block run
+    // the tool's radius out from its sides.
+    Fixture f;
+    const Source silhouette{"silhouette", {kBlock}};
+    for (const char* type : {"waterline3d", "contour3d"}) {
+        DYNAMIC_SECTION(type) {
+            const auto tp = f.generate(f.add(type, silhouette, "inside", 0.0, true));
+            const Vec3 origin = f.setup().wcs.origin;
+            double along = 0.0; // the length cut round the block's sides, below its top
+            for (const auto& run : toolpath::sampleRuns(tp, 0.5)) {
+                if (run.feedClass != toolpath::FeedClass::Cut) {
+                    continue;
+                }
+                for (std::size_t k = 1; k < run.points.size(); ++k) {
+                    const Vec3 q = run.points[k] + origin;
+                    if (q.z() < kHeight - 1.0 &&
+                        std::abs(signedDistance(silhouette, q.head<2>()) - kR) < 0.1) {
+                        along += (run.points[k] - run.points[k - 1]).head<2>().norm();
+                    }
+                }
+            }
+            // Round the block (320 mm) at least once.
+            CHECK(along > 300.0);
+        }
     }
 }
