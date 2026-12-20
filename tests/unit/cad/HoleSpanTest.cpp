@@ -77,6 +77,29 @@ TEST_CASE("holes among rounded corners and edges", "[cad][features][holes]") {
     CHECK(cad::findBosses(model).empty());
 }
 
+TEST_CASE("a picked notch closed above is not entered from the top", "[cad][features][holes]") {
+    using namespace notch_block;
+    const cad::Model model = load("notch_block.step");
+    CHECK(cad::findHoles(model).empty());
+    // From the underside up, closed above: not from the top, but from below.
+    const int under = cylinderAt(model, 0, 0, kRadius);
+    REQUIRE(under > 0);
+    CHECK_FALSE(cad::partialHole(model, under));
+    const auto below = cad::partialHole(model, under, -Vec3::UnitZ());
+    REQUIRE(below);
+    CHECK((below->entry - Vec3(0, 0, 0)).norm() < 1e-6);
+    CHECK((below->direction - Vec3(0, 0, 1)).norm() < 1e-9);
+    CHECK_THAT(below->depth, WithinAbs(kNotchDepth, 1e-6));
+    // From the top down, open above.
+    const int top = cylinderAt(model, kSize, kSize, kRadius);
+    REQUIRE(top > 0);
+    const auto hole = cad::partialHole(model, top);
+    REQUIRE(hole);
+    CHECK((hole->entry - Vec3(kSize, kSize, kHeight)).norm() < 1e-6);
+    CHECK_THAT(hole->depth, WithinAbs(kNotchDepth, 1e-6));
+    CHECK_FALSE(cad::partialHole(model, top, -Vec3::UnitZ()));
+}
+
 TEST_CASE("a picked corner is a blind hole to the floor around it", "[cad][features][holes]") {
     using namespace corner_holes;
     const cad::Model model = load("corner_holes.step");

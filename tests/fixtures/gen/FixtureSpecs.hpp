@@ -101,6 +101,13 @@ inline constexpr double kHalfDiameter = 8; // through, its axis on the front sid
 inline constexpr double kHalf[2] = {50, 0};
 } // namespace corner_holes
 
+/// notch_block.step: a block with a quarter-cylinder notch cut into two of its vertical edges
+/// (#406): at (0, 0) from the underside up to kNotchDepth, closed above (no entry from the top),
+/// and at (kSize, kSize) from the top down, open above (a picked one is drilled from the top).
+namespace notch_block {
+inline constexpr double kSize = 40, kHeight = 20, kRadius = 6, kNotchDepth = 10;
+} // namespace notch_block
+
 /// boss_plate.step: a plate with a cylindrical boss (must not be recognized as a hole) and one
 /// small through hole.
 namespace boss_plate {

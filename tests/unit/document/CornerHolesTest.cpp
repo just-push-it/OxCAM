@@ -178,6 +178,31 @@ TEST_CASE("a picked pocket corner is drilled to the pocket's floor",
             }
         }
     }
+    SECTION("an edge whose index is the corner's selects no face") {
+        REQUIRE(corner.index <= cad::subShapeCount(f.model(), cad::SubShapeType::Edge));
+        const ShapeRef edge{f.modelId, cad::SubShapeType::Edge, corner.index,
+                            cad::signatureOf(f.model(), cad::SubShapeType::Edge, corner.index)};
+        const toolpath::Toolpath none = f.drill({edge});
+        CHECK(none.cycles.empty());
+        CHECK(warns(none, kNotAHole));
+    }
+}
+
+TEST_CASE("a picked notch is drilled only from its open end", "[document][generate][holes]") {
+    using namespace fixtures::notch_block;
+    Fixture f("notch_block.step");
+    const Vec3 origin = f.setup().wcs.origin;
+    // Open underneath, closed above: not entered from the top.
+    const toolpath::Toolpath none = f.drill({f.cylinderAt(0, 0, kRadius)});
+    CHECK(none.cycles.empty());
+    CHECK(warns(none, kNotAHole));
+    // Open above: drilled from the top to its bottom (Tip: the point on it).
+    const toolpath::Toolpath tp =
+        f.drill({f.cylinderAt(kSize, kSize, kRadius)}, "drill", 0, Json{{"depth_mode", "tip"}});
+    REQUIRE(tp.cycles.size() == 1);
+    CHECK_THAT(tp.cycles[0].topZ, WithinAbs(kHeight - origin.z(), 1e-6));
+    CHECK_THAT(tp.cycles[0].bottomZ, WithinAbs(kHeight - kNotchDepth - origin.z(), 1e-6));
+    CHECK_FALSE(warns(tp, kNotAHole));
 }
 
 TEST_CASE("holes of a pocket's corner size: the corners are left out",
