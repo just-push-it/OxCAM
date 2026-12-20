@@ -23,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <regex>
+#include <utility>
 
 namespace ocam::embedded {
 extern const std::string_view projectSchemaV4;
@@ -1339,8 +1340,11 @@ void adoptBoundarySides(Project& p, std::vector<std::string>* notes) {
             }
             const bool outside = it->is_string() && it->get<std::string>() == "outside";
             op.parameters.erase(it);
-            const std::string kind =
-                op.parameters.value(std::string(strategies::kBoundaryKey), std::string("none"));
+            // A boundary that is not a kind (null in a hand-edited file) bounds nothing, as none.
+            const auto boundary = op.parameters.find(std::string(strategies::kBoundaryKey));
+            const std::string kind = boundary != op.parameters.end() && boundary->is_string()
+                                         ? boundary->get<std::string>()
+                                         : std::string("none");
             // Selected faces with none selected, and none, bounded nothing either way.
             if (!outside || kind == "none" || (kind == "faces" && op.geometry.empty())) {
                 continue;
@@ -1731,6 +1735,13 @@ Json toJson(const Project& project) {
         }
         doc["sketches"] = std::move(sketches);
     }
+    for (const auto& [key, text] :
+         {std::pair{"part", &project.part}, std::pair{"material", &project.material},
+          std::pair{"programmer", &project.programmer}}) {
+        if (!text->empty()) {
+            doc[key] = *text; // setup sheets show them (ADR-0012)
+        }
+    }
     if (!project.variables.empty()) {
         Json variables = Json::array();
         for (const ProjectVariable& v : project.variables) {
@@ -1755,6 +1766,9 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         p.displayUnit =
             parseLengthUnit(doc.value("display_unit", "mm")).value_or(LengthUnit::Millimeter);
         p.notes = doc.value("notes", "");
+        p.part = doc.value("part", "");
+        p.material = doc.value("material", "");
+        p.programmer = doc.value("programmer", "");
         for (const Json& m : doc.at("models")) {
             ModelEntry e;
             e.id = uuidFrom(m.at("id"));

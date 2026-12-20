@@ -241,12 +241,19 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // staircase, and grow by twice that instead of a grid cell's diagonal (#317); 52: 3D finishing
 // leads, and the way down to them, keep within the machining boundary (shrunk, or left out with a
 // warning, where they would leave it), and a parallel pass's link along the surface is made only
-// where it stays inside the boundary (#373); 53: a machining boundary's selected contours and
-// sketch profiles nest even-odd, faces' outlines and loops of different models included (they
-// were united), and loops that touch or cross are refused; 3D contour and pencil finishing link
-// along the surface only where the link stays inside the machining boundary, and no lead or
-// link crosses a gap between two of its regions (#373)
-inline constexpr int kToolpathRevision = 53;
+// where it stays inside the boundary (#373); 53: under
+// Avoid / trim, the level-based strategies' keep-outs also hold an obstacle's corners down to 30
+// degrees off the middle of an edge's chord (was up to half a grid cell's diagonal short), and
+// grow by 4.73 times the tolerance instead of twice it (#340); 54: a lathe setup holding its part
+// in the machine's own chuck keeps turning and holes on the spindle's axis clear of that chuck as
+// of a chuck of its own, and live-tool milling under its Collision detection (#327); 55: Z-level
+// roughing thins each level's outline of the part and its pieces of tool centres to the chord
+// tolerance, so its paths move by up to twice that (#371); 56: a machining boundary's selected
+// contours and sketch profiles nest even-odd, faces' outlines and loops of different models
+// included (they were united), and loops that touch or cross are refused; 3D contour and pencil
+// finishing link along the surface only where the link stays inside the machining boundary, and
+// no lead or link crosses a gap between two of its regions (#373)
+inline constexpr int kToolpathRevision = 56;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
@@ -373,6 +380,22 @@ std::vector<LatheSupport> latheSupports(const Document& doc, const Setup& setup)
 /// The setup's fixtures and workholding bodies as the areas they sweep turning with the spindle
 /// (sim::revolvedEnvelope), grown by `grow` [mm]. Throws like fixtureBodiesInWcs.
 std::vector<sim::LatheBody> latheBodies(const Document& doc, const Setup& setup, double grow);
+
+/// The machine's own chuck, when a lathe setup holds its part in it on the main spindle
+/// (usesMachineChuck), as a coarse mesh in the setup's WCS: where the simulation has it
+/// (machine::latheSolids on latheWorkMount). None for any other setup, or when the machine gives
+/// its chuck no size. Throws like latheGeometry.
+std::optional<sim::FixtureBody> machineChuckInWcs(const Document& doc, const Setup& setup);
+
+/// Whether generation has anything to keep the setup's tools clear of (DL-0114): its fixtures and
+/// workholding (hasFixtures), or the machine's own chuck (machineChuckInWcs, #327).
+bool keepsClearOfChuck(const Document& doc, const Setup& setup);
+
+/// What generation keeps the setup's tools clear of: fixtureBodiesInWcs, then machineChuckInWcs.
+std::vector<sim::FixtureBody> keepClearBodiesInWcs(const Document& doc, const Setup& setup);
+
+/// keepClearBodiesInWcs as the areas they sweep turning with the spindle, as latheBodies.
+std::vector<sim::LatheBody> latheKeepClear(const Document& doc, const Setup& setup, double grow);
 
 /// Soft jaws bored to fit (DL-0069), in the setup's lathe plane (WCS Z, radius): the jaws where
 /// they stand while bored (clamping the ring or plug), before and after the bore, and the bore.

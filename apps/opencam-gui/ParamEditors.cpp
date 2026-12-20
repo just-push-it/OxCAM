@@ -54,9 +54,12 @@ QWidget* createParamEditor(const strategies::ParamDef& def, const Json* current,
         break;
     }
     case strategies::ParamKind::Integer: {
+        // A spindle speed shows its unit after the number, as the Cutting tab's own (#372).
+        const bool rpm = def.key == "spindle_rpm" || def.key == "max_rpm" || def.key == "rpm";
         if (formula) {
-            // A whole number that may be a formula's (no unit; the quantity is not used).
-            auto* box = new UnitSpinBox(Quantity::Length, QString());
+            // A whole number that may be a formula's (no unit converted; the quantity is not
+            // used).
+            auto* box = new UnitSpinBox(Quantity::Length, rpm ? QStringLiteral("rpm") : QString());
             box->setDecimals(0);
             box->setRange(def.min, def.max);
             box->setKeyboardTracking(false);
@@ -70,6 +73,9 @@ QWidget* createParamEditor(const strategies::ParamDef& def, const Json* current,
             break;
         }
         auto* spin = new QSpinBox;
+        if (rpm) {
+            spin->setSuffix(QStringLiteral(" rpm"));
+        }
         spin->setRange(static_cast<int>(def.min), static_cast<int>(def.max));
         spin->setValue(current && current->is_number() ? current->get<int>()
                                                        : static_cast<int>(def.defaultValue));

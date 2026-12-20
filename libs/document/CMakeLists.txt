@@ -35,6 +35,7 @@ ocam_add_library(document
         src/ItemEdits.cpp
         src/ResizedModel.cpp
         src/Resolve.cpp
+        src/SetupSheet.cpp
         src/Simulate.cpp
         src/Sketch.cpp
         src/SimulationCache.cpp

@@ -84,8 +84,8 @@ int checkOperationDefaults(const QString& screenshot) {
     expect(names ==
                QStringList{QStringLiteral("3D roughing"), QStringLiteral("3D parallel finishing")},
            "it names 3D roughing and 3D parallel finishing");
-    if (box && !screenshot.isEmpty()) {
-        box->grab().save(screenshot);
+    if (!screenshot.isEmpty()) {
+        expect(box && box->grab().save(screenshot), "the message is saved");
     }
     if (box) {
         box->close();
