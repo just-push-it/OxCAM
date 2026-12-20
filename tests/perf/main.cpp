@@ -20,6 +20,8 @@
 #include <ocam/sim/Compare.hpp>
 #include <ocam/strategies/Common.hpp>
 
+#include <clipper2/clipper.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -31,6 +33,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <regex>
@@ -104,6 +107,38 @@ std::string change(const Result& r) {
 
 double secondsSince(Clock::time_point t0) {
     return std::chrono::duration<double>(Clock::now() - t0).count();
+}
+
+/// The seconds a fixed piece of work takes: offsets of a ring of circles, the polygon work most
+/// toolpaths spend their time in. The test VMs share their host's cores, and while the other
+/// VMs are busy every operation runs slower, by up to twice, with no change in the code: this
+/// time moves with them, so the table can say when the host and not the program was slow.
+double referenceSeconds() {
+    // Clipper2 alone, none of OxCAM's code: a slower OxCAM shows in the operations, not here.
+    namespace c2 = Clipper2Lib;
+    c2::PathsD ring;
+    for (int i = 0; i < 24; ++i) {
+        const double a = 2.0 * std::numbers::pi * i / 24.0;
+        c2::PathD circle;
+        for (int j = 0; j < 720; ++j) {
+            const double b = 2.0 * std::numbers::pi * j / 720.0;
+            circle.emplace_back(40.0 * std::cos(a) + 9.0 * std::cos(b),
+                                40.0 * std::sin(a) + 9.0 * std::sin(b));
+        }
+        ring.push_back(std::move(circle));
+    }
+    const Clock::time_point t0 = Clock::now();
+    std::size_t points = 0;
+    for (int k = 0; k < 180; ++k) {
+        const c2::PathsD grown = c2::InflatePaths(ring, 0.5 + 0.1 * (k % 40), c2::JoinType::Round,
+                                                  c2::EndType::Polygon, 2.0, 6, 0.001);
+        const c2::PathsD merged = c2::Union(grown, c2::FillRule::NonZero, 6);
+        for (const c2::PathD& path : merged) {
+            points += path.size();
+        }
+    }
+    const double seconds = secondsSince(t0);
+    return points > 0 ? seconds : 0.0;
 }
 
 /// Runs one reference project (an entry of the cases file): generates its enabled operations, then
@@ -305,14 +340,17 @@ int main(int argc, char** argv) {
         const Json cases = readJson(casesFile);
         Json history = Json::object();
         std::string lastRun;
+        double lastReference = 0.0;
         if (historyFile && fs::exists(*historyFile)) {
             const Json h = readJson(*historyFile);
             history = h.value("times", Json::object());
             lastRun = h.value("when", std::string());
+            lastReference = h.value("reference", 0.0);
         }
 
         std::vector<Result> results;
         std::set<std::string> typesRun;
+        const double referenceBefore = referenceSeconds();
         const Clock::time_point t0 = Clock::now();
         for (const Json& p : cases.at("projects")) {
             const fs::path file = casesFile.parent_path() / p.at("file").get<std::string>();
@@ -336,8 +374,21 @@ int main(int argc, char** argv) {
         for (const Result& r : results) {
             width = std::max(width, r.key.size());
         }
+        const double totalSeconds = secondsSince(t0);
+        // The slower of the reference before and after: the host's load can change during a run.
+        const double reference = std::max(referenceBefore, referenceSeconds());
         std::printf("\nToolpath performance on %s, %s", hostName().c_str(), now().c_str());
-        std::printf(lastRun.empty() ? "\n\n" : " (change since %s)\n\n", lastRun.c_str());
+        std::printf(lastRun.empty() ? "\n" : " (change since %s)\n", lastRun.c_str());
+        std::printf("Reference work: %.2f s", reference);
+        if (lastReference > 0.0) {
+            const double ratio = reference / lastReference;
+            std::printf(" (%+.0f%%)", 100.0 * (ratio - 1.0));
+            if (ratio > 1.25 || ratio < 0.75) {
+                std::printf(": the host ran at a different speed from the last run, so the "
+                            "changes below are partly the host's");
+            }
+        }
+        std::printf("\n\n");
         std::printf("%-*s  %10s  %10s  %7s  %s\n", static_cast<int>(width), "Operation", "Time",
                     "Budget", "Change", "Result");
         int failed = 0;
@@ -349,7 +400,7 @@ int main(int argc, char** argv) {
                                            : r.known.c_str());
             failed += r.problem.empty() ? 0 : 1;
         }
-        std::printf("\n%zu operations in %.0f s, %d failed\n", results.size(), secondsSince(t0),
+        std::printf("\n%zu operations in %.0f s, %d failed\n", results.size(), totalSeconds,
                     failed);
         for (const std::string& m : missing) {
             std::printf("not covered: %s\n", m.c_str());
@@ -368,7 +419,8 @@ int main(int argc, char** argv) {
             const fs::path temp = historyFile->string() + "." +
                                   std::to_string(std::random_device{}()) + "." +
                                   std::to_string(Clock::now().time_since_epoch().count()) + ".tmp";
-            const std::string text = Json{{"when", now()}, {"times", times}}.dump(2) + '\n';
+            const std::string text =
+                Json{{"when", now()}, {"reference", reference}, {"times", times}}.dump(2) + '\n';
             std::FILE* out = std::fopen(temp.string().c_str(), "wbx");
             if (!out) {
                 throw std::runtime_error("could not create " + temp.string());

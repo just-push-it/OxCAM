@@ -24,6 +24,8 @@ With a regex, a setup whose operations weren't all run isn't simulated: only the
 It builds the working tree, runs the suite while it holds the VM, and prints a table:
 
 ```text
+Reference work: 0.61 s (-2%)
+
 Operation                        Time      Budget   Change  Result
 fillet_pocket_3d: Rough        8.81 s     20.0 s        -  ok
 dome_3d: Rest rough            21.4 s     70.0 s        -  ok
@@ -31,6 +33,13 @@ dome_3d: Rest rough            21.4 s     70.0 s        -  ok
 
 Change is against the last run on the same VM: each build folder keeps its times in
 `perf-history.json`. On any other build with the tests, run `tests/perf/run.sh <build folder>`.
+
+The VMs share their host's cores. While the other VMs are busy, every operation can take up to
+twice as long with the same code (#439). Above the table, `Reference work` is the time of a fixed
+piece of polygon work in Clipper2 alone (none of OxCAM's code, so a slower OxCAM doesn't move
+it), measured before and after the run, and its change since the last run. When
+it moved by more than a quarter, the line says so: the changes in the table are then partly the
+host's. Run again when the VMs are quieter before you read a slowdown into them.
 
 CTest and CI don't run it: timings need a quiet machine, and CI machines vary too much.
 
