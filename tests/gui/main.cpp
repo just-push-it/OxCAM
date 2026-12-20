@@ -273,6 +273,10 @@
 //                                   ways at the diameter shown and posted as G97 S; threading
 //                                   the same without the choice; no other operation shows them
 //                                   (#266, #291, TurningSpindleCheck)
+//   --load-limit-test               with --smoke-test of a project with 3D roughing: Load limit
+//                                   and Largest engagement show the preset's radial depth while
+//                                   unset and follow each other when typed, the width saved; no
+//                                   Radial depth on its Cutting tab (#440, LoadLimitCheck)
 //   --project-variables-test <dir>  with --smoke-test of the sample project: Enter on a formula
 //                                   with an unknown variable asks for it (Submit, Cancel, one at
 //                                   a time, nothing on leaving the field), and the project's
@@ -462,6 +466,7 @@
 #include "LatheFittingsDialog.hpp"
 #include "LibrariesMenuCheck.hpp"
 #include "LibraryHolderCheck.hpp"
+#include "LoadLimitCheck.hpp"
 #include "MachineLibrary.hpp"
 #include "MachineLibraryDialog.hpp"
 #include "MachinePartsImportDialog.hpp"
@@ -7929,6 +7934,12 @@ int main(int argc, char** argv) {
                        "Spindle speed linked to the cutting speed it gives, under the cutting "
                        "speed; no other operation shows them (#266, #291)."));
     parser.addOption(turningSpindleTestOption);
+    const QCommandLineOption loadLimitTestOption(
+        QStringLiteral("load-limit-test"),
+        QStringLiteral("With --smoke-test of a project with 3D roughing: Load limit and Largest "
+                       "engagement follow each other, the preset's radial depth while unset; no "
+                       "Radial depth on the Cutting tab (#440)."));
+    parser.addOption(loadLimitTestOption);
     const QCommandLineOption projectVariablesTestOption(
         QStringLiteral("project-variables-test"),
         QStringLiteral("With --smoke-test of the sample project: Enter on a formula with an "
@@ -10683,6 +10694,10 @@ int main(int argc, char** argv) {
                 if (parser.isSet(pickHidesAllStockTestOption)) {
                     QApplication::exit(
                         pickHidesAllStockTest(window, parser.value(pickHidesAllStockTestOption)));
+                    return;
+                }
+                if (parser.isSet(loadLimitTestOption)) {
+                    QApplication::exit(ocam::gui::checkLoadLimit(window));
                     return;
                 }
                 if (parser.isSet(turningSpindleTestOption)) {

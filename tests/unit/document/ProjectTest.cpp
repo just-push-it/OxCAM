@@ -612,6 +612,44 @@ TEST_CASE("the trial roughing types load as 3D roughing", "[document][io]") {
     }
 }
 
+TEST_CASE("3D roughing's engagement opens as a Load limit", "[document][io]") {
+    // The width is stored (#440): a saved angle becomes its width on the tool, a 0 is unset (the
+    // preset's radial depth), and a radial depth set on the operation becomes its Load limit.
+    Project p = testing::sampleProject();
+    Operation& op = p.setups.front().operations.front();
+    op.type = "zlevel_rough";
+    const tooling::Tool* tool = p.tools.findTool(*op.toolId);
+    REQUIRE(tool != nullptr);
+    const double r = 0.5 * tool->mill.diameter;
+    const auto opened = [&](const Json& params, std::optional<double> radialDepth = {}) {
+        Project q = p;
+        q.setups.front().operations.front().parameters = params;
+        q.setups.front().operations.front().presetOverrides.radialDepth = radialDepth;
+        return projectFromJson(toJson(q)).setups.front().operations.front();
+    };
+    {
+        const Operation back = opened(Json{{"max_engagement", 40.0}});
+        CHECK_FALSE(back.parameters.contains("max_engagement"));
+        CHECK_THAT(back.parameters.at("load_limit").get<double>(),
+                   WithinRel(r * (1.0 - std::cos(40.0 * std::numbers::pi / 180.0)), 1e-12));
+    }
+    {
+        const Operation back = opened(Json{{"max_engagement", 0.0}, {"load_limit", 0.0}});
+        CHECK_FALSE(back.parameters.contains("max_engagement"));
+        CHECK_FALSE(back.parameters.contains("load_limit"));
+    }
+    {
+        const Operation back = opened(Json::object(), 0.4 * r);
+        CHECK_FALSE(back.presetOverrides.radialDepth.has_value());
+        CHECK_THAT(back.parameters.at("load_limit").get<double>(), WithinRel(0.4 * r, 1e-12));
+    }
+    {
+        // A Load limit saved since then opens as it is.
+        const Operation back = opened(Json{{"load_limit", 1.25}});
+        CHECK(back.parameters.at("load_limit").get<double>() == 1.25);
+    }
+}
+
 TEST_CASE("older files' tool multiples become lengths", "[document][io]") {
     Project p = testing::sampleProject();
     Operation& op = p.setups.front().operations.front();
