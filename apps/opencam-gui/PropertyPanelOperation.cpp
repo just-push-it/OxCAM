@@ -1106,15 +1106,15 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                             : Json(radToDeg(strategies::engagementOf(width, *selectedTool)));
                     current = &engagement;
                 }
-                const tooling::Tool tool = *selectedTool;
+                const tooling::Tool engagedTool = *selectedTool;
                 const bool angle = key == "max_engagement";
                 if (angle) {
                     formula.reset(); // the width is stored: a formula goes on the Load limit
                 }
-                changed = [edit, key, tool, angle](const Json& v) {
+                changed = [edit, key, engagedTool, angle](const Json& v) {
                     edit("Change " + key, [&](document::Operation& o) {
                         o.parameters["load_limit"] =
-                            angle ? strategies::loadLimitOf(degToRad(v.get<double>()), tool)
+                            angle ? strategies::loadLimitOf(degToRad(v.get<double>()), engagedTool)
                                   : v.get<double>();
                         o.parameters.erase("max_engagement");
                         o.formulas.erase("load_limit");

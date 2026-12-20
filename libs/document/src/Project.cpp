@@ -1049,10 +1049,10 @@ std::vector<std::string> Project::validate() const {
             }
         }
     }
-    for (const InspectedPart& part : inspection.parts) {
-        const std::string label = "inspected part '" + part.serial + "'";
-        unique(part.id, label);
-        if (const std::string problem = partProblem(inspection, part); !problem.empty()) {
+    for (const InspectedPart& inspected : inspection.parts) {
+        const std::string label = "inspected part '" + inspected.serial + "'";
+        unique(inspected.id, label);
+        if (const std::string problem = partProblem(inspection, inspected); !problem.empty()) {
             issues.push_back(label + ": " + problem);
         }
     }

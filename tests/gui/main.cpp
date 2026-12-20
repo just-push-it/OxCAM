@@ -10439,9 +10439,9 @@ int main(int argc, char** argv) {
                         }
                         if (field && fi.size() > 1) {
                             auto* combo = qobject_cast<QComboBox*>(field);
-                            const int at = combo ? combo->findData(fi.value(1)) : -1;
-                            text = at < 0 ? QString()
-                                          : combo->itemData(at, Qt::ToolTipRole).toString();
+                            const int row = combo ? combo->findData(fi.value(1)) : -1;
+                            text = row < 0 ? QString()
+                                           : combo->itemData(row, Qt::ToolTipRole).toString();
                         }
                         if (text.isEmpty()) {
                             std::fprintf(stderr, "no tooltip of %s\n",
