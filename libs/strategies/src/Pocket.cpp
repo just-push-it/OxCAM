@@ -1072,9 +1072,6 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     toolpath::PathBuilder b(tp);
     const double retract = std::max(ctx.heights.retract, topZ + ctx.heights.feedClearance);
     bool cutAnything = false;
-    int stalled = 0;
-    double leftoverArea = 0.0;
-    std::vector<Vec2> leftover;
     std::vector<Vec2> noEntry; // closed areas neither a helix nor a ramp fits in
     // The levels are planned before any is cut. Without in-process material, material is cut
     // at the deepest level the step down allows: a level's own material is what the tool can
@@ -1463,9 +1460,6 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
 #endif
         const ClearingReport report = clearLevelEngagement(b, in, ctx);
         cutAnything = cutAnything || report.cutAnything;
-        stalled += report.stalled;
-        leftoverArea += report.leftoverArea;
-        leftover.insert(leftover.end(), report.leftover.begin(), report.leftover.end());
         if (report.noEntry && std::none_of(noEntry.begin(), noEntry.end(), [&](const Vec2& q) {
                 return (q - *report.noEntry).norm() < r; // the same area at another level
             })) {
@@ -1496,17 +1490,6 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     }
     if (!cutAnything && noEntry.empty()) {
         tp.warnings.push_back("no stock to remove around the part");
-    }
-    if (stalled > 0) {
-        std::string where;
-        for (std::size_t k = 0; k < std::min<std::size_t>(leftover.size(), 3); ++k) {
-            where += fmt::format("{}({:.1f}, {:.1f})", k ? ", " : " near ", leftover[k].x(),
-                                 leftover[k].y());
-        }
-        tp.warnings.push_back(
-            fmt::format("{:.1f} mm² of material the passes could not take was left on {} "
-                        "level(s){}",
-                        leftoverArea, stalled, where));
     }
     b.retractTo(ctx.heights.clearance);
     return tp;

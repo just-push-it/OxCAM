@@ -235,9 +235,10 @@ of the smallest helix radius (0.3 r unless set) fits the area is left and report
 can follow within the limit (as DL-0018).
 
 **End.** The level ends when no material worth an entry is left, or no start is left. What is
-left within reach is reported as DL-0018 does (pieces over r²/2), and all that stands (those,
-and the pieces and films not worth an entry) goes in `ClearingReport::uncut`, so the levels under
-it keep their links and rapids clear of it.
+left within reach was reported as DL-0018 did (pieces over r²/2); since 2026-12-19 it is not (the
+warning is gone: the user sees in the toolpath and the simulation what was not cut). All that
+stands (those, and the pieces and films not worth an entry) goes in `ClearingReport::uncut`, so
+the levels under it keep their links and rapids clear of it.
 
 **Smallest path radius (#332).** A user setting R, 0 by default (no limit: the paths above).
 Above 0, the tool centre turns no tighter than R at depth:
