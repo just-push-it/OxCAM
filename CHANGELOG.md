@@ -23,6 +23,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   C, the toolpath between face holes was drawn as a straight line across the part, and the
   simulation reported it as a collision. It now goes round as C turns the part. The G-code is
   the same
+- **A live tool's link across C 0 goes the short way round** (#432). Between face holes on
+  either side of C 0, such as C350 and C10, the toolpath, the simulation and the 3D view turned
+  the part 340 degrees back through 180, while the control turns it 20 degrees forward to the
+  program's C word. They now take the shorter way as the control does. The G-code is the same
 - **A thread longer than its room warns** (#390). A turned thread that runs past the diameter
   it is cut on, into a shoulder or the bottom of a bore, warns with the Z where it does, and the
   simulation counts what it cuts there as a gouge

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <limits>
 #include <random>
+#include <utility>
 #include <vector>
 
 using namespace ocam;
@@ -873,4 +874,44 @@ TEST_CASE("a rapid that turns C and changes radius keeps within tolerance of its
         tp.moves.push_back(m);
         CHECK(furthest(followC(tp, tolerance)) <= tolerance + 1e-9);
     }
+}
+
+TEST_CASE("a link across C 0 turns the part the short way, as the control does (#432)",
+          "[machine][kinematics][live]") {
+    // Two face holes at radius 20, one at C 350 and one at C 10 degrees. The program has C350
+    // and C10, which the control turns 20 degrees through 0, not 340 back through 180.
+    const double z = 5.0;
+    const auto at = [&](double degrees) {
+        return Vec3(20.0 * std::cos(degToRad(degrees)), 20.0 * std::sin(degToRad(degrees)), z);
+    };
+    const std::pair<double, double> ends = GENERATE(std::pair{350.0, 10.0}, std::pair{10.0, 350.0});
+    const double fromC = ends.first;
+    const double toC = ends.second;
+    CAPTURE(fromC, toC);
+    toolpath::Toolpath tp;
+    tp.live = true;
+    tp.start = at(fromC);
+    toolpath::Move m;
+    m.kind = toolpath::MoveKind::Rapid;
+    m.feedClass = toolpath::FeedClass::Rapid;
+    m.axis = Vec3::UnitZ();
+    m.end = at(toC);
+    tp.moves.push_back(m);
+    const toolpath::Toolpath followed = followC(tp, 0.01);
+    REQUIRE(followed.moves.size() > 1);
+    REQUIRE(followed.moves.back().end.isApprox(at(toC), 1e-9));
+    // Every point of the link lies on the 20 degrees between the holes, through C 0.
+    for (const toolpath::Move& piece : followed.moves) {
+        const double c = radToDeg(std::atan2(piece.end.y(), piece.end.x()));
+        CHECK(std::abs(c) <= 10.0 + 1e-9);
+        CHECK_THAT(piece.end.head<2>().norm(), WithinAbs(20.0, 0.01));
+    }
+    // The machine makes the link one rapid to the second hole's C.
+    const SolveResult solved =
+        solve(genericLatheLive(), followed, Transform3::Identity(), SolveOptions{});
+    CHECK(solved.errors.empty());
+    REQUIRE(solved.rotary);
+    REQUIRE(solved.path.moves.size() == 1);
+    CHECK_THAT(radToDeg(solved.rotary->start.c), WithinAbs(fromC, 1e-9));
+    CHECK_THAT(radToDeg(solved.rotary->angles.back().c), WithinAbs(toC, 1e-9));
 }

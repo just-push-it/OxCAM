@@ -53,7 +53,10 @@ Y, as in the table below. Without it the hole is refused, naming the machine and
 A machine with Y still reaches face holes by C: there is no second way to choose.
 
 **Machine positions (`solveLiveLathe`).** The toolpath stays in the WCS, Cartesian, so the simulation can draw the tool
-where it is and with its real axis. Solving turns each point into X, Y, Z and C, and cycles into plain moves.
+where it is and with its real axis. Solving turns each point into X, Y, Z and C, and cycles into plain moves. From one
+position to the next C turns the shorter way round, as the control turns the spindle to a C word between 0 and 360:
+C350 to C10 is 20 degrees through 0. A rapid that turns C goes round the part that way in the toolpath and the
+simulation (#388, #432).
 
 **The program.** `NcOp::LiveTool` (NC program version 3): on, the post writes feed per minute, the C axis on and the
 tool on; off, the reverse. Holes are plain G0/G1 moves, as canned drilling cycles differ between controls (G83 and G87
