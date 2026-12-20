@@ -105,7 +105,8 @@ change what an operation does.
 - **Defaults are the common, reasonable case.** Once the user changes one, stop second-guessing.
 - **No quiet overrides.** When settings conflict, the more specific one wins, or say so clearly.
 - **A setting doing its job is not an override.** With Avoid / trim on, what the tool can't
-  reach is left out without a warning: that is what the user asked for.
+  reach is left out without a warning: that is what the user asked for. If nothing at all is
+  left to cut, generation refuses with a message.
 - **A built-in choice the user would reasonably want is a visible parameter**, defaulting to
   the expected behaviour.
 - Refusing to generate with a clear message is fine when the output cannot work. Real bugs

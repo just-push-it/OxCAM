@@ -39,7 +39,8 @@ And on "Full diameter": "when I say full diameter, I mean full diameter."
 4. **A setting doing its job is not an override.** When the user turns on a behaviour, its
    result is what they asked for. With Avoid / trim on, levels the tool can't reach and holes the
    workholding blocks are left out without a warning: that is what the setting is for
-   ([DL-0114](../design-log/0114-collision-detection-setting.md)).
+   ([DL-0114](../design-log/0114-collision-detection-setting.md)). If it leaves nothing at all
+   to cut, there is nothing to generate, and that is an error: generation refuses with a message.
 5. **A built-in choice the user would reasonably want to make is a setting.** If a fix has to
    pick between two reasonable behaviours, the choice becomes a visible parameter, with the
    expected behaviour as its default, rather than a rule buried in the strategy.
