@@ -31,6 +31,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   C, the toolpath between face holes was drawn as a straight line across the part, and the
   simulation reported it as a collision. It now goes round as C turns the part. The G-code is
   the same
+- **A live tool's link across C 0 goes the short way round** (#432). Between face holes on
+  either side of C 0, such as C350 and C10, the toolpath, the simulation and the 3D view turned
+  the part 340 degrees back through 180, while the control turns it 20 degrees forward to the
+  program's C word. They now take the shorter way as the control does. The G-code is the same
 - **A thread longer than its room warns** (#390). A turned thread that runs past the diameter
   it is cut on, into a shoulder or the bottom of a bore, warns with the Z where it does, and the
   simulation counts what it cuts there as a gouge
@@ -184,6 +188,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 - A threading pass's retract out of its groove is no longer listed as a rapid collision (#389).
 - A lathe's bar behind the part is no longer counted as stock left on it, and a thread on a
   milled lathe part no longer shows as a gouge along the whole bar (#391).
+- After a live tool mills a lathe part, the simulation's deepest gouge and thickest stock left
+  are how far they reach into or out of the part (#431). They were the lengths along the bar of
+  what differs from the part, so a flat left unmilled read as 60 mm of stock instead of 3 mm.
 - A new setup on a lathe puts its WCS origin on the spindle axis, at the part's front (#392).
   A WCS off the axis is refused with what to change.
 - Turning inserts have formula variables (#395): `#tool_corner_radius` is the nose radius,

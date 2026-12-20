@@ -804,6 +804,12 @@ struct LivePlace {
     double angle() const { return c < 0.0 ? c + 2.0 * kPi : c; }
 };
 
+/// How far C turns from `from` to `to` [rad]: the shortest way round, as the control turns the
+/// spindle to a C word between 0 and 360 degrees (#432), in [-pi, pi].
+double cTurn(double from, double to) {
+    return std::remainder(to - from, 2.0 * kPi);
+}
+
 /// A position of the machine as the part sees it: `q` (LivePlace's) with the part turned to `c`.
 Vec3 inPart(const Vec3& q, double c) {
     return Vec3(std::cos(c) * q.x() - std::sin(c) * q.y(),
@@ -813,7 +819,7 @@ Vec3 inPart(const Vec3& q, double c) {
 /// A live tool's toolpath on a lathe, from the WCS to the machine (DL-0063), placed by LivePlace.
 /// Each move's `axis` holds (cos C, sin C, 0), for checking the program's C words against
 /// (post::compareBackplot). Rapids that go on turning C the same way, as followC makes of one,
-/// are one move again: the machine makes them as one.
+/// are one move again: the machine makes them as one, the shortest way round (#432).
 SolveResult solveLiveLathe(const Machine& machine, const toolpath::Toolpath& path) {
     SolveResult result;
     toolpath::Toolpath out = toolpath::expandCycles(path);
@@ -847,8 +853,10 @@ SolveResult solveLiveLathe(const Machine& machine, const toolpath::Toolpath& pat
         if (!moves.empty() && moves.back().kind == toolpath::MoveKind::Rapid &&
             m.kind == toolpath::MoveKind::Rapid) {
             const Eigen::Vector4d last = joint(moves.back().end, motion.angles.back().c);
-            const Eigen::Vector4d a = last - from;
-            const Eigen::Vector4d b = joint(m.end, q.c) - last;
+            Eigen::Vector4d a = last - from;
+            Eigen::Vector4d b = joint(m.end, q.c) - last;
+            a.w() = cTurn(from.w(), last.w());
+            b.w() = cTurn(last.w(), q.c);
             const double s = a.dot(b) / std::max(a.squaredNorm(), 1e-300);
             if (std::abs(a.w()) > 1e-12 && std::abs(b.w()) > 1e-12 && s > 0.0 &&
                 (b - s * a).cwiseAbs().maxCoeff() < 1e-7) {
@@ -931,18 +939,19 @@ toolpath::Toolpath followC(const toolpath::Toolpath& path, double tolerance) {
         const bool along1 = std::abs(endAxis.z()) > 1.0 - 1e-9;
         const Vec3 q0 = at;
         const Vec3 q1 = place(end, endAxis);
-        const double c1 = place.angle();
-        if (along0 == along1 && std::abs(c1 - c0) > 1e-9) {
+        // The shortest way round, as the control turns C to the program's word (#432).
+        const double turn = cTurn(c0, place.angle());
+        if (along0 == along1 && std::abs(turn) > 1e-9) {
             const double radius = std::max(q0.head<2>().norm(), q1.head<2>().norm());
             const auto pathAt = [&](double t) {
-                return inPart(q0 + t * (q1 - q0), c0 + t * (c1 - c0));
+                return inPart(q0 + t * (q1 - q0), c0 + t * turn);
             };
-            const int n =
-                pieces(pathAt, std::max(1, static_cast<int>(std::ceil(
-                                               std::abs(c1 - c0) / stepAt(radius) - 1e-9))));
+            const int n = pieces(
+                pathAt,
+                std::max(1, static_cast<int>(std::ceil(std::abs(turn) / stepAt(radius) - 1e-9))));
             for (int k = 1; k < n; ++k) {
                 const double t = static_cast<double>(k) / n;
-                const double c = c0 + t * (c1 - c0);
+                const double c = c0 + t * turn;
                 toolpath::Move piece = m;
                 piece.end = pathAt(t);
                 piece.axis = along1 ? endAxis : Vec3(std::cos(c), std::sin(c), 0.0);
@@ -962,7 +971,7 @@ toolpath::Toolpath followC(const toolpath::Toolpath& path, double tolerance) {
             const Vec3 above(m.end.x(), m.end.y(), std::max(at.z(), c.retractZ));
             LivePlace there = place;
             there(above, m.axis);
-            if (std::abs(there.angle() - place.angle()) > 1e-9) {
+            if (std::abs(cTurn(place.angle(), there.angle())) > 1e-9) {
                 toolpath::Move link;
                 link.kind = toolpath::MoveKind::Rapid;
                 link.feedClass = toolpath::FeedClass::Rapid;

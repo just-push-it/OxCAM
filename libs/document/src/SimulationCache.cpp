@@ -365,6 +365,7 @@ std::string body(const SetupSimulation& s) {
         writeLists(w, p.eroded);
         writeLists(w, p.dilated);
         w.f64(p.ignoredBelow);
+        w.boolean(p.surface != nullptr); // made again from the part's mesh
     }
     writeStrings(w, s.warnings);
     w.boolean(s.latheInitial != nullptr);
@@ -550,6 +551,9 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
         p->eroded = readLists(r);
         p->dilated = readLists(r);
         p->ignoredBelow = r.f64();
+        if (r.boolean() && !s.part.isEmpty()) {
+            p->surface = std::make_shared<const geom3d::TriangleBvh>(s.part);
+        }
         s.partReference = std::move(p);
     }
     s.warnings = readStrings(r);
@@ -566,7 +570,9 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
                                            return op.latheAfter && op.latheAfter->hasCuts();
                                        });
         if (holes && !s.part.isEmpty()) {
-            s.partBvh = std::make_shared<const geom3d::TriangleBvh>(s.part);
+            s.partBvh = s.partReference && s.partReference->surface
+                            ? s.partReference->surface
+                            : std::make_shared<const geom3d::TriangleBvh>(s.part);
         }
         if (!s.part.isEmpty()) {
             s.partProfile = sim::ProfileDistance::section(s.part);

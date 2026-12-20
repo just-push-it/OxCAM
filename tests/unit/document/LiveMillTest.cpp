@@ -165,6 +165,61 @@ TEST_CASE("milling a turned stock", "[document][lathe][live][mill]") {
     }
 }
 
+TEST_CASE(
+    "milling on a lathe: the deepest gouge and the stock left are depths from the part (#431)",
+    "[document][lathe][live][mill][compare]") {
+    // The flat runs the length of the bar, along the Z rays: what it leaves or cuts too deep was
+    // counted as its length along them (60 mm), not as its depth from the part.
+    using namespace fixtures::millturn;
+    MillTurn f;
+    const auto simulate = [&] {
+        const SetupSimulation sim =
+            simulateSetup(f.doc, f.setup().id, coarse(), f.cancel, f.progress);
+        for (const auto& op : sim.operations) {
+            INFO(op.name << ": " << op.error);
+            REQUIRE(op.error.empty());
+        }
+        REQUIRE(sim.milledFrom);
+        REQUIRE(sim.comparison);
+        REQUIRE(sim.partReference);
+        return sim;
+    };
+    SECTION("the flat not milled: the stock left on it is the segment's height") {
+        ::ocam::test::edit(f.doc).modify(
+            "no flat", [&](Project& p) { p.setups.front().operations[kFlat].enabled = false; });
+        const SetupSimulation sim = simulate();
+        INFO("gouge " << sim.comparison->gougeVolume << " mm3, deepest " << sim.comparison->maxGouge
+                      << " mm; excess " << sim.comparison->excessVolume << " mm3, thickest "
+                      << sim.comparison->maxExcess << " mm");
+        const double segment = kDiameter / 2.0 - kFlatX; // 3 mm
+        CHECK(sim.comparison->maxExcess > segment - 0.3);
+        CHECK(sim.comparison->maxExcess < segment + 0.3);
+        // The playback frame of the last operation reports the same.
+        sim::StockDisplay display;
+        display.update(sim.finalStock(), sim.partReference.get(), -1, true);
+        const auto frame = display.comparison();
+        REQUIRE(frame);
+        CHECK(frame->maxExcess == Catch::Approx(sim.comparison->maxExcess).margin(0.05));
+    }
+    SECTION("the flat a millimetre too deep: a gouge a millimetre deep") {
+        ::ocam::test::edit(f.doc).modify("deeper", [&](Project& p) {
+            p.setups.front().operations[kFlat].heights.bottom.offset -= 1.0;
+        });
+        const SetupSimulation sim = simulate();
+        INFO("gouge " << sim.comparison->gougeVolume << " mm3, deepest " << sim.comparison->maxGouge
+                      << " mm; excess " << sim.comparison->excessVolume << " mm3, thickest "
+                      << sim.comparison->maxExcess << " mm");
+        REQUIRE(sim.comparison->hasGouges());
+        CHECK(sim.comparison->maxGouge > 0.7);
+        CHECK(sim.comparison->maxGouge < 1.3);
+        sim::StockDisplay display;
+        display.update(sim.finalStock(), sim.partReference.get(), -1, true);
+        const auto frame = display.comparison();
+        REQUIRE(frame);
+        CHECK(frame->maxGouge == Catch::Approx(sim.comparison->maxGouge).margin(0.05));
+    }
+}
+
 TEST_CASE("a thread turned before a live tool mills is no gouge on the dexels (#292)",
           "[document][lathe][live][mill][thread]") {
     using namespace fixtures::millturn;

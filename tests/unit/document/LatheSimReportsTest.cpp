@@ -191,6 +191,7 @@ TEST_CASE("milling on a lathe: no ray of the stock lost along a thread's groove 
     }
     CHECK(emptied == 0);
     CHECK(sim.comparison->maxGouge < 20.0);
-    // The bar behind the part: 66 mm of stock left along a ray.
-    CHECK(sim.comparison->maxExcess < 25.0);
+    // The bar behind the part: 66 mm of stock left along a ray. Without it, the cross hole not
+    // drilled yet: 21 mm along the rays across it, 4 mm from its wall (#431).
+    CHECK(sim.comparison->maxExcess < 5.0);
 }
