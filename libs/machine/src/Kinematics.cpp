@@ -882,12 +882,40 @@ toolpath::Toolpath followC(const toolpath::Toolpath& path, double tolerance) {
         return path;
     }
     // The largest turn of C between two points of a rapid: within `tolerance` of the circle at
-    // the radius it goes round at, and no more than 10 degrees, so that a turn that changes the
-    // radius too follows its spiral.
+    // the radius it goes round at, and no more than 10 degrees. Where the radius changes too,
+    // `pieces` takes more until each piece keeps within `tolerance` of the spiral (#388).
     const double most = 10.0 * kPi / 180.0;
     const auto stepAt = [&](double radius) {
         return radius > tolerance ? std::min(most, 2.0 * std::acos(1.0 - tolerance / radius))
                                   : most;
+    };
+    // How far a point is from the segment from `a` to `b`.
+    const auto offSegment = [](const Vec3& p, const Vec3& a, const Vec3& b) {
+        const Vec3 d = b - a;
+        const double len2 = d.squaredNorm();
+        const double t = len2 > 0.0 ? std::clamp((p - a).dot(d) / len2, 0.0, 1.0) : 0.0;
+        return (p - (a + t * d)).norm();
+    };
+    // The number of pieces of the path `at` from t = 0 to 1 that keep within `tolerance` of
+    // it, from `n` up, doubling, checked at points between each piece's ends.
+    const auto pieces = [&](const auto& pathAt, int n) {
+        constexpr int kChecks = 8;
+        constexpr int kMost = 1 << 14;
+        for (; n < kMost; n *= 2) {
+            bool within = true;
+            for (int k = 0; k < n && within; ++k) {
+                const Vec3 a = pathAt(static_cast<double>(k) / n);
+                const Vec3 b = pathAt(static_cast<double>(k + 1) / n);
+                for (int j = 1; j < kChecks && within; ++j) {
+                    const double t = (k + static_cast<double>(j) / kChecks) / n;
+                    within = offSegment(pathAt(t), a, b) <= tolerance;
+                }
+            }
+            if (within) {
+                break;
+            }
+        }
+        return n;
     };
     toolpath::Toolpath out = path;
     out.moves.clear();
@@ -906,12 +934,17 @@ toolpath::Toolpath followC(const toolpath::Toolpath& path, double tolerance) {
         const double c1 = place.angle();
         if (along0 == along1 && std::abs(c1 - c0) > 1e-9) {
             const double radius = std::max(q0.head<2>().norm(), q1.head<2>().norm());
-            const int n = static_cast<int>(std::ceil(std::abs(c1 - c0) / stepAt(radius) - 1e-9));
+            const auto pathAt = [&](double t) {
+                return inPart(q0 + t * (q1 - q0), c0 + t * (c1 - c0));
+            };
+            const int n =
+                pieces(pathAt, std::max(1, static_cast<int>(std::ceil(
+                                               std::abs(c1 - c0) / stepAt(radius) - 1e-9))));
             for (int k = 1; k < n; ++k) {
                 const double t = static_cast<double>(k) / n;
                 const double c = c0 + t * (c1 - c0);
                 toolpath::Move piece = m;
-                piece.end = inPart(q0 + t * (q1 - q0), c);
+                piece.end = pathAt(t);
                 piece.axis = along1 ? endAxis : Vec3(std::cos(c), std::sin(c), 0.0);
                 out.moves.push_back(piece);
             }
