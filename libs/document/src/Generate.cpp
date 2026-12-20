@@ -69,6 +69,15 @@ Error userError(const std::string& message) {
     return Error(ErrorCode::InvalidArgument, message);
 }
 
+/// The refusal of a toolpath with a feed move at a feed of 0 (ADR-0004): what the toolpath does
+/// at that feed ("cuts") and which feed of the cutting preset it is ("feed rate").
+Error zeroFeedError(std::string_view does, std::string_view feed, const std::string& presetName,
+                    int toolNumber) {
+    return userError(fmt::format("the toolpath {} but the {} of the cutting preset '{}' of T{} is "
+                                 "0: set it in the preset or in the operation's speeds and feeds",
+                                 does, feed, presetName, toolNumber));
+}
+
 /// Why a turning tool (or a hole tool on a lathe) is refused near the chuck, as the fixture hits
 /// of multi-axis toolpaths say it (DL-0106): `who` ("T3's insert") comes within the setup's
 /// fixture clearance of the bodies `near` names, or touches them (`touches`), in how many places
@@ -3853,8 +3862,14 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             }
             zp.keepOut = keepOut;
             const double bottom = hv.bottom.value_or(std::max(stock.bottom, pb.min.z()));
-            tp = strategies::zLevelRough(part, stock.outline, hv.top.value_or(stock.top), bottom,
-                                         zp, cutCtx);
+            try {
+                tp = strategies::zLevelRough(part, stock.outline, hv.top.value_or(stock.top),
+                                             bottom, zp, cutCtx);
+            } catch (const strategies::ZeroLinkFeed&) {
+                // Its first link at depth, the rest not computed (#412): as the check below says.
+                throw zeroFeedError("links from one cut to the next at depth", "link feed",
+                                    preset->name, tool->number);
+            }
         } else if (op.type == "parallel3d") {
             strategies::ParallelParams pp =
                 strategies::parallelParams(op.parameters, *tool, preset);
@@ -4307,20 +4322,18 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             // others at the cutting feed.)
             const bool link = m.feedClass == toolpath::FeedClass::Link && !cycle &&
                               op.type == "zlevel_rough" && ctx.feeds.link <= 0.0;
-            throw userError(fmt::format(
-                "the toolpath {} but the {} of the cutting preset '{}' of T{} is 0: set it in the "
-                "preset or in the operation's speeds and feeds",
-                plunge ? "plunges"
-                : ramp ? "ramps in"
-                : lead ? "leads on or off the cut"
-                : link ? "links from one cut to the next at depth"
-                       : "cuts",
-                plunge ? "plunge feed"
-                : ramp ? "ramp feed"
-                : lead ? "lead feed"
-                : link ? "link feed"
-                       : "feed rate",
-                preset->name, tool->number));
+            // (zLevelRough refuses a link at depth as soon as it makes one: this is the net.)
+            throw zeroFeedError(plunge ? "plunges"
+                                : ramp ? "ramps in"
+                                : lead ? "leads on or off the cut"
+                                : link ? "links from one cut to the next at depth"
+                                       : "cuts",
+                                plunge ? "plunge feed"
+                                : ramp ? "ramp feed"
+                                : lead ? "lead feed"
+                                : link ? "link feed"
+                                       : "feed rate",
+                                preset->name, tool->number);
         }
     }
     if (tp.spindleSpeed <= 0.0 && !tp.isTurning()) {

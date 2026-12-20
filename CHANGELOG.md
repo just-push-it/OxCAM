@@ -100,6 +100,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   with their ramp feed as the link feed, and the sample library's presets have one. Tool library
   files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
   version 6 files open as before.
+- **A 0 Link feed is said at open and refused at once** (#412). Opening a project saved before
+  the Link feed existed lists, under "Check these operations", each 3D roughing operation whose
+  Link feed is 0. Generating one refuses at its first link at depth, not after computing the
+  whole toolpath, unless another feed at 0 comes first: that one is named once it is computed
 - **3D roughing generates much faster on parts with posts and holes** (#371). Each level's
   outline of the part carried a point every step of the sampling grid, and every area built from
   it took more, so a pocket with two posts and a hole took minutes. The outlines are now thinned

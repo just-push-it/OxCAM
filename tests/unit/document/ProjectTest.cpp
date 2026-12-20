@@ -1664,6 +1664,20 @@ TEST_CASE("version 3 projects open unchanged as version 4", "[document][io][lega
     CHECK(saved == v3);
 }
 
+TEST_CASE("a project whose tool library version is not a number is refused as unreadable",
+          "[document][io][legacy]") {
+    // Read before the project is upgraded (whether to say a 0 link feed at open, #412): a
+    // version that is not a number is left for the reading to refuse, as any other file error.
+    Json doc = toJson(testing::sampleProject());
+    doc.at("tools")["version"] = "6";
+    try {
+        (void)projectFromJson(doc, "string-version");
+        FAIL("a tool library version \"6\" was read");
+    } catch (const Error& e) {
+        CHECK(e.code() == ErrorCode::Parse);
+    }
+}
+
 TEST_CASE("a setup's estimate counts its program's tool changes", "[document][estimate]") {
     // Three operations with tools T1, T1, T2, on a machine taking 15 s for a tool change (#172).
     Project p = testing::sampleProject();

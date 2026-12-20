@@ -8,6 +8,8 @@
 //   --smoke-test <file>             open the file, render, and exit (0 on success)
 //   --screenshot <png>              with --smoke-test: save the 3D view
 //   --screenshot-window <png>       with --smoke-test: save the whole window (docks included)
+//   --screenshot-open-notes <png>   with --smoke-test: save the "Check these operations" box the
+//                                   file opened with (fails without one)
 //   --screenshot-tools <png> <lib>  save the tool library dialog showing <lib>, then exit
 //   --screenshot-sim <png>          with --smoke-test: simulate the first setup, save the 3D view
 //   --sim-last-setup                with --screenshot-sim: simulate the last setup instead
@@ -7260,6 +7262,12 @@ int main(int argc, char** argv) {
     parser.addOption(smokeTest);
     parser.addOption(screenshot);
     parser.addOption(screenshotWindow);
+    const QCommandLineOption screenshotOpenNotes(
+        QStringLiteral("screenshot-open-notes"),
+        QStringLiteral("With --smoke-test, save the \"Check these operations\" box the file "
+                       "opened with to <file>; fail without one."),
+        QStringLiteral("file"));
+    parser.addOption(screenshotOpenNotes);
     const QCommandLineOption screenshotPost(
         QStringLiteral("screenshot-post"),
         QStringLiteral(
@@ -9781,6 +9789,21 @@ int main(int argc, char** argv) {
             if (!ok) {
                 QApplication::exit(3);
                 return;
+            }
+            if (parser.isSet(screenshotOpenNotes)) {
+                auto* notes = window.findChild<QMessageBox*>(QStringLiteral("openNotes"));
+                if (!notes) {
+                    std::fprintf(stderr, "no open notes box\n");
+                    QApplication::exit(12);
+                    return;
+                }
+                QApplication::processEvents();
+                if (!notes->grab().save(parser.value(screenshotOpenNotes))) {
+                    std::fprintf(stderr, "could not save the open notes box to %s\n",
+                                 qPrintable(parser.value(screenshotOpenNotes)));
+                    QApplication::exit(12);
+                    return;
+                }
             }
             // Wait for background toolpath generation, let the window paint, then capture.
             auto* poll = new QTimer(&app);
