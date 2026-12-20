@@ -522,3 +522,28 @@ TEST_CASE("a project that machined outside its machining boundary must choose a 
     });
     CHECK_FALSE(f.generate(outside).moves.empty());
 }
+
+TEST_CASE("an older project with a side and a boundary that is not a kind opens",
+          "[document][boundary][containment][io]") {
+    // A boundary of null (a hand-edited file) bounds nothing, as none: the side goes, with no
+    // note, and the project opens (CodeRabbit on #380).
+    Fixture f;
+    const Uuid inside = f.add("zlevel_rough", kBox, "center", 0.0);
+    const Uuid outside = f.add("parallel3d", kBox, "inside", 0.0);
+    Json saved = toJson(f.doc.project());
+    for (Json& op : saved.at("setups").at(0).at("operations")) {
+        const bool out = op.at("id").get<std::string>() == outside.toString();
+        op.at("parameters")["boundary_side"] = out ? "outside" : "inside";
+        op.at("parameters")["boundary"] = nullptr;
+    }
+    std::vector<std::string> notes;
+    Project opened;
+    REQUIRE_NOTHROW(opened = projectFromJson(saved, "project.json", &notes));
+    CHECK(notes.empty());
+    for (const Uuid& id : {inside, outside}) {
+        const Operation* op = opened.findOperation(id);
+        REQUIRE(op);
+        CHECK_FALSE(op->parameters.contains("boundary_side"));
+        CHECK(op->parameters.at("boundary_tool") != kNoContainment);
+    }
+}
