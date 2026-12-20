@@ -16,6 +16,14 @@ and fix every failure before `git push` or opening a pull request. Never push to
 If a tool is missing locally, say so and get it (or run the checks on the Debian VM) rather
 than skip the check.
 
+## Issues and PRs in plain words
+
+Run the humanizer skill on every issue, pull request description and review reply before you
+post it. Open with what the user will see change, in a machinist's words ("rest roughing no
+longer recuts the corners the bigger tool already cleared, because it now allows for the tool's
+corner radius"), then how. Internal names (bands, slack, `kShankTouch`) come after that, if at
+all.
+
 ## Reply on review comments you address
 
 When you fix a review comment on a pull request (CodeRabbit or a person), reply on that
