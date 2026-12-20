@@ -98,6 +98,10 @@ struct ViseSetups {
         profile.presetId = mill.presets.front().id;
         profile.geometry = {bottom};
         profile.presetOverrides = testing::stepDown(6.0);
+        // The second setup's profile is one level 31 deep, past the 22 mm of flute: with Shank /
+        // neck, Avoid / trim would leave nothing of it and refuse it (#403). The vise is what
+        // these tests are about.
+        profile.parameters = Json{{"check_shank", false}};
         ::ocam::test::edit(doc).modify("First side", [&](Project& p) {
             p.tools.tools.push_back(mill);
             Setup& s = *p.findSetup(first);

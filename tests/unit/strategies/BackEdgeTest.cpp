@@ -288,7 +288,7 @@ TEST_CASE("back chamfer by interpolation with a lollipop", "[strategies][backbor
 }
 
 TEST_CASE("back counterbore by interpolation with a slot cutter", "[strategies][backbore]") {
-    tooling::Tool cutter = tooling::makeDefaultTool(tooling::ToolType::SlotCutter, 3, 8.0);
+    tooling::Tool cutter = tooling::makeDefaultTool(tooling::ToolType::SlotCutter, 3, 24.0);
     cutter.mill.diameter = 8.0;
     cutter.mill.fluteLength = 2.0;
     cutter.mill.neckDiameter = 2.0;

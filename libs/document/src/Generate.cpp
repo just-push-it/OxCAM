@@ -256,9 +256,37 @@ cad::FaceOutline selectedFaces(const Document& doc, const Setup& setup, const Op
                 throw userError("selected faces must lie at the same height");
             }
             combined.regions = geom2d::unite(combined.regions, face.regions, {tol});
+            combined.facesUp = combined.facesUp && face.facesUp;
         }
     }
     return combined;
+}
+
+/// Refuses a floor that faces away from the tool (#404): cleared from the top down to it, its
+/// area goes through the part. Names the operation's orientation and the one that faces it.
+void requireFloorFacesTool(const cad::FaceOutline& floor, const Operation& op) {
+    if (floor.facesUp) {
+        return;
+    }
+    if (!op.orientation) {
+        throw userError("the selected floor faces away from the tool: machine it from the other "
+                        "side (Tool orientation Tilt 180°, or another setup)");
+    }
+    const auto degrees = [](double a) {
+        const double d = std::remainder(radToDeg(a), 360.0);
+        return std::abs(d) < 1e-6 ? 0.0 : std::round(d * 1e3) / 1e3;
+    };
+    const auto angles = [&](double tilt, double lean) {
+        const double t = degrees(tilt) <= -180.0 + 1e-9 ? 180.0 : degrees(tilt);
+        const double l = degrees(lean);
+        return l == 0.0 ? fmt::format("Tilt {:g}°", t)
+                        : fmt::format("Tilt {:g}°, Lean {:g}°", t, l);
+    };
+    // The tool axis turned round: Tilt by half a turn, Lean the other way.
+    const OrientationAngles now = op.orientation->angles();
+    throw userError(
+        fmt::format("the selected floor faces away from the tool at Tool orientation {}: use {}",
+                    angles(now.tilt, now.lean), angles(now.tilt + kPi, -now.lean)));
 }
 
 /// A mesh seen from above: the union of its triangles' projections, hairline gaps closed. Only
@@ -1123,18 +1151,15 @@ std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Set
         const Vec3 axisInModel = toWcs.linear().transpose() * Vec3::UnitZ();
         std::set<int> selectedFaces;
         for (const auto& ref : op.geometry) {
-            if (ref.modelId == modelId) {
+            // Faces only: an edge's index is no face's (#406).
+            if (ref.modelId == modelId && ref.type == cad::SubShapeType::Face) {
                 if (auto idx = cad::matchSubShape(model, ref.type, ref.signature, ref.index)) {
                     selectedFaces.insert(*idx);
                 }
             }
         }
-        for (const cad::Hole& hole : holesAlongToolAxis(model, axisInModel, bosses)) {
-            const bool picked = std::any_of(hole.faces.begin(), hole.faces.end(),
-                                            [&](int f) { return selectedFaces.contains(f); });
-            if (!picked) {
-                continue;
-            }
+        for (const cad::Hole& hole :
+             selectedHolesAlongToolAxis(model, axisInModel, selectedFaces, bosses)) {
             const Vec3 entryWcs = toWcs * hole.entry;
             targets.push_back({entryWcs.head<2>(), entryWcs.z(), hole.depth,
                                hole.bottom == cad::HoleBottom::Through, hole.diameter});
@@ -3100,7 +3125,8 @@ strategies::ReEntry reEntryOf(const Operation& op, const tooling::Tool& tool,
 /// `setup` that frame's setup, `owner` the setup itself): the fixtures and workholding
 /// (DL-0034, DL-0035) against the tool, its shank and its holder at the setup's fixture
 /// clearance, and the part against the shank and holder at the operation's holder clearance.
-/// Avoid / trim keeps a 3-axis toolpath clear (strategies::avoidObstacles, without a warning) and
+/// Avoid / trim keeps a 3-axis toolpath clear (strategies::avoidObstacles, without a warning;
+/// refused when nothing is left to cut, #402, #403) and
 /// keeps the places on a multi-axis or wrapped one, which cannot go around them
 /// (Toolpath::fixtureHits, DL-0106). Fail refuses the toolpath at any place, naming it.
 void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup,
@@ -3239,18 +3265,31 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     ap.rampFeed = ctx.feeds.ramp;
     ap.reEntry = reEntryOf(op, tool, preset, hv, entryTop);
     ap.chordTolerance = ctx.chordTolerance;
+    // Refused when nothing is left to cut (#402, #403, ADR-0013): what is trimmed, holes
+    // included, is not said, but an operation that does nothing must not pass.
+    const bool cuts = strategies::cutsMaterial(tp);
     if (fixtures) {
         // Placed on the setup, moved into the operation's frame.
         const strategies::ObstacleField field(fixtureMeshInWcs(doc, owner, frame), tool, holder,
                                               setup.fixtureClearance + offset);
-        strategies::avoidObstacles(tp, field, ap, cancel);
+        const strategies::AvoidanceResult r = strategies::avoidObstacles(tp, field, ap, cancel);
+        if (const std::string why = strategies::trimRefusal(
+                r, cuts && !strategies::cutsMaterial(tp), "the workholding");
+            !why.empty()) {
+            throw userError(why);
+        }
     }
     if (model) {
         const strategies::ObstacleField field(
             partMeshInWcs(doc, setup, 0.005), tool, holder, holderClearance + offset,
             checkShank ? strategies::ToolReach::AboveFlutes : strategies::ToolReach::AboveCutter,
             strategies::kShankTouch + offset);
-        strategies::avoidObstacles(tp, field, ap, cancel);
+        const strategies::AvoidanceResult r = strategies::avoidObstacles(tp, field, ap, cancel);
+        if (const std::string why =
+                strategies::trimRefusal(r, cuts && !strategies::cutsMaterial(tp), "the part");
+            !why.empty()) {
+            throw userError(why);
+        }
     }
 }
 
@@ -3505,6 +3544,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                 strategies::facingParams(op.parameters, *tool, preset), ctx);
     } else if (op.type == "pocket2d") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
+        requireFloorFacesTool(floor, op);
         strategies::PocketParams params = strategies::pocketParams(op.parameters, *tool, preset);
         if (restStock) {
             const double minThickness = restStock->minThickness;
@@ -3519,6 +3559,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                 hv.bottom.value_or(floor.z), params, cutCtx);
     } else if (op.type == "plunge_rough") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
+        requireFloorFacesTool(floor, op);
         tp = strategies::plungeRough(floor.regions, hv.top.value_or(stock.top),
                                      hv.bottom.value_or(floor.z),
                                      strategies::plungeParams(op.parameters, *tool, preset), ctx);

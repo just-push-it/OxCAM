@@ -258,8 +258,15 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // roughing tries a start whose trace took nothing again once a later cut has taken material within
 // two tool radii of it (was never again in that level), and the pass along the walls comes in
 // facing the way it goes on (was the way to the line's next point, which at a vertex could be a
-// hundredth of a millimetre off) (#381)
-inline constexpr int kToolpathRevision = 58;
+// hundredth of a millimetre off) (#381); 59: under Avoid / trim, a lead-out whose cut was left out
+// is not entered again (#403), and an operation with nothing left to cut is refused (#402, #403); a
+// 2D pocket or plunge rough refuses a selected floor that faces away from the tool (#404); a
+// wrapped pocket's region outlines no longer split straight edges and stops into 64 points a map
+// cell (#411); a pocket's rounded corner (a cylinder under half way round) is no longer a hole for
+// recognition or "same size"; picked in a hole operation it is a blind hole to the floor around it
+// (no breakthrough), drilled to the operation's Depth, but not when it is closed on the tool's
+// side, and only a picked face (not an edge of the same index) selects it (#406)
+inline constexpr int kToolpathRevision = 59;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

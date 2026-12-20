@@ -472,9 +472,21 @@ Tool makeDrill(int number, double diameter, double tipAngle, double fluteLength,
                double overallLength);
 Tool makeChamferMill(int number, double diameter, double tipDiameter, double includedAngle,
                      double overallLength);
+/// The cutting diameter a new tool of `type` has when none is given, in mm: 50 for a face mill,
+/// 30 for a slot cutter, 20 for a dovetail cutter, 10 for the others.
+double typicalDiameter(ToolType type);
+
 /// A tool of `type` with typical proportions and one cutting preset, defaultPreset(); a probe
-/// (which does not cut) has no preset, and `diameter` is its stylus ball's.
-Tool makeDefaultTool(ToolType type, int number, double diameter = 10.0);
+/// (which does not cut) has no preset, and `diameter` is its stylus ball's. `diameter` is the
+/// tool's cutting diameter (typicalDiameter() when not given); its neck, shank, body and lengths
+/// follow from it.
+Tool makeDefaultTool(ToolType type, int number, std::optional<double> diameter = std::nullopt);
+
+/// `tool` changed to `type`, as the tool library's Type field does: that type's defaults at the
+/// same cutting diameter (the type's typical one when it has none), keeping its id, number, unit,
+/// presets and stickout (none for a turning tool). A stickout the user set is kept as set: the
+/// new overall length is at least as long (ADR-0013).
+Tool retypedTool(const Tool& tool, ToolType type);
 
 /// A generic starting preset for a new tool (named "Default"): typical carbide values for the
 /// tool type and size, the plunge feed half the cutting feed (all of it for drills and other

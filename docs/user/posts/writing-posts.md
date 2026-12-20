@@ -92,8 +92,8 @@ export const manifest = {
 - `latheLiveVerify`, the lathe's dialect with the codes that live tooling options are often set
   to (G95 with a Z a live tap, G184/G186, G195/G196, G107, G112/G113). The generic lathe declares
   it.
-- `verifyDialect(base, changes)`, which gives `base` with `changes`: `diameter` and `toolWord` as
-  `changes` has them, and `changes.codes` over the base's codes. `"G1"`, `"1"` and `"01"` name
+- `verifyDialect(base, changes)`, which gives `base` with `changes`: `diameter`, `toolWord` and
+  `axes` as `changes` has them, and `changes.codes` over the base's codes. `"G1"`, `"1"` and `"01"` name
   the same code.
 
 Start from the base your post subclasses and change only what your control does differently.
@@ -102,6 +102,7 @@ Start from the base your post subclasses and change only what your control does 
 |---|---|
 | `diameter` | `true`: X words are diameters (`latheVerify`). |
 | `toolWord` | `true`: a T word alone changes the tool, T0101 being tool 1, offset 1 (`latheVerify`). With or without it, T with M06 does. |
+| `axes` | The rotary words the post writes under another letter, by the machine's kinematics: `{ mill5_table_ac: { B: "C" } }` reads a B word as the C axis on an A/C trunnion. Letters are A, B and C. |
 | `codes` | Each G code the control takes (`"1"`, `"12.1"`) and its meaning: a name, a list of names applied in order, `{ with: "Z", then: ..., else: ... }` for a code that means one thing on a block with that word and another without (`else` left out or `null`: nothing), or `null` to take the code out of the base. A G code that is not in the table is read as nothing, with a warning. |
 
 The meanings:

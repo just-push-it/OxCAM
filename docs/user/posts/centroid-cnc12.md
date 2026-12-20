@@ -84,7 +84,7 @@ take, as moves, except peck tapping, `fine_bore` and `back_bore`, which are refu
 | Drill with dwell | `G82 .. P<seconds>` | MM 12.34 |
 | Peck (full retract) | `G83 .. Q<peck>`; the gap it rapids back down to is the control's Parameter 83 | MM 12.35 |
 | Chip break | `G73 .. Q<peck>`; the retract is the control's Parameter 73, taken to be OxCAM's 0.5 mm: other distances are moves | MM 12.29 |
-| Tap, left-hand tap | `G84`/`G74 .. F`; the spindle turns M3 (M4 for G74) before. With the *rigid tapping* option, `Q<lead>` on every tapped hole (Q is not modal for rigid tapping, so each hole is written in full) | MM 12.30, 12.36 |
+| Tap, left-hand tap | `G84`/`G74 .. F`; the spindle turns M3 (M4 for G74) before. F is the spindle speed as S writes it (whole rpm) times the tap's pitch, with up to 4 decimals, so that F / S is the pitch: `S319` with a 1.5 mm tap is `F478.5` ([Fanuc base](fanuc-base.md), `cycle`). With the *rigid tapping* option, `Q<lead>` on every tapped hole (Q is not modal for rigid tapping, so each hole is written in full) | MM 12.30, 12.36 |
 | Bore, bore with dwell | `G85`, `G89 .. P<seconds>` | MM 12.37, 12.38 |
 | Next holes of a cycle | `X Y` | MM 12.28 |
 | End | `G80` | MM 12.28 |

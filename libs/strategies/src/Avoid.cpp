@@ -16,6 +16,7 @@
 #include <ocam/geom2d/Contour.hpp>
 #include <ocam/tooling/Profile.hpp>
 
+#include <fmt/format.h>
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
 
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace ocam::strategies {
@@ -620,7 +622,11 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
         };
         double blockedFrom = 0.0;
         const bool startFree = isFree(a);
-        if (lifted && startFree && !noEntry) {
+        // Lifted on a lead-out, the cut it leads off was left out: it is not entered again
+        // just to lead off it (a ramp down beside a wall the tool cannot reach, back and forth
+        // over the lead's few millimetres, #403).
+        const bool leadOut = proto.feedClass == FeedClass::LeadOut;
+        if (lifted && startFree && !noEntry && !leadOut) {
             if (reEnter(a, b)) {
                 lifted = false;
             } else {
@@ -649,7 +655,7 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
                 leftOut(at(t));
             } else if (lifted && !f) {
                 noEntry = false; // blocked again: the next free point is tried
-            } else if (lifted && f && !noEntry) {
+            } else if (lifted && f && !noEntry && !leadOut) {
                 const double tf = boundary(t, prevT);
                 if (reEnter(at(tf), b)) {
                     result.trimmedLength += (tf - blockedFrom) * length;
@@ -756,6 +762,36 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
 
     path = std::move(out);
     return result;
+}
+
+bool cutsMaterial(const toolpath::Toolpath& path) {
+    constexpr double kLength = 1e-3; // [mm]
+    Vec3 from = path.start;
+    for (const toolpath::Move& m : path.moves) {
+        if (m.kind == toolpath::MoveKind::Cycle) {
+            return true;
+        }
+        if ((m.kind == toolpath::MoveKind::Linear || m.isArc()) &&
+            m.feedClass == toolpath::FeedClass::Cut &&
+            ((m.end - from).norm() > kLength || m.isArc())) {
+            return true;
+        }
+        from = m.end;
+    }
+    return false;
+}
+
+std::string trimRefusal(const AvoidanceResult& result, bool emptied, std::string_view obstacle) {
+    if (!emptied) {
+        return {};
+    }
+    // Nothing the operation is for is left: it must not pass as done. Named by the solid of the
+    // tool in the way lowest down ("tool shank" -> "shank", as the Fail message names it).
+    std::string piece = result.parts.empty() ? std::string("tool") : result.parts.front();
+    if (piece.rfind("tool ", 0) == 0) {
+        piece = piece.substr(5);
+    }
+    return fmt::format("Avoid / trim left nothing to cut: the {} would touch {}", piece, obstacle);
 }
 
 } // namespace ocam::strategies
