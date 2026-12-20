@@ -904,6 +904,19 @@ Tool makeDefaultTool(ToolType type, int number, std::optional<double> diameter) 
     return t;
 }
 
+Tool retypedTool(const Tool& tool, ToolType type) {
+    const double d = tool.mill.diameter;
+    Tool fresh =
+        makeDefaultTool(type, tool.number, d > 0.0 ? std::optional<double>(d) : std::nullopt);
+    fresh.id = tool.id;
+    fresh.unit = tool.unit;
+    fresh.presets = tool.presets;
+    fresh.holderId = tool.holderId;
+    fresh.stickout = isTurningTool(type) ? 0.0 : tool.stickout;
+    fresh.mill.overallLength = std::max(fresh.mill.overallLength, fresh.stickout);
+    return fresh;
+}
+
 CuttingPreset defaultPreset(const Tool& tool) {
     constexpr double kPerMin = 1000.0 / 60.0; // m/min -> mm/s
     CuttingPreset p;

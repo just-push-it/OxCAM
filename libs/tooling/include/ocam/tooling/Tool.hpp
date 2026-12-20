@@ -482,6 +482,12 @@ double typicalDiameter(ToolType type);
 /// follow from it.
 Tool makeDefaultTool(ToolType type, int number, std::optional<double> diameter = std::nullopt);
 
+/// `tool` changed to `type`, as the tool library's Type field does: that type's defaults at the
+/// same cutting diameter (the type's typical one when it has none), keeping its id, number, unit,
+/// presets and stickout (none for a turning tool). A stickout the user set is kept as set: the
+/// new overall length is at least as long (ADR-0013).
+Tool retypedTool(const Tool& tool, ToolType type);
+
 /// A generic starting preset for a new tool (named "Default"): typical carbide values for the
 /// tool type and size, the plunge feed half the cutting feed (all of it for drills and other
 /// hole tools), the ramp and lead feeds the cutting feed. Toolpaths only ever use presets, so a

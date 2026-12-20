@@ -1577,16 +1577,11 @@ void ToolLibraryDialog::commitEditor() {
     }
 
     if (t->type != oldType) {
-        // Switching type: start from that type's defaults at the same size and number.
-        tooling::Tool fresh = tooling::makeDefaultTool(
-            t->type, t->number, g.diameter > 0 ? std::optional<double>(g.diameter) : std::nullopt);
-        fresh.id = t->id;
-        fresh.unit = t->unit;
-        fresh.presets = t->presets;
-        // The holder stays when it holds the new type; turning tools have no stickout.
+        // Switching type: start from that type's defaults at the same size and number, the
+        // stickout kept. The holder stays when it holds the new type.
+        tooling::Tool fresh = tooling::retypedTool(*t, t->type);
         const tooling::Holder* holder = t->holderId ? lib_.findHolder(*t->holderId) : nullptr;
         fresh.holderId = holder && !tooling::holds(*holder, t->type) ? std::nullopt : t->holderId;
-        fresh.stickout = tooling::isTurningTool(t->type) ? 0.0 : t->stickout;
         *t = fresh;
         if (const tooling::Holder* kept = t->holderId ? lib_.findHolder(*t->holderId) : nullptr) {
             tooling::fitToHolder(*t, *kept);

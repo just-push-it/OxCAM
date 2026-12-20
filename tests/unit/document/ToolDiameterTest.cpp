@@ -123,3 +123,38 @@ TEST_CASE("new tools: tool.add makes a slot cutter of the diameter given", "[too
     CHECK(wide->mill.neckDiameter == 8.0);
     CHECK(wide->validate().empty());
 }
+
+TEST_CASE("new tools: a type change keeps the diameter and the stickout set",
+          "[tooling][new_tool]") {
+    // A 10 mm end mill 60 long, all of it out of the holder (ADR-0013: the stickout is the
+    // user's, the new type's overall length a default).
+    tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::FlatEndMill, 4, 10.0);
+    mill.mill.overallLength = 60.0;
+    mill.stickout = 60.0;
+    REQUIRE(mill.validate().empty());
+    for (const tooling::ToolType type :
+         {tooling::ToolType::FaceMill, tooling::ToolType::SlotCutter, tooling::ToolType::Dovetail,
+          tooling::ToolType::BallEndMill, tooling::ToolType::Drill}) {
+        const tooling::Tool t = tooling::retypedTool(mill, type);
+        INFO(tooling::toString(type));
+        CHECK(t.type == type);
+        CHECK(t.id == mill.id);
+        CHECK(t.number == 4);
+        CHECK(t.mill.diameter == 10.0);
+        CHECK(t.stickout == 60.0);
+        CHECK(t.mill.overallLength >= 60.0);
+        CHECK(t.validate().empty());
+    }
+    // No stickout of its own (the overall length) stays so; a short one is kept, and the new
+    // type's overall length with it.
+    mill.stickout = 0.0;
+    CHECK(tooling::retypedTool(mill, tooling::ToolType::FaceMill).stickout == 0.0);
+    mill.stickout = 30.0;
+    const tooling::Tool face = tooling::retypedTool(mill, tooling::ToolType::FaceMill);
+    CHECK(face.stickout == 30.0);
+    CHECK(face.mill.overallLength ==
+          tooling::makeDefaultTool(tooling::ToolType::FaceMill, 4, 10.0).mill.overallLength);
+    // A turning tool has no stickout.
+    mill.stickout = 60.0;
+    CHECK(tooling::retypedTool(mill, tooling::ToolType::TurningInsert).stickout == 0.0);
+}
