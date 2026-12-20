@@ -122,6 +122,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- **3D roughing no longer cuts into a post** (#370). On some parts a level's allowed tool
+  positions included the keep-out around a post, so the roughing helixed into the post and cut
+  most of it away, at any Largest engagement angle. The polygon library had nested that level's
+  outlines wrongly. OxCAM now checks the nesting against each outline's direction and rebuilds it
+  when they disagree
 - Help texts that no longer matched the app (#329). Avoid / trim collisions add no warning.
   Groove cuts in side-by-side plunges, with no pass along the walls and floor. A thread's
   Run-up of 0 is 3 leads. Facing goes down to its Bottom height, the top of the part by default,
