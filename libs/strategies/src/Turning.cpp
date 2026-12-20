@@ -1413,7 +1413,7 @@ toolpath::Toolpath turnPartOff(const TurnGeometry& g, const TurnPartOffParams& p
         throw Error(ErrorCode::InvalidArgument,
                     "the part-off end feed of T" + std::to_string(ctx.tool.number) +
                         " is 0: set it in the cutting preset or in the operation's speeds and "
-                        "feeds, or set \"End feed over the last\" to 0");
+                        "feeds, or set \"End feed distance\" to 0");
     }
     toolpath::PathBuilder b(tp);
     b.rapid(at(pb.max.x() + clear, rSafe));
@@ -1572,7 +1572,7 @@ Feeds turningFeeds(std::string_view operationType, const Json& values,
         const int rpm = r.integer("spindle_rpm");
         if (rpm <= 0) {
             throw Error(ErrorCode::InvalidArgument,
-                        "the Spindle speed (rpm) is 0: set it on the operation's Cutting tab");
+                        "the Spindle speed is 0: set it on the operation's Cutting tab");
         }
         feeds.spindle = rpm / 60.0;
     }

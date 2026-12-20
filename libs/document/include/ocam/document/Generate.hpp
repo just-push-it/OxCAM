@@ -244,7 +244,11 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // where it stays inside the boundary (#373); 53: under
 // Avoid / trim, the level-based strategies' keep-outs also hold an obstacle's corners down to 30
 // degrees off the middle of an edge's chord (was up to half a grid cell's diagonal short), and
-// grow by 4.73 times the tolerance instead of twice it (#340); 54, the lathe fixes for 0.5:
+// grow by 4.73 times the tolerance instead of twice it (#340); 54: a lathe setup holding its part
+// in the machine's own chuck keeps turning and holes on the spindle's axis clear of that chuck as
+// of a chuck of its own, and live-tool milling under its Collision detection (#327); 55: Z-level
+// roughing thins each level's outline of the part and its pieces of tool centres to the chord
+// tolerance, so its paths move by up to twice that (#371); 56, the lathe fixes for 0.5:
 // - a part that is not round turns to its whole silhouette about the spindle axis (was the
 //   union of 9 sections, #386), and a turned thread that runs past the diameter it is cut on
 //   warns (#390);
@@ -255,7 +259,7 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 //   stock it finishes only as far as that stock (#385); roughing and finishing warn of stock
 //   they leave or cut too thick (#393); grooving feeds from just off the stock earlier
 //   operations left, and finishing and grooving work on that stock (#394)
-inline constexpr int kToolpathRevision = 54;
+inline constexpr int kToolpathRevision = 56;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
@@ -378,6 +382,22 @@ std::vector<LatheSupport> latheSupports(const Document& doc, const Setup& setup)
 /// The setup's fixtures and workholding bodies as the areas they sweep turning with the spindle
 /// (sim::revolvedEnvelope), grown by `grow` [mm]. Throws like fixtureBodiesInWcs.
 std::vector<sim::LatheBody> latheBodies(const Document& doc, const Setup& setup, double grow);
+
+/// The machine's own chuck, when a lathe setup holds its part in it on the main spindle
+/// (usesMachineChuck), as a coarse mesh in the setup's WCS: where the simulation has it
+/// (machine::latheSolids on latheWorkMount). None for any other setup, or when the machine gives
+/// its chuck no size. Throws like latheGeometry.
+std::optional<sim::FixtureBody> machineChuckInWcs(const Document& doc, const Setup& setup);
+
+/// Whether generation has anything to keep the setup's tools clear of (DL-0114): its fixtures and
+/// workholding (hasFixtures), or the machine's own chuck (machineChuckInWcs, #327).
+bool keepsClearOfChuck(const Document& doc, const Setup& setup);
+
+/// What generation keeps the setup's tools clear of: fixtureBodiesInWcs, then machineChuckInWcs.
+std::vector<sim::FixtureBody> keepClearBodiesInWcs(const Document& doc, const Setup& setup);
+
+/// keepClearBodiesInWcs as the areas they sweep turning with the spindle, as latheBodies.
+std::vector<sim::LatheBody> latheKeepClear(const Document& doc, const Setup& setup, double grow);
 
 /// Soft jaws bored to fit (DL-0069), in the setup's lathe plane (WCS Z, radius): the jaws where
 /// they stand while bored (clamping the ring or plug), before and after the bore, and the bore.

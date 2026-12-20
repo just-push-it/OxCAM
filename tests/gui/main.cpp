@@ -250,6 +250,9 @@
 //                                   it waits; Done and Esc show what was shown before; with
 //                                   View > Stock Outline While Picking on, the box shows as its
 //                                   outline while a pick waits (#225)
+//   --screenshot-snippets <prefix>  with --smoke-test of the sample project: save the Snippet
+//                                   Library and an insert's page (from the chip conveyor on
+//                                   example) as <prefix>_library.png and <prefix>_insert.png
 //   --inspection-test               with --smoke-test of hole_plate.step: an inspection plan,
 //                                   a part recorded, undo, the PDF and CSV (InspectionCheck.cpp);
 //                                   with --screenshot-window, pictures of the steps
@@ -269,6 +272,9 @@
 //                                   a time, nothing on leaving the field), and the project's
 //                                   list of variables; screenshots in <dir> when it is not ""
 //                                   (#302, ProjectVariablesCheck)
+//   --setup-sheet-test <dir>        with --smoke-test of the sample project and --settings-dir:
+//                                   the built-in setup sheet written to <dir> as a PDF and as
+//                                   HTML (#308) (SetupSheetCheck)
 //   --in-process-no-box-test        with --smoke-test of the sample project: Show Stock and
 //                                   In-Process on, the box is never drawn and an operation's
 //                                   in-process stock shows only once it is fully computed:
@@ -470,6 +476,7 @@
 #include "ProjectVariablesCheck.hpp"
 #include "PropertyPanel.hpp"
 #include "SetupPlacementPanel.hpp"
+#include "SetupSheetCheck.hpp"
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
 #include "StartHub.hpp"
@@ -7815,6 +7822,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --smoke-test of the sample project: G-code inserts added from the "
                        "G-code menu and from a snippet, shown, posted and updated (#247)."));
     parser.addOption(insertTestOption);
+    const QCommandLineOption screenshotSnippetsOption(
+        QStringLiteral("screenshot-snippets"),
+        QStringLiteral("With --smoke-test of the sample project: save the Snippet Library and an "
+                       "insert's page as <prefix>_library.png and <prefix>_insert.png."),
+        QStringLiteral("prefix"));
+    parser.addOption(screenshotSnippetsOption);
     const QCommandLineOption inspectionTestOption(
         QStringLiteral("inspection-test"),
         QStringLiteral("With --smoke-test of hole_plate.step: an inspection plan made on the "
@@ -7841,6 +7854,12 @@ int main(int argc, char** argv) {
                        "variables (#302); screenshots in <dir> unless it is empty."),
         QStringLiteral("dir"));
     parser.addOption(projectVariablesTestOption);
+    const QCommandLineOption setupSheetTestOption(
+        QStringLiteral("setup-sheet-test"),
+        QStringLiteral("With --smoke-test of the sample project and --settings-dir: the built-in "
+                       "setup sheet written to <dir> as a PDF and as HTML (#308)."),
+        QStringLiteral("dir"));
+    parser.addOption(setupSheetTestOption);
     const QCommandLineOption formulaPlacesTestOption(
         QStringLiteral("formula-places-test"),
         QStringLiteral("With --smoke-test of the vise project: a formula in the model's position, "
@@ -8387,6 +8406,11 @@ int main(int argc, char** argv) {
                          parser.value(simLook).toUtf8().constData());
             return 2;
         }
+    }
+    // It sets and removes the setup sheet library folder: never in the user's own settings.
+    if (parser.isSet(setupSheetTestOption) && !parser.isSet(settingsDir)) {
+        std::fprintf(stderr, "--setup-sheet-test needs --settings-dir\n");
+        return 2;
     }
     for (decltype(postsCheckOptions.size()) i = 0; i < postsCheckOptions.size(); ++i) {
         // It writes and removes your defaults kept in the settings: never in the user's own.
@@ -10496,8 +10520,18 @@ int main(int argc, char** argv) {
                         window, parser.value(projectVariablesTestOption)));
                     return;
                 }
+                if (parser.isSet(setupSheetTestOption)) {
+                    QApplication::exit(
+                        ocam::gui::checkSetupSheet(window, parser.value(setupSheetTestOption)));
+                    return;
+                }
                 if (parser.isSet(insertTestOption)) {
                     QApplication::exit(ocam::gui::checkInserts(window));
+                    return;
+                }
+                if (parser.isSet(screenshotSnippetsOption)) {
+                    QApplication::exit(ocam::gui::screenshotSnippets(
+                        window, parser.value(screenshotSnippetsOption)));
                     return;
                 }
                 if (parser.isSet(inspectionTestOption)) {

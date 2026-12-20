@@ -43,6 +43,7 @@ ocam_add_test(document
         LatheSimReportsTest.cpp
         LatheStockTest.cpp
         LatheThreadMillTest.cpp
+        SetupSheetTest.cpp
         SimulateTest.cpp
         SketchTest.cpp
         SwarfTest.cpp
