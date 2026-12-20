@@ -1152,8 +1152,7 @@ std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Set
              selectedHolesAlongToolAxis(model, axisInModel, selectedFaces, bosses)) {
             const Vec3 entryWcs = toWcs * hole.entry;
             targets.push_back({entryWcs.head<2>(), entryWcs.z(), hole.depth,
-                               hole.bottom == cad::HoleBottom::Through, hole.diameter,
-                               hole.partial});
+                               hole.bottom == cad::HoleBottom::Through, hole.diameter});
         }
     }
     if (targets.empty()) {

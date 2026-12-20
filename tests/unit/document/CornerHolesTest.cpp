@@ -3,7 +3,8 @@
 //
 // A pocket's rounded corners are not holes (#406): "Select all holes of the same size" and
 // model.holes leave them out, and the holes among them are still found. A corner picked in a
-// hole operation is one, though: drilled at its axis down to the pocket's floor, never below.
+// hole operation is one, though: a blind hole at its axis whose bottom is the pocket's floor,
+// drilled to it as the operation's Depth says (Tip, or Full diameter: the point goes deeper).
 
 #include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
@@ -78,7 +79,8 @@ struct Fixture {
     }
 
     toolpath::Toolpath drill(const std::vector<ShapeRef>& geometry,
-                             const std::string& type = "drill", std::size_t tool = 0) {
+                             const std::string& type = "drill", std::size_t tool = 0,
+                             Json parameters = Json::object()) {
         Operation op;
         op.name = type;
         op.type = type;
@@ -86,6 +88,7 @@ struct Fixture {
         op.toolId = t.id;
         op.presetId = t.presets.front().id;
         op.geometry = geometry;
+        op.parameters = std::move(parameters);
         op.heights = defaultHeights(op);
         ::ocam::test::edit(doc).modify(
             "op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
@@ -94,6 +97,9 @@ struct Fixture {
         return generateToolpath(doc, *owner, *added, cancel, progress);
     }
 };
+
+// The point of the fixture's Ø8.5 118° drill.
+const double kTipLength = 8.5 / 2.0 / std::tan(degToRad(118.0) / 2.0);
 
 constexpr const char* kNotAHole = "none of the selected faces belongs to a hole drillable along "
                                   "the tool axis";
@@ -126,19 +132,28 @@ TEST_CASE("a picked pocket corner is drilled to the pocket's floor",
     // Not a hole for "same size" or model.holes.
     CHECK(sameSizeHoles(f.doc, f.setup(), corner, false, false).empty());
     CHECK(cmd::query(f.doc, "model.holes", Json{{"setup", f.setup().name}}).at("holes").empty());
-    // Picked, it is drilled at its axis to the floor: the drill's tip stops on it (Depth: full
-    // diameter would put it below).
+    // Picked, it is a blind hole at its axis to the floor, drilled as Depth says: Full diameter
+    // (the default) puts the point below the floor by its length, Tip puts it on the floor. No
+    // breakthrough: it is not a through hole.
     const double floor = kHeight - kPocketDepth - origin.z();
-    const toolpath::Toolpath tp = f.drill({corner});
-    REQUIRE(tp.cycles.size() == 1);
-    CHECK_THAT(tp.cycles[0].topZ, WithinAbs(kHeight - origin.z(), 1e-6));
-    CHECK_THAT(tp.cycles[0].bottomZ, WithinAbs(floor, 1e-6));
-    const std::vector<Vec2> at = cycleAt(tp, origin);
-    REQUIRE(at.size() == 1);
-    CHECK((at[0] - axis).norm() < 1e-6);
-    CHECK_FALSE(warns(tp, kNotAHole));
+    for (const auto& [mode, bottom] :
+         {std::pair<std::string, double>{"full_diameter", floor - kTipLength},
+          std::pair<std::string, double>{"tip", floor}}) {
+        INFO(mode);
+        const toolpath::Toolpath tp = f.drill({corner}, "drill", 0, Json{{"depth_mode", mode}});
+        REQUIRE(tp.cycles.size() == 1);
+        CHECK_THAT(tp.cycles[0].topZ, WithinAbs(kHeight - origin.z(), 1e-6));
+        CHECK_THAT(tp.cycles[0].bottomZ, WithinAbs(bottom, 1e-6));
+        const std::vector<Vec2> at = cycleAt(tp, origin);
+        REQUIRE(at.size() == 1);
+        CHECK((at[0] - axis).norm() < 1e-6);
+        CHECK_FALSE(warns(tp, kNotAHole));
+    }
+    // The default Depth is Full diameter.
+    REQUIRE(f.drill({corner}).cycles.size() == 1);
+    CHECK_THAT(f.drill({corner}).cycles[0].bottomZ, WithinAbs(floor - kTipLength, 1e-6));
 
-    SECTION("tapped and bored to the floor too") {
+    SECTION("tapped and bored to the floor: they have no Depth mode, the Bottom height is it") {
         tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 2, 10.0);
         tap.mill.threadPitch = 1.5;
         f.addTool(tap);
@@ -189,8 +204,8 @@ TEST_CASE("holes of a pocket's corner size: the corners are left out",
     }
     CHECK(twoFaces == 1);
 
-    // The blind hole and a corner picked together: the hole to its depth plus the drill's point,
-    // the corner to the pocket's floor.
+    // The blind hole and a corner picked together, at the default Depth (Full diameter): each
+    // to its own bottom plus the drill's point, the corner's bottom the pocket's floor.
     const Vec2 axis(kPocketX + kCornerRadius, kPocketY + kCornerRadius);
     const ShapeRef corner = f.cylinderAt(axis.x(), axis.y(), kCornerRadius);
     const toolpath::Toolpath tp = f.drill({blind, corner});
@@ -202,10 +217,11 @@ TEST_CASE("holes of a pocket's corner size: the corners are left out",
         const toolpath::DrillCycle& c = tp.cycles[i];
         CHECK_THAT(c.topZ, WithinAbs(kHeight - origin.z(), 1e-6));
         if ((at[i] - axis).norm() < 1e-6) {
-            CHECK_THAT(c.bottomZ, WithinAbs(kHeight - kPocketDepth - origin.z(), 1e-6));
+            CHECK_THAT(c.bottomZ,
+                       WithinAbs(kHeight - kPocketDepth - origin.z() - kTipLength, 1e-6));
         } else {
             CHECK((at[i] - Vec2(kBlind[0], kBlind[1])).norm() < 1e-6);
-            CHECK(c.bottomZ < kHeight - kBlindDepth - origin.z() - 1.0); // full diameter
+            CHECK_THAT(c.bottomZ, WithinAbs(kHeight - kBlindDepth - origin.z() - kTipLength, 1e-6));
         }
     }
 }
