@@ -932,10 +932,12 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
     double maxDev = 0.0;
     std::size_t pi = 0;
     Vec3 ppos = plotted.start;
+    Vec3 paxis = Vec3::UnitZ(); // the tool axis there
     auto advance = [&]() {
         const Move& m = plotted.moves[pi++];
         if (m.kind != MoveKind::Dwell) {
             ppos = m.end;
+            paxis = m.axis;
         }
     };
     auto finish = [&](std::optional<std::string> r) {
@@ -987,10 +989,23 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                 fmt::format("toolpath {}: the program never reaches its start position", k + 1));
         }
         Vec3 epos = e.start;
+        // The tool axis there: a move that turns it is compared, however short (multi-axis).
+        Vec3 eaxis = paxis;
+        for (const Move& m : e.moves) {
+            if (m.kind != MoveKind::Dwell) {
+                eaxis = m.axis;
+                break;
+            }
+        }
+        const auto sameAxis = [&](const Vec3& a, const Vec3& b) {
+            return !multiAxis || (a - b).norm() <= 1e-4;
+        };
         for (std::size_t mi = 0; mi < e.moves.size(); ++mi) {
             const Move& em = e.moves[mi];
-            if (em.kind != MoveKind::Dwell && moveLength(epos, em) < tol) {
+            if (em.kind != MoveKind::Dwell && moveLength(epos, em) < tol &&
+                sameAxis(em.axis, paxis)) {
                 epos = em.end;
+                eaxis = em.axis;
                 continue;
             }
             // A machine function with no dwell is a code the program does not move by (DL-0091).
@@ -1012,7 +1027,7 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
             };
             const auto extra = [&](const Move& pm) {
                 const double length = moveLength(ppos, pm);
-                return pm.kind != MoveKind::Dwell && !matches(pm) &&
+                return pm.kind != MoveKind::Dwell && !matches(pm) && sameAxis(pm.axis, eaxis) &&
                        (length < tol || (length < 2.0 * tol && (pm.end - epos).norm() <= tol));
             };
             while (pi < plotted.moves.size() && extra(plotted.moves[pi])) {
@@ -1031,7 +1046,7 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                         return true;
                     }
                     if (next.kind == MoveKind::Dwell || moveLength(from, next) >= 2.0 * tol ||
-                        (next.end - ppos).norm() > tol) {
+                        !sameAxis(next.axis, paxis) || (next.end - ppos).norm() > tol) {
                         return false;
                     }
                     from = next.end;
@@ -1040,6 +1055,7 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
             };
             if (em.kind != MoveKind::Dwell && passedOver()) {
                 epos = em.end;
+                eaxis = em.axis;
                 continue;
             }
             if (pi >= plotted.moves.size()) {
@@ -1113,6 +1129,9 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
             }
             advance();
             epos = em.end;
+            if (em.kind != MoveKind::Dwell) {
+                eaxis = em.axis;
+            }
         }
     }
     return finish(std::nullopt);

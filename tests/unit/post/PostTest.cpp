@@ -388,6 +388,29 @@ TEST_CASE("moves near the tolerance keep the comparison in step (#405)",
           "toolpath 1, move 4 (linear): end point differs by 0.010000 mm");
     CHECK(compareWith(beforeArc, "G1 X5. F600\nX5.002\nG3 X0. Y5.012 I-5.002 J0.\n")
               .starts_with("toolpath 1, move 3 (arc_ccw): "));
+
+    // A short move that turns the tool axis is compared, on either side.
+    const auto withAxes = [](toolpath::Toolpath path, const std::vector<Vec3>& axes) {
+        for (std::size_t k = 0; k < axes.size(); ++k) {
+            path.moves[k].axis = axes[k];
+        }
+        return path;
+    };
+    const Vec3 z = Vec3::UnitZ(), x = Vec3::UnitX();
+    const toolpath::Toolpath turning = withAxes(
+        through({{Vec3(10, 0, 0), false}, {Vec3(10.002, 0, 0), false}, {Vec3(20, 0, 0), false}}),
+        {z, x, z});
+    const toolpath::Toolpath straight =
+        withAxes(through({{Vec3(10.001, 0, 0), false}, {Vec3(20, 0, 0), false}}), {z, z});
+    CHECK(compareBackplot({turning}, straight, 0.0015).value_or("") ==
+          "toolpath 1, move 2 (linear): end point differs by 9.998000 mm");
+    const toolpath::Toolpath tilted =
+        withAxes(through({{Vec3(10, 0, 0), false}, {Vec3(20, 0, 0), false}}), {x, x});
+    const toolpath::Toolpath plottedTurn = withAxes(
+        through({{Vec3(10, 0, 0), false}, {Vec3(10.0012, 0, 0), false}, {Vec3(20, 0, 0), false}}),
+        {x, z, x});
+    CHECK(compareBackplot({tilted}, plottedTurn, 0.0015).value_or("") ==
+          "toolpath 1, move 2 (linear): end point differs by 9.998800 mm");
 }
 
 TEST_CASE("verify's default tolerance follows the program's units (#399)",
