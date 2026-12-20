@@ -8,7 +8,7 @@ operations fail too.
 
 The projects cover every milling strategy in the 2D, Holes and 3D menus at least once (the
 `covers` list in [cases.json](cases.json)); a strategy left out of them fails the run.
-`pocket_test.ocam` is the part from issue #371: a pocket with two posts and a hole.
+`pocket_test.ocam` is the part from issue #371: a pocket with two posts and a hole. Its rest rough and Flat areas are those of issue #435.
 
 ## Running it
 

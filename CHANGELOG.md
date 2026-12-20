@@ -8,6 +8,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D flat finishes one area before it moves to the next, and no longer makes passes that cut
+  nothing** (#435). On a floor around posts, rest machining plunged dozens of times near the
+  end of the operation and cut nothing: the area the tool centre may cover had holes a few
+  microns across, left by the clipping along the curved edges, and each one got a pass of its
+  own. Those are dropped now. The order changed too: the flat areas are taken one at a time, the
+  nearest first, and the loops round a post follow one another out instead of each one
+  alternating with a loop along the outer wall. On the performance suite's pocket test the
+  rapid travel fell from 7.2 m to 1.6 m, and the tool goes down 17 times instead of 67
 - **3D rest roughing no longer runs the walls again after a bull nose** (#427). A rough with a
   corner-radius tool leaves a small fillet of stock on the floor at the foot of every wall and
   post. A rest roughing operation with a tool whose corner is as large took that fillet as rest

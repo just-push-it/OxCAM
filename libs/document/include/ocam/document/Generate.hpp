@@ -284,7 +284,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 62: under Shank / neck, a shank or neck no wider than the cutting part starts at the flutes'
 // top: the 0.05 mm it is kept clear of the part is sideways only. Flutes exactly as long as a hole
 // is deep reach its bottom again (the perf suite's tap was refused)
-inline constexpr int kToolpathRevision = 62;
+// 63: 3D flat finishes one area before the next, the nearest first, and the loops round a post one
+// after another; specks the clipping left in its tool-centre area are dropped, which made passes
+// that cut nothing (#435)
+inline constexpr int kToolpathRevision = 63;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
