@@ -14,6 +14,7 @@
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Sha256.hpp>
+#include <ocam/foundation/Units.hpp>
 #include <ocam/strategies/Strategies.hpp>
 
 #include <fmt/format.h>
@@ -1092,6 +1093,52 @@ void adoptStepParameters(Project& p) {
     }
 }
 
+// 3D roughing keeps its engagement limit as a width, the Load limit (#440). An older file's
+// Largest engagement becomes that angle's width on the operation's tool, and a radial depth the
+// operation set for itself (no longer shown for it) becomes its Load limit, so it cuts as before.
+// A 0 is unset: the preset's radial depth. An angle a formula gives is left as it is (read as its
+// width when the toolpath is made).
+void adoptLoadLimits(Project& p) {
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            Json& params = op.parameters;
+            if (op.type != "zlevel_rough" || !params.is_object()) {
+                continue;
+            }
+            const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+            const auto number = [&](const char* key) {
+                const auto it = params.find(key);
+                return it != params.end() && it->is_number() ? it->get<double>() : 0.0;
+            };
+            if (number("load_limit") <= 0.0 && !op.formulas.contains("load_limit")) {
+                params.erase("load_limit");
+            }
+            if (!op.formulas.contains("max_engagement")) {
+                const double degrees = number("max_engagement");
+                if (degrees > 0.0 && tool && !params.contains("load_limit")) {
+                    params["load_limit"] = strategies::loadLimitOf(degToRad(degrees), *tool);
+                }
+                if (degrees <= 0.0 || tool) {
+                    params.erase("max_engagement");
+                }
+            }
+            if (op.presetOverrides.radialDepth) {
+                if (!params.contains("load_limit") && !params.contains("max_engagement")) {
+                    // The stepover was at most the tool's diameter.
+                    params["load_limit"] =
+                        tool ? std::min(*op.presetOverrides.radialDepth, tool->mill.diameter)
+                             : *op.presetOverrides.radialDepth;
+                    if (const auto f = op.formulas.find("radial_depth"); f != op.formulas.end()) {
+                        op.formulas["load_limit"] = f->second;
+                    }
+                }
+                op.presetOverrides.radialDepth.reset();
+                op.formulas.erase("radial_depth");
+            }
+        }
+    }
+}
+
 // Older files: facing, 2D pockets, contours and traces always cut in levels a step down apart.
 // Multiple step downs are an option now, off unless set; files written since always have it, so
 // an operation without it is an older one and keeps its levels. Off as written is unset again
@@ -1886,6 +1933,7 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
                 {name, v.at("value").get<std::string>(), v.value("formula", std::string())});
         }
         adoptStepParameters(p);
+        adoptLoadLimits(p);
         adoptStepDowns(p);
         adoptFaceBoundaries(p);
         mergeRoughingTypes(p);
