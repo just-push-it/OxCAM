@@ -452,7 +452,7 @@ TEST_CASE("rest flat finishing cuts only what a larger tool left on the floor",
     const auto againPath =
         generateToolpath(doc, *doc.project().findSetup(setupId), again, cancel, progress);
     CHECK(toolpath::computeStats(againPath).cutLength == 0.0);
-    CHECK(againPath.warnings == std::vector<std::string>{"No rest material on the flats"});
+    CHECK(againPath.warnings == std::vector<std::string>{"no rest material on the flats"});
 }
 
 TEST_CASE("3D roughing, rest roughing and finishing of the dome", "[document][simulate][3d]") {
