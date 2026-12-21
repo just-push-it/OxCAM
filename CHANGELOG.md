@@ -12,6 +12,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   message turning gives. The post writes X about the WCS, so a face hole on Ø48 was drilled on
   Ø42 with the WCS 3 mm off. A setup that carries on an earlier setup's stock with its origin
   off the spindle axis is now told that, not that its Z axis is wrong.
+- The deepest gouge on a lathe no longer doubles once a live tool has milled the part (#496).
+  The simulated stock lost a thin ring where an inside thread's insert ran past a bore floor,
+  so an ID thread's 0.8 mm runout read as 1.65 mm deep.
 - A reopened project posts a live tool's move round the part as one C move again (#495).
   Read back from the saved toolpaths, the link came out as about 60 `G0 C` blocks.
 - A 0 in an operation's own speeds and feeds is named as the operation's (#484), not blamed

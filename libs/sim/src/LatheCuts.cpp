@@ -428,74 +428,84 @@ void append(DisplayMesh& mesh, const DisplayMesh& more) {
     }
 }
 
-/// The surface over one edge of the profile. Along Z, the rows follow the first thread on the edge
-/// and the others on it (threads crossing) cut the same surface; a face takes each thread's end at
-/// its own rim.
-void threadStrip(const std::vector<const ThreadGroup*>& users, const Vec2& p, const Vec2& q,
-                 bool along, double chord, const ProfileColour& colour, const Rgb& cutRgb,
-                 DisplayMesh& mesh) {
-    const ThreadGroup& g = *users.front();
-    const double rmax = std::max({p.y(), q.y(), 1e-3});
-    int segments = std::clamp(
+/// The rows of the surface over one edge of the profile (see threadStrip): along Z, on the helix
+/// of the first thread on the edge, so every corner of the groove's form is on one; across a face,
+/// its two ends.
+std::vector<double> stripRows(const ThreadGroup& g, const Vec2& p, const Vec2& q, bool along) {
+    if (!along) {
+        return {0.0, 1.0}; // a face: only its end at the thread changes
+    }
+    std::vector<double> rows;
+    const double zLo = std::min(p.x(), q.x());
+    const double zHi = std::max(p.x(), q.x());
+    const double sweep = 2.0 * kPi * g.turn;
+    const double sLo = zLo - std::max(0.0, sweep);
+    const double sHi = zHi - std::min(0.0, sweep);
+    std::vector<double> breaks;
+    const double edgeR = 0.5 * (p.y() + q.y());
+    for (const LatheThreadCut* c : g.passes) {
+        for (const double u : g.shape.us) {
+            breaks.push_back(c->from.x() + u);
+        }
+        // Where the groove's flanks leave the uncut surface.
+        const double rt = c->from.y();
+        const auto& side = g.outside ? g.shape.lo : g.shape.hi;
+        for (std::size_t k = 0; k + 1 < side.size(); ++k) {
+            const double a = rt + side[k] - edgeR;
+            const double b = rt + side[k + 1] - edgeR;
+            if (a * b < 0.0) {
+                breaks.push_back(c->from.x() + g.shape.us[k] +
+                                 (g.shape.us[k + 1] - g.shape.us[k]) * a / (a - b));
+            }
+        }
+    }
+    for (int k = 0; k < 6; ++k) {
+        breaks.push_back(g.lead * k / 6.0);
+    }
+    for (double& b : breaks) {
+        b -= g.lead * std::floor(b / g.lead);
+    }
+    std::sort(breaks.begin(), breaks.end());
+    breaks.erase(std::unique(breaks.begin(), breaks.end(),
+                             [](double a, double b) { return std::abs(a - b) < 1e-6; }),
+                 breaks.end());
+    for (double n = std::floor(sLo / g.lead); n * g.lead <= sHi; n += 1.0) {
+        for (const double b : breaks) {
+            const double s = n * g.lead + b;
+            if (s > sLo && s < sHi) {
+                rows.push_back(s);
+            }
+        }
+    }
+    rows.insert(rows.begin(), sLo);
+    rows.push_back(sHi);
+    return rows;
+}
+
+/// How many segments round a thread's strips take: enough for the chord tolerance at `rmax`, and
+/// for `rows` along Z, fewer rather than more triangles than a part deserves.
+int stripSegments(double rmax, double chord, std::size_t rows) {
+    rmax = std::max(rmax, 1e-3);
+    const int segments = std::clamp(
         static_cast<int>(std::ceil(kPi / std::acos(1.0 - std::min(chord, 0.5 * rmax) / rmax))), 36,
         96);
+    const double budget = 400000.0;
+    return std::clamp(static_cast<int>(budget / (2.0 * static_cast<double>(rows))), 36, segments);
+}
+
+/// The surface over one edge of the profile, its `rows` from stripRows. Along Z, the rows follow
+/// the first thread on the edge and the others on it (threads crossing) cut the same surface; a
+/// face takes each thread's end at its own rim. Every strip of a stock takes the same `segments`
+/// round, at the same angles: where a face meets a strip along Z (a bore's floor, its bore), their
+/// rims are the same points, so the surface has no gap there for a ray to pass through (#431).
+void threadStrip(const std::vector<const ThreadGroup*>& users, const Vec2& p, const Vec2& q,
+                 bool along, const std::vector<double>& rows, int segments,
+                 const ProfileColour& colour, const Rgb& cutRgb, DisplayMesh& mesh) {
+    const ThreadGroup& g = *users.front();
     const Vec2 d = q - p;
     const double len = d.norm();
     const Vec2 outward(d.y() / len, -d.x() / len);
 
-    // Rows run along the helix, so every corner of the groove's form is on one.
-    std::vector<double> rows;
-    if (along) {
-        const double zLo = std::min(p.x(), q.x());
-        const double zHi = std::max(p.x(), q.x());
-        const double sweep = 2.0 * kPi * g.turn;
-        const double sLo = zLo - std::max(0.0, sweep);
-        const double sHi = zHi - std::min(0.0, sweep);
-        std::vector<double> breaks;
-        const double edgeR = 0.5 * (p.y() + q.y());
-        for (const LatheThreadCut* c : g.passes) {
-            for (const double u : g.shape.us) {
-                breaks.push_back(c->from.x() + u);
-            }
-            // Where the groove's flanks leave the uncut surface.
-            const double rt = c->from.y();
-            const auto& side = g.outside ? g.shape.lo : g.shape.hi;
-            for (std::size_t k = 0; k + 1 < side.size(); ++k) {
-                const double a = rt + side[k] - edgeR;
-                const double b = rt + side[k + 1] - edgeR;
-                if (a * b < 0.0) {
-                    breaks.push_back(c->from.x() + g.shape.us[k] +
-                                     (g.shape.us[k + 1] - g.shape.us[k]) * a / (a - b));
-                }
-            }
-        }
-        for (int k = 0; k < 6; ++k) {
-            breaks.push_back(g.lead * k / 6.0);
-        }
-        for (double& b : breaks) {
-            b -= g.lead * std::floor(b / g.lead);
-        }
-        std::sort(breaks.begin(), breaks.end());
-        breaks.erase(std::unique(breaks.begin(), breaks.end(),
-                                 [](double a, double b) { return std::abs(a - b) < 1e-6; }),
-                     breaks.end());
-        for (double n = std::floor(sLo / g.lead); n * g.lead <= sHi; n += 1.0) {
-            for (const double b : breaks) {
-                const double s = n * g.lead + b;
-                if (s > sLo && s < sHi) {
-                    rows.push_back(s);
-                }
-            }
-        }
-        rows.insert(rows.begin(), sLo);
-        rows.push_back(sHi);
-        // Long threads: fewer segments round rather than more triangles than a part deserves.
-        const double budget = 400000.0;
-        segments = std::clamp(static_cast<int>(budget / (2.0 * static_cast<double>(rows.size()))),
-                              36, segments);
-    } else {
-        rows = {0.0, 1.0}; // a face: only its end at the thread changes
-    }
     const std::size_t nr = rows.size();
     const auto ns = static_cast<std::size_t>(segments);
 
@@ -927,7 +937,16 @@ DisplayMesh latheStockMesh(const LatheStock& stock, double chordTolerance,
             return std::any_of(groups.begin(), groups.end(),
                                [&](const ThreadGroup& g) { return edgeUse(g, p, q).used; });
         });
-    // Each edge once, with every thread on it.
+    // Each edge once, with every thread on it; all of them the same segments round.
+    struct Strip {
+        std::vector<const ThreadGroup*> users;
+        Vec2 p, q;
+        bool along = false;
+        std::vector<double> rows;
+    };
+    std::vector<Strip> strips;
+    double rmax = 0.0;
+    std::size_t rows = 1;
     for (const auto& loop : loops) {
         for (std::size_t e = 0; e < loop.size(); ++e) {
             const Vec2& p = loop[e];
@@ -935,21 +954,28 @@ DisplayMesh latheStockMesh(const LatheStock& stock, double chordTolerance,
             if (p.y() <= 1e-9 && q.y() <= 1e-9) {
                 continue;
             }
-            std::vector<const ThreadGroup*> users;
-            bool along = false;
+            Strip strip{{}, p, q, false, {}};
             for (const ThreadGroup& g : groups) {
                 const EdgeUse use = edgeUse(g, p, q);
                 if (use.used) {
-                    users.push_back(&g);
-                    along = along || use.along;
+                    strip.users.push_back(&g);
+                    strip.along = strip.along || use.along;
                 }
             }
-            if (!users.empty()) {
-                threadStrip(users, p, q, along, chordTolerance, colour,
-                            cutColour ? cutColour(false, users.front()->firstCut) : kStockColour,
-                            mesh);
+            if (strip.users.empty()) {
+                continue;
             }
+            strip.rows = stripRows(*strip.users.front(), p, q, strip.along);
+            rmax = std::max({rmax, p.y(), q.y()});
+            rows = std::max(rows, strip.rows.size());
+            strips.push_back(std::move(strip));
         }
+    }
+    const int segments = stripSegments(rmax, chordTolerance, rows);
+    for (const Strip& strip : strips) {
+        threadStrip(strip.users, strip.p, strip.q, strip.along, strip.rows, segments, colour,
+                    cutColour ? cutColour(false, strip.users.front()->firstCut) : kStockColour,
+                    mesh);
     }
     // Holes: punched out of what there is, and their walls where they pass through material.
     const auto& holes = stock.holes();
