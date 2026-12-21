@@ -39,6 +39,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   it cuts less. It now takes about 15 s, and the toolpath is the same. The time went into the
   thin film each level leaves on the walls without the pass: the levels under it keep clear of
   it, and its outline was crowded with points a few thousandths of a millimetre apart
+- **The Linux download runs on Ubuntu 22.04 and Debian 12, and there is an AppImage** (#468,
+  #469). It stopped at start with "GLIBC_2.38 not found" on anything older than Ubuntu 24.04 or
+  Debian 13, and needed a long list of X11 packages installed first. It is now built on Ubuntu
+  22.04 and runs with glibc 2.35 or newer; the archive brings the X11 libraries a system may
+  lack in its `lib/` folder. The new `.AppImage` is OxCAM in one file
 - **Live tools on a lathe are refused when the setup's WCS is off the bar's axis** (#494), with
   the message turning gives. The post writes X about the WCS, so a face hole on Ø48 was drilled on
   Ø42 with the WCS 3 mm off. A setup that carries on an earlier setup's stock with its origin

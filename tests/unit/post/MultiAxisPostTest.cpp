@@ -10,6 +10,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 
@@ -115,6 +116,16 @@ TEST_CASE("4-axis program with machine positions and inverse-time feeds", "[post
     CHECK(compareBackplot({solved.path}, plotted.path, 2e-3, &dev).value_or("") == "");
     CHECK(dev < 2e-3);
 
+    // A feed move the program gives no feed is not one rounded away.
+    toolpath::Toolpath unfed = plotted.path;
+    const auto fed = std::ranges::find_if(unfed.moves, [](const toolpath::Move& m) {
+        return m.kind == toolpath::MoveKind::Linear && m.feedRate > 0.0;
+    });
+    REQUIRE(fed != unfed.moves.end());
+    fed->feedRate = 0.0;
+    CHECK_THAT(compareBackplot({solved.path}, unfed, 2e-3).value_or(""),
+               ContainsSubstring("program has 0.0"));
+
     // A 3-axis job afterwards turns the table back to zero after homing Z.
     toolpath::Toolpath flat;
     flat.toolNumber = 3;
@@ -128,6 +139,41 @@ TEST_CASE("4-axis program with machine positions and inverse-time feeds", "[post
     REQUIRE(zero != std::string::npos);
     CHECK(two.rfind("G91 G28 Z0.", zero) != std::string::npos);
     CHECK(two.find("G94", two.rfind("G93")) != std::string::npos);
+}
+
+TEST_CASE("verify takes inverse-time moves that only turn the part", "[post][multiaxis][verify]") {
+    // The tool's tip next to the rotary axis while A turns 2 degrees a move: each move is shorter
+    // than the program's rounding, so no feed along it can be read back from the positions.
+    toolpath::Toolpath tp;
+    tp.toolNumber = 3;
+    tp.spindleSpeed = 8000.0 / 60.0;
+    tp.start = Vec3(10, 0, 30);
+    const double r = 0.05;
+    auto at = [&](double ang) {
+        return std::pair{Vec3(10, r * std::sin(ang), r * std::cos(ang)),
+                         Vec3(0, std::sin(ang), std::cos(ang))};
+    };
+    auto [p0, u0] = at(0);
+    tp.moves.push_back(move(toolpath::MoveKind::Rapid, p0 + 20.0 * u0, u0, 0));
+    tp.moves.push_back(move(toolpath::MoveKind::Linear, p0, u0, 5.0));
+    for (int k = 1; k <= 45; ++k) {
+        auto [p, u] = at(degToRad(2.0 * k));
+        tp.moves.push_back(move(toolpath::MoveKind::Linear, p, u, 10.0));
+    }
+    auto [p1, u1] = at(degToRad(90.0));
+    tp.moves.push_back(move(toolpath::MoveKind::Rapid, p1 + 20.0 * u1, u1, 0));
+    const machine::Machine& m4 = machine::genericMill4A();
+    machine::SolveOptions opt;
+    opt.tcp = false;
+    const machine::SolveResult solved = machine::solve(m4, tp, Transform3::Identity(), opt);
+    REQUIRE(solved.ok());
+    PostJob job{"turn", solved.path, "mill 6", 1, std::nullopt, "", solved.rotary};
+    const std::string gcode =
+        postJobs({job}, builtinPost("fanuc-generic-mill-4axis"), "turn", 4002);
+    BackplotOptions bo = readingOf(mill());
+    bo.machine = &m4;
+    const BackplotResult plotted = backplot(gcode, bo);
+    CHECK(compareBackplot({solved.path}, plotted.path, 2e-3).value_or("") == "");
 }
 
 TEST_CASE("5-axis program with tool centre point control", "[post][multiaxis]") {

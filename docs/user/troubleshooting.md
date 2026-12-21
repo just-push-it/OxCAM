@@ -297,17 +297,18 @@ simulation to edit it**. Close the simulation panel.
 
 ## OxCAM does not start on Linux
 
-The system says something like "error while loading shared libraries: libxcb-cursor.so.0: cannot
-open shared object file". OxCAM needs fonts, OpenGL and the X11 libraries. On Debian and Ubuntu
-install them with:
+The system says something like "error while loading shared libraries: libOpenGL.so.0: cannot
+open shared object file". OxCAM brings the X11 libraries a system may lack in its `lib/` folder,
+but takes fonts, OpenGL and X11 itself from the system. On Debian and Ubuntu install them with:
 
 ```bash
-sudo apt install libgl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
-    libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinput0 fontconfig
+sudo apt install libgl1 libopengl0 libx11-xcb1 fontconfig
 ```
 
 `oxcam-cli` needs `libgl1` as well. On a server with no display, run `oxcam-cli render` under
 `xvfb-run`.
 
-"version `GLIBC_2.38' not found" means the system is older than the build: OxCAM's Linux
-download needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13 or newer).
+The AppImage says "No suitable fusermount binary found": install the `fuse3` package.
+
+"version `GLIBC_2.35' not found" (or a higher number) means the system is older than the build:
+OxCAM's Linux download needs glibc 2.35 or newer (Debian 12, Ubuntu 22.04 or newer).

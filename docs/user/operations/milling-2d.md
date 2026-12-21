@@ -145,6 +145,11 @@ tool's cone can cut is refused, with the sizes in the message.
 A 0.5 mm × 45° break on 6061 with a 90° 6 mm chamfer mill: width 0.5, tip 0.5 mm below the
 edge. On a thin top skin, lower the tip offset so the point does not reach the floor below.
 
+A chamfer the model already has: select its **bottom edge** (where the chamfer meets the wall)
+and set **Width** to 0. The tool follows that edge with its flank on it, the tip **Tip below the
+edge** lower, and the flank cuts the modelled chamfer. Its size is the model's; nothing is read
+from it, so the tool's angle must be the chamfer's.
+
 ## 2D trace
 
 Runs the tool along the selected edges, open chains or closed, on them or beside them, to a

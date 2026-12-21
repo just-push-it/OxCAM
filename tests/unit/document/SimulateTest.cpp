@@ -1921,6 +1921,50 @@ TEST_CASE("thread milling at a tool orientation of its own is not a gouge (#243)
     CHECK_FALSE(sim.comparison->hasGouges());
 }
 
+/// A tap for the hole at (x, y), its major diameter the tap drill's + 1.0825 × pitch, on an
+/// operation of `type` ("tap", or "drill" in a tapping cycle).
+Uuid addTap(ThreadSim& t, double x, double y, double drill, const char* type) {
+    tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 2, drill + 1.0825 * 1.5);
+    tap.mill.threadPitch = 1.5;
+    tap.mill.fluteLength = 30.0;
+    tap = testing::withPreset(tap);
+    Operation op;
+    op.name = "Tap";
+    op.type = type;
+    op.toolId = tap.id;
+    op.presetId = tap.presets.front().id;
+    op.geometry = {t.feature(x, y, false)};
+    op.parameters = std::string(type) == "drill" ? Json{{"cycle", "tap"}} : Json::object();
+    ::ocam::test::edit(t.doc).modify("tap", [&](Project& p) {
+        p.tools.tools.push_back(tap);
+        p.findSetup(t.setupId)->operations.push_back(op);
+    });
+    return op.id;
+}
+
+TEST_CASE("tapping a hole is not a gouge", "[document][simulate][compare][tap]") {
+    using namespace fixtures::hole_plate;
+    ThreadSim t("hole_plate.step");
+    // The through hole with a Tap operation, the blind one with a Drill in a tapping cycle.
+    const Uuid through = addTap(t, kThroughX, kThroughY, kThroughDiameter, "tap");
+    const Uuid blind = addTap(t, kFlatX, kFlatY, kFlatDiameter, "drill");
+    const Setup& setup = *t.doc.project().findSetup(t.setupId);
+    for (const auto& [op, drill, depth] : {std::tuple{through, kThroughDiameter, kThickness},
+                                           std::tuple{blind, kFlatDiameter, kFlatDepth}}) {
+        const std::vector<ChamferZone> zones =
+            chamferZones(t.doc, setup, *t.doc.project().findOperation(op));
+        REQUIRE(zones.size() == 1);
+        REQUIRE(zones.front().band.size() == 1);
+        const geom2d::Aabb2 box = zones.front().band.front().bounds();
+        CHECK_THAT(box.max.x() - box.min.x(),
+                   Catch::Matchers::WithinAbs(drill + 1.0825 * 1.5, 1e-3));
+        // No deeper than the blind hole's floor.
+        CHECK(zones.front().depth <= depth + 1e-6);
+    }
+    const SetupSimulation sim = t.simulate();
+    CHECK_FALSE(sim.comparison->hasGouges());
+}
+
 TEST_CASE("a thread mill's zone stops at a blind hole's floor (#243)",
           "[document][simulate][compare][threadmill]") {
     using namespace fixtures::hole_plate;

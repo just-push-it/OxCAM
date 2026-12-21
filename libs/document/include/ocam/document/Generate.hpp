@@ -116,8 +116,9 @@ struct ChamferZone {
     /// for an operation without a tool orientation of its own.
     Transform3 frame = Transform3::Identity();
 };
-/// The zones of a chamfer, trace, back chamfer, 3D edge break or thread mill operation; empty for
-/// other operations (a back counterbore included: it cuts a modelled feature), for a trace
+/// The zones of a chamfer, trace, back chamfer, 3D edge break, thread mill or tapping operation
+/// (a Tap, or a Drill in a tapping cycle, on a mill: its holes out to the tap's diameter); empty
+/// for other operations (a back counterbore included: it cuts a modelled feature), for a trace
 /// following the surface, and for one that cannot be generated.
 std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, const Operation& op);
 
@@ -297,6 +298,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // a toolpath an earlier version saved there is made again, and refused (#494)
 // 71: a new Bore feeds from above its Top height, the highest of its selected holes, so it no
 // longer rapids into a step of a stepped hole it has not cut yet (#473)
+// 72: a 2D pocket or plunge rough clears over a hole going down from its floor, which it kept out
+// of as an island (#475); a chamfer takes a width of 0, its flank on the picked edge (#477)
 // 74: the loops of 2D pocket, 3D flat and rotary flats are each the loop before shrunk by a
 // stepover, thinned to half the tolerance, instead of the outline shrunk by k stepovers: the same
 // loops within the tolerance, and 3D flat on a ragged flat no longer takes minutes (#491)

@@ -83,6 +83,16 @@ inline constexpr double kHoleDiameter = 8;
 inline constexpr double kTopHole[2] = {15, 20}, kSlotHole[2] = {60, 20};
 } // namespace slot_plate
 
+/// recess_boss.step: a block with a pocket and two round recesses going down from its floor, a
+/// boss in the middle of each: one stands to the block's top, one ends below the pocket's floor.
+namespace recess_boss {
+inline constexpr double kLength = 120, kWidth = 60, kHeight = 30;
+inline constexpr double kPocketX = 10, kPocketY = 10; // pocket min corner
+inline constexpr double kPocketLength = 100, kPocketWidth = 40, kFloor = 15;
+inline constexpr double kRecessDiameter = 30, kRecessFloor = 5, kBossDiameter = 8;
+inline constexpr double kTall[2] = {35, 30}, kLow[2] = {85, 30}, kLowTop = 12;
+} // namespace recess_boss
+
 /// corner_holes.step: a block with its vertical outside edges rounded and a pocket with rounded
 /// corners (the size of the blind hole), among real holes (#406): a blind hole, a through hole
 /// whose wall is two half cylinders, and a half hole through the block's front side (y = 0).
