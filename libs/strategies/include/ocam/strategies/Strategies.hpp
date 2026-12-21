@@ -435,6 +435,17 @@ double presetStepover(const tooling::CuttingPreset* preset);
 /// ae as a fraction of the tool's diameter, at most 1.
 double presetStepoverRatio(const tooling::CuttingPreset* preset, const tooling::Tool& tool);
 
+/// 3D roughing's Load limit (#440): the width r (1 - cos a) of a straight cut whose engagement
+/// angle is `angle` [rad] on the tool, and back. The width is what is stored; the angle is shown
+/// with it.
+double loadLimitOf(double angle, const tooling::Tool& tool);
+double engagementOf(double loadLimit, const tooling::Tool& tool);
+/// The Load limit an operation of 3D roughing cuts at: its own, or the angle's width when only
+/// that is set, or the (effective) preset's radial depth, at most the tool's diameter. 0 when
+/// none of these is set.
+double effectiveLoadLimit(const Json& values, const tooling::Tool& tool,
+                          const tooling::CuttingPreset* preset);
+
 /// Converts an operation's parameter object to typed parameters (defaults for missing keys, the
 /// step down and stepover from the preset, and its ramp angle where unset).
 FacingParams facingParams(const Json& values, const tooling::Tool& tool,

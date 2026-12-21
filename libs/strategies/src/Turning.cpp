@@ -730,13 +730,13 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
         }
         // From the front back. Behind a part that stands higher further forward the tool cannot
         // come down: the passes stop where they stopped in front of it.
-        double reached = od ? -kInf : kInf;
+        double stopRadius = od ? -kInf : kInf;
         double from = mb.max.x();
         for (const double z : depthLevels(mb.max.x(), mb.min.x(), p.depthOfCut)) {
             ctx.cancel.throwIfCancelled();
             const double centre = z + rn + 1e-7;
             for (const auto& [lo, hi] : scanLine(keepLoops, 0, centre)) {
-                reached = od ? std::max(reached, hi - rn) : std::min(reached, lo + rn);
+                stopRadius = od ? std::max(stopRadius, hi - rn) : std::min(stopRadius, lo + rn);
             }
             const Regions band = geom2d::intersect(
                 material,
@@ -749,8 +749,8 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
             const geom2d::Aabb2 bb = boundsOf(band);
             const double start = (od ? bb.max.y() : bb.min.y()) + dir * clear;
             const double end =
-                od ? std::max(bb.min.y(), std::isfinite(reached) ? reached : bb.min.y())
-                   : std::min(bb.max.y(), std::isfinite(reached) ? reached : bb.max.y());
+                od ? std::max(bb.min.y(), std::isfinite(stopRadius) ? stopRadius : bb.min.y())
+                   : std::min(bb.max.y(), std::isfinite(stopRadius) ? stopRadius : bb.max.y());
             if (dir * (start - end) <= 0.0) {
                 continue;
             }

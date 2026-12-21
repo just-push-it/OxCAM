@@ -284,7 +284,14 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 62: under Shank / neck, a shank or neck no wider than the cutting part starts at the flutes'
 // top: the 0.05 mm it is kept clear of the part is sideways only. Flutes exactly as long as a hole
 // is deep reach its bottom again (the perf suite's tap was refused)
-inline constexpr int kToolpathRevision = 62;
+// 65: 3D roughing's engagement limit comes from its Load limit, a width: a Largest engagement
+// angle set on the operation is read as its width, and the passes can differ by rounding (#440)
+// 67: 3D flat finishes one area before the next, the nearest first, and the loops round a post one
+// after another; specks the clipping left in its tool-centre area are dropped, which made passes
+// that cut nothing (#435)
+// 68: a live tool's link between holes on a lathe that crosses C 0 turns the part the short way
+// round, as the control does, not back through 180 degrees (#432)
+inline constexpr int kToolpathRevision = 68;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

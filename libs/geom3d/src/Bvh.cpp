@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace ocam::geom3d {
 namespace {
@@ -34,6 +35,54 @@ bool rayHitsBox(const Aabb3& b, const Vec3& o, const Vec3& inv, double tMax) {
         }
     }
     return true;
+}
+
+/// Squared distance from `p` to the segment ab.
+double segmentDistanceSquared(const Vec3& p, const Vec3& a, const Vec3& b) {
+    const Vec3 ab = b - a;
+    const double len2 = ab.squaredNorm();
+    const double t = len2 > 0.0 ? std::clamp((p - a).dot(ab) / len2, 0.0, 1.0) : 0.0;
+    return (p - (a + t * ab)).squaredNorm();
+}
+
+/// Squared distance from `p` to a triangle: to the nearest point of the face, an edge or a
+/// corner, by the region of the triangle's plane `p` projects into.
+double triangleDistanceSquared(const Vec3& p, const std::array<Vec3, 3>& t) {
+    const Vec3& a = t[0];
+    const Vec3& b = t[1];
+    const Vec3& c = t[2];
+    const Vec3 ab = b - a, ac = c - a, ap = p - a;
+    const double d1 = ab.dot(ap), d2 = ac.dot(ap);
+    if (d1 <= 0.0 && d2 <= 0.0) {
+        return ap.squaredNorm(); // corner a
+    }
+    const Vec3 bp = p - b;
+    const double d3 = ab.dot(bp), d4 = ac.dot(bp);
+    if (d3 >= 0.0 && d4 <= d3) {
+        return bp.squaredNorm(); // corner b
+    }
+    const Vec3 cp = p - c;
+    const double d5 = ab.dot(cp), d6 = ac.dot(cp);
+    if (d6 >= 0.0 && d5 <= d6) {
+        return cp.squaredNorm(); // corner c
+    }
+    const double vc = d1 * d4 - d3 * d2;
+    const double vb = d5 * d2 - d1 * d6;
+    const double va = d3 * d6 - d5 * d4;
+    const double area = va + vb + vc;
+    if (vc <= 0.0 || vb <= 0.0 || va <= 0.0 || area <= 0.0) {
+        // Outside an edge (or a degenerate triangle): the nearest of the edges.
+        return std::min({segmentDistanceSquared(p, a, b), segmentDistanceSquared(p, b, c),
+                         segmentDistanceSquared(p, c, a)});
+    }
+    return (ap - ab * (vb / area) - ac * (vc / area)).squaredNorm();
+}
+
+/// Squared distance from `p` to the box (0 inside).
+double boxDistanceSquared(const Aabb3& b, const Vec3& p) {
+    const Vec3 below = (b.min - p).cwiseMax(0.0);
+    const Vec3 above = (p - b.max).cwiseMax(0.0);
+    return (below + above).squaredNorm();
 }
 
 } // namespace
@@ -174,6 +223,42 @@ bool TriangleBvh::queryPairs(const TriangleBvh& other, const Transform3& otherTo
         }
     }
     return true;
+}
+
+double TriangleBvh::distance(const Vec3& p, double limit) const {
+    double best = limit < std::numeric_limits<double>::infinity()
+                      ? limit * limit
+                      : std::numeric_limits<double>::infinity();
+    if (nodes_.empty()) {
+        return std::numeric_limits<double>::infinity();
+    }
+    std::vector<std::uint32_t> stack{0};
+    while (!stack.empty()) {
+        const Node& node = nodes_[stack.back()];
+        stack.pop_back();
+        if (boxDistanceSquared(node.box, p) >= best) {
+            continue;
+        }
+        if (node.count > 0) {
+            for (std::uint32_t k = node.first; k < node.first + node.count; ++k) {
+                if (boxDistanceSquared(boxes_[order_[k]], p) < best) {
+                    best = std::min(best, triangleDistanceSquared(p, triangle(order_[k])));
+                }
+            }
+            continue;
+        }
+        // The nearer child on top, so it is searched first and prunes the other.
+        const double l = boxDistanceSquared(nodes_[node.first].box, p);
+        const double r = boxDistanceSquared(nodes_[node.right].box, p);
+        if (l < r) {
+            stack.push_back(node.right);
+            stack.push_back(node.first);
+        } else {
+            stack.push_back(node.first);
+            stack.push_back(node.right);
+        }
+    }
+    return best < limit * limit ? std::sqrt(best) : std::numeric_limits<double>::infinity();
 }
 
 std::array<Vec3, 3> TriangleBvh::triangle(std::size_t t) const {
