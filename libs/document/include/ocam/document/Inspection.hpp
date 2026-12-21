@@ -36,8 +36,8 @@ constexpr bool isAngle(MeasurementType type) noexcept {
 constexpr bool isNote(MeasurementType type) noexcept {
     return type == MeasurementType::Note;
 }
-/// How many features a characteristic of the type can have: 2 for a distance, a depth and an
-/// angle, else 1.
+/// How many features a characteristic of the type can have: 2 for a distance (or 1, a hole's
+/// depth) and an angle, else 1.
 int maxFeatures(MeasurementType type) noexcept;
 
 /// The lowest and the highest value a characteristic accepts [mm, or degrees].
@@ -72,7 +72,8 @@ std::vector<const Characteristic*> characteristicsByNumber(const Inspection& ins
 
 /// The nominal the model gives a characteristic of `type` on `features` [mm, or degrees], or
 /// none (DL-0124: diameters and radii of cylinders, circles and spheres, distances and angles
-/// between planes, axes and points, a hole's depth; 0 for a position or a flatness).
+/// between planes, axes and points, a distance on one hole's wall its depth; 0 for a position or
+/// a flatness).
 std::optional<double> modelNominal(const Document& doc, MeasurementType type,
                                    const std::vector<ShapeRef>& features);
 
@@ -92,13 +93,14 @@ struct MeasurementDimension {
     Vec3 normal = Vec3::UnitZ(); ///< Unit.
     double radius = 0.0;
     /// A length measured along this unit direction rather than straight from `first` to
-    /// `second` (a depth, whose ends sit on a cone's wall at different radii); zero: straight.
+    /// `second` (a hole's depth, whose ends sit on a cone's wall at different radii); zero:
+    /// straight.
     Vec3 along = Vec3::Zero();
     bool operator==(const MeasurementDimension&) const = default;
 };
 /// The dimension a characteristic is drawn as, on the features it has now: a diameter or radius
-/// on a round feature; a distance or depth between two features (a depth also along one hole's
-/// wall); the angle between two. None for a position, a flatness or a note, and when the
+/// on a round feature; a distance between two features, or along one hole's wall (its depth);
+/// the angle between two. None for a position, a flatness or a note, and when the
 /// features do not give one (one missing, two that are parallel for an angle, the same point).
 std::optional<MeasurementDimension> measurementDimension(const Document& doc,
                                                          const Characteristic& c);

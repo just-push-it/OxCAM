@@ -247,8 +247,8 @@ TEST_CASE("nominals come from the model's features", "[document][inspection]") {
     CHECK(*nominal(MeasurementType::Distance, {left, right}) == Approx(hp::kSize));
     // From a side face to the hole's axis.
     CHECK(*nominal(MeasurementType::Distance, {left, through}) == Approx(hp::kThroughX));
-    // A hole's depth from its wall; the flat-bottomed blind hole's.
-    CHECK(*nominal(MeasurementType::Depth, {flatWall(doc)}) == Approx(hp::kFlatDepth));
+    // A distance on one hole's wall is its depth; the flat-bottomed blind hole's.
+    CHECK(*nominal(MeasurementType::Distance, {flatWall(doc)}) == Approx(hp::kFlatDepth));
     // Faces at right angles, and parallel ones: the angle between them on the part.
     CHECK(*nominal(MeasurementType::Angle, {top, right}) == Approx(90.0));
     CHECK(*nominal(MeasurementType::Angle, {through, top}) == Approx(90.0));
@@ -321,20 +321,20 @@ TEST_CASE("a characteristic is drawn as a dimension that measures its nominal",
         CHECK(nominal == Approx(hp::kThickness));
         CHECK(length(*d) == Approx(nominal));
     }
-    // A hole's depth: along its wall, as long as it is deep.
+    // A distance on one hole's wall, its depth: along the wall, as long as the hole is deep.
     {
-        const auto [d, nominal] = dimension(MeasurementType::Depth, {flatWall(doc)});
+        const auto [d, nominal] = dimension(MeasurementType::Distance, {flatWall(doc)});
         REQUIRE(d);
         CHECK(length(*d) == Approx(hp::kFlatDepth));
         CHECK(std::abs((d->second - d->first).normalized().z()) == Approx(1.0));
     }
-    // A drill point's depth: each end on the cone's wall (Ø6 at its top, nothing at the tip),
-    // measured along its axis.
+    // A distance on a drill point, its depth: each end on the cone's wall (Ø6 at its top, nothing
+    // at the tip), measured along its axis.
     {
         const std::string tip =
             idOf(doc, cad::SubShapeType::Face,
                  [](const cad::SubShapeGeometry& g) { return g.kind == K::Cone; });
-        const auto [d, nominal] = dimension(MeasurementType::Depth, {tip});
+        const auto [d, nominal] = dimension(MeasurementType::Distance, {tip});
         REQUIRE(d);
         CHECK(std::abs(d->along.z()) == Approx(1.0));
         CHECK(std::abs(d->along.dot(d->second - d->first)) == Approx(hp::drillTipLength()));
@@ -546,6 +546,10 @@ TEST_CASE("the inspection is saved in the project file", "[document][inspection]
     Json emptyType = good;
     emptyType["characteristics"][0]["type"] = "";
     CHECK_THAT(refusedLoad(emptyType), ContainsSubstring("unknown measurement type"));
+    // There is no depth type (#452): a distance on one hole's wall is its depth.
+    Json depth = good;
+    depth["characteristics"][0]["type"] = "depth";
+    CHECK_THAT(refusedLoad(depth), ContainsSubstring("unknown measurement type 'depth'"));
     Json emptyForm = good;
     emptyForm["characteristics"][0]["tolerance"]["form"] = "";
     CHECK_THAT(refusedLoad(emptyForm), ContainsSubstring("unknown tolerance form"));

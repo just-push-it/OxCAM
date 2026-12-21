@@ -12,6 +12,7 @@
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Inspection.hpp>
 
+#include <QAbstractItemView>
 #include <QAction>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -229,6 +230,19 @@ int checkInspectionPicks(MainWindow& window) {
     expect(shownDimensions() == std::vector<std::string>{"diameter"},
            "the diameter is drawn as a diameter dimension");
 
+    // A hole's depth (#452): a distance on its wall alone, Esc after the one click.
+    expect(addOfType(document::MeasurementType::Distance), "another distance is added");
+    press("inspectionFeature1");
+    click(faces.throughWall);
+    if (escape) {
+        escape->trigger();
+        settle();
+    }
+    expect(last().features.size() == 1 && std::abs(last().nominal - faces.thickness) < 1e-6,
+           "a distance on one hole's wall is the hole's depth");
+    expect(shownDimensions() == std::vector<std::string>{"length"},
+           "and is drawn as a length dimension along it");
+
     // Only while the inspection page shows it.
     probe.selectProject();
     settle();
@@ -258,6 +272,7 @@ int screenshotInspectionDimensions(MainWindow& window, const QString& prefix) {
         {T::Distance, {faces.left, faces.right}},
         {T::Diameter, {faces.throughWall}},
         {T::Angle, {faces.top, faces.right}},
+        {T::Distance, {faces.throughWall}}, // the hole's depth (#452)
     };
     probe.modify("Inspection plan", [&](document::Project& p) {
         int number = 1;
@@ -274,8 +289,8 @@ int screenshotInspectionDimensions(MainWindow& window, const QString& prefix) {
     });
     settle();
     int failed = 0;
-    const char* names[] = {"_distance", "_diameter", "_angle"};
-    for (int row = 0; row < 3; ++row) {
+    const char* names[] = {"_distance", "_diameter", "_angle", "_hole"};
+    for (int row = 0; row < 4; ++row) {
         showRow(probe, row);
         probe.view()->selectShapes({});
         settle();
@@ -283,6 +298,21 @@ int screenshotInspectionDimensions(MainWindow& window, const QString& prefix) {
         const bool saved = test::grabWithView(window, *probe.view()).save(file);
         std::printf("saved %s: %s\n", file.toStdString().c_str(), saved ? "ok" : "FAILED");
         failed += saved ? 0 : 1;
+    }
+    // The type list, open.
+    if (auto* type =
+            probe.propertyPanel()->findChild<QComboBox*>(QStringLiteral("inspectionType"))) {
+        type->showPopup();
+        settle();
+        const QString file = prefix + QStringLiteral("_types.png");
+        const bool saved = type->view()->window()->grab().save(file);
+        type->hidePopup();
+        settle();
+        std::printf("saved %s: %s\n", file.toStdString().c_str(), saved ? "ok" : "FAILED");
+        failed += saved ? 0 : 1;
+    } else {
+        std::printf("the type list: FAILED\n");
+        ++failed;
     }
     std::fflush(stdout);
     return failed;
