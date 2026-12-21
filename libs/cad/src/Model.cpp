@@ -6,6 +6,7 @@
 
 #include <ocam/foundation/Error.hpp>
 
+#include <APIHeaderSection_MakeHeader.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
@@ -15,9 +16,11 @@
 #include <Bnd_Box.hxx>
 #include <DESTEP_Parameters.hxx>
 #include <GProp_GProps.hxx>
+#include <IFSelect_WorkLibrary.hxx>
 #include <Interface_Check.hxx>
 #include <Interface_EntityIterator.hxx>
 #include <Interface_Graph.hxx>
+#include <Interface_Protocol.hxx>
 #include <Interface_ReportEntity.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
@@ -26,6 +29,7 @@
 #include <Message_ProgressScope.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
+#include <Standard_Failure.hxx>
 #include <StepData_StepModel.hxx>
 #include <StepGeom_CartesianPoint.hxx>
 #include <StepGeom_Curve.hxx>
@@ -44,17 +48,12 @@
 #include <StepShape_VertexPoint.hxx>
 #include <TopExp.hxx>
 #include <TopoDS_Compound.hxx>
-#include <algorithm>
-#include <array>
-#include <cctype>
+#include <XSControl_WorkSession.hxx>
 #include <cstdint>
-#include <fstream>
-#include <iterator>
 #include <mutex>
 #include <sstream>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -90,98 +89,6 @@ private:
     std::vector<Message_Gravity> levels_;
 };
 
-// OpenCASCADE takes both ends of an EDGE_CURVE for VERTEX_POINTs: an end that is another entity
-// (a damaged or hand-edited file) crashes it, while it checks the data it reads and again when
-// it builds the faces (#506). Such data is refused before OpenCASCADE reads it. Only simple
-// instances are looked at: an end that is a complex instance, or one that is missing, is left
-// to OpenCASCADE, which reads those without crashing.
-void refuseEdgesWithoutVertices(std::string_view text, const std::string& sourceName) {
-    std::unordered_map<std::uint64_t, std::string_view> types;
-    std::vector<std::pair<std::uint64_t, std::array<std::uint64_t, 2>>> edges;
-    const auto is = [](std::string_view a, std::string_view b) {
-        return a.size() == b.size() &&
-               std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-                   return std::toupper(static_cast<unsigned char>(x)) == y;
-               });
-    };
-    std::size_t i = 0;
-    const auto skipBlanks = [&] {
-        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) {
-            ++i;
-        }
-    };
-    const auto readNumber = [&] {
-        std::uint64_t n = 0;
-        while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) {
-            n = n * 10 + static_cast<std::uint64_t>(text[i] - '0');
-            ++i;
-        }
-        return n;
-    };
-    // Moves past the statement's ';' (one outside a string), reading up to two references on
-    // the way into `refs` when it is given.
-    const auto finishStatement = [&](std::array<std::uint64_t, 2>* refs, std::size_t* found) {
-        bool quoted = false;
-        while (i < text.size() && (quoted || text[i] != ';')) {
-            if (text[i] == '\'') {
-                quoted = !quoted;
-            } else if (!quoted && refs && *found < 2 && text[i] == '#') {
-                ++i;
-                (*refs)[(*found)++] = readNumber();
-                continue;
-            }
-            ++i;
-        }
-        ++i;
-    };
-    while (i < text.size()) {
-        skipBlanks();
-        if (i >= text.size() || text[i] != '#') {
-            finishStatement(nullptr, nullptr);
-            continue;
-        }
-        ++i;
-        const std::uint64_t id = readNumber();
-        skipBlanks();
-        if (i >= text.size() || text[i] != '=') {
-            finishStatement(nullptr, nullptr);
-            continue;
-        }
-        ++i;
-        skipBlanks();
-        const std::size_t name = i;
-        while (i < text.size() &&
-               (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_')) {
-            ++i;
-        }
-        const std::string_view type = text.substr(name, i - name);
-        if (!type.empty()) { // empty: a complex instance
-            types.emplace(id, type);
-        }
-        if (is(type, "EDGE_CURVE")) {
-            std::array<std::uint64_t, 2> ends{0, 0};
-            std::size_t found = 0;
-            finishStatement(&ends, &found);
-            if (found == 2) {
-                edges.push_back({id, ends});
-            }
-        } else {
-            finishStatement(nullptr, nullptr);
-        }
-    }
-    for (const auto& [edge, ends] : edges) {
-        for (const std::uint64_t end : ends) {
-            const auto it = types.find(end);
-            if (it != types.end() && !is(it->second, "VERTEX_POINT")) {
-                throw Error(ErrorCode::Parse,
-                            "damaged STEP data in " + sourceName + ": edge #" +
-                                std::to_string(edge) + " should end on a VERTEX_POINT; #" +
-                                std::to_string(end) + " is " + std::string(it->second));
-            }
-        }
-    }
-}
-
 // A value OpenCASCADE could not read and replaced with a harmless one: a name that is no quoted
 // string (CAD programs write `$`), a rounded number, a boolean, logical or enumeration it set to a
 // default. Every other failure leaves a link to another entity, or a list or number the faces are
@@ -214,8 +121,9 @@ void refuseFailedRead(const occ::handle<Interface_ReportEntity>& report, const s
 // Refuses STEP data in which an entity refers back to itself, directly or through others (a curve
 // whose 3D curve is itself): OpenCASCADE follows such a chain until the stack overflows.
 void refuseReferenceCycles(const occ::handle<StepData_StepModel>& model,
+                           const occ::handle<Interface_Protocol>& protocol,
                            const std::string& sourceName) {
-    const Interface_Graph graph(model, false);
+    const Interface_Graph graph(model, protocol, false);
     const int count = model->NbEntities();
     enum : std::uint8_t { Unseen, OnPath, Done };
     std::vector<std::uint8_t> state(static_cast<std::size_t>(count) + 1, Unseen);
@@ -262,12 +170,10 @@ void refuseReferenceCycles(const occ::handle<StepData_StepModel>& model,
 // it cannot read (a syntax error, a reference to nothing or to the wrong kind of entity) and leaves
 // that link empty or of the wrong kind, then follows it without a check: from a shell to its
 // faces, their bounds and loops, the oriented edges, the edges, their vertices and their points.
-void refuseBrokenTopology(STEPControl_Reader& reader, const std::string& sourceName) {
-    const occ::handle<StepData_StepModel> model = reader.StepModel();
-    if (model.IsNull()) {
-        return;
-    }
-    refuseReferenceCycles(model, sourceName);
+void refuseDamagedModel(const occ::handle<StepData_StepModel>& model,
+                        const occ::handle<Interface_Protocol>& protocol,
+                        const std::string& sourceName) {
+    refuseReferenceCycles(model, protocol, sourceName);
     const auto label = [&](const occ::handle<Standard_Transient>& entity) {
         return "#" + std::to_string(model->IdentLabel(entity));
     };
@@ -353,11 +259,45 @@ void refuseBrokenTopology(STEPControl_Reader& reader, const std::string& sourceN
     }
 }
 
+// Reads STEP data as STEPControl_Reader::ReadFile and ReadStream do, but checks the model before
+// the reader gets it: handing it over runs OpenCASCADE's own checks, which crash on some damage as
+// well (#506). `readInto` reads with the work library into the model; false if it could not.
+template <class ReadInto>
+bool readChecked(STEPControl_Reader& reader, const std::string& sourceName, ReadInto readInto) {
+    const occ::handle<XSControl_WorkSession> session = reader.WS();
+    const occ::handle<IFSelect_WorkLibrary> library = session->WorkLibrary();
+    const occ::handle<Interface_Protocol> protocol = session->Protocol();
+    if (library.IsNull() || protocol.IsNull()) {
+        return false;
+    }
+    occ::handle<StepData_StepModel> stepModel = new StepData_StepModel;
+    stepModel->InternalParameters.InitFromStatic();
+    stepModel->SetSourceCodePage(stepModel->InternalParameters.ReadCodePage);
+    APIHeaderSection_MakeHeader header;
+    header.Apply(stepModel);
+    occ::handle<Interface_InterfaceModel> model = stepModel;
+    try {
+        if (readInto(*library, model, protocol) != 0) {
+            return false;
+        }
+    } catch (const Standard_Failure&) {
+        return false;
+    }
+    stepModel = occ::down_cast<StepData_StepModel>(model);
+    if (stepModel.IsNull()) {
+        return false;
+    }
+    refuseDamagedModel(stepModel, protocol, sourceName);
+    session->SetModel(stepModel);
+    session->SetLoadedFile(sourceName.c_str());
+    session->InitTransferReader(4);
+    return true;
+}
+
 // Transfers the roots of an already-read STEP model into a shape.
 Model transferRoots(STEPControl_Reader& reader, std::string_view sourceName, CancelToken& cancel,
                     ProgressSink& progress) {
     cancel.throwIfCancelled();
-    refuseBrokenTopology(reader, std::string(sourceName));
     reader.SetSystemLengthUnit(1.0); // millimetres
     occ::handle<ProgressAdapter> indicator = new ProgressAdapter(cancel, progress, 0.2, 1.0);
     reader.TransferRoots(indicator->Start());
@@ -377,10 +317,15 @@ Model transferRoots(STEPControl_Reader& reader, std::string_view sourceName, Can
 Model Model::importStepData(std::string_view stepText, std::string_view sourceName,
                             CancelToken& cancel, ProgressSink& progress) {
     progress.report(0.0, "Reading STEP data");
-    refuseEdgesWithoutVertices(stepText, std::string(sourceName));
     std::istringstream stream{std::string(stepText)};
     STEPControl_Reader reader;
-    if (reader.ReadStream(std::string(sourceName).c_str(), stream) != IFSelect_RetDone) {
+    const std::string name(sourceName);
+    if (!readChecked(reader, name,
+                     [&](const IFSelect_WorkLibrary& library,
+                         occ::handle<Interface_InterfaceModel>& model,
+                         const occ::handle<Interface_Protocol>& protocol) {
+                         return library.ReadStream(name.c_str(), stream, model, protocol);
+                     })) {
         throw Error(ErrorCode::Parse, "not readable STEP data: " + std::string(sourceName));
     }
     return transferRoots(reader, sourceName, cancel, progress);
@@ -394,18 +339,17 @@ Model Model::importStep(const std::filesystem::path& path, CancelToken& cancel,
     }
 
     progress.report(0.0, "Reading STEP file");
-    {
-        std::ifstream in(path, std::ios::binary);
-        const std::string text{std::istreambuf_iterator<char>(in),
-                               std::istreambuf_iterator<char>()};
-        refuseEdgesWithoutVertices(text, utf8Path(path));
-    }
     STEPControl_Reader reader;
-    if (reader.ReadFile(utf8Path(path).c_str()) != IFSelect_RetDone) {
+    const std::string name = utf8Path(path);
+    if (!readChecked(reader, name,
+                     [&](const IFSelect_WorkLibrary& library,
+                         occ::handle<Interface_InterfaceModel>& model,
+                         const occ::handle<Interface_Protocol>& protocol) {
+                         return library.ReadFile(name.c_str(), model, protocol);
+                     })) {
         throw Error(ErrorCode::Parse, "not a readable STEP file: " + utf8Path(path));
     }
     cancel.throwIfCancelled();
-    refuseBrokenTopology(reader, utf8Path(path));
 
     reader.SetSystemLengthUnit(1.0); // millimetres
     occ::handle<ProgressAdapter> indicator = new ProgressAdapter(cancel, progress, 0.2, 1.0);
