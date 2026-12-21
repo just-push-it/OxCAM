@@ -60,7 +60,14 @@ part outside the major (inside: inside the minor), tapered along the thread, by 
 taken over the Z it spans. The diameter is the larger of the thread's and the part's at its start
 (the smaller inside), so a thread cut under a modelled diameter has none along it. Generation
 warns when the cut's Z reaches into it ("the thread runs past the diameter it is cut on into the
-part at Z…"), as it warns of a run-up crossing material. The simulation keeps it per operation
+part at Z…"), as it warns of a run-up crossing material. Where the nose path stops short of it but
+the insert does not (#497), it warns "the threading insert's flank runs into the part at Z…": the
+insert's outline (`turningShape`, the one the simulation sweeps) moved over the cut, from the crest
+to the full depth along the whole length, and over the retract at the end out to the safe radius,
+is the convex hull of the outline at those corners; where that meets the overrun (shrunk by 1 µm,
+so running up to a face is not meeting it) it warns at the Z of the overrun nearest the cut's
+start. A 60° insert's flank reaches past its nose by its distance from the nose times tan 30°, so
+an inside thread a millimetre short of a bore's floor still cuts into it. The simulation keeps it per operation
 (cached): the area a pass sweeps is excused from the dexel comparison only outside it, and in the
 lathe-plane comparison `threadBite` samples what the passes take of it (the part shrunk by the
 tolerance) along the helix, which counts as a gouge. All threading operations are sampled on one
@@ -85,7 +92,9 @@ None.
 - `LatheHoleTest` "a turned thread longer than its room warns, and cuts a gouge (#390)": an
   outside thread into the shoulder behind it and an inside one past the bore's floor warn at the
   Z where they meet the part and read as a gouge; at a length that fits, neither. A second thread
-  into the same shoulder, in fewer passes, adds nothing to the gouge.
+  into the same shoulder, in fewer passes, adds nothing to the gouge. An inside thread whose nose
+  stops 1 mm short of the floor, and an outside one 0.5 mm short of the shoulder, warn that the
+  insert's flank runs into the part there and read as a gouge (#497).
 
 ## Known limitations
 

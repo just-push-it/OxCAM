@@ -103,10 +103,10 @@ setup's stock with the earlier holes.
   disc wider than the depth of cut is reported, with its Z range and the widest such disc
   (bisection on inward offsets). Nose fillets and a 95° holder's leading-edge wedge on an
   ordinary shoulder stay below that.
-- *Finishing that roughs.* The stock finishing's pass sweeps (stock left less the part grown by
-  the allowance, within the pass's Z range, intersected with its `noseReach`) is reported where
-  it holds a disc wider than 1 mm. An allowance of 0.3 mm and the corners a roughing nose leaves
-  (about 0.6 to 0.8 mm across) stay below it.
+- *Finishing that roughs: removed (#498).* Finishing used to warn where its pass swept stock
+  holding a disc wider than 1 mm ("rough it first"). The maintainer decided finishing should not
+  have this warning; it is gone, not reworded. Roughing still says where it leaves stock thicker
+  than its depth of cut.
 - *Grooving.* Each plunge starts at the clearance above the highest stock under the insert's
   width; the tool moves between a groove's plunges at the clearance above the highest stock
   over the groove, and between grooves at the bar's radius as before.

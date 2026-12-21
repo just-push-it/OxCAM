@@ -164,6 +164,26 @@ TEST_CASE("a lathe setup's WCS origin starts on the spindle axis (issue #392)",
         CHECK(job.setup().originFrom->box == std::array<int, 3>{0, 1, 2});
         CHECK_THROWS_WITH(job.generate(1), ContainsSubstring("WCS origin is off the cylinder"));
     }
+
+    SECTION("a live tool operation is refused off the axis too: it would post at the wrong X") {
+        LatheJob job("shaft.step");
+        ::ocam::test::edit(job.doc).modify("live mill", [&](Project& p) {
+            tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::FlatEndMill, 7);
+            mill.live = true;
+            p.tools.tools.push_back(testing::withPreset(mill));
+            Operation op;
+            op.name = "Contour";
+            op.type = "contour2d";
+            op.toolId = p.tools.tools.back().id;
+            op.presetId = p.tools.tools.back().presets.front().id;
+            op.parameters = Json::object();
+            Setup& s = *p.findSetup(job.setupId);
+            s.operations.push_back(op);
+            s.originFrom->box = {0, 1, 2};
+        });
+        job.putOn("generic-lathe-live", fixedBar(StockKind::Cylinder, 35.0, 130.0));
+        CHECK_THROWS_WITH(job.generate(4), ContainsSubstring("WCS origin is off the cylinder"));
+    }
 }
 
 TEST_CASE("a turning tool's insert values in an operation's formulas (issue #395)",

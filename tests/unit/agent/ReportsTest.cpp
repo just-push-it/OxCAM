@@ -16,9 +16,12 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 using namespace ocam;
 
@@ -114,6 +117,43 @@ TEST_CASE("the CLI's and MCP's post uses your defaults of the post library folde
     CHECK(gcode(library, Json::object()).find("\nN") != std::string::npos);
     // The values given for the call are over yours.
     CHECK(gcode(library, {{"lineNumbers", false}}).find("\nN") == std::string::npos);
+    std::filesystem::remove_all(library);
+}
+
+TEST_CASE("defaults the post refuses are said, naming the file and the option (#486)",
+          "[agent][post]") {
+    const document::Document doc =
+        document::Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
+    const std::filesystem::path library =
+        std::filesystem::temp_directory_path() / "oxcam-agent-refused-defaults-test";
+    std::filesystem::remove_all(library);
+    post::writePostDefaults(library, "haas-classic-mill",
+                            {{"units", "furlongs"},
+                             {"positioningTime", 0},
+                             {"noSuchOption", 1},
+                             {"lineNumbers", true}});
+    agent::PostArgs args;
+    args.post = "haas-classic-mill";
+    args.postLibrary = library;
+    const agent::Report r = agent::projectPost(doc, args);
+    REQUIRE(r.exitCode == agent::kExitOk);
+    // What it takes is used; what it refuses is said, as --option would say it, and left out.
+    CHECK(r.json.at("gcode").get<std::string>().find("\nN") != std::string::npos);
+    const std::string file = agent::utf8(post::postDefaultsFile(library, "haas-classic-mill"));
+    std::vector<std::string> said;
+    for (const Json& w : r.json.at("warnings")) {
+        if (w.get<std::string>().starts_with(file + ": ")) {
+            said.push_back(w.get<std::string>());
+        }
+    }
+    REQUIRE(said.size() == 3);
+    const auto has = [&](std::string_view part) {
+        return std::ranges::any_of(
+            said, [&](const std::string& w) { return w.find(part) != std::string::npos; });
+    };
+    CHECK(has("option 'units' must be one of: mm, inch: the post's own value is used"));
+    CHECK(has("option 'positioningTime' must be at least 0.05: the post's own value is used"));
+    CHECK(has("the post has no option 'noSuchOption': the post's own value is used"));
     std::filesystem::remove_all(library);
 }
 
