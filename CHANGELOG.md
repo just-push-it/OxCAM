@@ -8,32 +8,55 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
-- Live tools on a lathe are refused when the setup's WCS is off the bar's axis (#494), with the
-  message turning gives. The post writes X about the WCS, so a face hole on Ø48 was drilled on
+- **Live tools on a lathe are refused when the setup's WCS is off the bar's axis** (#494), with
+  the message turning gives. The post writes X about the WCS, so a face hole on Ø48 was drilled on
   Ø42 with the WCS 3 mm off. A setup that carries on an earlier setup's stock with its origin
-  off the spindle axis is now told that, not that its Z axis is wrong.
-- A thread whose insert reaches the part with its flank, not its tip, now warns (#497): "the
+  off the spindle axis is now told that, not that its Z axis is wrong
+- **A thread whose insert reaches the part with its flank, not its tip, now warns** (#497): "the
   threading insert's flank runs into the part at Z...". An inside thread stopping 1 mm short of
-  the bore floor still cut into it with the insert's width, with no warning.
-- Lathe finishing no longer warns "rough it first" (#498). Roughing still says what its tool
-  cannot reach.
-- The deepest gouge on a lathe no longer doubles once a live tool has milled the part (#496).
+  the bore floor still cut into it with the insert's width, with no warning
+- **Lathe finishing no longer warns "rough it first"** (#498). Roughing still says what its tool
+  cannot reach
+- **The deepest gouge on a lathe no longer doubles once a live tool has milled the part** (#496).
   The simulated stock lost a thin ring where an inside thread's insert ran past a bore floor,
-  so an ID thread's 0.8 mm runout read as 1.65 mm deep.
-- A reopened project posts a live tool's move round the part as one C move again (#495).
-  Read back from the saved toolpaths, the link came out as about 60 `G0 C` blocks.
-- A 0 in an operation's own speeds and feeds is named as the operation's (#484), not blamed
-  on the cutting preset.
-- A built-in machine or post missing from the install is named with the folder it should be
-  in (#485), instead of being reported as a machine or post that does not exist.
-- A damaged post defaults file is reported (#486). When `<post id>.defaults.json` cannot
+  so an ID thread's 0.8 mm runout read as 1.65 mm deep
+- **A reopened project posts a live tool's move round the part as one C move again** (#495).
+  Read back from the saved toolpaths, the link came out as about 60 `G0 C` blocks
+- **A 0 in an operation's own speeds and feeds is named as the operation's** (#484), not blamed
+  on the cutting preset
+- **A built-in machine or post missing from the install is named with the folder it should be
+  in** (#485), instead of being reported as a machine or post that does not exist
+- **A damaged post defaults file is reported** (#486). When `<post id>.defaults.json` cannot
   be read, posting says so, naming the file: the post uses its own defaults until you save
-  yours again.
-- `--verify` takes a program from a post that writes arcs as straight lines (#487), where
-  each line ends on the arc; lines off it still fail.
-- `oxcam-cli backplot` reads past macro lines (#488): `#` variables, bracketed expressions
+  yours again
+- **`--verify` takes a program from a post that writes arcs as straight lines** (#487), where
+  each line ends on the arc; lines off it still fail
+- **`oxcam-cli backplot` reads past macro lines** (#488): `#` variables, bracketed expressions
   and IF, WHILE, GOTO, DO and END. The moves around them are drawn, and a warning says how many
-  lines were skipped.
+  lines were skipped
+
+## 0.5.1
+
+A release of the 0.5.0 programs with their downloads fixed.
+
+### Fixes
+
+- **The Windows download starts on a PC without the Visual C++ Redistributable** (#472). The
+  0.5.0 zip left out Microsoft's C++ runtime DLLs, so on a PC that had never installed the
+  redistributable OxCAM stopped at once with "MSVCP140.dll was not found". The DLLs are now in
+  `bin` next to the programs
+- **Counted texts read as plain English again** (#471). The 0.5.0 programs were built without
+  their translations, so the interface showed the raw texts: the post window said "532 line(s)."
+  and the same went for tools, warnings, edges and the other counts. It says "532 lines." again
+- **The Linux download is 63 MB instead of 386 MB** (#470). The programs carried their debug
+  information, which made them 1.1 GB unpacked. It is left out now; a crash's backtrace still
+  names the functions
+- **The Linux install steps list every package OxCAM needs** (#468, #469). With only the two
+  packages the docs named, `oxcam-gui` stopped with "cannot open shared object file" for
+  `libxcb-cursor.so.0` and others. The README, Getting started and Troubleshooting give the whole
+  `apt install` line, and say the Linux download needs glibc 2.38 or newer (Ubuntu 24.04, Debian
+  13 or newer)
+- **The user docs match the 0.5.0 app** (#467)
 
 ## 0.5.0
 
