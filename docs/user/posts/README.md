@@ -151,14 +151,14 @@ where you set and save your defaults for it ([Post options](#post-options)).
 
 | Button | What it does |
 |---|---|
-| **Copy to My Posts** (on a built-in or project post), **Duplicate** (on one of yours) | Asks for a name and an id (`haas-classic-mill-copy` unless you give another) and writes `<id>.js` to My posts. Only the `id` and `name` lines of the manifest change. This is how you customize a built-in post. |
-| **Rename** (My posts) | Changes the post's name and id in its manifest, and its file to `<id>.js`. When machines in your library use the old id as their default post, OxCAM offers to change them to the new one, or says which ones still name the old id. Your defaults for the post are copied to the new id; the old id keeps them for projects that use it. |
-| **Delete** (My posts) | Asks, naming the machines that use the post, then moves the file to the system's trash or recycle bin. Where there is no trash for it, OxCAM asks before deleting it for good. Projects that carry a copy keep it and post the same. |
-| **New Post** | Asks for a name, an id and whether the post is for a mill or a lathe, and writes a post that extends the Fanuc-style base (`FanucMill` or `FanucLathe` of `oxcam:fanuc`) and changes nothing yet. Change what your control does differently ([writing posts](writing-posts.md), [the Fanuc base](fanuc-base.md)). |
-| **Import** | Copies `.js` files into My posts once they load. A file whose id is taken (by a built-in post or one of yours) comes in as `<id>-copy`. |
-| **Export** | Saves a copy of the selected post elsewhere. |
+| **Copy to My Posts...** (on a built-in or project post), **Duplicate...** (on one of yours) | Asks for a name and an id (`haas-classic-mill-copy` unless you give another) and writes `<id>.js` to My posts. Only the `id` and `name` lines of the manifest change. This is how you customize a built-in post. |
+| **Rename...** (My posts) | Changes the post's name and id in its manifest, and its file to `<id>.js`. When machines in your library use the old id as their default post, OxCAM offers to change them to the new one, or says which ones still name the old id. Your defaults for the post are copied to the new id; the old id keeps them for projects that use it. |
+| **Delete...** (My posts) | Asks, naming the machines that use the post, then moves the file to the system's trash or recycle bin. Where there is no trash for it, OxCAM asks before deleting it for good. Projects that carry a copy keep it and post the same. |
+| **New Post...** | Asks for a name, an id and whether the post is for a mill or a lathe, and writes a post that extends the Fanuc-style base (`FanucMill` or `FanucLathe` of `oxcam:fanuc`) and changes nothing yet. Change what your control does differently ([writing posts](writing-posts.md), [the Fanuc base](fanuc-base.md)). |
+| **Import...** | Copies `.js` files into My posts once they load. A file whose id is taken (by a built-in post or one of yours) comes in as `<id>-copy`. |
+| **Export...** | Saves a copy of the selected post elsewhere. |
 | **Open Folder** | Shows My posts' folder in the file manager. |
-| **Edit** | Opens the post in OxCAM's post editor (below). |
+| **Edit...** | Opens the post in OxCAM's post editor (below). |
 | **Open in External Editor** | Opens the file in the program set in **Preferences > General > Post editor** (for example `code --wait`; the file is added last). With none set, it uses Notepad on Windows and the default text editor on macOS; on Linux, set one. OxCAM never uses the application that `.js` files open with: on Windows that is the script host, which would run the post. |
 
 The post editor has line numbers, JavaScript colours, find (Ctrl+F, F3) and replace (Ctrl+H), and
@@ -171,7 +171,7 @@ OxCAM watches My posts' folder. A file changed, added or removed outside OxCAM s
 at once, and an open post editor offers to reload it.
 
 For a post in the **In this project** group, the details say whether it is the same as the post
-with its id in My posts. When it differs, **Update from Library** replaces the project's copy
+with its id in My posts. When it differs, **Update from library...** replaces the project's copy
 with yours, as one step that Undo takes back. The programs posted with it may change, so post the
 setups that use it again and check them. A project post that My posts lacks can be put there with
 **Save to My Posts**.
@@ -179,7 +179,7 @@ setups that use it again and check them. A project post that My posts lacks can 
 Each post of My posts needs an id of its own, and built-in post ids are reserved. Copies, new
 posts, renames and imports get ids no other post has. A file made outside OxCAM with a built-in
 post's id is not loaded, and the built-in post is used. The list shows it marked "not loaded: a
-built-in post's id", and **Rename** gives it an id of its own. To change a built-in post, copy
+built-in post's id", and **Rename...** gives it an id of its own. To change a built-in post, copy
 it.
 
 ## Running a post
@@ -199,6 +199,7 @@ oxcam-cli project post part.ocam --setup "Setup 1" -o part.nc --verify
 |---|---|
 | `--post <id or file.js>` | Posts with another post than the setup's. |
 | `--option name=value` | Sets a program option over the setup's own value. Repeatable. `true`, `false` and numbers are read as such; anything else is text. |
+| `--operation <name or id>`, `--folder <name or id>` | Posts only these operations, or the operations of these folders, as **Post Selected** does. Repeatable. |
 | `--ir program.json` | Also writes the NC program the post receives. |
 | `--verify` | Reads the program back ([below](#checking-the-output)), within `--tolerance` mm (default 0.0015, or 0.00381 for an inch program). |
 

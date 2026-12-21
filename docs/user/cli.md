@@ -192,8 +192,9 @@ oxcam-cli query <file> <query> [<args>]
 ```
 
 Run a query on a project and print its answer as JSON. The project is not changed. The queries
-are `project.get`, `project.check`, `variable.list`, `sketch.get`, `setup.get`, `operation.get`,
-`model.faces`, `model.edges` and `model.holes`. `<args>` is the query's arguments as a JSON object.
+are `project.get`, `project.check`, `variable.list`, `sketch.get`, `inspection.get`, `setup.get`,
+`operation.get`, `model.faces`, `model.edges` and `model.holes`. `<args>` is the query's
+arguments as a JSON object.
 
 ## edit
 

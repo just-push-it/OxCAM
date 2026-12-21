@@ -19,7 +19,7 @@ has its window in the **Libraries** menu.
 The folders are in OxCAM's data folder:
 [Where OxCAM keeps its files](project-files.md#where-oxcam-keeps-its-files). The machine and
 workholding libraries show their folder's path under the list, and **Open Folder** in
-**Libraries > Posts** opens the posts folder in the file manager.
+**Libraries > Posts** and **Libraries > Setup Sheets** opens that folder in the file manager.
 
 Tool libraries work differently from the others. OxCAM keeps a list of library files, and a file
 you import stays where it is, for example on a shared drive. Only a library made with
@@ -61,7 +61,7 @@ Where the library's version has changed since, the project offers to take it:
 
 | Copy | Where the update is offered |
 |---|---|
-| Post | **Update from library** under **Post** on the setup's page, and **Update from Library...** in **Libraries > Posts** |
-| Snippet | **Update From Library** on the G-code insert's page |
+| Post | **Update from library** under **Post** on the setup's page, and **Update from library...** in **Libraries > Posts** |
+| Snippet | **Update from library** on the G-code insert's page |
 | Machine | **Update** beside the machine on the setup's page ([Setups](setups.md)) |
-| Workholding | **Update from library** on the setup's page ([Stock and workholding](stock-and-workholding.md)) |
+| Workholding | **Update from library** in the setup's workholding window, under **Copied into this project** ([Stock and workholding](stock-and-workholding.md)) |

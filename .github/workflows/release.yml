@@ -66,6 +66,26 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install ninja autoconf autoconf-archive automake libtool
 
+      # Qt's lrelease compiles translations/*.ts into the programs. vcpkg's Qt has no Linguist
+      # tools, so they come from PySide6 (docs/translations.md), in a venv of their own that the
+      # port builds don't see. Without them the programs show untranslated texts such as
+      # "532 line(s)." (0.5.0 shipped like that).
+      - name: Install Qt's translation tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then py=python; else py=python3; fi
+          "$py" -m venv "$RUNNER_TEMP/qt-tools"
+          venv="$RUNNER_TEMP/qt-tools/bin/python"
+          [ -x "$venv" ] || venv="$RUNNER_TEMP/qt-tools/Scripts/python.exe"
+          "$venv" -m pip install --disable-pip-version-check PySide6-Essentials==6.12.1
+          tools=$("$venv" -c "
+          import os, PySide6
+          root = os.path.dirname(PySide6.__file__)
+          print(next(d for d, _, f in os.walk(root) if 'lrelease' in f or 'lrelease.exe' in f).replace(os.sep, '/'))
+          ")
+          echo "OCAM_QT_TOOLS_DIR=$tools" >> "$GITHUB_ENV"
+
       - name: Set up MSVC environment
         if: runner.os == 'Windows'
         shell: pwsh
@@ -117,7 +137,11 @@ jobs:
             # RelWithDebInfo uses /Zi. Parallel cl writes one PDB and fails with C1041.
             extra="$extra -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded"
           fi
-          cmake --preset "${{ matrix.preset }}" $extra
+          cmake --preset "${{ matrix.preset }}" $extra "-DOCAM_QT_TOOLS_DIR=$OCAM_QT_TOOLS_DIR"
+          if grep -q '^OCAM_LRELEASE:FILEPATH=.*NOTFOUND' "build/${{ matrix.preset }}/CMakeCache.txt"; then
+            echo "Qt's lrelease was not found in $OCAM_QT_TOOLS_DIR: the release would have no translations." >&2
+            exit 1
+          fi
 
       - name: Package
         shell: bash

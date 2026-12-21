@@ -178,7 +178,7 @@ int checkInserts(MainWindow& window) {
         settle();
         const document::Snippet* inProject = d.project().findSnippet("probe-check");
         expect(inProject && inProject->text == changed.text,
-               "Update From Library puts it in the project");
+               "Update from library puts it in the project");
         output = panel->findChild<QPlainTextEdit*>(QStringLiteral("insertOutput"));
         expect(output && output->toPlainText() == QStringLiteral("(CHECK THE SLOT AGAIN)\nM01"),
                "the output follows, with the insert's value");

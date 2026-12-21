@@ -109,7 +109,8 @@ double threadMillPitch(const ThreadMillParams& p, const tooling::Tool& tool) {
         if (p.multiForm) {
             throw Error(ErrorCode::InvalidArgument,
                         "the thread mill is a single-point one: it goes around once for each "
-                        "pitch. Set the operation's Tool to Single point");
+                        "pitch. Set the operation's Tool form to Single point: one turn per "
+                        "pitch");
         }
         if (p.pitch <= 0.0) {
             throw Error(ErrorCode::InvalidArgument,

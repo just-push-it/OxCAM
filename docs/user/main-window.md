@@ -44,6 +44,7 @@ The tree has two columns, **Item** and **Details**. It lists everything in the p
 | **Models** | The STEP models. The **Details** column says which setups use a model as their stock or fixture. |
 | **Tools** | The project's tools, by tool number then name (`T3  10 mm 3FL`), with the diameter, corner radius and flute count beside them. |
 | **Setups** | Each setup with its work offset, and its operations in program order, in their folders. An operation's **Details** column shows its tool number; a G-code insert shows what it puts into the program. |
+| **Inspection** | The part's inspection plan and the parts recorded against it. See [Inspections](inspections.md). |
 | **Sketches** | Boundary sketches, once the project has one, with the operations that use them. |
 
 Click an item to show its page in the **Properties** panel.
@@ -67,6 +68,8 @@ The icon in front of an operation says where its toolpath is:
 | Orange triangle | The toolpath has warnings. |
 | Red circle with a cross | No toolpath: it could not be generated. The operation's page says why. |
 | Grey circle | No toolpath yet. |
+
+A G-code insert shows its own icon, a page with lines, unless it has warnings or an error.
 
 A struck-out name is an operation that is turned off. A folder is struck out when all its
 operations are.
@@ -171,13 +174,14 @@ The panel shows the page of the item selected in the tree:
 
 | Selected | The page |
 | --- | --- |
-| The project | Its **Name**, **Display unit** (**Millimetres** or **Inches**), **Notes** (click **Save notes** to keep them), the **Variables** table (see [Formulas and variables](formulas.md)) and **Check**, which says **No problems found.** or names the first problem. |
+| The project | Its **Name**, the **Part**, **Material** and **Programmer** that the [setup sheet](setup-sheets/README.md) shows, the **Display unit** (**Millimetres** or **Inches**), **Notes** (click **Save notes** to keep them), the **Variables** table (see [Formulas and variables](formulas.md)) and **Check**, which says **No problems found.** or names the first problem. |
 | A model | Its **Name**, the file it was **Imported from**, and its **Geometry**: size, volume, number of faces, the holes along Z, and the setups it is the stock or a fixture of. The **Position** and **Turn and align** sections move it in the project; see [The model's page](project-files.md#the-models-page). |
-| A tool | Read-only: its name, type, diameter, flute length, flutes and number of presets. **Edit project tools...** opens the [tool library](tool-library.md). |
+| A tool | Read-only: its name, type, diameter, flute length, flutes and number of presets. **Edit project tools…** opens the [tool library](tool-library.md). |
 | A setup | See [Setups](setups.md). |
 | An operation | Its tabs (**Cutting**, **Geometry**, **Heights**, **Settings**, and **Orientation** on operations that have it). See [Operations](operations.md). When the toolpath has warnings or could not be generated, a box on the page says so; **No toolpath** heads the reason it could not be generated. |
 | A folder | Its setup and operations, and the **Pattern** for a pattern folder. See [Pattern folders](setups.md#pattern-folders). |
 | A sketch | Its **Name**, **Plane**, **Constraints** and **Profiles**, and **Edit Sketch**. See [The sketch editor](#the-sketch-editor). |
+| The **Inspection** item | The **Plan** and **Parts** tabs. See [Inspections](inspections.md). |
 
 With several operations selected the panel lists them. Select one to edit it.
 
@@ -539,7 +543,7 @@ same key, say ++t++, and it toggles the toolpaths on and off.
 
 | Tab | What it sets |
 | --- | --- |
-| **General** | The default units and tool library, the language, the theme, how the 3D view orbits and whether it turns to the selected toolpath, the start hub and update check at startup, AI agents, and the post editor. |
+| **General** | The default units and tool library, the language, the theme, how the 3D view orbits, the start hub and update check at startup, AI agents, and the post editor. |
 | **Keyboard Shortcuts** | The key of every command. |
 | **Toolbar** | The commands in the toolbar's **Pinned** section. |
 | **Operation Defaults** | The values new operations of each type start with. |

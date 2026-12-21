@@ -20,8 +20,8 @@ ChamferGeometry chamferGeometry(const tooling::Tool& tool, double width, double 
                          t == ToolType::CenterDrill;
     if (!pointed || tool.mill.tipAngle <= 0.0 || tool.mill.tipAngle >= kPi) {
         throw Error(ErrorCode::InvalidArgument,
-                    "chamfering needs a pointed tool (chamfer mill, engraver or spot drill) with a "
-                    "point angle");
+                    "chamfering needs a pointed tool (chamfer mill, engraver, spot drill, centre "
+                    "drill or drill) with a point angle");
     }
     // 0: the flank on the picked edge at the tip offset, for a chamfer the model has (#477).
     if (width < 0.0) {

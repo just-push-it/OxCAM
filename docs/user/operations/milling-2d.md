@@ -47,6 +47,11 @@ Clears the material inside the selected floor faces, level by level, with offset
 the inside out that keep the tool's load even. Select the pocket's floor on the Geometry tab.
 Top defaults to the top of the stock, Bottom to the floor you selected.
 
+The selected floor faces must lie at one height. A floor that faces away from the tool (a face
+looking down, or a 4th-axis Tool orientation of the wrong sign) is refused, and the message
+gives the Tool orientation that faces it, such as *use Tilt 180°*. Plunge roughing refuses it
+the same way.
+
 | Parameter | Default | What it does |
 |---|---|---|
 | **Radial stock to leave** | 0 | Left on the walls for a finish pass. |
@@ -109,7 +114,8 @@ part** with a -0.5 mm offset to cut through, and four 5 mm × 1.5 mm tabs; break
 deburr by hand.
 
 Tabs go on closed outlines only: an open contour gets none, with a warning. Tabs as high as
-the contour's top leave nothing cut where they are, and a warning says so.
+the contour's top leave nothing cut where they are, and tabs that cover a whole outline leave it
+uncut below their top: a warning says so in both cases.
 
 With **In control (G41/G42)**, the setup's post writes the compensation; set the tool's wear
 in the control's offset page before the first cut.
@@ -132,8 +138,9 @@ on its side away from the part unless you reverse it. Open contours work as on a
 | **Smoothing (arcs)** | On | Arcs and long lines within the **Smoothing tolerance** (0.005). |
 
 The depth comes from the width and the tool's angle: a chamfer has no Top or Bottom height.
-Edges at different heights are cut highest first. A chamfer wider than the tool's cone can cut
-is refused, with the sizes in the message.
+On the Heights tab, **Entry gap** (1 mm) is how far above the material the tool starts to feed
+down on to the cut. Edges at different heights are cut highest first. A chamfer wider than the
+tool's cone can cut is refused, with the sizes in the message.
 
 A 0.5 mm × 45° break on 6061 with a 90° 6 mm chamfer mill: width 0.5, tip 0.5 mm below the
 edge. On a thin top skin, lower the tip offset so the point does not reach the floor below.
@@ -228,7 +235,7 @@ thread runs from each hole's top down to the Bottom height (by default each hole
 | **Thread depth (radial)** | 0 | Depth of the thread form. 0: 0.5413 × pitch internal, 0.6134 × pitch external. |
 | **Hand** | Right hand | Right- or left-hand thread. |
 | **Direction** | Climb | With the hand, sets which way the tool goes around and whether it climbs up or down. |
-| **Tool form** | Single point | **Single point**: one turn per pitch over the thread's length. **Multi-form**: one turn for the whole length. |
+| **Tool form** | Single point: one turn per pitch | **Single point: one turn per pitch**: a turn for each pitch over the thread's length. **Multi-form: one turn for the whole length**: a multi-form mill cuts every thread at once. A single-point thread mill refuses Multi-form. |
 | **Radial passes** | 1 | Equal steps into the thread depth, the last at full depth. |
 | **Spring pass** | Off | Repeats the last pass at full depth. |
 | **Lead radius** | 0.5 × D | External only: the arc on to the thread from outside the major diameter. Must be larger than the thread depth. |

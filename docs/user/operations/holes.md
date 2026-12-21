@@ -23,11 +23,21 @@ reaches along its axis in this setup. Each one goes into the list, to keep or re
 the same Z level** narrows that to the holes whose top is at exactly the same Z as the one you
 picked. For an external thread the first checkbox reads **Select all bosses of the same size**.
 
+A hole's wall must go at least half way round. The rounded corners of a pocket are not holes, so
+**Select all holes of the same size** leaves them out; a half hole at a part's edge still counts.
+A corner you pick yourself in Drilling, Tapping, Bore or Thread milling is machined at its axis as
+a blind hole whose bottom is the pocket's floor.
+
 A hole counts when the tool can go into it along its axis from above. To drill the holes in a
 side face of a part on a 4th axis, turn the operation's tool axis to that face on the
 [Orientation](../operations.md#orientation) tab with **Z ⟂ face**. A selected face that is not
 part of such a hole gives the warning *none of the selected faces belongs to a hole drillable
 along the tool axis*.
+
+With **Collisions** at **Avoid / trim** (Heights tab), a hole deeper than the tool reaches
+before its shank or holder would touch the part is left out without a warning, and the others
+are machined. When no hole is left, generation refuses, for example *Avoid / trim left nothing
+to cut: the shank would touch the part*.
 
 OxCAM orders the holes to keep the travel short. Between holes at different heights
 it goes up to the clearance height; between holes at the same height it stays at the R plane.
@@ -68,7 +78,7 @@ feed into the hole, feed per revolution × spindle speed. Change either.
 
 | Cycle | What the tool does |
 |---|---|
-| **Automatic** (default) | A tap taps, a reamer or boring bar bores (feed out), any other tool drills. A drill pecks with full retracts in a hole deeper than 3 × its diameter, and drills with a dwell when **Dwell** is set. |
+| **Automatic** (default) | A tap taps, a reamer or boring bar bores (feed out), any other tool drills. A drill pecks with full retracts in a hole deeper than 3 × its diameter. With a **Dwell** set it drills with the dwell instead, and does not peck, however deep the hole. |
 | **Drill (rapid out)** | Feeds to the bottom, rapids out. |
 | **Drill with dwell (rapid out)** | Feeds to the bottom, pauses for the **Dwell**, rapids out. Spot faces and flat bottoms. |
 | **Chip break (partial retract)** | Pecks, backing off a little after each to break the chip. |
@@ -110,8 +120,8 @@ without a thread pitch is refused: *tapping needs the tap's thread pitch*.
     bore wall on the way out. Orient the spindle by hand and look at the edge before the first
     hole.
 
-For a 6.8 mm hole 20 mm deep in 6061 with a carbide drill: **Automatic** pecks it (20 > 3 ×
-6.8), **Depth** at Full diameter so the hole is 6.8 mm all the way down, 1 mm breakthrough if it
+For a 6.8 mm hole 25 mm deep in 6061 with a carbide drill: **Automatic** pecks it (25 > 3 ×
+6.8 = 20.4), **Depth** at Full diameter so the hole is 6.8 mm all the way down, 1 mm breakthrough if it
 goes through. In steel with a long drill, **Chip break** with a 3 mm peck and a 15 mm
 cumulative depth clears the chips every few pecks.
 
@@ -127,8 +137,8 @@ left-hand tap (its setting in the tool library) taps with the spindle reversed.
 
 | Parameter | Default | What it does |
 |---|---|---|
-| **Cycle** | Rigid tap | **Rigid**: feeds to the Bottom height and reverses out. **Peck**: a peck depth at a time from the R plane, reversing out to the R plane after each. |
-| **Peck depth** | 1 × tool diameter | With **Peck**. |
+| **Cycle** | Rigid tap | **Rigid tap**: feeds to the Bottom height and reverses out. **Peck tap**: a peck depth at a time from the R plane, reversing out to the R plane after each. |
+| **Peck depth** | 1 × tool diameter | With **Peck tap**. |
 | **Breakthrough** | 0 | On the Heights tab: extra depth past the bottom of through holes. |
 
 The tap stops at a hole's bottom. Peck tapping needs a post that has the cycle: OxCAM refuses
@@ -184,13 +194,16 @@ R plane, pecks and dwell.
 
 ## Drilling on a lathe
 
-On a lathe, the **Turning** submenu ends with **Drilling**, **Tapping** and **Bore**. With a
+On a lathe, the **Turning** submenu ends with **Bore**, **Drilling** and **Tapping**. With a
 tool that does not turn, they work on the spindle axis, with the part turning: nothing to select
 on the Geometry tab. Drilling takes a drill, spot drill or centre drill; Tapping a tap; Bore a
 reamer or a boring bar. The hole starts at the part's front; with the Bottom at **Each hole's
 bottom** it goes as deep as the part's bore on the axis, or to a Bottom height from the front.
 On the spindle axis, Drilling refuses the tap cycles (use Tapping). Fine boring is refused on
-a lathe, live tool or not, and **Boring (stop + rapid out)** is refused with a live tool.
+a lathe, live tool or not, and **Boring (stop + rapid out)** is refused with a live tool. The
+holes on the spindle axis keep clear of the chuck, the machine's own included: a hole that
+would bring the tool within the setup's fixture clearance of it is refused, and the message
+names it. With **Collisions** at **Disabled** the chuck is not checked.
 
 With **Live tool** set on the tool in the tool library, the same operations drill off-centre
 holes in the face or the side with the spindle stopped, the holes selected as on a mill. See

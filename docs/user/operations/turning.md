@@ -20,7 +20,8 @@ Under a separator the same menu has **Drilling**, **Tapping** and **Bore**: the 
 which a lathe runs on the spindle axis (see [Holes on a lathe](#holes-on-a-lathe)).
 
 The turning operations take no geometry: they work from the part's turned profile and the stock
-the earlier operations left. A typical job on a Ø50 mm 6061 bar, on an XZ+C lathe:
+the earlier operations left. A part that is not round, with flats, lugs or a hex, is turned to the
+outline it sweeps as it turns, so nothing that stands out is turned away. A typical job on a Ø50 mm 6061 bar, on an XZ+C lathe:
 
 1. **Face** with a CNMG 80° insert, 0.8 mm nose.
 2. **Rough** with the same insert, **Stock to leave** 0.3 mm.
@@ -83,7 +84,12 @@ How the spindle turns is set on the **Cutting** tab, under the cutting speed:
 With constant surface speed the spindle starts at the cutting speed on the stock's diameter: 200
 m/min on a Ø50 mm bar is 1273 rpm. With it off, the **Cutting speed** field shows what the spindle
 speed gives at the stock's diameter (a thread's major diameter for **Thread**), and typing a
-cutting speed there sets the spindle speed to the whole rpm it comes to.
+cutting speed there sets the spindle speed to the whole rpm it comes to. Only the spindle speed is
+saved, and the program turns at exactly that (G97).
+
+A project from an earlier version opens with each such operation's **Spindle speed** set to the
+speed it turned at before (the cutting speed on the stock's diameter, at most the spindle limit),
+and a note naming the operation and the rpm. Check it.
 
 A spindle limit or spindle speed above the machine's **Spindle max** (**Sub-spindle highest
 speed** for a setup on the sub-spindle) refuses to generate. OxCAM does not lower it to the
@@ -133,6 +139,9 @@ Roughing leaves the stock its tool cannot reach from the front, such as stock be
 that the insert's trailing edge would meet, or a corner its leading edge stops short of.
 Where that stock is thicker than **Depth of cut**, generation warns and gives the Z range and the
 thickness. Rough it with another tool or another operation before finishing.
+
+The profile pass leaves the stock the way a finish pass does ([Finish](#finish)): out of a bore
+along Z, and outside up the face of the stock behind it before the rapid.
 
 ![A shaft part way through rough turning, in the simulation](../images/simulation-lathe.png){ width="420" }
 
@@ -288,10 +297,16 @@ clamp in the jaws while they are bored. See
 
 ## The chuck
 
-Outside passes stop clear of the chuck and the jaws, by the setup's fixture clearance. When the
-part reaches behind that, the passes stop short and generation warns: the part behind is not
-turned. A move that would still reach the chuck refuses the toolpath. Grip the bar shorter, or
+Outside passes stop clear of the chuck and the jaws, by the setup's fixture clearance. A setup
+with no workholding of its own holds the part in the machine's chuck, and generation keeps clear
+of that chuck, where the simulation shows it. When the part reaches behind that, the passes stop
+short and generation warns: the part behind is not turned. A move that would still reach the chuck
+refuses the toolpath, and the message names it and gives the place. Grip the bar shorter, or
 limit the operation with **Past back end** or a **Z range**.
+
+A hole drilled on the spindle axis that reaches the chuck is refused the same way, unless
+**Collisions** is **Disabled**: set its **Bottom** height to stop short. Live-tool milling keeps
+clear of the chuck by its **Collisions** setting.
 
 ## Holes on a lathe
 
@@ -334,7 +349,12 @@ with a live tool (see also [2D milling](milling-2d.md)):
 
 On an XZ+C lathe with no Y axis, a pocket on the face goes by polar interpolation, and a keyway
 along the part at Y 0 goes with **Y axis: C held still** and a tool orientation across the part.
-A live tool does not use the control's cutter compensation: set **Compensation** to the computer's.
+A live tool does not use the control's cutter compensation: set **Compensation** to **In computer**.
+
+Between holes on the face, the tool goes round with the part as C turns, the short way, as the
+control does: from C350 to C10 it turns 20° across C0. On a machine whose C axis is not
+**Continuous** (machine library), a toolpath that takes C past its limits is refused, with the
+move and the angle it reaches.
 
 Wrapped pockets and contours around the part with the C axis are on
 [Multi-axis and rotary work](multi-axis.md).

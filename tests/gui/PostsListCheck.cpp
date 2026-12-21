@@ -168,7 +168,7 @@ int checkPostsList(MainWindow& window, const QString& directory) {
         QStringLiteral("the machine kind narrows it: %1").arg(lathes.join(QStringLiteral(", "))));
     kind->setCurrentIndex(0);
 
-    // My posts' file changes outside OxCAM: the copy differs; Update from Library, Undo.
+    // My posts' file changes outside OxCAM: the copy differs; Update from library, Undo.
     const std::string changed = post::withIdAndName(shop, "shop-mill", "Shop mill, version 2");
     writeText(folder / "shop-mill.js", changed);
     const bool followed = waitFor([&] {
@@ -178,13 +178,13 @@ int checkPostsList(MainWindow& window, const QString& directory) {
     check.expect(followed, QStringLiteral("the list follows a file changed outside OxCAM"));
     check.expect(probe.select(QStringLiteral("In this project"), "shop-mill") &&
                      probe.details().contains(QStringLiteral("Differs")) && probe.updateOffered(),
-                 QStringLiteral("the project's copy differs; Update from Library is offered"));
+                 QStringLiteral("the project's copy differs; Update from library is offered"));
     QString why;
     check.expect(probe.updateSelectedFromLibrary(&why) &&
                      projectSource(window, "project-shop.js") == changed &&
                      MainWindowProbe(window).document()->project().posts.front().file ==
                          "project-shop.js",
-                 QStringLiteral("Update from Library replaces the copy where it is %1").arg(why));
+                 QStringLiteral("Update from library replaces the copy where it is %1").arg(why));
     MainWindowProbe(window).undo();
     check.expect(projectSource(window, "project-shop.js") == shop,
                  QStringLiteral("one Undo puts the old copy back"));

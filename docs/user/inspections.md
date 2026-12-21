@@ -72,7 +72,7 @@ in the list, such as **±** for a zone that is not centred on the nominal.
 ## Recording parts
 
 The **Parts** tab lists the parts recorded, with their part number, date, inspector and result.
-**Record Part…** opens a dialog for the next part:
+**Record Part…**, greyed out while the plan is empty, opens a dialog for the next part:
 
 - **Part**: the part or serial number.
 - **Date**: today for a new part.

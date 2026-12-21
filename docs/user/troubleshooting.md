@@ -42,6 +42,7 @@ names the value and where to set it:
 | "the toolpath plunges but the plunge feed ... is 0" | The plunge feed. |
 | "the toolpath ramps in but the ramp feed ... is 0" | The ramp feed. |
 | "the toolpath leads on or off the cut but the lead feed ... is 0" | The lead feed. |
+| "the toolpath links from one cut to the next at depth but the link feed ... is 0" | 3D roughing's link feed. Projects and tool libraries from before 0.5.0 have 0 there. |
 | "the spindle speed of T3 is 0: set the cutting preset's cutting speed" | The spindle speed. |
 | "the cutting speed of the cutting preset 'Alu roughing' of T3 is 0: set it in the preset or in the operation's speeds and feeds" | The cutting speed (the preset's or the operation's). |
 | "the cutting preset 'Alu roughing' of T3 has no feed per tooth" | The preset's feed per tooth (per revolution on a turning tool). |
@@ -77,6 +78,19 @@ See [The sketch editor](main-window.md#the-sketch-editor).
 "choose the sketch whose closed profiles are the machining boundary" means the operation's
 boundary is set to a sketch and none is chosen. "the operation's boundary sketch is no longer in
 the project" means the sketch was deleted: choose another on the **Geometry** tab.
+
+### "Avoid / trim left nothing to cut: the shank would touch the part"
+
+With **Collisions** at **Avoid / trim**, the operation leaves out what the tool cannot reach
+without its shank or holder touching the part or the workholding. Here that was everything, so
+there is no toolpath. Use a tool with longer flutes or a longer stick-out, or a slimmer holder.
+
+### "the selected floor faces away from the tool"
+
+The pocket's floor looks away from the tool, so it would be cut from the other side, through
+the part. When the operation has a **Tool orientation**, the message names the one that faces
+the floor: "... at Tool orientation Tilt 0°: use Tilt 180°". Otherwise it says to machine it
+from the other side, with Tool orientation Tilt 180° or another setup.
 
 ### "the bottom height is above the top height"
 
@@ -176,6 +190,10 @@ says where to change it: "lower it in the cutting preset or the operation's spee
 raise the spindle max in the machine library". The same goes for "spindle speed ... is below the
 machine's spindle min", "... feed ... mm/min is above the machine's max feed" and "live tool
 speed ... is above the machine's live tool max".
+
+A turning operation's **Spindle speed** or **Spindle limit** above the machine's **Spindle max**
+is refused earlier, when the toolpath is generated: "operation 'Rough turn' has a Spindle limit
+of 4000 rpm, but the spindle of machine 'Lathe' turns at most 3000 rpm".
 
 ### "the post 'My VMC' is not for mill4_a machines"
 
@@ -278,7 +296,17 @@ simulation to edit it**. Close the simulation panel.
 
 ## OxCAM does not start on Linux
 
-The system says something like "error while loading shared libraries: libGL.so.1: cannot open
-shared object file". OxCAM needs OpenGL and X11 (`libGL.so.1` and `libX11.so.6`). On Debian
-and Ubuntu install the `libgl1` and `libx11-6` packages. `oxcam-cli` needs them as well. On a
-server with no display, run `oxcam-cli render` under `xvfb-run`.
+The system says something like "error while loading shared libraries: libxcb-cursor.so.0: cannot
+open shared object file". OxCAM needs fonts, OpenGL and the X11 libraries. On Debian and Ubuntu
+install them with:
+
+```bash
+sudo apt install libgl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+    libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinput0 fontconfig
+```
+
+`oxcam-cli` needs `libgl1` as well. On a server with no display, run `oxcam-cli render` under
+`xvfb-run`.
+
+"version `GLIBC_2.38' not found" means the system is older than the build: OxCAM's Linux
+download needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13 or newer).

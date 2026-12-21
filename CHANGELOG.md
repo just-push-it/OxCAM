@@ -6,6 +6,63 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Toolpath Changes
+
+- **3D flat area finishing refuses a tool without a flat bottom** (#464). With a ball end mill
+  it gave an empty toolpath and a warning, so the operation looked generated and posted nothing.
+  It now refuses, as pencil finishing does with a wrong tool, and the message asks for a flat or
+  bull-nose end mill
+
+### Fixes
+
+- **A machine with a sub-spindle can be saved** (#461). A copy of the built-in sub-spindle lathe,
+  or any machine with a Z2, C2, T or W axis, kept Save to library greyed with "Axis names are X,
+  Y, Z, A, B or C." The Machine Library now takes every axis name its Axes table offers. A C2
+  or T axis's limits are in degrees in the Axes table, as A, B and C's are: in inches they were
+  converted as lengths
+- **3D roughing with Pass along walls off no longer takes minutes to generate** (#489). On a
+  pocket with two posts it took about 2 minutes, twelve times as long as with the pass on, though
+  it cuts less. It now takes about 15 s, and the toolpath is the same. The time went into the
+  thin film each level leaves on the walls without the pass: the levels under it keep clear of
+  it, and its outline was crowded with points a few thousandths of a millimetre apart
+
+### UX Improvements
+
+- **Cutting Presets warn of a 0 Link feed** (#462). A preset from a 0.4.0 tool library has 0
+  there, and now gets the red line the other feeds get. The Link feed has a tooltip, and a
+  preset's tooltip on the tool's page lists its link feed
+- **Tooltips and messages name what is on screen** (#465). 3D roughing's Direction explains Both,
+  and Drilling's Cycle says that with a Dwell a drill does not peck. The Preferences tooltips
+  name the Colours tab and the project's page. The thread mill refusal names Tool form, the lathe
+  refusals name Tapping, the chamfer refusal lists every pointed tool, and the probing messages
+  use the field labels. The Workholding Library, Copy, Paste, fixture, Clearance, holder search
+  and Live tool tooltips say all they do, and the AI agents' query tool lists every query
+- **Small wording fixes** (#466). Update from library is spelled one way everywhere. A recorded
+  part opens in Edit Part
+
+## 0.5.1
+
+A release of the 0.5.0 programs with their downloads fixed.
+
+### Fixes
+
+- **The Windows download starts on a PC without the Visual C++ Redistributable** (#472). The
+  0.5.0 zip left out Microsoft's C++ runtime DLLs, so on a PC that had never installed the
+  redistributable OxCAM stopped at once with "MSVCP140.dll was not found". The DLLs are now in
+  `bin` next to the programs
+- **Counted texts read as plain English again** (#471). The 0.5.0 programs were built without
+  their translations, so the interface showed the raw texts: the post window said "532 line(s)."
+  and the same went for tools, warnings, edges and the other counts. It says "532 lines." again
+- **The Linux download is 63 MB instead of 386 MB** (#470). The programs carried their debug
+  information, which made them 1.1 GB unpacked. It is left out now; a crash's backtrace still
+  names the functions
+- **The Linux install steps list every package OxCAM needs** (#468, #469). With only the two
+  packages the docs named, `oxcam-gui` stopped with "cannot open shared object file" for
+  `libxcb-cursor.so.0` and others. The README, Getting started and Troubleshooting give the whole
+  `apt install` line, and say the Linux download needs glibc 2.38 or newer (Ubuntu 24.04, Debian
+  13 or newer)
+- **The user docs match the 0.5.0 app** (#467)
+
 ## 0.5.0
 
 ### Toolpath Changes

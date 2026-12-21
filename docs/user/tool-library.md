@@ -19,12 +19,16 @@ it uses, with its holder and presets, inside the `.ocam` file. The project opens
 tools on another computer, and editing a library afterwards does not change the project's copy.
 To change a tool for the project, edit it under **This project**.
 
+OxCAM 0.5 saves tool libraries as file version 7. OxCAM 0.4.0 refuses such a file as made by a
+newer version, so a library you save here no longer opens in 0.4.0. Libraries saved by 0.4.0 open
+as before.
+
 OxCAM does not list a library of its own. The install has a sample metric library,
 `share/oxcam/tool-libraries/sample-metric.ocamtools`, with generic starting values. Add it with
 **Import** if you want a starting point.
 
 Selecting a tool under **Tools** in the project tree shows its number, name, type, main sizes and
-number of presets on the property page. **Edit project tools...** there opens this window on
+number of presets on the property page. **Edit project tools…** there opens this window on
 **This project**.
 
 The buttons under the list:
@@ -76,7 +80,8 @@ diameter (**Ø**). Click a column header to sort by it. Above the list:
 - the search field matches the name, number, vendor and part numbers;
 - the type list shows **All types**, a family (**Milling**, **Hole making**, **Turning**,
   **Probing**) or one type;
-- **Diameter** from and to limits the diameters shown, and **Any** is no limit.
+- **Diameter** from and to limits the diameters shown, and **Any** is no limit. With a limit set,
+  turning tools are hidden.
 
 The count beside the filters says how many tools show, "8 of 42 tools shown" for example. **Clear
 Filters** shows every tool again. The type and diameter filters are kept between sessions.
@@ -92,7 +97,8 @@ tool copied into the project leaves its folder behind.
 
 **New Tool** adds a tool of the type you pick. **Duplicate** copies the selected tool, and
 **Delete** deletes the selected tools. Changing a tool's **Type** starts it again from that type's
-defaults at the same diameter and number, and keeps its presets.
+defaults at the same diameter and number. It keeps its presets, its stickout, and its holder when
+the holder takes the new type.
 
 The types, by family:
 
@@ -106,9 +112,10 @@ The types, by family:
 The menu also has **Solid boring bar**: a one-piece carbide bar with no insert or holder, such as
 a micro boring bar, set by the dimensions it is sold by. It is listed as a turning insert.
 
-A new tool starts at a typical size in your preferred unit (10 mm, or 1/2 inch), named after its
-type and diameter, with one starting cutting preset. A probe has none, because a probe does not
-cut.
+A new tool starts at a typical size in your preferred unit: 10 mm or 1/2 inch, a face mill 50 mm
+or 2 1/2 inch, a slot cutter 30 mm or 1 1/2 inch, a dovetail cutter 20 mm or 1 inch. Its neck,
+shank and body are sized from that diameter. It is named after its type and diameter and has one
+starting cutting preset. A probe has none, because a probe does not cut.
 
 The tool's page has four sections: **Tool** (**Number**, **Name**, **Type**, **Units**),
 **Geometry**, **Holder** and **Material and vendor**. **Units** is the unit the tool's sizes and
@@ -178,7 +185,7 @@ tick **Live tool**.
 | Threading insert | **Inscribed circle**, **Nose radius**, **Thickness**, **Relief angle**, **Thread pitch** |
 | Bar puller | **Body diameter**, **Grip (depth of its jaws)**, **Overall length**, **Shank diameter**, **Largest bar** |
 
-Turning tools also have **Hand** (N, L or R) and **Orientation** (1 to 9). **Insert shape** is the
+The inserts also have **Hand** (N, L or R) and **Orientation** (1 to 9). **Insert shape** is the
 ISO 1832 shape letter, which gives the insert's corner angle and outline to the toolpaths and the
 simulation. **Cutting edge angle** is the angle of the insert's leading edge to the feed towards
 the chuck. Left at **As on a 93-95° holder**, it places the insert as such a holder would.
@@ -243,7 +250,8 @@ The **Holders** tab lists the library's holders with **Name**, **Holds** (Millin
 **Ø**, **Length** and the number of **Tools** that use each. The search field above the list shows
 only the holders whose name, vendor, part number, comment or ISO designation contains what you
 type, in any case. **Duplicate** copies the selected holder and **Delete** deletes the selected
-ones. These two and **Copy to Project** skip any selected holder the search hides. Deleting a
+ones. These two and **Copy to Project** skip any selected holder the search hides. A new or
+imported holder stays shown and selected even when it does not match the search. Deleting a
 holder that tools use leaves those tools with no holder, after asking.
 
 **New Holder** adds one of these:
@@ -334,9 +342,10 @@ material or job: "6061 roughing" and "6061 finishing" for a 10 mm 3-flute end mi
 Operations take their speeds and feeds only from a preset.
 
 The **Cutting presets** section under the drawing lists the tool's presets, each on one line with
-its main values. **Add Preset** adds one, starting from generic values for the tool type. Replace
-them with your tool vendor's data. **Edit Presets**, or a double-click on a preset, opens the
-**Cutting Presets** dialog of the tool.
+its name, material group and cutting speed. Its tooltip has the rest of its values. **Edit
+Presets**, or a double-click on a preset, opens the **Cutting Presets** dialog of the tool.
+**Add Preset** opens it with a preset added, named "New preset", that starts from generic values
+for the tool type. Replace them with your tool vendor's data.
 
 The dialog lists the presets on the left, with **Add**, **Duplicate**, **Delete** and two arrow
 buttons. The first preset in the list is the one new operations choose, and the arrows move a
@@ -370,7 +379,7 @@ coolant, or that set as one of its coolant groups.
 | **Plunge feed** | The feed of plunges straight down into material. |
 | **Ramp feed** | The feed of ramps and helixes into material. |
 | **Lead feed** | The feed of the lead-in and lead-out moves on and off the wall. |
-| **Link feed** | The feed of 3D roughing's moves at depth from one cut to the next, where they cut nothing. Tool libraries and projects saved before this field existed have 0 here, and until you set it 3D roughing refuses to generate a toolpath that links at depth. |
+| **Link feed** | The feed of 3D roughing's moves at depth from one cut to the next, where they cut nothing. A new tool or preset starts it at the ramp feed. Tool libraries and projects saved before this field existed have 0 here, and until you set it 3D roughing refuses to generate a toolpath that links at depth. Opening such a project lists those 3D roughing operations under "Check these operations". |
 | **Ramp angle** | The steepest ramp or helix entry. |
 
 Cutting speed and spindle speed are one value shown two ways, and so are feed per tooth and feed
@@ -398,7 +407,9 @@ and the feed rate are set. An operation that steps by a depth the preset leaves 
 refuses to generate until you set it in the preset or on the operation.
 
 The speed, feed and depth fields take a formula worked out from the tool's sizes, such as
-`#tool_diameter * 0.4` for the stepover: see [Formulas and variables](formulas.md).
+`#tool_diameter * 0.4` for the stepover: see [Formulas and variables](formulas.md). A turning
+insert's formulas use `#tool_corner_radius` for its nose radius, `#tool_pitch` for a threading
+insert's pitch and `#tool_width` for a grooving or parting insert's width.
 
 ### When a value is 0
 
@@ -416,11 +427,12 @@ red under the fields:
 | "No part-off end feed: part-offs with an end distance will not generate." | A grooving or parting insert's **Part-off end feed** is 0. |
 | "No feed onto the bar: bar pulls will not generate." | A bar puller's **Feed onto the bar** is 0. |
 | "No pull feed: bar pulls will not generate." | A bar puller's **Pull feed** is 0. |
+| "No link feed: 3D roughing that links from one cut to the next at depth will not generate." | The **Link feed** is 0. Tool libraries from before 0.5.0 have 0 there. |
 | "The stepover is wider than the tool." | **Radial (stepover)** is more than the diameter. |
 
 A tap and a threading insert get only the cutting speed message: the dialog does not ask them
-for a feed per tooth or revolution, or a tap for plunge, ramp and lead feeds. A formula that
-cannot be worked out is listed there too, with its field and the reason.
+for a feed per tooth or revolution, or a tap for plunge, ramp, lead and link feeds. A formula
+that cannot be worked out is listed there too, with its field and the reason.
 
 An operation that needs a value at 0 refuses to generate, and its message names the value, the
 preset and the tool, for example "the toolpath ramps in but the ramp feed of the cutting preset
@@ -457,8 +469,8 @@ each file's tools in a folder named after the file. Select one of your libraries
 cannot go into the project's list directly. Save the library afterwards.
 
 Every value is taken as the file states it. A value the file does not give stays at 0, and no
-speed or feed is made up. A tool of a type OxCAM does not have is left out. Importing the same
-file again does not add its tools twice.
+speed or feed is made up. A tool of a type OxCAM does not have is left out, and so is a tool whose
+unit is not `millimeters` or `inches`. Importing the same file again does not add its tools twice.
 
 ### The import report
 
@@ -474,8 +486,8 @@ title ends with its number of notes:
 |---|---|
 | **Need a value before they can be used** | Imported tools that need a value before an operation can use them. |
 | **Left out of the library** | Tools and holders of the file that were not imported. |
-| **Imported differently from the file** | What was imported as something else than the file states. |
 | **Usable, with values to check** | Imported tools that are usable, with values the file does not give or disagrees on. |
+| **Imported differently from the file** | What was imported as something other than what the file states. |
 
 A note about a preset starts with "Preset" and the preset's name. A note about a whole file shows
 **(the whole file)** in the **Tool** column.
