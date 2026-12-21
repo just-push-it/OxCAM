@@ -6,6 +6,29 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+## 0.5.1
+
+A release of the 0.5.0 programs with their downloads fixed.
+
+### Fixes
+
+- **The Windows download starts on a PC without the Visual C++ Redistributable** (#472). The
+  0.5.0 zip left out Microsoft's C++ runtime DLLs, so on a PC that had never installed the
+  redistributable OxCAM stopped at once with "MSVCP140.dll was not found". The DLLs are now in
+  `bin` next to the programs
+- **Counted texts read as plain English again** (#471). The 0.5.0 programs were built without
+  their translations, so the interface showed the raw texts: the post window said "532 line(s)."
+  and the same went for tools, warnings, edges and the other counts. It says "532 lines." again
+- **The Linux download is 63 MB instead of 386 MB** (#470). The programs carried their debug
+  information, which made them 1.1 GB unpacked. It is left out now; a crash's backtrace still
+  names the functions
+- **The Linux install steps list every package OxCAM needs** (#468, #469). With only the two
+  packages the docs named, `oxcam-gui` stopped with "cannot open shared object file" for
+  `libxcb-cursor.so.0` and others. The README, Getting started and Troubleshooting give the whole
+  `apt install` line, and say the Linux download needs glibc 2.38 or newer (Ubuntu 24.04, Debian
+  13 or newer)
+- **The user docs match the 0.5.0 app** (#467)
+
 ## 0.5.0
 
 ### Toolpath Changes
