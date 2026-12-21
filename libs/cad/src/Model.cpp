@@ -22,6 +22,11 @@
 #include <Message_ProgressScope.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
+#include <StepData_StepModel.hxx>
+#include <StepGeom_CartesianPoint.hxx>
+#include <StepShape_EdgeCurve.hxx>
+#include <StepShape_VertexLoop.hxx>
+#include <StepShape_VertexPoint.hxx>
 #include <TopExp.hxx>
 #include <TopoDS_Compound.hxx>
 #include <algorithm>
@@ -162,10 +167,49 @@ void refuseEdgesWithoutVertices(std::string_view text, const std::string& source
     }
 }
 
+// The same once OpenCASCADE has read the data: with syntax errors in it, it can still give an
+// edge an end that is no VERTEX_POINT, which the transfer then crashes on (#506).
+void refuseVerticesWithoutPoints(STEPControl_Reader& reader, const std::string& sourceName) {
+    const occ::handle<StepData_StepModel> model = reader.StepModel();
+    if (model.IsNull()) {
+        return;
+    }
+    const auto refuse = [&](const occ::handle<Standard_Transient>& at,
+                            const occ::handle<StepShape_Vertex>& vertex) {
+        if (!vertex.IsNull() && occ::down_cast<StepShape_VertexPoint>(vertex).IsNull()) {
+            throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": #" +
+                                              std::to_string(model->IdentLabel(at)) +
+                                              " should end on a VERTEX_POINT; #" +
+                                              std::to_string(model->IdentLabel(vertex)) +
+                                              " is not one");
+        }
+    };
+    for (int i = 1; i <= model->NbEntities(); ++i) {
+        const occ::handle<Standard_Transient>& entity = model->Value(i);
+        if (const auto edge = occ::down_cast<StepShape_EdgeCurve>(entity); !edge.IsNull()) {
+            refuse(entity, edge->EdgeStart());
+            refuse(entity, edge->EdgeEnd());
+        } else if (const auto loop = occ::down_cast<StepShape_VertexLoop>(entity); !loop.IsNull()) {
+            refuse(entity, loop->LoopVertex());
+        } else if (const auto vertex = occ::down_cast<StepShape_VertexPoint>(entity);
+                   !vertex.IsNull()) {
+            // OpenCASCADE makes the vertex from an x, y, z point: one it could not read (a syntax
+            // error in it, a missing entity) or with other than 3 coordinates crashes it.
+            const auto point = occ::down_cast<StepGeom_CartesianPoint>(vertex->VertexGeometry());
+            if (point.IsNull() || point->NbCoordinates() != 3) {
+                throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": vertex #" +
+                                                  std::to_string(model->IdentLabel(entity)) +
+                                                  " has no x, y, z point");
+            }
+        }
+    }
+}
+
 // Transfers the roots of an already-read STEP model into a shape.
 Model transferRoots(STEPControl_Reader& reader, std::string_view sourceName, CancelToken& cancel,
                     ProgressSink& progress) {
     cancel.throwIfCancelled();
+    refuseVerticesWithoutPoints(reader, std::string(sourceName));
     reader.SetSystemLengthUnit(1.0); // millimetres
     occ::handle<ProgressAdapter> indicator = new ProgressAdapter(cancel, progress, 0.2, 1.0);
     reader.TransferRoots(indicator->Start());
@@ -213,6 +257,7 @@ Model Model::importStep(const std::filesystem::path& path, CancelToken& cancel,
         throw Error(ErrorCode::Parse, "not a readable STEP file: " + utf8Path(path));
     }
     cancel.throwIfCancelled();
+    refuseVerticesWithoutPoints(reader, utf8Path(path));
 
     reader.SetSystemLengthUnit(1.0); // millimetres
     occ::handle<ProgressAdapter> indicator = new ProgressAdapter(cancel, progress, 0.2, 1.0);

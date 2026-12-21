@@ -101,6 +101,18 @@ TEST_CASE("STEP data with an edge that does not end on a vertex is refused, not 
     }
 }
 
+TEST_CASE("damaged STEP files that crashed OpenCASCADE are refused (#506)", "[cad][import]") {
+    // tests/fuzz/regressions/step: files that crashed 0.5.0 (fuzz_step's, and a vertex whose point
+    // is a POINT_ON_CURVE), each refused now.
+    int files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(OCAM_STEP_REGRESSIONS)) {
+        INFO(entry.path().filename().string());
+        ++files;
+        CHECK_THROWS_AS(cad::Model::importStep(entry.path()), Error);
+    }
+    CHECK(files == 3);
+}
+
 TEST_CASE("STEP import honours cancellation", "[cad][import]") {
     CancelToken cancel;
     cancel.requestCancel();

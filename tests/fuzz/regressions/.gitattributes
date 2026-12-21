@@ -1,0 +1,2 @@
+# libFuzzer crash inputs kept as regression tests: byte for byte
+tests/fuzz/regressions/** -text
