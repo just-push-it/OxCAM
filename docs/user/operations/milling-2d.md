@@ -76,7 +76,11 @@ downs** on, helix entry at 2°, 0.2 mm radial stock to leave for a 2D contour to
 
 ## 2D contour
 
-Cuts along the outline of the selected faces or edges: profiles, walls and cut-outs. Each
+Cuts along the outline of the selected faces or edges: profiles, walls and cut-outs. A picked
+floor gives its outline. A picked wall gives the edge along its foot, at the wall's bottom, as
+if you had picked that edge: pocket walls are cut from inside, outside walls from outside, and
+walls that meet make one contour. A face that is neither flat nor a wall (a draft or a fillet)
+is refused; pick the floor, the walls or the edges along the foot instead. Each
 closed outline is cut on its side away from the part; the gear button on its row reverses it.
 Open contours (picked in **Open** mode) run on their left or right, with an extension past each
 end. **Start point** on the Geometry tab sets where the lead-in goes in. Top defaults to the top

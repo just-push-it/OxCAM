@@ -431,10 +431,10 @@ double arcSweep(const Vec3& start, const Move& arc);
 
 // -- Serialization ----------------------------------------------------------------------------
 
-/// Compact JSON with numbers rounded to 1e-6 mm (feeds in mm/min): how projects save their
-/// generated toolpaths (the toolpath and simulation caches), the CLI's and Python module's
-/// toolpath output, and the golden files.
-Json toJson(const Toolpath& path);
+/// Compact JSON with numbers rounded to `resolution` (mm; feeds in mm/min): 1e-6 for the CLI's
+/// and Python module's toolpath output, the simulation cache and the golden files; the toolpath
+/// cache keeps 1e-9, so that a reopened project posts what a fresh generate does (#507).
+Json toJson(const Toolpath& path, double resolution = 1e-6);
 Toolpath toolpathFromJson(const Json& doc);
 
 } // namespace ocam::toolpath

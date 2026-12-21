@@ -1181,3 +1181,46 @@ TEST_CASE("coolant: the operation's from its preset or its own, one of its machi
         Json{{"tool", "6 mm drill"}, {"preset", "Default"}, {"fields", {{"coolant", "mql"}}}});
     CHECK_THROWS_WITH(generate(), ContainsSubstring("uses coolant MQL"));
 }
+
+TEST_CASE("small refusals and an open contour by command (#483)", "[document][commands][edits]") {
+    Built f;
+    SECTION("a WCS origin Origin from would put back is refused") {
+        const cmd::CommandError e =
+            refused(f.doc, "setup.set",
+                    Json{{"setup", "Op 1"}, {"fields", {{"wcs", {{"origin", {1, 2, 3}}}}}}});
+        CHECK(e.path() == "/fields/wcs/origin");
+        CHECK_THAT(std::string(e.what()), ContainsSubstring("origin_from"));
+    }
+    SECTION("geometry for an operation that reads none is refused") {
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 1"}, {"type", "rotary_pocket"}, {"name", "Wrapped"}});
+        const Json faces = cmd::query(f.doc, "model.faces", Json{{"model", f.model.at("ref")}});
+        const std::string face = faces.at("faces")[0].at("id").get<std::string>();
+        const cmd::CommandError e =
+            refused(f.doc, "operation.geometry", Json{{"operation", "Wrapped"}, {"add", {face}}});
+        CHECK(e.path() == "/add");
+        CHECK_THAT(std::string(e.what()), ContainsSubstring("uses no selected geometry"));
+    }
+    SECTION("edges picked as one open contour") {
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 1"}, {"type", "contour2d"}, {"name", "Contour"}});
+        const Json edges = cmd::query(f.doc, "model.edges", Json{{"model", f.model.at("ref")}});
+        const Json two = {edges.at("edges")[0].at("id"), edges.at("edges")[1].at("id")};
+        (void)cmd::run(f.doc, "operation.geometry",
+                       Json{{"operation", "Contour"}, {"set", two}, {"open", true}});
+        const Operation* op = nullptr;
+        for (const Setup& s : f.doc.project().setups) {
+            for (const Operation& o : s.operations) {
+                if (o.name == "Contour") {
+                    op = &o;
+                }
+            }
+        }
+        REQUIRE(op);
+        REQUIRE(op->geometry.size() == 2);
+        CHECK(op->geometry[0].contour == 1);
+        CHECK(op->geometry[1].contour == 1);
+        CHECK(refused(f.doc, "operation.geometry", Json{{"operation", "Contour"}, {"open", true}})
+                  .path() == "/open");
+    }
+}

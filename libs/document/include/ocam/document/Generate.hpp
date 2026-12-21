@@ -293,7 +293,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // round, as the control does, not back through 180 degrees (#432)
 // 69: 3D flat area finishing refuses a tool without a flat bottom, where it gave an empty
 // toolpath with a warning (#464)
-inline constexpr int kToolpathRevision = 69;
+// 73: projects save their toolpaths' points to 1e-9 mm, so a reopened project posts what a fresh
+// generate does (#507); a 2D contour takes picked walls, along their foot (#478)
+inline constexpr int kToolpathRevision = 73;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

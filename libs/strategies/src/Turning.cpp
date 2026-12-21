@@ -425,11 +425,11 @@ struct ThickPlace {
 std::vector<ThickPlace> thickPlaces(const Regions& stock, double least) {
     const geom2d::ClipOptions clip{1e-3};
     std::vector<ThickPlace> out;
-    for (const geom2d::Region& r : stock) {
+    // Only where it is that thick (#483): a thin skin along the part joined to a thick place
+    // behind a collar is not part of that place.
+    const Regions core = geom2d::offset(stock, -0.5 * least, clip);
+    for (const geom2d::Region& r : geom2d::offset(core, 0.5 * least, clip)) {
         const Regions one{r};
-        if (geom2d::offset(one, -0.5 * least, clip).empty()) {
-            continue;
-        }
         const geom2d::Aabb2 box = r.bounds();
         double lo = 0.5 * least;
         double hi = 0.5 * std::max(box.max.x() - box.min.x(), box.max.y() - box.min.y()) + 1e-3;
