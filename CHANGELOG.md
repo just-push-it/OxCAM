@@ -6,6 +6,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Fixes
+
+- **3D roughing with Pass along walls off no longer takes minutes to generate** (#489). On a
+  pocket with two posts it took about 2 minutes, twelve times as long as with the pass on, though
+  it cuts less. It now takes about 15 s, and the toolpath is the same. The time went into the
+  thin film each level leaves on the walls without the pass: the levels under it keep clear of
+  it, and its outline was crowded with points a few thousandths of a millimetre apart
+
 ## 0.5.1
 
 A release of the 0.5.0 programs with their downloads fixed.
