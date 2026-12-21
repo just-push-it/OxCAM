@@ -697,19 +697,40 @@ FaceOutline faceOutline(const Model& model, int faceIndex, const Transform3& toF
         }
     }
 
+    // What comes up through the face's height: a boss standing in an open hole, next to none of
+    // the hole's edges, is still in the tool's way.
+    geom2d::Regions standing;
+    if (std::ranges::find(openHole, true) != openHole.end()) {
+        constexpr double kPast = 1e-3;
+        try {
+            standing = sectionShapeAtZ(model.impl().shape.Moved(TopLoc_Location(trsf)),
+                                       pln.Location().Z() + (up ? kPast : -kPast), curveTolerance);
+        } catch (const Error&) {
+            openHole.clear(); // not known: every inner loop is kept out of
+        }
+    }
+
     std::vector<geom2d::Polyline> loops;
     std::size_t wireIndex = 0;
     for (TopExp_Explorer wx(face, TopAbs_WIRE); wx.More(); wx.Next(), ++wireIndex) {
-        if (wireIndex < openHole.size() && openHole[wireIndex]) {
-            continue;
-        }
         const TopoDS_Wire& wire = TopoDS::Wire(wx.Current());
         std::vector<geom2d::Vertex> vertices;
         for (BRepTools_WireExplorer wex(wire, face); wex.More(); wex.Next()) {
             appendEdge(wex.Current(), curveTolerance, vertices);
         }
-        if (vertices.size() >= 2) {
-            loops.emplace_back(std::move(vertices), true);
+        if (vertices.size() < 2) {
+            continue;
+        }
+        geom2d::Polyline loop(std::move(vertices), true);
+        if (wireIndex >= openHole.size() || !openHole[wireIndex]) {
+            loops.push_back(std::move(loop));
+            continue;
+        }
+        for (const geom2d::Region& r : standing) {
+            if (std::ranges::any_of(r.outer.vertices(),
+                                    [&](const geom2d::Vertex& v) { return loop.contains(v.p); })) {
+                loops.push_back(r.outer);
+            }
         }
     }
     return {geom2d::buildRegions(std::move(loops), curveTolerance), pln.Location().Z(), up};

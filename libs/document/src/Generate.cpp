@@ -2391,18 +2391,42 @@ void checkTapHoles(const Document& doc, const Setup& setup, const Operation& op,
     }
 }
 
-/// Whether every hole the operation selects is on the lathe's spindle axis: the hole the spindle
-/// drills, which it finds without a selection.
+/// Whether the operation selects the hole on the lathe's spindle axis, which the spindle drills
+/// and finds without a selection, and nothing else: each selected face is a wall of a hole there,
+/// or goes round the axis (the hole's bottom, the face it starts in).
 bool onSpindleAxis(const Document& doc, const Setup& setup, const Operation& op) {
-    std::vector<std::string> warnings;
-    try {
-        const std::vector<strategies::HoleTarget> holes = selectedHoles(doc, setup, op, warnings);
-        return !holes.empty() && std::ranges::all_of(holes, [](const strategies::HoleTarget& h) {
-            return h.position.norm() < 1e-3;
-        });
-    } catch (const Error&) {
-        return false;
+    constexpr double kOnAxis = 1e-3;
+    bool hole = false;
+    for (const ShapeRef& ref : op.geometry) {
+        const ModelEntry* entry = doc.project().findModel(ref.modelId);
+        const cad::Model* model = doc.model(ref.modelId);
+        if (!entry || !model || ref.type != cad::SubShapeType::Face) {
+            continue; // no face, as for selectedHoles
+        }
+        const auto face = cad::matchSubShape(*model, ref.type, ref.signature, ref.index);
+        if (!face) {
+            continue;
+        }
+        const Transform3 toWcs = modelToWcs(*entry, setup);
+        const Vec3 axisInModel = toWcs.linear().transpose() * Vec3::UnitZ();
+        const std::vector<cad::Hole> holes =
+            selectedHolesAlongToolAxis(*model, axisInModel, {*face}, false);
+        const auto offAxis = [&](const Vec3& p) {
+            return (toWcs * p).head<2>().norm() >= kOnAxis;
+        };
+        if (!holes.empty()) {
+            if (std::ranges::any_of(holes, [&](const cad::Hole& h) { return offAxis(h.entry); })) {
+                return false;
+            }
+            hole = true;
+            continue;
+        }
+        const cad::ShapeSignature s = cad::signatureOf(*model, ref.type, *face);
+        if (offAxis(s.centroid) || std::abs(s.direction.dot(axisInModel)) < 1.0 - 1e-6) {
+            return false;
+        }
     }
+    return hole;
 }
 
 /// A hole on a lathe's spindle axis (DL-0043): where it goes, and what is checked of its toolpath.

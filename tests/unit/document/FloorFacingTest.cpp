@@ -200,18 +200,42 @@ TEST_CASE("a pocket clears over a hole going down from its floor, round an islan
             CHECK(nearest < kHoleDiameter / 2.0);
         }
     }
-    SECTION("posts standing on the floor are still kept out") {
-        namespace pp = fixtures::posts_pocket;
-        Fixture f("generic-3axis", "posts_pocket.step");
-        const ShapeRef floor = f.face(Vec3::UnitZ(), pp::kHeight - pp::kPocketDepth);
-        toolpath::Toolpath tp;
-        REQUIRE(f.generate("pocket2d", floor, std::nullopt, nullptr, &tp).empty());
-        const Transform3 toModel = f.toModel();
-        for (const toolpath::Move& m : tp.moves) {
-            const Vec3 p = toModel * m.end;
-            if (m.kind != toolpath::MoveKind::Rapid && p.z() < pp::kHeight - 1e-3) {
-                CHECK((p.head<2>() - Vec2(pp::kSmallX, pp::kSmallY)).norm() >
-                      pp::kSmallDiameter / 2.0 + 3.0 - 1e-3);
+    for (const char* type : {"pocket2d", "plunge_rough"}) {
+        SECTION(fmt::format("{}: a boss standing in a recess of the floor is kept out", type)) {
+            namespace rb = fixtures::recess_boss;
+            Fixture f("generic-3axis", "recess_boss.step");
+            const ShapeRef floor = f.face(Vec3::UnitZ(), rb::kFloor);
+            toolpath::Toolpath tp;
+            REQUIRE(f.generate(type, floor, std::nullopt, nullptr, &tp).empty());
+            const Transform3 toModel = f.toModel();
+            double tall = std::numeric_limits<double>::infinity();
+            double low = tall;
+            for (const toolpath::Move& m : tp.moves) {
+                const Vec3 p = toModel * m.end;
+                if (p.z() < rb::kHeight - 1e-3) {
+                    tall = std::min(tall, (p.head<2>() - Vec2(rb::kTall[0], rb::kTall[1])).norm());
+                    low = std::min(low, (p.head<2>() - Vec2(rb::kLow[0], rb::kLow[1])).norm());
+                }
+            }
+            CHECK(tall > rb::kBossDiameter / 2.0 + 3.0 - 0.01); // the 6 mm tool beside it
+            CHECK(tall < rb::kRecessDiameter / 2.0);            // over the recess round it
+            CHECK(low < rb::kRecessDiameter / 2.0 - 3.0);
+        }
+    }
+    for (const char* type : {"pocket2d", "plunge_rough"}) {
+        SECTION(fmt::format("{}: posts standing on the floor are still kept out", type)) {
+            namespace pp = fixtures::posts_pocket;
+            Fixture f("generic-3axis", "posts_pocket.step");
+            const ShapeRef floor = f.face(Vec3::UnitZ(), pp::kHeight - pp::kPocketDepth);
+            toolpath::Toolpath tp;
+            REQUIRE(f.generate(type, floor, std::nullopt, nullptr, &tp).empty());
+            const Transform3 toModel = f.toModel();
+            for (const toolpath::Move& m : tp.moves) {
+                const Vec3 p = toModel * m.end;
+                if (m.kind != toolpath::MoveKind::Rapid && p.z() < pp::kHeight - 1e-3) {
+                    CHECK((p.head<2>() - Vec2(pp::kSmallX, pp::kSmallY)).norm() >
+                          pp::kSmallDiameter / 2.0 + 3.0 - 0.01);
+                }
             }
         }
     }

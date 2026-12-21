@@ -1282,6 +1282,13 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                 // is compared: 1/F minutes.
                 const double expectedLength = moveLength(epos, em);
                 const double plottedLength = (pm.end - ppos).norm();
+                // No feed is an F of its own, not a rounded one: only a move with no length in the
+                // program reads back as 0.
+                if (em.feedRate > 0.0 && pm.feedRate <= 0.0 && plottedLength > 0.0) {
+                    return finish(
+                        fmt::format("toolpath {}, move {}: feed {:.1f} mm/min, program has {:.1f}",
+                                    k + 1, mi + 1, em.feedRate * 60.0, pm.feedRate * 60.0));
+                }
                 feedTol =
                     std::max(feedTol, em.feedRate * 2.0 * tol / std::max(expectedLength, tol));
                 if (std::abs(pm.feedRate - em.feedRate) > feedTol && em.feedRate > 0.0 &&

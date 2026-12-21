@@ -364,4 +364,18 @@ TEST_CASE("a pocket's floor outline leaves out the holes going down from it", "[
         REQUIRE(open.regions.size() == 1);
         CHECK(open.regions.front().holes.size() == 2);
     }
+    SECTION("a boss in a recess, coming up past the floor, stays out") {
+        using namespace recess_boss;
+        const cad::Model model = load("recess_boss.step");
+        const int floor = horizontalFaceAt(model, kFloor, true);
+        REQUIRE(floor > 0);
+        const cad::FaceOutline open =
+            cad::faceOutline(model, floor, Transform3::Identity(), 1e-3, false);
+        REQUIRE(open.regions.size() == 1);
+        // The tall boss only: the other ends below the floor.
+        CHECK(open.regions.front().holes.size() == 1);
+        CHECK_FALSE(open.regions.front().contains(Vec2(kTall[0], kTall[1])));
+        CHECK(open.regions.front().contains(Vec2(kTall[0] + kBossDiameter / 2 + 0.1, kTall[1])));
+        CHECK(open.regions.front().contains(Vec2(kLow[0], kLow[1])));
+    }
 }

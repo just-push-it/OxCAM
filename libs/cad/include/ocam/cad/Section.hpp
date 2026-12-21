@@ -46,7 +46,8 @@ struct FaceOutline {
 /// perpendicular to the frame's Z axis, otherwise Error(InvalidArgument). Arcs stay exact.
 /// Without `keepOpenHoles` an inner loop is left out when every face next to it lies on the
 /// face's material side (below a floor facing up): a hole or a deeper step going on down, which
-/// a pocket clears over, unlike an island standing up from it.
+/// a pocket clears over, unlike an island standing up from it. What stands inside such a hole and
+/// comes up past the face (a boss in a recess) stays an island, by its outline at the face.
 FaceOutline faceOutline(const Model& model, int faceIndex, const Transform3& toFrame,
                         double curveTolerance = 1e-3, bool keepOpenHoles = true);
 

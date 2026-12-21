@@ -10,6 +10,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 
@@ -114,6 +115,16 @@ TEST_CASE("4-axis program with machine positions and inverse-time feeds", "[post
     double dev = 0.0;
     CHECK(compareBackplot({solved.path}, plotted.path, 2e-3, &dev).value_or("") == "");
     CHECK(dev < 2e-3);
+
+    // A feed move the program gives no feed is not one rounded away.
+    toolpath::Toolpath unfed = plotted.path;
+    const auto fed = std::ranges::find_if(unfed.moves, [](const toolpath::Move& m) {
+        return m.kind == toolpath::MoveKind::Linear && m.feedRate > 0.0;
+    });
+    REQUIRE(fed != unfed.moves.end());
+    fed->feedRate = 0.0;
+    CHECK_THAT(compareBackplot({solved.path}, unfed, 2e-3).value_or(""),
+               ContainsSubstring("program has 0.0"));
 
     // A 3-axis job afterwards turns the table back to zero after homing Z.
     toolpath::Toolpath flat;
