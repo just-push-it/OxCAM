@@ -23,8 +23,9 @@ ChamferGeometry chamferGeometry(const tooling::Tool& tool, double width, double 
                     "chamfering needs a pointed tool (chamfer mill, engraver or spot drill) with a "
                     "point angle");
     }
-    if (width <= 0.0) {
-        throw Error(ErrorCode::InvalidArgument, "the chamfer width must be positive");
+    // 0: the flank on the picked edge at the tip offset, for a chamfer the model has (#477).
+    if (width < 0.0) {
+        throw Error(ErrorCode::InvalidArgument, "the chamfer width cannot be negative");
     }
     const double half = tool.mill.tipAngle / 2.0;
     const double tipRadius =

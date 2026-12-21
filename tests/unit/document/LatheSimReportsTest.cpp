@@ -108,6 +108,16 @@ TEST_CASE("a threading pass's retract out of its groove is no rapid collision (#
             CHECK(c.depth > 0.1);
             CHECK(c.depth < 0.3);
         }
+        // Generating it says so (#493); the outside thread has room.
+        const auto warns = [&](const std::string& name) {
+            const auto& w = named(sim, name).toolpath.warnings;
+            return std::ranges::any_of(w, [](const std::string& s) {
+                return s.find("the insert's side runs") != std::string::npos &&
+                       s.find("Z-14.0") != std::string::npos;
+            });
+        };
+        CHECK(warns("Thread M24x1.5 ID"));
+        CHECK_FALSE(warns("Thread M36x2"));
         // The finishing passes leave by what they have cut (#385): no rapid collision.
         CHECK(rapids(named(sim, "Finish ID")).empty());
         CHECK(rapids(named(sim, "Finish OD")).empty());
@@ -121,6 +131,11 @@ TEST_CASE("a threading pass's retract out of its groove is no rapid collision (#
         CHECK(named(sim, "Tapered").collisions.empty());
         // The left-hand thread runs up behind it in the bar, with no relief groove: its rapids in
         // to each pass go through material, and stay collisions. Its retracts do not.
+        for (const char* name : {"Inside", "Two starts", "Tapered", "Left hand"}) {
+            for (const std::string& w : named(sim, name).toolpath.warnings) {
+                CHECK(w.find("the insert's side runs") == std::string::npos);
+            }
+        }
         const OperationSimulation left = named(sim, "Left hand");
         REQUIRE_FALSE(left.collisions.empty());
         for (const sim::Collision& c : left.collisions) {

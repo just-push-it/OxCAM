@@ -37,6 +37,7 @@ QString qs(const std::string& s) {
 }
 
 constexpr int kAddFile = -1; // the combo row that adds a post file
+constexpr int kMinimumWidth = 600;
 
 } // namespace
 
@@ -55,7 +56,7 @@ PostProcessDialog::PostProcessDialog(const document::Project& project, const Uui
     }
     setWindowTitle(mode == Mode::Post ? tr("Post process %1").arg(qs(setup->name))
                                       : tr("Post settings of %1").arg(qs(setup->name)));
-    setMinimumWidth(600);
+    setMinimumWidth(kMinimumWidth);
 
     auto* layout = new QVBoxLayout(this);
     auto* heading =
@@ -266,6 +267,11 @@ void PostProcessDialog::fitOptions() {
                                   m.right());
     }
     optionsScroll_->setMinimumWidth(wide + optionsScroll_->verticalScrollBar()->sizeHint().width());
+    // The dialog's own minimum width holds against its layout's: raise it to what the options
+    // take (the box may not be shown yet, which its layout leaves out).
+    const QMargins margins = layout()->contentsMargins();
+    setMinimumWidth(std::max(kMinimumWidth, margins.left() + optionsBox_->minimumSizeHint().width() +
+                                                margins.right()));
 }
 
 void PostProcessDialog::showOptions(bool withSetup) {

@@ -573,7 +573,7 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"chamfer2d",
          "Chamfer",
-         {length("width", "Width", 0.5, 0.01, 50.0,
+         {length("width", "Width", 0.5, 0.0, 50.0,
                  "The chamfer's width, horizontal; the angle is the tool's"),
           length("tip_offset", "Tip below the edge", 0.5, 0.0, 20.0,
                  "How far the tool tip goes below the chamfer's lower edge, so the flank cuts "

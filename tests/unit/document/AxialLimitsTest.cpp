@@ -274,8 +274,7 @@ TEST_CASE("limits: from a chuck on the 4th axis", "[document][wrap][workholding]
     CHECK(inBefore(t.front) == Catch::Approx(v.front).margin(1e-6));
 }
 
-TEST_CASE("a wrapped pocket refuses a bar sized from the part off the rotary axis",
-          "[document][wrap]") {
+TEST_CASE("a wrapped pocket refuses a WCS off the bar's axis (#479)", "[document][wrap]") {
     Rotary f;
     for (const StockSize size : {StockSize::OffsetFromPart, StockSize::Part}) {
         ::ocam::test::edit(f.doc).modify("stock", [&](Project& p) {
@@ -289,7 +288,9 @@ TEST_CASE("a wrapped pocket refuses a bar sized from the part off the rotary axi
         // bar would turn about another axis than the one the toolpath wraps round.
         ::ocam::test::edit(f.doc).modify(
             "wcs", [&](Project& p) { p.setups.front().wcs.origin += Vec3(0.0, 5.0, 5.0); });
-        CHECK_THROWS_WITH(f.generate(), ContainsSubstring("put the WCS origin on the bar's axis"));
+        CHECK_THROWS_WITH(
+            f.generate(),
+            ContainsSubstring("the setup's WCS origin is off the cylinder stock's axis"));
         ::ocam::test::edit(f.doc).modify(
             "wcs", [&](Project& p) { p.setups.front().wcs.origin -= Vec3(0.0, 5.0, 5.0); });
     }

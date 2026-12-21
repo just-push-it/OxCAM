@@ -1204,8 +1204,8 @@ geom3d::Mesh fixtureMeshInWcs(const Document& doc, const Setup& setup,
 
 /// Stock radius about the WCS X axis (4th-axis setups): a cylinder or tube stock of fixed size
 /// on that axis (a hex bar: the radius of its corners), or the part's largest radius grown by
-/// the side offset. A bar of any size must lie on that axis: one sized from the part is about
-/// the part's own axis, which the WCS may not be on.
+/// the side offset. A bar of any size must lie on that axis, which is the one the table turns it
+/// about (#479): sized from the part, it is on the part's axis, and the WCS may not be.
 double rotaryStockRadius(const Document& doc, const Setup& setup, const geom3d::Mesh& partWcs) {
     const Stock& st = setup.stock;
     if (st.kind == StockKind::Cylinder || st.kind == StockKind::Tube || st.kind == StockKind::Hex) {
@@ -1216,9 +1216,17 @@ double rotaryStockRadius(const Document& doc, const Setup& setup, const geom3d::
         const Transform3 toWcs = setup.wcs.toParent().inverse();
         const Vec3 base = toWcs * shape->base;
         const Vec3 axis = (toWcs.linear() * shape->axis).normalized();
-        if (std::abs(std::abs(axis.x()) - 1.0) > 1e-6 || base.tail<2>().norm() > 1e-6) {
-            throw userError("the bar stock must lie on the WCS X axis (the rotary axis): put the "
-                            "WCS origin on the bar's axis");
+        const std::string_view kind = st.kind == StockKind::Hex ? "hex" : "cylinder";
+        if (std::abs(std::abs(axis.x()) - 1.0) > 1e-6) {
+            throw userError(fmt::format("the {} stock must lie along the WCS X axis (the rotary "
+                                        "axis): turn the setup's WCS so its X runs along the stock",
+                                        kind));
+        }
+        if (base.tail<2>().norm() > 1e-6) {
+            throw userError(fmt::format(
+                "the setup's WCS origin is off the {} stock's axis (the rotary axis): move it on "
+                "to the axis with Origin from in the setup's properties",
+                kind));
         }
         if (st.size == StockSize::Fixed) {
             return shape->outerRadius();
@@ -3709,6 +3717,23 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         } else if (op.type == "turn_thread") {
             tp = strategies::turnThread(tg, strategies::turnThreadParams(op.parameters, preset),
                                         tctx);
+            // The insert is wider than its tip: at the end of a pass its side can reach a
+            // shoulder the tip stops short of, and pulling out drags it across that (#493).
+            sim::LatheStock held(tg.part);
+            std::vector<sim::Collision> hits;
+            sim::simulateTurning(held, latheCutter(*tool, tp), latheMoves(tp, *tool), 0,
+                                 std::numeric_limits<std::size_t>::max(), &cancel, &hits);
+            std::erase_if(hits, [&](const sim::Collision& c) {
+                return c.lastMove + 1 < tp.moves.size() && tp.moves[c.lastMove + 1].pitch > 0.0;
+            }); // a run-up through material warns on its own
+            const auto deepest =
+                std::ranges::max_element(hits, {}, [](const sim::Collision& c) { return c.depth; });
+            if (deepest != hits.end() && deepest->depth > 1e-3) {
+                tp.warnings.push_back(fmt::format(
+                    "the insert's side runs {:.3f} mm into the part near Z{:.3f} as it leaves the "
+                    "thread: end the thread further from the shoulder, or use a narrower insert",
+                    deepest->depth, deepest->position.z()));
+            }
         } else if (op.type == "turn_partoff") {
             tp = strategies::turnPartOff(tg, strategies::turnPartOffParams(op.parameters, preset),
                                          tctx);

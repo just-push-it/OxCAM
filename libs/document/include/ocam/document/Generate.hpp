@@ -293,7 +293,7 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 68: a live tool's link between holes on a lathe that crosses C 0 turns the part the short way
 // round, as the control does, not back through 180 degrees (#432)
 // 69: a 2D pocket or plunge rough clears over a hole going down from its floor, which it kept out
-// of as an island (#475)
+// of as an island (#475); a chamfer takes a width of 0, its flank on the picked edge (#477)
 inline constexpr int kToolpathRevision = 69;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
