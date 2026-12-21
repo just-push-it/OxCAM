@@ -788,8 +788,8 @@ add_test(NAME gui.flipped_wcs_sim
             --flipped-wcs-sim-test ${PROJECT_BINARY_DIR}/flipped_wcs_sim.png)
 set_tests_properties(gui.flipped_wcs_sim PROPERTIES LABELS gui TIMEOUT 600
     PASS_REGULAR_EXPRESSION "flipped WCS simulation test: all ok")
-# Selecting an operation orients the view to its tool axis, as a preference (#129): on, a facing
-# turned over is seen from the tool's side; off, selecting never moves the view.
+# A click on an operation in the tree never moves the view; Alt+click orients the view to its
+# tool axis (#129, #448): a facing turned over is seen from the tool's side.
 add_test(NAME gui.toolpath_orient
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-toolpath_orient
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --select-setup

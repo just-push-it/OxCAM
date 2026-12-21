@@ -223,10 +223,10 @@ diameter.
 views look from the side the setup's machine says. **View > Fit All** (++f++) fits everything in
 the view.
 
-With **Edit > Preferences > General > 3D view > Orient the view to the selected toolpath** on
-(the default), selecting an operation turns the view to an isometric view with the operation's
-tool axis up. An operation on the side of the part on a 4th axis is then seen from the tool's
-side. Turn it off and selecting never moves the view.
+Selecting an operation leaves the view where it is. **Alt+click** an operation in the project
+tree to select it and turn the view to an isometric view with the operation's tool axis up. An
+operation on the side of the part on a 4th axis is then seen from the tool's side. Changing the
+selected operation's orientation turns the view to its new tool axis.
 
 ### Stock display
 

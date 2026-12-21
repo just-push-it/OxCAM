@@ -900,6 +900,21 @@ void ProjectTree::mouseDoubleClickEvent(QMouseEvent* event) {
     QTreeWidget::mouseDoubleClickEvent(event);
 }
 
+void ProjectTree::mousePressEvent(QMouseEvent* event) {
+    QTreeWidget::mousePressEvent(event);
+    if (event->button() != Qt::LeftButton || !(event->modifiers() & Qt::AltModifier)) {
+        return;
+    }
+    QTreeWidgetItem* item = itemAt(event->position().toPoint());
+    if (item && item == currentItem() && item->data(0, kGroupRole).toString().isEmpty() &&
+        static_cast<Selection::Kind>(item->data(0, kKindRole).toInt()) ==
+            Selection::Kind::Operation) {
+        if (const auto id = Uuid::parse(item->data(0, kIdRole).toString().toStdString())) {
+            emit operationAltClicked(*id);
+        }
+    }
+}
+
 Selection ProjectTree::selection() const {
     std::vector<QTreeWidgetItem*> selected;
     for (QTreeWidgetItemIterator it(const_cast<ProjectTree*>(this),
