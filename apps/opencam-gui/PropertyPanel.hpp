@@ -474,8 +474,8 @@ private:
     QWidget* setUpRow(const QString& name, const QString& objectName, const Uuid& setupId);
     /// Says the setup's workholding and fixtures are kept from `source` (DL-0101).
     QLabel* linkedNote(const document::Setup& source);
-    /// An action that needs a picked face or edge (a "Z ⟂ face" button): run on the current
-    /// selection, or on the next pick when nothing suitable is selected.
+    /// An action that needs a picked face or edge (a "Z ⟂ face" button): run on the next pick
+    /// in the view, never on what was selected there before (#437).
     struct PendingPick {
         QString id;                            ///< The button that started it.
         std::optional<cad::SubShapeType> type; ///< nullopt: a face or an edge.
@@ -485,8 +485,8 @@ private:
     /// The operation whose geometry is being picked: each click in the view adds an item to its
     /// list or takes one out, and leaves nothing selected.
     std::optional<Uuid> geometryPick_;
-    /// Starts picking operation `id`'s geometry, as its Geometry tab's Select button does: what
-    /// is selected in the view is added, and each click adds or removes an item.
+    /// Starts picking operation `id`'s geometry, as its Geometry tab's Select button does: the
+    /// view's selection goes (it is not added, #437), and each click adds or removes an item.
     void startGeometryPick(const Uuid& id);
     /// What pickingChanged last said; updatePicking sends it again when picking() differs, or
     /// pickTakesStock() does while a pick waits.

@@ -37,6 +37,8 @@ ocam_add_executable(oxcam-gui-test
         OrbitCheck.hpp
         PickExitCheck.cpp
         PickExitCheck.hpp
+        PickWaitsCheck.cpp
+        PickWaitsCheck.hpp
         PostCopyCheck.cpp
         PostCopyCheck.hpp
         PostDefaultsCheck.cpp
@@ -934,8 +936,8 @@ add_test(NAME gui.geometry_tab_spacing
             --geometry-tab-test 50,0,30:${PROJECT_BINARY_DIR}/geometry_tab_spacing.png)
 set_tests_properties(gui.geometry_tab_spacing PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "geometry tab: ok")
-# Select adds what is selected in the view to the operation's geometry once and deselects it;
-# each later click adds or removes one edge and leaves nothing selected (#112).
+# Select deselects what is selected in the view and adds nothing (#437); each click while picking
+# adds or removes one edge and leaves nothing selected (#112).
 add_test(NAME gui.select_adds_then_deselects
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
@@ -1294,7 +1296,7 @@ add_test(NAME gui.wcs_pick
             --wcs-pick-test --screenshot-window ${PROJECT_BINARY_DIR}/wcs_pick.png)
 set_tests_properties(gui.wcs_pick PROPERTIES LABELS gui TIMEOUT 120)
 # A height from a picked face, chosen in the 3D roughing's Bottom list (#89): Esc leaves the
-# height as it was; a face picked in the view, or one already selected, sets it.
+# height as it was; a face picked in the view sets it, one already selected does not (#437).
 add_test(NAME gui.height_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --height-pick-test)
@@ -1642,6 +1644,14 @@ add_test(NAME gui.pick_exit
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --pick-exit-test)
 set_tests_properties(gui.pick_exit PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "pick exit: ok")
+# A pick button waits for a new pick in the view (#437): with a face selected, an inspection
+# feature's Pick, a height's Pick and Geometry Select clear the view's selection and fill in
+# nothing until the face is clicked. What the checks do is in PickWaitsCheck.cpp.
+add_test(NAME gui.pick_waits
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --pick-waits-test)
+set_tests_properties(gui.pick_waits PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "pick waits check: all ok")
 # A wrapped contour's Closed pick on a cylinder takes a groove rim's whole outline around the
 # rotary axis (#274): what the check does is in WrappedPickCheck.cpp.
 add_test(NAME gui.wrapped_pick

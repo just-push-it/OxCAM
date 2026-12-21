@@ -147,19 +147,13 @@ void PropertyPanel::withPick(const QString& id, std::optional<cad::SubShapeType>
         cancelPick(); // the button again: stop waiting
         return;
     }
-    std::vector<document::ShapeRef> refs =
-        type ? picked(*type)
-             : (pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{});
-    if (!refs.empty()) {
-        cancelPick();
-        apply(refs.front());
-        return;
-    }
-    // Nothing suitable is selected: the next pick in the view finishes the action. One pick
-    // waits at a time: picking an operation's geometry (which would take the pick first) stops.
+    // The next pick in the view finishes the action, never what is selected there already
+    // (#437): the view's selection goes. One pick waits at a time: picking an operation's
+    // geometry (which would take the pick first) stops.
     stopWcsPick();
     stopAlignPick();
     stopGeometryPick();
+    emit highlightShapes({});
     pending_ = PendingPick{id, type, std::move(apply)};
     updatePicking();
     showHeightsOverlay();    // the heights' planes go while a pick waits (#195)
