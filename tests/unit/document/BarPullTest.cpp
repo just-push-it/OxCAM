@@ -168,11 +168,12 @@ TEST_CASE("a pull feed or cutting speed of 0 on the operation saves, opens again
         return std::string("generated");
     };
     CHECK(reopened.project().findOperation(f.pullId)->presetOverrides.pullFeed == 0.0);
-    CHECK_THAT(refusal(f.pullId),
-               ContainsSubstring("pull feed") && ContainsSubstring("operation's speeds and feeds"));
+    // Each 0 is the operation's own, and named so: the preset holds a value (#368).
+    CHECK_THAT(refusal(f.pullId), ContainsSubstring("the operation's own pull feed is 0: set it "
+                                                    "in its speeds and feeds"));
     CHECK(reopened.project().findOperation(rough)->presetOverrides.surfaceSpeed == 0.0);
-    CHECK_THAT(refusal(rough), ContainsSubstring("cutting speed") &&
-                                   ContainsSubstring("operation's speeds and feeds"));
+    CHECK_THAT(refusal(rough), ContainsSubstring("the operation's own cutting speed is 0: set it "
+                                                 "in its speeds and feeds"));
 }
 
 TEST_CASE("a bar pull grips the bar where the part-off left it and pulls it out",

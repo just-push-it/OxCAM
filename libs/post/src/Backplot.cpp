@@ -18,6 +18,8 @@
 #include <limits>
 #include <map>
 #include <sstream>
+#include <string_view>
+#include <vector>
 
 namespace ocam::post {
 namespace {
@@ -95,6 +97,48 @@ std::string stripComments(std::string_view line) {
     return out;
 }
 
+/// A line of a control's macro language (Fanuc Macro B and its kind), which the back-plot does
+/// not run (#488): a variable (#100=1, X#101), an expression in brackets, or a statement that
+/// starts with IF, WHILE, GOTO, DO or END (after a sequence number). Lines of G-code words never
+/// hold those: a word is a letter and a number.
+bool isMacroLine(std::string_view line) {
+    if (line.find_first_of("#[") != std::string_view::npos) {
+        return true;
+    }
+    std::size_t i = line.find_first_not_of(" \t");
+    if (i == std::string_view::npos) {
+        return false;
+    }
+    const auto upper = [&](std::size_t k) {
+        return k < line.size()
+                   ? static_cast<char>(std::toupper(static_cast<unsigned char>(line[k])))
+                   : '\0';
+    };
+    if (upper(i) == 'N') { // a sequence number first, N10 or N 10
+        ++i;
+        while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i]))) {
+            ++i;
+        }
+        while (i < line.size() && std::isdigit(static_cast<unsigned char>(line[i]))) {
+            ++i;
+        }
+        while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i]))) {
+            ++i;
+        }
+    }
+    for (const std::string_view keyword : {"IF", "WHILE", "GOTO", "DO", "END"}) {
+        bool same = true;
+        for (std::size_t k = 0; k < keyword.size() && same; ++k) {
+            same = upper(i + k) == keyword[k];
+        }
+        // Two letters in a row: never a G-code word, which is a letter and a number.
+        if (same) {
+            return true;
+        }
+    }
+    return false;
+}
+
 double moveLength(const Vec3& from, const Move& m) {
     if (m.kind == MoveKind::Dwell) {
         return 0.0;
@@ -108,6 +152,38 @@ double moveLength(const Vec3& from, const Move& m) {
                                    toolpath::planeNormal(from, m.plane));
     }
     return (m.end - from).norm();
+}
+
+/// How far `p` is from the arc move `arc` from `start` (a helix where its end is off the plane),
+/// and in `along` how far along the arc it is [mm in its plane, from `start`]: for an arc a post
+/// wrote as straight lines, whose ends lie on it (#487).
+double offArc(const Vec3& start, const Move& arc, const Vec3& p, double& along) {
+    const Vec2 c = toolpath::planeCoords(arc.center, arc.plane);
+    const Vec2 s = toolpath::planeCoords(start, arc.plane) - c;
+    const Vec2 v = toolpath::planeCoords(p, arc.plane) - c;
+    const double r = s.norm();
+    const double sweep = toolpath::arcSweep(start, arc);
+    // The angle from the start, the way the arc turns, in [0, 2pi).
+    double angle = std::atan2(s.x() * v.y() - s.y() * v.x(), s.dot(v));
+    if (sweep < 0.0) {
+        angle = -angle;
+    }
+    if (angle < 0.0) {
+        angle += 2.0 * kPi;
+    }
+    // Past the end, and so nearer the start than the end the other way round: before the start.
+    const double t = angle <= std::abs(sweep)                      ? angle / std::abs(sweep)
+                     : angle - std::abs(sweep) < 2.0 * kPi - angle ? 1.0
+                                                                   : 0.0;
+    along = t * std::abs(sweep) * r;
+    const double n0 = toolpath::planeNormal(start, arc.plane);
+    const double n1 = toolpath::planeNormal(arc.end, arc.plane);
+    // The nearest point of the arc at that angle (clamped to its ends).
+    const double a = t * std::abs(sweep) * (sweep < 0.0 ? -1.0 : 1.0);
+    const Vec2 on =
+        Vec2(s.x() * std::cos(a) - s.y() * std::sin(a), s.x() * std::sin(a) + s.y() * std::cos(a));
+    const Vec2 inPlane = v - on;
+    return std::hypot(inPlane.norm(), toolpath::planeNormal(p, arc.plane) - (n0 + t * (n1 - n0)));
 }
 
 struct MeaningName {
@@ -437,6 +513,7 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
     std::istringstream stream{std::move(text)};
     std::string rawLine;
     int lineNo = 0;
+    std::vector<int> macroLines; // read past, said once at the end (#488)
     while (std::getline(stream, rawLine)) {
         ++lineNo;
         std::string line = stripComments(rawLine);
@@ -447,6 +524,10 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
         }
         if (std::toupper(static_cast<unsigned char>(line[first])) == 'O') {
             continue; // program number
+        }
+        if (isMacroLine(line)) {
+            macroLines.push_back(lineNo);
+            continue;
         }
         const auto words = tokenize(line, lineNo);
 
@@ -922,12 +1003,27 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
         path.moves.push_back(m);
         pos = target;
     }
+    if (!macroLines.empty()) {
+        constexpr std::size_t kListed = 10;
+        std::string lines;
+        for (std::size_t k = 0; k < std::min(macroLines.size(), kListed); ++k) {
+            lines += fmt::format("{}{}", k == 0 ? "" : ", ", macroLines[k]);
+        }
+        if (macroLines.size() > kListed) {
+            lines += ", ...";
+        }
+        result.warnings.push_back(fmt::format(
+            "{} macro line{} not read (line{} {}): what {} is not drawn", macroLines.size(),
+            macroLines.size() == 1 ? "" : "s", macroLines.size() == 1 ? "" : "s", lines,
+            macroLines.size() == 1 ? "it does" : "they do"));
+    }
     return result;
 }
 
 std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>& expected,
                                            const toolpath::Toolpath& plottedIn, double tol,
-                                           double* maxDeviation, bool compareFeeds) {
+                                           double* maxDeviation, bool compareFeeds,
+                                           double chordTolerance) {
     const toolpath::Toolpath plotted = toolpath::expandCycles(plottedIn);
     double maxDev = 0.0;
     std::size_t pi = 0;
@@ -1070,12 +1166,75 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
             // controls); the end point is still compared, not the feed. Not the other way round.
             const bool rapidAsFeed =
                 em.kind == MoveKind::Rapid && plotted.moves[pi].kind == MoveKind::Linear;
-            if (plotted.moves[pi].kind != em.kind && !rapidAsFeed) {
+            // A post may write an arc as straight lines (a control without arcs in its plane, or
+            // without helical ones): each line's end on the arc, in order along it (#487).
+            const bool arcAsLines = em.isArc() && plotted.moves[pi].kind == MoveKind::Linear;
+            if (plotted.moves[pi].kind != em.kind && !rapidAsFeed && !arcAsLines) {
                 return finish(fmt::format("toolpath {}, move {}: expected {}, program has {}",
                                           k + 1, mi + 1, toolpath::toString(em.kind),
                                           toolpath::toString(plotted.moves[pi].kind)));
             }
-            if (em.isArc()) {
+            if (arcAsLines) {
+                const Vec2 centre = toolpath::planeCoords(em.center, em.plane);
+                const double radius = (toolpath::planeCoords(epos, em.plane) - centre).norm();
+                const double length = radius * std::abs(toolpath::arcSweep(epos, em));
+                double reached = 0.0;
+                while (true) {
+                    const Move& pm = plotted.moves[pi];
+                    double along = 0.0;
+                    const double dev = offArc(epos, em, pm.end, along);
+                    // Between its ends a line is furthest inside the arc where it comes nearest
+                    // the centre (in the arc's plane), and its middle shows which way it goes.
+                    const Vec2 a = toolpath::planeCoords(ppos, em.plane) - centre;
+                    const Vec2 d = toolpath::planeCoords(pm.end, em.plane) -
+                                   toolpath::planeCoords(ppos, em.plane);
+                    const double nearest = d.squaredNorm() > 0.0
+                                               ? std::clamp(-a.dot(d) / d.squaredNorm(), 0.0, 1.0)
+                                               : 0.0;
+                    double middle = 0.0;
+                    double unused = 0.0;
+                    const double lineDev =
+                        std::max(offArc(epos, em, ppos + nearest * (pm.end - ppos), unused),
+                                 offArc(epos, em, 0.5 * (ppos + pm.end), middle));
+                    maxDev = std::max({maxDev, dev, lineDev});
+                    if (dev > tol) {
+                        return finish(describe("a line's end on the arc", dev));
+                    }
+                    // The post's lines keep within its own tolerance of the arc.
+                    if (lineDev > tol + chordTolerance) {
+                        return finish(describe("a line between its ends and the arc", lineDev));
+                    }
+                    // The arc's end (where a full circle's is its start too) ends the lines.
+                    const bool atEnd = (pm.end - em.end).norm() <= tol;
+                    const double back = std::max(atEnd ? 0.0 : reached - along, reached - middle);
+                    if (back > tol) {
+                        return finish(describe("the lines' direction along the arc", back));
+                    }
+                    // The last line goes the rest of the way round: a full circle is all of it.
+                    // A line spans the arc its length is the chord of.
+                    const double chord = std::sqrt(d.squaredNorm());
+                    const double spans =
+                        radius > 0.0
+                            ? 2.0 * radius * std::asin(std::min(1.0, chord / (2.0 * radius)))
+                            : 0.0;
+                    if (atEnd && length - reached > spans + tol) {
+                        return finish(
+                            describe("the lines' way round the arc", length - reached - spans));
+                    }
+                    reached = std::max(reached, along);
+                    if (atEnd || pi + 1 >= plotted.moves.size() ||
+                        plotted.moves[pi + 1].kind != MoveKind::Linear) {
+                        break;
+                    }
+                    if (compareFeeds && std::abs(pm.feedRate - em.feedRate) >
+                                            std::max(0.51 / 60.0, 1e-6 * em.feedRate)) {
+                        return finish(fmt::format(
+                            "toolpath {}, move {}: feed {:.1f} mm/min, program has {:.1f}", k + 1,
+                            mi + 1, em.feedRate * 60.0, pm.feedRate * 60.0));
+                    }
+                    advance();
+                }
+            } else if (em.isArc()) {
                 // The post may split long arcs: consume plotted pieces on the same circle.
                 while (true) {
                     const Move& pm = plotted.moves[pi];

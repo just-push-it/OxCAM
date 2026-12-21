@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 namespace ocam::post {
@@ -90,7 +91,8 @@ std::filesystem::path postDefaultsFile(const std::filesystem::path& folder,
     return folder / std::filesystem::path(std::u8string(name.begin(), name.end()));
 }
 
-Json readPostDefaults(const std::filesystem::path& folder, const std::string& postId) {
+Json readPostDefaults(const std::filesystem::path& folder, const std::string& postId,
+                      std::vector<std::string>* problems) {
     if (folder.empty()) {
         return Json::object();
     }
@@ -99,11 +101,26 @@ Json readPostDefaults(const std::filesystem::path& folder, const std::string& po
     if (!std::filesystem::is_regular_file(file, ec)) {
         return Json::object();
     }
+    // Unreadable: as if none were saved, which the user is told (#486).
+    const auto unreadable = [&](std::string_view why) {
+        if (problems) {
+            problems->push_back(fmt::format(
+                "{} {}: post '{}' was reset to its own defaults; save your defaults for it again",
+                detail::pathText(file), why, postId));
+        }
+        return Json::object();
+    };
+    std::string bytes;
     try {
-        Json values = parseJson(readFileBytes(file), detail::pathText(file));
-        return values.is_object() ? values : Json::object();
+        bytes = readFileBytes(file);
     } catch (const Error&) {
-        return Json::object(); // unreadable: as if none were saved
+        return unreadable("could not be read");
+    }
+    try {
+        Json values = parseJson(bytes, detail::pathText(file));
+        return values.is_object() ? values : unreadable("is not a JSON object");
+    } catch (const Error&) {
+        return unreadable("is not valid JSON");
     }
 }
 
