@@ -68,7 +68,9 @@ to begin with, so add one first:
 
 1. Open **Libraries > Tool Libraries**.
 2. Click **Import** and choose the sample library that comes with OxCAM,
-   `share/oxcam/tool-libraries/sample-metric.ocamtools` in the folder you unpacked. Or click
+   `share/oxcam/tool-libraries/sample-metric.ocamtools` in the folder you unpacked. With the
+   AppImage, run `./OxCAM-*.AppImage --appimage-extract 'usr/share/oxcam/tool-libraries/*'`:
+   the library is then in `squashfs-root/usr/share/oxcam/tool-libraries`. Or click
    **New Library** and add your own tools with **New Tool**.
 3. Check the tool's cutting preset. A preset holds the speeds, feeds and depths of cut for one
    material or job, and operations take their speeds and feeds only from a preset. The sample
