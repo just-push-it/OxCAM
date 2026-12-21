@@ -4643,7 +4643,10 @@ int flippedWcsSimTest(ocam::gui::MainWindow& window, const QString& png) {
     if (!path || path->moves.empty()) {
         return 3;
     }
-    // Double-clicked in the tree, the main view looks with the tool axis up: the model's -Z.
+    // Selected, then double-clicked in the tree, the main view looks with the tool axis up: the
+    // model's -Z.
+    probe.selectOperationById(opId);
+    waitFor(200);
     if (const auto point =
             ProjectTreeProbe(*probe.tree())
                 .itemPoint(static_cast<int>(ocam::gui::Selection::Kind::Operation), opId)) {
