@@ -50,13 +50,17 @@ Hole operations have their own rows on the Heights tab:
 |---|---|---|---|
 | **Clearance** | Safe height between groups of holes at different heights, and to and from the operation. | Retract height + 5.08 mm | As on [Operations](../operations.md#heights) |
 | **Retract** | The height the tool rapids to between cuts. | Top of stock + 5.08 mm | As on [Operations](../operations.md#heights) |
-| **Feed (R plane)** | Where the cycles start feeding and where pecks retract to: the R plane. | Each hole's top + 2 mm | **Each hole's top**, **Retract height**, **Top height**, **Top of stock**, **Top of part**, **WCS zero** |
+| **Feed (R plane)** | Where the cycles start feeding and where pecks retract to: the R plane. | Each hole's top + 2 mm (Bore: Top height + 2 mm) | **Each hole's top**, **Retract height**, **Top height**, **Top of stock**, **Top of part**, **WCS zero** |
+| **Top** | Bore only: the top of the holes. | Selected geometry (the highest of the selected holes) + 0 | **Selected geometry**, **Top of stock**, **Top of part**, **WCS zero** |
 | **Bottom** | How deep the tool goes. | Each hole's bottom + 0 | **Each hole's top**, **Each hole's bottom**, **Bottom of part**, **Bottom of stock**, **Top of part**, **WCS zero** |
 
 **Each hole's top** and **Each hole's bottom** measure from every hole on its own, so holes at
 different heights each get theirs. Choose another reference (**Top of part**, **WCS zero**, a
 picked face) for one height for all. An R plane at one height for all is never below a hole's
 top: such a hole starts at its own top.
+A Feed (R plane) above the Retract height is lowered to the Retract height, with a warning. The
+Retract height is above the stock, so a Bore still never rapids into a step it has not cut, only
+with less than 2 mm to spare.
 
 **Breakthrough** is extra depth past the bottom of through holes. It shows, and applies, only
 while the Bottom is measured from **Each hole's bottom**, at it or below it: a blind hole, or a
