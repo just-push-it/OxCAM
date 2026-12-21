@@ -15,6 +15,8 @@
 #include <Bnd_Box.hxx>
 #include <DESTEP_Parameters.hxx>
 #include <GProp_GProps.hxx>
+#include <Interface_Check.hxx>
+#include <Interface_ReportEntity.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
 #include <Message_Printer.hxx>
@@ -24,7 +26,18 @@
 #include <STEPControl_Writer.hxx>
 #include <StepData_StepModel.hxx>
 #include <StepGeom_CartesianPoint.hxx>
+#include <StepGeom_Curve.hxx>
+#include <StepGeom_Surface.hxx>
+#include <StepShape_ConnectedFaceSet.hxx>
 #include <StepShape_EdgeCurve.hxx>
+#include <StepShape_EdgeLoop.hxx>
+#include <StepShape_Face.hxx>
+#include <StepShape_FaceBound.hxx>
+#include <StepShape_FaceSurface.hxx>
+#include <StepShape_Loop.hxx>
+#include <StepShape_ManifoldSolidBrep.hxx>
+#include <StepShape_OrientedEdge.hxx>
+#include <StepShape_PolyLoop.hxx>
 #include <StepShape_VertexLoop.hxx>
 #include <StepShape_VertexPoint.hxx>
 #include <TopExp.hxx>
@@ -167,39 +180,124 @@ void refuseEdgesWithoutVertices(std::string_view text, const std::string& source
     }
 }
 
-// The same once OpenCASCADE has read the data: with syntax errors in it, it can still give an
-// edge an end that is no VERTEX_POINT, which the transfer then crashes on (#506).
-void refuseVerticesWithoutPoints(STEPControl_Reader& reader, const std::string& sourceName) {
+// A value OpenCASCADE could not read and replaced with a harmless one: a name that is no quoted
+// string (CAD programs write `$`), a rounded number, a boolean, logical or enumeration it set to a
+// default. Every other failure leaves a link to another entity, or a list or number the faces are
+// built from, empty.
+bool harmlessReadFailure(std::string_view why) {
+    for (const std::string_view harmless :
+         {"not a quoted String", "was rounded", "It was set to true", "Enumeration", "Logical"}) {
+        if (why.find(harmless) != std::string_view::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void refuseFailedRead(const occ::handle<Interface_ReportEntity>& report, const std::string& label,
+                      const std::string& sourceName) {
+    if (report.IsNull()) {
+        return;
+    }
+    const occ::handle<Interface_Check>& check = report->Check();
+    for (int k = 1; k <= check->NbFails(); ++k) {
+        const std::string why = check->CFail(k);
+        if (!harmlessReadFailure(why)) {
+            throw Error(ErrorCode::Parse,
+                        "damaged STEP data in " + sourceName + ": " + label + ": " + why);
+        }
+    }
+}
+
+// Refuses a STEP model OpenCASCADE would crash on while it builds the faces. It reads on past what
+// it cannot read (a syntax error, a reference to nothing or to the wrong kind of entity) and leaves
+// that link empty or of the wrong kind, then follows it without a check: from a shell to its
+// faces, their bounds and loops, the oriented edges, the edges, their vertices and their points.
+void refuseBrokenTopology(STEPControl_Reader& reader, const std::string& sourceName) {
     const occ::handle<StepData_StepModel> model = reader.StepModel();
     if (model.IsNull()) {
         return;
     }
-    const auto refuse = [&](const occ::handle<Standard_Transient>& at,
-                            const occ::handle<StepShape_Vertex>& vertex) {
-        if (!vertex.IsNull() && occ::down_cast<StepShape_VertexPoint>(vertex).IsNull()) {
-            throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": #" +
-                                              std::to_string(model->IdentLabel(at)) +
-                                              " should end on a VERTEX_POINT; #" +
-                                              std::to_string(model->IdentLabel(vertex)) +
+    const auto label = [&](const occ::handle<Standard_Transient>& entity) {
+        return "#" + std::to_string(model->IdentLabel(entity));
+    };
+    const auto missing = [&](const occ::handle<Standard_Transient>& at) {
+        throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": " + label(at) +
+                                          " refers to an entity that could not be read");
+    };
+    const auto requireAll = [&](const occ::handle<Standard_Transient>& at, const auto& list) {
+        if (list.IsNull()) {
+            missing(at);
+        }
+        for (int k = list->Lower(); k <= list->Upper(); ++k) {
+            if (list->Value(k).IsNull()) {
+                missing(at);
+            }
+        }
+    };
+    const auto requireVertexPoint = [&](const occ::handle<Standard_Transient>& at,
+                                        const occ::handle<StepShape_Vertex>& vertex) {
+        if (vertex.IsNull()) {
+            missing(at);
+        }
+        if (occ::down_cast<StepShape_VertexPoint>(vertex).IsNull()) {
+            throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": " + label(at) +
+                                              " should end on a VERTEX_POINT; " + label(vertex) +
                                               " is not one");
         }
     };
     for (int i = 1; i <= model->NbEntities(); ++i) {
         const occ::handle<Standard_Transient>& entity = model->Value(i);
-        if (const auto edge = occ::down_cast<StepShape_EdgeCurve>(entity); !edge.IsNull()) {
-            refuse(entity, edge->EdgeStart());
-            refuse(entity, edge->EdgeEnd());
+        if (model->IsErrorEntity(i)) {
+            refuseFailedRead(model->ReportEntity(i), label(entity), sourceName);
+        }
+        if (const auto faces = occ::down_cast<StepShape_ConnectedFaceSet>(entity);
+            !faces.IsNull()) {
+            requireAll(entity, faces->CfsFaces());
+        } else if (const auto face = occ::down_cast<StepShape_Face>(entity); !face.IsNull()) {
+            const auto bounds = face->Bounds();
+            requireAll(entity, bounds);
+            for (int k = bounds->Lower(); k <= bounds->Upper(); ++k) {
+                if (bounds->Value(k)->Bound().IsNull()) {
+                    missing(entity);
+                }
+            }
+            if (const auto surface = occ::down_cast<StepShape_FaceSurface>(entity);
+                !surface.IsNull() && surface->FaceGeometry().IsNull()) {
+                missing(entity);
+            }
+        } else if (const auto bound = occ::down_cast<StepShape_FaceBound>(entity);
+                   !bound.IsNull() && bound->Bound().IsNull()) {
+            missing(entity);
+        } else if (const auto brep = occ::down_cast<StepShape_ManifoldSolidBrep>(entity);
+                   !brep.IsNull() && brep->Outer().IsNull()) {
+            missing(entity);
+        } else if (const auto edges = occ::down_cast<StepShape_EdgeLoop>(entity); !edges.IsNull()) {
+            requireAll(entity, edges->EdgeList());
+        } else if (const auto points = occ::down_cast<StepShape_PolyLoop>(entity);
+                   !points.IsNull()) {
+            requireAll(entity, points->Polygon());
         } else if (const auto loop = occ::down_cast<StepShape_VertexLoop>(entity); !loop.IsNull()) {
-            refuse(entity, loop->LoopVertex());
+            requireVertexPoint(entity, loop->LoopVertex());
+        } else if (const auto oriented = occ::down_cast<StepShape_OrientedEdge>(entity);
+                   !oriented.IsNull()) {
+            if (oriented->EdgeElement().IsNull()) {
+                missing(entity);
+            }
+        } else if (const auto edge = occ::down_cast<StepShape_EdgeCurve>(entity); !edge.IsNull()) {
+            requireVertexPoint(entity, edge->EdgeStart());
+            requireVertexPoint(entity, edge->EdgeEnd());
+            if (edge->EdgeGeometry().IsNull()) {
+                missing(entity);
+            }
         } else if (const auto vertex = occ::down_cast<StepShape_VertexPoint>(entity);
                    !vertex.IsNull()) {
-            // OpenCASCADE makes the vertex from an x, y, z point: one it could not read (a syntax
-            // error in it, a missing entity) or with other than 3 coordinates crashes it.
+            // The vertex is made from an x, y, z point: one with other than 3 coordinates, or
+            // another kind of point, crashes it too.
             const auto point = occ::down_cast<StepGeom_CartesianPoint>(vertex->VertexGeometry());
             if (point.IsNull() || point->NbCoordinates() != 3) {
-                throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": vertex #" +
-                                                  std::to_string(model->IdentLabel(entity)) +
-                                                  " has no x, y, z point");
+                throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": vertex " +
+                                                  label(entity) + " has no x, y, z point");
             }
         }
     }
@@ -209,7 +307,7 @@ void refuseVerticesWithoutPoints(STEPControl_Reader& reader, const std::string& 
 Model transferRoots(STEPControl_Reader& reader, std::string_view sourceName, CancelToken& cancel,
                     ProgressSink& progress) {
     cancel.throwIfCancelled();
-    refuseVerticesWithoutPoints(reader, std::string(sourceName));
+    refuseBrokenTopology(reader, std::string(sourceName));
     reader.SetSystemLengthUnit(1.0); // millimetres
     occ::handle<ProgressAdapter> indicator = new ProgressAdapter(cancel, progress, 0.2, 1.0);
     reader.TransferRoots(indicator->Start());
@@ -257,7 +355,7 @@ Model Model::importStep(const std::filesystem::path& path, CancelToken& cancel,
         throw Error(ErrorCode::Parse, "not a readable STEP file: " + utf8Path(path));
     }
     cancel.throwIfCancelled();
-    refuseVerticesWithoutPoints(reader, utf8Path(path));
+    refuseBrokenTopology(reader, utf8Path(path));
 
     reader.SetSystemLengthUnit(1.0); // millimetres
     occ::handle<ProgressAdapter> indicator = new ProgressAdapter(cancel, progress, 0.2, 1.0);
