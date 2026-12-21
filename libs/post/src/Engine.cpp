@@ -1072,7 +1072,11 @@ const PostScript& builtinPost(std::string_view id) {
             return post;
         }
     }
-    throw Error(ErrorCode::InvalidArgument, fmt::format("there is no built-in post '{}'", id));
+    // Named with the folder the built-in posts come from: a post file missing from the install
+    // reads as missing there, not as a post that never was (#261).
+    const std::u8string folder = dataPath("posts").u8string();
+    throw Error(ErrorCode::InvalidArgument, fmt::format("there is no built-in post '{}' in {}", id,
+                                                        std::string(folder.begin(), folder.end())));
 }
 
 std::vector<std::string> builtinPostIds() {

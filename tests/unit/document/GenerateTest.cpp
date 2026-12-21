@@ -803,10 +803,11 @@ TEST_CASE("an operation's speed or feed of 0 saves, opens again and is refused, 
         const Operation* op = reopened.project().findOperation(c.op, &owner);
         REQUIRE(op);
         CHECK(op->presetOverrides.*c.field == 0.0);
+        // The 0 is the operation's own: named as such, not as the preset's, which holds a
+        // value (#368).
         CHECK_THROWS_WITH(generateToolpath(reopened, *owner, *op, f.cancel, f.progress),
-                          ContainsSubstring(c.name) &&
-                              ContainsSubstring("is 0: set it in the preset or in the "
-                                                "operation's speeds and feeds"));
+                          ContainsSubstring(std::string("the operation's own ") + c.name +
+                                            " is 0: set it in its speeds and feeds"));
     }
 }
 

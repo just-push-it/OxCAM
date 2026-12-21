@@ -12,6 +12,7 @@
 #include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
 
+#include <ocam/foundation/DataDirectory.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Units.hpp>
 #include <ocam/machine/Kinematics.hpp>
@@ -362,9 +363,13 @@ std::string machineProblem(const Project& project, const Setup& setup) {
     if (findMachineFor(project, setup)) {
         return {};
     }
-    return fmt::format("setup '{}': machine '{}' is neither a built-in machine nor in the project: "
-                       "choose one under Machine in the setup's properties",
-                       setup.name, setup.machine);
+    // A setup without a machine of its own has the default one: name it, and the folder the
+    // built-in machines come from, so a file missing from the install reads as missing (#261).
+    const std::string id = setup.machine.empty() ? std::string("generic-3axis-vmc") : setup.machine;
+    const std::u8string folder = dataPath("machines").u8string();
+    return fmt::format("setup '{}': machine '{}' is neither a built-in machine (in {}) nor in the "
+                       "project: choose one under Machine in the setup's properties",
+                       setup.name, id, std::string(folder.begin(), folder.end()));
 }
 
 const machine::Machine& machineFor(const Project& project, const Setup& setup) {
@@ -560,9 +565,10 @@ post::PostScript postFor(const Project& project, const Setup& setup,
         if (std::ranges::find(builtins, machine.post) != builtins.end()) {
             return post::builtinPost(machine.post);
         }
-        throw userError(fmt::format("the machine's post '{}' is neither a built-in post nor in "
-                                    "the project: choose a post for the setup",
-                                    machine.post));
+        const std::u8string folder = dataPath("posts").u8string();
+        throw userError(fmt::format("the machine's post '{}' is neither a built-in post (in {}) "
+                                    "nor in the project: choose a post for the setup",
+                                    machine.post, std::string(folder.begin(), folder.end())));
     }
     return defaultPostFor(machine);
 }
