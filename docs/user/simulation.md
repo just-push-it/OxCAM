@@ -126,11 +126,14 @@ The comparison leaves out the bar behind the part's back end, in the chuck or le
 part-off, so it does not count as stock left. The deepest gouge and the thickest stock left are
 how far they reach into or out of the part's surface, after milling too. When a threading pass's
 rapid leaves the groove the pass has just cut, the groove is not a rapid collision; material
-outside it is.
+outside it is. A thread that runs past its diameter, into a shoulder or the bottom of a bore,
+shows as a gouge where it cuts the part.
 
 On a lathe with a machine model, the turret is shown with every tool in it, and the axis
-positions include the C angle and the turret's **Station**. The machine check covers the turret
-and every tool in it, against the chuck, the work, the tailstock and the enclosure.
+positions include the C angle and the turret's **Station**. A setup with no fixtures or
+workholding of its own holds the part in the machine's chuck, which is shown and checked with
+the machine. The machine check covers the turret and every tool in it, against the chuck, the
+work, the tailstock and the enclosure.
 
 ## Collision checks
 
@@ -197,7 +200,9 @@ time after its name.
 ## From the command line
 
 `oxcam-cli project simulate part.ocam --setup "Op 1"` simulates a setup without a window and
-prints each operation's removed volume, its collisions and the comparison with the part.
+prints each operation's removed volume, its collisions and the comparison with the part. Each
+collision of the tool with material says near which X, Y and Z it happens and how deep it went
+into the material.
 `--tolerance` sets the at-size band (default 0.02 mm), `--max-excess` reports a problem when more
 stock than that is left on the part, and `--json report.json` writes the report as JSON. It exits
 with 1 when it finds a collision, a gouge or an operation it could not simulate. See

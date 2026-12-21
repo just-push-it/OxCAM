@@ -12,7 +12,7 @@ program.
 
 | Page | What it covers |
 | --- | --- |
-| [The main window](main-window.md) | The project tree, the 3D view, every menu, the sketch editor and the keyboard shortcuts. |
+| [The main window](main-window.md) | The project tree, the 3D view, the toolbar, every menu, the sketch editor and the keyboard shortcuts. |
 | [Project files and saving](project-files.md) | What a project file holds, saving, importing models, and where OxCAM keeps its files. |
 | [Preferences](preferences.md) | Units, language, theme, shortcuts, the toolbar, operation defaults and colours. |
 | [Setups](setups.md) | A clamping of the part: its machine, its WCS and its operations. |
@@ -27,6 +27,7 @@ program.
 | [Posting a program](posting.md) | Posting a setup from the window: the post, its options and the program. |
 | [Post processors](posts/README.md) | How posting works, the built-in posts, and how to write a post for your machine. |
 | [Setup sheets](setup-sheets/README.md) | Exporting a sheet for the shop floor, and writing your own generator. |
+| [Inspections](inspections.md) | An inspection plan of the part, and recording the measured parts against it. |
 | [The command line](cli.md) | `oxcam-cli`: posting, simulating, querying and editing projects without the window. |
 | [AI agents](ai-agents.md) | Letting an AI agent work on a project, in the window or on files. |
 | [Troubleshooting](troubleshooting.md) | What the common messages mean and what to do. |

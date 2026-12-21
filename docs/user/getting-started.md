@@ -12,8 +12,9 @@ to the page that covers it in depth.
 
 Download the archive for your system from
 [GitHub Releases](https://github.com/just-push-it/OxCAM/releases), unpack it and run
-`bin/oxcam-gui`. The archive has the program, the command-line `oxcam-cli`, the built-in posts
-and a sample tool library.
+`bin/oxcam-gui`. The archive has the program, the command-line `oxcam-cli`, and in
+`share/oxcam` the built-in posts, machines and setup sheet and a sample tool library. Keep
+`bin` and `share` together: OxCAM reads its built-in posts and machines from `share/oxcam`.
 
 On Linux, OxCAM needs OpenGL and X11 (`libGL.so.1` and `libX11.so.6`; on Debian and Ubuntu, the
 `libgl1` and `libx11-6` packages).

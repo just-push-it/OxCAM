@@ -30,6 +30,11 @@ The wrapped operations turn the part about the setup's WCS X axis. Check the set
   other stock it is the part's largest radius plus the stock's side offset. See
   [Stock and workholding](../stock-and-workholding.md).
 
+A rotary axis is **Continuous** or limited, set in the machine library's axis table. The
+built-in 4-axis A and 5-axis C tables are continuous. On a limited axis, a toolpath that winds
+the axis past its limits is refused, with the move, the angle it reaches and the limit. One that
+fits when it starts a whole turn earlier or later starts there.
+
 On a lathe, the setup's machine needs live tooling: a wrapped operation on a lathe without it is
 refused. The operation goes about the spindle axis (WCS Z there), and it cuts only the stock the
 earlier operations left, so a wrapped slot after a turned neck does not clear air around the
@@ -64,11 +69,18 @@ mill clears both in one operation, each level at its own radius.
 
 Follows edges, or the floor of a slot, wrapped around the part: keyways, helical grooves, cam
 tracks, the walls of a wrapped profile, a line to engrave. Pick the edges (open or closed) or the
-slot's floor face in the **Geometry** list on the **Geometry** tab. A slot as wide as the tool is
-cut on its centreline. A wider one gets offset passes inside its walls, the preset's ae apart,
-until it is cleared. A slot narrower than the tool is refused.
+slot's floor face in the **Geometry** list on the **Geometry** tab. While you pick, **Contour
+mode** is **Closed** or **Open**. With **Closed**, one click on an edge on the cylinder takes its
+whole outline around the rotary axis, short closing edges included, as one contour; Shift-click
+takes one edge. With **Open**, click the edges one after another, then press Enter or **Finish**.
 
-The tool cuts in levels from the stock down, the preset's ap apart.
+A slot as wide as the tool is cut on its centreline. A ball groove as wide as the ball at its
+rim is cut on its middle. A wider slot gets offset passes inside its walls, the preset's ae
+apart, until it is cleared. A slot narrower than the tool is refused.
+
+The tool cuts in levels from the stock down, the preset's ap apart, and follows the whole track
+round the part at every level. The passes keep their angles from the radius the edges are drawn
+at down to the floor.
 
 | Parameter | Default | What it does |
 | --- | --- | --- |
@@ -96,10 +108,16 @@ Messages a wrapped contour gives, each naming the edges or slot it is about:
 | --- | --- |
 | *select the edges to follow, or a slot's floor, around the part* | Nothing is picked on the **Geometry** tab. |
 | *is narrower than the tool: use a smaller tool* | The slot is narrower than the tool, or than the tool plus the radial stock to leave. |
+| *is … mm narrower than the tool: it cuts … mm into each wall* (warning) | The slot is a hair narrower than the tool, so the tool runs down its middle. |
 | *is wider than the tool: set the cutting preset's radial depth (ae) to step across it* | The slot needs offset passes and ae is 0. |
+| *material is left between the passes: set the preset's radial depth (ae) below the tool's radius* (warning) | ae is too large for the passes in a wide slot to meet. |
+| *Radial stock to leave is more negative than the tool's radius at its edge* | Raise **Radial stock to leave**. |
+| *no room for the tool beside it: use a smaller tool or another Tool position* (warning) | Beside the edges there is no room for the tool. |
+| *no room for leads beside the wall, left out: lower Lead radius* (warning) | The leads did not fit and were left out. |
+| *nothing to cut: the stock is not above its floor: raise Depth* (warning) | The stock the earlier operations left is already down to the floor. |
 | *Depth reaches the rotary axis* | Lower **Depth** below the value the message gives. |
 | *reaches the rotary axis: select edges around the part* | A picked edge touches the axis. |
-| *the tool is too wide to go around beside it* | A closed curve around the part is too short for the tool on that side. |
+| *the tool is too wide to go around beside it* (a slot: *to go around it*) | A curve or slot around the part is too short for the tool. |
 | *is too short to ramp into at …°: raise Ramp angle or set Entry to Plunge* | The path is too short for the ramp. |
 | *its floor is not a slot's: select a slot's floor, or the edges to follow* | The picked face is not the floor of a slot. |
 | *is not at one radius: it is cut Depth below its nearest point* (warning) | The edges are at varying distances from the axis. |
@@ -139,7 +157,8 @@ no workholding.
 
 Under the rows, a line gives where the limits come to, such as *Front at X50.000, Back at
 X5.000*, or in red the reason they cannot be worked out. While the **Heights** tab is open, the
-view shows the two limits as rings around the part.
+view shows the two limits as rings around the part, each labelled with its name and position
+(*Front 12.500*).
 
 !!! warning
     An Open Back lets the tool run out past the part towards the chuck or faceplate. Keep the
@@ -230,7 +249,9 @@ Six cross holes round a 40 mm shaft: drill the one at the top, then put the dril
 in a pattern folder with **Count** 6 and **Equal spacing** on.
 
 An operation with a work offset of its own on its **Orientation** tab cannot be patterned: use
-the setup's work offset. A rest-machining operation in a pattern is refused when two instances
+the setup's work offset. A copy round the A axis that does not land the part on itself, because
+the part is off the axis, is a warning on the operation, such as *instance 2 lands the part
+0.566 mm from the first*. A rest-machining operation in a pattern is refused when two instances
 come within a tool diameter of each other.
 
 **Setup Z** and **Picked** (a cylindrical face or a circular edge) are the other axes, for bolt

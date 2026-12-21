@@ -58,7 +58,7 @@ An agent works with these tools:
 | --- | --- |
 | `open`, `new`, `close` | Open a project file, make a new one (with a STEP file imported when given), close one. |
 | `list_commands`, `describe_command` | The catalog of queries and edits, and one command's arguments. They are the same commands as [`oxcam-cli commands`](cli.md#commands) lists. |
-| `query` | Reads the project: its summary, a check for problems, a setup, an operation, a model's faces, edges and holes. Changes nothing. |
+| `query` | Reads the project: its summary, a check for problems, its variables, a sketch, the inspection plan, a setup, an operation, a model's faces, edges and holes. Changes nothing. |
 | `edit` | Runs one edit or a batch of them as one undo step, all or none. Never saves. |
 | `undo`, `redo` | Undo and redo. |
 | `save` | Writes the project to its file, or to another one. |

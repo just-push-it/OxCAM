@@ -75,8 +75,9 @@ turn red. Its tooltip adds "It cannot be evaluated:" with the reason and the pla
 `division by zero (at character 7)`. OxCAM refuses to generate the operation's toolpath until
 the formula is corrected or replaced by a number, and says which field it is
 ([Troubleshooting](troubleshooting.md)). A setup's formula that cannot be worked out stops every
-operation of the setup, and of the setups whose stock comes from it. The cutting presets dialog
-lists a preset's formulas that cannot be worked out in red under its fields.
+operation of the setup, its G-code inserts included, and of the setups whose stock comes from
+it. The cutting presets dialog lists a preset's formulas that cannot be worked out in red under
+its fields.
 
 A formula cannot be worked out when it has a syntax error, uses an unknown variable or one
 without a value, divides by zero, takes the square root of a negative number or the tangent of

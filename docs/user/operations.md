@@ -25,11 +25,11 @@ Hold the pointer over an operation in the menu to see what it is for.
 | Holes | Drilling, Tapping, Back boring | [Holes](operations/holes.md) |
 | 3D | 3D roughing, 3D parallel finishing, 3D contour finishing, 3D waterline finishing, 3D flat area finishing, 3D steep and shallow finishing, 3D pencil finishing, 3D edge break | [3D milling](operations/milling-3d.md) |
 | Multi-axis | Wrapped pocket, Wrapped contour, 5-axis finishing, 5-axis swarf | [Multi-axis](operations/multi-axis.md) |
-| Turning | Face, Rough, Finish, Groove, Thread, Part off, Bar pull, Sub-spindle transfer, Bore soft jaws; then Drilling, Tapping and Bore on the spindle axis | [Turning](operations/turning.md) |
+| Turning | Face, Rough, Finish, Groove, Thread, Part off, Bar pull, Sub-spindle transfer, Bore soft jaws; then Bore, Drilling and Tapping on the spindle axis | [Turning](operations/turning.md) |
 | Probing | Surface, Web or pocket width, Bore or boss centre, Outside or inside corner, Feature check | [Probing](operations/probing.md) |
 | G-code | Optional stop (M01), Program stop (M00), Dwell, Comment or message, Raw G-code, From snippet… | [G-code inserts](operations/gcode-inserts.md) |
 
-The Turning submenu ends with **Drilling**, **Tapping** and **Bore**, the same operations as in
+The Turning submenu ends with **Bore**, **Drilling** and **Tapping**, the same operations as in
 the 2D and Holes groups: on a lathe they drill on the spindle axis
 ([Holes](operations/holes.md#drilling-on-a-lathe)).
 
@@ -90,12 +90,12 @@ For a milling tool:
 | **Spindle speed** | The cutting speed at the tool's diameter, in rpm. It is the same value as the cutting speed: change either. On a lathe with a live tool the field is **Live tool speed**. |
 | **Feed per tooth** | Chip load (fz). |
 | **Feed rate** | Feed per tooth × flutes × spindle speed. The same value as the feed per tooth. |
-| **Axial depth (ap)** | The step down. The 2D operations show it on the Settings tab instead, as **Step down**, when **Multiple step downs** is on. |
-| **Radial depth (ae)** | The stepover. |
 | **Plunge feed rate** | Feed for plunges straight down into the material. |
 | **Ramp feed rate** | Feed for ramps and helixes into the material. |
 | **Lead feed rate** | Feed for the leads on to and off the wall. |
 | **Link feed rate** | 3D roughing only: feed for the moves at depth from one cut to the next, where they cut nothing. Where they cut, they run at the feed rate. |
+| **Axial depth (ap)** | The step down. The 2D operations show it on the Settings tab instead, as **Step down**, when **Multiple step downs** is on. |
+| **Radial depth (ae)** | The stepover. 3D roughing has none here: its stepover is the **Load limit** on its Settings tab. |
 | **Coolant** | The machine's coolants and coolant groups. The preset gives it; a choice here applies to this operation. |
 
 Drilling and boring cycles show **Feed per revolution** and **Plunge feed rate** in place of
@@ -120,8 +120,9 @@ Hole cycles put their cycle settings on this tab too: the **Cycle**, the **Peck 
 
 The Geometry tab lists what the operation cuts: faces, edges, contours or holes, depending on
 the operation. Click **Select**, then click faces or edges in the 3D view to add them or take
-them out; **Done** or ++esc++ finishes. **Remove** takes out the rows selected in the list,
-**Clear** all of them. Clicking a row shows its geometry in the view.
+them out; **Done** or ++esc++ finishes. Leaving the Geometry tab, or clicking outside the 3D
+view, finishes it too and keeps what you picked. **Remove** takes out the rows selected in the
+list, **Clear** all of them. Clicking a row shows its geometry in the view.
 
 What a click takes depends on the operation:
 
@@ -178,8 +179,8 @@ its plane.
 Every row also offers **Picked face / edge**. **Selected geometry** is the floor or the edges on
 the Geometry tab, and is offered only on operations that select geometry.
 
-Not every operation has a Top and a Bottom: a chamfer goes as deep as its width, a trace as
-deep as its **Depth**. Hole operations have a **Feed (R plane)** and a Bottom measured from each
+Not every operation has a Top and a Bottom: a chamfer's depth comes from its width and the
+tool's angle, a trace goes as deep as its **Depth**. Hole operations have a **Feed (R plane)** and a Bottom measured from each
 hole: see [Holes](operations/holes.md#heights-for-holes).
 
 A problem with the heights shows in red under the rows.
@@ -189,7 +190,7 @@ The Heights tab also holds the entry gap and the collision settings:
 | Field | Default | What it does |
 |---|---|---|
 | **Entry gap** | 1 mm | On the operations that ramp, helix or plunge into the material level by level: how far above the material each entry starts. The Feed height is where the rapid ends; the tool feeds on down from there to the entry gap and enters. An entry gap above the retract height is lowered to it, with a warning. |
-| **Collisions** | Avoid / trim | What OxCAM does where the tool, its shank or its holder would come within the setup's fixture clearance of the fixtures or workholding, or the shank or holder within the holder gap of the part. **Avoid / trim** leaves those stretches out of a 3-axis toolpath and lifts over them. Multi-axis and wrapped toolpaths keep those places and show them on the operation. An operation with a contact is not posted. **Fail** refuses the toolpath and names the place. **Disabled** checks nothing. |
+| **Collisions** | Avoid / trim | What OxCAM does where the tool, its shank or its holder would come within the setup's fixture clearance of the fixtures or workholding, or the shank or holder within the holder gap of the part. **Avoid / trim** leaves those stretches out of a 3-axis toolpath and lifts over them, without a warning. 2D pockets, chamfers, 3D roughing and 3D flat area finishing plan their passes around the fixtures instead. When nothing at all is left to cut, generation refuses, for example *Avoid / trim left nothing to cut: the shank would touch the part*. Multi-axis and wrapped toolpaths keep those places and show them on the operation. An operation with a contact is not posted. **Fail** refuses the toolpath and names the place. **Disabled** checks nothing. |
 | **Holder gap** | 1 mm | Shown unless collisions are disabled. The closest the holder, and a shank wider than the flutes, may come to the part. |
 | **Shank / neck** | On | Shown unless collisions are disabled. Also keeps the neck, and a shank no wider than the flutes, off the part. |
 
@@ -200,7 +201,9 @@ The collision check does not compare the holder with the stock earlier operation
 
 The Settings tab has the operation's own parameters: stock to leave, entry, direction, passes,
 leads and the rest. Each operation's page lists them with their defaults. Hold the pointer over
-a field's label to read what it does.
+a field's label to read what it does. Operations with many settings group them under headings
+such as **Stock to leave**, **Levels**, **Passes**, **Entry**, **Linking** and **Accuracy**:
+click a heading to fold its group. OxCAM remembers which groups you folded.
 
 ### Stock to leave
 

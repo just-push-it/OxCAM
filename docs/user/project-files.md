@@ -9,7 +9,7 @@ An `.ocam` file is a zip archive with these entries:
 
 | Entry | What it is |
 | --- | --- |
-| `project.json` | The project: its name, display unit, notes and variables, the models' names and placements, the tools with their holders and cutting presets, the machines, the workholding, the setups and their operations, the sketches. |
+| `project.json` | The project: its name, part, material, programmer, display unit, notes and variables, the models' names and placements, the tools with their holders and cutting presets, the machines, the workholding, the setups and their operations, the sketches, the inspection plan and the recorded parts. |
 | `models/<hash>.step` | The STEP file of each model, fixture, workholding part and lathe fitting, as you imported it. |
 | `machines/<hash>.step`, `machines/<hash>.stl` | The CAD of the machines the setups use. |
 | `cache/toolpaths.json` | The toolpaths last generated. See [Saved toolpaths](#saved-toolpaths). |
@@ -175,6 +175,7 @@ The libraries are in OxCAM's data folder:
 | `workholding` | Your workholding, one `.ocamhold` file each. |
 | `fittings` | Your turret blocks and tailstock centres, one `.json` file each. |
 | `snippets` | Your G-code snippets. A new folder starts with the examples. |
+| `setup-sheets` | Your setup sheet generators, one `.js` file each. |
 
 The caches are in OxCAM's cache folder. Both are safe to delete; OxCAM makes them again.
 

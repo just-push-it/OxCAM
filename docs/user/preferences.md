@@ -85,6 +85,10 @@ the tool's cutting preset where the preset sets it (step down, step over, ramp a
 
 When an operation is selected in the project tree, the tab opens on that operation's type.
 
+Machining outside the machining boundary is no longer offered. Defaults of yours that machined
+outside it lose the boundary, so new operations of those types start with none. OxCAM says
+which types once, when it starts, in **Check these operation defaults**.
+
 ## Colours
 
 The colours of the 3D view. Click a colour to choose another; ↺ goes back to the built-in one,
