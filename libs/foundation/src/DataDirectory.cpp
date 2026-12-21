@@ -21,6 +21,9 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#if defined(__linux__)
+#include <link.h>
+#endif
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #endif
@@ -56,6 +59,20 @@ std::filesystem::path binaryFile() {
         }
         buffer.resize(buffer.size() * 2);
     }
+#elif defined(__linux__)
+    // In a shared module (the Python module) dladdr names the module's file. In the program
+    // itself it names argv[0], which a launcher sets as it likes: an AppImage passes the path of
+    // the .AppImage file. The program's own link map has no name; then ask the kernel.
+    Dl_info info{};
+    link_map* map = nullptr;
+    if (dladdr1(reinterpret_cast<void*>(&binaryFile), &info, reinterpret_cast<void**>(&map),
+                RTLD_DL_LINKMAP) != 0 &&
+        map != nullptr && map->l_name != nullptr && map->l_name[0] != '\0' &&
+        std::filesystem::path(map->l_name).is_absolute()) {
+        return std::filesystem::path(map->l_name);
+    }
+    std::error_code ec;
+    return std::filesystem::read_symlink("/proc/self/exe", ec);
 #else
     Dl_info info{};
     if (dladdr(reinterpret_cast<void*>(&binaryFile), &info) != 0 && info.dli_fname &&

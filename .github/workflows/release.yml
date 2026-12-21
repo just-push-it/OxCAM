@@ -19,6 +19,10 @@ jobs:
   package:
     name: ${{ matrix.preset }}
     runs-on: ${{ matrix.os }}
+    # Linux builds in Ubuntu 22.04 (.github/scripts/release-linux-setup.sh), so the programs need
+    # only glibc 2.35 and run on Ubuntu 22.04, Debian 12 and newer (#469). Built on the runner's
+    # 24.04, 0.5.0 needed glibc 2.38. The other systems have no container.
+    container: ${{ matrix.container }}
     env:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
       # The archives bundle Qt, OpenCASCADE and the other ports, so a release builds every
@@ -30,10 +34,18 @@ jobs:
       matrix:
         include:
           - { os: windows-2022, preset: msvc-release }
-          - { os: ubuntu-24.04, preset: linux-gcc-release }
+          - { os: ubuntu-24.04, preset: linux-gcc-release, container: "ubuntu:22.04" }
           - { os: macos-15, preset: macos-clang-release }
     steps:
       - uses: actions/checkout@v7
+
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bash .github/scripts/release-linux-setup.sh
+          # In a container github.workspace is the runner's path, not the container's.
+          echo "VCPKG_ROOT=$GITHUB_WORKSPACE/vcpkg" >> "$GITHUB_ENV"
 
       - name: Check the tag matches the project version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -51,16 +63,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: cmake -DCHANGELOG=CHANGELOG.md -DVERSION="${GITHUB_REF_NAME#v}" -P cmake/CheckChangelog.cmake
-
-      - name: Install build tools (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build autoconf autoconf-archive automake libtool \
-            pkg-config bison python3-venv libx11-dev libxext-dev libxi-dev libxrandr-dev \
-            libxcursor-dev libxinerama-dev libxrender-dev libx11-xcb-dev '^libxcb.*-dev' \
-            libxkbcommon-dev libxkbcommon-x11-dev libgl1-mesa-dev libglu1-mesa-dev \
-            libegl1-mesa-dev libfontconfig1-dev
 
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
@@ -137,7 +139,12 @@ jobs:
             # RelWithDebInfo uses /Zi. Parallel cl writes one PDB and fails with C1041.
             extra="$extra -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded"
           fi
-          cmake --preset "${{ matrix.preset }}" $extra "-DOCAM_QT_TOOLS_DIR=$OCAM_QT_TOOLS_DIR"
+          link=()
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            # GCC 13's C++ library is newer than Ubuntu 22.04's and Debian 12's: link it in.
+            link=("-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc")
+          fi
+          cmake --preset "${{ matrix.preset }}" $extra ${link[@]+"${link[@]}"} "-DOCAM_QT_TOOLS_DIR=$OCAM_QT_TOOLS_DIR"
           if grep -q '^OCAM_LRELEASE:FILEPATH=.*NOTFOUND' "build/${{ matrix.preset }}/CMakeCache.txt"; then
             echo "Qt's lrelease was not found in $OCAM_QT_TOOLS_DIR: the release would have no translations." >&2
             exit 1
@@ -146,6 +153,12 @@ jobs:
       - name: Package
         shell: bash
         run: cmake --build --preset "${{ matrix.preset }}" --target package
+
+      # The Linux .tar.gz with the libraries a desktop may lack in lib/, and the AppImage (#468).
+      - name: Package the Linux downloads
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash .github/scripts/release-linux-appimage.sh "build/${{ matrix.preset }}"
 
       - name: Upload package
         uses: actions/upload-artifact@v7
@@ -209,6 +222,8 @@ jobs:
             echo "Prebuilt OxCAM ${version} for Windows (x64), Linux (x86_64) and macOS (Apple silicon)."
             echo
             echo 'Unpack the archive and run `bin/oxcam-gui` (on Windows, `bin\oxcam-gui.exe`). `bin/oxcam-cli` is the command-line tool. The archive also contains the bundled posts, tool libraries and the licence.'
+            echo
+            echo 'On Linux you can instead make the `.AppImage` executable and run it: it is the whole program in one file.'
             echo
             echo 'The G-code has not been validated on a physical controller yet. Dry-run every program.'
           } > "$notes"
