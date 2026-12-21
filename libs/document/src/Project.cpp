@@ -58,6 +58,10 @@ bool usesHoleBottom(std::string_view type) noexcept {
     return type == "drill" || type == "tap" || type == "threadmill" || type == "bore";
 }
 
+bool usesHoleTop(std::string_view type) noexcept {
+    return type == "bore";
+}
+
 std::optional<Uuid> trailingBarPull(const Setup& setup) {
     std::optional<Uuid> first;
     for (auto it = setup.operations.rbegin(); it != setup.operations.rend(); ++it) {
@@ -84,14 +88,19 @@ OperationHeights defaultHeights(const Operation& op) {
             op.parameters.at("retract_clearance").is_number()) {
             above = op.parameters.at("retract_clearance").get<double>();
         }
-        h.feed = {R::HoleTop, above, std::nullopt};
+        // Boring feeds from above its Top height, the highest of its holes: never a rapid into
+        // a step of a stepped hole it has not cut yet (#473).
+        h.feed = {usesHoleTop(op.type) ? R::TopHeight : R::HoleTop, above, std::nullopt};
     } else {
         h.feed = {R::Retract, 0.0, std::nullopt};
     }
     // Roughing starts at the stock top; finishing at the part top.
     const bool roughing = op.type == "facing" || op.type == "pocket2d" ||
                           op.type == "plunge_rough" || op.type == "zlevel_rough";
-    h.top = {roughing ? R::StockTop : R::PartTop, 0.0, std::nullopt};
+    h.top = {roughing               ? R::StockTop
+             : usesHoleTop(op.type) ? R::Geometry
+                                    : R::PartTop,
+             0.0, std::nullopt};
     if (op.type == "facing") {
         h.bottom = {R::PartTop, 0.0, std::nullopt}; // faced down to the part's top
     } else if (op.type == "pocket2d" || op.type == "plunge_rough" || op.type == "contour2d") {
