@@ -270,8 +270,8 @@ void PostProcessDialog::fitOptions() {
     // The dialog's own minimum width holds against its layout's: raise it to what the options
     // take (the box may not be shown yet, which its layout leaves out).
     const QMargins margins = layout()->contentsMargins();
-    setMinimumWidth(std::max(kMinimumWidth, margins.left() + optionsBox_->minimumSizeHint().width() +
-                                                margins.right()));
+    setMinimumWidth(std::max(
+        kMinimumWidth, margins.left() + optionsBox_->minimumSizeHint().width() + margins.right()));
 }
 
 void PostProcessDialog::showOptions(bool withSetup) {
