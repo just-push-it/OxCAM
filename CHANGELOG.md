@@ -6,8 +6,25 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Toolpath Changes
+
+- **3D flat area finishing refuses a tool without a flat bottom** (#464). With a ball end mill
+  it gave an empty toolpath and a warning, so the operation looked generated and posted nothing.
+  It now refuses, as pencil finishing does with a wrong tool, and the message asks for a flat or
+  bull-nose end mill
+
 ### Fixes
 
+- **A machine with a sub-spindle can be saved** (#461). A copy of the built-in sub-spindle lathe,
+  or any machine with a Z2, C2, T or W axis, kept Save to library greyed with "Axis names are X,
+  Y, Z, A, B or C." The Machine Library now takes every axis name its Axes table offers. A C2
+  or T axis's limits are in degrees in the Axes table, as A, B and C's are: in inches they were
+  converted as lengths
+- **3D roughing with Pass along walls off no longer takes minutes to generate** (#489). On a
+  pocket with two posts it took about 2 minutes, twelve times as long as with the pass on, though
+  it cuts less. It now takes about 15 s, and the toolpath is the same. The time went into the
+  thin film each level leaves on the walls without the pass: the levels under it keep clear of
+  it, and its outline was crowded with points a few thousandths of a millimetre apart
 - **Live tools on a lathe are refused when the setup's WCS is off the bar's axis** (#494), with
   the message turning gives. The post writes X about the WCS, so a face hole on Ø48 was drilled on
   Ø42 with the WCS 3 mm off. A setup that carries on an earlier setup's stock with its origin
@@ -34,6 +51,20 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **`oxcam-cli backplot` reads past macro lines** (#488): `#` variables, bracketed expressions
   and IF, WHILE, GOTO, DO and END. The moves around them are drawn, and a warning says how many
   lines were skipped
+
+### UX Improvements
+
+- **Cutting Presets warn of a 0 Link feed** (#462). A preset from a 0.4.0 tool library has 0
+  there, and now gets the red line the other feeds get. The Link feed has a tooltip, and a
+  preset's tooltip on the tool's page lists its link feed
+- **Tooltips and messages name what is on screen** (#465). 3D roughing's Direction explains Both,
+  and Drilling's Cycle says that with a Dwell a drill does not peck. The Preferences tooltips
+  name the Colours tab and the project's page. The thread mill refusal names Tool form, the lathe
+  refusals name Tapping, the chamfer refusal lists every pointed tool, and the probing messages
+  use the field labels. The Workholding Library, Copy, Paste, fixture, Clearance, holder search
+  and Live tool tooltips say all they do, and the AI agents' query tool lists every query
+- **Small wording fixes** (#466). Update from library is spelled one way everywhere. A recorded
+  part opens in Edit Part
 
 ## 0.5.1
 

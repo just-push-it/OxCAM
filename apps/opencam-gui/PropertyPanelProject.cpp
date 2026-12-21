@@ -1361,7 +1361,7 @@ void PropertyPanel::buildTool(const tooling::Tool& tool) {
         label->setWordWrap(true);
         form->addRow(tr("Problem"), label);
     }
-    auto* edit = new QPushButton(tr("Edit project tools..."));
+    auto* edit = new QPushButton(tr("Edit project tools…"));
     connect(edit, &QPushButton::clicked, this, &PropertyPanel::editProjectToolsRequested);
     form->addRow(QString(), edit);
 }

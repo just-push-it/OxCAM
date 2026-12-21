@@ -125,6 +125,11 @@ const char* const kDirection =
     "Climb: the teeth enter the material at full chip thickness, the usual choice on CNC "
     "machines (better finish and tool life). Conventional: the opposite, for loose machines or "
     "hard skins";
+const char* const kRoughDirection =
+    "Climb: the teeth enter the material at full chip thickness, the usual choice on CNC "
+    "machines (better finish and tool life). Conventional: the opposite, for loose machines or "
+    "hard skins. Both: a cut runs the other way where that saves a lift; the pass along the "
+    "walls still climbs";
 const char* const kBreakthrough =
     "Extra depth past the bottom of through holes, while the Bottom height is measured from each "
     "hole's bottom, at it or below it. Blind holes and other Bottom heights go to the Bottom "
@@ -492,7 +497,8 @@ std::vector<StrategyInfo> buildStrategies() {
                     "auto",
                     "The cycle. Automatic: a tap taps, a reamer or boring bar bores and other "
                     "tools drill, pecking with full retracts in holes deeper than 3 × the tool "
-                    "diameter. Chip break: after each peck the tool backs off a little to break "
+                    "diameter; with a Dwell set, a drill drills with the dwell and does not peck. "
+                    "Chip break: after each peck the tool backs off a little to break "
                     "the chip. Peck: after each peck it goes back up to the R plane to clear the "
                     "chips. Peck tap: the tap goes in a peck depth at a time from the R plane, "
                     "reversing out to it after each; the setup's post must take peck tapping. "
@@ -734,7 +740,7 @@ std::vector<StrategyInfo> buildStrategies() {
                             return kMinHelixRadiusShare * (toolDiameter(t) / 2.0);
                         }),
                "entry", {"helix", "ramp"}),
-          choice("direction", "Direction", kRoughDirections, "climb", kDirection),
+          choice("direction", "Direction", kRoughDirections, "climb", kRoughDirection),
           length("lead_radius", "Lead radius", 1.27, 0.0, 100.0,
                  "Radius of the arcs that bring the tool into each cut and take it out again, "
                  "tangent to the cut; smaller where one this size does not fit; 0 = none"),

@@ -132,7 +132,7 @@ QWidget* PreferencesDialog::buildGeneral() {
     unit_->addItem(tr("Inches"));
     unit_->setCurrentIndex(preferredUnit() == LengthUnit::Inch ? 1 : 0);
     unit_->setToolTip(tr("The display unit of new projects and the unit of new tools. Each "
-                         "project keeps its own display unit (Project > Display unit)."));
+                         "project keeps its own Display unit, on the project's page."));
     form->addRow(tr("Default units"), unit_);
     library_ = new QComboBox;
     library_->addItem(tr("(none)"));
@@ -170,7 +170,7 @@ QWidget* PreferencesDialog::buildGeneral() {
     theme_->setCurrentIndex(std::max(0, theme_->findData(static_cast<int>(chosenColorScheme()))));
     theme_->setToolTip(tr("The colours of OxCAM's windows: as the system's light or dark mode, "
                           "or always light or always dark. The 3D view keeps the colours set "
-                          "on the View page."));
+                          "on the Colours tab."));
     form->addRow(tr("Theme"), theme_);
     orbit_ = new QComboBox;
     orbit_->setObjectName(QStringLiteral("preferencesOrbit"));

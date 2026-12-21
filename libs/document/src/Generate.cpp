@@ -2408,7 +2408,7 @@ public:
         if (op.type == "drill" && t != ToolType::Drill && t != ToolType::SpotDrill &&
             t != ToolType::CenterDrill) {
             throw userError("drilling on a lathe needs a drill, spot drill or centre drill: use "
-                            "the Tap operation for a tap, the Bore operation for a reamer or a "
+                            "the Tapping operation for a tap, the Bore operation for a reamer or a "
                             "boring bar");
         }
         const double r = tool.mill.diameter / 2.0;
@@ -4197,7 +4197,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             strategies::DrillParams dp = strategies::drillParams(op.parameters);
             if (lathe && (dp.cycle == toolpath::CycleType::Tap ||
                           dp.cycle == toolpath::CycleType::TapPeck)) {
-                throw userError("a tap cycle on a lathe needs the Tap operation and a tap");
+                throw userError("a tap cycle on a lathe needs the Tapping operation and a tap");
             }
             // Fine boring stops the tool's spindle at an angle, which a lathe's cannot do for it.
             if (onLathe && dp.cycle == toolpath::CycleType::FineBore) {

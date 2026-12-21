@@ -221,6 +221,8 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
     leadShare_ = new QLabel;
     speedForm_->addRow(tr("Lead feed"), withNote(leadFeed_, leadShare_));
     linkFeed_ = spin(1000000.0, 1, Quantity::Feed, feed);
+    linkFeed_->setToolTip(tr("Feed rate of 3D roughing's moves at depth from one cut to the next, "
+                             "where they cut nothing"));
     linkShare_ = new QLabel;
     speedForm_->addRow(tr("Link feed"), withNote(linkFeed_, linkShare_));
     pullFeed_ = spin(1000000.0, 1, Quantity::Feed, feed);
@@ -693,6 +695,10 @@ void CuttingPresetDialog::refreshResults(bool all) {
         if (!turning_ && shown.leadFeed <= 0.0 && !pitchFeed) {
             problems << tr("No lead feed: operations with lead moves (contours, chamfers) will "
                            "not generate.");
+        }
+        if (!turning_ && shown.linkFeed <= 0.0 && !pitchFeed) {
+            problems << tr("No link feed: 3D roughing that links from one cut to the next at "
+                           "depth will not generate.");
         }
         if (!turning_ && d > 0.0 && shown.radialDepth > d + 1e-9) {
             problems << tr("The stepover is wider than the tool.");
