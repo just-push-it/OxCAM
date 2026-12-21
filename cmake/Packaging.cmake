@@ -43,9 +43,14 @@ else()
         # symbol table, so a crash's backtrace still names the functions.
         foreach(target IN LISTS OCAM_INSTALL_TARGETS)
             install(CODE "
-                if(NOT CMAKE_INSTALL_CONFIG_NAME STREQUAL \"Debug\")
+                string(TOUPPER \"\${CMAKE_INSTALL_CONFIG_NAME}\" _ocam_config)
+                set(_ocam_bindir \"${CMAKE_INSTALL_BINDIR}\")
+                if(NOT IS_ABSOLUTE \"\${_ocam_bindir}\")
+                    set(_ocam_bindir \"\${CMAKE_INSTALL_PREFIX}/\${_ocam_bindir}\")
+                endif()
+                if(NOT _ocam_config STREQUAL \"DEBUG\")
                     execute_process(COMMAND \"${CMAKE_STRIP}\" --strip-debug
-                        \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/$<TARGET_FILE_NAME:${target}>\"
+                        \"\$ENV{DESTDIR}\${_ocam_bindir}/$<TARGET_FILE_NAME:${target}>\"
                         COMMAND_ERROR_IS_FATAL ANY)
                 endif()")
         endforeach()
