@@ -154,9 +154,12 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
     if (strategies::isProbingStrategy(type)) {
         // A probe has no feed height: it goes down from the retract height by protected moves.
     } else if (holes) {
-        rows.push_back({tr("Feed (R plane)"),
-                        &document::OperationHeights::feed,
-                        {R::HoleTop, R::Retract, R::TopHeight, R::StockTop, R::PartTop, R::Origin},
+        rows.push_back({tr("Feed (R plane)"), &document::OperationHeights::feed,
+                        document::usesHoleTop(type)
+                            ? std::vector<HeightRef>{R::TopHeight, R::HoleTop, R::Retract,
+                                                     R::StockTop, R::PartTop, R::Origin}
+                            : std::vector<HeightRef>{R::HoleTop, R::Retract, R::TopHeight,
+                                                     R::StockTop, R::PartTop, R::Origin},
                         tr("Where the hole cycles start feeding and retract to between pecks "
                            "(the R plane): above each hole's own top, or one height for all")});
     } else {
@@ -177,6 +180,14 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
              {R::PartBottom, R::Geometry, R::StockBottom, R::TopHeight, R::PartTop, R::Origin},
              tr("Final depth of the operation")});
     } else if (document::usesHoleBottom(type)) {
+        if (document::usesHoleTop(type)) {
+            rows.push_back({tr("Top"),
+                            &document::OperationHeights::top,
+                            {R::Geometry, R::StockTop, R::PartTop, R::Origin},
+                            tr("Top of the holes: the highest of the selected holes, or one "
+                               "height you set. A Feed height measured from it is above every "
+                               "step of the holes")});
+        }
         rows.push_back(
             {tr("Bottom"),
              &document::OperationHeights::bottom,

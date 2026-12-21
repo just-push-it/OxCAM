@@ -364,6 +364,56 @@ TEST_CASE("hole operations go down to a Bottom height per hole", "[document][gen
                       ContainsSubstring("cannot be measured from"));
 }
 
+TEST_CASE("boring a stepped hole feeds from above its highest step (#473)",
+          "[document][generate][holes][bore]") {
+    using namespace fixtures::hole_plate;
+    Fixture f("hole_plate.step", tooling::makeFlatEndMill(1, 6.0, 30.0, 60.0));
+    // The counterbore (top at the plate's top, WCS -1) and the Ø9 hole under it (top 4 lower).
+    const double cboreTop = -1.0;
+    const double holeTop = cboreTop - kCboreDepth;
+    const Uuid id =
+        f.addOperation("bore", {holeWall(f, kCboreHoleDiameter), holeWall(f, kCboreDiameter)});
+    const auto lowestRapid = [&] {
+        const toolpath::Toolpath tp = f.generate(id);
+        double lowest = std::numeric_limits<double>::infinity();
+        for (const toolpath::Move& m : tp.moves) {
+            if (m.kind == toolpath::MoveKind::Rapid) {
+                lowest = std::min(lowest, m.end.z());
+            }
+        }
+        return lowest;
+    };
+    const auto heights = [&] {
+        return operationHeights(f.doc, f.setup(), *f.doc.project().findOperation(id));
+    };
+    const auto set = [&](HeightSetting OperationHeights::*field, HeightSetting value) {
+        ::ocam::test::edit(f.doc).modify("height", [&](Project& p) {
+            Operation& op = *p.findOperation(id);
+            op.heights = effectiveHeights(op);
+            op.heights.*field = std::move(value);
+        });
+    };
+
+    // By default the Top height is the highest of the selected holes, and the R plane is 2 mm
+    // above it: no rapid goes into the counterbore, whichever hole is bored first.
+    CHECK_THAT(*heights().top, WithinAbs(cboreTop, 1e-6));
+    CHECK_THAT(*heights().feed, WithinAbs(cboreTop + 2.0, 1e-6));
+    CHECK_THAT(lowestRapid(), WithinAbs(cboreTop + 2.0, 1e-6));
+
+    // A Top height the user sets is used as set.
+    set(&OperationHeights::top, {HeightRef::Origin, holeTop, std::nullopt});
+    CHECK_THAT(*heights().top, WithinAbs(holeTop, 1e-6));
+    CHECK_THAT(*heights().feed, WithinAbs(holeTop + 2.0, 1e-6));
+    CHECK_THAT(lowestRapid(), WithinAbs(holeTop + 2.0, 1e-6));
+
+    // A Feed height measured from each hole's top (as earlier versions saved it) still is, the
+    // Top height back at the highest hole.
+    set(&OperationHeights::top, {HeightRef::Geometry, 0.0, std::nullopt});
+    set(&OperationHeights::feed, {HeightRef::HoleTop, 2.0, std::nullopt});
+    CHECK_FALSE(heights().feed);
+    CHECK_THAT(lowestRapid(), WithinAbs(holeTop + 2.0, 1e-6));
+}
+
 TEST_CASE("peck tapping, where the setup's post takes it", "[document][generate][holes][tap]") {
     using namespace fixtures::hole_plate;
     tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 1, 10.0);

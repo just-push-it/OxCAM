@@ -6,6 +6,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Toolpath Changes
+
+- Bore no longer rapids into a step of a stepped hole it has not cut yet (#473). Bore has a
+  **Top** height (Heights tab), by default the highest of its selected holes, and a new Bore's
+  **Feed (R plane)** is 2 mm above it: with a counterbore and the hole under it selected, it
+  rapids to 2 mm above the counterbore and feeds down from there. A Top height you set is used
+  as set. Bores saved by earlier versions keep their R plane above each hole's top; choose
+  **Top height** for their Feed (R plane) to feed from above the Top
+
 ## 0.5.1
 
 A release of the 0.5.0 programs with their downloads fixed.

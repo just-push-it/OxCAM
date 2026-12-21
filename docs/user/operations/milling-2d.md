@@ -211,6 +211,13 @@ The helix starts the **Entry gap** (1 mm, on the Heights tab) above each hole's 
 larger than the tool is skipped with a warning. An entry gap above the R plane is lowered to
 it, with a warning. A reamer or a boring bar bores in a cycle and does not use the entry gap.
 
+Bore has a **Top** height on the Heights tab: by default the highest of the selected holes. Its
+**Feed (R plane)** is 2 mm above that Top height, so on a stepped hole (a counterbore and the
+smaller hole under it, selected together) the tool rapids no lower than 2 mm above the top step
+and feeds down from there into every step, whichever it bores first. Set Top to one height of
+your own and it is used as set. A Bore saved by an earlier version keeps its Feed (R plane) at
+each hole's top: choose **Top height** for it to feed from above the Top height.
+
 The helix runs at the hole's finished size only, one pass wide. In a hole more than twice the
 tool's diameter it leaves a core in the middle: drill or pocket the hole out first.
 
