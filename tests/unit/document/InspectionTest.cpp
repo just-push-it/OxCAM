@@ -307,12 +307,45 @@ TEST_CASE("a characteristic is drawn as a dimension that measures its nominal",
         CHECK(length(*d) == Approx(nominal));
         CHECK(std::abs(d->normal.dot(d->second - d->first)) < 1e-9);
     }
+    // A plane and a circle: from the plane to the circle's centre (the through hole's top edge,
+    // the plate's thickness above its bottom).
+    {
+        const std::string topEdge =
+            idOf(doc, cad::SubShapeType::Edge, [](const cad::SubShapeGeometry& g) {
+                return g.kind == K::Circle &&
+                       std::abs(g.radius - hp::kThroughDiameter / 2) < 1e-6 &&
+                       std::abs(g.point.z() - hp::kThickness) < 1e-6;
+            });
+        const auto [d, nominal] = dimension(MeasurementType::Distance, {bottom, topEdge});
+        REQUIRE(d);
+        CHECK(nominal == Approx(hp::kThickness));
+        CHECK(length(*d) == Approx(nominal));
+    }
     // A hole's depth: along its wall, as long as it is deep.
     {
         const auto [d, nominal] = dimension(MeasurementType::Depth, {flatWall(doc)});
         REQUIRE(d);
         CHECK(length(*d) == Approx(hp::kFlatDepth));
         CHECK(std::abs((d->second - d->first).normalized().z()) == Approx(1.0));
+    }
+    // A drill point's depth: each end on the cone's wall (Ø6 at its top, nothing at the tip),
+    // measured along its axis.
+    {
+        const std::string tip =
+            idOf(doc, cad::SubShapeType::Face,
+                 [](const cad::SubShapeGeometry& g) { return g.kind == K::Cone; });
+        const auto [d, nominal] = dimension(MeasurementType::Depth, {tip});
+        REQUIRE(d);
+        CHECK(std::abs(d->along.z()) == Approx(1.0));
+        CHECK(std::abs(d->along.dot(d->second - d->first)) == Approx(hp::drillTipLength()));
+        const Vec3 axis(hp::kDrillX, hp::kDrillY, 0.0);
+        const auto fromAxis = [&](const Vec3& p) {
+            return Vec3(p.x() - axis.x(), p.y() - axis.y(), 0.0).norm();
+        };
+        const double wide = std::max(fromAxis(d->first), fromAxis(d->second));
+        const double narrow = std::min(fromAxis(d->first), fromAxis(d->second));
+        CHECK(wide == Approx(hp::kDrillDiameter / 2));
+        CHECK(narrow == Approx(0.0).margin(1e-6));
     }
     // Angles: sides at the nominal, between faces, and between an axis and a face.
     for (const auto& [a, b] : {std::pair(top, right), std::pair(through, top)}) {

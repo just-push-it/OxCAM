@@ -63,6 +63,8 @@ struct Datum {
     double length = 0.0;           ///< A cylinder or cone: along its axis.
     Vec3 axisStart = Vec3::Zero(); ///< A cylinder or cone: its axis level with its ends.
     Vec3 axisEnd = Vec3::Zero();
+    double startRadius = 0.0; ///< A cylinder or cone: its radius at `axisStart`, `axisEnd`.
+    double endRadius = 0.0;
 };
 
 std::optional<Datum> datumOf(const Document& doc, const ShapeRef& ref) {
@@ -95,6 +97,8 @@ std::optional<Datum> datumOf(const Document& doc, const ShapeRef& ref) {
         d.length = (g.axisEnd - g.axisStart).norm();
         d.axisStart = toProject * g.axisStart;
         d.axisEnd = toProject * g.axisEnd;
+        d.startRadius = g.startRadius;
+        d.endRadius = g.endRadius;
         break;
     case K::Circle:
     case K::Line:
@@ -215,9 +219,12 @@ std::optional<std::pair<Vec3, Vec3>> distancePoints(const Datum& a, const Datum&
     }
     const Vec3 middle = 0.5 * (a.point + b.point);
     if (a.kind == D::Plane) {
-        const Vec3 to = b.kind == D::Plane  ? onPlane(middle, b)
-                        : b.kind == D::Axis ? onLine(middle, b.point, b.direction)
-                                            : b.point;
+        // A circle is measured from its centre (as distanceBetween does); a line or a cylinder's
+        // axis along the plane, from anywhere on it.
+        const bool circle = b.shape == cad::SubShapeGeometry::Kind::Circle;
+        const Vec3 to = b.kind == D::Plane             ? onPlane(middle, b)
+                        : b.kind == D::Axis && !circle ? onLine(middle, b.point, b.direction)
+                                                       : b.point;
         return std::pair(onPlane(to, a), to);
     }
     if (a.kind == D::Axis) {
@@ -745,9 +752,11 @@ std::optional<MeasurementDimension> measurementDimension(const Document& doc,
                 return std::nullopt;
             }
             const Vec3 side = across(a.direction);
-            dim.first = a.axisStart + side * a.radius;
-            dim.second = a.axisEnd + side * a.radius;
+            // Each end on the wall: a cone's radius differs from end to end.
+            dim.first = a.axisStart + side * a.startRadius;
+            dim.second = a.axisEnd + side * a.endRadius;
             dim.normal = a.direction.cross(side).normalized();
+            dim.along = a.direction;
             return (dim.second - dim.first).norm() > 1e-9 ? std::optional(dim) : std::nullopt;
         }
         [[fallthrough]];

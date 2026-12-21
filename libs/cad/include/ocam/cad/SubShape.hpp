@@ -44,6 +44,9 @@ struct SubShapeGeometry {
     /// bottom), lowest along `direction` first. Other faces: `point`; edges and vertices: zero.
     Vec3 axisStart = Vec3::Zero();
     Vec3 axisEnd = Vec3::Zero();
+    /// Cylinder, cone: the radius at `axisStart` and at `axisEnd` (a cylinder's both `radius`).
+    double startRadius = 0.0;
+    double endRadius = 0.0;
     /// Cylinders, cones and circles have an axis (`point`, `direction`).
     bool hasAxis() const noexcept {
         return kind == Kind::Cylinder || kind == Kind::Cone || kind == Kind::Circle;

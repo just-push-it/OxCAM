@@ -91,6 +91,9 @@ struct MeasurementDimension {
     Vec3 centre = Vec3::Zero();
     Vec3 normal = Vec3::UnitZ(); ///< Unit.
     double radius = 0.0;
+    /// A length measured along this unit direction rather than straight from `first` to
+    /// `second` (a depth, whose ends sit on a cone's wall at different radii); zero: straight.
+    Vec3 along = Vec3::Zero();
     bool operator==(const MeasurementDimension&) const = default;
 };
 /// The dimension a characteristic is drawn as, on the features it has now: a diameter or radius

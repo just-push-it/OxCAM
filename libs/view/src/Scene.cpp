@@ -33,6 +33,7 @@
 #include <V3d_AmbientLight.hxx>
 #include <V3d_DirectionalLight.hxx>
 #include <algorithm>
+#include <cmath>
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Circ.hxx>
@@ -95,11 +96,17 @@ occ::handle<PrsDim_Dimension> dimensionPrs(const Dimension& dimension) {
     double size = 0.0; // across what it measures
     try {
         switch (g.kind) {
-        case Kind::Length:
-            prs = new PrsDim_LengthDimension(toPnt(g.first), toPnt(g.second),
-                                             gp_Pln(gp_Ax3(toPnt(g.first), toDir(g.normal))));
+        case Kind::Length: {
+            occ::handle<PrsDim_LengthDimension> length = new PrsDim_LengthDimension(
+                toPnt(g.first), toPnt(g.second), gp_Pln(gp_Ax3(toPnt(g.first), toDir(g.normal))));
             size = (g.second - g.first).norm();
+            if (g.along.norm() > 0.0) {
+                length->SetDirection(toDir(g.along));
+                size = std::abs(g.along.dot(g.second - g.first));
+            }
+            prs = length;
             break;
+        }
         case Kind::Diameter:
         case Kind::Radius: {
             const gp_Circ circle(

@@ -159,6 +159,7 @@ SubShapeGeometry subShapeGeometry(const Model& model, SubShapeType type, int ind
             const Vec3 o = pt(axis.Location());
             g.axisStart = o + g.direction * std::min(v0, v1);
             g.axisEnd = o + g.direction * std::max(v0, v1);
+            g.startRadius = g.endRadius = g.radius;
             break;
         }
         case GeomAbs_Cone: {
@@ -175,6 +176,10 @@ SubShapeGeometry subShapeGeometry(const Model& model, SubShapeType type, int ind
             const double c = std::cos(cone.SemiAngle());
             g.axisStart = o + g.direction * std::min(v0 * c, v1 * c);
             g.axisEnd = o + g.direction * std::max(v0 * c, v1 * c);
+            // Along a generatrix the radius grows by sin(semi-angle) from the reference radius.
+            const double s = std::sin(cone.SemiAngle());
+            g.startRadius = std::abs(cone.RefRadius() + std::min(v0, v1) * s);
+            g.endRadius = std::abs(cone.RefRadius() + std::max(v0, v1) * s);
             break;
         }
         case GeomAbs_Sphere:
