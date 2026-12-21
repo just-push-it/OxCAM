@@ -226,9 +226,10 @@ const cad::Model& requireModel(const Document& doc, const Uuid& modelId) {
     return *m;
 }
 
-/// Planar faces referenced by the operation, as one region set at one height in the WCS.
+/// Planar faces referenced by the operation, as one region set at one height in the WCS. For a
+/// pocket's floor (`floor`) the holes going down from it are cleared over, not kept out of.
 cad::FaceOutline selectedFaces(const Document& doc, const Setup& setup, const Operation& op,
-                               double tol) {
+                               double tol, bool floor = false) {
     if (op.geometry.empty()) {
         throw userError("select the face that defines this operation (a horizontal face)");
     }
@@ -248,7 +249,7 @@ cad::FaceOutline selectedFaces(const Document& doc, const Setup& setup, const Op
             throw userError("a selected face no longer exists in the model; select it again");
         }
         const cad::FaceOutline face =
-            cad::faceOutline(model, *index, modelToWcs(*entry, setup), tol);
+            cad::faceOutline(model, *index, modelToWcs(*entry, setup), tol, !floor);
         if (first) {
             combined = face;
             first = false;
@@ -1203,12 +1204,11 @@ geom3d::Mesh fixtureMeshInWcs(const Document& doc, const Setup& setup,
 
 /// Stock radius about the WCS X axis (4th-axis setups): a cylinder or tube stock of fixed size
 /// on that axis (a hex bar: the radius of its corners), or the part's largest radius grown by
-/// the side offset.
+/// the side offset. A bar of any size must lie on that axis: one sized from the part is about
+/// the part's own axis, which the WCS may not be on.
 double rotaryStockRadius(const Document& doc, const Setup& setup, const geom3d::Mesh& partWcs) {
     const Stock& st = setup.stock;
-    if ((st.kind == StockKind::Cylinder || st.kind == StockKind::Tube ||
-         st.kind == StockKind::Hex) &&
-        st.size == StockSize::Fixed) {
+    if (st.kind == StockKind::Cylinder || st.kind == StockKind::Tube || st.kind == StockKind::Hex) {
         const auto shape = doc.stockShape(setup.id);
         if (!shape) {
             throw userError("the setup's stock cannot be resolved");
@@ -1217,9 +1217,12 @@ double rotaryStockRadius(const Document& doc, const Setup& setup, const geom3d::
         const Vec3 base = toWcs * shape->base;
         const Vec3 axis = (toWcs.linear() * shape->axis).normalized();
         if (std::abs(std::abs(axis.x()) - 1.0) > 1e-6 || base.tail<2>().norm() > 1e-6) {
-            throw userError("the bar stock must lie on the WCS X axis (the rotary axis)");
+            throw userError("the bar stock must lie on the WCS X axis (the rotary axis): put the "
+                            "WCS origin on the bar's axis");
         }
-        return shape->outerRadius();
+        if (st.size == StockSize::Fixed) {
+            return shape->outerRadius();
+        }
     }
     if (st.kind == StockKind::Model) {
         // A stock model: its largest radius about the axis.
@@ -2333,6 +2336,20 @@ void checkTapHoles(const Document& doc, const Setup& setup, const Operation& op,
     }
 }
 
+/// Whether every hole the operation selects is on the lathe's spindle axis: the hole the spindle
+/// drills, which it finds without a selection.
+bool onSpindleAxis(const Document& doc, const Setup& setup, const Operation& op) {
+    std::vector<std::string> warnings;
+    try {
+        const std::vector<strategies::HoleTarget> holes = selectedHoles(doc, setup, op, warnings);
+        return !holes.empty() && std::ranges::all_of(holes, [](const strategies::HoleTarget& h) {
+            return h.position.norm() < 1e-3;
+        });
+    } catch (const Error&) {
+        return false;
+    }
+}
+
 /// A hole on a lathe's spindle axis (DL-0043): where it goes, and what is checked of its toolpath.
 class LatheHole {
 public:
@@ -2343,7 +2360,7 @@ public:
                    strategies::CollisionMode::Disabled) {
         using tooling::ToolType;
         const ToolType t = tool.type;
-        if (!op.geometry.empty()) {
+        if (!op.geometry.empty() && !onSpindleAxis(doc, setup, op)) {
             throw userError(fmt::format(
                 "the spindle drills on its axis only, and T{} is not a live tool: to drill the "
                 "selected faces, tick Live tool in the tool's settings in the tool library, or "
@@ -3556,7 +3573,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                 hv.bottom.value_or(modelTop),
                                 strategies::facingParams(op.parameters, *tool, preset), ctx);
     } else if (op.type == "pocket2d") {
-        const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
+        const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance, true);
         requireFloorFacesTool(floor, op);
         strategies::PocketParams params = strategies::pocketParams(op.parameters, *tool, preset);
         if (restStock) {
@@ -3571,7 +3588,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         tp = strategies::pocket(floor.regions, hv.top.value_or(stock.top),
                                 hv.bottom.value_or(floor.z), params, cutCtx);
     } else if (op.type == "plunge_rough") {
-        const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
+        const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance, true);
         requireFloorFacesTool(floor, op);
         tp = strategies::plungeRough(floor.regions, hv.top.value_or(stock.top),
                                      hv.bottom.value_or(floor.z),
@@ -4801,7 +4818,8 @@ double backChamferDepth(const tooling::Tool& tool, double rh, double width) {
 std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
                                       const Operation& op) {
     if ((op.type != "chamfer2d" && op.type != "trace2d" && op.type != "edgebreak3d" &&
-         op.type != "backbore" && op.type != "backbore_interpolated" && op.type != "threadmill") ||
+         op.type != "backbore" && op.type != "backbore_interpolated" && op.type != "threadmill" &&
+         op.type != "tap" && op.type != "drill") ||
         !op.toolId) {
         return {};
     }
@@ -4918,6 +4936,41 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
                               {{geom2d::Polyline::circle(h.position, g.major / 2.0 - g.threadDepth),
                                 {}}})
                         : major;
+                zones.push_back(std::move(zone));
+            }
+            return framed(std::move(zones));
+        } catch (const Error&) {
+            return {}; // not generated either: nothing it cut
+        }
+    }
+    if (op.type == "tap" || op.type == "drill") {
+        try {
+            // A tap cuts its thread into the hole's wall: out to the tap's diameter, as deep as
+            // it goes, but no deeper than a blind hole's floor.
+            if (op.type == "drill") {
+                const std::optional<toolpath::CycleType> cycle =
+                    strategies::drillParams(op.parameters).cycle;
+                if (cycle != toolpath::CycleType::Tap && cycle != toolpath::CycleType::TapPeck) {
+                    return {};
+                }
+            }
+            if (machineFor(doc.project(), setup).isLathe() || tool->mill.diameter <= 0.0) {
+                return {};
+            }
+            std::vector<std::string> warnings;
+            std::vector<strategies::HoleTarget> holes = selectedHoles(doc, inFrame, op, warnings);
+            const std::vector<strategies::HoleTarget> modelled = holes;
+            applyHoleBottom(holes, heightsIn(doc, inFrame, op), op.type == "tap", warnings);
+            std::vector<ChamferZone> zones;
+            for (std::size_t k = 0; k < holes.size(); ++k) {
+                const strategies::HoleTarget& h = holes[k];
+                if (h.depth <= 0.0) {
+                    continue;
+                }
+                ChamferZone zone;
+                zone.z = h.topZ;
+                zone.depth = modelled[k].through ? h.depth : std::min(h.depth, modelled[k].depth);
+                zone.band = {{geom2d::Polyline::circle(h.position, tool->mill.diameter / 2.0), {}}};
                 zones.push_back(std::move(zone));
             }
             return framed(std::move(zones));

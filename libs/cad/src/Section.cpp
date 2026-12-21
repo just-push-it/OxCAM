@@ -13,18 +13,24 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Section.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <NCollection_HSequence.hxx>
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_List.hxx>
 #include <Poly_Triangulation.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopLoc_Location.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
@@ -621,7 +627,7 @@ std::vector<EdgeChain> edgeChains(const Model& model, const std::vector<int>& ed
 }
 
 FaceOutline faceOutline(const Model& model, int faceIndex, const Transform3& toFrame,
-                        double curveTolerance) {
+                        double curveTolerance, bool keepOpenHoles) {
     ShapeIndexMap faces;
     TopExp::MapShapes(model.impl().shape, TopAbs_FACE, faces);
     if (faceIndex < 1 || faceIndex > faces.Extent()) {
@@ -644,8 +650,59 @@ FaceOutline faceOutline(const Model& model, int faceIndex, const Transform3& toF
                     "the selected face is not perpendicular to the tool axis");
     }
 
+    // The plane's normal is the face's outside unless the face is reversed.
+    const bool reversed = face.Orientation() == TopAbs_REVERSED;
+    const bool up = (pln.Axis().Direction().Z() > 0.0) != reversed;
+
+    // The inner loops of the model's face that open into the material side: a hole or a step
+    // going on down from a floor (every face next to them lies below it), not an island.
+    std::vector<bool> openHole;
+    if (!keepOpenHoles) {
+        const TopoDS_Face& original = TopoDS::Face(faces(faceIndex));
+        const TopoDS_Wire outer = BRepTools::OuterWire(original);
+        NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>,
+                                   TopTools_ShapeMapHasher>
+            edgeFaces;
+        TopExp::MapShapesAndAncestors(model.impl().shape, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+        const TopLoc_Location moved(trsf);
+        const double z = pln.Location().Z();
+        constexpr double kAbove = 1e-4;
+        for (TopExp_Explorer wx(original, TopAbs_WIRE); wx.More(); wx.Next()) {
+            bool open = !wx.Current().IsSame(outer);
+            for (TopExp_Explorer ex(wx.Current(), TopAbs_EDGE); open && ex.More(); ex.Next()) {
+                const int k = edgeFaces.FindIndex(ex.Current());
+                if (k == 0) {
+                    open = false;
+                    break;
+                }
+                for (const TopoDS_Shape& next : edgeFaces(k)) {
+                    if (next.IsSame(original)) {
+                        continue;
+                    }
+                    Bnd_Box box;
+                    BRepBndLib::AddOptimal(next.Moved(moved), box, false, false);
+                    if (box.IsVoid()) {
+                        open = false;
+                        break;
+                    }
+                    double x0 = 0.0, y0 = 0.0, z0 = 0.0, x1 = 0.0, y1 = 0.0, z1 = 0.0;
+                    box.Get(x0, y0, z0, x1, y1, z1);
+                    if (up ? z1 > z + kAbove : z0 < z - kAbove) {
+                        open = false;
+                        break;
+                    }
+                }
+            }
+            openHole.push_back(open);
+        }
+    }
+
     std::vector<geom2d::Polyline> loops;
-    for (TopExp_Explorer wx(face, TopAbs_WIRE); wx.More(); wx.Next()) {
+    std::size_t wireIndex = 0;
+    for (TopExp_Explorer wx(face, TopAbs_WIRE); wx.More(); wx.Next(), ++wireIndex) {
+        if (wireIndex < openHole.size() && openHole[wireIndex]) {
+            continue;
+        }
         const TopoDS_Wire& wire = TopoDS::Wire(wx.Current());
         std::vector<geom2d::Vertex> vertices;
         for (BRepTools_WireExplorer wex(wire, face); wex.More(); wex.Next()) {
@@ -655,9 +712,6 @@ FaceOutline faceOutline(const Model& model, int faceIndex, const Transform3& toF
             loops.emplace_back(std::move(vertices), true);
         }
     }
-    // The plane's normal is the face's outside unless the face is reversed.
-    const bool reversed = face.Orientation() == TopAbs_REVERSED;
-    const bool up = (pln.Axis().Direction().Z() > 0.0) != reversed;
     return {geom2d::buildRegions(std::move(loops), curveTolerance), pln.Location().Z(), up};
 }
 

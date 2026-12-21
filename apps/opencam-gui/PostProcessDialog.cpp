@@ -14,11 +14,16 @@
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLayoutItem>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -82,8 +87,14 @@ PostProcessDialog::PostProcessDialog(const document::Project& project, const Uui
     optionsBox_ = new QGroupBox(tr("Program options"));
     auto* optionsLayout = new QVBoxLayout(optionsBox_);
     options_ = new PostOptionsForm;
-    optionsLayout->addWidget(options_);
-    layout->addWidget(optionsBox_);
+    // A post with many options scrolls, so that the buttons stay on the screen (#492).
+    optionsScroll_ = new QScrollArea;
+    optionsScroll_->setWidget(options_);
+    optionsScroll_->setWidgetResizable(true);
+    optionsScroll_->setFrameShape(QFrame::NoFrame);
+    optionsScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    optionsLayout->addWidget(optionsScroll_);
+    layout->addWidget(optionsBox_, 1);
     operationNote_ = new QLabel(tr("This post also has options per operation: they are on each "
                                    "operation's page."));
     operationNote_->setWordWrap(true);
@@ -223,6 +234,40 @@ void PostProcessDialog::addPostFile() {
     }
 }
 
+void PostProcessDialog::fitOptions() {
+    // All the options when they fit on the screen with the rest of the dialog, else as many as
+    // do, the rest scrolled to.
+    const QScreen* on = screen();
+    const int available = on ? on->availableGeometry().height() : 800;
+    const int others = layout()->sizeHint().height() - optionsScroll_->sizeHint().height();
+    constexpr int kWindowFrame = 80;
+    const int all = options_->sizeHint().height();
+    optionsScroll_->setMinimumHeight(
+        std::max(100, std::min(all, available - others - kWindowFrame)));
+    // As wide as its labels' column and its fields' side by side: the form's own hint is its
+    // rows' wrapped one once the scroll area has laid it out narrow.
+    int wide = options_->sizeHint().width();
+    if (const auto* form = qobject_cast<const QFormLayout*>(options_->layout())) {
+        int labels = 0;
+        int fields = 0;
+        for (int row = 0; row < form->rowCount(); ++row) {
+            if (const QLayoutItem* label = form->itemAt(row, QFormLayout::LabelRole)) {
+                labels = std::max(labels, label->sizeHint().width());
+            }
+            if (const QLayoutItem* field = form->itemAt(row, QFormLayout::FieldRole)) {
+                fields = std::max(fields, field->sizeHint().width());
+            }
+            if (const QLayoutItem* both = form->itemAt(row, QFormLayout::SpanningRole)) {
+                wide = std::max(wide, both->sizeHint().width());
+            }
+        }
+        const QMargins m = form->contentsMargins();
+        wide = std::max(wide, m.left() + labels + std::max(0, form->horizontalSpacing()) + fields +
+                                  m.right());
+    }
+    optionsScroll_->setMinimumWidth(wide + optionsScroll_->verticalScrollBar()->sizeHint().width());
+}
+
 void PostProcessDialog::showOptions(bool withSetup) {
     std::vector<PostOptionsForm::Layer> layers;
     if (post_) {
@@ -247,6 +292,7 @@ void PostProcessDialog::showOptions(bool withSetup) {
     }
     optionsBox_->setVisible(static_cast<bool>(post_));
     operationNote_->setVisible(options_->hasOperationOptions());
+    fitOptions();
     saveDefaults_->setEnabled(static_cast<bool>(post_));
     useDefaults_->setEnabled(static_cast<bool>(post_));
 }

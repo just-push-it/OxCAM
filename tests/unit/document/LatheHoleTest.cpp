@@ -8,6 +8,8 @@
 #include "HolesThatFit.hpp"
 #include "TestProject.hpp"
 
+#include <ocam/cad/Features.hpp>
+#include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -271,6 +273,24 @@ TEST_CASE("what a lathe cannot do on its axis is refused", "[document][lathe][ho
             o->geometry.push_back(ref);
         });
         CHECK_THROWS_WITH(f.generate(id), ContainsSubstring("selected faces"));
+    }
+    SECTION("the hole on the axis selected: the one the spindle drills") {
+        const Uuid id = f.add("drill", 0);
+        ::ocam::test::edit(f.doc).modify("faces", [&](Project& p) {
+            const Uuid modelId = *p.findSetup(f.setupId)->modelId;
+            const cad::Model& model = *f.doc.model(modelId);
+            for (const cad::Hole& h : cad::findHoles(model, Vec3::UnitZ())) {
+                for (const int face : h.faces) {
+                    p.findOperation(id)->geometry.push_back(
+                        {modelId, cad::SubShapeType::Face, face,
+                         cad::signatureOf(model, cad::SubShapeType::Face, face)});
+                }
+            }
+        });
+        REQUIRE_FALSE(f.op(id).geometry.empty());
+        const toolpath::Toolpath tp = f.generate(id);
+        REQUIRE(tp.cycles.size() == 1);
+        CHECK(tp.cycles[0].bottomZ == Approx(-kBoreDepth).margin(1e-3));
     }
     SECTION("a tap cycle without a tap") {
         CHECK_THROWS_WITH(f.generate(f.add("drill", 0, Json{{"cycle", "tap"}})),

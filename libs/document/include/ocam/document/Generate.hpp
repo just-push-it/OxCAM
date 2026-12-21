@@ -116,8 +116,9 @@ struct ChamferZone {
     /// for an operation without a tool orientation of its own.
     Transform3 frame = Transform3::Identity();
 };
-/// The zones of a chamfer, trace, back chamfer, 3D edge break or thread mill operation; empty for
-/// other operations (a back counterbore included: it cuts a modelled feature), for a trace
+/// The zones of a chamfer, trace, back chamfer, 3D edge break, thread mill or tapping operation
+/// (a Tap, or a Drill in a tapping cycle, on a mill: its holes out to the tap's diameter); empty
+/// for other operations (a back counterbore included: it cuts a modelled feature), for a trace
 /// following the surface, and for one that cannot be generated.
 std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, const Operation& op);
 
@@ -291,7 +292,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // that cut nothing (#435)
 // 68: a live tool's link between holes on a lathe that crosses C 0 turns the part the short way
 // round, as the control does, not back through 180 degrees (#432)
-inline constexpr int kToolpathRevision = 68;
+// 69: a 2D pocket or plunge rough clears over a hole going down from its floor, which it kept out
+// of as an island (#475)
+inline constexpr int kToolpathRevision = 69;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
