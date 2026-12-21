@@ -1178,7 +1178,7 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                     const double dev = offArc(epos, em, pm.end, along);
                     maxDev = std::max(maxDev, dev);
                     if (dev > tol) {
-                        return finish(describe("a line's end off the arc", dev));
+                        return finish(describe("a line's end on the arc", dev));
                     }
                     // The arc's end (where a full circle's is its start too) ends the lines.
                     const bool atEnd = (pm.end - em.end).norm() <= tol;

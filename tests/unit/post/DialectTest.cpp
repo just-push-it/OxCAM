@@ -212,7 +212,7 @@ TEST_CASE("verify takes an arc written as lines on it, not lines off it (#487)",
     CHECK(compareBackplot({expected}, lines(10.0, 0.0, 1.0), 1e-3).value_or("") == "");
     const auto off = compareBackplot({expected}, lines(10.0, 0.01, 1.0), 1e-3);
     REQUIRE(off);
-    CHECK_THAT(*off, ContainsSubstring("a line's end off the arc"));
+    CHECK_THAT(*off, ContainsSubstring("a line's end on the arc"));
     // The same points the other way round (CW) are not the arc.
     CHECK(compareBackplot({expected}, lines(10.0, 0.0, -1.0), 1e-3).has_value());
 }
