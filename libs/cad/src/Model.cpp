@@ -16,6 +16,8 @@
 #include <DESTEP_Parameters.hxx>
 #include <GProp_GProps.hxx>
 #include <Interface_Check.hxx>
+#include <Interface_EntityIterator.hxx>
+#include <Interface_Graph.hxx>
 #include <Interface_ReportEntity.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
@@ -209,6 +211,53 @@ void refuseFailedRead(const occ::handle<Interface_ReportEntity>& report, const s
     }
 }
 
+// Refuses STEP data in which an entity refers back to itself, directly or through others (a curve
+// whose 3D curve is itself): OpenCASCADE follows such a chain until the stack overflows.
+void refuseReferenceCycles(const occ::handle<StepData_StepModel>& model,
+                           const std::string& sourceName) {
+    const Interface_Graph graph(model, false);
+    const int count = model->NbEntities();
+    enum : std::uint8_t { Unseen, OnPath, Done };
+    std::vector<std::uint8_t> state(static_cast<std::size_t>(count) + 1, Unseen);
+    std::vector<std::pair<int, std::vector<int>>> path; // entity, the ones it refers to left
+    const auto refersTo = [&](int num) {
+        std::vector<int> shared;
+        for (Interface_EntityIterator it = graph.Shareds(model->Value(num)); it.More(); it.Next()) {
+            if (const int next = model->Number(it.Value()); next > 0) {
+                shared.push_back(next);
+            }
+        }
+        return shared;
+    };
+    for (int root = 1; root <= count; ++root) {
+        if (state[static_cast<std::size_t>(root)] != Unseen) {
+            continue;
+        }
+        state[static_cast<std::size_t>(root)] = OnPath;
+        path.emplace_back(root, refersTo(root));
+        while (!path.empty()) {
+            auto& [num, left] = path.back();
+            if (left.empty()) {
+                state[static_cast<std::size_t>(num)] = Done;
+                path.pop_back();
+                continue;
+            }
+            const int next = left.back();
+            left.pop_back();
+            if (state[static_cast<std::size_t>(next)] == OnPath) {
+                throw Error(ErrorCode::Parse,
+                            "damaged STEP data in " + sourceName + ": #" +
+                                std::to_string(model->IdentLabel(model->Value(next))) +
+                                " refers back to itself");
+            }
+            if (state[static_cast<std::size_t>(next)] == Unseen) {
+                state[static_cast<std::size_t>(next)] = OnPath;
+                path.emplace_back(next, refersTo(next));
+            }
+        }
+    }
+}
+
 // Refuses a STEP model OpenCASCADE would crash on while it builds the faces. It reads on past what
 // it cannot read (a syntax error, a reference to nothing or to the wrong kind of entity) and leaves
 // that link empty or of the wrong kind, then follows it without a check: from a shell to its
@@ -218,6 +267,7 @@ void refuseBrokenTopology(STEPControl_Reader& reader, const std::string& sourceN
     if (model.IsNull()) {
         return;
     }
+    refuseReferenceCycles(model, sourceName);
     const auto label = [&](const occ::handle<Standard_Transient>& entity) {
         return "#" + std::to_string(model->IdentLabel(entity));
     };
