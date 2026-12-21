@@ -60,8 +60,12 @@ std::vector<Word> tokenize(std::string_view line, int lineNo) {
         }
         std::string number(line.substr(j, k - j));
         const bool point = number.find('.') != std::string::npos;
-        if (!number.empty() && number.front() == '+') {
+        if (number.front() == '+') {
             number.erase(0, 1);
+        }
+        if (number.empty()) { // "X+": a sign alone
+            throw Error(ErrorCode::Parse,
+                        fmt::format("line {}: word '{}' has no value", lineNo, c));
         }
         if (number.back() == '.') {
             number.push_back('0');
