@@ -133,17 +133,16 @@ signals:
     void setupDoubleClicked(const ocam::Uuid& setup);
     /// A sketch's line was double-clicked (it is current already).
     void sketchDoubleClicked(const ocam::Uuid& sketch);
-    /// An operation's line was clicked with Alt held (#448): it is current, selected as a plain
-    /// click selects it, and the view is to turn to it.
-    void operationAltClicked(const ocam::Uuid& operation);
+    /// An operation's line was double-clicked (it is current already): the view is to turn to
+    /// it (#448).
+    void operationDoubleClicked(const ocam::Uuid& operation);
 
 protected:
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
-    /// On a setup's line: setupDoubleClicked() instead of expanding or collapsing it.
+    /// On a setup's line: setupDoubleClicked() instead of expanding or collapsing it; on a
+    /// sketch's or an operation's, sketchDoubleClicked() or operationDoubleClicked().
     void mouseDoubleClickEvent(QMouseEvent* event) override;
-    /// Alt+click on an operation's line: operationAltClicked() after the click selects it.
-    void mousePressEvent(QMouseEvent* event) override;
     void startDrag(Qt::DropActions actions) override;
 
 private:

@@ -434,7 +434,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
         refreshView();
         updateStockPreview();
     });
-    connect(tree_, &ProjectTree::operationAltClicked, this, [this] {
+    connect(tree_, &ProjectTree::operationDoubleClicked, this, [this] {
         orientRequested_ = true;
         refreshView();
     });
@@ -1512,7 +1512,7 @@ void MainWindow::refreshView() {
             view_->snapView(view_->isometricView());
         }
     } else if (op) {
-        // Alt+click on an operation, or turning the selected one, turns the view to its tool
+        // A double-click on an operation, or turning the selected one, turns the view to its tool
         // axis (#129): the machine's isometric view in the operation's own axes, the setup's
         // without an orientation. Selecting another operation (#448), editing or regenerating
         // one leaves the view where it is.

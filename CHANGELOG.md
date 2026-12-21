@@ -279,12 +279,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
-- **Clicking another operation keeps the view; Alt+click turns the view to it** (#448). Going
-  down a list of operations in the project tree, the 3D view no longer jumps to each one's
-  isometric view, so the zoom and pan you set up stay. Alt+click on an operation selects it and
-  turns the view to its tool axis, as a click did before. The preference **Orient the view to
-  the selected toolpath** is gone, since Alt+click gives that choice on each click. Turning the
-  selected operation's orientation still turns the view
+- **Clicking another operation keeps the view; a double-click turns the view to it** (#448).
+  Going down a list of operations in the project tree, the 3D view no longer jumps to each one's
+  isometric view, so the zoom and pan you set up stay. A double-click on an operation turns the
+  view to its tool axis, as a click did before. The preference **Orient the view to the selected
+  toolpath** is gone, since the double-click gives that choice each time. Turning the selected
+  operation's orientation still turns the view, and so does moving to a setup whose machine
+  stands differently
 - **3D roughing: a Load limit next to Largest engagement** (#440). Load limit is the width of a
   straight cut at the largest engagement, in the length unit of the project. The two fields
   change together: on a 1/2" tool, 6.35 mm shows 90°, and 140° shows 11.2 mm. A new operation

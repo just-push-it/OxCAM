@@ -216,7 +216,7 @@ private:
     /// turns the view; selecting another does not (#448).
     std::optional<Uuid> orientedOperation_;
     std::optional<document::ToolOrientation> orientedTurns_;
-    /// The next refreshView() turns the view to the selected operation (Alt+click, #448).
+    /// The next refreshView() turns the view to the selected operation (a double-click, #448).
     bool orientRequested_ = false;
     std::vector<QAction*> editActions_;
     std::vector<QWidget*> editWidgets_;
