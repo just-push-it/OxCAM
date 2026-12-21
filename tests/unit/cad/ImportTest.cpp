@@ -12,6 +12,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <string>
 
 using namespace ocam;
 using namespace ocam::fixtures;
@@ -71,6 +72,32 @@ TEST_CASE("STEP import errors", "[cad][import]") {
         CHECK(e.code() == ErrorCode::Parse);
     }
     std::filesystem::remove(garbage);
+}
+
+TEST_CASE("STEP data with a vertex that has no point is refused, not a crash (#506)",
+          "[cad][import]") {
+    for (const char* name : {"block_pocket.step", "shaft.step"}) {
+        INFO(name);
+        // An edge's first vertex made a plain VERTEX, as in a damaged or hand-edited file.
+        std::string text = cad::Model::importStep(fixture(name)).exportStepData();
+        const std::size_t at = text.find("VERTEX_POINT('',");
+        REQUIRE(at != std::string::npos);
+        const std::size_t end = text.find(';', at);
+        text.replace(at, end - at, "VERTEX('')");
+        CancelToken cancel;
+        NullProgress progress;
+        try {
+            (void)cad::Model::importStepData(text, name, cancel, progress);
+            FAIL("expected an exception");
+        } catch (const Error& e) {
+            CHECK(e.code() == ErrorCode::Parse);
+            CHECK(std::string(e.what()).find("has no point") != std::string::npos);
+        }
+        const auto path = std::filesystem::temp_directory_path() / "oxcam_plain_vertex.step";
+        std::ofstream(path, std::ios::binary) << text;
+        CHECK_THROWS_AS(cad::Model::importStep(path), Error);
+        std::filesystem::remove(path);
+    }
 }
 
 TEST_CASE("STEP import honours cancellation", "[cad][import]") {

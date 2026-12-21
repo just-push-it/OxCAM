@@ -22,6 +22,9 @@
 #include <Message_ProgressScope.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
+#include <StepData_StepModel.hxx>
+#include <StepShape_Vertex.hxx>
+#include <StepShape_VertexPoint.hxx>
 #include <TopExp.hxx>
 #include <TopoDS_Compound.hxx>
 #include <mutex>
@@ -61,10 +64,29 @@ private:
     std::vector<Message_Gravity> levels_;
 };
 
+// OpenCASCADE takes every vertex it transfers for a VERTEX_POINT: a plain VERTEX, which has no
+// point (a damaged or hand-edited file), crashes the transfer (#506). Such data is refused.
+void refuseVerticesWithoutPoints(STEPControl_Reader& reader, const std::string& sourceName) {
+    const occ::handle<StepData_StepModel> model = reader.StepModel();
+    if (model.IsNull()) {
+        return;
+    }
+    for (int i = 1; i <= model->NbEntities(); ++i) {
+        const occ::handle<Standard_Transient>& entity = model->Value(i);
+        if (!occ::down_cast<StepShape_Vertex>(entity).IsNull() &&
+            occ::down_cast<StepShape_VertexPoint>(entity).IsNull()) {
+            throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": vertex #" +
+                                              std::to_string(model->IdentLabel(entity)) +
+                                              " has no point");
+        }
+    }
+}
+
 // Transfers the roots of an already-read STEP model into a shape.
 Model transferRoots(STEPControl_Reader& reader, std::string_view sourceName, CancelToken& cancel,
                     ProgressSink& progress) {
     cancel.throwIfCancelled();
+    refuseVerticesWithoutPoints(reader, std::string(sourceName));
     reader.SetSystemLengthUnit(1.0); // millimetres
     occ::handle<ProgressAdapter> indicator = new ProgressAdapter(cancel, progress, 0.2, 1.0);
     reader.TransferRoots(indicator->Start());
@@ -105,6 +127,7 @@ Model Model::importStep(const std::filesystem::path& path, CancelToken& cancel,
         throw Error(ErrorCode::Parse, "not a readable STEP file: " + utf8Path(path));
     }
     cancel.throwIfCancelled();
+    refuseVerticesWithoutPoints(reader, utf8Path(path));
 
     reader.SetSystemLengthUnit(1.0); // millimetres
     occ::handle<ProgressAdapter> indicator = new ProgressAdapter(cancel, progress, 0.2, 1.0);
