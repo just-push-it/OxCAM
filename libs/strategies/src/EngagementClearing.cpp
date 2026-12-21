@@ -1648,31 +1648,6 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         cutPaths.clear();
     }
     report.uncut = walls.empty() ? remaining : geom2d::unite(remaining, walls, coarse);
-    // What the traces could not take (reported). Without the pass along the walls, the films
-    // and wedges the traces left on the walls as well, however thin.
-    {
-        Regions left =
-            geom2d::intersect(remaining, geom2d::offset(whole, r - 2.0 * cell, clip), clip);
-        left = geom2d::offset(geom2d::offset(left, -cell, clip), cell, clip);
-        const auto add = [&](const Regions& pieces, double smallest) {
-            for (const Region& piece : pieces) {
-                // A closed area no entry fits in is left without a word (the tool was the user's
-                // choice), as `noEntry` says.
-                if (report.noEntry && piece.contains(*report.noEntry, tol)) {
-                    continue;
-                }
-                if (piece.area() > smallest) {
-                    report.leftover.push_back(geom2d::interiorPoint(piece, tol));
-                    report.leftoverArea += piece.area();
-                }
-            }
-        };
-        add(left, 0.5 * r * r);
-        add(walls, minTake);
-        if (!report.leftover.empty()) {
-            ++report.stalled;
-        }
-    }
     return report;
 }
 
