@@ -676,8 +676,11 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
             }
             case MoveKind::ArcCW:
             case MoveKind::ArcCCW: {
+                // In polar interpolation only the polar plane's arcs: the control takes no
+                // other plane until it is cancelled.
                 const bool planeTaken =
-                    std::ranges::find(options.arcPlanes, m.plane) != options.arcPlanes.end();
+                    std::ranges::find(options.arcPlanes, m.plane) != options.arcPlanes.end() &&
+                    (!polarOn || m.plane == toolpath::ArcPlane::XY);
                 const bool helical = std::abs(toolpath::planeNormal(m.end, m.plane) -
                                               toolpath::planeNormal(pos, m.plane)) > 1e-9;
                 if (!planeTaken || (helical && !options.helicalArcs)) {

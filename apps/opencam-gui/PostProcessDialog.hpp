@@ -26,6 +26,7 @@ class QComboBox;
 class QGroupBox;
 class QLabel;
 class QPushButton;
+class QScrollArea;
 
 namespace ocam::gui {
 
@@ -55,6 +56,7 @@ private:
     void fillBox();
     void addPostFile();
     void showOptions(bool withSetup);
+    void fitOptions();
     void saveDefaults();
 
     const document::Project& project_;
@@ -72,6 +74,7 @@ private:
     QLabel* problems_ = nullptr;
     QGroupBox* optionsBox_ = nullptr;
     PostOptionsForm* options_ = nullptr;
+    QScrollArea* optionsScroll_ = nullptr;
     QLabel* operationNote_ = nullptr;
     QPushButton* saveDefaults_ = nullptr;
     QPushButton* useDefaults_ = nullptr;

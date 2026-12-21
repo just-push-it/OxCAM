@@ -305,3 +305,77 @@ TEST_CASE("edges across an axis, and points inside the part", "[cad][subshape]")
     CHECK_FALSE(cad::containsPoint(model, Vec3(kPocketX + 5, kPocketY + 5, kHeight - 1)));
     CHECK_FALSE(cad::containsPoint(model, Vec3(-1, 5, 5)));
 }
+
+namespace {
+
+/// The planar face across Z whose centroid is at height `z`, facing up or down.
+int horizontalFaceAt(const cad::Model& model, double z, bool up) {
+    for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Face); ++i) {
+        const cad::ShapeSignature s = cad::signatureOf(model, cad::SubShapeType::Face, i);
+        if (std::abs(s.centroid.z() - z) < 1e-6 && std::abs(s.direction.z()) > 1.0 - 1e-9) {
+            const cad::FaceOutline o = cad::faceOutline(model, i, Transform3::Identity());
+            if (o.facesUp == up) {
+                return i;
+            }
+        }
+    }
+    return 0;
+}
+
+} // namespace
+
+TEST_CASE("a pocket's floor outline leaves out the holes going down from it", "[cad][section]") {
+    SECTION("a through hole in a slot's floor") {
+        using namespace slot_plate;
+        const cad::Model model = load("slot_plate.step");
+        const int floor = horizontalFaceAt(model, kFloor, true);
+        REQUIRE(floor > 0);
+        const cad::FaceOutline kept = cad::faceOutline(model, floor, Transform3::Identity());
+        REQUIRE(kept.regions.size() == 1);
+        CHECK(kept.regions.front().holes.size() == 1);
+        const cad::FaceOutline open =
+            cad::faceOutline(model, floor, Transform3::Identity(), 1e-3, false);
+        REQUIRE(open.regions.size() == 1);
+        CHECK(open.regions.front().holes.empty());
+        CHECK_THAT(open.regions.front().area(), WithinRel((kSlotX1 - kSlotX0) * kWidth, 1e-6));
+    }
+    SECTION("every hole in a plate's top, and in its underside") {
+        using namespace hole_plate;
+        const cad::Model model = load("hole_plate.step");
+        for (const auto& [z, up] : {std::pair{kThickness, true}, std::pair{0.0, false}}) {
+            const int face = horizontalFaceAt(model, z, up);
+            REQUIRE(face > 0);
+            CHECK_FALSE(cad::faceOutline(model, face, Transform3::Identity())
+                            .regions.front()
+                            .holes.empty());
+            const cad::FaceOutline open =
+                cad::faceOutline(model, face, Transform3::Identity(), 1e-3, false);
+            REQUIRE(open.regions.size() == 1);
+            CHECK(open.regions.front().holes.empty());
+        }
+    }
+    SECTION("posts standing up from the floor stay out") {
+        using namespace posts_pocket;
+        const cad::Model model = load("posts_pocket.step");
+        const int floor = horizontalFaceAt(model, kHeight - kPocketDepth, true);
+        REQUIRE(floor > 0);
+        const cad::FaceOutline open =
+            cad::faceOutline(model, floor, Transform3::Identity(), 1e-3, false);
+        REQUIRE(open.regions.size() == 1);
+        CHECK(open.regions.front().holes.size() == 2);
+    }
+    SECTION("a boss in a recess, coming up past the floor, stays out") {
+        using namespace recess_boss;
+        const cad::Model model = load("recess_boss.step");
+        const int floor = horizontalFaceAt(model, kFloor, true);
+        REQUIRE(floor > 0);
+        const cad::FaceOutline open =
+            cad::faceOutline(model, floor, Transform3::Identity(), 1e-3, false);
+        REQUIRE(open.regions.size() == 1);
+        // The tall boss only: the other ends below the floor.
+        CHECK(open.regions.front().holes.size() == 1);
+        CHECK_FALSE(open.regions.front().contains(Vec2(kTall[0], kTall[1])));
+        CHECK(open.regions.front().contains(Vec2(kTall[0] + kBossDiameter / 2 + 0.1, kTall[1])));
+        CHECK(open.regions.front().contains(Vec2(kLow[0], kLow[1])));
+    }
+}

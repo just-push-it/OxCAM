@@ -8,6 +8,8 @@
 #include "HolesThatFit.hpp"
 #include "TestProject.hpp"
 
+#include <ocam/cad/Features.hpp>
+#include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -246,6 +248,50 @@ TEST_CASE("a part with nothing on the axis needs a depth", "[document][lathe][ho
     CHECK_THAT(tp.warnings.back(), ContainsSubstring("cuts into the part"));
 }
 
+TEST_CASE("the spindle refuses a hole beside its axis picked with the one on it",
+          "[document][lathe][holes]") {
+    using namespace fixtures::hole_levels;
+    // The spindle's axis on one of the plate's holes.
+    LatheFixture f("hole_levels.step", kHigh, {drill(2, 4.0)});
+    const Uuid id = f.add("drill", 0);
+    // The message the operation is refused with, empty when it is not, the holes at `picks`
+    // selected: a face whose centroid is there in X and Y, its axis along `axis`.
+    const auto refusal = [&](const Vec2& onAxis, const std::vector<std::pair<Vec2, Vec3>>& picks) {
+        ::ocam::test::edit(f.doc).modify("picks", [&](Project& p) {
+            Setup& s = *p.findSetup(f.setupId);
+            s.wcs.origin = Vec3(onAxis.x(), onAxis.y(), kHigh);
+            const cad::Model& model = *f.doc.model(*s.modelId);
+            std::vector<ShapeRef>& geometry = p.findOperation(id)->geometry;
+            geometry.clear();
+            for (const auto& [at, axis] : picks) {
+                for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Face); ++i) {
+                    const cad::SubShapeGeometry g =
+                        cad::subShapeGeometry(model, cad::SubShapeType::Face, i);
+                    const cad::ShapeSignature sig =
+                        cad::signatureOf(model, cad::SubShapeType::Face, i);
+                    if (g.kind == cad::SubShapeGeometry::Kind::Cylinder &&
+                        std::abs(sig.direction.dot(axis)) > 1.0 - 1e-9 &&
+                        (sig.centroid.head<2>() - at).norm() < 1e-3) {
+                        geometry.push_back({*s.modelId, cad::SubShapeType::Face, i, sig});
+                    }
+                }
+            }
+            REQUIRE(geometry.size() == picks.size());
+        });
+        try {
+            f.generate(id);
+        } catch (const Error& e) {
+            return std::string(e.what());
+        }
+        return std::string();
+    };
+    const Vec2 low(kLowBlind[0], kLowBlind[1]);
+    const std::pair<Vec2, Vec3> onIt{low, Vec3::UnitZ()};
+    CHECK_THAT(refusal(low, {onIt}), !ContainsSubstring("not a live tool"));
+    CHECK_THAT(refusal(low, {onIt, {Vec2(kCrossX, kWidth / 2), Vec3::UnitY()}}),
+               ContainsSubstring("not a live tool"));
+}
+
 TEST_CASE("what a lathe cannot do on its axis is refused", "[document][lathe][holes]") {
     using namespace fixtures::bored;
     LatheFixture f("bored.step", kLength,
@@ -271,6 +317,39 @@ TEST_CASE("what a lathe cannot do on its axis is refused", "[document][lathe][ho
             o->geometry.push_back(ref);
         });
         CHECK_THROWS_WITH(f.generate(id), ContainsSubstring("selected faces"));
+    }
+    SECTION("the hole on the axis selected: the one the spindle drills") {
+        const Uuid id = f.add("drill", 0);
+        ::ocam::test::edit(f.doc).modify("faces", [&](Project& p) {
+            const Uuid modelId = *p.findSetup(f.setupId)->modelId;
+            const cad::Model& model = *f.doc.model(modelId);
+            for (const cad::Hole& h : cad::findHoles(model, Vec3::UnitZ())) {
+                for (const int face : h.faces) {
+                    p.findOperation(id)->geometry.push_back(
+                        {modelId, cad::SubShapeType::Face, face,
+                         cad::signatureOf(model, cad::SubShapeType::Face, face)});
+                }
+            }
+        });
+        REQUIRE_FALSE(f.op(id).geometry.empty());
+        const toolpath::Toolpath tp = f.generate(id);
+        REQUIRE(tp.cycles.size() == 1);
+        CHECK(tp.cycles[0].bottomZ == Approx(-kBoreDepth).margin(1e-3));
+        // Its flat bottom picked too is still that hole.
+        ::ocam::test::edit(f.doc).modify("bottom", [&](Project& p) {
+            const Uuid modelId = *p.findSetup(f.setupId)->modelId;
+            const cad::Model& model = *f.doc.model(modelId);
+            for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Face); ++i) {
+                const cad::ShapeSignature s = cad::signatureOf(model, cad::SubShapeType::Face, i);
+                if ((s.centroid - Vec3(0, 0, kLength - kBoreDepth)).norm() < 1e-6 &&
+                    std::abs(s.direction.z()) > 1.0 - 1e-9) {
+                    p.findOperation(id)->geometry.push_back(
+                        {modelId, cad::SubShapeType::Face, i, s});
+                }
+            }
+        });
+        REQUIRE(f.op(id).geometry.size() >= 2);
+        CHECK(f.generate(id).cycles.size() == 1);
     }
     SECTION("a tap cycle without a tap") {
         CHECK_THROWS_WITH(f.generate(f.add("drill", 0, Json{{"cycle", "tap"}})),

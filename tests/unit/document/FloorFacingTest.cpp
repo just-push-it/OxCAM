@@ -41,9 +41,9 @@ struct Fixture {
     CancelToken cancel;
     NullProgress progress;
 
-    explicit Fixture(const char* machine) {
+    explicit Fixture(const char* machine, const char* step = "block_pocket.step") {
         modelId = ::ocam::test::edit(doc).importModel(
-            std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
+            std::filesystem::path(OCAM_FIXTURE_DIR) / step, cancel, progress);
         setupId = ::ocam::test::edit(doc).addSetup(modelId);
         ::ocam::test::edit(doc).modify("machine", [&](Project& p) {
             Setup& s = *p.findSetup(setupId);
@@ -51,6 +51,12 @@ struct Fixture {
             s.stock.offsetSide = 2.0;
             s.stock.offsetTop = 1.0;
         });
+    }
+
+    /// From the setup's WCS to the model's coordinates.
+    Transform3 toModel() const {
+        return modelToWcs(*doc.project().findModel(modelId), *doc.project().findSetup(setupId))
+            .inverse();
     }
 
     /// The planar face whose outward normal is `normal` and whose centroid lies at `along` on it.
@@ -73,7 +79,7 @@ struct Fixture {
     /// no Tool orientation). The error it is refused with, empty when it generates; `bounds` the
     /// feed moves' box in the model's coordinates.
     std::string generate(const std::string& type, const ShapeRef& floor, std::optional<double> tilt,
-                         geom3d::Aabb3* bounds = nullptr) {
+                         geom3d::Aabb3* bounds = nullptr, toolpath::Toolpath* out = nullptr) {
         tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 20.0, 60.0));
         Operation op;
         op.name = type;
@@ -104,6 +110,9 @@ struct Fixture {
             }
             if (bounds) {
                 *bounds = box;
+            }
+            if (out) {
+                *out = tp;
             }
             UNSCOPED_INFO(fmt::format("{} generated {} moves: feeds in x {:.3f}..{:.3f}, y "
                                       "{:.3f}..{:.3f}, z {:.3f}..{:.3f}; warnings: {}",
@@ -165,5 +174,69 @@ TEST_CASE("a 4th-axis pocket tilted away from its floor is refused (#404)",
         const std::string refused = f.generate("pocket2d", floor, 180.0);
         CHECK_THAT(refused, ContainsSubstring("the selected floor faces away from the tool"));
         CHECK_THAT(refused, ContainsSubstring("Tool orientation Tilt 180°: use Tilt 0°"));
+    }
+}
+
+TEST_CASE("a pocket clears over a hole going down from its floor, round an island",
+          "[document][generate][pocket]") {
+    for (const char* type : {"pocket2d", "plunge_rough"}) {
+        INFO(type);
+        SECTION(type) {
+            // The slot's floor, a through hole in it: the tool goes over the hole's centre.
+            using namespace fixtures::slot_plate;
+            Fixture f("generic-3axis", "slot_plate.step");
+            const ShapeRef floor = f.face(Vec3::UnitZ(), kFloor);
+            toolpath::Toolpath tp;
+            REQUIRE(f.generate(type, floor, std::nullopt, nullptr, &tp).empty());
+            const Transform3 toModel = f.toModel();
+            double nearest = std::numeric_limits<double>::infinity();
+            for (const toolpath::Move& m : tp.moves) {
+                const Vec3 p = toModel * m.end;
+                if (m.kind != toolpath::MoveKind::Rapid && std::abs(p.z() - kFloor) < 1e-3) {
+                    nearest =
+                        std::min(nearest, (p.head<2>() - Vec2(kSlotHole[0], kSlotHole[1])).norm());
+                }
+            }
+            CHECK(nearest < kHoleDiameter / 2.0);
+        }
+    }
+    for (const char* type : {"pocket2d", "plunge_rough"}) {
+        SECTION(fmt::format("{}: a boss standing in a recess of the floor is kept out", type)) {
+            namespace rb = fixtures::recess_boss;
+            Fixture f("generic-3axis", "recess_boss.step");
+            const ShapeRef floor = f.face(Vec3::UnitZ(), rb::kFloor);
+            toolpath::Toolpath tp;
+            REQUIRE(f.generate(type, floor, std::nullopt, nullptr, &tp).empty());
+            const Transform3 toModel = f.toModel();
+            double tall = std::numeric_limits<double>::infinity();
+            double low = tall;
+            for (const toolpath::Move& m : tp.moves) {
+                const Vec3 p = toModel * m.end;
+                if (p.z() < rb::kHeight - 1e-3) {
+                    tall = std::min(tall, (p.head<2>() - Vec2(rb::kTall[0], rb::kTall[1])).norm());
+                    low = std::min(low, (p.head<2>() - Vec2(rb::kLow[0], rb::kLow[1])).norm());
+                }
+            }
+            CHECK(tall > rb::kBossDiameter / 2.0 + 3.0 - 0.01); // the 6 mm tool beside it
+            CHECK(tall < rb::kRecessDiameter / 2.0);            // over the recess round it
+            CHECK(low < rb::kRecessDiameter / 2.0 - 3.0);
+        }
+    }
+    for (const char* type : {"pocket2d", "plunge_rough"}) {
+        SECTION(fmt::format("{}: posts standing on the floor are still kept out", type)) {
+            namespace pp = fixtures::posts_pocket;
+            Fixture f("generic-3axis", "posts_pocket.step");
+            const ShapeRef floor = f.face(Vec3::UnitZ(), pp::kHeight - pp::kPocketDepth);
+            toolpath::Toolpath tp;
+            REQUIRE(f.generate(type, floor, std::nullopt, nullptr, &tp).empty());
+            const Transform3 toModel = f.toModel();
+            for (const toolpath::Move& m : tp.moves) {
+                const Vec3 p = toModel * m.end;
+                if (m.kind != toolpath::MoveKind::Rapid && p.z() < pp::kHeight - 1e-3) {
+                    CHECK((p.head<2>() - Vec2(pp::kSmallX, pp::kSmallY)).norm() >
+                          pp::kSmallDiameter / 2.0 + 3.0 - 0.01);
+                }
+            }
+        }
     }
 }
