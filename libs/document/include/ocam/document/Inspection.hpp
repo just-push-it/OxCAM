@@ -72,8 +72,7 @@ std::vector<const Characteristic*> characteristicsByNumber(const Inspection& ins
 
 /// The nominal the model gives a characteristic of `type` on `features` [mm, or degrees], or
 /// none (DL-0124: diameters and radii of cylinders, circles and spheres, distances and angles
-/// between planes, axes and points, a distance on one hole's wall its depth; 0 for a position or
-/// a flatness).
+/// between planes, axes and points, a distance on one hole's wall its depth).
 std::optional<double> modelNominal(const Document& doc, MeasurementType type,
                                    const std::vector<ShapeRef>& features);
 
@@ -100,7 +99,7 @@ struct MeasurementDimension {
 };
 /// The dimension a characteristic is drawn as, on the features it has now: a diameter or radius
 /// on a round feature; a distance between two features, or along one hole's wall (its depth);
-/// the angle between two. None for a position, a flatness or a note, and when the
+/// the angle between two. None for a note, and when the
 /// features do not give one (one missing, two that are parallel for an angle, the same point).
 std::optional<MeasurementDimension> measurementDimension(const Document& doc,
                                                          const Characteristic& c);

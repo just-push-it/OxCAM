@@ -1216,7 +1216,7 @@ struct Setup {
 };
 
 /// What a characteristic of an inspection plan measures (DL-0124).
-enum class MeasurementType { Diameter, Radius, Distance, Angle, Position, Flatness, Note };
+enum class MeasurementType { Diameter, Radius, Distance, Angle, Note };
 
 /// How a characteristic's tolerance is given (DL-0124).
 enum class ToleranceForm {

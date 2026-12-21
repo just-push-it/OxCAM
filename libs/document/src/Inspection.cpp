@@ -29,8 +29,6 @@ constexpr std::array<std::pair<MeasurementType, std::string_view>, 5> kTypes{{
     {MeasurementType::Radius, "radius"},
     {MeasurementType::Distance, "distance"},
     {MeasurementType::Angle, "angle"},
-    {MeasurementType::Position, "position"},
-    {MeasurementType::Flatness, "flatness"},
     {MeasurementType::Note, "note"},
 }};
 
@@ -662,14 +660,8 @@ std::vector<const Characteristic*> characteristicsByNumber(const Inspection& ins
 
 std::optional<double> modelNominal(const Document& doc, MeasurementType type,
                                    const std::vector<ShapeRef>& features) {
-    switch (type) {
-    case MeasurementType::Position:
-    case MeasurementType::Flatness:
-        return 0.0;
-    case MeasurementType::Note:
+    if (type == MeasurementType::Note) {
         return std::nullopt;
-    default:
-        break;
     }
     std::vector<Datum> datums;
     for (const ShapeRef& ref : features) {
@@ -854,8 +846,8 @@ Characteristic characteristicFromJson(const Json& j) {
     const std::string type = j.contains("type") ? text(j, "type") : std::string("diameter");
     const auto parsed = parseMeasurementType(type);
     if (!parsed) {
-        invalid(fmt::format("unknown measurement type '{}' (diameter, radius, distance, angle, "
-                            "position, flatness or note)",
+        invalid(fmt::format("unknown measurement type '{}' (diameter, radius, distance, angle or "
+                            "note)",
                             type));
     }
     c.type = *parsed;
