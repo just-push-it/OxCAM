@@ -12,6 +12,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   message turning gives. The post writes X about the WCS, so a face hole on Ø48 was drilled on
   Ø42 with the WCS 3 mm off. A setup that carries on an earlier setup's stock with its origin
   off the spindle axis is now told that, not that its Z axis is wrong.
+- A thread whose insert reaches the part with its flank, not its tip, now warns (#497): "the
+  threading insert's flank runs into the part at Z...". An inside thread stopping 1 mm short of
+  the bore floor still cut into it with the insert's width, with no warning.
+- Lathe finishing no longer warns "rough it first" (#498). Roughing still says what its tool
+  cannot reach.
 - The deepest gouge on a lathe no longer doubles once a live tool has milled the part (#496).
   The simulated stock lost a thin ring where an inside thread's insert ran past a bore floor,
   so an ID thread's 0.8 mm runout read as 1.65 mm deep.

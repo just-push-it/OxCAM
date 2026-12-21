@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Turning against the stock that is there: exits clear of it (#385), what roughing cannot reach
-// and finishing should not take (#393), and grooving from just off it (#394).
+// (#393), and grooving from just off it (#394).
 
 #include <ocam/geom2d/Clip.hpp>
 #include <ocam/sim/Lathe.hpp>
@@ -74,11 +74,6 @@ std::vector<Collision> cut(LatheStock& stock, const tooling::Tool& tool,
     simulateTurning(stock, tooling::turningShape(tool, side).outline, tp, 0,
                     std::numeric_limits<std::size_t>::max(), nullptr, &rapids);
     return rapids;
-}
-
-bool warns(const toolpath::Toolpath& tp, const std::string& text) {
-    return std::any_of(tp.warnings.begin(), tp.warnings.end(),
-                       [&](const std::string& w) { return w.find(text) != std::string::npos; });
 }
 
 /// A shaft with a collar: Ø24 at the front, a Ø32 collar from Z-20 to Z-30, Ø22 behind it to the
@@ -208,8 +203,7 @@ TEST_CASE("a limited Z range runs to its back Z past where the stock left ends",
     }
 }
 
-TEST_CASE("roughing says what its tool cannot reach, finishing what is a roughing cut (#393)",
-          "[sim][lathe][turning]") {
+TEST_CASE("roughing says what its tool cannot reach (#393)", "[sim][lathe][turning]") {
     using namespace strategies;
     SECTION("outside, behind a collar") {
         const Regions part = collarShaft();
@@ -222,13 +216,6 @@ TEST_CASE("roughing says what its tool cannot reach, finishing what is a roughin
         CHECK_THAT(roughed.warnings[0], ContainsSubstring("the tool cannot reach the stock from "
                                                           "Z-30."));
         CHECK_THAT(roughed.warnings[0], ContainsSubstring("to Z-36.000"));
-        LatheStock stock(bar);
-        cut(stock, rougher.tool, roughed);
-        Bench finisher{isoTool("SVJBR 2525M 16", 0.4)};
-        const auto finished = turnFinish({part, stock.profile()}, {}, finisher.context());
-        REQUIRE(finished.warnings.size() == 1);
-        CHECK_THAT(finished.warnings[0], ContainsSubstring("finishing cuts stock up to"));
-        CHECK_THAT(finished.warnings[0], ContainsSubstring("to Z-36.000: rough it first"));
     }
     SECTION("inside, a recess behind a narrower bore") {
         // Ø16 bore with a Ø24 recess from Z-10 to Z-20, drilled Ø12 through.
@@ -252,11 +239,6 @@ TEST_CASE("roughing says what its tool cannot reach, finishing what is a roughin
         rough.stockToLeave = 0.3;
         const auto roughed = turnRough({part, bar}, rough, b.context());
         CHECK(roughed.warnings.empty());
-        LatheStock stock(bar);
-        cut(stock, b.tool, roughed);
-        CHECK(turnFinish({part, stock.profile()}, {}, b.context()).warnings.empty());
-        // From the bar itself, finishing is the roughing.
-        CHECK(warns(turnFinish({part, bar}, {}, b.context()), "rough it first"));
     }
 }
 

@@ -891,7 +891,37 @@ TEST_CASE("a turned thread longer than its room warns, and cuts a gouge (#390)",
         setLength(id, 30.0);
         const toolpath::Toolpath fits = f.generate(id);
         CHECK(runsPast(fits) == fits.warnings.end());
+        CHECK(fits.warnings.empty());
         CHECK(gouge().gougeVolume == Approx(before).margin(1e-9));
+    }
+    const auto flank = [](const toolpath::Toolpath& tp) {
+        return std::find_if(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+            return w.find("the threading insert's flank runs into the part") != std::string::npos;
+        });
+    };
+    SECTION("inside: the nose stops a mm short of the floor, the insert's flank does not") {
+        f.addDeep("drill", 0, kBoreDepth);
+        const double before = gouge().gougeVolume;
+        const Uuid id = f.add("turn_thread", 1,
+                              Json{{"spindle_rpm", 800}, {"side", "inside"}, {"length", 34.0}});
+        const toolpath::Toolpath tp = f.generate(id);
+        CHECK(runsPast(tp) == tp.warnings.end());
+        REQUIRE(flank(tp) != tp.warnings.end());
+        CHECK_THAT(*flank(tp), ContainsSubstring("at Z-35.000"));
+        CHECK(gouge().gougeVolume > before);
+    }
+    SECTION(
+        "outside: the nose stops half a mm short of the shoulder, the insert's flank does not") {
+        const double before = gouge().gougeVolume;
+        const Uuid id = f.add("turn_thread", 1, Json{{"spindle_rpm", 800}, {"length", 19.5}});
+        const toolpath::Toolpath tp = f.generate(id);
+        CHECK(runsPast(tp) == tp.warnings.end());
+        REQUIRE(flank(tp) != tp.warnings.end());
+        CHECK_THAT(*flank(tp), ContainsSubstring("at Z-20.000"));
+        CHECK(gouge().gougeVolume > before);
+        // Room for the insert: neither.
+        setLength(id, 15.0);
+        CHECK(f.generate(id).warnings.empty());
     }
 }
 
