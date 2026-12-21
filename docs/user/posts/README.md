@@ -104,7 +104,8 @@ post. Each option starts from the first of these that has a value:
 3. **your default**: your own value for the post, set in **Libraries > Posts** under the post's
    details (**Save as My Defaults**; **Use Post's Defaults** drops them) or with **Save as my
    defaults** in the dialog. Your defaults are kept next to your posts, in the post library
-   folder, as `<post id>.defaults.json`;
+   folder, as `<post id>.defaults.json`. A value there that the post refuses is left out, and
+   posting says which, naming the file and the option;
 4. **post default**: the post's own.
 
 Each option says which of the four it shows. **Use defaults** drops the setup's values. Posting

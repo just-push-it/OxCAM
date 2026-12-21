@@ -12,6 +12,7 @@
 #include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
 
+#include <ocam/foundation/DataDirectory.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Units.hpp>
 #include <ocam/machine/Kinematics.hpp>
@@ -362,9 +363,13 @@ std::string machineProblem(const Project& project, const Setup& setup) {
     if (findMachineFor(project, setup)) {
         return {};
     }
-    return fmt::format("setup '{}': machine '{}' is neither a built-in machine nor in the project: "
-                       "choose one under Machine in the setup's properties",
-                       setup.name, setup.machine);
+    // A setup without a machine of its own has the default one: name it, and the folder the
+    // built-in machines come from, so a file missing from the install reads as missing (#261).
+    const std::string id = setup.machine.empty() ? std::string("generic-3axis-vmc") : setup.machine;
+    const std::u8string folder = dataPath("machines").u8string();
+    return fmt::format("setup '{}': machine '{}' is neither a built-in machine (in {}) nor in the "
+                       "project: choose one under Machine in the setup's properties",
+                       setup.name, id, std::string(folder.begin(), folder.end()));
 }
 
 const machine::Machine& machineFor(const Project& project, const Setup& setup) {
@@ -481,7 +486,8 @@ std::string workOffsetName(const Project& project, const Setup& setup, int workO
 }
 
 Json postOptionsFor(const Project& project, const Setup& setup, const machine::Machine& machine,
-                    const post::PostScript& post, const Json& yourDefaults) {
+                    const post::PostScript& post, const Json& yourDefaults,
+                    std::vector<std::string>* problems, const std::filesystem::path& defaultsFile) {
     // Values are for one post: the setup's for its post, the machine's for its default post.
     auto postsWith = [&](const Setup& s) {
         try {
@@ -500,8 +506,14 @@ Json postOptionsFor(const Project& project, const Setup& setup, const machine::M
             try {
                 (void)post.optionValues(Json{{id, value}});
                 program[id] = value;
-            } catch (const Error&) {
-                // not one of the post's program options, or a value it refuses: not used
+            } catch (const Error& e) {
+                // Not one of the post's program options, or a value it refuses: not used.
+                if (problems) {
+                    const std::u8string file = defaultsFile.u8string();
+                    problems->push_back(fmt::format("{}: {}: the post's own value is used",
+                                                    std::string(file.begin(), file.end()),
+                                                    e.what()));
+                }
             }
         }
     }
@@ -560,9 +572,10 @@ post::PostScript postFor(const Project& project, const Setup& setup,
         if (std::ranges::find(builtins, machine.post) != builtins.end()) {
             return post::builtinPost(machine.post);
         }
-        throw userError(fmt::format("the machine's post '{}' is neither a built-in post nor in "
-                                    "the project: choose a post for the setup",
-                                    machine.post));
+        const std::u8string folder = dataPath("posts").u8string();
+        throw userError(fmt::format("the machine's post '{}' is neither a built-in post (in {}) "
+                                    "nor in the project: choose a post for the setup",
+                                    machine.post, std::string(folder.begin(), folder.end())));
     }
     return defaultPostFor(machine);
 }
@@ -1027,10 +1040,15 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
         out.errors.emplace_back(e.what());
         return out;
     }
-    return postSetup(doc, setupId, machine, *post, cancel, progress,
-                     postOptionsFor(doc.project(), *setup, machine, *post,
-                                    post::readPostDefaults(postLibrary, post->manifest().id)),
-                     only);
+    // A defaults file that cannot be read is said first among the warnings (#486).
+    std::vector<std::string> defaultsProblems;
+    const Json options =
+        postOptionsFor(doc.project(), *setup, machine, *post,
+                       post::readPostDefaults(postLibrary, post->manifest().id, &defaultsProblems),
+                       &defaultsProblems, post::postDefaultsFile(postLibrary, post->manifest().id));
+    PostOutput out = postSetup(doc, setupId, machine, *post, cancel, progress, options, only);
+    out.warnings.insert(out.warnings.begin(), defaultsProblems.begin(), defaultsProblems.end());
+    return out;
 }
 
 } // namespace ocam::document

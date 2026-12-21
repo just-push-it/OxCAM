@@ -193,7 +193,8 @@ On a lathe a new setup starts at the top centre of the part box instead: on the 
 the part's front face, where turning needs it. A setup without a part uses the stock box's top
 centre. When you change a setup's machine from a mill to a lathe or back, an origin still at the
 old machine's starting point moves to the new one's; an origin you set yourself stays where it
-is.
+is. On a lathe, turning and live tool operations are refused while the origin is off the bar's
+axis: the post writes X as a diameter about it, so a hole would be drilled at the wrong radius.
 
 The origin stays on its reference: change the stock size, or move the vise, and the origin moves
 with the box it was measured from. When it cannot be found (no stock, a pick that is gone from the

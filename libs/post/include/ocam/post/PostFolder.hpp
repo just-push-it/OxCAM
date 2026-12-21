@@ -45,8 +45,11 @@ std::filesystem::path userPostFolder();
 std::filesystem::path postDefaultsFile(const std::filesystem::path& folder,
                                        const std::string& postId);
 /// The values of postDefaultsFile: an empty object when `folder` is empty, there is no file, or
-/// it is not a JSON object (as if none were saved).
-Json readPostDefaults(const std::filesystem::path& folder, const std::string& postId);
+/// it is not a JSON object (as if none were saved). A file there that cannot be read or is not a
+/// JSON object adds a sentence naming it to `problems` (#486): the post then posts with its own
+/// defaults, and the user is told so.
+Json readPostDefaults(const std::filesystem::path& folder, const std::string& postId,
+                      std::vector<std::string>* problems = nullptr);
 /// Writes the values to postDefaultsFile, or removes the file when `values` is empty. Throws
 /// Error(Io) when it cannot.
 void writePostDefaults(const std::filesystem::path& folder, const std::string& postId,

@@ -422,10 +422,14 @@ double defaultVerifyTolerance(const BackplotResult& plotted);
 /// compared unless `compareFeeds` is false (lathe programs at constant surface speed give feeds
 /// per revolution at an rpm the program does not state). A tapping cycle's feed may differ by
 /// up to half a revolution per minute of its pitch more: posts write its F as the whole rpm S
-/// times the pitch. Tool axes are compared for multi-axis toolpaths (within 1e-4).
+/// times the pitch. Tool axes are compared for multi-axis toolpaths (within 1e-4). An arc the
+/// program has as straight lines (a post without arcs in its plane, or helical ones) matches
+/// when each line's end is on the arc within `tolerance`, each line keeps within `tolerance` plus
+/// `chordTolerance` (the post's own, LowerOptions::tolerance) of it all along, and the lines go
+/// round it the arc's way, all the way.
 std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>& expected,
                                            const toolpath::Toolpath& plotted, double tolerance,
-                                           double* maxDeviation = nullptr,
-                                           bool compareFeeds = true);
+                                           double* maxDeviation = nullptr, bool compareFeeds = true,
+                                           double chordTolerance = 0.0);
 
 } // namespace ocam::post

@@ -164,8 +164,6 @@ refuses otherwise and says which.
 
 Finishing works on the stock the earlier operations left. Over the whole profile the pass stops
 where that stock ends, such as at a hole drilled before it; a **Z range** runs to its **Z back**.
-Where the pass would cut stock more than 1 mm thick, generation warns and gives the Z range and the
-thickness: rough that part first.
 
 At the end of the pass, an outside tool that finishes against stock still standing behind the
 part, such as the bar left for parting off, feeds up that stock's face until it is clear of it,

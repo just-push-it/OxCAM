@@ -159,9 +159,13 @@ std::string projectPostId(const ProjectPost& post);
 /// `post` is the setup's post) over the machine's (Machine::postOptions, when `post` is the
 /// machine's default post) over `yourDefaults`, the user's defaults for `post`'s program options
 /// ({id: value}, post::readPostDefaults; #315), in the shape postSetup takes. Of `yourDefaults`,
-/// values the post does not take are left out; the post's own defaults fill the rest.
+/// values the post does not take are left out; the post's own defaults fill the rest. Each one
+/// left out is said in `problems` (when given), naming `defaultsFile` and the option as the post
+/// refuses it (#486).
 Json postOptionsFor(const Project& project, const Setup& setup, const machine::Machine& machine,
-                    const post::PostScript& post, const Json& yourDefaults = Json::object());
+                    const post::PostScript& post, const Json& yourDefaults = Json::object(),
+                    std::vector<std::string>* problems = nullptr,
+                    const std::filesystem::path& defaultsFile = {});
 
 /// The highest work offset a setup can use with a post on a machine: the last the post declares
 /// (post::lastWorkOffset), at most the machine's count (Machine::workOffsets; 0: no limit).
