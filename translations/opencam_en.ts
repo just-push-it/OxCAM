@@ -327,6 +327,29 @@
     </message>
 </context>
 <context>
+    <name>SetupSheetExport</name>
+    <message>
+        <source>Export Setup Sheet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Generator</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pictures</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>PDF (*.pdf)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>HTML (*.html)</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>ShowBuiltins</name>
     <message>
         <source>Show built-ins</source>
@@ -520,10 +543,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Ignore rest thinner than</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Rest material thinner than this is left alone, so the tool does not chase tiny leftovers</source>
         <translation type="unfinished"></translation>
     </message>
@@ -712,10 +731,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Ramp along the path</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Follow the surface</source>
         <translation type="unfinished"></translation>
     </message>
@@ -761,10 +776,6 @@
     </message>
     <message>
         <source>With the hand, sets which way the tool goes around and whether it goes up or down. Climb: counter-clockwise in a hole, clockwise around a boss. A right-hand thread goes up counter-clockwise and down clockwise; a left-hand one the other way</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Tool</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -880,10 +891,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Clearance below the far side</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>How far below the far side the head comes before it moves out or starts turning</source>
         <translation type="unfinished"></translation>
     </message>
@@ -936,15 +943,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Point spacing</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Largest distance between the points along each edge</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Maximum stay-down distance</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1112,10 +1111,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Steep cusp height</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Spaces the constant-height passes by the wall&apos;s slope to leave this cusp; 0 = the cutting preset&apos;s axial depth (ap) apart</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1220,10 +1215,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Largest engagement angle</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Largest angle of the tool&apos;s edge in the material</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1244,10 +1235,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Ignore pieces smaller than</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Material in pieces smaller than this is left, not entered</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1257,10 +1244,6 @@
     </message>
     <message>
         <source>G96 with the spindle limit; off: the spindle speed you set (G97)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Spindle speed (rpm)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1357,10 +1340,6 @@
     </message>
     <message>
         <source>The sub-spindle&apos;s angle to the main spindle</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Speed (rpm)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1501,10 +1480,6 @@
     </message>
     <message>
         <source>Walls whose rulings lean further than this from the Z axis are refused: the tool axis is never tilted away from a ruling</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Lead distance</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2156,10 +2131,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Max empty travel</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>With machining over openings: the widest opening crossed (the largest circle that fits in it)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2177,10 +2148,6 @@
     </message>
     <message>
         <source>Finishes steep walls and blends with passes around the part at constant heights, closer together where the slope flattens.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Max step down</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2209,10 +2176,6 @@
     </message>
     <message>
         <source>How far the facing passes go past the centreline, so no pip is left</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Spindle limit (rpm)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2317,10 +2280,6 @@
     </message>
     <message>
         <source>Distance the tool pulls off at 45° after each pass</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Run past the part&apos;s back end</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2552,10 +2511,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Behind the part&apos;s back face</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Where the cut is, measured behind the part&apos;s back face</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2568,15 +2523,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>End feed over the last</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>The cutting preset&apos;s part-off end feed runs over this last radial distance, as the part comes off; 0 = the feed per revolution all the way</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Height map resolution</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2681,6 +2628,62 @@
     </message>
     <message>
         <source>How deep the tool tip goes below the selected edges (their lowest point), or below the surface when following it; 0 = on them</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Thinnest rest</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool form</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clearance below</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Largest engagement</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Smallest piece</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Longest stay-down</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Longest empty travel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Largest step down</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Steep scallop height</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Spindle limit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Spindle speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Past back end</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Behind back face</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>End feed distance</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -6886,6 +6889,26 @@ Open its page on GitHub to download it?</source>
         <source>Machining outside the machining boundary is no longer offered. New operations of these types start with no machining boundary:</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Export Setup Sheet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Export Setup Sheet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Setup Sheets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Set&amp;up Sheets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Exported %1</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ocam::gui::OcctView</name>
@@ -7730,18 +7753,6 @@ The programs the project&apos;s setups post with it may change: post them again 
     </message>
     <message>
         <source>Language</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Orient the view to the selected toolpath</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Selecting an operation turns the 3D view to an isometric view with the operation&apos;s tool axis up, so an operation turned over or on a side of the part is seen from the tool&apos;s side. It turns when you select another operation or change the selected one&apos;s orientation, not while you edit it. Off: selecting never moves the view.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>3D view</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9027,10 +9038,6 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Feed per revolution over the end of the cut, as the part comes off; &quot;End feed over the last&quot; sets over how much</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Part-off end feed</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9147,10 +9154,6 @@ In your library: copied into the project when chosen</source>
     </message>
     <message>
         <source>Pick</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Start the contour (its lead-in) next to a vertex or a vertical edge: the selected one, or the next one you pick</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9506,10 +9509,6 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Along a straight edge, or a planar face&apos;s normal: the selected one, or the next one you pick</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Pick a straight edge or a planar face for the pattern&apos;s direction</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9559,10 +9558,6 @@ In your library: copied into the project when chosen</source>
     </message>
     <message>
         <source>About the setup&apos;s Z through the centre, the 4th axis (each instance indexed on A), or a picked cylindrical face or circular edge</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>About a cylindrical face or a circular edge: the selected one, or the next one you pick</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10051,10 +10046,6 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Start each chain at its end, or its point, nearest a vertex or a vertical edge: the selected one, or the next one you pick</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Reset to automatic</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10103,10 +10094,6 @@ In your library: copied into the project when chosen</source>
     </message>
     <message>
         <source>Final depth of the operation</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Measure this height from a face or edge: the selected one, or the next one you pick (the Z of its centre)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10735,10 +10722,6 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Measure this limit from a face or edge: the selected one, or the next one you pick (its centre along the axis)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>What reaches the limit is open there: the tool runs out past it, as at the part&apos;s ends</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10758,14 +10741,6 @@ The offset goes into the range from the reference. Open: the tool runs out past 
     </message>
     <message>
         <source>Front at %1%2, Back at %1%3</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Turns the tool axis to the outward normal of a planar face: the selected face, or the next one you pick. The origin stays at the setup&apos;s WCS origin</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Turns the operation&apos;s +X about the tool axis along a straight edge: the selected edge, or the next one you pick; again on the same edge reverses X</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -11011,10 +10986,6 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>For one machine or control: check its codes against your machine&apos;s manual.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Update From Library</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11051,6 +11022,98 @@ The offset goes into the range from the reference. Open: the tool runs out past 
             <numerusform>(%n live tool: the block is a static holder)</numerusform>
             <numerusform>(%n live tools: the block is a static holder)</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Stock to leave</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Levels</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Passes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clearing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Entry</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Linking</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Chamfer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Thread</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tabs</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Accuracy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Start each chain at its end, or its point, nearest the vertex or vertical edge you pick next</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Start the contour (its lead-in) next to the vertex or vertical edge you pick next</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measure this height from the face or edge you pick next (the Z of its centre)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measure this limit from the face or edge you pick next (its centre along the axis)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turns the tool axis to the outward normal of the planar face you pick next. The origin stays at the setup&apos;s WCS origin</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turns the operation&apos;s +X about the tool axis along the straight edge you pick next; again on the same edge reverses X</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Feed per revolution over the end of the cut, as the part comes off; &quot;End feed distance&quot; sets over how much</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Collisions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Along the straight edge, or the planar face&apos;s normal, you pick next</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>About the cylindrical face or circular edge you pick next</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Material</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Programmer</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -11337,6 +11400,75 @@ The offset goes into the range from the reference. Open: the tool runs out past 
     </message>
     <message>
         <source>Mounting point: %1. Click where it goes on the machine.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ocam::gui::SetupSheetsDialog</name>
+    <message>
+        <source>Setup Sheets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Id</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Version</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open in External Editor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open Folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Built in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>My setup sheets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy Setup Sheet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete Setup Sheet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 has changed since it was listed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move %1 to the trash?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be moved to the trash (%2).
+
+Delete it permanently? This cannot be undone.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -12052,10 +12184,6 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>G-code templates for G-code inserts. An insert copies the snippet into the project, so the project posts the same on another computer. {name} in the G-code is replaced by the parameter of that key; other braces are written as they are. The text is written to the program exactly as it is here: check it against your machine&apos;s manual.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>New</source>
         <translation type="unfinished"></translation>
     </message>
@@ -12085,14 +12213,6 @@ The offset goes into the range from the reference. Open: the tool runs out past 
     </message>
     <message>
         <source>Description</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>For one machine or control</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Its codes are not common to Fanuc-style controls: shown with a warning to check it against the machine</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -12153,10 +12273,6 @@ The offset goes into the range from the reference. Open: the tool runs out past 
     </message>
     <message>
         <source>Not loaded:</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 (for one machine)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

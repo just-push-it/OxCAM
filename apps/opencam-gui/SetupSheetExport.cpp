@@ -29,10 +29,6 @@
 namespace ocam::gui {
 namespace {
 
-QString tr(const char* text) {
-    return QCoreApplication::translate("SetupSheetExport", text);
-}
-
 /// The generator to run: the only one, or the user's choice (the last one used first chosen).
 /// Nullptr when the user cancels.
 const SetupSheetLibrary::Entry* chooseGenerator(QWidget* parent,
@@ -41,7 +37,7 @@ const SetupSheetLibrary::Entry* chooseGenerator(QWidget* parent,
         return &all.front();
     }
     QDialog dialog(parent);
-    dialog.setWindowTitle(tr("Export Setup Sheet"));
+    dialog.setWindowTitle(QCoreApplication::translate("SetupSheetExport", "Export Setup Sheet"));
     auto* form = new QFormLayout(&dialog);
     auto* combo = new QComboBox(&dialog);
     const std::string last = SetupSheetLibrary::lastUsed();
@@ -52,7 +48,7 @@ const SetupSheetLibrary::Entry* chooseGenerator(QWidget* parent,
             combo->setCurrentIndex(static_cast<int>(i));
         }
     }
-    form->addRow(tr("Generator"), combo);
+    form->addRow(QCoreApplication::translate("SetupSheetExport", "Generator"), combo);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -87,7 +83,7 @@ std::shared_ptr<const document::Document> snapshotOf(const document::Document& d
 bool writeSnapshot(QWidget* parent, const std::shared_ptr<const document::Document>& snapshot,
                    const post::SheetGenerator& generator, const QString& path, bool html,
                    std::vector<std::string>& warnings) {
-    const QString title = tr("Export Setup Sheet");
+    const QString title = QCoreApplication::translate("SetupSheetExport", "Export Setup Sheet");
     view::sendMessagesToStderr(); // before rendering on another thread (Render.hpp)
     post::SheetResult result;
     std::vector<HtmlImage> images;
@@ -107,9 +103,9 @@ bool writeSnapshot(QWidget* parent, const std::shared_ptr<const document::Docume
                 }
             });
             for (std::size_t i = 0; i < result.pictures.size(); ++i) {
-                progress.report(static_cast<double>(i) /
-                                    static_cast<double>(result.pictures.size()),
-                                tr("Pictures").toStdString());
+                progress.report(
+                    static_cast<double>(i) / static_cast<double>(result.pictures.size()),
+                    QCoreApplication::translate("SetupSheetExport", "Pictures").toStdString());
                 view::RenderOptions options =
                     view::renderOptionsFromJson(*snapshot, result.pictures[i]);
                 options.cancel = &cancel;
@@ -157,7 +153,7 @@ bool writeSetupSheet(QWidget* parent, const document::Document& doc,
 }
 
 QString exportSetupSheet(QWidget* parent, const document::Document& current) {
-    const QString title = tr("Export Setup Sheet");
+    const QString title = QCoreApplication::translate("SetupSheetExport", "Export Setup Sheet");
     // The project as it is now: another can be opened while the dialogs below are up.
     const std::shared_ptr<const document::Document> snapshot = snapshotOf(current);
     const document::Document& doc = *snapshot;
@@ -183,8 +179,8 @@ QString exportSetupSheet(QWidget* parent, const document::Document& current) {
     }
 
     QSettings settings;
-    const QString pdfFilter = tr("PDF (*.pdf)");
-    const QString htmlFilter = tr("HTML (*.html)");
+    const QString pdfFilter = QCoreApplication::translate("SetupSheetExport", "PDF (*.pdf)");
+    const QString htmlFilter = QCoreApplication::translate("SetupSheetExport", "HTML (*.html)");
     QString filter = settings.value(QStringLiteral("setupSheetFormat")).toString() == "html"
                          ? htmlFilter
                          : pdfFilter;
