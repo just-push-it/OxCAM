@@ -769,9 +769,9 @@ std::vector<PathRun> sampleRuns(const Toolpath& path, double chordTolerance) {
 }
 
 Json toJson(const Toolpath& path, double resolution) {
-    const double perUnit = std::round(1.0 / resolution);
+    const double perUnit = resolution > 0.0 ? std::round(1.0 / resolution) : 0.0;
     const auto num = [&](double v) {
-        return roundTo(v, perUnit);
+        return perUnit > 0.0 ? roundTo(v, perUnit) : (v == 0.0 ? 0.0 : v);
     };
     const auto pt = [&](const Vec3& v) {
         return Json::array({num(v.x()), num(v.y()), num(v.z())});
@@ -837,8 +837,10 @@ Json toJson(const Toolpath& path, double resolution) {
             j["o"] = num(*m.orient);
         }
         if ((m.axis - Vec3::UnitZ()).norm() > 1e-12) {
-            j["a"] = {std::round(m.axis.x() * 1e9) / 1e9, std::round(m.axis.y() * 1e9) / 1e9,
-                      std::round(m.axis.z() * 1e9) / 1e9};
+            const auto unit = [&](double v) {
+                return perUnit > 0.0 ? roundTo(v, 1e9) : (v == 0.0 ? 0.0 : v);
+            };
+            j["a"] = {unit(m.axis.x()), unit(m.axis.y()), unit(m.axis.z())};
         }
         moves.push_back(std::move(j));
     }

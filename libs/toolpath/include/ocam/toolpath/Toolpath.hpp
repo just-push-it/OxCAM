@@ -431,9 +431,10 @@ double arcSweep(const Vec3& start, const Move& arc);
 
 // -- Serialization ----------------------------------------------------------------------------
 
-/// Compact JSON with numbers rounded to `resolution` (mm; feeds in mm/min): 1e-6 for the CLI's
-/// and Python module's toolpath output, the simulation cache and the golden files; the toolpath
-/// cache keeps 1e-9, so that a reopened project posts what a fresh generate does (#507).
+/// Compact JSON with numbers rounded to `resolution` (mm; feeds in mm/min; tool axes to 1e-9):
+/// 1e-6 for the CLI's and Python module's toolpath output, the simulation cache and the golden
+/// files. 0: every number as it is, as the toolpath cache keeps them, so that a reopened project
+/// posts what a fresh generate does, inverse-time feeds of short turns included (#507).
 Json toJson(const Toolpath& path, double resolution = 1e-6);
 Toolpath toolpathFromJson(const Json& doc);
 

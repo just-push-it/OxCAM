@@ -2378,8 +2378,8 @@ TEST_CASE("generated toolpaths are cached and saved with the project", "[documen
     REQUIRE(restored != nullptr);
     CHECK_FALSE(toolpath::compareToolpaths(*first, *restored).has_value());
     CHECK(restored->toolId == first->toolId);
-    // Its points as generated, to 1e-9 mm, so a reopened project posts what a fresh generate
-    // does (#507).
+    // Its points exactly as generated, so a reopened project posts what a fresh generate does
+    // (#507).
     const auto restoredPocket = reopened.toolpathCache().find(pocket, key(reopened, pocket));
     REQUIRE(restoredPocket != nullptr);
     REQUIRE(restoredPocket->moves.size() == pocketPath->moves.size());
@@ -2387,7 +2387,7 @@ TEST_CASE("generated toolpaths are cached and saved with the project", "[documen
     for (std::size_t k = 0; k < pocketPath->moves.size(); ++k) {
         gap = std::max(gap, (restoredPocket->moves[k].end - pocketPath->moves[k].end).norm());
     }
-    CHECK(gap < 2e-9);
+    CHECK(gap == 0.0);
     CHECK(cached(reopened, pocket) == reopened.toolpathCache().find(pocket, key(reopened, pocket)));
 
     // Changed inputs: generated again; only the current toolpaths are saved.
