@@ -52,7 +52,7 @@ set(OCAM_OCCT_VIEW_PACKAGES
     # TKService, TKOpenGl
     Aspect Graphic3d Image Font Xw WNT OpenGl
     # TKV3d
-    V3d AIS Prs3d PrsMgr SelectMgr Select3D StdSelect StdPrs)
+    V3d AIS Prs3d PrsDim PrsMgr SelectMgr Select3D StdSelect StdPrs)
 set(OCAM_QT_PATTERN "^Qt[56]?::")
 
 # ocam_check_module_deps(<module> <dep>...)
