@@ -296,6 +296,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // toolpath with a warning (#464)
 // 70: a live tool operation on a lathe is refused while the setup's WCS is off the bar's axis;
 // a toolpath an earlier version saved there is made again, and refused (#494)
+// 71: a new Bore feeds from above its Top height, the highest of its selected holes, so it no
+// longer rapids into a step of a stepped hole it has not cut yet (#473)
 // 72: a 2D pocket or plunge rough clears over a hole going down from its floor, which it kept out
 // of as an island (#475); a chamfer takes a width of 0, its flank on the picked edge (#477)
 inline constexpr int kToolpathRevision = 72;

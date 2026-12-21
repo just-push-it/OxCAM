@@ -333,10 +333,26 @@ TEST_CASE("tapping and reaming need a hole first", "[document][lathe][holes]") {
         CHECK(thread.cycles[0].bottomZ == Approx(-15.0));
         CHECK(thread.cycles[0].pitch == Approx(1.5));
         CHECK(thread.cycles[0].feedRate == Approx(1.5 * thread.spindleSpeed));
-        const toolpath::Toolpath ream = f.generate(f.add("bore", 2));
+        const Uuid boreId = f.add("bore", 2);
+        const toolpath::Toolpath ream = f.generate(boreId);
         INFO((ream.warnings.empty() ? std::string() : ream.warnings.front()));
         REQUIRE(ream.cycles.size() == 1);
         CHECK(ream.cycles[0].type == toolpath::CycleType::Bore);
+
+        // Nothing selected, so the Top height is the hole's own top: its offset still counts
+        // in the R plane, with the Feed's (#473).
+        ::ocam::test::edit(f.doc).modify("top", [&](Project& p) {
+            Operation& op = *p.findOperation(boreId);
+            op.heights = effectiveHeights(op);
+            op.heights.top.offset = 1.0;
+        });
+        const OperationHeightValues hv = operationHeights(
+            f.doc, *f.doc.project().findSetup(f.setupId), *f.doc.project().findOperation(boreId));
+        REQUIRE(hv.holeFeed);
+        CHECK(*hv.holeFeed == Approx(3.0));
+        const toolpath::Toolpath higher = f.generate(boreId);
+        REQUIRE(higher.cycles.size() == 1);
+        CHECK(higher.cycles[0].retractZ == Approx(ream.cycles[0].retractZ + 1.0));
     }
     SECTION("the program posts the tap as a cycle and the drill as moves, and verifies") {
         f.add("drill", 0);

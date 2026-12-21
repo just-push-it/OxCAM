@@ -216,6 +216,13 @@ The helix starts the **Entry gap** (1 mm, on the Heights tab) above each hole's 
 larger than the tool is skipped with a warning. An entry gap above the R plane is lowered to
 it, with a warning. A reamer or a boring bar bores in a cycle and does not use the entry gap.
 
+Bore has a **Top** height on the Heights tab: by default the highest of the selected holes. Its
+**Feed (R plane)** is 2 mm above that Top height, so on a stepped hole (a counterbore and the
+smaller hole under it, selected together) the tool rapids no lower than 2 mm above the top step
+and feeds down from there into every step, whichever it bores first. Set Top to one height of
+your own and it is used as set. A Bore saved by an earlier version keeps its Feed (R plane) at
+each hole's top: choose **Top height** for it to feed from above the Top height.
+
 The feed rate is the tool centre's on the helix, exactly as set: OxCAM does not compensate it
 for the arc. In a 12 mm hole with an 8 mm end mill the cutting edge travels three times as far
 as the centre, so set the feed rate with that in mind. Rough a 20 mm hole with a 10 mm end mill

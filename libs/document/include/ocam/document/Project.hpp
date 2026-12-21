@@ -832,6 +832,9 @@ bool isHoleOperation(std::string_view type) noexcept;
 /// Whether a hole operation type goes down to a Bottom height measured per hole, from each
 /// hole's top or bottom or at one height for all (drilling, tapping, boring, thread milling).
 bool usesHoleBottom(std::string_view type) noexcept;
+/// Whether a hole operation type has a Top height of its own (boring, #473): by default the
+/// highest of its selected holes, so a Feed height measured from it is above every step.
+bool usesHoleTop(std::string_view type) noexcept;
 /// Whether an operation type cuts between Front and Back limits along the rotary axis
 /// (OperationLimits): the wrapped pocket and contour, and multi-axis finishing.
 bool usesAxialLimits(std::string_view type) noexcept;
