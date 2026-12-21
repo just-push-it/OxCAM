@@ -346,7 +346,7 @@ TEST_CASE("toolpaths keep clear of the machine's own chuck", "[document][lathe][
             const Setup& s = *f.doc.project().findSetup(f.setupId);
             return toolpathInputKey(f.doc, s, s.operations.front());
         };
-        const auto chuck = [&](auto change) {
+        const auto changeChuck = [&](auto change) {
             ::ocam::test::edit(f.doc).modify("chuck", [&](Project& p) {
                 for (machine::Machine& m : p.machines) {
                     if (m.id == own.id) {
@@ -356,14 +356,14 @@ TEST_CASE("toolpaths keep clear of the machine's own chuck", "[document][lathe][
             });
         };
         std::set<std::string> keys{key()};
-        chuck([](machine::LatheLayout& l) { l.chuckGrip = 30.0; });
+        changeChuck([](machine::LatheLayout& l) { l.chuckGrip = 30.0; });
         CHECK(keys.insert(key()).second);
-        chuck([](machine::LatheLayout& l) { l.chuckLength = 100.0; });
+        changeChuck([](machine::LatheLayout& l) { l.chuckLength = 100.0; });
         CHECK(keys.insert(key()).second);
-        chuck([](machine::LatheLayout& l) { l.chuckDiameter = 180.0; });
+        changeChuck([](machine::LatheLayout& l) { l.chuckDiameter = 180.0; });
         CHECK(keys.insert(key()).second);
         // No chuck at all: nothing to keep clear of.
-        chuck([](machine::LatheLayout& l) { l.chuckDiameter = 0.0; });
+        changeChuck([](machine::LatheLayout& l) { l.chuckDiameter = 0.0; });
         CHECK(keys.insert(key()).second);
     }
 }

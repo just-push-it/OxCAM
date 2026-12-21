@@ -1236,7 +1236,15 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Largest angle of the tool&apos;s edge in the material; 0 = the angle of a straight cut one stepover wide</source>
+        <source>Largest angle of the tool&apos;s edge in the material</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Load limit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Width of a straight cut at the largest engagement</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

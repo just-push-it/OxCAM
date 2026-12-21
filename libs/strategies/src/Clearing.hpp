@@ -231,9 +231,6 @@ struct ClearingReport {
     bool cutAnything = false;
     /// A closed area left uncut: neither a helix nor a ramp fits in it (a point inside).
     std::optional<Vec2> noEntry;
-    int stalled = 0;            ///< Passes that removed nothing (material left).
-    std::vector<Vec2> leftover; ///< A point in each piece of material left that way.
-    double leftoverArea = 0.0;  ///< Their area [mm²].
     /// The level's material left standing (pieces too small or thin to chase, material the
     /// passes could not take), in stock space: not cut, for the levels under it.
     geom2d::Regions uncut;

@@ -118,8 +118,8 @@ The **Back** is the end at the workholding (the chuck, the 4th axis's faceplate 
 | **Front** | **Front of part**, **Front of stock**, **Back of part**, **Back of stock**, **WCS zero** |
 | **Back** | **Workholding face** (when the setup has a workholding), **Back of part**, **Back of stock**, **Front of part**, **Front of stock**, **WCS zero** |
 
-**Pick** measures the limit from a face or edge, at its centre along the axis: the selected one,
-or the next one you click. The row then shows **Picked face / edge**.
+**Pick** measures the limit from the face or edge you click next in the view, at its centre
+along the axis. The row then shows **Picked face / edge**.
 
 The offset goes into the range. A positive offset moves the limit towards the other one and
 shortens the cut, from either end. A negative offset moves it out past its reference.
@@ -179,8 +179,8 @@ Every milling operation has it. On a lathe it shows for operations cut with a li
 
 | Field | What it does |
 | --- | --- |
-| **Orient from pick** > **Z ⟂ face** | Turns the tool axis to the outward normal of a planar face: the selected one, or the next you pick. The origin stays at the setup's WCS origin. A face that is not planar is refused. |
-| **Orient from pick** > **X ∥ edge** | Turns the operation's +X about the tool axis along a straight edge: the selected one, or the next you pick. A second click on the same edge reverses X. The edge cannot be parallel to the tool axis. |
+| **Orient from pick** > **Z ⟂ face** | Turns the tool axis to the outward normal of the planar face you pick next. The origin stays at the setup's WCS origin. A face that is not planar is refused. |
+| **Orient from pick** > **X ∥ edge** | Turns the operation's +X about the tool axis along the straight edge you pick next. A second click on the same edge reverses X. The edge cannot be parallel to the tool axis. |
 | **Tilt** | Turns the setup's WCS about its X axis. On a 4th axis it is the A index. Applied first. |
 | **Lean** | Turns the tilted WCS about its Y axis, between -90° and 90°. Applied after the tilt. |
 | **Spin** | Turns the operation's X and Y about the tool axis. Applied last. |

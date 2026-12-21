@@ -2701,6 +2701,94 @@ TEST_CASE("3D rest roughing leaves the fillet the earlier tool's corner left at 
     CHECK(inGap > 10);
 }
 
+TEST_CASE("3D flat with rest machining finishes the floor around each post before moving on, and "
+          "makes no pass that cuts nothing (#435)",
+          "[document][generate][rest][flat]") {
+    // The chain of the issue: a 1/2" R0.03" rough and a 3/8" R0.03" rest rough, each leaving
+    // 0.508 mm, then the floor's flat finished by a 3/8" flat end mill with rest machining.
+    using namespace fixtures::posts_pocket;
+    constexpr double kInch = 25.4;
+    constexpr double kAllowance = 0.508;
+    Fixture f("posts_pocket.step",
+              tooling::makeBullNoseEndMill(1, 0.5 * kInch, 0.03 * kInch, 30.0, 70.0));
+    const tooling::Tool small = testing::withPreset(
+        tooling::makeBullNoseEndMill(2, 0.375 * kInch, 0.03 * kInch, 30.0, 70.0));
+    const tooling::Tool flat =
+        testing::withPreset(tooling::makeFlatEndMill(3, 0.375 * kInch, 30.0, 70.0));
+    ::ocam::test::edit(f.doc).modify("tools", [&](Project& p) {
+        p.tools.tools.push_back(small);
+        p.tools.tools.push_back(flat);
+    });
+    const Json allowance{{"stock_to_leave_xy", kAllowance}, {"stock_to_leave_z", kAllowance}};
+    (void)f.addOperation("zlevel_rough", {}, allowance);
+    Json restParams = allowance;
+    restParams["rest_machining"] = true;
+    const Uuid rest = f.addOperation("zlevel_rough", {}, restParams);
+    PresetOverrides stepover;
+    stepover.radialDepth = 0.1 * kInch;
+    const Uuid flats = f.addOperation("flat3d", {},
+                                      {{"rest_machining", true},
+                                       {"entry", "helix"},
+                                       {"ramp_angle", 4.0},
+                                       {"bridge_openings", true},
+                                       {"stock_to_leave_xy", kAllowance}},
+                                      stepover);
+    ::ocam::test::edit(f.doc).modify("tools", [&](Project& p) {
+        p.findOperation(rest)->toolId = small.id;
+        p.findOperation(rest)->presetId = small.presets.front().id;
+        p.findOperation(flats)->toolId = flat.id;
+        p.findOperation(flats)->presetId = flat.presets.front().id;
+    });
+    toolpath::Toolpath tp = f.generate(flats);
+    toolpath::linearizeArcs(tp, 0.01);
+    const Vec3 origin = f.setup().wcs.origin;
+    // The passes between rapids on the floor: how far each cuts, and whether it goes round the
+    // small post close to it (within four stepovers of the first loop round it).
+    constexpr int kSectors = 36;
+    struct Run {
+        double cut = 0.0;
+        std::set<int> sectors; ///< Of the directions from the small post's centre.
+    };
+    std::vector<Run> runs;
+    const double firstLoop = kSmallDiameter / 2.0 + kAllowance + 0.375 * kInch / 2.0;
+    Vec3 at = tp.moves.front().end + origin;
+    bool inRun = false;
+    for (const toolpath::Move& m : tp.moves) {
+        const Vec3 from = at;
+        at = m.end + origin;
+        if (m.kind == toolpath::MoveKind::Rapid) {
+            inRun = false;
+            continue;
+        }
+        if (std::abs(at.z() - kFloorZ) > 0.01) {
+            continue;
+        }
+        if (!inRun) {
+            runs.emplace_back();
+            inRun = true;
+        }
+        if (m.feedClass == toolpath::FeedClass::Cut) {
+            runs.back().cut += (at - from).norm();
+            const Vec2 d = at.head<2>() - Vec2(kSmallX, kSmallY);
+            if (d.norm() < firstLoop + 4.0 * 0.1 * kInch) {
+                const double turn = std::atan2(d.y(), d.x()) / (2.0 * std::numbers::pi) + 0.5;
+                runs.back().sectors.insert(
+                    std::min(kSectors - 1, static_cast<int>(turn * kSectors)));
+            }
+        }
+    }
+    REQUIRE_FALSE(runs.empty());
+    int roundSmallPost = 0;
+    for (std::size_t k = 0; k < runs.size(); ++k) {
+        CAPTURE(k, runs.size());
+        // Every pass down at the floor cuts: none plunges to cut nothing.
+        CHECK(runs[k].cut > 1.0);
+        roundSmallPost += runs[k].sectors.size() == kSectors ? 1 : 0;
+    }
+    // The loops round the small post follow one another out: one pass, not one each.
+    CHECK(roundSmallPost == 1);
+}
+
 TEST_CASE("lowerSetup gives the NC program its project, tools, operations and machine",
           "[document][post]") {
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));

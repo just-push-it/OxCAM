@@ -225,13 +225,13 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
         // Sized by the panel, not by its range, so the row fits the dock.
         offset->setSizePolicy(QSizePolicy::Ignored, offset->sizePolicy().verticalPolicy());
         offset->setMinimumWidth(50);
-        // Pick: the selected face or edge, or the next one picked in the view.
+        // Pick: the next face or edge picked in the view.
         auto* pick = new QToolButton;
         pick->setText(tr("Pick"));
         pick->setCheckable(true);
         pick->setChecked(picking);
-        pick->setToolTip(tr("Measure this height from a face or edge: the selected one, or the "
-                            "next one you pick (the Z of its centre)"));
+        pick->setToolTip(tr("Measure this height from the face or edge you pick next (the Z of its "
+                            "centre)"));
         // The reference across the row, the offset and Pick under it: side by side they cut the
         // reference's name short in the dock (#372).
         auto* line = fieldRow();
@@ -278,7 +278,7 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
             });
         };
         const QString heightName = row.name.toLower();
-        // The selected face or edge, or the next one picked in the view, with the row's stored
+        // The next face or edge picked in the view, with the row's stored
         // offset (apply takes it when the pick is made).
         auto startPick = [this, pickId, heightName, apply] {
             withPick(pickId, std::nullopt,
@@ -587,8 +587,8 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         pick->setText(tr("Pick"));
         pick->setCheckable(true);
         pick->setChecked(pending_ && pending_->id == pickId);
-        pick->setToolTip(tr("Measure this limit from a face or edge: the selected one, or the "
-                            "next one you pick (its centre along the axis)"));
+        pick->setToolTip(tr("Measure this limit from the face or edge you pick next (its centre "
+                            "along the axis)"));
         auto* end = new QComboBox;
         end->addItem(tr("Open"), static_cast<int>(LimitEnd::Open));
         end->addItem(tr("Stop"), static_cast<int>(LimitEnd::Stop));
@@ -639,9 +639,9 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         };
         // The setting with what the row shows; the offset is the one typed, else apply takes the
         // stored one (the field shows it rounded).
-        auto settingNow = [ref, end, current](double offset) {
+        auto settingNow = [ref, end, current](double typedOffset) {
             const auto from = static_cast<LimitRef>(ref->currentData().toInt());
-            return LimitSetting{from, offset,
+            return LimitSetting{from, typedOffset,
                                 from == LimitRef::Picked ? current.shape
                                                          : std::optional<document::ShapeRef>{},
                                 static_cast<LimitEnd>(end->currentData().toInt())};
@@ -932,9 +932,8 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
     const Vec3 zNow = current ? current->zAxis.normalized() : Vec3(Vec3::UnitZ());
     auto* zFromFace = pickButton(QStringLiteral("opZFace"), tr("Z ⟂ face"));
     zFromFace->setObjectName(QStringLiteral("opZFace"));
-    zFromFace->setToolTip(tr("Turns the tool axis to the outward normal of a planar face: the "
-                             "selected face, or the next one you pick. The origin stays at the "
-                             "setup's WCS origin"));
+    zFromFace->setToolTip(tr("Turns the tool axis to the outward normal of the planar face you "
+                             "pick next. The origin stays at the setup's WCS origin"));
     connect(zFromFace, &QPushButton::clicked, this, [this, edit, wcsFromProject, xNow] {
         withPick(QStringLiteral("opZFace"), cad::SubShapeType::Face,
                  tr("Pick a planar face for the operation's tool axis"),
@@ -968,9 +967,8 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
     });
     auto* xFromEdge = pickButton(QStringLiteral("opXEdge"), tr("X ∥ edge"));
     xFromEdge->setObjectName(QStringLiteral("opXEdge"));
-    xFromEdge->setToolTip(tr("Turns the operation's +X about the tool axis along a straight "
-                             "edge: the selected edge, or the next one you pick; again on the "
-                             "same edge reverses X"));
+    xFromEdge->setToolTip(tr("Turns the operation's +X about the tool axis along the straight "
+                             "edge you pick next; again on the same edge reverses X"));
     connect(xFromEdge, &QPushButton::clicked, this, [this, edit, wcsFromProject, xNow, zNow] {
         withPick(QStringLiteral("opXEdge"), cad::SubShapeType::Edge,
                  tr("Pick a straight edge for the operation's X direction"),

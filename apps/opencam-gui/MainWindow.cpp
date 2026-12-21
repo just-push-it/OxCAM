@@ -2348,13 +2348,14 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         if (!passedOn) {
             lastClick_ = seen;
             lastClickTarget_ = target;
-            clickOutsideView(target, type != QEvent::MouseButtonRelease, seen.at);
+            clickOutsideView(target, type != QEvent::MouseButtonRelease, mouse->button(), seen.at);
         }
     }
     return QMainWindow::eventFilter(watched, event);
 }
 
-void MainWindow::clickOutsideView(QWidget* target, bool press, const QPointF& at) {
+void MainWindow::clickOutsideView(QWidget* target, bool press, Qt::MouseButton button,
+                                  const QPointF& at) {
     if (!view_ || !panel_) {
         return;
     }
@@ -2378,8 +2379,9 @@ void MainWindow::clickOutsideView(QWidget* target, bool press, const QPointF& at
         return;
     }
     // Opening a menu is no choice yet: a menu's action may use the selection. The release of
-    // the click that opens a menu goes to that menu, over none of its actions.
-    if (qobject_cast<QMenuBar*>(target) || viewClearPosted_) {
+    // the click that opens a menu goes to that menu, over none of its actions, or (a context
+    // menu that opens on the release) is the right button's.
+    if (qobject_cast<QMenuBar*>(target) || button == Qt::RightButton || viewClearPosted_) {
         return;
     }
     if (auto* menu = qobject_cast<QMenu*>(target)) {

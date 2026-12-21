@@ -121,7 +121,7 @@ TEST_CASE("a threading pass's retract out of its groove is no rapid collision (#
         CHECK(named(sim, "Tapered").collisions.empty());
         // The left-hand thread runs up behind it in the bar, with no relief groove: its rapids in
         // to each pass go through material, and stay collisions. Its retracts do not.
-        const OperationSimulation& left = named(sim, "Left hand");
+        const OperationSimulation left = named(sim, "Left hand");
         REQUIRE_FALSE(left.collisions.empty());
         for (const sim::Collision& c : left.collisions) {
             CHECK(c.kind == sim::CollisionKind::Rapid);
@@ -191,6 +191,7 @@ TEST_CASE("milling on a lathe: no ray of the stock lost along a thread's groove 
     }
     CHECK(emptied == 0);
     CHECK(sim.comparison->maxGouge < 20.0);
-    // The bar behind the part: 66 mm of stock left along a ray.
-    CHECK(sim.comparison->maxExcess < 25.0);
+    // The bar behind the part: 66 mm of stock left along a ray. Without it, the cross hole not
+    // drilled yet: 21 mm along the rays across it, 4 mm from its wall (#431).
+    CHECK(sim.comparison->maxExcess < 5.0);
 }

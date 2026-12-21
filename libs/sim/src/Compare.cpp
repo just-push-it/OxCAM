@@ -11,7 +11,9 @@
 #include <tbb/parallel_for.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -91,6 +93,104 @@ IntervalList gougeIntervals(const IntervalList& eroded, const IntervalList& s) {
         subtract(out, static_cast<double>(in.lo), static_cast<double>(in.hi));
     }
     return out;
+}
+
+/// How far the points of `pieces` (per ray, along it) reach from the surface at most, to within
+/// half a ray spacing. A point's distance from the surface changes no faster than the point
+/// moves, so between two points of a ray `da` and `db` from it, none is further than
+/// (da + db + length) / 2. Each piece is measured at its ends, then halved for as long as that
+/// bound says a point in it could be further than the farthest found so far and it is longer
+/// than the spacing. A point is searched for only as far as the bound needs.
+double farthestFrom(const geom3d::TriangleBvh& surface, const DexelGrid& g,
+                    const std::vector<std::pair<std::size_t, IntervalList>>& pieces) {
+    if (pieces.empty() || surface.isEmpty()) {
+        return 0.0;
+    }
+    // The longest first: the farthest found grows early and cuts the rest short.
+    std::vector<std::pair<double, std::size_t>> order;
+    order.reserve(pieces.size());
+    for (std::size_t k = 0; k < pieces.size(); ++k) {
+        order.emplace_back(totalLength(pieces[k].second), k);
+    }
+    std::sort(order.begin(), order.end(), std::greater<>());
+    const double h = g.spacing();
+    const auto nu = static_cast<std::size_t>(g.nu());
+    std::atomic<double> farthest{0.0};
+    // How far `p` is from the surface, or `within` when it is no further than that: then the
+    // search stops early.
+    const auto measured = [&](const Vec3& p, double within) {
+        if (within > 0.0) {
+            const double d = surface.distance(p, within);
+            if (d < within) {
+                return within;
+            }
+        }
+        const double d = surface.distance(p);
+        double known = farthest.load(std::memory_order_relaxed);
+        while (d > known && !farthest.compare_exchange_weak(known, d, std::memory_order_relaxed)) {
+        }
+        return d;
+    };
+    struct Span {
+        double a, b;   // along the ray
+        double da, db; // at most this far from the surface at a and b
+    };
+    tbb::parallel_for(
+        tbb::blocked_range<std::size_t>(0, order.size(), 16),
+        [&](const tbb::blocked_range<std::size_t>& range) {
+            std::vector<Span> pending;
+            for (std::size_t n = range.begin(); n != range.end(); ++n) {
+                const auto& [idx, list] = pieces[order[n].second];
+                const double x = g.u(static_cast<int>(idx % nu));
+                const double y = g.v(static_cast<int>(idx / nu));
+                for (const Interval& in : list) {
+                    const double lo = in.lo, hi = in.hi;
+                    // Both ends this near and the whole piece is within the farthest found.
+                    const double near =
+                        farthest.load(std::memory_order_relaxed) + 0.5 * (h - (hi - lo));
+                    pending.push_back(
+                        {lo, hi, measured(Vec3(x, y, lo), near), measured(Vec3(x, y, hi), near)});
+                    while (!pending.empty()) {
+                        const Span sp = pending.back();
+                        pending.pop_back();
+                        const double length = sp.b - sp.a;
+                        const double known = farthest.load(std::memory_order_relaxed);
+                        if (length <= h || (sp.da + sp.db + length) / 2.0 <= known + 0.5 * h) {
+                            continue;
+                        }
+                        // Near enough at the middle and both halves are within it.
+                        const double m = 0.5 * (sp.a + sp.b);
+                        const double dm = measured(Vec3(x, y, m), 2.0 * known + h - 0.5 * length -
+                                                                      std::max(sp.da, sp.db));
+                        pending.push_back({sp.a, m, sp.da, dm});
+                        pending.push_back({m, sp.b, dm, sp.db});
+                    }
+                }
+            }
+        });
+    return farthest.load();
+}
+
+/// The deepest gouge and the thickest stock left, as far as they reach from the part's surface
+/// (PartReference::surface): the material the part requires that the stock lacks, and the stock
+/// beyond where it may remain, on the rays.
+std::pair<double, double> depthsFromSurface(const DexelGrid& g, const PartReference& ref) {
+    std::vector<std::pair<std::size_t, IntervalList>> gouges, excess;
+    for (std::size_t idx = 0; idx < ref.part.size(); ++idx) {
+        const IntervalList& s = g.ray(static_cast<int>(idx % static_cast<std::size_t>(g.nu())),
+                                      static_cast<int>(idx / static_cast<std::size_t>(g.nu())));
+        if (s.empty() && ref.part[idx].empty()) {
+            continue;
+        }
+        // As compareToPart counts them: rays with more than 1e-4 of either.
+        if (differenceLength(ref.eroded[idx], s) > 1e-4) {
+            gouges.emplace_back(idx, gougeIntervals(ref.eroded[idx], s));
+        }
+        if (differenceLength(s, ref.dilated[idx]) > 1e-4) {
+            excess.emplace_back(idx, excessIntervals(s, ref.dilated[idx]));
+        }
+    }
+    return {farthestFrom(*ref.surface, g, gouges), farthestFrom(*ref.surface, g, excess)};
 }
 
 } // namespace
@@ -238,6 +338,9 @@ Comparison compareToPart(const Stock& stock, const PartReference& ref) {
         c.gougeRays += gougeRays;
         c.excessRays += excessRays;
     });
+    if (ref.surface && (c.gougeRays > 0 || c.excessRays > 0)) {
+        std::tie(c.maxGouge, c.maxExcess) = depthsFromSurface(g, ref);
+    }
     return c;
 }
 
@@ -918,6 +1021,9 @@ std::optional<Comparison> StockDisplay::comparison() const {
             c.excessVolume += static_cast<double>(s.beyond[idx]) * area;
             c.maxExcess = std::max(c.maxExcess, static_cast<double>(s.excess[idx]));
         }
+    }
+    if (s.part->surface && (c.gougeRays > 0 || c.excessRays > 0)) {
+        std::tie(c.maxGouge, c.maxExcess) = depthsFromSurface(s.previous->grid(2), *s.part);
     }
     return c;
 }

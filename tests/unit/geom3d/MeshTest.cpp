@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <ocam/geom3d/Bvh.hpp>
 #include <ocam/geom3d/Mesh.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <limits>
 
 using namespace ocam;
 using namespace ocam::geom3d;
@@ -40,6 +43,18 @@ TEST_CASE("box mesh measures", "[geom3d][mesh]") {
     CHECK_THAT(m.surfaceArea(), WithinAbs(2 * (200.0 + 300.0 + 600.0), 1e-9));
     CHECK((m.bounds().size() - Vec3(10, 20, 30)).norm() < 1e-12);
     CHECK((m.triangleNormal(0) - Vec3(0, 0, -1)).norm() < 1e-12);
+}
+
+TEST_CASE("the distance from a point to the nearest triangle", "[geom3d][mesh][bvh]") {
+    const TriangleBvh box(unweldedBox({0, 0, 0}, {10, 20, 30}));
+    CHECK_THAT(box.distance(Vec3(5, 10, 40)), WithinAbs(10.0, 1e-12));
+    CHECK_THAT(box.distance(Vec3(13, 24, 15)), WithinAbs(5.0, 1e-12));
+    CHECK_THAT(box.distance(Vec3(5, 10, 13)), WithinAbs(5.0, 1e-12)); // inside: to the side
+    CHECK_THAT(box.distance(Vec3(13, 24, 42)), WithinAbs(13.0, 1e-12));
+    // No triangle nearer than the limit: infinity, else the distance as before.
+    CHECK(box.distance(Vec3(5, 10, 40), 10.0) == std::numeric_limits<double>::infinity());
+    CHECK_THAT(box.distance(Vec3(5, 10, 40), 10.5), WithinAbs(10.0, 1e-12));
+    CHECK(TriangleBvh(Mesh{}).distance(Vec3::Zero()) == std::numeric_limits<double>::infinity());
 }
 
 TEST_CASE("welding closes a per-face mesh", "[geom3d][mesh]") {

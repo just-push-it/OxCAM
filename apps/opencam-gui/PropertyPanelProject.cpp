@@ -259,8 +259,8 @@ void PropertyPanel::buildPattern(QFormLayout* form, const document::Setup& setup
             const QString pickId = prefix + QStringLiteral("Pick");
             auto* pick = pickButton(pickId, tr("Pick"));
             pick->setObjectName(pickId);
-            pick->setToolTip(tr("Along a straight edge, or a planar face's normal: the selected "
-                                "one, or the next one you pick"));
+            pick->setToolTip(tr("Along the straight edge, or the planar face's normal, you pick "
+                                "next"));
             connect(pick, &QPushButton::clicked, this, [this, pickId, editDir] {
                 withPick(pickId, std::nullopt,
                          tr("Pick a straight edge or a planar face for the pattern's direction"),
@@ -353,8 +353,7 @@ void PropertyPanel::buildPattern(QFormLayout* form, const document::Setup& setup
         const QString pickId = QStringLiteral("patternAxisPick");
         auto* pick = pickButton(pickId, tr("Pick"));
         pick->setObjectName(pickId);
-        pick->setToolTip(tr("About a cylindrical face or a circular edge: the selected one, or "
-                            "the next one you pick"));
+        pick->setToolTip(tr("About the cylindrical face or circular edge you pick next"));
         connect(pick, &QPushButton::clicked, this, [this, pickId, change] {
             withPick(pickId, std::nullopt,
                      tr("Pick a cylindrical face or a circular edge for the pattern's axis"),

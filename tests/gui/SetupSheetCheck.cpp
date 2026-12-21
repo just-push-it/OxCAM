@@ -242,11 +242,11 @@ export default () => '<!DOCTYPE html><html><head><title>A</title>' +
             QStringLiteral("<p>x</p><meta"),
         };
         bool inert = true;
-        for (const QString& html : bypasses) {
-            const QString out = withContentPolicy(html);
-            if (out.count(QStringLiteral("<meta"), Qt::CaseInsensitive) != 2 ||
-                !out.startsWith(meta)) {
-                std::printf("  not inert: %s\n", qPrintable(out));
+        for (const QString& bypass : bypasses) {
+            const QString policed = withContentPolicy(bypass);
+            if (policed.count(QStringLiteral("<meta"), Qt::CaseInsensitive) != 2 ||
+                !policed.startsWith(meta)) {
+                std::printf("  not inert: %s\n", qPrintable(policed));
                 inert = false;
             }
         }

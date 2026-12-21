@@ -8,6 +8,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D flat finishes one area before it moves to the next, and no longer makes passes that cut
+  nothing** (#435). On a floor around posts, rest machining plunged dozens of times near the
+  end of the operation and cut nothing: the area the tool centre may cover had holes a few
+  microns across, left by the clipping along the curved edges, and each one got a pass of its
+  own. Those are dropped now. The order changed too: the flat areas are taken one at a time, the
+  nearest first, and the loops round a post follow one another out instead of each one
+  alternating with a loop along the outer wall. On the performance suite's pocket test the
+  rapid travel fell from 7.2 m to 1.6 m, and the tool goes down 17 times instead of 67
 - **3D rest roughing no longer runs the walls again after a bull nose** (#427). A rough with a
   corner-radius tool leaves a small fillet of stock on the floor at the foot of every wall and
   post. A rest roughing operation with a tool whose corner is as large took that fillet as rest
@@ -23,6 +31,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   C, the toolpath between face holes was drawn as a straight line across the part, and the
   simulation reported it as a collision. It now goes round as C turns the part. The G-code is
   the same
+- **A live tool's link across C 0 goes the short way round** (#432). Between face holes on
+  either side of C 0, such as C350 and C10, the toolpath, the simulation and the 3D view turned
+  the part 340 degrees back through 180, while the control turns it 20 degrees forward to the
+  program's C word. They now take the shorter way as the control does. The G-code is the same
 - **A thread longer than its room warns** (#390). A turned thread that runs past the diameter
   it is cut on, into a shoulder or the bottom of a bore, warns with the Z where it does, and the
   simulation counts what it cuts there as a gouge
@@ -176,6 +188,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 - A threading pass's retract out of its groove is no longer listed as a rapid collision (#389).
 - A lathe's bar behind the part is no longer counted as stock left on it, and a thread on a
   milled lathe part no longer shows as a gouge along the whole bar (#391).
+- After a live tool mills a lathe part, the simulation's deepest gouge and thickest stock left
+  are how far they reach into or out of the part (#431). They were the lengths along the bar of
+  what differs from the part, so a flat left unmilled read as 60 mm of stock instead of 3 mm.
 - A new setup on a lathe puts its WCS origin on the spindle axis, at the part's front (#392).
   A WCS off the axis is refused with what to change.
 - Turning inserts have formula variables (#395): `#tool_corner_radius` is the nose radius,
@@ -264,6 +279,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **3D roughing: a Load limit next to Largest engagement** (#440). Load limit is the width of a
+  straight cut at the largest engagement, in the length unit of the project. The two fields
+  change together: on a 1/2" tool, 6.35 mm shows 90°, and 140° shows 11.2 mm. A new operation
+  shows its cutting preset's Radial depth as the Load limit, with its angle, so Largest engagement
+  no longer shows 0 for an angle it was really using. The width is what the operation keeps: on
+  another tool the angle changes and the width stays. Radial depth is no longer on 3D roughing's
+  Cutting tab, since the Load limit is its stepover. In older projects a saved angle becomes its
+  width on the operation's tool, and a radial depth the operation set for itself becomes its Load
+  limit. Operations that never set the angle cut exactly as before. One with a saved angle cuts to
+  the same limit, but a few of its passes can run differently: the width and the angle round
+  differently (Pocket Test at 40°: 47,078 moves instead of 47,102, 0.4% shorter)
 - **Machining boundary: one Containment field** (#373). **Tool containment** is now
   **Containment**, with **Tool inside**, **Tool centred** and **Tool outside**, and the
   **Machine** field is gone: the tool always stays inside the boundary. A project whose operation

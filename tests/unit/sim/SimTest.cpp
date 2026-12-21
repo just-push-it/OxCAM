@@ -562,6 +562,108 @@ TEST_CASE("stock left in a side-wall slot colours only the slot, not the wall ab
     CHECK(blended == 0);
 }
 
+TEST_CASE("the deepest gouge and the stock left measured from the part's surface (#431)",
+          "[sim][compare]") {
+    // A 30 mm tall block, the part a millimetre narrower at X 0: a millimetre wall of stock left
+    // all the way up. A cutter down the other side takes a millimetre of the part, as high as its
+    // 25 mm flutes reach. Along the Z rays they are 30 and 24 mm long; from the part's surface
+    // each is a millimetre deep.
+    const double h = 0.25;
+    const geom3d::Mesh part = boxMesh(box({1, 0, 0}, {60, 40, 30}));
+    Stock s = Stock::box(box({0, 0, 0}, {60, 40, 30}), h);
+    PathWriter w({62, -10, 40});
+    w.rapid({62, -10, -1}).line({62, 50, -1});
+    simulateToolpath(s, flat(6), w.path);
+
+    PartReference prepared = preparePart(s, part);
+    const Comparison along = compareToPart(s, prepared);
+    REQUIRE(along.hasGouges());
+    CHECK(along.maxGouge == Approx(24.0).margin(0.1));
+    CHECK(along.maxExcess == Approx(30.0).margin(0.1));
+
+    prepared.surface = std::make_shared<const geom3d::TriangleBvh>(part);
+    const Comparison c = compareToPart(s, prepared);
+    // The rays nearest the faces are half a spacing in.
+    CHECK(c.maxGouge > 1.0 - h);
+    CHECK(c.maxGouge < 1.0 + 0.05);
+    CHECK(c.maxExcess > 1.0 - h);
+    CHECK(c.maxExcess < 1.0 + 0.05);
+    // The rest is as before: the volumes, and the per-ray figures along the rays.
+    CHECK(c.gougeVolume == Approx(along.gougeVolume));
+    CHECK(c.excessVolume == Approx(along.excessVolume));
+    CHECK(c.gouge == along.gouge);
+    CHECK(c.excess == along.excess);
+
+    // The playback's totals measure the same way.
+    StockDisplay display;
+    display.update(s, &prepared, -1, true);
+    const auto frame = display.comparison();
+    REQUIRE(frame);
+    CHECK(frame->maxGouge == Approx(c.maxGouge));
+    CHECK(frame->maxExcess == Approx(c.maxExcess));
+}
+
+TEST_CASE("a narrow hole through the part counts its depth halfway through (#431)",
+          "[sim][compare]") {
+    // A 100 mm cube, its stock cut a millimetre short at X 100 (enough to sample the rays on a
+    // coarser lattice) and one ray between the lattice's emptied: a hole straight through the
+    // part, 50 mm from its surface halfway. Its ends lie on the faces, within the tolerance.
+    const double h = 0.25;
+    const geom3d::Mesh part = boxMesh(box({0, 0, 0}, {100, 100, 100}));
+    Stock s = Stock::box(box({0, 0, 0}, {100, 100, 100}), h);
+    DexelGrid& g = s.grid(2);
+    for (int j = 0; j < g.nv(); ++j) {
+        for (int i = 0; i < g.nu(); ++i) {
+            if (g.u(i) > 99.0) {
+                g.mutableRay(i, j).clear();
+            }
+        }
+    }
+    const int hole = 201; // odd: off a lattice of every second ray, near the middle
+    REQUIRE(std::abs(g.u(hole) - 50.0) < 0.5);
+    REQUIRE(std::abs(g.v(hole) - 50.0) < 0.5);
+    g.mutableRay(hole, hole).clear();
+
+    PartReference prepared = preparePart(s, part);
+    prepared.surface = std::make_shared<const geom3d::TriangleBvh>(part);
+    const Comparison c = compareToPart(s, prepared);
+    REQUIRE(c.hasGouges());
+    CHECK(c.maxGouge > 49.0);
+    CHECK(c.maxGouge < 50.0);
+
+    StockDisplay display;
+    display.update(s, &prepared, -1, true);
+    const auto frame = display.comparison();
+    REQUIRE(frame);
+    CHECK(frame->maxGouge == Approx(c.maxGouge));
+}
+
+TEST_CASE("a narrow hole through the part counts its depth beside much shallower gouge (#431)",
+          "[sim][compare]") {
+    // A 240 x 240 x 100 mm block, its stock 30 mm short on top: 30 mm of gouge on every ray, and
+    // one ray emptied, a hole straight through the part 50 mm from its surface halfway. So much
+    // gouge was sampled coarsely, and a ray between the samples only at its ends.
+    const double h = 0.25;
+    const geom3d::Mesh part = boxMesh(box({0, 0, 0}, {240, 240, 100}));
+    Stock s = Stock::box(box({0, 0, 0}, {240, 240, 100}), h, false);
+    DexelGrid& g = s.grid(2);
+    for (int j = 0; j < g.nv(); ++j) {
+        for (int i = 0; i < g.nu(); ++i) {
+            subtract(g.mutableRay(i, j), 70.0, 101.0);
+        }
+    }
+    const int hole = 481; // odd, near the middle
+    REQUIRE(std::abs(g.u(hole) - 120.0) < 0.5);
+    g.mutableRay(hole, hole).clear();
+
+    PartReference prepared = preparePart(s, part);
+    prepared.surface = std::make_shared<const geom3d::TriangleBvh>(part);
+    const Comparison c = compareToPart(s, prepared);
+    REQUIRE(c.hasGouges());
+    CHECK(c.maxGouge > 49.0);
+    CHECK(c.maxGouge < 50.0);
+}
+
 TEST_CASE("stock left out of the comparison is not shown at size (#391)", "[sim][compare]") {
     // A 20 x 20 bar from Z -40 to 0, the part its front half (Z -20..0) exactly: the bar behind
     // the part is left out of the comparison. The part's walls are at size, the bar's are stock.

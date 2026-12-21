@@ -382,7 +382,9 @@ offset passes of the paragraph above (src/Clearing.cpp):
    than two cells (the in-process stock's resolution leaves films at the allowance, at the edge
    of the tool's reach) and more than r²/2 in one piece. An inside corner always keeps a sliver
    for the finishing pass: the tool's whole arc in the corner would be engaged at once; a 90°
-   corner keeps r² (1 − π/4) and the film along its walls.
+   corner keeps r² (1 − π/4) and the film along its walls. Since 2026-12-19 the material left
+   is not reported: the maintainer removed the warning, since the user sees what was not cut
+   (DL-0093).
 7. **Closed areas without room.** Where neither a helix nor a ramp fits (a hole little bigger
    than the tool), the area is left uncut, never plunged into: a plunged tool is engaged over
    its whole front at the first move, which the limit forbids, so the plunge would only mark

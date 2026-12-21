@@ -125,8 +125,9 @@ private:
     /// pressing outside the view and the property panel ends picking an operation's geometry as
     /// Done does, and once the click is handled (what it does may use the view's selection) the
     /// view's selection is cleared. Clicks in the view, or in a menu it opens, change nothing;
-    /// nor does opening a menu, only choosing one of its actions. `at` is the global position.
-    void clickOutsideView(QWidget* target, bool press, const QPointF& at);
+    /// nor does opening a menu, the right button's included, only choosing one of its actions.
+    /// `at` is the global position.
+    void clickOutsideView(QWidget* target, bool press, Qt::MouseButton button, const QPointF& at);
     bool viewClearPosted_ = false; ///< A clear of the view's selection is queued.
     /// A click as clickOutsideView's filter saw it: a copy passed on to a parent has the same.
     struct ClickSeen {

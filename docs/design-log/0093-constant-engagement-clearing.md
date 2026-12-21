@@ -235,9 +235,10 @@ of the smallest helix radius (0.3 r unless set) fits the area is left and report
 can follow within the limit (as DL-0018).
 
 **End.** The level ends when no material worth an entry is left, or no start is left. What is
-left within reach is reported as DL-0018 does (pieces over r²/2), and all that stands (those,
-and the pieces and films not worth an entry) goes in `ClearingReport::uncut`, so the levels under
-it keep their links and rapids clear of it.
+left within reach was reported as DL-0018 did (pieces over r²/2); since 2026-12-19 it is not (the
+warning is gone: the user sees in the toolpath and the simulation what was not cut). All that
+stands (those, and the pieces and films not worth an entry) goes in `ClearingReport::uncut`, so
+the levels under it keep their links and rapids clear of it.
 
 **Smallest path radius (#332).** A user setting R, 0 by default (no limit: the paths above).
 Above 0, the tool centre turns no tighter than R at depth:
@@ -267,9 +268,14 @@ Above 0, the tool centre turns no tighter than R at depth:
 **The user's settings** (#333 to #336). Four of the fixed numbers above are the operation's
 parameters, each defaulting to the number it replaces, so the default cuts as before:
 
-- **Largest engagement angle** (`max_engagement`, 0 = unset): replaces θ\* (the angle of a cut
-  one stepover wide) as the limit, still held 1° under it. The grid's cell is then a twelfth of
-  the width of a straight cut at that angle, r (1 − cos θ). No feed changes with it (ADR-0004).
+- **Load limit** (`load_limit`, #440): the width w of a straight cut at the limit, the
+  preset's radial depth while unset, at most the tool's diameter. It is the stepover the
+  limit θ\* = arccos(1 − w / r) comes from, still held 1° under it, and the grid's cell is a
+  twelfth of it. The operation shows it with its angle, **Largest engagement**
+  (`max_engagement`); typing either stores the width, so the angle follows a new tool's
+  diameter while the width stays. An angle stored alone (older files, opened before #440, or an
+  edit that sets only it) is read as its width r (1 − cos θ), the same limit. No feed changes
+  with it (ADR-0004).
 - **Pass along walls** (`wall_pass`, on): off, the pass along the walls is not made. The rim of
   two cells at the walls, which the pass would take and is otherwise counted as taken, is then
   tracked like the rest of the material: what the traces leave of it is reported as left, with
