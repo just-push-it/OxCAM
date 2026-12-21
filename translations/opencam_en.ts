@@ -24,19 +24,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Depth</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Angle</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Position</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Flatness</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

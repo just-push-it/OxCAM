@@ -24,14 +24,11 @@ namespace ocam::document {
 
 namespace {
 
-constexpr std::array<std::pair<MeasurementType, std::string_view>, 8> kTypes{{
+constexpr std::array<std::pair<MeasurementType, std::string_view>, 5> kTypes{{
     {MeasurementType::Diameter, "diameter"},
     {MeasurementType::Radius, "radius"},
     {MeasurementType::Distance, "distance"},
-    {MeasurementType::Depth, "depth"},
     {MeasurementType::Angle, "angle"},
-    {MeasurementType::Position, "position"},
-    {MeasurementType::Flatness, "flatness"},
     {MeasurementType::Note, "note"},
 }};
 
@@ -539,7 +536,6 @@ std::optional<ToleranceForm> parseToleranceForm(std::string_view text) noexcept 
 int maxFeatures(MeasurementType type) noexcept {
     switch (type) {
     case MeasurementType::Distance:
-    case MeasurementType::Depth:
     case MeasurementType::Angle:
         return 2;
     default:
@@ -664,14 +660,8 @@ std::vector<const Characteristic*> characteristicsByNumber(const Inspection& ins
 
 std::optional<double> modelNominal(const Document& doc, MeasurementType type,
                                    const std::vector<ShapeRef>& features) {
-    switch (type) {
-    case MeasurementType::Position:
-    case MeasurementType::Flatness:
-        return 0.0;
-    case MeasurementType::Note:
+    if (type == MeasurementType::Note) {
         return std::nullopt;
-    default:
-        break;
     }
     std::vector<Datum> datums;
     for (const ShapeRef& ref : features) {
@@ -692,15 +682,14 @@ std::optional<double> modelNominal(const Document& doc, MeasurementType type,
             return type == MeasurementType::Diameter ? 2.0 * datums[0].radius : datums[0].radius;
         }
         return std::nullopt;
-    case MeasurementType::Depth:
+    case MeasurementType::Distance:
         if (datums.size() == 1) {
+            // One hole's wall: its depth, the length along its axis.
             if (datums[0].shape == K::Cylinder || datums[0].shape == K::Cone) {
                 return datums[0].length;
             }
             return std::nullopt;
         }
-        [[fallthrough]];
-    case MeasurementType::Distance:
         if (datums.size() == 2) {
             return distanceBetween(datums[0], datums[1]);
         }
@@ -745,9 +734,9 @@ std::optional<MeasurementDimension> measurementDimension(const Document& doc,
         dim.first = dim.centre + across(dim.normal) * a.radius;
         return dim.radius > 0.0 ? std::optional(dim) : std::nullopt;
     }
-    case MeasurementType::Depth:
+    case MeasurementType::Distance: {
         if (datums.size() == 1) {
-            // A hole's depth: along its wall, from end to end.
+            // One hole's depth: along its wall, from end to end.
             if (a.shape != K::Cylinder && a.shape != K::Cone) {
                 return std::nullopt;
             }
@@ -759,8 +748,6 @@ std::optional<MeasurementDimension> measurementDimension(const Document& doc,
             dim.along = a.direction;
             return (dim.second - dim.first).norm() > 1e-9 ? std::optional(dim) : std::nullopt;
         }
-        [[fallthrough]];
-    case MeasurementType::Distance: {
         if (datums.size() != 2) {
             return std::nullopt;
         }
@@ -859,8 +846,8 @@ Characteristic characteristicFromJson(const Json& j) {
     const std::string type = j.contains("type") ? text(j, "type") : std::string("diameter");
     const auto parsed = parseMeasurementType(type);
     if (!parsed) {
-        invalid(fmt::format("unknown measurement type '{}' (diameter, radius, distance, depth, "
-                            "angle, position, flatness or note)",
+        invalid(fmt::format("unknown measurement type '{}' (diameter, radius, distance, angle or "
+                            "note)",
                             type));
     }
     c.type = *parsed;

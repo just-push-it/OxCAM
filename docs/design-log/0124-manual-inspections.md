@@ -45,7 +45,7 @@ Inspection
   characteristics: Characteristic[]
     id         uuid
     number     int ≥ 1, the balloon number; a new one takes the highest + 1
-    type       diameter | radius | distance | depth | angle | position | flatness | note
+    type       diameter | radius | distance | angle | note
     features   ShapeRef[0..2]   (DL-0005)
     nominal    mm (degrees for an angle)
     tolerance  { form: symmetric | deviations | limits, plus, upper, lower }
@@ -86,11 +86,8 @@ nominal (the user types it).
 | --- | --- | --- |
 | Diameter | 1: a cylindrical face, a circular edge, a sphere | 2 × radius |
 | Radius | 1: as Diameter | the radius |
-| Distance | 2 | see below |
-| Depth | 1 (a hole's wall) or 2 | 1: the cylinder or cone's length along its axis; 2: as Distance |
+| Distance | 1 (a hole's wall) or 2 | 1: the cylinder or cone's length along its axis (the hole's depth); 2: see below |
 | Angle | 2 | see below |
-| Position | 1 | 0 (the measured value is the deviation from the true position, as a diameter) |
-| Flatness | 1: a planar face | 0 (the measured value is the flatness found) |
 | Note | 0 or 1 | none; the result is accepted or not |
 
 Each feature is reduced, in the project frame (its model's placement applied), to a **plane**
@@ -220,23 +217,21 @@ CSV as data sees the `'`.
 
 ## Sources
 
-- ISO 1101 (geometrical tolerancing), for the names of the characteristics (flatness, position);
-  only their names and what a value of each means are used.
 - ISO 286-1 (limits and fits), for the deviation form of a tolerance (upper and lower deviation).
 - RFC 4180, *Common Format and MIME Type for Comma-Separated Values (CSV) Files*, 2005.
 
 ## Deviations from sources
 
-Position and flatness are recorded as one measured number against a zone (`0` to `t`), as an
-inspector reports them; no datum reference frame is modelled.
+None.
 
 ## Correctness and tests
 
 - `tests/unit/document/InspectionTest.cpp` (`[inspection]`): the limits of each tolerance form;
   pass and fail at and past the limits; the nominals from a model's faces and edges (a hole's
-  diameter, two parallel faces' distance, a hole's depth, a face angle); the file round trip; the
-  commands (add with geometry ids, set by number, the nominal from the model, remove cascading to
-  the parts' values, refusals); undo; `applyChange` making the GUI's change; the CSV text.
+  diameter, two parallel faces' distance, a distance on one hole's wall (its depth), a face
+  angle); the file round trip; the commands (add with geometry ids, set by number, the nominal
+  from the model, remove cascading to the parts' values, refusals); undo; `applyChange` making
+  the GUI's change; the CSV text.
 - `tests/gui` (`oxcam-gui-test --inspection-test`): the Inspection item, adding a characteristic,
   picking its feature, recording a part and the PDF written.
 
@@ -245,4 +240,3 @@ inspector reports them; no datum reference frame is modelled.
 - One plan per project.
 - No numbered picture in the PDF yet.
 - A part is judged against the plan as it is now, not as it was when it was recorded.
-- No datum reference frames: a position or flatness is the number the inspector found.

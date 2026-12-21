@@ -101,7 +101,7 @@
             "properties": {
               "id": { "$ref": "#/definitions/uuid" },
               "number": { "type": "integer", "minimum": 1 },
-              "type": { "enum": ["diameter", "radius", "distance", "depth", "angle", "position", "flatness", "note"] },
+              "type": { "enum": ["diameter", "radius", "distance", "angle", "note"] },
               "features": { "type": "array", "maxItems": 2, "items": { "$ref": "#/definitions/shapeRef" } },
               "nominal": { "type": "number" },
               "tolerance": {

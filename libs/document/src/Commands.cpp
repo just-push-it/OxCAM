@@ -479,13 +479,14 @@ void addEdits(std::vector<Entry>& r) {
         // The inspection plan and the parts measured against it (DL-0124).
         const std::string form =
             "{number (from 1; a new one takes the highest + 1), type (diameter, radius, distance, "
-            "depth, angle, position, flatness or note), nominal (mm, degrees for an angle), "
+            "angle or note), nominal (mm, degrees for an angle), "
             "tolerance: {form: symmetric|deviations|limits, plus (symmetric), upper and lower "
             "(signed deviations, or the limits)}, method}";
         const Arg features =
             arg("features", ArgType::StringList, false,
                 "The features measured, as geometry ids (faces, edges or vertices; a hole by its "
-                "wall): one, or two for a distance, a depth or an angle. With features or type "
+                "wall): one, or two for a distance or an angle (a distance on one hole's wall is "
+                "its depth). With features or type "
                 "changed and no nominal in fields, the nominal is taken from the model where the "
                 "type gives one.");
         addEdit(r, "characteristic.add", "Add characteristic",

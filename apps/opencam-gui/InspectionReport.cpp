@@ -88,14 +88,8 @@ QString measurementTypeText(MeasurementType type) {
         return InspectionReport::tr("Radius");
     case MeasurementType::Distance:
         return InspectionReport::tr("Distance");
-    case MeasurementType::Depth:
-        return InspectionReport::tr("Depth");
     case MeasurementType::Angle:
         return InspectionReport::tr("Angle");
-    case MeasurementType::Position:
-        return InspectionReport::tr("Position");
-    case MeasurementType::Flatness:
-        return InspectionReport::tr("Flatness");
     case MeasurementType::Note:
         return InspectionReport::tr("Note");
     }

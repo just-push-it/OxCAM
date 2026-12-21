@@ -267,8 +267,9 @@
 //                                   measurement's features click by click, Esc stops it, and
 //                                   the measurement shown is drawn as a dimension (#438)
 //   --inspection-dimension-screenshots <prefix>  with --smoke-test of hole_plate.step: a
-//                                   distance, a diameter and an angle on the inspection page,
-//                                   the window saved for each (<prefix>_distance.png, ...)
+//                                   distance, a diameter, an angle and a hole's depth on the
+//                                   inspection page, the window saved for each
+//                                   (<prefix>_distance.png, ...), and the open type list
 //   --insert-test                   with --smoke-test of the sample project: G-code inserts
 //                                   (#247) added from the G-code menu and from a snippet of a
 //                                   new library, shown in the tree and on their page, posted,
@@ -8023,9 +8024,10 @@ int main(int argc, char** argv) {
     parser.addOption(inspectionPickTestOption);
     const QCommandLineOption inspectionDimensionScreenshotsOption(
         QStringLiteral("inspection-dimension-screenshots"),
-        QStringLiteral("With --smoke-test of hole_plate.step: a distance, a diameter and an "
-                       "angle shown on the inspection page, the window saved as "
-                       "<prefix>_distance.png, <prefix>_diameter.png and <prefix>_angle.png."),
+        QStringLiteral("With --smoke-test of hole_plate.step: a distance, a diameter, an angle "
+                       "and a hole's depth shown on the inspection page, the window saved as "
+                       "<prefix>_distance.png, _diameter, _angle and _hole; the open type list "
+                       "as <prefix>_types.png."),
         QStringLiteral("prefix"));
     parser.addOption(inspectionDimensionScreenshotsOption);
     const QCommandLineOption inProcessNoBoxTestOption(
