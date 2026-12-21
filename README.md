@@ -130,13 +130,13 @@ Each one contains `oxcam-gui`, `oxcam-cli`, the built-in posts and tool librarie
 licence. Unpack it and run `bin/oxcam-gui`. The warning under [Status](#status) applies to
 these programs as well.
 
-The Linux build needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer). `oxcam-gui` loads
-fonts, OpenGL and the X11 libraries; on Debian and Ubuntu these packages have them:
-
-```bash
-sudo apt install libgl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
-    libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinput0 fontconfig
-```
+Linux has two downloads with the same programs: the `.tar.gz` archive and an `.AppImage`. Both
+run on Debian 12, Ubuntu 22.04 or newer, and on other distributions with glibc 2.35 or newer.
+The AppImage is OxCAM in one file: make it executable (`chmod +x OxCAM-*.AppImage`) and run
+it. It mounts itself with FUSE 3 (`fusermount3`, in the `fuse3` package). The archive's `lib/`
+folder holds the X11 libraries a system may lack. Fonts, OpenGL and X11 itself come from the
+system: on Debian and Ubuntu the packages `libgl1`, `libopengl0`, `libx11-xcb1` and
+`fontconfig`.
 
 `oxcam-cli` and the `oxcam` Python module need only OpenGL and X11 (`libGL.so.1` and
 `libX11.so.6`, from `libgl1`). They need them for every subcommand, because one of them,
@@ -187,7 +187,9 @@ Later builds reuse its binary cache. Run the tests in parallel with
 `ctest --preset <preset> -j N`.
 
 To make a package, run `cmake --build --preset msvc-release --target package`. It writes a
-relocatable ZIP (Windows) or TGZ named `OxCAM-<version>-<system>-<arch>`.
+relocatable ZIP (Windows) or TGZ named `OxCAM-<version>-<system>-<arch>`. The release workflow
+then makes the Linux `.tar.gz` and `.AppImage` from it with
+[release-linux-appimage.sh](.github/scripts/release-linux-appimage.sh).
 
 ### Python bindings
 

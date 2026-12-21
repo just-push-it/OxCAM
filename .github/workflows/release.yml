@@ -154,6 +154,12 @@ jobs:
         shell: bash
         run: cmake --build --preset "${{ matrix.preset }}" --target package
 
+      # The Linux .tar.gz with the libraries a desktop may lack in lib/, and the AppImage (#468).
+      - name: Package the Linux downloads
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash .github/scripts/release-linux-appimage.sh "build/${{ matrix.preset }}"
+
       - name: Upload package
         uses: actions/upload-artifact@v7
         with:
@@ -216,6 +222,8 @@ jobs:
             echo "Prebuilt OxCAM ${version} for Windows (x64), Linux (x86_64) and macOS (Apple silicon)."
             echo
             echo 'Unpack the archive and run `bin/oxcam-gui` (on Windows, `bin\oxcam-gui.exe`). `bin/oxcam-cli` is the command-line tool. The archive also contains the bundled posts, tool libraries and the licence.'
+            echo
+            echo 'On Linux you can instead make the `.AppImage` executable and run it: it is the whole program in one file.'
             echo
             echo 'The G-code has not been validated on a physical controller yet. Dry-run every program.'
           } > "$notes"

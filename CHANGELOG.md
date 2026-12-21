@@ -25,9 +25,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   it cuts less. It now takes about 15 s, and the toolpath is the same. The time went into the
   thin film each level leaves on the walls without the pass: the levels under it keep clear of
   it, and its outline was crowded with points a few thousandths of a millimetre apart
-- **The Linux download runs on Ubuntu 22.04 and Debian 12** (#469). It stopped at start with
-  "GLIBC_2.38 not found" on anything older than Ubuntu 24.04 or Debian 13. It is now built on
-  Ubuntu 22.04 with the C++ library inside the programs, so glibc 2.35 or newer is enough
+- **The Linux download runs on Ubuntu 22.04 and Debian 12, and there is an AppImage** (#468,
+  #469). It stopped at start with "GLIBC_2.38 not found" on anything older than Ubuntu 24.04 or
+  Debian 13, and needed a long list of X11 packages installed first. It is now built on Ubuntu
+  22.04 and runs with glibc 2.35 or newer; the archive brings the X11 libraries a system may
+  lack in its `lib/` folder. The new `.AppImage` is OxCAM in one file
 
 ### UX Improvements
 
