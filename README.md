@@ -130,9 +130,16 @@ Each one contains `oxcam-gui`, `oxcam-cli`, the built-in posts and tool librarie
 licence. Unpack it and run `bin/oxcam-gui`. The warning under [Status](#status) applies to
 these programs as well.
 
-On Linux, `oxcam-cli` and the `oxcam` Python module need OpenGL and X11 to load
-(`libGL.so.1` and `libX11.so.6`, from the `libgl1` and `libx11-6` packages on Debian and
-Ubuntu), just as `oxcam-gui` does. They need them for every subcommand, because one of them,
+The Linux build needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13 or newer). `oxcam-gui` loads
+fonts, OpenGL and the X11 libraries; on Debian and Ubuntu these packages have them:
+
+```bash
+sudo apt install libgl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+    libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinput0 fontconfig
+```
+
+`oxcam-cli` and the `oxcam` Python module need only OpenGL and X11 (`libGL.so.1` and
+`libX11.so.6`, from `libgl1`). They need them for every subcommand, because one of them,
 `render`, draws the project. On a server without a display, run `render` under `xvfb-run`.
 
 OxCAM checks GitHub for a newer release at startup, at most once a day, and says when there is
