@@ -15,6 +15,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -984,9 +985,9 @@ TEST_CASE("flat area finishing finds and covers every flat", "[strategies][surfa
         }
         CHECK(cutLevels == std::set<double>{4.0});
         Harness ball(tooling::makeBallEndMill(1, 6.0, 25.0, 60.0));
-        const auto none = flatFinish(part, 10.0, 0.0, p, ball.context());
-        REQUIRE_FALSE(none.warnings.empty());
-        CHECK(none.warnings.front().find("flat bottom") != std::string::npos);
+        // A tool without a flat bottom is refused, as pencil refuses a wrong tool (#464).
+        CHECK_THROWS_WITH(flatFinish(part, 10.0, 0.0, p, ball.context()),
+                          Catch::Matchers::ContainsSubstring("flat bottom"));
     }
 }
 

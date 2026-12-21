@@ -176,7 +176,7 @@ The panel shows the page of the item selected in the tree:
 | --- | --- |
 | The project | Its **Name**, the **Part**, **Material** and **Programmer** that the [setup sheet](setup-sheets/README.md) shows, the **Display unit** (**Millimetres** or **Inches**), **Notes** (click **Save notes** to keep them), the **Variables** table (see [Formulas and variables](formulas.md)) and **Check**, which says **No problems found.** or names the first problem. |
 | A model | Its **Name**, the file it was **Imported from**, and its **Geometry**: size, volume, number of faces, the holes along Z, and the setups it is the stock or a fixture of. The **Position** and **Turn and align** sections move it in the project; see [The model's page](project-files.md#the-models-page). |
-| A tool | Read-only: its name, type, diameter, flute length, flutes and number of presets. **Edit project tools...** opens the [tool library](tool-library.md). |
+| A tool | Read-only: its name, type, diameter, flute length, flutes and number of presets. **Edit project tools…** opens the [tool library](tool-library.md). |
 | A setup | See [Setups](setups.md). |
 | An operation | Its tabs (**Cutting**, **Geometry**, **Heights**, **Settings**, and **Orientation** on operations that have it). See [Operations](operations.md). When the toolpath has warnings or could not be generated, a box on the page says so; **No toolpath** heads the reason it could not be generated. |
 | A folder | Its setup and operations, and the **Pattern** for a pattern folder. See [Pattern folders](setups.md#pattern-folders). |

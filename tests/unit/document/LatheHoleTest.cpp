@@ -274,7 +274,7 @@ TEST_CASE("what a lathe cannot do on its axis is refused", "[document][lathe][ho
     }
     SECTION("a tap cycle without a tap") {
         CHECK_THROWS_WITH(f.generate(f.add("drill", 0, Json{{"cycle", "tap"}})),
-                          ContainsSubstring("Tap operation"));
+                          ContainsSubstring("Tapping operation"));
     }
     SECTION("a move off the axis, in the machine") {
         toolpath::Toolpath tp = f.generate(f.add("drill", 0));

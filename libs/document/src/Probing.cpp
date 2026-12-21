@@ -200,12 +200,11 @@ Json probeNominals(const Document& doc, const Setup& setup, const Operation& op)
     Json values = nominalsOf(pickedFaces(doc, setup, op));
     const std::string feature = values.at("feature").get<std::string>();
     if (!measures(op.type, feature)) {
-        const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
-        throw userError(fmt::format("the picked faces are a {}, which a {} does not measure",
-                                    std::string(feature == "outside_corner"  ? "outside corner"
-                                                : feature == "inside_corner" ? "inside corner"
-                                                                             : feature),
-                                    info ? info->label : op.type));
+        const std::string what = feature == "outside_corner"  ? "an outside corner"
+                                 : feature == "inside_corner" ? "an inside corner"
+                                                              : "a " + feature;
+        throw userError(
+            fmt::format("the picked faces are {}, which this operation does not measure", what));
     }
     if (op.type == "probe_surface") {
         values.erase("feature"); // the operation type says it
@@ -254,20 +253,36 @@ toolpath::Toolpath generateProbing(const Document& doc, const Setup& setup, cons
     // The picked faces gave the nominal values; say so when they no longer match.
     if (!op.geometry.empty()) {
         const Json fromFaces = probeNominals(doc, setup, op);
-        const strategies::ParamReader reader(*strategies::findStrategy(op.type), op.parameters);
+        const strategies::StrategyInfo& info = *strategies::findStrategy(op.type);
+        const strategies::ParamReader reader(info, op.parameters);
+        // A parameter and a choice as the operation's page shows them.
+        const auto labelOf = [&](const std::string& key) {
+            const strategies::ParamDef* def = info.find(key);
+            return def ? def->label : key;
+        };
+        const auto choiceLabel = [&](const std::string& key, const std::string& choice) {
+            if (const strategies::ParamDef* def = info.find(key)) {
+                for (const auto& [value, label] : def->choices) {
+                    if (value == choice) {
+                        return label;
+                    }
+                }
+            }
+            return choice;
+        };
         for (const auto& [key, value] : fromFaces.items()) {
             const bool differs = value.is_number()
                                      ? std::abs(value.get<double>() - reader.number(key)) > 1e-4
                                      : value.get<std::string>() != reader.choice(key);
             if (differs) {
                 tp.warnings.push_back(fmt::format(
-                    "the picked faces give {} = {}, the operation has {}: pick the faces again "
+                    "the picked faces give {} {}, the operation has {}: pick the faces again "
                     "to use the model's",
-                    key,
+                    labelOf(key),
                     value.is_number() ? fmt::format("{:.4f}", value.get<double>())
-                                      : value.get<std::string>(),
+                                      : choiceLabel(key, value.get<std::string>()),
                     value.is_number() ? fmt::format("{:.4f}", reader.number(key))
-                                      : reader.choice(key)));
+                                      : choiceLabel(key, reader.choice(key))));
             }
         }
     }

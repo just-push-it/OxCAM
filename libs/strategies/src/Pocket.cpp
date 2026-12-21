@@ -1858,9 +1858,8 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
     // The flat bottom finishes the floor; a bull-nose corner only blends into it.
     const double flatR = cutter.flatRadius();
     if (flatR < 0.05 * r) {
-        tp.warnings.push_back(
-            "flat areas need a tool with a flat bottom (flat or bull-nose end mill)");
-        return tp;
+        throw Error(ErrorCode::InvalidArgument,
+                    "flat areas need a tool with a flat bottom (flat or bull-nose end mill)");
     }
     const double zTolerance = std::max(tol, 0.001);
     std::vector<FlatLevel> levels = flatLevels(part, fp.maxSlope, zTolerance, tol);
@@ -2243,7 +2242,7 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
                               " flat area(s) too small for the tool were left");
     }
     if (fp.restMaterial && !restFound) {
-        tp.warnings.push_back("No rest material on the flats");
+        tp.warnings.push_back("no rest material on the flats");
     } else if (!cutAnything) {
         tp.warnings.push_back("no flat area the tool can reach");
     }

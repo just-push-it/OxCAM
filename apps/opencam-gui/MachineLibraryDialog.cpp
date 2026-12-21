@@ -59,6 +59,9 @@ namespace {
 
 constexpr double kPerMinute = 60.0;
 
+// The axis names a machine may have: the Axes table offers these, and saving takes them.
+const char* kAxisNames[] = {"X", "Y", "Z", "A", "B", "C", "T", "W", "Z2", "C2"};
+
 QString qs(const std::string& s) {
     return QString::fromStdString(s);
 }
@@ -1331,8 +1334,8 @@ void MachineLibraryDialog::updateIssues() {
         issues << qs(issue);
     }
     for (const auto& a : m.axes) {
-        if (a.name.size() != 1 || std::string("XYZABC").find(a.name) == std::string::npos) {
-            issues << tr("Axis names are X, Y, Z, A, B or C.");
+        if (std::ranges::find(kAxisNames, a.name) == std::end(kAxisNames)) {
+            issues << tr("Axis names are X, Y, Z, A, B, C, T, W, Z2 or C2.");
             break;
         }
     }
@@ -1898,7 +1901,6 @@ void MachineLibraryDialog::ensureRotaryAxes() {
 namespace {
 
 const std::string kJogOrder[] = {"X", "Y", "Z", "A", "B", "C", "T", "W", "Z2", "C2"};
-const char* kAxisNames[] = {"X", "Y", "Z", "A", "B", "C", "T", "W", "Z2", "C2"};
 
 enum AxisColumn { kAxisName, kAxisParent, kDirX, kDirY, kDirZ, kPivotX, kPivotY, kPivotZ };
 enum PartColumn {
