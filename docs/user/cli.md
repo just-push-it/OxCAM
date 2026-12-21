@@ -264,6 +264,8 @@ rapid lengths, the estimated time and the extent in X, Y and Z.
 | `--post <id or file>` | The post that wrote it, whose dialect reads it: a built-in post's id or a post file (`*.js`); default `fanuc-generic-mill`. |
 
 A post that declares no back-plot dialect cannot read G-code, and `backplot` is refused.
+Lines of the control's macro language (`#100=1`, `X#101`, `IF`, `WHILE`, `GOTO`, `DO`, `END`)
+are read past: the moves around them are drawn, and a warning gives how many lines were skipped.
 
 ## mcp
 

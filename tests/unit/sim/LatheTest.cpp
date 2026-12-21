@@ -980,3 +980,83 @@ TEST_CASE("turning milled dexels where the profile changed is clipping them all 
         CHECK(turned.volume() == Approx(again.volume()).epsilon(1e-9));
     }
 }
+
+TEST_CASE("an inside thread run into a bore's floor takes off the dexels only what its insert "
+          "reached (#431)",
+          "[sim][lathe][simulation]") {
+    // The adapter of #431: an M24x1.5 thread in a bore of radius 11.2 down to a floor at Z -14,
+    // behind it a bore of radius 8. The insert (a 60 degree point, 4.5 tall) runs to Z -13, its
+    // flanks a little past the floor: below the floor, at a radius r, it reaches no further than
+    // Z -13 - (12 - r) tan 30. The thread's mesh drew the floor with other angles round than the
+    // bore below it, and the Z rays through the gap between them lost all of the thread's band
+    // (to Z -15.65 at a spacing of 0.05): the deepest gouge read twice the real one.
+    const auto band = [](double z0, double z1, double r0, double r1) {
+        return geom2d::Region{Polyline::rectangle(Vec2(z0, r0), Vec2(z1, r1)), {}};
+    };
+    const Regions profile =
+        geom2d::unite({band(-60.0, -14.0, 8.0, 20.0), band(-14.0, 0.0, 11.2, 20.0)}, {}, {1e-4});
+    const double half = 4.5 * std::tan(kPi / 6.0);
+    const Polyline point =
+        Polyline::fromPoints({Vec2(-half, -4.5), Vec2(half, -4.5), Vec2(0.0, 0.0)}, true);
+    LatheStock stock(profile);
+    for (const double tip : {11.5195, 11.6568, 11.7622, 11.851, 11.9293, 12.0}) {
+        stock.cutThread(point, Vec2(3.5, tip), Vec2(-13.0, tip), 1.5);
+    }
+    for (const double resolution : {0.05, 0.1}) {
+        CAPTURE(resolution);
+        const Stock threaded = latheStockDexels(stock, resolution, false);
+        const DexelGrid& g = threaded.grid(2);
+        std::size_t rays = 0, lost = 0;
+        double lowest = 0.0; // the lowest top of a ray that lost material
+        for (int j = 0; j < g.nv(); ++j) {
+            for (int i = 0; i < g.nu(); ++i) {
+                const double r = std::hypot(g.u(i), g.v(j));
+                if (r < 8.0 + resolution || r > 11.2 - resolution) {
+                    continue;
+                }
+                ++rays;
+                const IntervalList& ray = g.ray(i, j);
+                const double top = ray.empty() ? -60.0 : static_cast<double>(ray.back().hi);
+                const double reach =
+                    std::min(-14.0, -13.0 - (12.0 - r) * std::tan(kPi / 6.0) - resolution);
+                if (top < reach) {
+                    ++lost;
+                    lowest = std::min(lowest, top);
+                }
+            }
+        }
+        INFO("lowest " << lowest);
+        CHECK(rays > 10000);
+        CHECK(lost == 0);
+    }
+}
+
+TEST_CASE("a long thread's surface meets the bar beside it on the same points round",
+          "[sim][lathe]") {
+    // A 0.5 mm lead along 150 mm of a bar of radius 20: thousands of rows along it, which alone
+    // would take fewer segments round than the bar beyond the thread (71 at 0.02 mm). The two
+    // share their rims only on the same angles, or the surface has gaps at their edge.
+    const double radius = 20.0;
+    const double chord = 0.02;
+    LatheStock bar = LatheStock::cylinder(-200, 0, radius);
+    const double half = 0.5 * std::tan(kPi / 6.0);
+    const Polyline point =
+        Polyline::fromPoints({Vec2(-half, 0.5), Vec2(half, 0.5), Vec2(0.0, 0.0)}, true);
+    bar.cutThread(point, Vec2(5.0, radius - 0.3), Vec2(-150.0, radius - 0.3), 0.5);
+    const DisplayMesh m = latheStockMesh(bar, chord, {}, {});
+    // The angles round of every point on the bar's outside, uncut.
+    std::vector<double> angles;
+    for (const auto& p : m.positions) {
+        const double x = p[0];
+        const double y = p[1];
+        if (std::abs(std::hypot(x, y) - radius) < 1e-4) {
+            angles.push_back(std::atan2(y, x));
+        }
+    }
+    std::sort(angles.begin(), angles.end());
+    std::size_t distinct = 0;
+    for (std::size_t k = 0; k < angles.size(); ++k) {
+        distinct += (k == 0 || angles[k] - angles[k - 1] > 1e-4) ? 1 : 0;
+    }
+    CHECK(distinct == static_cast<std::size_t>(revolvedSegments(radius, chord)));
+}

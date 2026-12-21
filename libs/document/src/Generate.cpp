@@ -70,9 +70,15 @@ Error userError(const std::string& message) {
 }
 
 /// The refusal of a toolpath with a feed move at a feed of 0 (ADR-0004): what the toolpath does
-/// at that feed ("cuts") and which feed of the cutting preset it is ("feed rate").
+/// at that feed ("cuts") and which feed of the cutting preset it is ("feed rate"). `own`: the 0
+/// is the operation's own value, not the preset's, so that is where to set it (#368).
 Error zeroFeedError(std::string_view does, std::string_view feed, const std::string& presetName,
-                    int toolNumber) {
+                    int toolNumber, bool own) {
+    if (own) {
+        return userError(fmt::format("the toolpath {} but the operation's own {} is 0: set it in "
+                                     "its speeds and feeds",
+                                     does, feed));
+    }
     return userError(fmt::format("the toolpath {} but the {} of the cutting preset '{}' of T{} is "
                                  "0: set it in the preset or in the operation's speeds and feeds",
                                  does, feed, presetName, toolNumber));
@@ -1725,6 +1731,51 @@ void checkOnSpindleAxis(std::string_view kind, const Vec3& axis, const Vec3& bas
     }
 }
 
+/// Refuses a setup that continues the stock of an earlier lathe setup `source` when its WCS Z is
+/// not that setup's (the spindle axis), the same way round or flipped, naming what is off: the
+/// axis, or the origin (#392).
+void checkCarriedAxis(const Setup& setup, const Setup& source) {
+    const Transform3 move = setup.wcs.toParent().inverse() * source.wcs.toParent();
+    const Vec3 axis = move.linear() * Vec3::UnitZ();
+    if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6) {
+        throw userError(fmt::format("the WCS Z axis must lie along the WCS Z axis of setup '{}', "
+                                    "whose stock this setup continues: both are the spindle axis",
+                                    source.name));
+    }
+    if ((move * Vec3::Zero()).head<2>().norm() > 1e-6) {
+        throw userError(fmt::format(
+            "the setup's WCS origin is off the spindle axis of setup '{}', whose stock this setup "
+            "continues: move it on to the axis with Origin from in the setup's properties",
+            source.name));
+    }
+}
+
+/// Refuses a live tool operation on a lathe when the setup's WCS is off the stock's axis, as
+/// turning is (checkOnSpindleAxis, latheGeometry): the post writes X as a diameter about the
+/// WCS Z, so a hole would be drilled at the wrong radius (#392). The same stocks are checked:
+/// a bar of typed size, and a stock continued from an earlier setup.
+void checkLiveOnSpindleAxis(const Document& doc, const Setup& setup) {
+    const Stock& st = setup.stock;
+    if (st.kind == StockKind::FromSetup) {
+        const std::vector<const Setup*> sources = stockSources(doc.project(), setup);
+        if (!sources.empty() && machineFor(doc.project(), *sources.back()).isLathe()) {
+            checkCarriedAxis(setup, *sources.back());
+        }
+        return;
+    }
+    const bool round = st.kind == StockKind::Cylinder || st.kind == StockKind::Tube;
+    if ((!round && st.kind != StockKind::Hex) || st.size != StockSize::Fixed) {
+        return;
+    }
+    const auto shape = doc.stockShape(setup.id);
+    if (!shape) {
+        return; // generating says what is wrong with the stock
+    }
+    const Transform3 toWcs = setup.wcs.toParent().inverse();
+    checkOnSpindleAxis(round ? "cylinder" : "hex", (toWcs.linear() * shape->axis).normalized(),
+                       toWcs * shape->base, true);
+}
+
 geom2d::Regions carriedLatheStock(const Document& doc, const Setup& setup,
                                   const geom2d::Regions& part, std::vector<std::string>& warnings,
                                   sim::LatheStock& cuts, CancelToken& cancel);
@@ -2130,14 +2181,10 @@ geom2d::Regions carriedLatheStock(const Document& doc, const Setup& setup,
     }
     const Setup& source = *sources.back();
     // The same spindle axis, the same way round or flipped: lathe plane to lathe plane.
+    checkCarriedAxis(setup, source);
     const Transform3 move = setup.wcs.toParent().inverse() * source.wcs.toParent();
     const Vec3 axis = move.linear() * Vec3::UnitZ();
     const Vec3 origin = move * Vec3::Zero();
-    if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6 || origin.head<2>().norm() > 1e-6) {
-        throw userError(fmt::format("the WCS Z axis must lie along the WCS Z axis of setup '{}', "
-                                    "whose stock this setup continues: both are the spindle axis",
-                                    source.name));
-    }
     const bool flipped = axis.z() < 0.0;
     const auto moved = [&](const geom2d::Polyline& line) {
         std::vector<Vec2> points = line.discretize(1e-3);
@@ -3435,6 +3482,10 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                               "choose a milling tool",
                               tool->number, tool->name));
     }
+    if (const machine::Machine* m = findMachineFor(project, setup);
+        m && m->isLathe() && liveDrive(op, tool)) {
+        checkLiveOnSpindleAxis(doc, owner); // the setup's WCS, not the tool's frame (radial tools)
+    }
     const tooling::CuttingPreset* preset = op.presetId ? tool->findPreset(*op.presetId) : nullptr;
     // Speeds and feeds come only from the operation's cutting preset: nothing is guessed.
     if (!preset) {
@@ -3450,17 +3501,41 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     const tooling::CuttingPreset effectivePreset = op.presetOverrides.appliedTo(*preset);
     preset = &effectivePreset;
     if (op.type == "bar_pull") {
+        // A 0 the operation set for itself, named as its own (#368).
+        if (op.presetOverrides.plungeFeed && *op.presetOverrides.plungeFeed <= 0.0) {
+            throw userError("the operation's own plunge feed is 0: it is the feed onto and off the "
+                            "bar; set it in its speeds and feeds");
+        }
+        if (op.presetOverrides.pullFeed && *op.presetOverrides.pullFeed <= 0.0) {
+            throw userError("the operation's own pull feed is 0: set it in its speeds and feeds");
+        }
         return barPullToolpath(doc, owner, setup, op, *tool, *preset, cancel, progress);
     }
-    // Turning reads the cutting speed only at constant surface speed (turningFeeds).
-    if (preset->surfaceSpeed <= 0.0 && op.type.rfind("turn_", 0) != 0) {
-        throw userError(fmt::format("the cutting speed of the cutting preset '{}' of T{} is 0: "
-                                    "set it in the preset or in the operation's speeds and feeds",
-                                    preset->name, tool->number));
+    // Turning reads the cutting speed only at constant surface speed (turningFeeds). A 0 the
+    // operation set for itself is named as its own (#368).
+    const bool turning = op.type.rfind("turn_", 0) == 0;
+    if (preset->surfaceSpeed <= 0.0 &&
+        (!turning || strategies::constantSurfaceSpeed(op.type, op.parameters))) {
+        if (op.presetOverrides.surfaceSpeed) {
+            throw userError("the operation's own cutting speed is 0: set it in its speeds and "
+                            "feeds");
+        }
+        if (!turning) {
+            throw userError(fmt::format("the cutting speed of the cutting preset '{}' of T{} is "
+                                        "0: set it in the preset or in the operation's speeds and "
+                                        "feeds",
+                                        preset->name, tool->number));
+        }
     }
     // Taps and threading inserts feed by the pitch; everything else needs a feed.
     const bool pitchFeed = tool->type == tooling::ToolType::Tap || op.type == "turn_thread";
     if (preset->feedPerTooth <= 0.0 && !pitchFeed) {
+        if (op.presetOverrides.feedPerTooth) {
+            throw userError(
+                fmt::format("the operation's own feed per {} is 0: set it in its "
+                            "speeds and feeds",
+                            tooling::isTurningTool(tool->type) ? "revolution" : "tooth"));
+        }
         throw userError(fmt::format("the cutting preset '{}' of T{} has no feed per {}",
                                     preset->name, tool->number,
                                     tooling::isTurningTool(tool->type) ? "revolution" : "tooth"));
@@ -3910,7 +3985,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             } catch (const strategies::ZeroLinkFeed&) {
                 // Its first link at depth, the rest not computed (#412): as the check below says.
                 throw zeroFeedError("links from one cut to the next at depth", "link feed",
-                                    preset->name, tool->number);
+                                    preset->name, tool->number,
+                                    op.presetOverrides.linkFeed.has_value());
             }
         } else if (op.type == "parallel3d") {
             strategies::ParallelParams pp =
@@ -4375,7 +4451,12 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                 : lead ? "lead feed"
                                 : link ? "link feed"
                                        : "feed rate",
-                                preset->name, tool->number);
+                                preset->name, tool->number,
+                                plunge ? op.presetOverrides.plungeFeed.has_value()
+                                : ramp ? op.presetOverrides.rampFeed.has_value()
+                                : lead ? op.presetOverrides.leadFeed.has_value()
+                                : link ? op.presetOverrides.linkFeed.has_value()
+                                       : op.presetOverrides.feedPerTooth.has_value());
         }
     }
     if (tp.spindleSpeed <= 0.0 && !tp.isTurning()) {

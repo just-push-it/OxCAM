@@ -294,6 +294,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // round, as the control does, not back through 180 degrees (#432)
 // 69: 3D flat area finishing refuses a tool without a flat bottom, where it gave an empty
 // toolpath with a warning (#464)
+// 70: a live tool operation on a lathe is refused while the setup's WCS is off the bar's axis;
+// a toolpath an earlier version saved there is made again, and refused (#494)
 // 72: a 2D pocket or plunge rough clears over a hole going down from its floor, which it kept out
 // of as an island (#475); a chamfer takes a width of 0, its flank on the picked edge (#477)
 inline constexpr int kToolpathRevision = 72;

@@ -101,10 +101,14 @@ DisplayMesh revolvedMesh(const geom2d::Regions& profile, double chordTolerance,
                          const Rgb& colour = kStockColour, double creaseAngle = 0.6);
 
 /// The same from the profile's loops as points (material on the left), leaving out the edges
-/// `skip` says to.
+/// `skip` says to. Every edge takes revolvedSegments(the loops' largest radius) round, from
+/// angle 0.
 DisplayMesh revolvedLoops(const std::vector<std::vector<Vec2>>& loops, double chordTolerance,
                           const ProfileColour& colour, double creaseAngle, double colourStep,
                           const std::function<bool(const Vec2&, const Vec2&)>& skip);
+
+/// How many segments round revolvedLoops takes for loops out to radius `rmax` [mm].
+int revolvedSegments(double rmax, double chordTolerance);
 
 class LatheStock;
 /// The colour of a cut's surface: a hole's or a thread's, by its index among them.
