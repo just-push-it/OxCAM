@@ -167,10 +167,17 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           notes=$(mktemp)
           {
-            # The "## <version>" section of CHANGELOG.md, without its heading.
+            # The "## <version>" section of CHANGELOG.md, without its heading. GitHub shows
+            # every newline of a release body as a line break, so the changelog's wrapped
+            # lines are joined: each bullet, heading and paragraph comes out on one line.
             awk -v v="$version" '
+              function flush() { if (buf != "") print buf; buf = "" }
               /^## / { if (inside) exit; t = $2; sub(/^v/, "", t); inside = (t == v); next }
-              inside { print }
+              !inside { next }
+              /^[[:space:]]*$/ { flush(); print ""; next }
+              /^(#|- )/ { flush(); buf = $0; next }
+              { line = $0; sub(/^[[:space:]]+/, "", line); buf = (buf == "" ? line : buf " " line) }
+              END { flush() }
             ' source/CHANGELOG.md
             echo
             echo '---'
