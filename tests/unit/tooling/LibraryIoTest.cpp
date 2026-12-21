@@ -771,9 +771,9 @@ TEST_CASE("corner chamfer, edge angle and body height in the file", "[tooling][l
     lib.tools.push_back(makeFlatEndMill(1, 10.0, 20.0, 60.0));
     lib.tools.push_back(makeFlatEndMill(2, 10.0, 20.0, 60.0));
     lib.tools.back().mill.cornerChamfer = 0.5;
-    lib.tools.push_back(makeDefaultTool(ToolType::FaceMill, 3, 10.0));
-    lib.tools.push_back(makeDefaultTool(ToolType::Dovetail, 4, 10.0));
-    lib.tools.push_back(makeDefaultTool(ToolType::FaceMill, 5, 10.0));
+    lib.tools.push_back(makeDefaultTool(ToolType::FaceMill, 3));
+    lib.tools.push_back(makeDefaultTool(ToolType::Dovetail, 4));
+    lib.tools.push_back(makeDefaultTool(ToolType::FaceMill, 5));
     lib.tools.back().mill.taperAngle = 0.0; // a square shoulder
     lib.tools.back().mill.bodyLength = 0.0;
     REQUIRE(lib.validate().empty());

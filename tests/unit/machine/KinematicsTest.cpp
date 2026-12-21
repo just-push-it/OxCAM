@@ -10,7 +10,10 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <random>
+#include <utility>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::machine;
@@ -378,12 +381,12 @@ TEST_CASE("polar interpolation checks the C the control turns, feeds and arcs to
         tp.live = true;
         tp.liveAxes = toolpath::LiveAxes::Polar;
         tp.start = Vec3(0.0199, 0, 5);
-        toolpath::Move circle;
-        circle.kind = kind;
-        circle.end = tp.start;
-        circle.center = Vec3(0.0099, 0, 5);
-        circle.feedRate = 10.0;
-        tp.moves.push_back(circle);
+        toolpath::Move arc;
+        arc.kind = kind;
+        arc.end = tp.start;
+        arc.center = Vec3(0.0099, 0, 5);
+        arc.feedRate = 10.0;
+        tp.moves.push_back(arc);
         return tp;
     };
     const toolpath::Toolpath ccw = around(toolpath::MoveKind::ArcCCW);
@@ -808,4 +811,107 @@ TEST_CASE("positional solve in an operation's own frame", "[machine][kinematics]
         const Machine ac = testMachine(Kinematics::Mill5TableAC);
         CHECK_FALSE(solveIndexed(ac, tp, frame, IndexAngles{}, {}, {}).ok());
     }
+}
+
+TEST_CASE("a rapid that turns C and changes radius keeps within tolerance of its spiral (#388)",
+          "[machine][kinematics][live]") {
+    // From radius 1 at C 0 to radius 100 at C 10 degrees, along Z: the machine turns C and moves
+    // X together, a spiral in the part. Sized from the radius alone, the first piece was 0.088
+    // mm off it.
+    const double tolerance = 0.01;
+    const double z = 5.0;
+    const Vec3 from(1.0, 0.0, z);
+    const Vec3 to(100.0 * std::cos(degToRad(10.0)), 100.0 * std::sin(degToRad(10.0)), z);
+    const auto spiral = [&](double t) {
+        const double r = 1.0 + 99.0 * t;
+        const double c = degToRad(10.0) * t;
+        return Vec3(r * std::cos(c), r * std::sin(c), z);
+    };
+    // The furthest a point of the spiral is from the path's pieces, from `from` to `to`.
+    const auto furthest = [&](const toolpath::Toolpath& out) {
+        std::vector<Vec3> points{from};
+        for (const toolpath::Move& m : out.moves) {
+            if (m.kind == toolpath::MoveKind::Rapid) {
+                points.push_back(m.end);
+            }
+        }
+        REQUIRE(points.back().isApprox(to, 1e-9));
+        double most = 0.0;
+        for (int i = 0; i <= 2000; ++i) {
+            const Vec3 p = spiral(i / 2000.0);
+            double nearest = std::numeric_limits<double>::infinity();
+            for (std::size_t k = 1; k < points.size(); ++k) {
+                const Vec3 d = points[k] - points[k - 1];
+                const double t = std::clamp((p - points[k - 1]).dot(d) / d.squaredNorm(), 0.0, 1.0);
+                nearest = std::min(nearest, (p - (points[k - 1] + t * d)).norm());
+            }
+            most = std::max(most, nearest);
+        }
+        return most;
+    };
+    toolpath::Toolpath tp;
+    tp.live = true;
+    tp.start = from;
+    toolpath::Move m;
+    m.kind = toolpath::MoveKind::Rapid;
+    m.feedClass = toolpath::FeedClass::Rapid;
+    m.axis = Vec3::UnitZ();
+    SECTION("a rapid") {
+        m.end = to;
+        tp.moves.push_back(m);
+        CHECK(furthest(followC(tp, tolerance)) <= tolerance + 1e-9);
+    }
+    SECTION("a canned cycle's way to its hole") {
+        toolpath::DrillCycle cycle;
+        cycle.topZ = 0.0;
+        cycle.bottomZ = -10.0;
+        cycle.retractZ = z;
+        tp.cycles.push_back(cycle);
+        m.kind = toolpath::MoveKind::Cycle;
+        m.feedClass = toolpath::FeedClass::Cut;
+        m.cycle = 0;
+        m.end = Vec3(to.x(), to.y(), cycle.bottomZ);
+        tp.moves.push_back(m);
+        CHECK(furthest(followC(tp, tolerance)) <= tolerance + 1e-9);
+    }
+}
+
+TEST_CASE("a link across C 0 turns the part the short way, as the control does (#432)",
+          "[machine][kinematics][live]") {
+    // Two face holes at radius 20, one at C 350 and one at C 10 degrees. The program has C350
+    // and C10, which the control turns 20 degrees through 0, not 340 back through 180.
+    const double z = 5.0;
+    const auto at = [&](double degrees) {
+        return Vec3(20.0 * std::cos(degToRad(degrees)), 20.0 * std::sin(degToRad(degrees)), z);
+    };
+    const std::pair<double, double> ends = GENERATE(std::pair{350.0, 10.0}, std::pair{10.0, 350.0});
+    const double fromC = ends.first;
+    const double toC = ends.second;
+    CAPTURE(fromC, toC);
+    toolpath::Toolpath tp;
+    tp.live = true;
+    tp.start = at(fromC);
+    toolpath::Move m;
+    m.kind = toolpath::MoveKind::Rapid;
+    m.feedClass = toolpath::FeedClass::Rapid;
+    m.axis = Vec3::UnitZ();
+    m.end = at(toC);
+    tp.moves.push_back(m);
+    const toolpath::Toolpath followed = followC(tp, 0.01);
+    REQUIRE(followed.moves.size() > 1);
+    REQUIRE(followed.moves.back().end.isApprox(at(toC), 1e-9));
+    // Every point of the link lies on the 20 degrees between the holes, through C 0.
+    for (const toolpath::Move& piece : followed.moves) {
+        const double c = radToDeg(std::atan2(piece.end.y(), piece.end.x()));
+        CHECK(std::abs(c) <= 10.0 + 1e-9);
+        CHECK_THAT(piece.end.head<2>().norm(), WithinAbs(20.0, 0.01));
+    }
+    // The machine makes the link one rapid to the second hole's C.
+    const SolveResult solved =
+        solve(genericLatheLive(), followed, Transform3::Identity(), SolveOptions{});
+    CHECK(solved.errors.empty());
+    REQUIRE(solved.rotary);
+    REQUIRE(solved.path.moves.size() == 1);
+    CHECK_THAT(radToDeg(solved.rotary->start.c), WithinAbs(fromC, 1e-9));
+    CHECK_THAT(radToDeg(solved.rotary->angles.back().c), WithinAbs(toC, 1e-9));
 }

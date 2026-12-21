@@ -318,6 +318,7 @@ std::string body(const SetupSimulation& s) {
         for (const Vec2& p : op.holeProfile) {
             w.vec2(p);
         }
+        writeRegions(w, op.threadOverrun);
         w.u64(op.toolParts.size());
         for (const tooling::TurningToolPart& part : op.toolParts) {
             writePolyline(w, part.outline);
@@ -339,6 +340,7 @@ std::string body(const SetupSimulation& s) {
         w.u32(static_cast<std::uint32_t>(c.nu));
         w.u32(static_cast<std::uint32_t>(c.nv));
         w.f64(c.tolerance);
+        w.f64(c.ignoredBelow);
         w.array(c.excess);
         w.array(c.gouge);
         w.array(c.gougeLo);
@@ -362,6 +364,8 @@ std::string body(const SetupSimulation& s) {
         writeLists(w, p.part);
         writeLists(w, p.eroded);
         writeLists(w, p.dilated);
+        w.f64(p.ignoredBelow);
+        w.boolean(p.surface != nullptr); // made again from the part's mesh
     }
     writeStrings(w, s.warnings);
     w.boolean(s.latheInitial != nullptr);
@@ -501,6 +505,7 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
         for (Vec2& p : op.holeProfile) {
             p = r.vec2();
         }
+        op.threadOverrun = readRegions(r);
         op.toolParts.resize(r.count(25));
         for (tooling::TurningToolPart& part : op.toolParts) {
             part.outline = readPolyline(r);
@@ -521,6 +526,7 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
         c.nu = static_cast<int>(r.u32());
         c.nv = static_cast<int>(r.u32());
         c.tolerance = r.f64();
+        c.ignoredBelow = r.f64();
         c.excess = r.array<float>();
         c.gouge = r.array<float>();
         c.gougeLo = r.array<float>();
@@ -544,6 +550,10 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
         p->part = readLists(r);
         p->eroded = readLists(r);
         p->dilated = readLists(r);
+        p->ignoredBelow = r.f64();
+        if (r.boolean() && !s.part.isEmpty()) {
+            p->surface = std::make_shared<const geom3d::TriangleBvh>(s.part);
+        }
         s.partReference = std::move(p);
     }
     s.warnings = readStrings(r);
@@ -560,7 +570,9 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
                                            return op.latheAfter && op.latheAfter->hasCuts();
                                        });
         if (holes && !s.part.isEmpty()) {
-            s.partBvh = std::make_shared<const geom3d::TriangleBvh>(s.part);
+            s.partBvh = s.partReference && s.partReference->surface
+                            ? s.partReference->surface
+                            : std::make_shared<const geom3d::TriangleBvh>(s.part);
         }
         if (!s.part.isEmpty()) {
             s.partProfile = sim::ProfileDistance::section(s.part);

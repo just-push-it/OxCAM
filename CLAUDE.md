@@ -16,6 +16,14 @@ and fix every failure before `git push` or opening a pull request. Never push to
 If a tool is missing locally, say so and get it (or run the checks on the Debian VM) rather
 than skip the check.
 
+## Issues and PRs in plain words
+
+Run the humanizer skill on every issue, pull request description and review reply before you
+post it. Open with what the user will see change, in a machinist's words ("rest roughing no
+longer recuts the corners the bigger tool already cleared, because it now allows for the tool's
+corner radius"), then how. Internal names (bands, slack, `kShankTouch`) come after that, if at
+all.
+
 ## Reply on review comments you address
 
 When you fix a review comment on a pull request (CodeRabbit or a person), reply on that
@@ -92,6 +100,26 @@ Put on screen only the fields, labels and messages the issue or the maintainer a
 the side of too little text, never "this might be helpful": no extra captions, hints, notes next
 to a field ("at Ø…"), explanatory tooltips or intro lines. If you think some text would help,
 ask in the PR rather than add it.
+
+## Sensible defaults, and the user's settings win (ADR-0013)
+
+OxCAM does not protect users from their own settings. Read
+[docs/adr/0013-explicit-settings-win.md](docs/adr/0013-explicit-settings-win.md) before you
+change what an operation does.
+
+- **A setting the user made is used as set.** Never cap, clamp, trim or replace it with a
+  built-in limit because the result might be unsafe or "wrong" (a drill with Depth "Full
+  diameter" goes past a floor; a Z range the user limited is cut in full).
+- **Defaults are the common, reasonable case.** Once the user changes one, stop second-guessing.
+- **No quiet overrides.** When settings conflict, the more specific one wins, or say so clearly.
+- **A setting doing its job is not an override.** With Avoid / trim on, what the tool can't
+  reach is left out without a warning: that is what the user asked for. If nothing at all is
+  left to cut, generation refuses with a message.
+- **A built-in choice the user would reasonably want is a visible parameter**, defaulting to
+  the expected behaviour.
+- Refusing to generate with a clear message is fine when the output cannot work. Real bugs
+  (gouges, collisions) are still fixed.
+- When unsure whether something honours a setting or overrides it, ask the maintainer.
 
 ## The output is exactly what the user sees (ADR-0004)
 

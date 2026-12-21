@@ -53,7 +53,10 @@ Y, as in the table below. Without it the hole is refused, naming the machine and
 A machine with Y still reaches face holes by C: there is no second way to choose.
 
 **Machine positions (`solveLiveLathe`).** The toolpath stays in the WCS, Cartesian, so the simulation can draw the tool
-where it is and with its real axis. Solving turns each point into X, Y, Z and C, and cycles into plain moves.
+where it is and with its real axis. Solving turns each point into X, Y, Z and C, and cycles into plain moves. From one
+position to the next C turns the shorter way round, as the control turns the spindle to a C word between 0 and 360:
+C350 to C10 is 20 degrees through 0. A rapid that turns C goes round the part that way in the toolpath and the
+simulation (#388, #432).
 
 **The program.** `NcOp::LiveTool` (NC program version 3): on, the post writes feed per minute, the C axis on and the
 tool on; off, the reverse. Holes are plain G0/G1 moves, as canned drilling cycles differ between controls (G83 and G87
@@ -82,10 +85,22 @@ the fixtures as on a mill (with the part standing still).
   sum and draws red. A hole the part has as well reads nothing, so no false gouge.
 - A part hollower than its revolved profile that the cuts have not taken yet (a hole the model has, not drilled yet) is
   **excess, in the total only**: nothing says where it lies.
+- Once a live tool mills, the comparison is on the dexels, whose Z rays run along the spindle. The **deepest gouge** and
+  the **thickest stock left** are then how far the missing and the extra material reach from the part's mesh
+  (`PartReference::surface`), as the lathe-plane comparison measures them from the profile, not their lengths along the
+  rays: a flat milled along the bar counted its length (#431). A point's distance from the part changes no faster than
+  the point moves, so between two points of a run `da` and `db` from it none is further than `(da + db + length) / 2`.
+  Each run is measured at its ends (`TriangleBvh::distance`, nearest boxes first), then halved while that bound says a
+  point in it could be further than the farthest found so far, down to a ray spacing; the longest runs go first. The
+  figure is right to within half a ray spacing wherever the run is, however much else differs: a narrow hole through a
+  240 mm block beside a 30 mm deep gouge everywhere else still reads its depth halfway through. The 65 mm bar of
+  `adapter_full.ocam` uncut against its part (150,000 mm³ of stock) takes 175 to 185 ms on a 6-core test VM, against
+  1 ms along the rays; the finished part takes 4 ms. The per-ray figures (colours, rest material) stay lengths along the
+  rays. Mills keep the lengths along Z for now.
 
 **The part.** A section through the axis would show a cross hole as a gap, and turning would leave one. So a part that is
-not the same all round (`turnsAboutZ`, a look at its faces) turns to the union of nine sections around the axis
-(`axialEnvelope`), which also serves the display's comparison. A round part is the one section it always was, and the
+not the same all round (`turnsAboutZ`, a look at its faces) turns to its silhouette about the axis (`axialEnvelope`,
+DL-0128; it was the union of nine sections around the axis until #386), which also serves the display's comparison. A round part is the one section it always was, and the
 look at its faces costs it no measurable time (DL-0061, Measurements): it moves the shape by a location, with no copy.
 
 ## Sources

@@ -81,6 +81,36 @@ reaches C. A level exactly on the allowance is kept by testing just off the boun
 front of the part's front face is left to facing. Levels with no material between them and the
 previous level are skipped.
 
+**Against the stock that is there (#385, #393, #394).** Finishing and grooving get the stock the
+earlier operations left (`turnWorksOnStockLeft`), as a Z range already did; roughing keeps the
+setup's stock with the earlier holes.
+
+- *Exits.* An outside pass that ends at programmed point e looks at the stock behind it, over the
+  insert's reach behind its programmed point up to e (`stockBehind`). Where that stock stands
+  above e (the bar left for the part-off, or the stub in front of the chuck), the lead-out feeds
+  radially up its face to its radius plus the clearance, and the rapid starts there. Radially is
+  the only way that is clear of both sides: the profile in front descends no steeper than the
+  trailing edge, so moving up only opens the gap, and moving towards +Z could meet a collar.
+  Finish and roughing's profile pass do this. A finished bore leaves along Z at the smallest of
+  the lead-out's radius and the narrowest bore (part and stock) between the end and the front,
+  less the clearance.
+- *Trimming to the stock.* `trimmedToStock` keeps the last segment that comes within the nose of
+  stock to cut, and now cuts that segment where it leaves that reach (bisection along it), so a
+  pass does not run down a hole drilled past the bore it finishes.
+- *What roughing cannot reach.* The region a nose can sweep is the open side of the profile
+  pass's nose-centre path (with the trailing and leading edge limits), grown by the nose radius
+  (`noseReach`). Roughing's material less that region is what it leaves. Each piece that holds a
+  disc wider than the depth of cut is reported, with its Z range and the widest such disc
+  (bisection on inward offsets). Nose fillets and a 95° holder's leading-edge wedge on an
+  ordinary shoulder stay below that.
+- *Finishing that roughs.* The stock finishing's pass sweeps (stock left less the part grown by
+  the allowance, within the pass's Z range, intersected with its `noseReach`) is reported where
+  it holds a disc wider than 1 mm. An allowance of 0.3 mm and the corners a roughing nose leaves
+  (about 0.6 to 0.8 mm across) stay below it.
+- *Grooving.* Each plunge starts at the clearance above the highest stock under the insert's
+  width; the tool moves between a groove's plunges at the clearance above the highest stock
+  over the groove, and between grooves at the bar's radius as before.
+
 **Feeds.** Turning feeds come only from the insert's cutting preset: its surface speed, and its
 feed per tooth read as feed per revolution. There are no built-in defaults. An operation without a
 preset, or whose preset lacks the speed or (except for threading, which feeds by the pitch) the

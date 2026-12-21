@@ -9,6 +9,8 @@
 #include <ocam/foundation/DataDirectory.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
+#include <ocam/machine/Kinematics.hpp>
+#include <ocam/machine/Machine.hpp>
 #include <ocam/post/Engine.hpp>
 #include <ocam/post/Post.hpp>
 #include <ocam/post/PostFolder.hpp>
@@ -21,6 +23,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <random>
 #include <string>
 
@@ -178,6 +181,46 @@ export default class {}
 )js",
                                      "bad.js", cancel),
                     Error);
+}
+
+TEST_CASE("a dialect's rotary letters by kinematics (#398)", "[post][dialect][verify]") {
+    // MASSO writes a trunnion's C as the letter the machine does not use.
+    const BackplotDialect masso = *builtinPost("masso-g3-mill").manifest().verify;
+    CHECK(masso.axes.at("mill5_table_ac") == std::map<char, char>{{'B', 'C'}});
+    CHECK(masso.axes.at("mill5_table_bc") == std::map<char, char>{{'A', 'C'}});
+    CHECK(backplotDialectFromJson(toJson(masso), "round trip") == masso);
+    CHECK(builtinPost("fanuc-generic-mill").manifest().verify->axes.empty());
+
+    // Read so only on a machine of that kinematics.
+    BackplotOptions options;
+    options.dialect = masso;
+    const std::string program = "G90 G94\nG0 A90 B90\nG1 X0 Y0 Z0 F100\n";
+    machine::Machine bc = machine::genericMill5TableAC();
+    bc.kinematics = machine::Kinematics::Mill5TableBC;
+    for (const machine::Machine* m :
+         {&machine::genericMill5TableAC(), static_cast<const machine::Machine*>(&bc)}) {
+        options.machine = m;
+        const Vec3 axis = backplot(program, options).path.moves.back().axis;
+        machine::IndexAngles as;
+        as.a = degToRad(m == &bc ? 0.0 : 90.0);
+        as.b = degToRad(m == &bc ? 90.0 : 0.0);
+        as.c = degToRad(90.0);
+        CHECK((axis - machine::toolAxis(*m, as)).norm() < 1e-12);
+    }
+    // Another machine reads the letters as they are.
+    options.machine = &machine::genericMill5HeadTableBC();
+    machine::IndexAngles ab;
+    ab.a = ab.b = degToRad(90.0);
+    CHECK((backplot(program, options).path.moves.back().axis -
+           machine::toolAxis(machine::genericMill5HeadTableBC(), ab))
+              .norm() < 1e-12);
+
+    CHECK_THROWS_WITH(
+        backplotDialectFromJson(parseJson(R"({"axes": {"mill6": {"B": "C"}}})", "test"), "p.js"),
+        ContainsSubstring("not a machine's kinematics"));
+    CHECK_THROWS_WITH(backplotDialectFromJson(
+                          parseJson(R"({"axes": {"mill5_table_ac": {"B": "X"}}})", "test"), "p.js"),
+                      ContainsSubstring("a rotary word A, B or C"));
 }
 
 TEST_CASE("a dialect's rules: words anywhere in the block, codes in range, polar radius",

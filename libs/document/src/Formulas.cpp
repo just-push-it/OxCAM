@@ -13,6 +13,7 @@
 #include <ocam/foundation/Formula.hpp>
 #include <ocam/machine/Machine.hpp>
 #include <ocam/strategies/Common.hpp>
+#include <ocam/strategies/Strategies.hpp>
 
 #include <fmt/format.h>
 
@@ -353,6 +354,23 @@ std::optional<double> parameterValue(const Context& c, const Operation& op,
             // a tool without that size: the plain default, as the editor shows it
         }
     }
+    // 3D roughing's Load limit and Largest engagement show the width cut and its angle (#440).
+    if (op.type == "zlevel_rough" && c.tool &&
+        (def.key == "load_limit" || def.key == "max_engagement")) {
+        const std::optional<tooling::CuttingPreset> effective =
+            c.preset ? std::optional(op.presetOverrides.appliedTo(*c.preset)) : std::nullopt;
+        try {
+            const double width = strategies::effectiveLoadLimit(op.parameters, *c.tool,
+                                                                effective ? &*effective : nullptr);
+            if (width > 0.0) {
+                stored = def.key == "load_limit"
+                             ? width
+                             : radToDeg(strategies::engagementOf(width, *c.tool));
+            }
+        } catch (const Error&) {
+            // a value out of range: as stored
+        }
+    }
     return stored / parameterScale(q, unit);
 }
 
@@ -586,6 +604,12 @@ public:
                    !findField(f.first);
         });
         for (const auto& [key, text] : op_.formulas) {
+            if (isOverride(key) && !context_.preset) {
+                // Waits for a tool and its preset (#408): the operation's own problem is the
+                // missing tool or preset, which generation names. Kept, and evaluated once
+                // there is a preset to override.
+                continue;
+            }
             if (!findField(key)) {
                 problems_.push_back(
                     {key, key, text, fmt::format("the operation has no field '{}'", key), 0});

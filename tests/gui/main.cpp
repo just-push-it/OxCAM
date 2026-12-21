@@ -8,6 +8,8 @@
 //   --smoke-test <file>             open the file, render, and exit (0 on success)
 //   --screenshot <png>              with --smoke-test: save the 3D view
 //   --screenshot-window <png>       with --smoke-test: save the whole window (docks included)
+//   --screenshot-open-notes <png>   with --smoke-test: save the "Check these operations" box the
+//                                   file opened with (fails without one)
 //   --screenshot-tools <png> <lib>  save the tool library dialog showing <lib>, then exit
 //   --screenshot-sim <png>          with --smoke-test: simulate the first setup, save the 3D view
 //   --sim-last-setup                with --screenshot-sim: simulate the last setup instead
@@ -271,6 +273,10 @@
 //                                   ways at the diameter shown and posted as G97 S; threading
 //                                   the same without the choice; no other operation shows them
 //                                   (#266, #291, TurningSpindleCheck)
+//   --load-limit-test               with --smoke-test of a project with 3D roughing: Load limit
+//                                   and Largest engagement show the preset's radial depth while
+//                                   unset and follow each other when typed, the width saved; no
+//                                   Radial depth on its Cutting tab (#440, LoadLimitCheck)
 //   --project-variables-test <dir>  with --smoke-test of the sample project: Enter on a formula
 //                                   with an unknown variable asks for it (Submit, Cancel, one at
 //                                   a time, nothing on leaving the field), and the project's
@@ -412,6 +418,10 @@
 //                                   the operation's own (Reset to preset clears it), and a
 //                                   coolant the machine lacks is shown with the refusal (exit 19
 //                                   when not, DL-0116)
+//   --check-box-text-test           with --select-operation of a drilling operation: the text
+//                                   beside the Geometry tab's same-size box follows the box's
+//                                   enabled state, ticks it when clicked, and is destroyed with
+//                                   it when another operation is selected (exit 21 when not)
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
 //   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
@@ -456,6 +466,7 @@
 #include "LatheFittingsDialog.hpp"
 #include "LibrariesMenuCheck.hpp"
 #include "LibraryHolderCheck.hpp"
+#include "LoadLimitCheck.hpp"
 #include "MachineLibrary.hpp"
 #include "MachineLibraryDialog.hpp"
 #include "MachinePartsImportDialog.hpp"
@@ -2007,6 +2018,64 @@ int coolantTest(ocam::gui::MainWindow& window) {
     }
     std::fflush(stdout);
     return failures == 0 ? 0 : 19;
+}
+
+/// The drilling operation selected (--select-operation): on its Geometry tab, "Select all holes
+/// of the same size" is a box with its text beside it in a label that wraps. The label follows
+/// the box's enabled state, a click on it ticks the box, and the page goes away (another
+/// operation selected) with the box destroyed before its label: the label watches the box's
+/// events while the box is destroyed (a sanitizer build checks that). 0 when so, 21 when not.
+int checkBoxTextTest(ocam::gui::MainWindow& window) {
+    int failures = 0;
+    auto fail = [&](const char* what) {
+        std::fprintf(stderr, "%s\n", what);
+        ++failures;
+    };
+    showOperationTab(window, QStringLiteral("geometry"));
+    auto* box = window.findChild<QCheckBox*>(QStringLiteral("geometrySameSizeHoles"));
+    QLabel* text = nullptr;
+    if (box && box->parentWidget()) {
+        for (auto* label : box->parentWidget()->findChildren<QLabel*>()) {
+            if (!box->accessibleName().isEmpty() && label->text() == box->accessibleName()) {
+                text = label;
+            }
+        }
+    }
+    if (!box || !text) {
+        std::fprintf(stderr, "no same-size box with its text beside it\n");
+        return 21;
+    }
+    box->setEnabled(false);
+    if (text->isEnabled()) {
+        fail("the text stays enabled with the box disabled");
+    }
+    box->setEnabled(true);
+    if (!text->isEnabled()) {
+        fail("the text stays disabled with the box enabled");
+    }
+    const bool was = box->isChecked();
+    const QPointF at = QRectF(text->rect()).center();
+    const QPointF global = text->mapToGlobal(at);
+    QMouseEvent press(QEvent::MouseButtonPress, at, global, Qt::LeftButton, Qt::LeftButton,
+                      Qt::NoModifier);
+    QApplication::sendEvent(text, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, at, global, Qt::LeftButton, Qt::NoButton,
+                        Qt::NoModifier);
+    QApplication::sendEvent(text, &release);
+    if (box->isChecked() == was) {
+        fail("a click on the text does not tick the box");
+    }
+    box->setChecked(was);
+    const QPointer<QCheckBox> boxGone(box);
+    const QPointer<QLabel> textGone(text);
+    MainWindowProbe(window).selectOperation(1);
+    QApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    if (boxGone || textGone) {
+        fail("the page's box and text are still there after another operation is selected");
+    }
+    std::fflush(stdout);
+    return failures == 0 ? 0 : 21;
 }
 
 /// The tapping operation selected (--select-operation): its Cutting tab's Feed row shows the
@@ -7260,6 +7329,12 @@ int main(int argc, char** argv) {
     parser.addOption(smokeTest);
     parser.addOption(screenshot);
     parser.addOption(screenshotWindow);
+    const QCommandLineOption screenshotOpenNotes(
+        QStringLiteral("screenshot-open-notes"),
+        QStringLiteral("With --smoke-test, save the \"Check these operations\" box the file "
+                       "opened with to <file>; fail without one."),
+        QStringLiteral("file"));
+    parser.addOption(screenshotOpenNotes);
     const QCommandLineOption screenshotPost(
         QStringLiteral("screenshot-post"),
         QStringLiteral(
@@ -7614,6 +7689,13 @@ int main(int argc, char** argv) {
                        "operation's Type list); <field>=<item> for an item of a list, by value."),
         QStringLiteral("field[=item]"));
     parser.addOption(tooltipOf);
+    const QCommandLineOption checkBoxText(
+        QStringLiteral("check-box-text-test"),
+        QStringLiteral("With --select-operation of a drilling operation, exit 0 when the text "
+                       "beside its Geometry tab's same-size box follows the box's enabled state, "
+                       "ticks the box when clicked, and goes away with the box when another "
+                       "operation is selected; 21 otherwise."));
+    parser.addOption(checkBoxText);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
         QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list (or "
@@ -7852,6 +7934,12 @@ int main(int argc, char** argv) {
                        "Spindle speed linked to the cutting speed it gives, under the cutting "
                        "speed; no other operation shows them (#266, #291)."));
     parser.addOption(turningSpindleTestOption);
+    const QCommandLineOption loadLimitTestOption(
+        QStringLiteral("load-limit-test"),
+        QStringLiteral("With --smoke-test of a project with 3D roughing: Load limit and Largest "
+                       "engagement follow each other, the preset's radial depth while unset; no "
+                       "Radial depth on the Cutting tab (#440)."));
+    parser.addOption(loadLimitTestOption);
     const QCommandLineOption projectVariablesTestOption(
         QStringLiteral("project-variables-test"),
         QStringLiteral("With --smoke-test of the sample project: Enter on a formula with an "
@@ -8077,7 +8165,8 @@ int main(int argc, char** argv) {
         QStringLiteral("workholding-jaws-test"),
         QStringLiteral("With --workholding-folder <dir> holding chuck.ocamhold's copy: write a "
                        "chuck with a jaw mount and a jaw set there, read them in the library's "
-                       "Jaws section, change it, and save the dialog to <file>."),
+                       "Jaws section, change it, switch its role back and forth, and save the "
+                       "dialog to <file>."),
         QStringLiteral("file"));
     parser.addOption(workholdingJawsTest);
     const QCommandLineOption wcsPickTest(
@@ -9056,8 +9145,37 @@ int main(int argc, char** argv) {
                 std::printf("%s: %s\n", what, ok ? "ok" : "WRONG");
                 failed += ok ? 0 : 1;
             };
+            // The seat field moves between the chuck's rows and the jaw set's: each holds at most
+            // one "Jaw seat" label, in its layout, the field is in one of them, and no label is
+            // left over outside a layout (a form row taken out leaked, its label kept).
+            auto* seat = dialog.findChild<QComboBox*>(QStringLiteral("workholdingJawSeat"));
+            const auto seatLabelsOk = [&] {
+                std::map<QWidget*, int> perContainer;
+                bool stray = false;
+                for (QLabel* label : dialog.findChildren<QLabel*>()) {
+                    if (label->text() != QStringLiteral("Jaw seat")) {
+                        continue;
+                    }
+                    QWidget* container = label->parentWidget();
+                    if (container && container->layout() &&
+                        container->layout()->indexOf(label) >= 0) {
+                        ++perContainer[container];
+                    } else {
+                        stray = true;
+                    }
+                }
+                const bool once = std::all_of(perContainer.begin(), perContainer.end(),
+                                              [](const auto& c) { return c.second == 1; });
+                bool seated = false;
+                for (QWidget* w = seat; w && !seated; w = w->parentWidget()) {
+                    seated = perContainer.count(w) == 1;
+                }
+                return !stray && once && seated;
+            };
+            check("jaw seat labels in place for the first template", seatLabelsOk());
             dialog.selectTemplate(hard.id);
             QApplication::processEvents();
+            check("jaw seat labels in place for a jaw set", seatLabelsOk());
             check("jaw set read and given back",
                   dialog.editedPackage().workholding.jawSet == hard.jawSet);
             // Its two options: the second shown, then a third added from it.
@@ -9097,6 +9215,7 @@ int main(int argc, char** argv) {
             QApplication::processEvents();
             const doc::WorkholdingTemplate edited = dialog.editedPackage().workholding;
             check("jaw mount read and given back", edited.jawMount == chuck.workholding.jawMount);
+            check("jaw seat labels in place for a chuck again", seatLabelsOk());
             bool tops = edited.parts.size() == chuck.workholding.parts.size();
             for (std::size_t i = 0; tops && i < edited.parts.size(); ++i) {
                 tops = edited.parts[i].topJaw == chuck.workholding.parts[i].topJaw;
@@ -9107,6 +9226,27 @@ int main(int argc, char** argv) {
                 list->item(1)->setCheckState(Qt::Unchecked);
             }
             check("a top jaw unticked", !dialog.editedPackage().workholding.parts[1].topJaw);
+            // The role switched by hand, chuck to jaw set and back, a few times.
+            if (auto* role = dialog.findChild<QComboBox*>(QStringLiteral("workholdingJawRole"))) {
+                for (int i = 0; i < 3; ++i) {
+                    role->setCurrentIndex(2);
+                    QApplication::processEvents();
+                    role->setCurrentIndex(1);
+                    QApplication::processEvents();
+                }
+                check("jaw seat labels in place after switching the role",
+                      role->currentIndex() == 1 && seatLabelsOk());
+                // The Jaws section in the saved picture.
+                for (QWidget* w = role; w; w = w->parentWidget()) {
+                    if (auto* area = qobject_cast<QScrollArea*>(w)) {
+                        area->verticalScrollBar()->setValue(
+                            role->mapTo(area->widget(), QPoint(0, 0)).y() - 60);
+                        break;
+                    }
+                }
+            } else {
+                check("role field found", false);
+            }
             std::fflush(stdout);
             QTimer::singleShot(500, &app, [&] {
                 const bool saved = WorkholdingLibraryDialogProbe(dialog).snapshot().save(
@@ -9782,6 +9922,21 @@ int main(int argc, char** argv) {
                 QApplication::exit(3);
                 return;
             }
+            if (parser.isSet(screenshotOpenNotes)) {
+                auto* notes = window.findChild<QMessageBox*>(QStringLiteral("openNotes"));
+                if (!notes) {
+                    std::fprintf(stderr, "no open notes box\n");
+                    QApplication::exit(12);
+                    return;
+                }
+                QApplication::processEvents();
+                if (!notes->grab().save(parser.value(screenshotOpenNotes))) {
+                    std::fprintf(stderr, "could not save the open notes box to %s\n",
+                                 qPrintable(parser.value(screenshotOpenNotes)));
+                    QApplication::exit(12);
+                    return;
+                }
+            }
             // Wait for background toolpath generation, let the window paint, then capture.
             auto* poll = new QTimer(&app);
             QObject::connect(poll, &QTimer::timeout, &app, [&, poll] {
@@ -10284,9 +10439,9 @@ int main(int argc, char** argv) {
                         }
                         if (field && fi.size() > 1) {
                             auto* combo = qobject_cast<QComboBox*>(field);
-                            const int at = combo ? combo->findData(fi.value(1)) : -1;
-                            text = at < 0 ? QString()
-                                          : combo->itemData(at, Qt::ToolTipRole).toString();
+                            const int row = combo ? combo->findData(fi.value(1)) : -1;
+                            text = row < 0 ? QString()
+                                           : combo->itemData(row, Qt::ToolTipRole).toString();
                         }
                         if (text.isEmpty()) {
                             std::fprintf(stderr, "no tooltip of %s\n",
@@ -10457,6 +10612,10 @@ int main(int argc, char** argv) {
                     QApplication::exit(coolantTest(window));
                     return;
                 }
+                if (parser.isSet(checkBoxText)) {
+                    QApplication::exit(checkBoxTextTest(window));
+                    return;
+                }
                 if (parser.isSet(toolpathIssues)) {
                     settleToolpaths(window);
                     QApplication::processEvents();
@@ -10535,6 +10694,10 @@ int main(int argc, char** argv) {
                 if (parser.isSet(pickHidesAllStockTestOption)) {
                     QApplication::exit(
                         pickHidesAllStockTest(window, parser.value(pickHidesAllStockTestOption)));
+                    return;
+                }
+                if (parser.isSet(loadLimitTestOption)) {
+                    QApplication::exit(ocam::gui::checkLoadLimit(window));
                     return;
                 }
                 if (parser.isSet(turningSpindleTestOption)) {

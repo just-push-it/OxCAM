@@ -780,19 +780,14 @@ SolveResult solveLivePolar(const Machine& machine, const toolpath::Toolpath& pat
     return result;
 }
 
-/// A live tool's toolpath on a lathe, from the WCS to the machine (DL-0063): the part turned by C
-/// until what the tool goes for is in the plane of X, then X (radius) and Z, and Y where the
-/// tool's axis does not cross the spindle's. Along Z, C turns the hole onto +X and X is its radius.
-/// Across the part, C turns the tool's axis onto +X and Y is what is left. Each move's `axis` holds
-/// (cos C, sin C, 0), for checking the program's C words against (post::compareBackplot).
-SolveResult solveLiveLathe(const Machine& machine, const toolpath::Toolpath& path) {
-    SolveResult result;
-    toolpath::Toolpath out = toolpath::expandCycles(path);
-    RotaryMotion motion;
-    motion.axes = "C";
-    motion.tcp = false;
-    double c = 0.0;
-    const auto place = [&](const Vec3& p, const Vec3& axis) {
+/// Where a live tool's position is on a lathe that turns the part by C (DL-0063): C turns what
+/// the tool goes for into the plane of X, then X (radius) and Z, and Y where the tool's axis does
+/// not cross the spindle's. Along Z, C turns the hole onto +X and X is its radius; on the axis C
+/// stays where it was. Across the part, C turns the tool's axis onto +X and Y is what is left.
+struct LivePlace {
+    double c = 0.0; ///< (-pi, pi], as atan2 gives it
+
+    Vec3 operator()(const Vec3& p, const Vec3& axis) {
         if (std::abs(axis.z()) > 1.0 - 1e-9) {
             const double r = p.head<2>().norm();
             if (r > 1e-9) {
@@ -803,25 +798,79 @@ SolveResult solveLiveLathe(const Machine& machine, const toolpath::Toolpath& pat
         c = std::atan2(axis.y(), axis.x());
         return Vec3(std::cos(c) * p.x() + std::sin(c) * p.y(),
                     -std::sin(c) * p.x() + std::cos(c) * p.y(), p.z());
-    };
+    }
+
+    /// C as the program has it, in [0, 360) degrees.
+    double angle() const { return c < 0.0 ? c + 2.0 * kPi : c; }
+};
+
+/// How far C turns from `from` to `to` [rad]: the shortest way round, as the control turns the
+/// spindle to a C word between 0 and 360 degrees (#432), in [-pi, pi].
+double cTurn(double from, double to) {
+    return std::remainder(to - from, 2.0 * kPi);
+}
+
+/// A position of the machine as the part sees it: `q` (LivePlace's) with the part turned to `c`.
+Vec3 inPart(const Vec3& q, double c) {
+    return Vec3(std::cos(c) * q.x() - std::sin(c) * q.y(),
+                std::sin(c) * q.x() + std::cos(c) * q.y(), q.z());
+}
+
+/// A live tool's toolpath on a lathe, from the WCS to the machine (DL-0063), placed by LivePlace.
+/// Each move's `axis` holds (cos C, sin C, 0), for checking the program's C words against
+/// (post::compareBackplot). Rapids that go on turning C the same way, as followC makes of one,
+/// are one move again: the machine makes them as one, the shortest way round (#432).
+SolveResult solveLiveLathe(const Machine& machine, const toolpath::Toolpath& path) {
+    SolveResult result;
+    toolpath::Toolpath out = toolpath::expandCycles(path);
+    RotaryMotion motion;
+    motion.axes = "C";
+    motion.tcp = false;
+    LivePlace place;
     const auto angles = [&] {
         IndexAngles q;
-        q.c = c < 0.0 ? c + 2.0 * kPi : c;
+        q.c = place.angle();
         return q;
     };
     const Vec3 firstAxis = out.moves.empty() ? Vec3::UnitZ() : out.moves.front().axis;
     out.start = place(path.start, firstAxis);
     motion.start = angles();
     double furthestY = 0.0;
-    for (toolpath::Move& m : out.moves) {
+    std::vector<toolpath::Move> moves;
+    moves.reserve(out.moves.size());
+    // The machine's axes at the end of the last move kept, and at its start.
+    const auto joint = [](const Vec3& p, double c) {
+        return Eigen::Vector4d(p.x(), p.y(), p.z(), c);
+    };
+    Eigen::Vector4d from = joint(out.start, motion.start.c);
+    for (toolpath::Move m : out.moves) {
         if (m.kind != toolpath::MoveKind::Dwell) {
             m.end = place(m.end, m.axis);
             furthestY = std::max(furthestY, std::abs(m.end.y()));
         }
         const IndexAngles q = angles();
         m.axis = Vec3(std::cos(q.c), std::sin(q.c), 0.0);
+        if (!moves.empty() && moves.back().kind == toolpath::MoveKind::Rapid &&
+            m.kind == toolpath::MoveKind::Rapid) {
+            const Eigen::Vector4d last = joint(moves.back().end, motion.angles.back().c);
+            Eigen::Vector4d a = last - from;
+            Eigen::Vector4d b = joint(m.end, q.c) - last;
+            a.w() = cTurn(from.w(), last.w());
+            b.w() = cTurn(last.w(), q.c);
+            const double s = a.dot(b) / std::max(a.squaredNorm(), 1e-300);
+            if (std::abs(a.w()) > 1e-12 && std::abs(b.w()) > 1e-12 && s > 0.0 &&
+                (b - s * a).cwiseAbs().maxCoeff() < 1e-7) {
+                moves.back() = m;
+                motion.angles.back() = q;
+                continue;
+            }
+        }
+        from = moves.empty() ? joint(out.start, motion.start.c)
+                             : joint(moves.back().end, motion.angles.back().c);
+        moves.push_back(m);
         motion.angles.push_back(q);
     }
+    out.moves = std::move(moves);
     if (furthestY > 1e-6 && !machine.hasYAxis()) {
         result.errors.push_back(fmt::format(
             "the toolpath goes {:.3f} mm off the spindle's centre in Y, and machine '{}' has no Y "
@@ -835,6 +884,112 @@ SolveResult solveLiveLathe(const Machine& machine, const toolpath::Toolpath& pat
 }
 
 } // namespace
+
+toolpath::Toolpath followC(const toolpath::Toolpath& path, double tolerance) {
+    if (!path.live || path.liveAxes != toolpath::LiveAxes::None) {
+        return path;
+    }
+    // The largest turn of C between two points of a rapid: within `tolerance` of the circle at
+    // the radius it goes round at, and no more than 10 degrees. Where the radius changes too,
+    // `pieces` takes more until each piece keeps within `tolerance` of the spiral (#388).
+    const double most = 10.0 * kPi / 180.0;
+    const auto stepAt = [&](double radius) {
+        return radius > tolerance ? std::min(most, 2.0 * std::acos(1.0 - tolerance / radius))
+                                  : most;
+    };
+    // How far a point is from the segment from `a` to `b`.
+    const auto offSegment = [](const Vec3& p, const Vec3& a, const Vec3& b) {
+        const Vec3 d = b - a;
+        const double len2 = d.squaredNorm();
+        const double t = len2 > 0.0 ? std::clamp((p - a).dot(d) / len2, 0.0, 1.0) : 0.0;
+        return (p - (a + t * d)).norm();
+    };
+    // The number of pieces of the path `at` from t = 0 to 1 that keep within `tolerance` of
+    // it, from `n` up, doubling, checked at points between each piece's ends.
+    const auto pieces = [&](const auto& pathAt, int n) {
+        constexpr int kChecks = 8;
+        constexpr int kMost = 1 << 14;
+        for (; n < kMost; n *= 2) {
+            bool within = true;
+            for (int k = 0; k < n && within; ++k) {
+                const Vec3 a = pathAt(static_cast<double>(k) / n);
+                const Vec3 b = pathAt(static_cast<double>(k + 1) / n);
+                for (int j = 1; j < kChecks && within; ++j) {
+                    const double t = (k + static_cast<double>(j) / kChecks) / n;
+                    within = offSegment(pathAt(t), a, b) <= tolerance;
+                }
+            }
+            if (within) {
+                break;
+            }
+        }
+        return n;
+    };
+    toolpath::Toolpath out = path;
+    out.moves.clear();
+    out.moves.reserve(path.moves.size());
+    LivePlace place;
+    Vec3 axis = path.moves.empty() ? Vec3::UnitZ() : path.moves.front().axis;
+    Vec3 at = place(path.start, axis); // where the machine is, LivePlace's
+    // A rapid to `end`, the tool along `endAxis`: the machine moves its axes together, C, X and Z
+    // from one end to the other, which the pieces before the move itself follow.
+    const auto rapid = [&](const toolpath::Move& m, const Vec3& end, const Vec3& endAxis) {
+        const double c0 = place.angle();
+        const bool along0 = std::abs(axis.z()) > 1.0 - 1e-9;
+        const bool along1 = std::abs(endAxis.z()) > 1.0 - 1e-9;
+        const Vec3 q0 = at;
+        const Vec3 q1 = place(end, endAxis);
+        // The shortest way round, as the control turns C to the program's word (#432).
+        const double turn = cTurn(c0, place.angle());
+        if (along0 == along1 && std::abs(turn) > 1e-9) {
+            const double radius = std::max(q0.head<2>().norm(), q1.head<2>().norm());
+            const auto pathAt = [&](double t) {
+                return inPart(q0 + t * (q1 - q0), c0 + t * turn);
+            };
+            const int n = pieces(
+                pathAt,
+                std::max(1, static_cast<int>(std::ceil(std::abs(turn) / stepAt(radius) - 1e-9))));
+            for (int k = 1; k < n; ++k) {
+                const double t = static_cast<double>(k) / n;
+                const double c = c0 + t * turn;
+                toolpath::Move piece = m;
+                piece.end = pathAt(t);
+                piece.axis = along1 ? endAxis : Vec3(std::cos(c), std::sin(c), 0.0);
+                out.moves.push_back(piece);
+            }
+        }
+        at = q1;
+        axis = endAxis;
+    };
+    for (const toolpath::Move& m : path.moves) {
+        if (m.kind == toolpath::MoveKind::Rapid) {
+            rapid(m, m.end, m.axis);
+        } else if (m.kind == toolpath::MoveKind::Cycle) {
+            // A canned cycle goes to its hole at the height the tool is at (above its R plane),
+            // then down: made a rapid of its own where C turns on the way.
+            const toolpath::DrillCycle& c = path.cycles.at(static_cast<std::size_t>(m.cycle));
+            const Vec3 above(m.end.x(), m.end.y(), std::max(at.z(), c.retractZ));
+            LivePlace there = place;
+            there(above, m.axis);
+            if (std::abs(cTurn(place.angle(), there.angle())) > 1e-9) {
+                toolpath::Move link;
+                link.kind = toolpath::MoveKind::Rapid;
+                link.feedClass = toolpath::FeedClass::Rapid;
+                link.end = above;
+                link.axis = m.axis;
+                rapid(link, above, m.axis);
+                out.moves.push_back(link);
+            }
+            at = place(Vec3(m.end.x(), m.end.y(), c.retractZ), m.axis);
+            axis = m.axis;
+        } else if (m.kind != toolpath::MoveKind::Dwell) {
+            at = place(m.end, m.axis);
+            axis = m.axis;
+        }
+        out.moves.push_back(m);
+    }
+    return out;
+}
 
 SolveResult solve(const Machine& machine, const toolpath::Toolpath& path,
                   const Transform3& wcsInTable, const SolveOptions& options) {

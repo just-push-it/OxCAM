@@ -30,6 +30,7 @@
 #include <ocam/foundation/Sha256.hpp>
 #include <ocam/foundation/Version.hpp>
 #include <ocam/geom2d/Clip.hpp>
+#include <ocam/machine/Kinematics.hpp>
 #include <ocam/sim/Compare.hpp>
 #include <ocam/sim/Rest.hpp>
 #include <ocam/strategies/Avoidance.hpp>
@@ -66,6 +67,15 @@ using strategies::Context;
 
 Error userError(const std::string& message) {
     return Error(ErrorCode::InvalidArgument, message);
+}
+
+/// The refusal of a toolpath with a feed move at a feed of 0 (ADR-0004): what the toolpath does
+/// at that feed ("cuts") and which feed of the cutting preset it is ("feed rate").
+Error zeroFeedError(std::string_view does, std::string_view feed, const std::string& presetName,
+                    int toolNumber) {
+    return userError(fmt::format("the toolpath {} but the {} of the cutting preset '{}' of T{} is "
+                                 "0: set it in the preset or in the operation's speeds and feeds",
+                                 does, feed, presetName, toolNumber));
 }
 
 /// Why a turning tool (or a hole tool on a lathe) is refused near the chuck, as the fixture hits
@@ -247,9 +257,37 @@ cad::FaceOutline selectedFaces(const Document& doc, const Setup& setup, const Op
                 throw userError("selected faces must lie at the same height");
             }
             combined.regions = geom2d::unite(combined.regions, face.regions, {tol});
+            combined.facesUp = combined.facesUp && face.facesUp;
         }
     }
     return combined;
+}
+
+/// Refuses a floor that faces away from the tool (#404): cleared from the top down to it, its
+/// area goes through the part. Names the operation's orientation and the one that faces it.
+void requireFloorFacesTool(const cad::FaceOutline& floor, const Operation& op) {
+    if (floor.facesUp) {
+        return;
+    }
+    if (!op.orientation) {
+        throw userError("the selected floor faces away from the tool: machine it from the other "
+                        "side (Tool orientation Tilt 180°, or another setup)");
+    }
+    const auto degrees = [](double a) {
+        const double d = std::remainder(radToDeg(a), 360.0);
+        return std::abs(d) < 1e-6 ? 0.0 : std::round(d * 1e3) / 1e3;
+    };
+    const auto angles = [&](double tilt, double lean) {
+        const double t = degrees(tilt) <= -180.0 + 1e-9 ? 180.0 : degrees(tilt);
+        const double l = degrees(lean);
+        return l == 0.0 ? fmt::format("Tilt {:g}°", t)
+                        : fmt::format("Tilt {:g}°, Lean {:g}°", t, l);
+    };
+    // The tool axis turned round: Tilt by half a turn, Lean the other way.
+    const OrientationAngles now = op.orientation->angles();
+    throw userError(
+        fmt::format("the selected floor faces away from the tool at Tool orientation {}: use {}",
+                    angles(now.tilt, now.lean), angles(now.tilt + kPi, -now.lean)));
 }
 
 /// A mesh seen from above: the union of its triangles' projections, hairline gaps closed. Only
@@ -1114,18 +1152,15 @@ std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Set
         const Vec3 axisInModel = toWcs.linear().transpose() * Vec3::UnitZ();
         std::set<int> selectedFaces;
         for (const auto& ref : op.geometry) {
-            if (ref.modelId == modelId) {
+            // Faces only: an edge's index is no face's (#406).
+            if (ref.modelId == modelId && ref.type == cad::SubShapeType::Face) {
                 if (auto idx = cad::matchSubShape(model, ref.type, ref.signature, ref.index)) {
                     selectedFaces.insert(*idx);
                 }
             }
         }
-        for (const cad::Hole& hole : holesAlongToolAxis(model, axisInModel, bosses)) {
-            const bool picked = std::any_of(hole.faces.begin(), hole.faces.end(),
-                                            [&](int f) { return selectedFaces.contains(f); });
-            if (!picked) {
-                continue;
-            }
+        for (const cad::Hole& hole :
+             selectedHolesAlongToolAxis(model, axisInModel, selectedFaces, bosses)) {
             const Vec3 entryWcs = toWcs * hole.entry;
             targets.push_back({entryWcs.head<2>(), entryWcs.z(), hole.depth,
                                hole.bottom == cad::HoleBottom::Through, hole.diameter});
@@ -1662,6 +1697,23 @@ Transform3 sketchPlane(const Document& doc, const Sketch& sketch) {
 
 namespace {
 
+/// Refuses turning when the stock, its `axis` and `base` in the WCS, is not on the spindle axis
+/// (the WCS Z), naming what to change: the WCS axes, or its origin (issue #392). `checkBase`:
+/// whether the base must be on the axis too.
+void checkOnSpindleAxis(std::string_view kind, const Vec3& axis, const Vec3& base, bool checkBase) {
+    if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6) {
+        throw userError(fmt::format("the {} stock must lie along the WCS Z axis (the spindle "
+                                    "axis): turn the setup's WCS so its Z runs along the stock",
+                                    kind));
+    }
+    if (checkBase && base.head<2>().norm() > 1e-6) {
+        throw userError(fmt::format(
+            "the setup's WCS origin is off the {} stock's axis (the spindle axis): move it on to "
+            "the axis with Origin from in the setup's properties",
+            kind));
+    }
+}
+
 geom2d::Regions carriedLatheStock(const Document& doc, const Setup& setup,
                                   const geom2d::Regions& part, std::vector<std::string>& warnings,
                                   sim::LatheStock& cuts, CancelToken& cancel);
@@ -1705,7 +1757,7 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
         } else {
             g.stock = cad::axialEnvelope(stockModel, stockFrame, 1e-3);
             g.warnings.push_back("the stock model is not round about the spindle axis: its "
-                                 "outline is taken from sections through the axis");
+                                 "outline is what it sweeps turning about the axis");
         }
         if (g.stock.empty()) {
             throw userError("the stock model does not cross the spindle axis plane: place it "
@@ -1726,10 +1778,7 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
         const Transform3 toWcs = setup.wcs.toParent().inverse();
         const Vec3 base = toWcs * shape->base;
         const Vec3 axis = (toWcs.linear() * shape->axis).normalized();
-        if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6 ||
-            (st.size == StockSize::Fixed && base.head<2>().norm() > 1e-6)) {
-            throw userError("the hex stock must lie on the WCS Z axis (the spindle axis)");
-        }
+        checkOnSpindleAxis("hex", axis, base, st.size == StockSize::Fixed);
         z0 = std::min(base.z(), base.z() + axis.z() * shape->length);
         z1 = std::max(base.z(), base.z() + axis.z() * shape->length);
         rOut = base.head<2>().norm() + shape->outerRadius();
@@ -1741,9 +1790,7 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
         const Transform3 toWcs = setup.wcs.toParent().inverse();
         const Vec3 base = toWcs * shape->base;
         const Vec3 axis = (toWcs.linear() * shape->axis).normalized();
-        if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6 || base.head<2>().norm() > 1e-6) {
-            throw userError("the cylinder stock must lie on the WCS Z axis (the spindle axis)");
-        }
+        checkOnSpindleAxis("cylinder", axis, base, true);
         z0 = std::min(base.z(), base.z() + axis.z() * shape->length);
         z1 = std::max(base.z(), base.z() + axis.z() * shape->length);
         rIn = shape->innerDiameter / 2.0;
@@ -2990,15 +3037,15 @@ toolpath::Toolpath transferToolpath(const Document& doc, const Setup& owner, con
 
 /// The lowest height above the tip, less its clearance, of what of the tool assembly is above its
 /// cutting part and can reach the part: a shank wider than the cutting part or the holder (at
-/// `holderClearance`), and with `checkShank` the rest of the shank and the neck (at
-/// strategies::kShankTouch); infinity: none.
+/// `holderClearance`), and with `checkShank` the rest of the shank and the neck (from the flutes'
+/// top: strategies::kShankTouch keeps them clear sideways only); infinity: none.
 double aboveCutter(const sim::ToolShape& shape, double holderClearance, bool checkShank) {
     double above = std::numeric_limits<double>::infinity();
     for (const sim::SolidPiece& p : shape.shankPieces()) {
         if (std::max(p.r0, p.r1) > shape.cutRadius() + 1e-6) {
             above = std::min(above, p.h0 - holderClearance);
         } else if (checkShank) {
-            above = std::min(above, p.h0 - strategies::kShankTouch);
+            above = std::min(above, p.h0);
         }
     }
     for (const sim::SolidPiece& p : shape.holderPieces()) {
@@ -3091,7 +3138,8 @@ strategies::ReEntry reEntryOf(const Operation& op, const tooling::Tool& tool,
 /// `setup` that frame's setup, `owner` the setup itself): the fixtures and workholding
 /// (DL-0034, DL-0035) against the tool, its shank and its holder at the setup's fixture
 /// clearance, and the part against the shank and holder at the operation's holder clearance.
-/// Avoid / trim keeps a 3-axis toolpath clear (strategies::avoidObstacles, without a warning) and
+/// Avoid / trim keeps a 3-axis toolpath clear (strategies::avoidObstacles, without a warning;
+/// refused when nothing is left to cut, #402, #403) and
 /// keeps the places on a multi-axis or wrapped one, which cannot go around them
 /// (Toolpath::fixtureHits, DL-0106). Fail refuses the toolpath at any place, naming it.
 void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup,
@@ -3230,18 +3278,31 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     ap.rampFeed = ctx.feeds.ramp;
     ap.reEntry = reEntryOf(op, tool, preset, hv, entryTop);
     ap.chordTolerance = ctx.chordTolerance;
+    // Refused when nothing is left to cut (#402, #403, ADR-0013): what is trimmed, holes
+    // included, is not said, but an operation that does nothing must not pass.
+    const bool cuts = strategies::cutsMaterial(tp);
     if (fixtures) {
         // Placed on the setup, moved into the operation's frame.
         const strategies::ObstacleField field(fixtureMeshInWcs(doc, owner, frame), tool, holder,
                                               setup.fixtureClearance + offset);
-        strategies::avoidObstacles(tp, field, ap, cancel);
+        const strategies::AvoidanceResult r = strategies::avoidObstacles(tp, field, ap, cancel);
+        if (const std::string why = strategies::trimRefusal(
+                r, cuts && !strategies::cutsMaterial(tp), "the workholding");
+            !why.empty()) {
+            throw userError(why);
+        }
     }
     if (model) {
         const strategies::ObstacleField field(
             partMeshInWcs(doc, setup, 0.005), tool, holder, holderClearance + offset,
             checkShank ? strategies::ToolReach::AboveFlutes : strategies::ToolReach::AboveCutter,
             strategies::kShankTouch + offset);
-        strategies::avoidObstacles(tp, field, ap, cancel);
+        const strategies::AvoidanceResult r = strategies::avoidObstacles(tp, field, ap, cancel);
+        if (const std::string why =
+                strategies::trimRefusal(r, cuts && !strategies::cutsMaterial(tp), "the part");
+            !why.empty()) {
+            throw userError(why);
+        }
     }
 }
 
@@ -3496,6 +3557,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                 strategies::facingParams(op.parameters, *tool, preset), ctx);
     } else if (op.type == "pocket2d") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
+        requireFloorFacesTool(floor, op);
         strategies::PocketParams params = strategies::pocketParams(op.parameters, *tool, preset);
         if (restStock) {
             const double minThickness = restStock->minThickness;
@@ -3510,6 +3572,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                 hv.bottom.value_or(floor.z), params, cutCtx);
     } else if (op.type == "plunge_rough") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
+        requireFloorFacesTool(floor, op);
         tp = strategies::plungeRough(floor.regions, hv.top.value_or(stock.top),
                                      hv.bottom.value_or(floor.z),
                                      strategies::plungeParams(op.parameters, *tool, preset), ctx);
@@ -3561,12 +3624,13 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                            cancel,
                            progress};
         // The bores of earlier hole operations; otherwise the stock stays the setup's, which sets
-        // the passes' start and approach. A Z range works on what the earlier operations left, or
-        // it would see stock in its way that is long gone.
+        // roughing's passes' start and approach. Finishing, grooving and a Z range work on what
+        // the earlier operations left: what is left to cut, and where it stands.
         strategies::TurnGeometry tg{
-            lg.part, latheStockBefore(doc, owner, lg.stock, op.id,
-                                      !strategies::turnHasZRange(op.type, op.parameters), cancel)
-                         .profile()};
+            lg.part,
+            latheStockBefore(doc, owner, lg.stock, op.id,
+                             !strategies::turnWorksOnStockLeft(op.type, op.parameters), cancel)
+                .profile()};
         // The chuck (fixtures and workholding turning with the spindle, else the machine's own
         // chuck holding the work, #327, grown by the clearance):
         // outside passes stop in front of what is behind the part's front, by the insert's
@@ -3798,8 +3862,14 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             }
             zp.keepOut = keepOut;
             const double bottom = hv.bottom.value_or(std::max(stock.bottom, pb.min.z()));
-            tp = strategies::zLevelRough(part, stock.outline, hv.top.value_or(stock.top), bottom,
-                                         zp, cutCtx);
+            try {
+                tp = strategies::zLevelRough(part, stock.outline, hv.top.value_or(stock.top),
+                                             bottom, zp, cutCtx);
+            } catch (const strategies::ZeroLinkFeed&) {
+                // Its first link at depth, the rest not computed (#412): as the check below says.
+                throw zeroFeedError("links from one cut to the next at depth", "link feed",
+                                    preset->name, tool->number);
+            }
         } else if (op.type == "parallel3d") {
             strategies::ParallelParams pp =
                 strategies::parallelParams(op.parameters, *tool, preset);
@@ -4105,6 +4175,16 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         if (live && !liveAround) {
             checkLiveHoles(tp, machineFor(project, setup), op);
             tp.live = true;
+            // From hole to hole C turns the part: the toolpath goes round as the tool does
+            // (#388), in the WCS, where the machine's C is.
+            if (!op.orientation) {
+                tp = machine::followC(tp, ctx.chordTolerance);
+            } else if (const Transform3 frame = operationFrame(op);
+                       frame.linear().col(2).z() > 1.0 - 1e-9) {
+                tp = toolpath::transformed(
+                    machine::followC(toolpath::transformed(tp, frame), ctx.chordTolerance),
+                    frame.inverse());
+            }
             if (op.type == "tap") {
                 checkTapHoles(doc, setup, op, *tool, tp, cancel);
             }
@@ -4242,20 +4322,18 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             // others at the cutting feed.)
             const bool link = m.feedClass == toolpath::FeedClass::Link && !cycle &&
                               op.type == "zlevel_rough" && ctx.feeds.link <= 0.0;
-            throw userError(fmt::format(
-                "the toolpath {} but the {} of the cutting preset '{}' of T{} is 0: set it in the "
-                "preset or in the operation's speeds and feeds",
-                plunge ? "plunges"
-                : ramp ? "ramps in"
-                : lead ? "leads on or off the cut"
-                : link ? "links from one cut to the next at depth"
-                       : "cuts",
-                plunge ? "plunge feed"
-                : ramp ? "ramp feed"
-                : lead ? "lead feed"
-                : link ? "link feed"
-                       : "feed rate",
-                preset->name, tool->number));
+            // (zLevelRough refuses a link at depth as soon as it makes one: this is the net.)
+            throw zeroFeedError(plunge ? "plunges"
+                                : ramp ? "ramps in"
+                                : lead ? "leads on or off the cut"
+                                : link ? "links from one cut to the next at depth"
+                                       : "cuts",
+                                plunge ? "plunge feed"
+                                : ramp ? "ramp feed"
+                                : lead ? "lead feed"
+                                : link ? "link feed"
+                                       : "feed rate",
+                                preset->name, tool->number);
         }
     }
     if (tp.spindleSpeed <= 0.0 && !tp.isTurning()) {
@@ -5487,8 +5565,8 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         }
     }
     // Rest machining depends on every earlier operation of the setup (and their tools). So do
-    // holes, wrapped operations and turning with a Z range on a lathe, which work on the stock
-    // the earlier operations leave; other turning depends on the earlier holes
+    // holes, wrapped operations, finishing, grooving and turning with a Z range on a lathe, which
+    // work on the stock the earlier operations leave; other turning depends on the earlier holes
     // (latheStockBefore).
     const bool rest = restRequested(op);
     // Asked for what is shown as well: without a machine, generating is what refuses.
@@ -5501,8 +5579,9 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
                 break;
             }
             if (rest || isHoleOperation(op.type) || isWrapped(op.type) ||
-                isHoleOperation(other.type) || strategies::turnHasZRange(op.type, op.parameters) ||
-                op.type == "bar_pull" || other.type == "bar_pull") {
+                isHoleOperation(other.type) ||
+                strategies::turnWorksOnStockLeft(op.type, op.parameters) || op.type == "bar_pull" ||
+                other.type == "bar_pull") {
                 ops.push_back(other);
             }
         }
@@ -5735,6 +5814,25 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         const machine::Machine* m = findMachineFor(p, turned);
         h.update(fmt::format("spindle {} {:.6f}|", in.id.toString(),
                              m ? highestSpindleRpm(*m, turned) : 0.0));
+    }
+    // The coolants of the machines the earlier operations run on: a toolpath kept from before is
+    // refused once its machine lacks its coolant (checkCoolant), and its cut is then left out of
+    // the stock rest machining and the operations of a lathe work on.
+    if (rest || lathe) {
+        for (const Setup& in : subset.setups) {
+            const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
+            const machine::Machine* m = findMachineFor(p, own ? *own : in);
+            std::string coolants = m ? "" : "none";
+            if (m) {
+                for (const tooling::CoolantSet& option : m->coolantOptions()) {
+                    for (const tooling::Coolant c : option.members()) {
+                        coolants += fmt::format("{}+", tooling::toString(c));
+                    }
+                    coolants += ',';
+                }
+            }
+            h.update(fmt::format("coolants {} {}|", in.id.toString(), coolants));
+        }
     }
     // The setup's post is left out of the key (#316), but peck tapping is refused when it takes
     // no such cycle (requirePostCycle): whether the post takes each cycle a setup's operations

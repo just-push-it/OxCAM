@@ -524,3 +524,80 @@ TEST_CASE("coolant sets: each on in its order, off when left out, refused withou
         }
     }
 }
+
+namespace {
+
+/// The lines of `text` other than a lone "%" that hold a "%".
+std::vector<std::string> percentLines(const std::string& text) {
+    std::vector<std::string> found;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);) {
+        if (line != "%" && line.find('%') != std::string::npos) {
+            found.push_back(line);
+        }
+    }
+    return found;
+}
+
+/// The drilling golden job named `operation`, in a program named `program`, posted by `post`.
+std::string postNamed(const PostScript& post, const std::string& program,
+                      const std::string& project, const std::string& operation) {
+    PostJob job{operation, loadGoldenToolpath("drill_mixed"), "Drill 8.5 %", 1};
+    job.comment = operation;
+    NcProgram nc = lower({job}, program, 1000, lowerOptionsFor(post.manifest()));
+    nc.project = project;
+    nc.setup = "Setup 1";
+    nc.machine = ncMachine(machine::genericMill3());
+    CancelToken cancel;
+    return post.run(nc, post.optionValues({}), cancel).text;
+}
+
+std::vector<const PostScript*> millPosts() {
+    static const PostScript example = [] {
+        CancelToken cancel;
+        const auto file =
+            std::filesystem::path(OCAM_SOURCE_DIR) / "examples" / "posts" / "example-vmc.js";
+        return PostScript::load(readFileBytes(file), "example-vmc.js", cancel);
+    }();
+    return {&builtinPost("fanuc-generic-mill"), &builtinPost("fanuc-generic-mill-4axis"),
+            &builtinPost("haas-classic-mill"),  &builtinPost("centroid-cnc12-mill"),
+            &builtinPost("masso-g3-mill"),      &example};
+}
+
+} // namespace
+
+TEST_CASE("a % in the project's name is not written into the program (#401)",
+          "[post][builtin][comment-percent]") {
+    const std::string haas =
+        postNamed(builtinPost("haas-classic-mill"), "Proj (x) %", "Proj (x) %", "Drill");
+    INFO(haas.substr(0, 400));
+    CHECK(percentLines(haas).empty());
+    CHECK_THAT(haas, ContainsSubstring("O01000 (PROJ X )\n"));
+    CHECK_THAT(haas, ContainsSubstring("(PROJ X  - SETUP 1)\n"));
+    // The program still starts and ends with its own "%" lines.
+    CHECK(haas.starts_with("%\n"));
+    CHECK(haas.ends_with("\n%\n"));
+}
+
+TEST_CASE("a % in an operation's name is not written into the program (#401)",
+          "[post][builtin][comment-percent]") {
+    const std::string fanuc =
+        postNamed(builtinPost("fanuc-generic-mill"), "Bracket", "Bracket", "Drill 50% #1");
+    INFO(fanuc.substr(0, 400));
+    CHECK(percentLines(fanuc).empty());
+    CHECK_THAT(fanuc, ContainsSubstring("(DRILL 50 #1)\n"));
+    const std::string centroid =
+        postNamed(builtinPost("centroid-cnc12-mill"), "Bracket", "Bracket", "Drill 50% #1");
+    INFO(centroid.substr(0, 400));
+    CHECK(percentLines(centroid).empty());
+    CHECK_THAT(centroid, ContainsSubstring("DRILL 50 #1"));
+}
+
+TEST_CASE("no mill post writes a % from a name (#401)", "[post][builtin][comment-percent]") {
+    for (const PostScript* post : millPosts()) {
+        CAPTURE(post->manifest().id);
+        const std::string text = postNamed(*post, "50% off", "Proj %", "Drill 50% #1");
+        INFO(text.substr(0, 600));
+        CHECK(percentLines(text) == std::vector<std::string>{});
+    }
+}

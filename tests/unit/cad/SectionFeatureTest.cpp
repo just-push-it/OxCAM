@@ -4,13 +4,17 @@
 #include "FixtureSpecs.hpp"
 
 #include <ocam/cad/Features.hpp>
+#include <ocam/cad/Primitives.hpp>
 #include <ocam/cad/Section.hpp>
 #include <ocam/cad/SubShape.hpp>
+#include <ocam/foundation/Units.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <filesystem>
 
 using namespace ocam;
@@ -216,6 +220,61 @@ TEST_CASE("axial profile of a turned shaft", "[cad][section]") {
     CHECK_THAT(b.max.x(), WithinAbs(0.0, 1e-6));
     CHECK_THAT(b.max.y(), WithinAbs(kMajorDiameter / 2, 1e-6));
     CHECK_THAT(b.min.y(), WithinAbs(0.0, 1e-9));
+}
+
+TEST_CASE("a part that is not round turns to its whole silhouette (#386)",
+          "[cad][section][envelope]") {
+    const auto outline = [](const geom2d::Regions& regions) {
+        geom2d::Aabb2 b;
+        for (const auto& r : regions) {
+            b.extend(r.bounds());
+        }
+        return b;
+    };
+    SECTION("a square bar on the axis: out to its corners, whatever way it is turned") {
+        const cad::Model bar = cad::boxSolid(Vec3(-10, -10, 0), Vec3(20, 20, 30));
+        for (const double angle : {0.0, 3.0, 28.0}) {
+            INFO("turned " << angle << " degrees");
+            const Transform3 turned(Eigen::AngleAxisd(degToRad(angle), Vec3::UnitZ()));
+            REQUIRE_FALSE(cad::turnsAboutZ(bar, turned));
+            const geom2d::Regions profile = cad::axialEnvelope(bar, turned, 1e-3);
+            const geom2d::Aabb2 b = outline(profile);
+            // Never inside the corners (14.142), and no further out than the tolerance.
+            CHECK(b.max.y() >= 10.0 * std::sqrt(2.0) - 1e-6);
+            CHECK(b.max.y() <= 10.0 * std::sqrt(2.0) + 1e-3);
+            CHECK_THAT(b.min.x(), WithinAbs(0.0, 1e-6));
+            CHECK_THAT(b.max.x(), WithinAbs(30.0, 1e-6));
+            CHECK_THAT(geom2d::totalArea(profile), WithinRel(30.0 * 10.0 * std::sqrt(2.0), 1e-4));
+        }
+    }
+    SECTION("a hex 55 across the flats, a flat square to X: its corners at 31.754") {
+        std::vector<Vec3> corners;
+        const double r = 55.0 / std::sqrt(3.0);
+        for (int k = 0; k < 6; ++k) {
+            const double a = degToRad(30.0 + 60.0 * k);
+            corners.emplace_back(r * std::cos(a), r * std::sin(a), 0.0);
+        }
+        const cad::Model hex = cad::prismSolid(corners, Vec3(0, 0, 20));
+        const geom2d::Aabb2 b = outline(cad::axialEnvelope(hex, Transform3::Identity(), 1e-3));
+        CHECK(b.max.y() >= r - 1e-6);
+        CHECK(b.max.y() <= r + 1e-3);
+    }
+    SECTION("cross holes leave the diameter exact: no point of the outline past it") {
+        using namespace fixtures::livetool;
+        const cad::Model part = load("live.step");
+        REQUIRE_FALSE(cad::turnsAboutZ(part, Transform3::Identity()));
+        const geom2d::Regions profile = cad::axialEnvelope(part, Transform3::Identity(), 1e-3);
+        for (const auto& region : profile) {
+            for (const Vec2& p : region.outer.discretize(1e-3)) {
+                CHECK(p.y() <= kDiameter / 2.0 + 1e-6);
+            }
+        }
+        CHECK_THAT(outline(profile).max.y(), WithinAbs(kDiameter / 2.0, 1e-6));
+        CHECK_THAT(outline(profile).min.x(), WithinAbs(0.0, 1e-6));
+        CHECK_THAT(outline(profile).max.x(), WithinAbs(kLength, 1e-6));
+        // The cross hole's gap at the axis is closed off from outside, so it is filled.
+        CHECK_THAT(geom2d::totalArea(profile), WithinRel(kDiameter / 2.0 * kLength, 1e-4));
+    }
 }
 
 TEST_CASE("edges across an axis, and points inside the part", "[cad][subshape]") {

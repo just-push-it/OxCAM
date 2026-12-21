@@ -129,6 +129,11 @@ not face: material in front of the part's front face is left to a **Face** opera
 A Z range that holds none of the part is refused. So is one with stock standing next to it where
 the tool comes from: machine that stock first, or start the range further along.
 
+Roughing leaves the stock its tool cannot reach from the front, such as stock behind a collar
+that the insert's trailing edge would meet, or a corner its leading edge stops short of.
+Where that stock is thicker than **Depth of cut**, generation warns and gives the Z range and the
+thickness. Rough it with another tool or another operation before finishing.
+
 ![A shaft part way through rough turning, in the simulation](../images/simulation-lathe.png){ width="420" }
 
 ## Finish
@@ -148,6 +153,16 @@ With **In control (G41/G42)**, the control needs the tool's nose radius and tip 
 offset page, and the tool's **Orientation** in OxCAM must be the one the cut needs: generation
 refuses otherwise and says which.
 
+Finishing works on the stock the earlier operations left. Over the whole profile the pass stops
+where that stock ends, such as at a hole drilled before it; a **Z range** runs to its **Z back**.
+Where the pass would cut stock more than 1 mm thick, generation warns and gives the Z range and the
+thickness: rough that part first.
+
+At the end of the pass, an outside tool that finishes against stock still standing behind the
+part, such as the bar left for parting off, feeds up that stock's face until it is clear of it,
+then rapids away. A finished bore is left along Z, inside the narrowest diameter on
+the way out.
+
 ## Groove
 
 Finds the part's grooves by itself: recesses below the profile seen from the front (or, on the
@@ -160,6 +175,9 @@ across its width, each down to the floor.
 | **Stock to leave** | 0 mm | Left on the groove's walls and floor. |
 | **Plunge step** | 80% of the insert width | Sideways step between plunges, at most the insert width. |
 | **Peck depth** | 0 mm | Depth of each peck; the tool backs off 0.5 mm between pecks. 0 is one plunge. |
+
+Each plunge feeds in from just clear of the stock the earlier operations left, so on a turned
+part it starts at the turned diameter.
 
 A groove narrower than the insert is skipped with a warning. A part with no grooves on the chosen
 side gives an empty toolpath and a warning.
@@ -186,7 +204,9 @@ tab. The feed is the lead (pitch times starts) per revolution.
 | **Run-up** | 0 mm | Distance before the thread where the tool starts, so the axis is up to speed. 0 is 3 leads (3 pitches on a single-start thread). |
 
 If the run-up crosses material, generation warns: start the thread at the front or after a relief
-groove (behind the thread, for a left-hand one). With **Major diameter** at 0 and no part diameter
+groove (behind the thread, for a left-hand one). If the thread is longer than the diameter it is
+cut on (it runs into the shoulder behind it, or past the floor of the bore), generation warns with
+the Z where it reaches the part, and the simulation shows what it cuts there as a gouge. With **Major diameter** at 0 and no part diameter
 (or bore) at the thread start, the operation refuses and asks for the major diameter.
 
 ## Part off

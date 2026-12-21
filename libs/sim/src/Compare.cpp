@@ -11,7 +11,9 @@
 #include <tbb/parallel_for.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -93,6 +95,104 @@ IntervalList gougeIntervals(const IntervalList& eroded, const IntervalList& s) {
     return out;
 }
 
+/// How far the points of `pieces` (per ray, along it) reach from the surface at most, to within
+/// half a ray spacing. A point's distance from the surface changes no faster than the point
+/// moves, so between two points of a ray `da` and `db` from it, none is further than
+/// (da + db + length) / 2. Each piece is measured at its ends, then halved for as long as that
+/// bound says a point in it could be further than the farthest found so far and it is longer
+/// than the spacing. A point is searched for only as far as the bound needs.
+double farthestFrom(const geom3d::TriangleBvh& surface, const DexelGrid& g,
+                    const std::vector<std::pair<std::size_t, IntervalList>>& pieces) {
+    if (pieces.empty() || surface.isEmpty()) {
+        return 0.0;
+    }
+    // The longest first: the farthest found grows early and cuts the rest short.
+    std::vector<std::pair<double, std::size_t>> order;
+    order.reserve(pieces.size());
+    for (std::size_t k = 0; k < pieces.size(); ++k) {
+        order.emplace_back(totalLength(pieces[k].second), k);
+    }
+    std::sort(order.begin(), order.end(), std::greater<>());
+    const double h = g.spacing();
+    const auto nu = static_cast<std::size_t>(g.nu());
+    std::atomic<double> farthest{0.0};
+    // How far `p` is from the surface, or `within` when it is no further than that: then the
+    // search stops early.
+    const auto measured = [&](const Vec3& p, double within) {
+        if (within > 0.0) {
+            const double d = surface.distance(p, within);
+            if (d < within) {
+                return within;
+            }
+        }
+        const double d = surface.distance(p);
+        double known = farthest.load(std::memory_order_relaxed);
+        while (d > known && !farthest.compare_exchange_weak(known, d, std::memory_order_relaxed)) {
+        }
+        return d;
+    };
+    struct Span {
+        double a, b;   // along the ray
+        double da, db; // at most this far from the surface at a and b
+    };
+    tbb::parallel_for(
+        tbb::blocked_range<std::size_t>(0, order.size(), 16),
+        [&](const tbb::blocked_range<std::size_t>& range) {
+            std::vector<Span> pending;
+            for (std::size_t n = range.begin(); n != range.end(); ++n) {
+                const auto& [idx, list] = pieces[order[n].second];
+                const double x = g.u(static_cast<int>(idx % nu));
+                const double y = g.v(static_cast<int>(idx / nu));
+                for (const Interval& in : list) {
+                    const double lo = in.lo, hi = in.hi;
+                    // Both ends this near and the whole piece is within the farthest found.
+                    const double near =
+                        farthest.load(std::memory_order_relaxed) + 0.5 * (h - (hi - lo));
+                    pending.push_back(
+                        {lo, hi, measured(Vec3(x, y, lo), near), measured(Vec3(x, y, hi), near)});
+                    while (!pending.empty()) {
+                        const Span sp = pending.back();
+                        pending.pop_back();
+                        const double length = sp.b - sp.a;
+                        const double known = farthest.load(std::memory_order_relaxed);
+                        if (length <= h || (sp.da + sp.db + length) / 2.0 <= known + 0.5 * h) {
+                            continue;
+                        }
+                        // Near enough at the middle and both halves are within it.
+                        const double m = 0.5 * (sp.a + sp.b);
+                        const double dm = measured(Vec3(x, y, m), 2.0 * known + h - 0.5 * length -
+                                                                      std::max(sp.da, sp.db));
+                        pending.push_back({sp.a, m, sp.da, dm});
+                        pending.push_back({m, sp.b, dm, sp.db});
+                    }
+                }
+            }
+        });
+    return farthest.load();
+}
+
+/// The deepest gouge and the thickest stock left, as far as they reach from the part's surface
+/// (PartReference::surface): the material the part requires that the stock lacks, and the stock
+/// beyond where it may remain, on the rays.
+std::pair<double, double> depthsFromSurface(const DexelGrid& g, const PartReference& ref) {
+    std::vector<std::pair<std::size_t, IntervalList>> gouges, excess;
+    for (std::size_t idx = 0; idx < ref.part.size(); ++idx) {
+        const IntervalList& s = g.ray(static_cast<int>(idx % static_cast<std::size_t>(g.nu())),
+                                      static_cast<int>(idx / static_cast<std::size_t>(g.nu())));
+        if (s.empty() && ref.part[idx].empty()) {
+            continue;
+        }
+        // As compareToPart counts them: rays with more than 1e-4 of either.
+        if (differenceLength(ref.eroded[idx], s) > 1e-4) {
+            gouges.emplace_back(idx, gougeIntervals(ref.eroded[idx], s));
+        }
+        if (differenceLength(s, ref.dilated[idx]) > 1e-4) {
+            excess.emplace_back(idx, excessIntervals(s, ref.dilated[idx]));
+        }
+    }
+    return {farthestFrom(*ref.surface, g, gouges), farthestFrom(*ref.surface, g, excess)};
+}
+
 } // namespace
 
 bool PartReference::matches(const DexelGrid& grid) const noexcept {
@@ -163,6 +263,17 @@ PartReference preparePart(const Stock& stock, const geom3d::Mesh& part,
     return ref;
 }
 
+void ignoreStockBelow(PartReference& part, double z) {
+    // As if the part filled the ray below `z`: the stock there leaves no excess. The material the
+    // part requires (`eroded`) stays as it is.
+    part.ignoredBelow = std::max(part.ignoredBelow, z);
+    const IntervalList below{{-1e6f, static_cast<float>(z)}};
+    for (std::size_t idx = 0; idx < part.part.size(); ++idx) {
+        part.part[idx] = unite(part.part[idx], below);
+        part.dilated[idx] = unite(part.dilated[idx], below);
+    }
+}
+
 Comparison compareToPart(const Stock& stock, const geom3d::Mesh& part,
                          const CompareOptions& options) {
     return compareToPart(stock, preparePart(stock, part, options));
@@ -174,6 +285,7 @@ Comparison compareToPart(const Stock& stock, const PartReference& ref) {
         throw Error(ErrorCode::InvalidArgument, "the part was prepared on a different stock grid");
     }
     Comparison c;
+    c.ignoredBelow = ref.ignoredBelow;
     c.nu = g.nu();
     c.nv = g.nv();
     c.tolerance = ref.tolerance;
@@ -226,6 +338,9 @@ Comparison compareToPart(const Stock& stock, const PartReference& ref) {
         c.gougeRays += gougeRays;
         c.excessRays += excessRays;
     });
+    if (ref.surface && (c.gougeRays > 0 || c.excessRays > 0)) {
+        std::tie(c.maxGouge, c.maxExcess) = depthsFromSurface(g, ref);
+    }
     return c;
 }
 
@@ -298,6 +413,8 @@ struct Cell {
     /// (sorted, merged), not one span over them all (#255): a wall between stock left in an
     /// engraving and stock left on the top face is at size.
     bool compared = false;
+    /// Surfaces below this Z are not compared (the stock left out, less a lattice cube).
+    float ignoredBelow = -std::numeric_limits<float>::max();
     IntervalList excess;
     Rgb sizeColour{};
 
@@ -315,7 +432,8 @@ struct Cell {
             return z >= static_cast<double>(e.lo) - margin &&
                    z <= static_cast<double>(e.hi) + margin;
         };
-        return compared && (keepsColour || std::none_of(excess.begin(), excess.end(), reaches));
+        return compared && z >= static_cast<double>(ignoredBelow) &&
+               (keepsColour || std::none_of(excess.begin(), excess.end(), reaches));
     }
 };
 
@@ -380,6 +498,8 @@ struct RayColours {
     /// is where the excess lies. Without it the excess counts for the whole ray.
     const IntervalList* dilated = nullptr;
     double tolerance = 0.0;
+    /// The stock below this Z is not compared: it shows as stock or by its cuts, never at size.
+    double ignoredBelow = -std::numeric_limits<double>::infinity();
     const std::uint8_t* cutBy = nullptr;
     double excessScale = 2.0;
     Rgb stock = kStockColour; ///< Uncut material.
@@ -461,8 +581,15 @@ void computeCell(const DexelGrid& g, const RayColours& rc, CellGrid& cg, int ci,
     std::nth_element(tops.begin(), mid, tops.end());
     cell.top = *mid;
     cell.bottom = std::min(bottom, cell.top);
-    const bool compared = rc.excess != nullptr;
+    // A cell wholly in the stock left out of the comparison (a lathe's bar behind the part) is
+    // shown as stock, not at size.
+    const bool compared = rc.excess != nullptr && static_cast<double>(cell.top) >= rc.ignoredBelow;
     const bool atSize = compared && excessCount * 2 < filled;
+    if (std::isfinite(rc.ignoredBelow)) {
+        // The display's surface lies within a lattice cube of the stock's: the part's own end
+        // face, at that Z, stays compared.
+        cell.ignoredBelow = static_cast<float>(rc.ignoredBelow - 1.5 * k * g.spacing());
+    }
     cell.keepsColour = atSize;
     cell.compared = compared;
     if (compared && !excess.empty()) {
@@ -582,10 +709,14 @@ SurfaceColour surfaceColours(const CellGrid& cg, const CutColours* cuts = nullpt
         }
         if (n.z() < -0.5) {
             const Cell* own = filledNear(p.x(), p.y());
-            return own && (!cg.colouredByCuts || own->keepsColour) ? own->colour : cg.stock;
+            return own && (!cg.colouredByCuts || own->keepsColour) &&
+                           p.z() >= static_cast<double>(own->ignoredBelow)
+                       ? own->colour
+                       : cg.stock;
         }
         if (!cg.colouredByCuts) {
-            return inner ? inner->colour : cg.stock;
+            return inner && p.z() >= static_cast<double>(inner->ignoredBelow) ? inner->colour
+                                                                              : cg.stock;
         }
         const auto [bi, bj] = index(p.x() + n.x() * 0.5 * cell, p.y() + n.y() * 0.5 * cell);
         const Cell* beside = cg.any(bi, bj);
@@ -625,6 +756,7 @@ DisplayMesh buildDisplayMesh(const Stock& stock, const Comparison* comparison,
             rc.gougeHi = comparison->gougeHi.data();
         }
         rc.tolerance = comparison->tolerance;
+        rc.ignoredBelow = comparison->ignoredBelow;
     }
     if (options.cutBy && options.cutBy->size() == count) {
         rc.cutBy = options.cutBy->data();
@@ -691,6 +823,7 @@ void StockDisplay::update(const Stock& stock, const PartReference* part, int cut
             rc.gougeAt = s.gougeAt.data();
             rc.dilated = part->dilated.data();
             rc.tolerance = part->tolerance;
+            rc.ignoredBelow = part->ignoredBelow;
         }
         rc.cutBy = s.cutBy.data();
         rc.current = cutting;
@@ -888,6 +1021,9 @@ std::optional<Comparison> StockDisplay::comparison() const {
             c.excessVolume += static_cast<double>(s.beyond[idx]) * area;
             c.maxExcess = std::max(c.maxExcess, static_cast<double>(s.excess[idx]));
         }
+    }
+    if (s.part->surface && (c.gougeRays > 0 || c.excessRays > 0)) {
+        std::tie(c.maxGouge, c.maxExcess) = depthsFromSurface(s.previous->grid(2), *s.part);
     }
     return c;
 }

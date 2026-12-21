@@ -355,8 +355,10 @@ int main(int argc, char** argv) {
                         "Also write the NC program (post API JSON) for external post processors");
     postCmd->add_flag("--verify", postArgs.verify,
                       "Back-plot the G-code and compare it with the toolpaths");
-    postCmd->add_option("--tolerance", postArgs.tolerance,
-                        "Largest deviation --verify accepts, in mm (default 0.0015: 3 decimals)");
+    postCmd->add_option(
+        "--tolerance", postArgs.tolerance,
+        "Largest deviation --verify accepts, in mm (default 0.0015, 3 decimals; in an "
+        "inch program 0.00381, 0.00015 in)");
     std::optional<std::string> postLibrary;
     postCmd->add_option("--post-library", postLibrary,
                         "Post library folder with your defaults for the post's options "

@@ -305,8 +305,11 @@ TEST_CASE("an inside groove needs a bore, and only a grooving insert cuts in a f
     CancelToken cancel;
     NullProgress progress;
     Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "grooved_project.ocam");
-    ::ocam::test::edit(doc).modify(
-        "solid bar", [&](Project& p) { p.setups.front().stock.kind = StockKind::Cylinder; });
+    // Grooving works on what the earlier operations left: nothing bores the bar first.
+    ::ocam::test::edit(doc).modify("solid bar", [&](Project& p) {
+        p.setups.front().stock.kind = StockKind::Cylinder;
+        p.setups.front().operations[2].enabled = false;
+    });
     const Setup& setup = doc.project().setups.front();
     CHECK_THROWS_WITH(generateToolpath(doc, setup, setup.operations[4], cancel, progress),
                       ContainsSubstring("needs a bore"));

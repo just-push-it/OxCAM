@@ -90,7 +90,7 @@ TEST_CASE("a back bore removes its counterbore and passes the hole", "[sim][back
         CHECK(relError(before - s.volume(), kPi * (6.5 * 6.5 - 25.0) * 3.0) < 0.02);
     }
     SECTION("interpolated: a slot cutter") {
-        tooling::Tool cutter = tooling::makeDefaultTool(tooling::ToolType::SlotCutter, 2, 8.0);
+        tooling::Tool cutter = tooling::makeDefaultTool(tooling::ToolType::SlotCutter, 2, 24.0);
         cutter.mill.diameter = 8.0;
         cutter.mill.fluteLength = 2.0;
         cutter.mill.neckDiameter = 2.0;

@@ -30,8 +30,10 @@
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Units.hpp>
 #include <ocam/strategies/Common.hpp>
 #include <ocam/strategies/Probing.hpp>
+#include <ocam/strategies/Strategies.hpp>
 #include <ocam/strategies/Turning.hpp>
 
 #include <QCheckBox>
@@ -462,7 +464,8 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                          "cutting preset"),
                       &document::PresetOverrides::axialDepth, preset.axialDepth, "axial_depth");
         }
-        if (!turning) {
+        // 3D roughing's stepover is its Load limit, on the Settings tab (#440).
+        if (!turning && op.type != "zlevel_rough") {
             addLength(tr("Radial depth (ae)"),
                       tr("The stepover: the width of each pass, from the tool's cutting preset"),
                       &document::PresetOverrides::radialDepth, preset.radialDepth, "radial_depth");
@@ -1070,16 +1073,57 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             const std::string key = def.key;
             const Json* current = op.parameters.contains(key) ? &op.parameters.at(key) : nullptr;
             // A number may be a formula's (issue #191): a value typed replaces it.
-            const std::optional<FieldFormula> formula = operationFormula(op, key);
-            QWidget* editor = createParamEditor(
-                def, current, unit_,
-                [edit, key](const Json& v) {
+            std::optional<FieldFormula> formula = operationFormula(op, key);
+            std::function<void(const Json&)> changed = [edit, key](const Json& v) {
+                edit("Change " + key, [&](document::Operation& o) {
+                    o.parameters[key] = v;
+                    o.formulas.erase(key);
+                });
+            };
+            // 3D roughing's Largest engagement and Load limit are one setting (#440): the width
+            // is stored, and both show what is cut (the preset's radial depth while it is not
+            // set). Typing either stores the width.
+            Json engagement;
+            if ((key == "max_engagement" || key == "load_limit") && op.type == "zlevel_rough" &&
+                selectedTool) {
+                const tooling::CuttingPreset* chosen =
+                    op.presetId ? selectedTool->findPreset(*op.presetId) : nullptr;
+                const std::optional<tooling::CuttingPreset> effective =
+                    chosen ? std::optional(op.presetOverrides.appliedTo(*chosen)) : std::nullopt;
+                double width = 0.0;
+                try {
+                    width = strategies::effectiveLoadLimit(op.parameters, *selectedTool,
+                                                           effective ? &*effective : nullptr);
+                } catch (const Error&) {
+                    // a value out of range: shown as stored
+                }
+                // A Load limit formula's value is stored: its angle is shown from it.
+                if (width > 0.0 &&
+                    (key == "max_engagement" || !op.formulas.contains("load_limit"))) {
+                    engagement =
+                        key == "load_limit"
+                            ? Json(width)
+                            : Json(radToDeg(strategies::engagementOf(width, *selectedTool)));
+                    current = &engagement;
+                }
+                const tooling::Tool engagedTool = *selectedTool;
+                const bool angle = key == "max_engagement";
+                if (angle) {
+                    formula.reset(); // the width is stored: a formula goes on the Load limit
+                }
+                changed = [edit, key, engagedTool, angle](const Json& v) {
                     edit("Change " + key, [&](document::Operation& o) {
-                        o.parameters[key] = v;
-                        o.formulas.erase(key);
+                        o.parameters["load_limit"] =
+                            angle ? strategies::loadLimitOf(degToRad(v.get<double>()), engagedTool)
+                                  : v.get<double>();
+                        o.parameters.erase("max_engagement");
+                        o.formulas.erase("load_limit");
+                        o.formulas.erase("max_engagement");
                     });
-                },
-                selectedTool, formula ? &*formula : nullptr);
+                };
+            }
+            QWidget* editor = createParamEditor(def, current, unit_, changed, selectedTool,
+                                                formula ? &*formula : nullptr);
             editor->setObjectName(QStringLiteral("param_") + QString::fromStdString(key));
             if (tab == cutting && key == "spindle_rpm") {
                 QWidget* speed = constantRpmCuttingSpeed(def);

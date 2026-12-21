@@ -8,8 +8,11 @@
 
 #include "ocam/sim/Dexel.hpp"
 
+#include <ocam/geom3d/Bvh.hpp>
+
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -28,13 +31,18 @@ struct Comparison {
     int nv = 0;
     double tolerance = 0.0;
     std::vector<float> excess; ///< Stock outside the part, along the ray [mm] (0 = at size).
-    std::vector<float> gouge;  ///< Part material missing beyond the tolerance [mm].
+    /// The stock below this Z along the rays is left out of the comparison (ignoreStockBelow):
+    /// no excess, and not shown at size either.
+    double ignoredBelow = -std::numeric_limits<double>::infinity();
+    std::vector<float> gouge; ///< Part material missing beyond the tolerance [mm].
     /// Where along a gouged ray the part material is missing (lowest and highest Z of it; 0 on
     /// rays without a gouge): the display colours only the surface there, not the whole ray.
     std::vector<float> gougeLo;
     std::vector<float> gougeHi;
     double excessVolume = 0.0; ///< Stock beyond the tolerance outside the part [mm^3].
     double gougeVolume = 0.0;  ///< Part material removed beyond the tolerance [mm^3].
+    /// The thickest stock left and the deepest gouge beyond the tolerance: their lengths along
+    /// the Z rays, or with PartReference::surface, how far they reach from the part's surface.
     double maxExcess = 0.0;
     double maxGouge = 0.0;
     std::size_t gougeRays = 0;
@@ -57,6 +65,14 @@ struct PartReference {
     std::vector<IntervalList> part;
     std::vector<IntervalList> eroded;
     std::vector<IntervalList> dilated;
+    /// The stock below this Z along the rays is left out of the comparison (ignoreStockBelow).
+    double ignoredBelow = -std::numeric_limits<double>::infinity();
+    /// The part's surface (its closed mesh). With it, the deepest gouge and the thickest stock
+    /// left are how far the missing and the extra material reach from the part's surface, as
+    /// for a turned part (compareProfile), rather than their lengths along the Z rays: on a
+    /// lathe the rays run along the spindle, so a flat milled along the bar would count its
+    /// length (#431). The per-ray figures stay lengths along the rays.
+    std::shared_ptr<const geom3d::TriangleBvh> surface;
 
     /// True when prepared on this grid (same origin, spacing and size).
     bool matches(const DexelGrid& grid) const noexcept;
@@ -65,6 +81,10 @@ struct PartReference {
 /// Rasterises a closed part mesh (same coordinates as the stock) on the stock's Z grid.
 PartReference preparePart(const Stock& stock, const geom3d::Mesh& part,
                           const CompareOptions& options = {});
+
+/// Leaves the stock below `z` along the rays out of the comparison: it is neither excess nor at
+/// size (a lathe's bar behind the part, #391). Part material there must still be in the stock.
+void ignoreStockBelow(PartReference& part, double z);
 
 /// Compares the stock's Z grid with a closed part mesh (same coordinates as the stock).
 Comparison compareToPart(const Stock& stock, const geom3d::Mesh& part,

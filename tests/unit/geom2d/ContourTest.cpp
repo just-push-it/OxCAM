@@ -104,3 +104,42 @@ TEST_CASE("cover regions need a positive tolerance", "[geom2d][contour]") {
     CHECK_THROWS_AS(isoRegions(g, 0.0, inside, -0.01, true), Error);
     CHECK_FALSE(isoRegions(g, 0.0, inside, 0.01, true).empty());
 }
+
+TEST_CASE("exact regions keep a straight edge to a point or two a cell (#411)",
+          "[geom2d][contour]") {
+    // A strip along the grid, square to it and slanted a little, its edges between samples:
+    // the boundary points sit up to the tolerance outside, so a chord's midpoint is outside
+    // too. That is no corner to refine: refining it to the depth limit made 64 points a cell.
+    constexpr double tol = 5e-4;
+    for (const double slant : {0.0, 0.02}) {
+        const auto inside = [&](const Vec2& p) {
+            const double x = p.x() - slant * p.y();
+            return x > 2.13 && x < 7.87;
+        };
+        ScalarGrid g;
+        g.origin = Vec2(0.0, 0.0);
+        g.spacing = Vec2(0.75, 0.75);
+        g.nx = 17;
+        g.ny = 200;
+        for (int j = 0; j < g.ny; ++j) {
+            for (int i = 0; i < g.nx; ++i) {
+                g.values.push_back(inside(g.point(i, j)) ? 1.0 : -1.0);
+            }
+        }
+        const Regions regions = isoRegions(g, 0.0, inside, tol);
+        INFO("slant " << slant);
+        REQUIRE(regions.size() == 1);
+        // Two edges of 200 cells each, and the ends: a point or two a cell, not 64.
+        CHECK(regions.front().outer.vertices().size() < 4 * static_cast<std::size_t>(g.ny));
+        // Still on the edges: every point within twice the tolerance outside them.
+        for (const Vertex& v : regions.front().outer.vertices()) {
+            const double x = v.p.x() - slant * v.p.y();
+            const double off =
+                std::min(std::abs(x - 2.13), std::abs(x - 7.87)) / std::sqrt(1.0 + slant * slant);
+            const bool end = v.p.y() < 1.0 || v.p.y() > g.origin.y() + (g.ny - 2) * 0.75;
+            if (!end) {
+                CHECK(off <= 2.0 * tol + 1e-9);
+            }
+        }
+    }
+}

@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <optional>
 
@@ -114,6 +115,26 @@ using geom2d::Polyline;
 using geom2d::Region;
 using geom2d::Regions;
 using toolpath::FeedClass;
+
+/// Looks at the moves of `tp` from `checked` on for the first feed move at a feed of 0, as
+/// generating does once the toolpath is done (ADR-0004): a link, at a link feed of 0, throws
+/// ZeroLinkFeed now, before the rest of the roughing is computed (#412). Any other is left for
+/// that check to name, and nothing more is looked at.
+void refuseZeroLinkFeed(const toolpath::Toolpath& tp, std::size_t& checked, const Context& ctx) {
+    if (ctx.feeds.link > 0.0) {
+        return;
+    }
+    for (; checked < tp.moves.size(); ++checked) {
+        const toolpath::Move& m = tp.moves[checked];
+        if ((m.kind == toolpath::MoveKind::Linear || m.isArc()) && m.feedRate <= 0.0) {
+            if (m.feedClass == FeedClass::Link) {
+                throw ZeroLinkFeed();
+            }
+            checked = std::numeric_limits<std::size_t>::max();
+            return;
+        }
+    }
+}
 
 struct Node {
     Region region; ///< Area enclosed by this node's loops (tool-centre space).
@@ -280,6 +301,12 @@ public:
         /// ramp down from there; low hops pass above it. Unset: entries start at the approach
         /// height. Entries from the side, in air or into a slot already cut, do not use it.
         std::function<double(const Vec2& centre)> entryHeight;
+        /// Flat area finishing: the connected areas one at a time, the nearest first, and in an
+        /// area cut from the inside out the nearest loop whose way in is cut (the loops inside
+        /// it that it borders on), not only once the whole area inside it is: around a post the
+        /// loops follow one another out, instead of each alternating with one along the outer
+        /// wall (#435).
+        bool nearestFirst = false;
     };
     void setOptions(Options options) { opt_ = std::move(options); }
 
@@ -633,6 +660,11 @@ private:
             }
             return steps;
         }
+        struct Root {
+            int id;
+            bool open;
+        };
+        std::vector<Root> roots;
         for (auto it = tree.order.rbegin(); it != tree.order.rend(); ++it) {
             if (nodeAt(*it).parent >= 0 || nodeAt(*it).loops.empty()) {
                 continue;
@@ -640,13 +672,164 @@ private:
             const bool open = plungeForbidden
                                   ? airEntry(nodeAt(*it).loops.back(), *plungeForbidden).has_value()
                                   : opt_.sideEntry(nodeAt(*it).loops.back()).has_value();
-            if (open) {
-                outsideIn(*it);
+            roots.push_back({*it, open});
+        }
+        if (!opt_.nearestFirst) {
+            for (const Root& root : roots) {
+                if (root.open) {
+                    outsideIn(root.id);
+                } else {
+                    insideOut(root.id);
+                }
+            }
+            return steps;
+        }
+        // The areas one at a time, the one nearest to where the tool is first. A loop is left
+        // where it was entered: the tool stands at its nearest point to where it came from.
+        Vec2 at = b_.position().head<2>();
+        const auto nearestOn = [&](const Step& step) {
+            return geom2d::closestPoint(nodeAt(step.node).loops[step.loop], at);
+        };
+        std::vector<char> done(roots.size(), 0);
+        for (std::size_t n = 0; n < roots.size(); ++n) {
+            std::size_t best = roots.size();
+            double bestDistance = std::numeric_limits<double>::infinity();
+            for (std::size_t k = 0; k < roots.size(); ++k) {
+                if (done[k]) {
+                    continue;
+                }
+                // An open area is entered at its outer loop, a closed one at its innermost.
+                std::vector<Step> starts;
+                if (roots[k].open) {
+                    starts.push_back({roots[k].id, nodeAt(roots[k].id).loops.size() - 1, true});
+                } else {
+                    std::function<void(int)> leaves = [&](int id) {
+                        for (int child : nodeAt(id).children) {
+                            leaves(child);
+                        }
+                        if (nodeAt(id).children.empty()) {
+                            for (std::size_t j = 0; j < nodeAt(id).loops.size(); ++j) {
+                                starts.push_back({id, j, false});
+                            }
+                        }
+                    };
+                    leaves(roots[k].id);
+                }
+                for (const Step& step : starts) {
+                    const double distance = nearestOn(step).distance;
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = k;
+                    }
+                }
+            }
+            if (best == roots.size()) {
+                break;
+            }
+            done[best] = 1;
+            const std::size_t first = steps.size();
+            if (roots[best].open) {
+                outsideIn(roots[best].id);
             } else {
-                insideOut(*it);
+                const std::vector<Step> area = areaInsideOut(tree, roots[best].id, at);
+                steps.insert(steps.end(), area.begin(), area.end());
+            }
+            for (std::size_t k = first; k < steps.size(); ++k) {
+                at = nearestOn(steps[k]).point;
             }
         }
         return steps;
+    }
+
+    /// The loops of the area under `root`, cut from the inside out, from `from`: each time the
+    /// nearest loop whose way in is cut. That is a loop of a node without children, entered on
+    /// its own, or one all of whose bordering loops of the node's children (those about a
+    /// stepover from it, between it and the rest of the node's area) are cut; a loop that borders
+    /// on none waits for all of them, as when the whole tree below a node came first.
+    std::vector<Step> areaInsideOut(const LoopTree& tree, int root, Vec2 from) const {
+        const double tol = ctx_.chordTolerance;
+        const auto nodeAt = [&](int id) -> const Node& {
+            return tree.nodes[static_cast<std::size_t>(id)];
+        };
+        struct Loop {
+            Step step;
+            geom2d::Aabb2 box;
+            std::vector<Vec2> points;
+            std::vector<std::size_t> after;
+        };
+        std::vector<Loop> loops;
+        std::vector<std::vector<std::size_t>> ofNode(tree.nodes.size());
+        // A stepover between loops, more where the loops are arcs fitted to within a tolerance.
+        const double stepover = p_.stepoverRatio * 2.0 * r_;
+        const double borders = 1.25 * stepover + 4.0 * tol;
+        const double sample = std::max(tol, 0.05 * stepover);
+        std::function<void(int)> collect = [&](int id) {
+            for (std::size_t k = 0; k < nodeAt(id).loops.size(); ++k) {
+                Loop loop;
+                loop.step = {id, k, false};
+                loop.points = nodeAt(id).loops[k].discretize(sample);
+                for (const Vec2& q : loop.points) {
+                    loop.box.extend(q);
+                }
+                ofNode[static_cast<std::size_t>(id)].push_back(loops.size());
+                loops.push_back(std::move(loop));
+            }
+            for (int child : nodeAt(id).children) {
+                collect(child);
+            }
+        };
+        collect(root);
+        const auto near = [&](const Loop& a, const Loop& b) {
+            const Vec2 gap = (a.box.min - b.box.max).cwiseMax(b.box.min - a.box.max).cwiseMax(0.0);
+            if (gap.norm() > borders) {
+                return false;
+            }
+            const Polyline& outer = nodeAt(a.step.node).loops[a.step.loop];
+            return std::any_of(b.points.begin(), b.points.end(), [&](const Vec2& q) {
+                return geom2d::closestPoint(outer, q).distance <= borders;
+            });
+        };
+        for (Loop& loop : loops) {
+            const Node& node = nodeAt(loop.step.node);
+            std::vector<std::size_t> all;
+            for (int child : node.children) {
+                for (const std::size_t c : ofNode[static_cast<std::size_t>(child)]) {
+                    all.push_back(c);
+                    if (near(loop, loops[c])) {
+                        loop.after.push_back(c);
+                    }
+                }
+            }
+            if (loop.after.empty()) {
+                loop.after = std::move(all);
+            }
+        }
+        std::vector<Step> out;
+        std::vector<char> cut(loops.size(), 0);
+        for (std::size_t n = 0; n < loops.size(); ++n) {
+            std::size_t best = loops.size();
+            geom2d::ClosestPoint bestPoint;
+            bestPoint.distance = std::numeric_limits<double>::infinity();
+            for (std::size_t k = 0; k < loops.size(); ++k) {
+                if (cut[k] || std::any_of(loops[k].after.begin(), loops[k].after.end(),
+                                          [&](std::size_t c) { return !cut[c]; })) {
+                    continue;
+                }
+                const geom2d::ClosestPoint q = geom2d::closestPoint(
+                    nodeAt(loops[k].step.node).loops[loops[k].step.loop], from);
+                if (q.distance < bestPoint.distance) {
+                    bestPoint = q;
+                    best = k;
+                }
+            }
+            if (best == loops.size()) {
+                break; // cannot happen: a node's loops wait only for its children's
+            }
+            cut[best] = 1;
+            out.push_back(loops[best].step);
+            from = bestPoint.point;
+        }
+        return out;
     }
 
     /// Where a circular helix of radius `rh` (tool centre path) enters for loop `loopIndex` of
@@ -1071,6 +1254,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
 
     toolpath::PathBuilder b(tp);
     const double retract = std::max(ctx.heights.retract, topZ + ctx.heights.feedClearance);
+    std::size_t linksChecked = 0; // refuseZeroLinkFeed
     bool cutAnything = false;
     std::vector<Vec2> noEntry; // closed areas neither a helix nor a ramp fits in
     // The levels are planned before any is cut. Without in-process material, material is cut
@@ -1156,12 +1340,64 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         std::erase_if(regions, [](const Region& piece) { return piece.area() < 1e-3; });
         return regions;
     };
+    // In rest roughing, the in-process material a level's tool can take: outside the part zone,
+    // and near the level, where the tool is narrower than its radius (its corner radius, a
+    // ball, a cone), outside the zone of its width there. The foot of each wall an earlier
+    // tool's corner radius left on a floor counted as rest wherever the stock's cells stood
+    // past the part zone's slack, and a tool with as large a corner ran the whole wall again
+    // to leave it as it was (#427).
+    const Cutter shape(ctx.tool);
+    const double cornerHeight = shape.lo(r);
+    const auto widthAt = [&](double h) { // the tool's radius h above its tip
+        double lo = 0.0;
+        double hi = r;
+        for (int k = 0; k < 40; ++k) {
+            const double mid = 0.5 * (lo + hi);
+            (shape.lo(mid) <= h ? lo : hi) = mid;
+        }
+        return lo;
+    };
+    // The band feet, from the tip to the top of the corner, so close that the tool's height and
+    // width change by at most half the part zone's slack from one foot to the next.
+    std::vector<double> feet;
+    if (cornerHeight > 1e-9) {
+        for (double step = std::max(0.5 * zp.materialSlack, 0.02);; step *= 2.0) {
+            feet.assign(1, 0.0);
+            while (feet.back() < cornerHeight && feet.size() <= 32) {
+                const double h = feet.back();
+                feet.push_back(
+                    std::min({h + step, shape.lo(std::min(widthAt(h) + step, r)), cornerHeight}));
+            }
+            if (feet.back() >= cornerHeight) {
+                break;
+            }
+        }
+    }
+    const auto restMaterial = [&](const Plan& plan) {
+        // From the height where the tool has its whole radius (within a slab thinner than
+        // twice that, from half the slab), outside the part zone.
+        const double full =
+            std::min(feet.empty() ? 0.0 : cornerHeight, 0.5 * (plan.zAbove - plan.z));
+        Regions out =
+            geom2d::subtract(zp.material(plan.z + full, plan.zAbove), plan.partZone, clip);
+        // Below it, band by band: material standing above the band's foot, outside the zone of
+        // the tool's width at the band's top. Stock the tool reaches anywhere in the band is
+        // kept; the fillet a corner as large leaves stays out, its foot within a step of the
+        // zone.
+        for (std::size_t k = 0; k + 1 < feet.size() && feet[k] < full; ++k) {
+            const Regions zone =
+                geom2d::offset(plan.forbidden, -widthAt(feet[k + 1]) + zp.materialSlack, clip);
+            out = geom2d::unite(
+                out, geom2d::subtract(zp.material(plan.z + feet[k], plan.zAbove), zone, clip),
+                clip);
+        }
+        return out;
+    };
     std::vector<std::size_t> order = coarseIndex;
     if (zp.material) {
         for (const std::size_t li : coarseIndex) {
             Plan& plan = plans[li];
-            plan.material =
-                tidy(geom2d::subtract(zp.material(plan.z, plan.zAbove), plan.partZone, clip));
+            plan.material = tidy(restMaterial(plan));
         }
     } else {
         std::vector<Regions> reach(levels.size()); // material the tool can reach at the level
@@ -1208,8 +1444,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         // part zone: each point goes to the deepest level that reaches it.
         Plan& plan = plans[li];
         const Regions here =
-            zp.material ? geom2d::subtract(zp.material(plan.z, plan.zAbove), plan.partZone, clip)
-                        : geom2d::subtract(stockOutline, plan.partZone, clip);
+            zp.material ? restMaterial(plan) : geom2d::subtract(stockOutline, plan.partZone, clip);
         // (Its part zone grown by the cell the clearing's pass along a wall leaves past the
         // allowance: that film over a wall the level under ends at, the edge of a pocket under a
         // flat, is this level's to cut. Left to the level under, which cuts to the film, it stood
@@ -1459,6 +1694,8 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         }
 #endif
         const ClearingReport report = clearLevelEngagement(b, in, ctx);
+        // A link at depth at a link feed of 0: refused now, not once every level is cut (#412).
+        refuseZeroLinkFeed(tp, linksChecked, ctx);
         cutAnything = cutAnything || report.cutAnything;
         if (report.noEntry && std::none_of(noEntry.begin(), noEntry.end(), [&](const Vec2& q) {
                 return (q - *report.noEntry).norm() < r; // the same area at another level
@@ -1557,6 +1794,24 @@ std::vector<FlatLevel> flatLevels(const geom3d::Mesh& part, double maxSlope, dou
 }
 
 namespace {
+
+/// The regions less their pieces and holes smaller than `minArea`. Clipping and offsetting leave
+/// specks of either along curved edges: an opening (in by a hair, then out again) left holes a
+/// few microns across beside a post, and each was cut as a loop of its own, with an entry and no
+/// cutting (#435). The pieces of `keepOut` as small as that (a tiny island in a machining
+/// boundary) stay out of the result: a hole that is one of them is no speck.
+Regions withoutSpecks(Regions regions, double minArea, const geom2d::ClipOptions& clip,
+                      const Regions& keepOut = {}) {
+    std::erase_if(regions, [&](const Region& piece) { return piece.area() < minArea; });
+    for (Region& piece : regions) {
+        std::erase_if(piece.holes,
+                      [&](const Polyline& hole) { return std::abs(hole.signedArea()) < minArea; });
+    }
+    Regions tiny;
+    std::copy_if(keepOut.begin(), keepOut.end(), std::back_inserter(tiny),
+                 [&](const Region& piece) { return piece.area() < minArea; });
+    return tiny.empty() || regions.empty() ? regions : geom2d::subtract(regions, tiny, clip);
+}
 
 /// The regions with their holes no wider than `maxWidth` filled: a hole is that narrow when no
 /// circle of that diameter fits in it (its inward offset by half the width is empty).
@@ -1783,9 +2038,9 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
     const double restRim = std::max(0.1, 0.25 * r);
     const double restOpening = std::max(noise, fp.restOpening);
     const auto opened = [&](Regions regions) {
-        regions = geom2d::offset(geom2d::offset(regions, -restOpening, clip), restOpening, clip);
-        std::erase_if(regions, [](const Region& piece) { return piece.area() < 1e-3; });
-        return regions;
+        return withoutSpecks(
+            geom2d::offset(geom2d::offset(regions, -restOpening, clip), restOpening, clip), 1e-3,
+            clip);
     };
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
@@ -1809,9 +2064,8 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
                                     : level.area;
         const auto centresOutside = [&](const Regions& out) {
             Regions c = geom2d::subtract(geom2d::offset(surface, rim, clip), out, clip);
-            c = geom2d::offset(geom2d::offset(c, -noise, clip), noise, clip);
-            std::erase_if(c, [](const Region& piece) { return piece.area() < 1e-3; });
-            return c;
+            return withoutSpecks(geom2d::offset(geom2d::offset(c, -noise, clip), noise, clip), 1e-3,
+                                 clip, out);
         };
         const auto targetOf = [&](const Regions& c) {
             return c.empty() ? Regions{}
@@ -1866,8 +2120,9 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
                 rest.empty()
                     ? Regions{}
                     : geom2d::intersect(centres, geom2d::offset(rest, r + restRim, clip), clip);
-            centres = geom2d::offset(geom2d::offset(centres, -noise, clip), noise, clip);
-            std::erase_if(centres, [](const Region& piece) { return piece.area() < 1e-3; });
+            centres =
+                withoutSpecks(geom2d::offset(geom2d::offset(centres, -noise, clip), noise, clip),
+                              1e-3, clip, forbidden);
             target = centres.empty()
                          ? Regions{}
                          : geom2d::intersect(rest, geom2d::offset(centres, flatR, clip), clip);
@@ -1903,6 +2158,7 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         options.maxLink = 2.0 * stepover + tol;
         options.lowHops = true;
         options.entryHeight = entryHeight;
+        options.nearestFirst = true;
         PocketCutter cleanupCutter(b, pp, ctx, centres, retract);
         options.plungeCleanup = true;
         cleanupCutter.setOptions(options);
@@ -1947,8 +2203,8 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         for (int pass = 0; pass < 2; ++pass) {
             const auto paths = pathsAtDepth(tp, levelFirstMove, levelStart, z, tol);
             Regions residual = geom2d::subtract(target, geom2d::sweep(paths, flatR, clip), clip);
-            residual = geom2d::offset(geom2d::offset(residual, -noise, clip), noise, clip);
-            std::erase_if(residual, [](const Region& piece) { return piece.area() < 1e-3; });
+            residual = withoutSpecks(
+                geom2d::offset(geom2d::offset(residual, -noise, clip), noise, clip), 1e-3, clip);
             if (residual.empty()) {
                 break;
             }

@@ -17,6 +17,7 @@
 #include <ocam/foundation/Json.hpp>
 #include <ocam/sim/Dexel.hpp>
 #include <ocam/strategies/Common.hpp>
+#include <ocam/toolpath/Smoothing.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -194,7 +195,7 @@ TEST_CASE("a face mill with a lead angle is laid out by its theoretical corner",
     // DL-0111: the corner where its bottom and its leaning edge meet is at its diameter, so
     // every operation lays it out as a sharp-cornered end mill of that diameter.
     using namespace fixtures::block_pocket;
-    tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::FaceMill, 1, 4.0);
+    tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::FaceMill, 1, 20.0);
     REQUIRE(mill.mill.taperAngle > 0.0);
     REQUIRE(mill.validate().empty());
     tooling::Tool flat =
@@ -720,6 +721,46 @@ TEST_CASE("3D roughing's links at depth feed at the link feed", "[document][gene
         p.tools.tools.front().presets.front().linkFeed = 0.0;
     });
     CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("link feed"));
+}
+
+TEST_CASE("a 0.4.0 project's 3D roughing without a link feed is said at open and refused",
+          "[document][generate][feeds][legacy]") {
+    // opencam-0.1/sample_project.ocam with a 3D roughing operation, the others disabled, saved by
+    // the 0.4.0 CLI (tests/fixtures/opencam-0.4; never regenerate it): its preset has no link
+    // feed (#331), so 0.
+    const auto file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/opencam-0.4/sample_rough.ocam";
+    Document doc = Document::open(file);
+    // Said at open (#412), naming the operation and the preset, nothing set.
+    REQUIRE(doc.openNotes().size() == 1);
+    CHECK_THAT(doc.openNotes().front(),
+               ContainsSubstring("Operation '3D rough' (setup 'Setup 1')"));
+    CHECK_THAT(doc.openNotes().front(), ContainsSubstring("'Default' of T1 is 0"));
+    CHECK(doc.project().tools.tools.front().presets.front().linkFeed == 0.0);
+    // Generating refuses it, with the message the check after generating gives.
+    const Setup* owner = nullptr;
+    const Operation* op = nullptr;
+    for (const Setup& s : doc.project().setups) {
+        for (const Operation& o : s.operations) {
+            if (o.type == "zlevel_rough") {
+                owner = &s;
+                op = &o;
+            }
+        }
+    }
+    REQUIRE(op);
+    CancelToken cancel;
+    NullProgress progress;
+    CHECK_THROWS_WITH(generateToolpath(doc, *owner, *op, cancel, progress),
+                      "the toolpath links from one cut to the next at depth but the link feed of "
+                      "the cutting preset 'Default' of T1 is 0: set it in the preset or in the "
+                      "operation's speeds and feeds");
+    // Saved again, the file has the link feed (its 0): nothing to say.
+    const auto saved = std::filesystem::temp_directory_path() /
+                       fmt::format("oxcam-sample-rough-{}.ocam", Uuid::generate().toString());
+    doc.save(saved);
+    CHECK(Document::open(saved).openNotes().empty());
+    std::filesystem::remove(saved);
 }
 
 TEST_CASE("an operation's speed or feed of 0 saves, opens again and is refused, naming it",
@@ -2492,9 +2533,11 @@ TEST_CASE("a turned-over operation on a 4th axis posts the work turned by A, on 
         s->machine = "generic-4axis-vmc";
         s->workOffset = 2;
     });
-    // A 2D contour turned over: from under the part, around its top face's outline.
-    const Uuid under = f.addOperation("contour2d", {f.faceAtHeight(kHeight)}, Json::object(),
-                                      testing::stepDown(10.0));
+    // A 2D contour turned over: from under the part, around its top face's outline. Shank / neck
+    // off: it is one level 31 deep, past the 15 mm of flute, and Avoid / trim would refuse it
+    // (#403). Where the program puts the work is the point here.
+    const Uuid under = f.addOperation("contour2d", {f.faceAtHeight(kHeight)},
+                                      Json{{"check_shank", false}}, testing::stepDown(10.0));
     ::ocam::test::edit(f.doc).modify("turn over", [&](Project& p) {
         p.findOperation(under)->orientation =
             ToolOrientation::fromAngles({degToRad(180.0), 0.0, 0.0});
@@ -2591,6 +2634,159 @@ TEST_CASE("rest machining in an operation's own frame", "[document][generate][or
     const auto plainBox = toolpath::computeStats(plainPath).bounds;
     CHECK((box.min - plainBox.min).norm() < 1.0);
     CHECK((box.max - plainBox.max).norm() < 1.0);
+}
+
+TEST_CASE("3D rest roughing leaves the fillet the earlier tool's corner left at the foot of "
+          "the walls to a tool with as large a corner (#427)",
+          "[document][generate][rest]") {
+    // A 1/2" R0.03" tool roughs the pocket, then a 3/8" R0.03" tool rests it. The first leaves
+    // its corner's fillet on the floor at the foot of every wall and post, which the second's
+    // corner leaves just the same: it cuts the gap by the large post and the pocket's corners,
+    // not around the small post or along the walls.
+    using namespace fixtures::posts_pocket;
+    constexpr double kInch = 25.4;
+    constexpr double kAllowance = 0.508;
+    Fixture f("posts_pocket.step",
+              tooling::makeBullNoseEndMill(1, 0.5 * kInch, 0.03 * kInch, 30.0, 70.0));
+    const tooling::Tool small = testing::withPreset(
+        tooling::makeBullNoseEndMill(2, 0.375 * kInch, 0.03 * kInch, 30.0, 70.0));
+    ::ocam::test::edit(f.doc).modify("small tool",
+                                     [&](Project& p) { p.tools.tools.push_back(small); });
+    const Json allowance{{"stock_to_leave_xy", kAllowance}, {"stock_to_leave_z", kAllowance}};
+    (void)f.addOperation("zlevel_rough", {}, allowance);
+    Json restParams = allowance;
+    restParams["rest_machining"] = true;
+    const Uuid rest = f.addOperation("zlevel_rough", {}, restParams);
+    ::ocam::test::edit(f.doc).modify("rest tool", [&](Project& p) {
+        p.findOperation(rest)->toolId = small.id;
+        p.findOperation(rest)->presetId = small.presets.front().id;
+    });
+    toolpath::Toolpath tp = f.generate(rest);
+    toolpath::linearizeArcs(tp, 0.01);
+    // The model's coordinates: the WCS origin is at the stock's top corner.
+    const Vec3 origin = f.setup().wcs.origin;
+    const double reach = kAllowance + 0.375 * kInch / 2.0 + 1.0;
+    int inGap = 0;
+    int nearSmallPost = 0;
+    int alongWall = 0;
+    Vec3 at = tp.moves.front().end + origin;
+    for (const toolpath::Move& m : tp.moves) {
+        const Vec3 from = at;
+        at = m.end + origin;
+        if (m.kind != toolpath::MoveKind::Linear || m.feedClass != toolpath::FeedClass::Cut) {
+            continue;
+        }
+        const int n = std::max(1, static_cast<int>(std::ceil((at - from).norm() / 0.5)));
+        for (int k = 0; k <= n; ++k) {
+            const Vec3 p = from + (at - from) * (static_cast<double>(k) / n);
+            // Nowhere beside the small post, which the 1/2" tool goes all round. (On its top the
+            // cusp between the 1/2" tool's passes is rest.)
+            if (p.z() < kHeight - 1.0 &&
+                (p.head<2>() - Vec2(kSmallX, kSmallY)).norm() < kSmallDiameter / 2.0 + reach) {
+                ++nearSmallPost;
+            }
+            // Not along the near long wall away from the corners.
+            if (p.x() > kPocketX + kCornerRadius + 10.0 && p.x() < kLargeX - 20.0 &&
+                p.y() < kPocketY + reach) {
+                ++alongWall;
+            }
+            if (std::abs(p.x() - kLargeX) < 5.0 && p.y() > kLargeY + kLargeDiameter / 2.0) {
+                ++inGap;
+            }
+        }
+    }
+    CHECK(nearSmallPost == 0);
+    CHECK(alongWall == 0);
+    // The gap by the large post is the second tool's to cut.
+    CHECK(inGap > 10);
+}
+
+TEST_CASE("3D flat with rest machining finishes the floor around each post before moving on, and "
+          "makes no pass that cuts nothing (#435)",
+          "[document][generate][rest][flat]") {
+    // The chain of the issue: a 1/2" R0.03" rough and a 3/8" R0.03" rest rough, each leaving
+    // 0.508 mm, then the floor's flat finished by a 3/8" flat end mill with rest machining.
+    using namespace fixtures::posts_pocket;
+    constexpr double kInch = 25.4;
+    constexpr double kAllowance = 0.508;
+    Fixture f("posts_pocket.step",
+              tooling::makeBullNoseEndMill(1, 0.5 * kInch, 0.03 * kInch, 30.0, 70.0));
+    const tooling::Tool small = testing::withPreset(
+        tooling::makeBullNoseEndMill(2, 0.375 * kInch, 0.03 * kInch, 30.0, 70.0));
+    const tooling::Tool flat =
+        testing::withPreset(tooling::makeFlatEndMill(3, 0.375 * kInch, 30.0, 70.0));
+    ::ocam::test::edit(f.doc).modify("tools", [&](Project& p) {
+        p.tools.tools.push_back(small);
+        p.tools.tools.push_back(flat);
+    });
+    const Json allowance{{"stock_to_leave_xy", kAllowance}, {"stock_to_leave_z", kAllowance}};
+    (void)f.addOperation("zlevel_rough", {}, allowance);
+    Json restParams = allowance;
+    restParams["rest_machining"] = true;
+    const Uuid rest = f.addOperation("zlevel_rough", {}, restParams);
+    PresetOverrides stepover;
+    stepover.radialDepth = 0.1 * kInch;
+    const Uuid flats = f.addOperation("flat3d", {},
+                                      {{"rest_machining", true},
+                                       {"entry", "helix"},
+                                       {"ramp_angle", 4.0},
+                                       {"bridge_openings", true},
+                                       {"stock_to_leave_xy", kAllowance}},
+                                      stepover);
+    ::ocam::test::edit(f.doc).modify("tools", [&](Project& p) {
+        p.findOperation(rest)->toolId = small.id;
+        p.findOperation(rest)->presetId = small.presets.front().id;
+        p.findOperation(flats)->toolId = flat.id;
+        p.findOperation(flats)->presetId = flat.presets.front().id;
+    });
+    toolpath::Toolpath tp = f.generate(flats);
+    toolpath::linearizeArcs(tp, 0.01);
+    const Vec3 origin = f.setup().wcs.origin;
+    // The passes between rapids on the floor: how far each cuts, and whether it goes round the
+    // small post close to it (within four stepovers of the first loop round it).
+    constexpr int kSectors = 36;
+    struct Run {
+        double cut = 0.0;
+        std::set<int> sectors; ///< Of the directions from the small post's centre.
+    };
+    std::vector<Run> runs;
+    const double firstLoop = kSmallDiameter / 2.0 + kAllowance + 0.375 * kInch / 2.0;
+    Vec3 at = tp.moves.front().end + origin;
+    bool inRun = false;
+    for (const toolpath::Move& m : tp.moves) {
+        const Vec3 from = at;
+        at = m.end + origin;
+        if (m.kind == toolpath::MoveKind::Rapid) {
+            inRun = false;
+            continue;
+        }
+        if (std::abs(at.z() - kFloorZ) > 0.01) {
+            continue;
+        }
+        if (!inRun) {
+            runs.emplace_back();
+            inRun = true;
+        }
+        if (m.feedClass == toolpath::FeedClass::Cut) {
+            runs.back().cut += (at - from).norm();
+            const Vec2 d = at.head<2>() - Vec2(kSmallX, kSmallY);
+            if (d.norm() < firstLoop + 4.0 * 0.1 * kInch) {
+                const double turn = std::atan2(d.y(), d.x()) / (2.0 * std::numbers::pi) + 0.5;
+                runs.back().sectors.insert(
+                    std::min(kSectors - 1, static_cast<int>(turn * kSectors)));
+            }
+        }
+    }
+    REQUIRE_FALSE(runs.empty());
+    int roundSmallPost = 0;
+    for (std::size_t k = 0; k < runs.size(); ++k) {
+        CAPTURE(k, runs.size());
+        // Every pass down at the floor cuts: none plunges to cut nothing.
+        CHECK(runs[k].cut > 1.0);
+        roundSmallPost += runs[k].sectors.size() == kSectors ? 1 : 0;
+    }
+    // The loops round the small post follow one another out: one pass, not one each.
+    CHECK(roundSmallPost == 1);
 }
 
 TEST_CASE("lowerSetup gives the NC program its project, tools, operations and machine",
