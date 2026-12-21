@@ -381,6 +381,9 @@
 //   --machine-unit <mm|in>          with --screenshot-machines: choose the machine's unit, switch
 //                                   to the other and back; print whether the machine stayed the
 //                                   same and what the fields show (exit 6 if it changed)
+//   --machine-add-axis <axis>       with --screenshot-machines: add an axis named <axis>, choose
+//                                   inches, print its limits (exit 7 unless -120 and 120 degrees
+//                                   for a rotary axis, Continuous for A, B and C only)
 //   --machine-continuous <axis>     with --screenshot-machines: untick a continuous rotary axis's
 //                                   Continuous and tick it again; print its limits and the
 //                                   machine after each (exit 7 unless they come and go, #328)
@@ -8443,6 +8446,13 @@ int main(int argc, char** argv) {
                        "they come and go)."),
         QStringLiteral("axis"));
     parser.addOption(machineContinuous);
+    const QCommandLineOption machineAddAxis(
+        QStringLiteral("machine-add-axis"),
+        QStringLiteral("With --screenshot-machines: add an axis, name it <axis>, choose inches and "
+                       "print its limits (exit 7 unless a rotary axis's are -120 and 120 degrees, "
+                       "shown and saved, and only A, B and C can be continuous)."),
+        QStringLiteral("axis"));
+    parser.addOption(machineAddAxis);
     const QCommandLineOption screenshotWorkholding(
         QStringLiteral("screenshot-workholding"),
         QStringLiteral("Save the workholding library dialog to <file>, exit."),
@@ -9931,6 +9941,24 @@ int main(int argc, char** argv) {
                         "before: min \"\", max \"\", continuous yes; unticked: min \"-180\" "
                         "editable, max \"180\" editable, continuous no; ticked: min \"\", max "
                         "\"\", continuous yes";
+                    if (report != expected) {
+                        code = 7;
+                    }
+                }
+                if (machines && parser.isSet(machineAddAxis)) {
+                    const QString axis = parser.value(machineAddAxis);
+                    const std::string report =
+                        MachineLibraryDialogProbe(*machines).addAxisInInches(axis);
+                    std::printf("%s\n", report.c_str());
+                    std::fflush(stdout);
+                    const bool continuable = axis == QStringLiteral("A") ||
+                                             axis == QStringLiteral("B") ||
+                                             axis == QStringLiteral("C");
+                    const std::string expected =
+                        QStringLiteral("%1: min \"-120\", max \"120\", continuous box %2; saved "
+                                       "-120 120")
+                            .arg(axis, continuable ? QStringLiteral("yes") : QStringLiteral("no"))
+                            .toStdString();
                     if (report != expected) {
                         code = 7;
                     }

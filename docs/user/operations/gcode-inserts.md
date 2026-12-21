@@ -84,7 +84,7 @@ The snippet's description is shown under **Snippet**.
 
 An insert copies its snippet into the project, so the project posts the same on another computer
 or after the library changes. When the library's copy was saved later and differs, the insert's
-page shows **Update From Library**, which replaces the project's copy for every insert that uses
+page shows **Update from library**, which replaces the project's copy for every insert that uses
 it.
 
 What follows a snippet in the program is as after raw G-code.

@@ -1006,6 +1006,35 @@ std::string MachineLibraryDialogProbe::toggleContinuous(const QString& axis) {
         .toStdString();
 }
 
+std::string MachineLibraryDialogProbe::addAxisInInches(const QString& axis) {
+    // The Axes table's own button (the machine model has one too): beside the table.
+    QPushButton* add = nullptr;
+    for (QPushButton* button : d_.axes_->parentWidget()->findChildren<QPushButton*>()) {
+        if (button->text() == QStringLiteral("Add axis")) {
+            add = button;
+        }
+    }
+    if (!add || !add->isEnabled()) {
+        return "no Add axis button to click";
+    }
+    add->click();
+    const int row = d_.axes_->rowCount() - 1;
+    d_.axes_->item(row, 0)->setText(axis); // typed: the row takes the axis's cells
+    d_.unitBox_->setCurrentIndex(
+        std::max(0, d_.unitBox_->findText(QStringLiteral("(in)"), Qt::MatchEndsWith)));
+    QCoreApplication::processEvents();
+    const QTableWidgetItem* turns = d_.axes_->item(row, 4);
+    const machine::Machine m = d_.editedMachine();
+    const machine::Axis* a = m.axis(axis.toStdString());
+    return QStringLiteral("%1: min \"%2\", max \"%3\", continuous box %4; saved %5 %6")
+        .arg(axis, d_.axes_->item(row, 1)->text(), d_.axes_->item(row, 2)->text(),
+             turns && (turns->flags() & Qt::ItemIsUserCheckable) ? QStringLiteral("yes")
+                                                                 : QStringLiteral("no"),
+             a ? QString::number(a->min) : QStringLiteral("none"),
+             a ? QString::number(a->max) : QStringLiteral("none"))
+        .toStdString();
+}
+
 // -- LatheFittingsDialog ----------------------------------------------------------------------
 
 QImage LatheFittingsDialogProbe::snapshot() {

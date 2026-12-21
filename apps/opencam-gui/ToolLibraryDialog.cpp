@@ -846,8 +846,9 @@ void ToolLibraryDialog::buildUi() {
     live_->setToolTip(tr("Live or static, for every operation that uses this tool. On a lathe a "
                          "live tool turns itself in a driven (live) holder while the part stands "
                          "still; a static one stands still while the spindle turns the part, on "
-                         "its axis. A drill, reamer, boring bar or tap can be either. A milling "
-                         "cutter is always live, a turning tool always static."));
+                         "its axis. A drill, spot drill, centre drill, reamer, boring bar or tap "
+                         "can be either. A milling cutter is always live, a turning tool always "
+                         "static."));
     mounting->addRow(QString(), live_);
 
     // What it is made of and where it comes from.
@@ -1632,6 +1633,7 @@ void ToolLibraryDialog::loadPresets() {
             values << tr("plunge %1").arg(formatFeed(p.plungeFeed, unit));
             values << tr("ramp %1").arg(formatFeed(p.rampFeed, unit));
             values << tr("lead %1").arg(formatFeed(p.leadFeed, unit));
+            values << tr("link %1").arg(formatFeed(p.linkFeed, unit));
         }
         if (p.axialDepth > 0.0) {
             values << tr("ap %1").arg(formatLength(p.axialDepth, unit));
@@ -2196,7 +2198,8 @@ QWidget* ToolLibraryDialog::buildHolderList() {
     layout->addSpacing(4);
     holderFilterText_ = new QLineEdit;
     holderFilterText_->setObjectName(QStringLiteral("holderFilterText"));
-    holderFilterText_->setPlaceholderText(tr("Search name, vendor, part number or comment"));
+    holderFilterText_->setPlaceholderText(
+        tr("Search name, ISO designation, vendor, part number or comment"));
     holderFilterText_->setClearButtonEnabled(true);
     connect(holderFilterText_, &QLineEdit::textChanged, this, [this] { applyHolderFilter(false); });
     layout->addWidget(holderFilterText_);

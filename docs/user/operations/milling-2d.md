@@ -211,9 +211,6 @@ The helix starts the **Entry gap** (1 mm, on the Heights tab) above each hole's 
 larger than the tool is skipped with a warning. An entry gap above the R plane is lowered to
 it, with a warning. A reamer or a boring bar bores in a cycle and does not use the entry gap.
 
-The helix runs at the hole's finished size only, one pass wide. In a hole more than twice the
-tool's diameter it leaves a core in the middle: drill or pocket the hole out first.
-
 The feed rate is the tool centre's on the helix, exactly as set: OxCAM does not compensate it
 for the arc. In a 12 mm hole with an 8 mm end mill the cutting edge travels three times as far
 as the centre, so set the feed rate with that in mind. Rough a 20 mm hole with a 10 mm end mill

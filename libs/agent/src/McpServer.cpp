@@ -102,8 +102,9 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
     tool("describe_command", "One command's kind, help and argument schema.",
          {arg("name", T::String, true, "The command, e.g. model.holes.")});
     tool("query",
-         "Runs a query on an open project: project.get, project.check, setup.get, operation.get, "
-         "model.faces, model.edges, model.holes. Changes nothing.",
+         "Runs a query on an open project: project.get, project.check, variable.list, "
+         "sketch.get, inspection.get, setup.get, operation.get, model.faces, model.edges, "
+         "model.holes. Changes nothing.",
          {projectArg(), arg("command", T::String, true, "The query's name."),
           arg("args", T::Object, false, "Its arguments (see describe_command).")});
     tool("edit",

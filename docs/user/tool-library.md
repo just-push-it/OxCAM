@@ -28,7 +28,7 @@ OxCAM does not list a library of its own. The install has a sample metric librar
 **Import** if you want a starting point.
 
 Selecting a tool under **Tools** in the project tree shows its number, name, type, main sizes and
-number of presets on the property page. **Edit project tools...** there opens this window on
+number of presets on the property page. **Edit project tools…** there opens this window on
 **This project**.
 
 The buttons under the list:
@@ -427,12 +427,12 @@ red under the fields:
 | "No part-off end feed: part-offs with an end distance will not generate." | A grooving or parting insert's **Part-off end feed** is 0. |
 | "No feed onto the bar: bar pulls will not generate." | A bar puller's **Feed onto the bar** is 0. |
 | "No pull feed: bar pulls will not generate." | A bar puller's **Pull feed** is 0. |
+| "No link feed: 3D roughing that links from one cut to the next at depth will not generate." | The **Link feed** is 0. Tool libraries from before 0.5.0 have 0 there. |
 | "The stepover is wider than the tool." | **Radial (stepover)** is more than the diameter. |
 
 A tap and a threading insert get only the cutting speed message: the dialog does not ask them
-for a feed per tooth or revolution, or a tap for plunge, ramp and lead feeds. A **Link feed** of
-0 is not listed: 3D roughing says so when it generates. A formula that cannot be worked out is
-listed there too, with its field and the reason.
+for a feed per tooth or revolution, or a tap for plunge, ramp, lead and link feeds. A formula
+that cannot be worked out is listed there too, with its field and the reason.
 
 An operation that needs a value at 0 refuses to generate, and its message names the value, the
 preset and the tool, for example "the toolpath ramps in but the ramp feed of the cutting preset

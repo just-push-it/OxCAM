@@ -135,7 +135,7 @@ corner radius is as large leaves that fillet alone and cuts only the gaps and co
 tool could not reach. A flat end mill after a bull nose takes the fillet.
 
 A finishing operation that finds no rest gives an empty toolpath with the warning *no remaining
-stock to finish* (flat area finishing: *No rest material on the flats*).
+stock to finish* (flat area finishing: *no rest material on the flats*).
 
 ## Settings shared by several operations
 
@@ -325,8 +325,8 @@ you choose.
 Only the flats between the **Top** and **Bottom** heights are finished: the part's top and bottom
 unless you set them.
 
-Use a tool with a flat bottom: a flat or bull-nose end mill. With any other tool the toolpath is
-empty, with the warning *flat areas need a tool with a flat bottom (flat or bull-nose end mill)*.
+Use a tool with a flat bottom: a flat or bull-nose end mill. Any other tool is refused: *flat
+areas need a tool with a flat bottom (flat or bull-nose end mill)*.
 
 | Parameter | Default | What it does |
 | --- | --- | --- |

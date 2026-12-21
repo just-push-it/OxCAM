@@ -171,7 +171,7 @@ OxCAM watches My posts' folder. A file changed, added or removed outside OxCAM s
 at once, and an open post editor offers to reload it.
 
 For a post in the **In this project** group, the details say whether it is the same as the post
-with its id in My posts. When it differs, **Update from Library...** replaces the project's copy
+with its id in My posts. When it differs, **Update from library...** replaces the project's copy
 with yours, as one step that Undo takes back. The programs posted with it may change, so post the
 setups that use it again and check them. A project post that My posts lacks can be put there with
 **Save to My Posts**.
