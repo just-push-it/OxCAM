@@ -496,6 +496,21 @@ piece was left, before the report), so a pocket was only ever roughed one step d
 levels form an area, and each area goes through all its levels before the next (a pocket at a
 time, for a part with several); the default keeps level by level.
 
+**Growing the material above a level** (#489). The material at or above a level (the stock less
+the columns cleared at or under it) is grown by the tool's radius twice: for the air an entry
+may come down in, and for `standing`. With the pass along the walls off, the films the levels
+under it left on the walls stand in it, and those levels cleared nearly the same outlines: what
+stands of the films came out with points micrometres apart (a median of 3 µm on a ring round a
+post), half of them inside corners. An offset joins each inside corner back to the corner itself,
+and grown by the tool's radius those joins crossed one another by the thousand: on the
+performance suite's pocket with two posts, growing them took 135 s of the operation's 148 s,
+against 9 s for the whole operation with the pass along the walls on. Both are now simplified
+(Douglas-Peucker) to a tenth of the chord tolerance before they are grown: the grown outlines
+differ by 0.006 mm² over a whole level, far under the grid's cells. The operation without the
+pass along the walls takes 15 s instead of 2 minutes, and it, every operation of the performance
+suite's 3D projects and posts_pocket.step roughed with Ø10 and Ø6 with the pass on and off give
+the same moves as before. The performance suite runs it ("3D rough, no wall pass").
+
 A first version instead kept the offset passes and patched them afterwards with trochoidal
 loops wherever the engagement exceeded the limit. It could never guarantee the limit (where no
 loop fit it gave up), and it put loops where none were needed; it is gone.

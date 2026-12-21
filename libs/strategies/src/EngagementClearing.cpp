@@ -141,28 +141,6 @@ std::vector<Vec2> simplify(const std::vector<Vec2>& pts, double eps) {
     return out;
 }
 
-/// The regions with each loop simplified to `eps` (for offsets whose precision does not matter).
-Regions simplified(const Regions& regions, double eps, double tol) {
-    Regions out;
-    const auto loop = [&](const Polyline& l) {
-        std::vector<Vec2> pts = l.discretize(tol);
-        if (pts.size() >= 3) {
-            pts.push_back(pts.front());
-            pts = simplify(pts, eps);
-            pts.pop_back();
-        }
-        return Polyline::fromPoints(pts, true);
-    };
-    for (const Region& region : regions) {
-        Region r{loop(region.outer), {}};
-        for (const Polyline& hole : region.holes) {
-            r.holes.push_back(loop(hole));
-        }
-        out.push_back(std::move(r));
-    }
-    return out;
-}
-
 /// The loops of regions as closed point paths (first point repeated) in the cutting direction:
 /// region loops keep the region on their left, so for climbing (material on the right) the
 /// loops of the material grown are reversed.
@@ -189,6 +167,27 @@ std::vector<std::vector<Vec2>> cuttingLoops(const Regions& regions, bool climb, 
 }
 
 } // namespace
+
+Regions simplified(const Regions& regions, double eps, double tol) {
+    Regions out;
+    const auto loop = [&](const Polyline& l) {
+        std::vector<Vec2> pts = l.discretize(tol);
+        if (pts.size() >= 3) {
+            pts.push_back(pts.front());
+            pts = simplify(pts, eps);
+            pts.pop_back();
+        }
+        return Polyline::fromPoints(pts, true);
+    };
+    for (const Region& region : regions) {
+        Region r{loop(region.outer), {}};
+        for (const Polyline& hole : region.holes) {
+            r.holes.push_back(loop(hole));
+        }
+        out.push_back(std::move(r));
+    }
+    return out;
+}
 
 ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearing& in,
                                     const Context& ctx) {
