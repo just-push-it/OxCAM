@@ -172,6 +172,51 @@ TEST_CASE("macro lines are read past and counted, the moves around them drawn (#
           std::vector<std::string>{"1 macro line not read (line 2): what it does is not drawn"});
 }
 
+TEST_CASE("verify takes an arc written as lines on it, not lines off it (#487)", "[post][verify]") {
+    // A half circle of radius 10 about the origin, CCW from (10, 0) to (-10, 0), going down 2 mm
+    // (a helix), at 600 mm/min; then a full circle back to (-10, 0) at that depth.
+    toolpath::Toolpath expected;
+    expected.start = Vec3(10, 0, 0);
+    toolpath::Move arc;
+    arc.kind = toolpath::MoveKind::ArcCCW;
+    arc.center = Vec3::Zero();
+    arc.end = Vec3(-10, 0, -2);
+    arc.feedRate = 10.0;
+    expected.moves.push_back(arc);
+    toolpath::Move circle = arc;
+    circle.end = Vec3(-10, 0, -2);
+    expected.moves.push_back(circle);
+    // The program's lines: ends on the arcs every `step` degrees, `bulge` mm off the radius and
+    // `sign` the way round.
+    const auto lines = [&](double step, double bulge, double sign) {
+        toolpath::Toolpath plotted;
+        plotted.start = expected.start;
+        const auto add = [&](double degrees, double z) {
+            const double a = sign * degToRad(degrees);
+            const double r = 10.0 + bulge;
+            toolpath::Move m;
+            m.kind = toolpath::MoveKind::Linear;
+            m.end = Vec3(r * std::cos(a), r * std::sin(a), z);
+            m.feedRate = 10.0;
+            plotted.moves.push_back(m);
+        };
+        for (double d = step; d <= 180.0 + 1e-9; d += step) {
+            add(d, -2.0 * d / 180.0);
+        }
+        for (double d = 180.0 + step; d <= 540.0 + 1e-9; d += step) {
+            add(d, -2.0);
+        }
+        plotted.moves.back().end = Vec3(-10, 0, -2); // the arc's end, as the program rounds it
+        return plotted;
+    };
+    CHECK(compareBackplot({expected}, lines(10.0, 0.0, 1.0), 1e-3).value_or("") == "");
+    const auto off = compareBackplot({expected}, lines(10.0, 0.01, 1.0), 1e-3);
+    REQUIRE(off);
+    CHECK_THAT(*off, ContainsSubstring("a line's end off the arc"));
+    // The same points the other way round (CW) are not the arc.
+    CHECK(compareBackplot({expected}, lines(10.0, 0.0, -1.0), 1e-3).has_value());
+}
+
 TEST_CASE("a dialect round-trips through JSON, and bad ones name the code", "[post][dialect]") {
     const BackplotDialect lathe = *builtinPost("haas-lathe").manifest().verify;
     CHECK(lathe.diameter);

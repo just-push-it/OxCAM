@@ -151,6 +151,38 @@ double moveLength(const Vec3& from, const Move& m) {
     return (m.end - from).norm();
 }
 
+/// How far `p` is from the arc move `arc` from `start` (a helix where its end is off the plane),
+/// and in `along` how far along the arc it is [mm in its plane, from `start`]: for an arc a post
+/// wrote as straight lines, whose ends lie on it (#487).
+double offArc(const Vec3& start, const Move& arc, const Vec3& p, double& along) {
+    const Vec2 c = toolpath::planeCoords(arc.center, arc.plane);
+    const Vec2 s = toolpath::planeCoords(start, arc.plane) - c;
+    const Vec2 v = toolpath::planeCoords(p, arc.plane) - c;
+    const double r = s.norm();
+    const double sweep = toolpath::arcSweep(start, arc);
+    // The angle from the start, the way the arc turns, in [0, 2pi).
+    double angle = std::atan2(s.x() * v.y() - s.y() * v.x(), s.dot(v));
+    if (sweep < 0.0) {
+        angle = -angle;
+    }
+    if (angle < 0.0) {
+        angle += 2.0 * kPi;
+    }
+    // Past the end, and so nearer the start than the end the other way round: before the start.
+    const double t = angle <= std::abs(sweep)                      ? angle / std::abs(sweep)
+                     : angle - std::abs(sweep) < 2.0 * kPi - angle ? 1.0
+                                                                   : 0.0;
+    along = t * std::abs(sweep) * r;
+    const double n0 = toolpath::planeNormal(start, arc.plane);
+    const double n1 = toolpath::planeNormal(arc.end, arc.plane);
+    // The nearest point of the arc at that angle (clamped to its ends).
+    const double a = t * std::abs(sweep) * (sweep < 0.0 ? -1.0 : 1.0);
+    const Vec2 on =
+        Vec2(s.x() * std::cos(a) - s.y() * std::sin(a), s.x() * std::sin(a) + s.y() * std::cos(a));
+    const Vec2 inPlane = v - on;
+    return std::hypot(inPlane.norm(), toolpath::planeNormal(p, arc.plane) - (n0 + t * (n1 - n0)));
+}
+
 struct MeaningName {
     GMeaning meaning;
     std::string_view name;
@@ -1130,12 +1162,44 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
             // controls); the end point is still compared, not the feed. Not the other way round.
             const bool rapidAsFeed =
                 em.kind == MoveKind::Rapid && plotted.moves[pi].kind == MoveKind::Linear;
-            if (plotted.moves[pi].kind != em.kind && !rapidAsFeed) {
+            // A post may write an arc as straight lines (a control without arcs in its plane, or
+            // without helical ones): each line's end on the arc, in order along it (#487).
+            const bool arcAsLines = em.isArc() && plotted.moves[pi].kind == MoveKind::Linear;
+            if (plotted.moves[pi].kind != em.kind && !rapidAsFeed && !arcAsLines) {
                 return finish(fmt::format("toolpath {}, move {}: expected {}, program has {}",
                                           k + 1, mi + 1, toolpath::toString(em.kind),
                                           toolpath::toString(plotted.moves[pi].kind)));
             }
-            if (em.isArc()) {
+            if (arcAsLines) {
+                double reached = 0.0;
+                while (true) {
+                    const Move& pm = plotted.moves[pi];
+                    double along = 0.0;
+                    const double dev = offArc(epos, em, pm.end, along);
+                    maxDev = std::max(maxDev, dev);
+                    if (dev > tol) {
+                        return finish(describe("a line's end off the arc", dev));
+                    }
+                    // The arc's end (where a full circle's is its start too) ends the lines.
+                    const bool atEnd = (pm.end - em.end).norm() <= tol;
+                    if (!atEnd && along < reached - tol) {
+                        return finish(
+                            describe("the lines' direction along the arc", reached - along));
+                    }
+                    reached = std::max(reached, along);
+                    if (atEnd || pi + 1 >= plotted.moves.size() ||
+                        plotted.moves[pi + 1].kind != MoveKind::Linear) {
+                        break;
+                    }
+                    if (compareFeeds && std::abs(pm.feedRate - em.feedRate) >
+                                            std::max(0.51 / 60.0, 1e-6 * em.feedRate)) {
+                        return finish(fmt::format(
+                            "toolpath {}, move {}: feed {:.1f} mm/min, program has {:.1f}", k + 1,
+                            mi + 1, em.feedRate * 60.0, pm.feedRate * 60.0));
+                    }
+                    advance();
+                }
+            } else if (em.isArc()) {
                 // The post may split long arcs: consume plotted pieces on the same circle.
                 while (true) {
                     const Move& pm = plotted.moves[pi];
