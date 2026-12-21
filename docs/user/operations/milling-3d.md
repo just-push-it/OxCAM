@@ -35,10 +35,12 @@ the heights and the collision check work there as on any milling operation.
 The 3D operations have no step down or stepover of their own. They take the cutting preset's
 **Axial depth (ap)** as the step down and its **Radial depth (ae)** as the stepover, and you can
 change both for one operation on its **Cutting** tab ([Operations](../operations.md#cutting)).
+3D roughing has no Radial depth there: its stepover is the **Load limit** on its **Settings**
+tab, which starts at the preset's ae.
 
 | Operation | Uses ap | Uses ae |
 | --- | --- | --- |
-| 3D roughing | Step down between levels | Stepover on each level |
+| 3D roughing | Step down between levels | The **Load limit**'s starting value |
 | 3D parallel finishing | | Stepover, while **Scallop height** is 0 |
 | 3D contour finishing | | |
 | 3D waterline finishing | Step between the Z levels | |
@@ -207,9 +209,10 @@ outline.
 | **Smallest helix radius** | 30% of the tool radius | Where the helix or ramp does not fit a closed area, it shrinks, down to this radius. An area too small for it is left uncut. Shown with Helix and Ramp. |
 | **Direction** | **Climb** | **Climb**, **Conventional** or **Both**. With Both, a cut runs the other way where that saves a lift, so the tool lifts less. The pass along the walls always climbs. |
 | **Lead radius** | 1.27 mm | Arcs that bring the tool into each cut and take it out again, tangent to the cut. Smaller where this size does not fit. 0: none. |
-| **Smallest path radius** | 0 | The tightest turn the tool's centre makes at depth: in the clearing, the pass along the walls, the leads and the links. Material it leaves in sharp corners is reported, and a link that cannot keep to it lifts instead. At most half the tool radius; a larger value is refused when generating. 0: no limit. |
-| **Largest engagement** | 0 (from the stepover) | How much of the tool's edge may be in the material at any point. At 0 it is the angle of a straight cut one stepover wide. The feeds stay as you set them. |
-| **Pass along walls** | On | A last pass along the walls at the radial stock to leave, which takes what the clearing left on them. Off is faster, and what stays on the walls is reported as left material. |
+| **Smallest path radius** | 0 | The tightest turn the tool's centre makes at depth: in the clearing, the pass along the walls, the leads and the links. Sharp inside corners keep their material, and a link that cannot keep to it lifts instead. At most half the tool radius; a larger value is refused when generating. 0: no limit. |
+| **Largest engagement** | The angle of the Load limit | How much of the tool's edge may be in the material at any point. Typing it changes the Load limit. The feeds stay as you set them. |
+| **Load limit** | The preset's Radial depth (ae) | The stepover: the width of a straight cut at the largest engagement. Typing it changes Largest engagement. On another tool the width stays and the angle changes. |
+| **Pass along walls** | On | A last pass along the walls at the radial stock to leave, which takes what the clearing left on them. Off is faster, and leaves what the clearing left on the walls for a later operation. |
 | **Smallest piece** | 0.3 mm² | Pieces of material smaller than this are left uncut. A larger value means fewer lifts; a smaller one leaves less for the finishing tool. |
 | **Longest stay-down** | 20 mm | Longest move at depth from one cut to the next. A longer one lifts. A move that cuts nothing runs at the link feed; one that cuts, and keeps within the engagement limit, runs at the cutting feed. 0: lift, except for the step or two over to a cut that starts where the last one ended. |
 | **Retract type** | **Minimum** | How high the tool lifts between cuts. **Minimum** lifts the lowest that is safe: just off the floor, the approach height, or over the retract height. **Full (retract height)** always goes over the retract height. |
