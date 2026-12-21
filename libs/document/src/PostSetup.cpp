@@ -1033,10 +1033,14 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
         out.errors.emplace_back(e.what());
         return out;
     }
-    return postSetup(doc, setupId, machine, *post, cancel, progress,
-                     postOptionsFor(doc.project(), *setup, machine, *post,
-                                    post::readPostDefaults(postLibrary, post->manifest().id)),
-                     only);
+    // A defaults file that cannot be read is said first among the warnings (#486).
+    std::vector<std::string> defaultsProblems;
+    const Json options =
+        postOptionsFor(doc.project(), *setup, machine, *post,
+                       post::readPostDefaults(postLibrary, post->manifest().id, &defaultsProblems));
+    PostOutput out = postSetup(doc, setupId, machine, *post, cancel, progress, options, only);
+    out.warnings.insert(out.warnings.begin(), defaultsProblems.begin(), defaultsProblems.end());
+    return out;
 }
 
 } // namespace ocam::document

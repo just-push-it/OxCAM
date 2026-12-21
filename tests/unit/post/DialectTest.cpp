@@ -394,6 +394,18 @@ TEST_CASE("your defaults for a post's options are a file of its library folder (
     write(postDefaultsFile(dir, "broken"), "{");
     CHECK(readPostDefaults(dir, "list") == Json::object());
     CHECK(readPostDefaults(dir, "broken") == Json::object());
+    // ... and the user is told, naming the file (#486); none saved says nothing.
+    std::vector<std::string> problems;
+    CHECK(readPostDefaults(dir, "broken", &problems) == Json::object());
+    CHECK(readPostDefaults(dir, "list", &problems) == Json::object());
+    CHECK(readPostDefaults(dir, "other", &problems) == Json::object());
+    REQUIRE(problems.size() == 2);
+    const std::u8string broken = postDefaultsFile(dir, "broken").u8string();
+    CHECK(problems[0] == std::string(broken.begin(), broken.end()) +
+                             " is not valid JSON: post 'broken' was reset to its own defaults; "
+                             "save your defaults for it again");
+    CHECK_THAT(problems[1], ContainsSubstring("list.defaults.json is not a JSON object: post "
+                                              "'list' was reset to its own defaults"));
     // Empty values remove the file.
     writePostDefaults(dir, "my-post", Json::object());
     CHECK_FALSE(std::filesystem::exists(postDefaultsFile(dir, "my-post")));

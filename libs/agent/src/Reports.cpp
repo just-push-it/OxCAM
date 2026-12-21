@@ -472,9 +472,12 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
     }
     // The setup's and the machine's option values over the user's defaults, with --option
     // values for the program over them.
+    // A defaults file that cannot be read is a warning of the post (#486).
+    std::vector<std::string> defaultsProblems;
     Json options = document::postOptionsFor(
         doc.project(), *setup, machine, script,
-        ownDefaults ? post::readPostDefaults(args.postLibrary, postId) : Json::object());
+        ownDefaults ? post::readPostDefaults(args.postLibrary, postId, &defaultsProblems)
+                    : Json::object());
     for (const std::string& option : args.options) {
         const auto equals = option.find('=');
         if (equals == std::string::npos || equals == 0) {
@@ -586,10 +589,12 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
     if ((!args.ir.empty() || args.includeProgram) && !out.program.operations.empty()) {
         giveProgram(out.program);
     }
-    for (const auto& w : out.warnings) {
+    std::vector<std::string> warnings = defaultsProblems;
+    warnings.insert(warnings.end(), out.warnings.begin(), out.warnings.end());
+    for (const auto& w : warnings) {
         logWarn("{}", w);
     }
-    r.json["warnings"] = out.warnings;
+    r.json["warnings"] = warnings;
     if (!out.ok()) {
         for (const auto& e : out.errors) {
             logError("{}", e);
