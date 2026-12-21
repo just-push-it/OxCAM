@@ -291,6 +291,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // that cut nothing (#435)
 // 68: a live tool's link between holes on a lathe that crosses C 0 turns the part the short way
 // round, as the control does, not back through 180 degrees (#432)
+// 69: 3D flat area finishing refuses a tool without a flat bottom, where it gave an empty
+// toolpath with a warning (#464)
 // 71: a new Bore feeds from above its Top height, the highest of its selected holes, so it no
 // longer rapids into a step of a stepped hole it has not cut yet (#473)
 inline constexpr int kToolpathRevision = 71;

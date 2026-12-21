@@ -218,9 +218,6 @@ and feeds down from there into every step, whichever it bores first. Set Top to 
 your own and it is used as set. A Bore saved by an earlier version keeps its Feed (R plane) at
 each hole's top: choose **Top height** for it to feed from above the Top height.
 
-The helix runs at the hole's finished size only, one pass wide. In a hole more than twice the
-tool's diameter it leaves a core in the middle: drill or pocket the hole out first.
-
 The feed rate is the tool centre's on the helix, exactly as set: OxCAM does not compensate it
 for the arc. In a 12 mm hole with an 8 mm end mill the cutting edge travels three times as far
 as the centre, so set the feed rate with that in mind. Rough a 20 mm hole with a 10 mm end mill

@@ -61,7 +61,7 @@ Where the library's version has changed since, the project offers to take it:
 
 | Copy | Where the update is offered |
 |---|---|
-| Post | **Update from library** under **Post** on the setup's page, and **Update from Library...** in **Libraries > Posts** |
-| Snippet | **Update From Library** on the G-code insert's page |
+| Post | **Update from library** under **Post** on the setup's page, and **Update from library...** in **Libraries > Posts** |
+| Snippet | **Update from library** on the G-code insert's page |
 | Machine | **Update** beside the machine on the setup's page ([Setups](setups.md)) |
 | Workholding | **Update from library** in the setup's workholding window, under **Copied into this project** ([Stock and workholding](stock-and-workholding.md)) |
