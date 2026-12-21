@@ -29,12 +29,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   anything standing out between them was turned away. It is now what the part sweeps as it turns
 - **A live tool goes from hole to hole round the part** (#388). On a lathe that turns the part by
   C, the toolpath between face holes was drawn as a straight line across the part, and the
-  simulation reported it as a collision. It now goes round as C turns the part. The G-code is
-  the same
-- **A live tool's link across C 0 goes the short way round** (#432). Between face holes on
-  either side of C 0, such as C350 and C10, the toolpath, the simulation and the 3D view turned
-  the part 340 degrees back through 180, while the control turns it 20 degrees forward to the
-  program's C word. They now take the shorter way as the control does. The G-code is the same
+  simulation reported it as a collision. It now goes round as C turns the part, the short way
+  as the control does: from C350 to C10 it turns 20 degrees across C 0 (#432). The G-code is the
+  same
 - **A thread longer than its room warns** (#390). A turned thread that runs past the diameter
   it is cut on, into a shoulder or the bottom of a bore, warns with the Z where it does, and the
   simulation counts what it cuts there as a gouge
@@ -115,15 +112,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **3D roughing: a Link feed** (#331). Moves at depth from one cut to the next that cut nothing
   run at the cutting preset's new **Link feed**, shown with the other feeds in the preset and in
   the operation's speeds and feeds. Those that cut keep the feed rate. At 0, 3D roughing refuses
-  to generate a toolpath that links at depth and names the Link feed. Tool libraries and
-  projects saved before it existed have 0 there until you set it. New tools start
-  with their ramp feed as the link feed, and the sample library's presets have one. Tool library
-  files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made by a newer version, and
-  version 6 files open as before.
-- **A 0 Link feed is said at open and refused at once** (#412). Opening a project saved before
-  the Link feed existed lists, under "Check these operations", each 3D roughing operation whose
-  Link feed is 0. Generating one refuses at its first link at depth, not after computing the
-  whole toolpath, unless another feed at 0 comes first: that one is named once it is computed
+  to generate a toolpath that links at depth and names the Link feed, at its first such link
+  (#412). Tool libraries and projects saved before it existed have 0 there until you set it, and
+  opening such a project lists each 3D roughing operation with a 0 Link feed under "Check these
+  operations". New tools start with their ramp feed as the link feed, and the sample library's
+  presets have one. Tool library files are version 7 (ADR-0002). OxCAM 0.4.0 refuses one as made
+  by a newer version, and version 6 files open as before.
 - **3D roughing generates much faster on parts with posts and holes** (#371). Each level's
   outline of the part carried a point every step of the sampling grid, and every area built from
   it took more, so a pocket with two posts and a hole took minutes. The outlines are now thinned
@@ -131,16 +125,16 @@ the GitHub release takes its notes from it, so every release needs its section b
   paths move by at most twice the chord tolerance, and never closer to the part
 - **3D roughing: a Smallest path radius** (#332). At depth the adaptive clearing's tool centre
   turns no tighter than this, in the clearing, the pass along the walls, the leads and the links.
-  A link that cannot keep to it lifts, and the material left in sharp corners is reported. It can
+  A link that cannot keep to it lifts, and sharp inside corners keep their material. It can
   be at most half the tool radius, and generating refuses a larger value. At 0, the default, the
   paths are as before
 - **3D roughing: four new settings for the adaptive clearing** (#333, #334, #335, #336). At
   their defaults it cuts as before. **Smallest helix radius** replaces the fixed 30% of the tool
   radius that a helix or ramp into a closed area could shrink to. Turning off **Pass along
-  walls** drops the last pass along the walls, for faster bulk roughing before a rest pass, and
-  the stock it leaves is reported as left material. **Ignore pieces smaller than** replaces the
-  fixed 0.3 mm² smallest piece worth entering. **Largest engagement angle** sets the angle the
-  cuts keep to, in place of the one the stepover gives, and the feeds do not change with it
+  walls** drops the last pass along the walls, for faster bulk roughing before a rest pass.
+  **Smallest piece** replaces the fixed 0.3 mm² smallest piece worth entering. **Largest
+  engagement** sets the angle the cuts keep to, with the **Load limit** under it (#440). The feeds
+  do not change with them
 - **Avoid / trim goes smoothly round a round fixture** (#317). 3D roughing, 2D pockets, flat
   area finishing and chamfers planned around the fixtures stepped in and out along a bolt head
   or any curved edge, in steps of the 0.1 to 0.5 mm grid the keep-out was sampled on. The
@@ -153,11 +147,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   it. The Cutting speed is not shown then: it no longer counts. Threading is always at a
   constant rpm, so its page has the Spindle speed and neither Constant surface speed nor the
   limit. With Constant surface speed on, the page shows Cutting speed, Constant surface speed
-  and Spindle limit, and the "Spindle speed" text under them is gone. A Spindle speed of 0 is
-  refused when generating, naming it, and one above the machine's Spindle max is refused like
-  the limit. Projects of earlier versions open with each such operation's Spindle speed set to
-  the speed they turned at (the cutting speed on the stock's diameter, at most the limit),
-  said in the "Check these operations" note
+  and Spindle limit. A Spindle speed of 0 is refused when generating, naming it, and one above
+  the machine's Spindle max is refused like the limit. Projects of earlier versions open with
+  each such operation's Spindle speed set to the speed they turned at (the cutting speed on the
+  stock's diameter, at most the limit), said in the "Check these operations" note
 - Wrapped contours cut a barrel cam's whole track (#274). A groove's faces or one of its rims is
   followed all the way round at every step down, where it was plunged at two spots: each
   selection is unrolled at the radius it is drawn at and the passes keep their angles down to
@@ -179,9 +172,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
-- With Shank / neck on, a tool whose flutes are exactly as long as a hole is deep reaches its
-  bottom again. The shank was counted from 0.05 mm below the flutes' top, so a 20 mm tap in a
-  20 mm hole was refused with "Avoid / trim left nothing to cut".
+- With Shank / neck on, a tool whose flutes are exactly as long as a hole is deep reaches the
+  bottom of the hole (#433). The shank was counted from 0.05 mm below the flutes' top, so a
+  20 mm tap in a 20 mm hole was refused with "Avoid / trim left nothing to cut".
 - Lathe posts write no `Y0.` on a lathe without a Y axis (#387). The Fanuc, Haas, Centroid and
   MASSO lathe posts wrote a Y word for a rounding error in Y. A real Y move on a machine without
   a Y axis now stops the post with an error naming the machine.
@@ -198,7 +191,7 @@ the GitHub release takes its notes from it, so every release needs its section b
   width.
 - **3D roughing no longer cuts into a post** (#370). On some parts a level's allowed tool
   positions included the keep-out around a post, so the roughing helixed into the post and cut
-  most of it away, at any Largest engagement angle. The polygon library had nested that level's
+  most of it away, at any Largest engagement. The polygon library had nested that level's
   outlines wrongly. OxCAM now checks the nesting against each outline's direction and rebuilds it
   when they disagree
 - Help texts that no longer matched the app (#329). Avoid / trim collisions add no warning.
@@ -269,6 +262,22 @@ the GitHub release takes its notes from it, so every release needs its section b
   per revolution
 - A wrapped pocket or contour on a lathe generates anew when an earlier operation of its setup
   changes: it kept the toolpath it had cut from the stock as it was (#305)
+- A tap's feed is the spindle speed times the pitch, as written (#396). The Fanuc, Haas and
+  Centroid mill posts worked a tap's F out from the rpm before it was rounded, so F over S was
+  off the pitch: S319 with F478. on a 1.5 mm tap. They now write F as the program's S times the
+  pitch, F478.5.
+- After 4th-axis moves in inverse time (G93), `fanuc-generic-mill-4axis` and posts built on its
+  Fanuc mill writer go back to G94 before a canned cycle or an arc (#400). Those were written in
+  G93 with a feed per minute.
+- A `%` in a project or operation name is no longer written into the program's comments (#401).
+  A control that reads `%` as the end of the program stopped there.
+- `--verify` no longer fails correct programs (#397, #398, #399, #405): a peck cycle after a
+  dwell cycle, a MASSO 5-axis trunnion program (its C is written as B or A), an inch program
+  (without `--tolerance` it now allows 1.5 units of the program's last decimal), and a toolpath
+  with moves close to the tolerance, which put the comparison out of step.
+- Workholding Library: switching a fitting between chuck and jaw set no longer leaves an extra
+  "Jaw seat" label behind, drawn bold, nor moves the chuck's seat below "Its own top jaws"
+  (#416).
 - A face mill, slot cutter or dovetail cutter added with a diameter (tool.add, toollib.add, or a
   type changed in the tool library) has that cutting diameter, its neck, shank and body sized
   from it: a face mill came out at five times the diameter given, a slot cutter three times and a
@@ -286,17 +295,22 @@ the GitHub release takes its notes from it, so every release needs its section b
   toolpath** is gone, since the double-click gives that choice each time. Turning the selected
   operation's orientation still turns the view, and so does moving to a setup whose machine
   stands differently
-- **3D roughing: a Load limit next to Largest engagement** (#440). Load limit is the width of a
-  straight cut at the largest engagement, in the length unit of the project. The two fields
-  change together: on a 1/2" tool, 6.35 mm shows 90°, and 140° shows 11.2 mm. A new operation
-  shows its cutting preset's Radial depth as the Load limit, with its angle, so Largest engagement
-  no longer shows 0 for an angle it was really using. The width is what the operation keeps: on
-  another tool the angle changes and the width stays. Radial depth is no longer on 3D roughing's
-  Cutting tab, since the Load limit is its stepover. In older projects a saved angle becomes its
-  width on the operation's tool, and a radial depth the operation set for itself becomes its Load
-  limit. Operations that never set the angle cut exactly as before. One with a saved angle cuts to
-  the same limit, but a few of its passes can run differently: the width and the angle round
-  differently (Pocket Test at 40°: 47,078 moves instead of 47,102, 0.4% shorter)
+- **3D roughing: the stepover is the Load limit** (#440). Radial depth is no longer on 3D
+  roughing's Cutting tab. Its place is the **Load limit** in the Clearing group, under
+  **Largest engagement**: the width of a straight cut at that angle, in the project's length
+  unit. On a 1/2" tool, 6.35 mm shows 90°, and 140° shows 11.2 mm. A new operation starts with
+  its cutting preset's Radial depth there. The width is what the operation keeps: on another tool
+  the angle changes and the width stays. A 3D roughing operation that set its own radial depth
+  opens with it as its Load limit and cuts as before
+- **3D roughing no longer warns about material its passes could not take** (#428). The warning
+  ("187.2 mm² of material the passes could not take was left on 2 level(s)") is gone, and the
+  operation shows as ready in the project tree. What was left shows in the toolpath and the
+  simulation. The toolpath is the same
+- **Pick waits for your click** (#437). Clicking **Pick** (a height, a rotary limit, Z ⟂ face or
+  X ∥ edge, the start point, the rotary axis, an inspection's feature) now clears what is
+  highlighted in the 3D view and waits for you to click a face or edge. It used to take the
+  highlighted face at once. The Geometry tab's **Select** works the same way and no longer adds
+  what was selected to the list
 - **Machining boundary: one Containment field** (#373). **Tool containment** is now
   **Containment**, with **Tool inside**, **Tool centred** and **Tool outside**, and the
   **Machine** field is gone: the tool always stays inside the boundary. A project whose operation
@@ -310,10 +324,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   the Heights tab, each height's offset and **Pick** sit on a line under its reference, so the
   reference's name is no longer cut short. The rotary axis limits and the collision settings
   each get a heading that folds. The Cutting tab lists the depths of cut after the feeds. Lengths
-  show 3 decimals in mm and 4 in inches. Long labels are shorter now. For example, **Ignore
-  pieces smaller than** is now **Smallest piece**, and **End feed over the last** is now **End
-  feed distance**. Spindle speeds show "rpm" in the field instead of in the label. Saved values
-  and toolpaths do not change.
+  show 3 decimals in mm and 4 in inches. Long labels are shorter now. For example, **End feed
+  over the last** is now **End feed distance**. Spindle speeds show "rpm" in the field instead
+  of in the label. Saved values and toolpaths do not change.
 - Some settings moved to the **Cutting** tab, next to the speeds and feeds they go with (#372):
   a probe's **Positioning feed** and **Measuring feed**, the part-off's **End feed distance**
   (under the **Part-off end feed**), and back boring's **Shift**, **Shift direction**, **Spindle
@@ -325,17 +338,16 @@ the GitHub release takes its notes from it, so every release needs its section b
   operations with the speeds and feeds they run at and their times. A JavaScript generator makes
   the sheet; copy the built-in one in **Libraries > Setup Sheets** to make your own
   ([docs/user/setup-sheets](docs/user/setup-sheets/README.md))
-- **Snippet Library: no intro text and no "For one machine or control" option** (#357). The
-  dialog no longer opens with a paragraph of text. The checkbox is gone, along with the "(for one
-  machine)" it added to names in the list and the note it put on an insert's page. Snippet files
-  and projects saved with the option still open.
 - **Manual inspections** (#307): an **Inspection** item in the project tree holds the plan, a
   numbered list of characteristics on faces and edges picked on the model. Each is a diameter,
   radius, distance, angle or a note, with a nominal read from the model (and editable; a
   distance on one hole's wall is the hole's depth), a ±, +/− or limits tolerance, and a method.
   **Record Part** takes a part's serial, date, inspector and measured values, and shows each
-  value pass or fail as you type it. Every recorded part stays in the project. **Export PDF** and **Export CSV** write the
-  plan and the results. Agents use `characteristic.*`, `inspected_part.*` and `inspection.get`
+  value pass or fail as you type it. Every recorded part stays in the project. **Export PDF**
+  and **Export CSV** write the plan and the results. The characteristic you are editing is drawn
+  in the 3D view as a dimension with its nominal on it, and one **Pick** takes its features one
+  click after another; Esc stops after any click (#438). Agents use `characteristic.*`,
+  `inspected_part.*` and `inspection.get`
 - Tool library: the **Holders** tab has a search field (#320). Type part of a holder's name,
   vendor, part number, comment or ISO designation, in any case, and the list shows only the
   holders that match. Delete, Duplicate and Copy to Project act only on the selected holders the
@@ -351,11 +363,6 @@ the GitHub release takes its notes from it, so every release needs its section b
   versions kept in the settings move there when OxCAM starts. `oxcam-cli project post
   --post-library <folder>` reads them from another folder (`""`: none); a renamed post takes
   a copy of its defaults along
-- **User documentation: the whole app** (#310 follow-up). The site now has pages on the main
-  window and its keyboard shortcuts, setups, machines, stock and workholding, keep-outs and
-  collisions, the tool library, simulation, troubleshooting, and every operation: 2D milling,
-  holes, 3D milling, 4th axis and multi-axis, turning and live tools, probing, and G-code inserts
-  and snippets
 - **Formulas in the setup's fields, with variables by scope** (#311). A setup's numeric
   fields take a formula too: the stock's sizes, offsets and position, the WCS offsets, the
   fixture clearance, the lathe supports, the turret's overhang and tips, and a pattern's counts,
@@ -379,11 +386,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   setup, a folder, an operation or a sketch in its line, as a file manager does, instead of in
   a dialog. The editor holds the name alone (not an operation's time or a setup's total), all
   of it selected; Enter or clicking away renames it as one undo step, Esc leaves it as it was.
-  A double-click no longer renames a folder: it expands and collapses it, as on other lines.
-- **User documentation site** (#310), on GitHub Pages and written in `docs/user`: getting
-  started, formulas and variables (the syntax, the `#` list, project variables and every
-  built-in variable) and the post processor pages, which moved from `docs/posts` to
-  `docs/user/posts`
+  A double-click on a folder opens or closes it instead of renaming it.
+- **User documentation site** (#310), on GitHub Pages and written in `docs/user`. It covers
+  getting started, the main window and its keyboard shortcuts, setups, machines, stock and
+  workholding, keep-outs and collisions, the tool library, every operation, simulation, posting,
+  formulas and variables, and troubleshooting. The post processor pages moved there from
+  `docs/posts`
 - **Project variables for formulas** (#302). A project keeps its own variables, a name and a
   value each, that its operations' formulas use like the built-in ones (`#wall * 2`), listed by
   `#` with their values. Press Enter on a formula with a variable the project does not have, and
@@ -426,7 +434,7 @@ the GitHub release takes its notes from it, so every release needs its section b
   M51/M50). `.cnc` files, `;` comments, one M code a line, dwells in seconds, G54 P1-P12, the
   control's G73-G89 cycles (the others as moves; peck taps and oriented bores are refused),
   M115/M125 probing moves, and M00/M01 for the stops of G-code inserts, all from Centroid's
-  operator manuals (docs/posts/centroid-cnc12.md) (#250)
+  operator manuals (docs/user/posts/centroid-cnc12.md) (#250)
 - **Turning: Cutting speed next to the Spindle speed at a constant rpm** (#291). A threading
   operation's Cutting tab, and a turning operation's with **Constant surface speed** off, show the
   **Cutting speed** the **Spindle speed (rpm)** gives, at the thread's major diameter, or the
@@ -440,7 +448,7 @@ the GitHub release takes its notes from it, so every release needs its section b
   They write only the codes MASSO documents and refuse what it has none for (tapping, live
   tooling); options for optional stops, the end position, repeating the program (M30 L), cutter
   compensation (MASSO's Advanced portfolio) and coolants on auxiliary outputs. See
-  docs/posts/masso-g3.md
+  docs/user/posts/masso-g3.md
 - **Geometry picking ends where you leave it** (#275). On any operation that picks geometry
   (2D contour, pocket, chamfer, wrapped contour, drilling…), leaving the **Geometry** tab ends
   picking as **Done** does: what was picked is kept, an open contour being picked is finished
@@ -462,13 +470,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   `snippet.remove`, and `operation.add` with type `nc_insert` (#247)
 - **Turning: the spindle limit is on the Cutting tab** (#266). Every turning operation's
   **Constant surface speed** and **Spindle limit (rpm)** moved from the Settings tab to the
-  Cutting tab, under the cutting speed, with a **Spindle speed** row saying what they come to:
-  with constant surface speed (G96) the rpm rises towards the axis, capped at the limit below the
-  diameter it shows; without it (G97, and always for threading) the cutting speed at the stock's
-  diameter, capped at the limit. Saved values, toolpaths and programs are unchanged. A Spindle
-  limit above the machine's **Spindle max** (or a sub-spindle setup's highest speed) is now
-  refused when generating, naming both values, instead of being posted as set; the row says so
-  first
+  Cutting tab, under the cutting speed. Saved values, toolpaths and programs are unchanged. A
+  Spindle limit above the machine's **Spindle max** (or a sub-spindle setup's highest speed) is
+  now refused when generating, naming both values, instead of being posted as set
 - On a rotary operation's Heights tab, the **Front** and **Back** rings are labelled like the
   heights: white text on a box in the ring's colour, with the limit's position ("Front 12.500"),
   so they read over the model and the dashed lines (#272)
@@ -482,9 +486,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   cursor, marked while you drag, and the view no longer tips over. Across turns about the view's
   up, and up or down tilts, stopping at straight down or straight up. The up is the one the
   standard views use: the setup's WCS Z on a mill, the machine's vertical on a lathe and in the
-  simulation, the tool axis after selecting an operation turned the view to it. Starting over
-  empty space turns about the middle of the view. **Preferences > General > Orbit: Free** gives
-  the old trackball
+  simulation, the tool axis after a double-click on an operation turned the view to it. Starting
+  over empty space turns about the middle of the view. **Preferences > General > Orbit: Free**
+  gives the old trackball
 
 ## 0.4.0
 
