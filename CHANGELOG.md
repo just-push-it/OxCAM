@@ -16,8 +16,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   a **Top** height (Heights tab), by default the highest of its selected holes, and a new Bore's
   **Feed (R plane)** is 2 mm above it: with a counterbore and the hole under it selected, it
   rapids to 2 mm above the counterbore and feeds down from there. A Top height you set is used
-  as set. Bores saved by earlier versions keep their R plane above each hole's top; choose
-  **Top height** for their Feed (R plane) to feed from above the Top
+  as set. Bores in existing projects keep their heights as saved and cut as before: set their
+  **Feed (R plane)** to **Top height** to get the new behaviour
 
 ### Fixes
 
