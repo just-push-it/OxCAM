@@ -309,7 +309,8 @@ void PropertyPanel::buildSetup(const Setup& setup) {
         auto* box = new QCheckBox(qs(m.name));
         box->setChecked(std::find(setup.fixtures.begin(), setup.fixtures.end(), m.id) !=
                         setup.fixtures.end());
-        box->setToolTip(tr("Toolpaths of this setup keep the tool and its holder clear of it"));
+        box->setToolTip(
+            tr("Toolpaths of this setup keep the tool, its shank and its holder clear of it"));
         box->setEnabled(!linkedSource); // the source setup's (DL-0101)
         const Uuid mid = m.id;
         connect(box, &QCheckBox::toggled, this, [edit, mid](bool on) {
@@ -324,7 +325,8 @@ void PropertyPanel::buildSetup(const Setup& setup) {
     }
     auto* fixtureClearance = new LengthSpinBox(setup.fixtureClearance, unit_, 0.0, 1000.0);
     fixtureClearance->setToolTip(
-        tr("How close the tool, its shank and its holder may come to the fixtures"));
+        tr("How close the tool, its shank and its holder may come to the fixtures, the "
+           "workholding and a lathe's chuck"));
     connect(fixtureClearance, &LengthSpinBox::mmChanged, this, [edit](double v) {
         edit("Change fixture clearance", [&](Setup& s) { s.fixtureClearance = v; });
     });

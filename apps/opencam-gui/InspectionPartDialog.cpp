@@ -69,7 +69,7 @@ InspectionPartDialog::InspectionPartDialog(const document::Project& project,
                                            document::InspectedPart part, bool recorded,
                                            QWidget* parent)
     : QDialog(parent), part_(std::move(part)), unit_(project.displayUnit) {
-    setWindowTitle(tr("Record Part"));
+    setWindowTitle(recorded ? tr("Edit Part") : tr("Record Part"));
     setObjectName(QStringLiteral("inspectionPartDialog"));
     for (const Characteristic* c : document::characteristicsByNumber(project.inspection)) {
         plan_.push_back(*c);

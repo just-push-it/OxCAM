@@ -1028,9 +1028,9 @@ void MainWindow::createActions() {
         {"edit.undo", QT_TR_NOOP("Undo the last change")},
         {"edit.redo", QT_TR_NOOP("Redo the change undone last")},
         {"edit.delete", QT_TR_NOOP("Delete the items selected in the project tree")},
-        {"edit.copy", QT_TR_NOOP("Copy the toolpaths selected in the project tree")},
-        {"edit.paste", QT_TR_NOOP("Paste the toolpaths copied: after the selected toolpath, or "
-                                  "at the end of the selected setup")},
+        {"edit.copy", QT_TR_NOOP("Copy the toolpaths or the folder selected in the project tree")},
+        {"edit.paste", QT_TR_NOOP("Paste what was copied: after the selected toolpath, at the end "
+                                  "of the selected folder, or at the end of the selected setup")},
         {"edit.rename", QT_TR_NOOP("Rename the item selected in the project tree")},
         {"edit.preferences", QT_TR_NOOP("Units, language, keyboard shortcuts, toolbar buttons and "
                                         "the starting values of new operations")},
@@ -1058,9 +1058,10 @@ void MainWindow::createActions() {
                     "delete, import, export and edit their JavaScript")},
         {"tools.machineLibrary", QT_TR_NOOP("Your machine definitions: kinematics, travel, "
                                             "spindle, feeds and collision parts")},
-        {"tools.workholdingLibrary", QT_TR_NOOP("Your vises: bodies from STEP files, the moving "
-                                                "jaw and its range, for the setups to hold the "
-                                                "stock in")},
+        {"tools.workholdingLibrary",
+         QT_TR_NOOP("Your workholding (vises, chucks and their jaws, collets, fixture plates and "
+                    "dovetails): bodies from STEP files, the moving members and their range, for "
+                    "the setups to hold the stock in")},
         {"view.simulation", QT_TR_NOOP("Show or hide the simulation panel")},
         {"view.fitAll", QT_TR_NOOP("Fit the whole model in the view")},
     };
