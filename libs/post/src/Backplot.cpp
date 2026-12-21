@@ -18,6 +18,8 @@
 #include <limits>
 #include <map>
 #include <sstream>
+#include <string_view>
+#include <vector>
 
 namespace ocam::post {
 namespace {
@@ -93,6 +95,45 @@ std::string stripComments(std::string_view line) {
         }
     }
     return out;
+}
+
+/// A line of a control's macro language (Fanuc Macro B and its kind), which the back-plot does
+/// not run (#488): a variable (#100=1, X#101), an expression in brackets, or a statement that
+/// starts with IF, WHILE, GOTO, DO or END (after a sequence number). Lines of G-code words never
+/// hold those: a word is a letter and a number.
+bool isMacroLine(std::string_view line) {
+    if (line.find_first_of("#[") != std::string_view::npos) {
+        return true;
+    }
+    std::size_t i = line.find_first_not_of(" \t");
+    if (i == std::string_view::npos) {
+        return false;
+    }
+    const auto upper = [&](std::size_t k) {
+        return k < line.size()
+                   ? static_cast<char>(std::toupper(static_cast<unsigned char>(line[k])))
+                   : '\0';
+    };
+    if (upper(i) == 'N') { // a sequence number first
+        ++i;
+        while (i < line.size() && std::isdigit(static_cast<unsigned char>(line[i]))) {
+            ++i;
+        }
+        while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i]))) {
+            ++i;
+        }
+    }
+    for (const std::string_view keyword : {"IF", "WHILE", "GOTO", "DO", "END"}) {
+        bool same = true;
+        for (std::size_t k = 0; k < keyword.size() && same; ++k) {
+            same = upper(i + k) == keyword[k];
+        }
+        // Two letters in a row: never a G-code word, which is a letter and a number.
+        if (same) {
+            return true;
+        }
+    }
+    return false;
 }
 
 double moveLength(const Vec3& from, const Move& m) {
@@ -437,6 +478,7 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
     std::istringstream stream{std::move(text)};
     std::string rawLine;
     int lineNo = 0;
+    std::vector<int> macroLines; // read past, said once at the end (#488)
     while (std::getline(stream, rawLine)) {
         ++lineNo;
         std::string line = stripComments(rawLine);
@@ -447,6 +489,10 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
         }
         if (std::toupper(static_cast<unsigned char>(line[first])) == 'O') {
             continue; // program number
+        }
+        if (isMacroLine(line)) {
+            macroLines.push_back(lineNo);
+            continue;
         }
         const auto words = tokenize(line, lineNo);
 
@@ -921,6 +967,20 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
         }
         path.moves.push_back(m);
         pos = target;
+    }
+    if (!macroLines.empty()) {
+        constexpr std::size_t kListed = 10;
+        std::string lines;
+        for (std::size_t k = 0; k < std::min(macroLines.size(), kListed); ++k) {
+            lines += fmt::format("{}{}", k == 0 ? "" : ", ", macroLines[k]);
+        }
+        if (macroLines.size() > kListed) {
+            lines += ", ...";
+        }
+        result.warnings.push_back(fmt::format(
+            "{} macro line{} not read (line{} {}): what {} is not drawn", macroLines.size(),
+            macroLines.size() == 1 ? "" : "s", macroLines.size() == 1 ? "" : "s", lines,
+            macroLines.size() == 1 ? "it does" : "they do"));
     }
     return result;
 }

@@ -149,6 +149,29 @@ TEST_CASE("a code the dialect has not is ignored with a warning; one it names a 
     CHECK(backplot("G0 X10 Z0\n", options).path.moves.at(0).end.x() == 5.0);
 }
 
+TEST_CASE("macro lines are read past and counted, the moves around them drawn (#488)",
+          "[post][dialect]") {
+    BackplotOptions options;
+    options.dialect = backplotDialectFromJson(
+        parseJson(R"({"codes": {"0": "rapid", "1": "linear", "90": "absolute"}})", "test"), "test");
+    const BackplotResult r = backplot("G90 G0 X1 Y2\n"
+                                      "#100=1 (a variable)\n"
+                                      "N20 IF [#100 EQ 1] GOTO 40\n"
+                                      "WHILE [#100 LT 3] DO1\n"
+                                      "G1 X#100 F100\n"
+                                      "END1\n"
+                                      "N40 G1 X3 F100\n",
+                                      options);
+    REQUIRE(r.path.moves.size() == 2);
+    CHECK(r.path.moves[1].end.x() == 3.0);
+    REQUIRE(r.warnings.size() == 1);
+    CHECK(r.warnings[0] ==
+          "5 macro lines not read (lines 2, 3, 4, 5, 6): what they do is not drawn");
+    // One line, said so.
+    CHECK(backplot("G0 X1\n#1=2\n", options).warnings ==
+          std::vector<std::string>{"1 macro line not read (line 2): what it does is not drawn"});
+}
+
 TEST_CASE("a dialect round-trips through JSON, and bad ones name the code", "[post][dialect]") {
     const BackplotDialect lathe = *builtinPost("haas-lathe").manifest().verify;
     CHECK(lathe.diameter);
