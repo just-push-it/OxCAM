@@ -23,6 +23,10 @@ struct ClipOptions {
 /// that vanish are removed; regions that split produce several outputs.
 Regions offset(const Regions& regions, double delta, const ClipOptions& options = {});
 
+/// The regions with the vertices that lie within `epsilon` of the line through their neighbours
+/// taken out, and the nesting rebuilt.
+Regions simplify(const Regions& regions, double epsilon, const ClipOptions& options = {});
+
 /// Area swept by a disk of `radius` moving along open point paths (round ends). Used to verify
 /// toolpath coverage: material minus the swept area is what a path leaves behind.
 Regions sweep(const std::vector<std::vector<Vec2>>& paths, double radius,

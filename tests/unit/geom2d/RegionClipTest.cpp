@@ -188,3 +188,34 @@ TEST_CASE("offset nests a ring by its loops' orientation (#370)", "[geom2d][clip
     CHECK(totalArea(grown) > before);
     CHECK(totalArea(grown) < before + 50.0);
 }
+
+TEST_CASE("simplify drops the vertices within epsilon of their neighbours' line", "[geom2d][clip]") {
+    // A 10 mm square with a hole, every side cut into 100 pieces that wobble by 1 micron.
+    const auto wobbly = [](double x0, double y0, double size, bool hole) {
+        std::vector<Vec2> pts;
+        const Vec2 corners[] = {{x0, y0}, {x0 + size, y0}, {x0 + size, y0 + size}, {x0, y0 + size}};
+        for (int side = 0; side < 4; ++side) {
+            const Vec2 a = corners[side];
+            const Vec2 b = corners[(side + 1) % 4];
+            const Vec2 normal = Vec2(b.y() - a.y(), a.x() - b.x()).normalized();
+            for (int i = 0; i < 100; ++i) {
+                pts.push_back(a + (b - a) * (i / 100.0) + normal * (i % 2 == 0 ? 0.0 : 0.001));
+            }
+        }
+        if (hole) {
+            std::reverse(pts.begin(), pts.end());
+        }
+        return Polyline::fromPoints(pts, true);
+    };
+    const Regions regions{Region{wobbly(0, 0, 10, false), {wobbly(4, 4, 2, true)}}};
+    const Regions simple = simplify(regions, 0.01);
+    REQUIRE(simple.size() == 1);
+    REQUIRE(simple[0].holes.size() == 1);
+    CHECK(simple[0].outer.vertices().size() == 4);
+    CHECK(simple[0].holes[0].vertices().size() == 4);
+    CHECK_THAT(totalArea(simple), WithinAbs(100.0 - 4.0, 0.05));
+
+    // Vertices farther from the line than epsilon stay.
+    const Regions kept = simplify(regions, 0.0001);
+    CHECK(kept[0].outer.vertices().size() > 300);
+}

@@ -203,6 +203,14 @@ Regions offset(const Regions& regions, double delta, const ClipOptions& options)
     return toRegions(tree);
 }
 
+Regions simplify(const Regions& regions, double epsilon, const ClipOptions& options) {
+    const c2::PathsD simple =
+        c2::SimplifyPaths(toPaths(regions, options.chordTolerance), epsilon, true);
+    c2::PolyTreeD tree;
+    c2::BooleanOp(c2::ClipType::Union, c2::FillRule::NonZero, simple, {}, tree, kDecimals);
+    return toRegions(tree);
+}
+
 Regions sweep(const std::vector<std::vector<Vec2>>& paths, double radius,
               const ClipOptions& options) {
     c2::PathsD open;

@@ -160,9 +160,15 @@ LoopTree buildLoopTree(const Regions& centreArea, double stepover, bool climb, d
     const geom2d::ClipOptions clip{tol};
     LoopTree tree;
     std::vector<int> previousLevel;
+    // Each level is the one before shrunk by a stepover: the area shrunk by k stepovers, but a
+    // ragged area (a 3D flat's, from the drop cutter) shrunk far in one go takes Clipper minutes,
+    // where a stepover at a time takes a moment. The vertices each round join adds are thinned to
+    // half the tolerance, or they pile up level after level.
+    Regions level;
     for (int k = 0; k < 100000; ++k) {
         cancel.throwIfCancelled();
-        const Regions level = k == 0 ? centreArea : geom2d::offset(centreArea, -k * stepover, clip);
+        level = k == 0 ? centreArea
+                       : geom2d::simplify(geom2d::offset(level, -stepover, clip), 0.5 * tol, clip);
         if (level.empty()) {
             break;
         }
