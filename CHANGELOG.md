@@ -6,6 +6,23 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Fixes
+
+- A reopened project posts a live tool's move round the part as one C move again (#495).
+  Read back from the saved toolpaths, the link came out as about 60 `G0 C` blocks.
+- A 0 in an operation's own speeds and feeds is named as the operation's (#484), not blamed
+  on the cutting preset.
+- A built-in machine or post missing from the install is named with the folder it should be
+  in (#485), instead of being reported as a machine or post that does not exist.
+- A damaged post defaults file is reported (#486). When `<post id>.defaults.json` cannot
+  be read, posting says so, naming the file: the post uses its own defaults until you save
+  yours again.
+- `--verify` takes a program from a post that writes arcs as straight lines (#487), where
+  each line ends on the arc; lines off it still fail.
+- `oxcam-cli backplot` reads past macro lines (#488): `#` variables, bracketed expressions
+  and IF, WHILE, GOTO, DO and END. The moves around them are drawn, and a warning says how many
+  lines were skipped.
+
 ## 0.5.0
 
 ### Toolpath Changes
@@ -146,8 +163,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Turning: a constant rpm is the Spindle speed you set** (#266 follow-up). With **Constant
   surface speed** off, a turning operation's Cutting tab has a **Spindle speed (rpm)** in place
   of the Spindle limit, and the spindle turns at exactly that (G97), the feeds per revolution at
-  it. The Cutting speed is not shown then: it no longer counts. Threading is always at a
-  constant rpm, so its page has the Spindle speed and neither Constant surface speed nor the
+  it. The Cutting speed is shown next to it, as what that rpm gives (#291). Threading is always
+  at a constant rpm, so its page has the Spindle speed and neither Constant surface speed nor the
   limit. With Constant surface speed on, the page shows Cutting speed, Constant surface speed
   and Spindle limit. A Spindle speed of 0 is refused when generating, naming it, and one above
   the machine's Spindle max is refused like the limit. Projects of earlier versions open with

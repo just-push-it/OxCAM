@@ -858,8 +858,11 @@ SolveResult solveLiveLathe(const Machine& machine, const toolpath::Toolpath& pat
             a.w() = cTurn(from.w(), last.w());
             b.w() = cTurn(last.w(), q.c);
             const double s = a.dot(b) / std::max(a.squaredNorm(), 1e-300);
+            // Within 1e-5: a toolpath read back from the project's cache has its points rounded
+            // to 1e-6 mm, and its pieces of a link must still post as the one move they were
+            // (#432's follow-up).
             if (std::abs(a.w()) > 1e-12 && std::abs(b.w()) > 1e-12 && s > 0.0 &&
-                (b - s * a).cwiseAbs().maxCoeff() < 1e-7) {
+                (b - s * a).cwiseAbs().maxCoeff() < 1e-5) {
                 moves.back() = m;
                 motion.angles.back() = q;
                 continue;

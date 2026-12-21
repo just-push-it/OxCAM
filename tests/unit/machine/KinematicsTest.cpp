@@ -10,6 +10,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <random>
 #include <utility>
@@ -914,4 +915,19 @@ TEST_CASE("a link across C 0 turns the part the short way, as the control does (
     REQUIRE(solved.path.moves.size() == 1);
     CHECK_THAT(radToDeg(solved.rotary->start.c), WithinAbs(fromC, 1e-9));
     CHECK_THAT(radToDeg(solved.rotary->angles.back().c), WithinAbs(toC, 1e-9));
+    // Read back from the project's cache, its points rounded to 1e-6 mm, it is still one rapid
+    // (a reopened project posted it as one block per piece).
+    toolpath::Toolpath cached = followed;
+    const auto round6 = [](Vec3 p) {
+        for (int k = 0; k < 3; ++k) {
+            p[k] = std::round(p[k] * 1e6) / 1e6;
+        }
+        return p;
+    };
+    cached.start = round6(cached.start);
+    for (toolpath::Move& piece : cached.moves) {
+        piece.end = round6(piece.end);
+    }
+    CHECK(solve(genericLatheLive(), cached, Transform3::Identity(), SolveOptions{})
+              .path.moves.size() == 1);
 }
