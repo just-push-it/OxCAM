@@ -34,6 +34,13 @@ TEST_CASE("chamfer geometry follows the tool's cone", "[strategies][chamfer]") {
     CHECK_THAT(h.depth, WithinAbs(1.0 / std::tan(degToRad(30.0)), 1e-12));
     CHECK_THAT(h.centreOffset, WithinAbs(0.5, 1e-12)); // the flat tip radius
 
+    // Width 0, for a chamfer the model has (#477): the flank on the edge, the tip below it.
+    const ChamferGeometry z = chamferGeometry(mill90, 0.0, 0.5);
+    CHECK_THAT(z.depth, WithinAbs(0.0, 1e-12));
+    CHECK_THAT(z.centreOffset, WithinAbs(0.5, 1e-12));
+    CHECK_THAT(z.tipBelowEdge, WithinAbs(0.5, 1e-12));
+    CHECK_THROWS_WITH(chamferGeometry(mill90, -0.1, 0.5), ContainsSubstring("negative"));
+
     CHECK_THROWS_WITH(chamferGeometry(mill90, 6.0, 0.5), ContainsSubstring("too wide"));
     CHECK_THROWS_WITH(chamferGeometry(tooling::makeFlatEndMill(1, 6, 20, 50), 1.0, 0.5),
                       ContainsSubstring("pointed tool"));

@@ -44,8 +44,12 @@ struct FaceOutline {
 /// Outline of a planar face (1-based index) expressed in another frame: `toFrame` maps model
 /// coordinates to that frame (for example model -> project -> setup WCS). The face must be
 /// perpendicular to the frame's Z axis, otherwise Error(InvalidArgument). Arcs stay exact.
+/// Without `keepOpenHoles` an inner loop is left out when every face next to it lies on the
+/// face's material side (below a floor facing up): a hole or a deeper step going on down, which
+/// a pocket clears over, unlike an island standing up from it. What stands inside such a hole and
+/// comes up past the face (a boss in a recess) stays an island, by its outline at the face.
 FaceOutline faceOutline(const Model& model, int faceIndex, const Transform3& toFrame,
-                        double curveTolerance = 1e-3);
+                        double curveTolerance = 1e-3, bool keepOpenHoles = true);
 
 /// Closed loops chained from edges (1-based indices, any order and direction) in another frame,
 /// flattened onto the frame's XY plane; `z` is their lowest point. Throws

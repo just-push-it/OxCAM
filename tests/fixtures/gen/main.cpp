@@ -648,6 +648,19 @@ TopoDS_Shape postsPocket() {
     return fuse(s, zCylinder(kLargeX, kLargeY, kLargeDiameter, kFloorZ - 1.0, kHeight));
 }
 
+TopoDS_Shape recessBoss() {
+    using namespace recess_boss;
+    TopoDS_Shape s =
+        cut(box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kHeight)),
+            box(Vec3(kPocketX, kPocketY, kFloor),
+                Vec3(kPocketX + kPocketLength, kPocketY + kPocketWidth, kHeight + kOvershoot)));
+    for (const auto& at : {kTall, kLow}) {
+        s = cut(s, zCylinder(at[0], at[1], kRecessDiameter, kRecessFloor, kFloor + kOvershoot));
+    }
+    s = fuse(s, zCylinder(kTall[0], kTall[1], kBossDiameter, kRecessFloor - 1.0, kHeight));
+    return fuse(s, zCylinder(kLow[0], kLow[1], kBossDiameter, kRecessFloor - 1.0, kLowTop));
+}
+
 TopoDS_Shape bossPlate() {
     using namespace boss_plate;
     TopoDS_Shape s = BRepPrimAPI_MakeBox(kSize, kSize, kThickness).Shape();
@@ -952,6 +965,7 @@ int main(int argc, char** argv) {
         write(notchBlock(), "notch_block.step");
         write(postsPocket(), "posts_pocket.step");
         write(slotPlate(), "slot_plate.step");
+        write(recessBoss(), "recess_boss.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");
         write(boredPart(), "bored.step");

@@ -1274,11 +1274,35 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
             // A tap's F is the whole rpm S times its pitch: the rpm rounds by up to half a turn
             // per minute.
             feedTol += 0.5 * tapPitch(mi) / 60.0;
-            if (multiAxis) {
-                // Inverse-time feeds of short moves: rounding of the positions shows in the feed
-                // along them.
-                feedTol = std::max(feedTol,
-                                   em.feedRate * 2.0 * tol / std::max(moveLength(epos, em), tol));
+            if (multiAxis && compareFeeds && em.kind == MoveKind::Linear &&
+                pm.kind == MoveKind::Linear) {
+                // Inverse time: the program gives each move its time, and the positions rounded to
+                // its resolution are no measure of a short move's length (one that only turns the
+                // part is shorter than that rounding). Where the feed along it differs, its time
+                // is compared: 1/F minutes.
+                const double expectedLength = moveLength(epos, em);
+                const double plottedLength = (pm.end - ppos).norm();
+                // No feed is an F of its own, not a rounded one: only a move with no length in the
+                // program reads back as 0.
+                if (em.feedRate > 0.0 && pm.feedRate <= 0.0 && plottedLength > 0.0) {
+                    return finish(
+                        fmt::format("toolpath {}, move {}: feed {:.1f} mm/min, program has {:.1f}",
+                                    k + 1, mi + 1, em.feedRate * 60.0, pm.feedRate * 60.0));
+                }
+                feedTol =
+                    std::max(feedTol, em.feedRate * 2.0 * tol / std::max(expectedLength, tol));
+                if (std::abs(pm.feedRate - em.feedRate) > feedTol && em.feedRate > 0.0 &&
+                    pm.feedRate > 0.0 && expectedLength > 0.0 && plottedLength > 0.0) {
+                    const double expectedF = 60.0 * em.feedRate / expectedLength;
+                    const double programF = 60.0 * pm.feedRate / plottedLength;
+                    if (std::abs(programF - expectedF) > std::max(0.051, 1e-3 * expectedF)) {
+                        return finish(
+                            fmt::format("toolpath {}, move {}: inverse-time feed F{:.3f}, "
+                                        "program has F{:.3f}",
+                                        k + 1, mi + 1, expectedF, programF));
+                    }
+                }
+                feedTol = std::numeric_limits<double>::infinity();
             }
             if (compareFeeds && em.kind != MoveKind::Rapid && em.kind != MoveKind::Dwell &&
                 std::abs(pm.feedRate - em.feedRate) > feedTol) {

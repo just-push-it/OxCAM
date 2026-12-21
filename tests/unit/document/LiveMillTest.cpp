@@ -588,6 +588,62 @@ TEST_CASE("a live tool's milling in the program", "[document][lathe][live][mill]
     }
 }
 
+TEST_CASE("a live contour's vertical leads under polar interpolation are lines (#481)",
+          "[document][lathe][live][mill]") {
+    using namespace fixtures::millturn;
+    MillTurn f;
+    // The pocket's mouth on the face, a closed loop, contoured with the pocket's tool: its leads
+    // are arcs in the vertical plane (the contour's default).
+    const cad::Model& model = *f.doc.model(*f.setup().modelId);
+    std::vector<ShapeRef> mouth;
+    for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Edge); ++i) {
+        const auto sig = cad::signatureOf(model, cad::SubShapeType::Edge, i);
+        if (std::abs(sig.centroid.z() - kLength) < 1e-6 &&
+            std::abs(sig.measure - kPocketSide) < 1e-6) {
+            mouth.push_back({*f.setup().modelId, cad::SubShapeType::Edge, i, sig});
+        }
+    }
+    REQUIRE(mouth.size() == 4);
+    Operation contour = f.setup().operations[kPocket];
+    contour.id = Uuid::generate();
+    contour.name = "Mouth";
+    contour.type = "contour2d";
+    contour.geometry = mouth;
+    contour.parameters = Json{{"live_axes", "polar"}};
+    contour.heights = {};
+    ::ocam::test::edit(f.doc).modify("contour", [&](Project& p) {
+        auto& ops = p.setups.front().operations;
+        ops.insert(ops.begin() + static_cast<std::ptrdiff_t>(kPocket) + 1, contour);
+    });
+    const toolpath::Toolpath tp = f.generate(kPocket + 1);
+    REQUIRE(tp.liveAxes == toolpath::LiveAxes::Polar);
+    REQUIRE(std::ranges::any_of(tp.moves, [](const toolpath::Move& m) {
+        return m.isArc() && m.plane != toolpath::ArcPlane::XY;
+    }));
+    const auto out = f.post("haas-lathe");
+    INFO((out.errors.empty() ? std::string() : out.errors.front()));
+    REQUIRE(out.ok());
+    // The control takes no other plane while G112 is on.
+    std::size_t spans = 0;
+    for (std::size_t on = out.gcode.find("G112"); on != std::string::npos;
+         on = out.gcode.find("G112", on + 1)) {
+        const std::size_t off = out.gcode.find("G113", on);
+        REQUIRE(off != std::string::npos);
+        const std::string span = out.gcode.substr(on, off - on);
+        INFO(span);
+        CHECK_THAT(span, !ContainsSubstring("G18") && !ContainsSubstring("G19"));
+        ++spans;
+    }
+    CHECK(spans > 0);
+    // The leads are there, as lines: down to the face and back up within G112.
+    const auto named = out.gcode.find("(MOUTH)");
+    REQUIRE(named != std::string::npos);
+    const std::size_t on = out.gcode.find("G112", named);
+    const std::size_t off = out.gcode.find("G113", on);
+    REQUIRE(off != std::string::npos);
+    CHECK_THAT(out.gcode.substr(on, off - on), ContainsSubstring("Z0.008"));
+}
+
 TEST_CASE("another lathe setup goes on from the milling", "[document][lathe][live][mill]") {
     using namespace fixtures::millturn;
     MillTurn f;
