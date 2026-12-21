@@ -467,7 +467,7 @@ and short messages such as **Saved** or **Imported part.step**. On the right it 
 apply:
 
 - the simulation's lock, **Simulation: the program is locked; close the simulation to edit it**;
-- a link to a newer release, **OxCAM 0.4.0 is available**;
+- a link to a newer release, **OxCAM 0.6.0 is available**;
 - the warning that [another OxCAM has the project open](#opening-a-project-in-two-places);
 - whether [AI agents](ai-agents.md) are allowed or connected, with a **Disconnect** button.
 

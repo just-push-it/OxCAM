@@ -95,6 +95,7 @@ nav:
       - setup-sheets/README.md
       - Writing a generator: setup-sheets/writing-generators.md
       - The sheet's data: setup-sheets/data.md
+  - Inspections: inspections.md
   - The command line: cli.md
   - AI agents: ai-agents.md
   - Troubleshooting: troubleshooting.md
