@@ -1720,6 +1720,51 @@ void checkOnSpindleAxis(std::string_view kind, const Vec3& axis, const Vec3& bas
     }
 }
 
+/// Refuses a setup that continues the stock of an earlier lathe setup `source` when its WCS Z is
+/// not that setup's (the spindle axis), the same way round or flipped, naming what is off: the
+/// axis, or the origin (#392).
+void checkCarriedAxis(const Setup& setup, const Setup& source) {
+    const Transform3 move = setup.wcs.toParent().inverse() * source.wcs.toParent();
+    const Vec3 axis = move.linear() * Vec3::UnitZ();
+    if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6) {
+        throw userError(fmt::format("the WCS Z axis must lie along the WCS Z axis of setup '{}', "
+                                    "whose stock this setup continues: both are the spindle axis",
+                                    source.name));
+    }
+    if ((move * Vec3::Zero()).head<2>().norm() > 1e-6) {
+        throw userError(fmt::format(
+            "the setup's WCS origin is off the spindle axis of setup '{}', whose stock this setup "
+            "continues: move it on to the axis with Origin from in the setup's properties",
+            source.name));
+    }
+}
+
+/// Refuses a live tool operation on a lathe when the setup's WCS is off the stock's axis, as
+/// turning is (checkOnSpindleAxis, latheGeometry): the post writes X as a diameter about the
+/// WCS Z, so a hole would be drilled at the wrong radius (#392). The same stocks are checked:
+/// a bar of typed size, and a stock continued from an earlier setup.
+void checkLiveOnSpindleAxis(const Document& doc, const Setup& setup) {
+    const Stock& st = setup.stock;
+    if (st.kind == StockKind::FromSetup) {
+        const std::vector<const Setup*> sources = stockSources(doc.project(), setup);
+        if (!sources.empty() && machineFor(doc.project(), *sources.back()).isLathe()) {
+            checkCarriedAxis(setup, *sources.back());
+        }
+        return;
+    }
+    const bool round = st.kind == StockKind::Cylinder || st.kind == StockKind::Tube;
+    if ((!round && st.kind != StockKind::Hex) || st.size != StockSize::Fixed) {
+        return;
+    }
+    const auto shape = doc.stockShape(setup.id);
+    if (!shape) {
+        return; // generating says what is wrong with the stock
+    }
+    const Transform3 toWcs = setup.wcs.toParent().inverse();
+    checkOnSpindleAxis(round ? "cylinder" : "hex", (toWcs.linear() * shape->axis).normalized(),
+                       toWcs * shape->base, true);
+}
+
 geom2d::Regions carriedLatheStock(const Document& doc, const Setup& setup,
                                   const geom2d::Regions& part, std::vector<std::string>& warnings,
                                   sim::LatheStock& cuts, CancelToken& cancel);
@@ -2125,14 +2170,10 @@ geom2d::Regions carriedLatheStock(const Document& doc, const Setup& setup,
     }
     const Setup& source = *sources.back();
     // The same spindle axis, the same way round or flipped: lathe plane to lathe plane.
+    checkCarriedAxis(setup, source);
     const Transform3 move = setup.wcs.toParent().inverse() * source.wcs.toParent();
     const Vec3 axis = move.linear() * Vec3::UnitZ();
     const Vec3 origin = move * Vec3::Zero();
-    if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6 || origin.head<2>().norm() > 1e-6) {
-        throw userError(fmt::format("the WCS Z axis must lie along the WCS Z axis of setup '{}', "
-                                    "whose stock this setup continues: both are the spindle axis",
-                                    source.name));
-    }
     const bool flipped = axis.z() < 0.0;
     const auto moved = [&](const geom2d::Polyline& line) {
         std::vector<Vec2> points = line.discretize(1e-3);
@@ -3415,6 +3456,10 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 : fmt::format("T{} '{}' does not turn, and milling on a lathe needs a live tool: "
                               "choose a milling tool",
                               tool->number, tool->name));
+    }
+    if (const machine::Machine* m = findMachineFor(project, setup);
+        m && m->isLathe() && liveDrive(op, tool)) {
+        checkLiveOnSpindleAxis(doc, setup);
     }
     const tooling::CuttingPreset* preset = op.presetId ? tool->findPreset(*op.presetId) : nullptr;
     // Speeds and feeds come only from the operation's cutting preset: nothing is guessed.

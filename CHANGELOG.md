@@ -8,6 +8,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Live tools on a lathe are refused when the setup's WCS is off the bar's axis (#494), with the
+  message turning gives. The post writes X about the WCS, so a face hole on Ø48 was drilled on
+  Ø42 with the WCS 3 mm off. A setup that carries on an earlier setup's stock with its origin
+  off the spindle axis is now told that, not that its Z axis is wrong.
 - A reopened project posts a live tool's move round the part as one C move again (#495).
   Read back from the saved toolpaths, the link came out as about 60 `G0 C` blocks.
 - A 0 in an operation's own speeds and feeds is named as the operation's (#484), not blamed
