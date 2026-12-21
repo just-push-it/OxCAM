@@ -901,29 +901,6 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         tp.warnings.push_back("no profile to finish");
         return tp;
     }
-    if (!g.stock.empty()) {
-        // A finishing cut takes the allowance roughing left; more than this is a roughing cut.
-        constexpr double kFinishDepth = 1.0;
-        const geom2d::ClipOptions clip{1e-3};
-        const Regions partOffset =
-            p.stockToLeave > 0.0 ? geom2d::offset(g.part, p.stockToLeave, clip) : g.part;
-        const Regions window{
-            {geom2d::Polyline::rectangle(Vec2(zBack, -1.0), Vec2(rangeFront, sb.max.y() + 1.0)),
-             {}}};
-        const Regions cut = geom2d::intersect(
-            geom2d::intersect(geom2d::subtract(geom2d::subtract(g.stock, partOffset, clip),
-                                               beyondEnvelope(partOffset, p.side, zBack, pb.max.x(),
-                                                              -1.0, sb.max.y() + 1.0),
-                                               clip),
-                              window, clip),
-            noseReach(centre, offset, od, sb.max.y() + 1.0), clip);
-        for (const ThickPlace& heavy : thickPlaces(cut, kFinishDepth)) {
-            tp.warnings.push_back(fmt::format("finishing cuts stock up to {:.3f} mm thick from "
-                                              "Z{:.3f} to Z{:.3f}: rough it first",
-                                              heavy.thickness, g.zSign * heavy.bounds.max.x(),
-                                              g.zSign * heavy.bounds.min.x()));
-        }
-    }
     std::vector<Vec2> prog;
     for (const Vec2& c : centre) {
         prog.emplace_back(c.x() - offset, od ? c.y() - offset : c.y() + offset);
@@ -1240,6 +1217,73 @@ double threadCrest(const Regions& part, const TurnThreadParams& p, double depth)
     return crest;
 }
 
+/// The convex hull of `pts`, counter-clockwise.
+std::vector<Vec2> hullOf(std::vector<Vec2> pts) {
+    std::sort(pts.begin(), pts.end(), [](const Vec2& a, const Vec2& b) {
+        return a.x() < b.x() || (a.x() == b.x() && a.y() < b.y());
+    });
+    pts.erase(std::unique(pts.begin(), pts.end()), pts.end());
+    if (pts.size() < 3) {
+        return pts;
+    }
+    const auto cross = [](const Vec2& o, const Vec2& a, const Vec2& b) {
+        return (a.x() - o.x()) * (b.y() - o.y()) - (a.y() - o.y()) * (b.x() - o.x());
+    };
+    std::vector<Vec2> h(2 * pts.size());
+    std::size_t k = 0;
+    for (std::size_t i = 0; i < pts.size(); ++i) {
+        while (k >= 2 && cross(h[k - 2], h[k - 1], pts[i]) <= 0.0) {
+            --k;
+        }
+        h[k++] = pts[i];
+    }
+    for (std::size_t i = pts.size() - 1, t = k + 1; i > 0; --i) {
+        while (k >= t && cross(h[k - 2], h[k - 1], pts[i - 1]) <= 0.0) {
+            --k;
+        }
+        h[k++] = pts[i - 1];
+    }
+    h.resize(k - 1);
+    return h;
+}
+
+/// Where an insert of `outline`, its nose moved straight between the places of each of `sweeps`,
+/// first meets `obstacles`: the Z of the obstacle it meets nearest to `from` along Z.
+std::optional<double> insertMeets(const Regions& obstacles, const geom2d::Polyline& outline,
+                                  const std::vector<std::vector<Vec2>>& sweeps, double from) {
+    if (obstacles.empty()) {
+        return std::nullopt;
+    }
+    const geom2d::ClipOptions clip{1e-3};
+    const std::vector<Vec2> shape = outline.discretize(1e-3);
+    Regions swept;
+    for (const std::vector<Vec2>& places : sweeps) {
+        std::vector<Vec2> pts;
+        for (const Vec2& at : places) {
+            for (const Vec2& q : shape) {
+                pts.push_back(at + q);
+            }
+        }
+        std::vector<Vec2> hull = hullOf(std::move(pts));
+        if (hull.size() >= 3) {
+            swept.push_back({geom2d::Polyline::fromPoints(hull, true), {}});
+        }
+    }
+    std::optional<double> nearest;
+    for (const geom2d::Region& r : obstacles) {
+        // Touching is not meeting: the insert may run up to a face.
+        if (geom2d::intersect(geom2d::offset(Regions{r}, -1e-3, clip), swept, clip).empty()) {
+            continue;
+        }
+        const geom2d::Aabb2 b = r.bounds();
+        const double z = std::clamp(from, b.min.x(), b.max.x());
+        if (!nearest || std::abs(z - from) < std::abs(*nearest - from)) {
+            nearest = z;
+        }
+    }
+    return nearest;
+}
+
 } // namespace
 
 double threadMajorDiameter(const Regions& part, const TurnThreadParams& p, double insertPitch) {
@@ -1378,6 +1422,21 @@ toolpath::Toolpath turnThread(const TurnGeometry& g, const TurnThreadParams& p,
     const double rSafe =
         od ? std::max({crest + taperAt(zRun), crest + taperAt(to), stockRadius}) + clear
            : std::min(crest + taperAt(zRun), crest + taperAt(to)) - clear;
+    if (into == kInf) {
+        // The nose path may stop short while the insert does not: its flanks widen away from the
+        // nose, along the cut and on the way out of it at its end (#390).
+        const Regions overrun = threadOverrun(g.part, p, ctx.tool.insert.threadPitch);
+        if (const auto z = insertMeets(overrun, tooling::turningShape(ctx.tool, p.side).outline,
+                                       {{{from, crest + taperAt(from)},
+                                         {from, crest - dir * depth + taperAt(from)},
+                                         {to, crest + taperAt(to)},
+                                         {to, crest - dir * depth + taperAt(to)}},
+                                        {{to, crest - dir * depth + taperAt(to)}, {to, rSafe}}},
+                                       from)) {
+            tp.warnings.push_back(
+                fmt::format("the threading insert's flank runs into the part at Z{:.3f}", *z));
+        }
+    }
     const double lead = pitch * p.starts;
     const double feed = lead * ctx.feeds.spindle;
     toolpath::PathBuilder b(tp);

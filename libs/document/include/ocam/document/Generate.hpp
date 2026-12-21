@@ -293,6 +293,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // round, as the control does, not back through 180 degrees (#432)
 // 69: 3D flat area finishing refuses a tool without a flat bottom, where it gave an empty
 // toolpath with a warning (#464)
+// 70: a live tool operation on a lathe is refused while the setup's WCS is off the bar's axis;
+// a toolpath an earlier version saved there is made again, and refused (#494)
 // 73: projects save their toolpaths' numbers exactly, so a reopened project posts what a fresh
 // generate does (#507); a 2D contour takes picked walls, along their foot (#478)
 inline constexpr int kToolpathRevision = 73;
