@@ -18,6 +18,7 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Units.hpp>
 #include <ocam/geom3d/Bvh.hpp>
+#include <ocam/machine/Machine.hpp>
 #include <ocam/machine/Model.hpp>
 #include <ocam/machine/Turret.hpp>
 
@@ -186,7 +187,10 @@ void setTableUnit(QTableWidget* table, LengthUnit unit) {
     }
 }
 
-bool rotaryAxisName(const std::string& name) {
+/// Whether the axes table offers an axis the Continuous flag: a mill's rotary axes and a lathe's
+/// spindle. The turret (T) and the sub-spindle (C2) turn too, their limits in degrees as well
+/// (machine::isRotaryAxis), but keep their limits.
+bool continuousAxisName(const std::string& name) {
     return name == "A" || name == "B" || name == "C";
 }
 
@@ -208,11 +212,18 @@ void MachineLibraryDialog::setAxisCells(int row, const std::string& name, double
                                         double rate, bool continuous) {
     const QSignalBlocker block(axes_);
     auto* turns = new QTableWidgetItem;
-    if (rotaryAxisName(name)) {
-        setLimitCells(row, min, max, continuous);
+    if (machine::isRotaryAxis(name)) {
+        // Degrees, not lengths: no unit conversion. A turret or sub-spindle axis a file has
+        // continuous keeps the box while it is ticked.
+        const bool turnsFreely = continuousAxisName(name) || continuous;
+        setLimitCells(row, min, max, continuous && turnsFreely);
         axes_->setItem(row, 3, numberItem(rate));
-        turns->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
-        turns->setCheckState(continuous ? Qt::Checked : Qt::Unchecked);
+        if (turnsFreely) {
+            turns->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+            turns->setCheckState(continuous ? Qt::Checked : Qt::Unchecked);
+        } else {
+            turns->setFlags(Qt::NoItemFlags);
+        }
     } else {
         axes_->setItem(row, 1, new LengthItem(std::isnan(min) ? 0.0 : min, unit_));
         axes_->setItem(row, 2, new LengthItem(std::isnan(max) ? 0.0 : max, unit_));
@@ -759,13 +770,13 @@ void MachineLibraryDialog::buildUi() {
     }
     connect(axes_, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
         if (item && item->column() == 0) {
-            // Renamed: X, Y and Z have lengths, A, B and C degrees.
+            // Renamed: linear axes have lengths, rotary axes degrees.
             const int r = item->row();
             const std::string name = ss(item->text().toUpper());
             const bool continuous = axisContinuous(r);
             setAxisCells(r, name, continuous ? lastLimit(r, 1) : cellMm(axes_, r, 1),
                          continuous ? lastLimit(r, 2) : cellMm(axes_, r, 2), cellMm(axes_, r, 3),
-                         continuous && rotaryAxisName(name));
+                         continuous && continuousAxisName(name));
         } else if (item && item->column() == kAxisContinuous) {
             // Ticked: the limits go; unticked: the last ones come back.
             const int r = item->row();

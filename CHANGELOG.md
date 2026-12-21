@@ -17,7 +17,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 - **A machine with a sub-spindle can be saved** (#461). A copy of the built-in sub-spindle lathe,
   or any machine with a Z2, C2, T or W axis, kept Save to library greyed with "Axis names are X,
-  Y, Z, A, B or C." The Machine Library now takes every axis name its Axes table offers
+  Y, Z, A, B or C." The Machine Library now takes every axis name its Axes table offers. A C2
+  or T axis's limits are in degrees in the Axes table, as A, B and C's are: in inches they were
+  converted as lengths
 
 ### UX Improvements
 
