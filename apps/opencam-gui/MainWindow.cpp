@@ -95,6 +95,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 namespace ocam::gui {
 namespace {
@@ -432,6 +433,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
         panel_->showSelection(s);
         refreshView();
         updateStockPreview();
+    });
+    connect(tree_, &ProjectTree::operationDoubleClicked, this, [this] {
+        orientRequested_ = true;
+        refreshView();
     });
     simulationBanner_ = new QLabel(tr("  Simulation: the program is locked; close the simulation "
                                       "to edit it  "));
@@ -1473,6 +1478,7 @@ void MainWindow::refresh() {
 }
 
 void MainWindow::refreshView() {
+    const bool orientRequested = std::exchange(orientRequested_, false);
     if (placing_) {
         return; // the view shows the machine
     }
@@ -1506,14 +1512,15 @@ void MainWindow::refreshView() {
             view_->snapView(view_->isometricView());
         }
     } else if (op) {
-        // Selecting another operation, or turning the selected one, turns the view to its tool
+        // A double-click on an operation, or turning the selected one, turns the view to its tool
         // axis (#129): the machine's isometric view in the operation's own axes, the setup's
-        // without an orientation. Editing or regenerating it leaves the view where it is, and
-        // with the preference off selecting an operation never moves the view.
-        const bool changed = orientedOperation_ != op->id || orientedTurns_ != op->orientation;
+        // without an orientation. Selecting another operation (#448), editing or regenerating
+        // one leaves the view where it is.
+        const bool turnedOperation =
+            orientedOperation_ == op->id && orientedTurns_ != op->orientation;
         orientedOperation_ = op->id;
         orientedTurns_ = op->orientation;
-        if ((changed || turned) && orientViewToToolpath()) {
+        if (orientRequested || turnedOperation || turned) {
             Mat3 axes = scene.frame;
             if (scene.toolAxis) {
                 try {

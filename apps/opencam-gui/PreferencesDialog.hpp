@@ -30,10 +30,6 @@ class QTreeWidgetItem;
 
 namespace ocam::gui {
 
-/// Selecting an operation turns the 3D view to the isometric view of its tool axis (#129): the
-/// preference "Orient the view to the selected toolpath", on unless turned off.
-bool orientViewToToolpath();
-void setOrientViewToToolpath(bool on);
 /// Left drag in the 3D view orbits as a turntable (#254): about the view's up, which stays up.
 /// The preference "Orbit", Turntable unless set to Free (OCCT's trackball, which can roll).
 bool turntableOrbit();
@@ -72,7 +68,6 @@ private:
     QCheckBox* hub_ = nullptr;
     QCheckBox* updates_ = nullptr;
     QCheckBox* agents_ = nullptr;
-    QCheckBox* orientView_ = nullptr;
     QLineEdit* postEditor_ = nullptr;
     QComboBox* orbit_ = nullptr;
 

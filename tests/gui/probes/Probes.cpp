@@ -240,6 +240,25 @@ Vec3 OcctViewProbe::viewUp() const {
     return Vec3(u.X(), u.Y(), u.Z());
 }
 
+Vec3 OcctViewProbe::viewCentre() const {
+    if (!v_.view_) {
+        return Vec3::Zero();
+    }
+    const gp_Pnt c = v_.view_->Camera()->Center();
+    return Vec3(c.X(), c.Y(), c.Z());
+}
+
+double OcctViewProbe::viewScale() const {
+    return v_.view_ ? v_.view_->Camera()->Scale() : 0.0;
+}
+
+void OcctViewProbe::setViewCentreAndScale(const Vec3& centre, double scale) {
+    v_.ensureViewer();
+    v_.view_->Camera()->SetCenter(gp_Pnt(centre.x(), centre.y(), centre.z()));
+    v_.view_->Camera()->SetScale(scale);
+    v_.requestRedraw();
+}
+
 QString OcctViewProbe::cubeAxes() const {
     const auto* cube = dynamic_cast<const AIS_ViewCube*>(v_.viewCube_.get());
     if (!cube) {

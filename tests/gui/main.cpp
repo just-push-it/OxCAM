@@ -215,9 +215,9 @@
 //                                   machine upright and Machine fixed, Machine shown and closing
 //                                   carry the camera with the view's frame (#152)
 //   --toolpath-orient-test <prefix>  with --smoke-test of the rotary project and --select-setup:
-//                                   selecting a facing turned over (Tilt 180°) looks with its tool
-//                                   axis up with Orient the view to the selected toolpath on, and
-//                                   never moves the view with it off (#129)
+//                                   a click on an operation in the tree never moves the view; a
+//                                   double-click on a facing turned over (Tilt 180°) looks with
+//                                   its tool axis up (#129, #448)
 //   --workholding-axis-test         with --smoke-test of the rotary project, --select-setup and
 //                                   --workholding-folder: a chuck facing WCS +X on the 4th axis
 //   --fixture-hits-test             as --workholding-axis-test, then the wrapped pocket into the
@@ -4643,11 +4643,18 @@ int flippedWcsSimTest(ocam::gui::MainWindow& window, const QString& png) {
     if (!path || path->moves.empty()) {
         return 3;
     }
-    // Selected, the main view looks with the tool axis up: the model's -Z.
+    // Selected, then double-clicked in the tree, the main view looks with the tool axis up: the
+    // model's -Z.
     probe.selectOperationById(opId);
+    waitFor(200);
+    if (const auto point =
+            ProjectTreeProbe(*probe.tree())
+                .itemPoint(static_cast<int>(ocam::gui::Selection::Kind::Operation), opId)) {
+        ProjectTreeProbe(*probe.tree()).doubleClick(*point);
+    }
     waitFor(1000);
     expect(OcctViewProbe(*view).viewUp().z() < -0.5,
-           QStringLiteral("selected, up %1 is the model's -Z")
+           QStringLiteral("double-clicked, up %1 is the model's -Z")
                .arg(vec(OcctViewProbe(*view).viewUp())));
 
     auto* sim = probe.simulationPanel();
@@ -4725,13 +4732,14 @@ int flippedWcsSimTest(ocam::gui::MainWindow& window, const QString& png) {
     return failed == 0 ? 0 : 6;
 }
 
-/// Selecting an operation orients the view to its tool axis (#129), on the rotary project with
-/// --select-setup: its operations become a facing ("Top") and the same facing turned over (Tilt
-/// 180°, "Under"). With "Orient the view to the selected toolpath" on, selecting Under looks from
-/// the machine's isometric side in its own axes, its tool axis up the view; editing it leaves the
-/// view, turning it turns the view again, and selecting Top gives Alt+7's view. With the
-/// preference off, selecting either never moves the view. Saves the window with Under selected to
-/// `<prefix>_on.png` and `<prefix>_off.png`. The exit code of the test.
+/// A double-click on an operation in the tree orients the view to its tool axis (#129, #448), on
+/// the rotary project with --select-setup: its operations become a facing ("Top") and the same
+/// facing turned over (Tilt 180°, "Under"). A plain click from one to the other, the arrow keys and
+/// selecting from code never move the view, nor change its up, zoom or pan. A double-click on Under
+/// looks from the machine's isometric side in its own axes, its tool axis up the view; editing it
+/// leaves the view, turning it turns the view again, and a double-click on Top gives Alt+7's view.
+/// Saves the window after a plain click on Under to `<prefix>_click.png` and after a double-click
+/// on it to `<prefix>_double.png`. The exit code of the test.
 int toolpathOrientTest(ocam::gui::MainWindow& window, const QString& prefix) {
     namespace doc = ocam::document;
     using ocam::Mat3;
@@ -4800,38 +4808,107 @@ int toolpathOrientTest(ocam::gui::MainWindow& window, const QString& prefix) {
         return QStringLiteral("looks along %1, up %2")
             .arg(vec(OcctViewProbe(*view).viewDirection()), vec(OcctViewProbe(*view).viewUp()));
     };
-    const auto select = [&](const Uuid& id) {
-        probe.selectOperationById(id);
-        waitFor(1000); // the turn is animated
+    ocam::gui::ProjectTree* tree = probe.tree();
+    const int operationKind = static_cast<int>(ocam::gui::Selection::Kind::Operation);
+    // A click, or with `twice` a double-click, on an operation's line in the tree.
+    const auto click = [&](const Uuid& id, bool twice = false) {
+        const auto point = ProjectTreeProbe(*tree).itemPoint(operationKind, id);
+        if (!point) {
+            return false;
+        }
+        if (twice) {
+            ProjectTreeProbe(*tree).doubleClick(*point);
+        } else {
+            ProjectTreeProbe(*tree).click(*point);
+        }
+        waitFor(1000); // a turn is animated
+        return tree->selection().kind == ocam::gui::Selection::Kind::Operation &&
+               tree->selection().id == id;
     };
+    const auto name = [&](const Uuid& id) {
+        return id == underId ? QStringLiteral("Under") : QStringLiteral("Top");
+    };
+    // The camera: where it looks along and at, its up and its zoom.
+    struct Camera {
+        Vec3 direction, up, centre;
+        double scale = 0.0;
+    };
+    const auto camera = [&] {
+        const OcctViewProbe v(*view);
+        return Camera{v.viewDirection(), v.viewUp(), v.viewCentre(), v.viewScale()};
+    };
+    // Looking from below, zoomed in and panned off the middle, as a user may leave the view.
     const auto snapBottom = [&] {
         view->snapView(V3d_Zneg, false);
         waitFor(200);
-        return OcctViewProbe(*view).viewDirection();
+        const Camera fitted = camera();
+        OcctViewProbe(*view).setViewCentreAndScale(fitted.centre + Vec3(7.0, -5.0, 0.0),
+                                                   fitted.scale * 0.6);
+        waitFor(200);
+        return camera();
+    };
+    const auto stays = [&](const Camera& before) {
+        const Camera now = camera();
+        return (now.direction - before.direction).norm() < 1e-6 &&
+               (now.up - before.up).norm() < 1e-6 && (now.centre - before.centre).norm() < 1e-6 &&
+               std::abs(now.scale - before.scale) <= 1e-9 * before.scale;
     };
     const Vec3 setupZ = project.setups.front().wcs.zAxis.normalized();
 
-    // On (the default).
-    ocam::gui::setOrientViewToToolpath(true);
-    expect(ocam::gui::orientViewToToolpath(), QStringLiteral("the preference is on"));
+    // A click from one operation to the other never moves the view (#448).
     probe.selectSetup(setupId);
     waitFor(200);
+    for (const Uuid& id : {topId, underId, topId, underId}) {
+        const Camera before = snapBottom();
+        const bool selected = click(id);
+        expect(selected && stays(before),
+               QStringLiteral("click, %1 selected: the view stays (%2)").arg(name(id), where()));
+    }
+    if (!prefix.isEmpty()) {
+        // From the front, as the user left the view: a click from Top to Under keeps it.
+        view->snapView(V3d_Yneg, false);
+        waitFor(200);
+        const Camera front = camera();
+        const bool clicked = click(topId) && click(underId);
+        expect(clicked && stays(front),
+               QStringLiteral("click from the front, Top then Under: the view stays (%1)")
+                   .arg(where()));
+        expect(grabWithView(window, *view).save(prefix + QStringLiteral("_click.png")),
+               QStringLiteral("saved %1_click.png").arg(prefix));
+    }
+    // Nor do the arrow keys, nor a selection made from code.
+    {
+        const Camera before = snapBottom();
+        tree->setFocus();
+        QKeyEvent up(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
+        QApplication::sendEvent(tree, &up);
+        waitFor(1000);
+        expect(tree->selection().id == topId && stays(before),
+               QStringLiteral("up arrow, Top selected: the view stays (%1)").arg(where()));
+        probe.selectOperationById(underId);
+        waitFor(1000);
+        expect(stays(before),
+               QStringLiteral("Under selected from code: the view stays (%1)").arg(where()));
+    }
+
+    // A double-click turns the view to the operation's tool axis, on the one already selected
+    // too (Under is).
     snapBottom();
-    select(underId);
-    expect(looks(expected(underId)) && OcctViewProbe(*view).viewUp().dot(setupZ) < -0.5,
-           QStringLiteral("on, Under selected: its tool axis up the view, the setup's Z down (%1)")
+    expect(click(underId, true) && looks(expected(underId)) &&
+               OcctViewProbe(*view).viewUp().dot(setupZ) < -0.5,
+           QStringLiteral("double-click, Under: its tool axis up the view, the setup's Z down (%1)")
                .arg(where()));
     if (!prefix.isEmpty()) {
-        expect(grabWithView(window, *view).save(prefix + QStringLiteral("_on.png")),
-               QStringLiteral("saved %1_on.png").arg(prefix));
+        expect(grabWithView(window, *view).save(prefix + QStringLiteral("_double.png")),
+               QStringLiteral("saved %1_double.png").arg(prefix));
     }
     // Editing or regenerating the selected operation leaves the view where the user put it.
-    const Vec3 bottom = snapBottom();
+    const Camera bottom = snapBottom();
     probe.modify("Rename", [&](doc::Project& p) { p.findOperation(underId)->name = "Under 2"; });
     probe.regenerateToolpaths(setupId);
     waitFor(1000);
-    expect((OcctViewProbe(*view).viewDirection() - bottom).norm() < 1e-6,
-           QStringLiteral("on, Under edited and regenerated: the view stays (%1)").arg(where()));
+    expect(stays(bottom),
+           QStringLiteral("Under edited and regenerated: the view stays (%1)").arg(where()));
     // Turning the selected operation turns the view to its new tool axis.
     probe.modify("Turn", [&](doc::Project& p) {
         p.findOperation(underId)->orientation =
@@ -4839,7 +4916,7 @@ int toolpathOrientTest(ocam::gui::MainWindow& window, const QString& prefix) {
     });
     waitFor(1000);
     expect(looks(expected(underId)),
-           QStringLiteral("on, Under turned to Tilt 90°: the view turns to it (%1)").arg(where()));
+           QStringLiteral("Under turned to Tilt 90°: the view turns to it (%1)").arg(where()));
     probe.modify("Turn over", [&](doc::Project& p) {
         p.findOperation(underId)->orientation =
             doc::ToolOrientation::fromAngles({ocam::kPi, 0.0, 0.0});
@@ -4847,32 +4924,25 @@ int toolpathOrientTest(ocam::gui::MainWindow& window, const QString& prefix) {
     waitFor(1000);
     // An operation without an orientation: the view as Alt+7 shows it.
     snapBottom();
-    select(topId);
+    const bool topClicked = click(topId, true);
     const Vec3 topDirection = OcctViewProbe(*view).viewDirection();
     const Vec3 topUp = OcctViewProbe(*view).viewUp();
     isometric->action->trigger();
     waitFor(1000);
-    expect(looks(expected(topId)) &&
+    expect(topClicked && looks(expected(topId)) &&
                (topDirection - OcctViewProbe(*view).viewDirection()).norm() < 1e-3 &&
                topUp.dot(setupZ) > 0.5,
-           QStringLiteral("on, Top selected: Alt+7's view, the setup's Z up (looks along %1, "
+           QStringLiteral("double-click, Top: Alt+7's view, the setup's Z up (looks along %1, "
                           "up %2)")
                .arg(vec(topDirection), vec(topUp)));
-
-    // Off: selecting operations never moves the view.
-    ocam::gui::setOrientViewToToolpath(false);
-    for (const Uuid& id : {underId, topId, underId}) {
-        const Vec3 before = snapBottom();
-        select(id);
-        expect((OcctViewProbe(*view).viewDirection() - before).norm() < 1e-6,
-               QStringLiteral("off, %1 selected: the view stays (%2)")
-                   .arg(id == underId ? QStringLiteral("Under") : QStringLiteral("Top"), where()));
-    }
-    if (!prefix.isEmpty()) {
-        expect(grabWithView(window, *view).save(prefix + QStringLiteral("_off.png")),
-               QStringLiteral("saved %1_off.png").arg(prefix));
-    }
-    ocam::gui::setOrientViewToToolpath(true);
+    // A double-click on the operation already selected turns the view back to it.
+    snapBottom();
+    expect(click(topId, true) && looks(expected(topId)),
+           QStringLiteral("double-click, Top again: the view turns to it (%1)").arg(where()));
+    // And a click after it still leaves the view.
+    const Camera before = snapBottom();
+    expect(click(underId) && stays(before),
+           QStringLiteral("click after a double-click, Under: the view stays (%1)").arg(where()));
     std::printf("toolpath orient test: %s\n", failed == 0 ? "all ok" : "FAILED");
     std::fflush(stdout);
     return failed == 0 ? 0 : 6;
@@ -8144,11 +8214,12 @@ int main(int argc, char** argv) {
     parser.addOption(flippedWcsSimTestOption);
     const QCommandLineOption toolpathOrientTestOption(
         QStringLiteral("toolpath-orient-test"),
-        QStringLiteral("With --smoke-test of the rotary project and --select-setup: a facing and "
-                       "the same turned over (Tilt 180°); with Orient the view to the selected "
-                       "toolpath on, selecting each looks with its tool axis up, editing leaves "
-                       "the view; off, selecting never moves it (#129); save the window to "
-                       "<prefix>_on.png and <prefix>_off.png."),
+        QStringLiteral(
+            "With --smoke-test of the rotary project and --select-setup: a facing and "
+            "the same turned over (Tilt 180°); a click on either in the tree never "
+            "moves the view, a double-click looks with its tool axis up, editing leaves the "
+            "view (#129, #448); save the window to <prefix>_click.png and "
+            "<prefix>_double.png."),
         QStringLiteral("prefix"));
     parser.addOption(toolpathOrientTestOption);
     const QCommandLineOption jawsTest(

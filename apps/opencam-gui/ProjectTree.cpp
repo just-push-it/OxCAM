@@ -897,6 +897,15 @@ void ProjectTree::mouseDoubleClickEvent(QMouseEvent* event) {
             return;
         }
     }
+    if (item && item->data(0, kGroupRole).toString().isEmpty() &&
+        static_cast<Selection::Kind>(item->data(0, kKindRole).toInt()) ==
+            Selection::Kind::Operation) {
+        if (const auto id = Uuid::parse(item->data(0, kIdRole).toString().toStdString())) {
+            event->accept();
+            emit operationDoubleClicked(*id);
+            return;
+        }
+    }
     QTreeWidget::mouseDoubleClickEvent(event);
 }
 

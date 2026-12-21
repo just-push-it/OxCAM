@@ -120,6 +120,11 @@ public:
     /// cube's triad along the world's right, back and up ("Z X Y" on a horizontal lathe).
     Vec3 viewDirection() const;
     Vec3 viewUp() const;
+    /// Where the camera looks at and its scale (the zoom), in the view frame; setting them pans
+    /// and zooms as the mouse does.
+    Vec3 viewCentre() const;
+    double viewScale() const;
+    void setViewCentreAndScale(const Vec3& centre, double scale);
     QString cubeAxes() const;
     /// How the view cube stands in the view frame: its right, back and top as columns.
     Mat3 cubeAxesInView() const;
