@@ -130,7 +130,7 @@ Each one contains `oxcam-gui`, `oxcam-cli`, the built-in posts and tool librarie
 licence. Unpack it and run `bin/oxcam-gui`. The warning under [Status](#status) applies to
 these programs as well.
 
-The Linux build needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13 or newer). `oxcam-gui` loads
+The Linux build needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer). `oxcam-gui` loads
 fonts, OpenGL and the X11 libraries; on Debian and Ubuntu these packages have them:
 
 ```bash

@@ -16,7 +16,7 @@ Download the archive for your system from
 `share/oxcam` the built-in posts, machines and setup sheet and a sample tool library. Keep
 `bin` and `share` together: OxCAM reads its built-in posts and machines from `share/oxcam`.
 
-On Linux, OxCAM needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13 or newer), fonts, OpenGL and
+On Linux, OxCAM needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer), fonts, OpenGL and
 the X11 libraries. On Debian and Ubuntu:
 
 ```bash

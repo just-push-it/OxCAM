@@ -308,5 +308,5 @@ sudo apt install libgl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-iccc
 `oxcam-cli` needs `libgl1` as well. On a server with no display, run `oxcam-cli render` under
 `xvfb-run`.
 
-"version `GLIBC_2.38' not found" means the system is older than the build: OxCAM's Linux
-download needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13 or newer).
+"version `GLIBC_2.35' not found" (or a higher number) means the system is older than the build:
+OxCAM's Linux download needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer).
