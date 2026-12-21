@@ -5,8 +5,9 @@ in the stock, the stock sits in what holds it, and the WCS turns without moving 
 **Fixtures** and, on a lathe, **Tailstock and supports** are folded sections further down the
 page. The [Setups](setups.md) page covers the WCS, the machine and the placement on the machine.
 
-Lengths show in the project's unit. The length fields of these sections take a formula in place
-of a number: see [Formulas and variables](formulas.md).
+Lengths show in the project's unit. The length fields of these sections, and the opening, shift,
+grip, stop offset, bore and travel fields of the setup's workholding window, take a formula in
+place of a number: see [Formulas and variables](formulas.md).
 
 ## Stock
 
@@ -186,8 +187,10 @@ in a setup." Place the fixture on its model page like any model.
 The **Fixtures** section of the setup page lists every model of the project but the part and the
 stock model, with a box each: tick the ones that hold the part in this setup. The section's title
 counts them, for example **Fixtures (2)**. **Clearance** (1 mm by default) is how close the tool,
-its shank and its holder may come to the fixtures and the workholding. What toolpaths do there is
-on [Keep-outs and collisions](keep-outs.md).
+its shank and its holder may come to the fixtures and the workholding. Under **Avoid / trim**, 3D
+roughing, 2D pockets, flat area finishing and chamfers plan their passes round the fixtures: they
+follow a round fixture such as a bolt head with a smooth offset, and go round a fixture's corners. What
+toolpaths do there is on [Keep-outs and collisions](keep-outs.md).
 
 ## Workholding
 
@@ -385,12 +388,13 @@ Anything else (clamps, several stations, jaws that move on their own) is set up 
 
 | Box | What it holds |
 |---|---|
-| **Parts** | Each body of the STEP file, where the file puts it. **Carried by** says what moves it: the base (fixed) or a moving member. **Colour**, **Collides** and **Shown** are per part; with several rows selected a change applies to all of them. **Import STEP parts...** adds bodies from another file, **Merge selected** makes parts that move together one part, and **Remove selected** takes parts out. |
+| **Parts** | Each body of the STEP file, where the file puts it. **Carried by** says what moves it: the base (fixed) or a moving member. **Colour**, **Collides** and **Shown** are per part; with several rows selected, a change to **Carried by**, **Collides** or **Shown** applies to all of them. **Import STEP parts...** adds bodies from another file, **Merge selected** makes parts that move together one part, and **Remove selected** takes parts out. |
 | **Moving members** | A member (a jaw, a clamp) moves its parts and datums along its direction, between its **Min travel** and **Max travel**, measured from where the parts are modelled. A member with **Linked to** follows another by its **Ratio**. **Direction from selected datum** takes the direction from a datum. |
 | **Datums** | Named points with a direction. **Pick datum...** takes one from a face, edge or vertex of a part and **Pick point on face...** from the point you click; picked datums move with the part's member. **Typed**, **Offset from selected** and **Midpoint of two selected** make the others, and **Flip direction** reverses one. Jaw faces, the centre line, a dovetail's flanks and the seat are datums. |
 | **Stock holdings** | One row per way the fixture holds stock, added with **Add jaws**, **Add dovetail**, **Add seat** or **Add chuck**. The settings higher up are the first row's. Rest the pointer on a column heading to read what the column is. A setup chooses the holding by its name. |
 
-Each member that moves on its own also gets a travel slider beside the preview.
+Each member that moves on its own also gets a travel slider under the preview. It moves the
+member in the preview only.
 
 !!! warning "Parts that do not collide are not checked"
     Each part has a **Collides** box. A part with it off is left out of the toolpaths' clearance
@@ -399,9 +403,13 @@ Each member that moves on its own also gets a travel slider beside the preview.
 
 ## Lathe chucks and jaws
 
-A lathe setup with no workholding and no fixtures uses the machine's own chuck. To hold the work
-in a chuck of your own (with jaws you choose), set up the chuck as a **Chuck** workholding and
-choose it in the setup.
+A lathe setup with no workholding and no fixtures holds the work in the machine's own chuck. Its
+toolpaths keep clear of that chuck where the simulation shows it: outside passes stop the setup's
+fixture **Clearance** in front of it, and a turning move or a hole on the spindle axis that would still
+reach it is refused with a message naming it. See [Keep-outs and collisions](keep-outs.md).
+
+To hold the work in a chuck of your own (with jaws you choose), set up the chuck as a **Chuck**
+workholding and choose it in the setup.
 
 A chuck can take jaw sets on its master jaws. In the workholding editor's **Jaws** box, **This
 is** says whether the workholding is **A chuck that takes jaw sets**, **A jaw set** or
@@ -430,7 +438,7 @@ With a jaw set on the chuck, **Holding the stock** in the setup's workholding wi
 |---|---|
 | **Part gripping** | **OD**: the jaws close on the stock's outside. **ID**: they open into a bore. |
 | **Step** | The step that grips. **Auto** takes the first that grips OD or ID as chosen. |
-| **Offset from stop face** | How far the stock's end stands out from the step's stop face; 0 is against it. Negative takes it in past the stop, as far as the jaws and the chuck let it. |
+| **Offset from stop face** | How far the stock's end stands out from the step's stop face; 0 is against it. Negative takes it in past the stop, as far as the jaws and the chuck let it: a bar that fits the chuck's bore goes through it, a bigger one stops on the chuck's body. |
 
 The window then says where the jaws went: which step holds which diameter, and where master
 jaw 1 stands in its travel. If the setup page says "No jaws chosen for the chuck: Set

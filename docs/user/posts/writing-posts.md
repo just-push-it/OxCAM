@@ -234,8 +234,8 @@ Each run evaluates the module afresh, so nothing carries over between runs.
 
 ## A walk-through
 
-1. Start from a copy. In **Libraries > Posts**, use **Copy to My Posts** on a built-in post, or
-   **New Post** for the Fanuc-style mill or lathe base
+1. Start from a copy. In **Libraries > Posts**, use **Copy to My Posts...** on a built-in post, or
+   **New Post...** for the Fanuc-style mill or lathe base
    ([managing posts](README.md#managing-posts)). You can also copy
    [examples/posts/example-vmc.js](https://github.com/just-push-it/OxCAM/blob/main/examples/posts/example-vmc.js)
    and give it its own `id` and `name`.
