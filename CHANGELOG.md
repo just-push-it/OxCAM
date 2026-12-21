@@ -15,9 +15,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Bore no longer rapids into a step of a stepped hole it has not cut yet** (#473). Bore has
   a **Top** height (Heights tab), by default the highest of its selected holes, and a new Bore's
   **Feed (R plane)** is 2 mm above it: with a counterbore and the hole under it selected, it
-  rapids to 2 mm above the counterbore and feeds down from there. A Top height you set is used
-  as set. Bores in existing projects keep their heights as saved and cut as before: set their
-  **Feed (R plane)** to **Top height** to get the new behaviour
+  rapids to 2 mm above the counterbore and feeds down from there. When that is above the
+  **Retract** height, it feeds from the Retract height instead, with a warning, as before: still
+  above the stock, so no rapid into an uncut step. A Top height you set is used as set. Bores
+  in existing projects keep their heights as saved and cut as before: set their **Feed (R
+  plane)** to **Top height** to get the new behaviour
 
 ### Fixes
 

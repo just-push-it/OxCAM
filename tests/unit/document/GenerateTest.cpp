@@ -394,6 +394,22 @@ TEST_CASE("boring a stepped hole feeds from above its highest step (#473)",
         });
     };
 
+    // A new Bore keeps its Feed measured from the Top height; one from a file saved before Bore
+    // had a Top height, with no Feed of its own, keeps feeding from above each hole's top.
+    CHECK(f.doc.project().findOperation(id)->heights.feed ==
+          HeightSetting{HeightRef::TopHeight, 2.0, std::nullopt});
+    {
+        Json saved = toJson(f.doc.project());
+        CHECK(projectFromJson(saved).findOperation(id)->heights.feed.from == HeightRef::TopHeight);
+        for (Json& s : saved["setups"]) {
+            for (Json& o : s["operations"]) {
+                o["heights"].erase("feed");
+            }
+        }
+        CHECK(projectFromJson(saved).findOperation(id)->heights.feed ==
+              HeightSetting{HeightRef::HoleTop, 2.0, std::nullopt});
+    }
+
     // By default the Top height is the highest of the selected holes, and the R plane is 2 mm
     // above it: no rapid goes into the counterbore, whichever hole is bored first.
     CHECK_THAT(*heights().top, WithinAbs(cboreTop, 1e-6));

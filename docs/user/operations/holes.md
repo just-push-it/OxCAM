@@ -58,6 +58,9 @@ Hole operations have their own rows on the Heights tab:
 different heights each get theirs. Choose another reference (**Top of part**, **WCS zero**, a
 picked face) for one height for all. An R plane at one height for all is never below a hole's
 top: such a hole starts at its own top.
+A Feed (R plane) above the Retract height is lowered to the Retract height, with a warning. The
+Retract height is above the stock, so a Bore still never rapids into a step it has not cut, only
+with less than 2 mm to spare.
 
 **Breakthrough** is extra depth past the bottom of through holes. It shows, and applies, only
 while the Bottom is measured from **Each hole's bottom**, at it or below it: a blind hole, or a

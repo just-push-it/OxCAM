@@ -1031,7 +1031,14 @@ Setup setupFrom(const Json& j) {
         s.formulas = j.at("formulas").get<std::map<std::string, std::string>>();
     }
     for (const Json& op : j.value("operations", Json::array())) {
-        s.operations.push_back(operationFrom(op));
+        Operation read = operationFrom(op);
+        if (usesHoleTop(read.type) && read.heights.feed.isDefault()) {
+            // A Bore saved before it had a Top height (#473) and no Feed of its own: it keeps
+            // feeding from above each hole's top, as it did when it was saved.
+            read.heights.feed = {HeightRef::HoleTop, defaultHeights(read).feed.offset,
+                                 std::nullopt};
+        }
+        s.operations.push_back(std::move(read));
     }
     for (const Json& fj : j.value("folders", Json::array())) {
         OperationFolder f;

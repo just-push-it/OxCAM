@@ -5446,9 +5446,11 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
     }
     // Measured from a Top height that has no single value (a lathe's spindle boring the hole
     // on its axis, nothing selected): above that hole's own top.
-    if (h.feed.from == R::HoleTop ||
-        (h.feed.from == R::TopHeight && usesHoleTop(op.type) && !out.top)) {
+    if (h.feed.from == R::HoleTop) {
         out.holeFeed = h.feed.offset;
+    } else if (h.feed.from == R::TopHeight && usesHoleTop(op.type) && !out.top) {
+        out.holeFeed = h.top.offset + h.feed.offset; // the Top's offset counts too
+
     } else {
         out.feed = value(h.feed, true, "feed");
         if (*out.feed > out.retract) {
