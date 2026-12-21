@@ -12,6 +12,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   it gave an empty toolpath and a warning, so the operation looked generated and posted nothing.
   It now refuses, as pencil finishing does with a wrong tool, and the message asks for a flat or
   bull-nose end mill
+- **Bore no longer rapids into a step of a stepped hole it has not cut yet** (#473). Bore has
+  a **Top** height (Heights tab), by default the highest of its selected holes, and a new Bore's
+  **Feed (R plane)** is 2 mm above it: with a counterbore and the hole under it selected, it
+  rapids to 2 mm above the counterbore and feeds down from there. When that is above the
+  **Retract** height, it feeds from the Retract height instead, with a warning, as before: still
+  above the stock, so no rapid into an uncut step. A Top height you set is used as set. Bores
+  in existing projects keep their heights as saved and cut as before: set their **Feed (R
+  plane)** to **Top height** to get the new behaviour
 - **3D flat (Flat areas) takes seconds where it took minutes on a ragged floor** (#491). On the
   performance suite's pocket test it took over two minutes; it now takes about 20 s. Each loop
   is now the loop before it moved in by a stepover, where it was the whole flat's outline moved

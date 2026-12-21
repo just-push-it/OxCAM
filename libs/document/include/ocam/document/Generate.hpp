@@ -295,10 +295,12 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // toolpath with a warning (#464)
 // 70: a live tool operation on a lathe is refused while the setup's WCS is off the bar's axis;
 // a toolpath an earlier version saved there is made again, and refused (#494)
-// 71: the loops of 2D pocket, 3D flat and rotary flats are each the loop before shrunk by a
+// 71: a new Bore feeds from above its Top height, the highest of its selected holes, so it no
+// longer rapids into a step of a stepped hole it has not cut yet (#473)
+// 74: the loops of 2D pocket, 3D flat and rotary flats are each the loop before shrunk by a
 // stepover, thinned to half the tolerance, instead of the outline shrunk by k stepovers: the same
 // loops within the tolerance, and 3D flat on a ragged flat no longer takes minutes (#491)
-inline constexpr int kToolpathRevision = 71;
+inline constexpr int kToolpathRevision = 74;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

@@ -5482,7 +5482,27 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
             out.bottom = value(h.bottom, false, "bottom");
         }
     }
-    const double top = out.top.value_or(stock.top);
+    if (usesHoleTop(op.type)) {
+        refUsable(h.top, {R::Geometry, R::StockTop, R::PartTop, R::Origin, R::Picked}, "top");
+        if (h.top.from != R::Geometry) {
+            out.top = value(h.top, true, "top");
+        } else if (!op.geometry.empty()) {
+            // The highest of the selected holes' tops (#473). Holes that cannot be found are
+            // generation's to report.
+            try {
+                std::vector<std::string> ignored;
+                for (const strategies::HoleTarget& hole : selectedHoles(doc, setup, op, ignored)) {
+                    out.top = std::max(out.top.value_or(hole.topZ), hole.topZ);
+                }
+                if (out.top) {
+                    *out.top += h.top.offset;
+                }
+            } catch (const Error&) {
+            }
+        }
+    }
+    // Hole operations keep their retract height above the stock, whatever their top.
+    const double top = holes ? stock.top : out.top.value_or(stock.top);
     auto resolveRetract = [&] {
         out.retract = value(h.retract, true, "retract");
         if (out.retract < top + 0.5) {
@@ -5505,8 +5525,13 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
                         out.clearance, out.retract));
         out.clearance = out.retract;
     }
+    // Measured from a Top height that has no single value (a lathe's spindle boring the hole
+    // on its axis, nothing selected): above that hole's own top.
     if (h.feed.from == R::HoleTop) {
         out.holeFeed = h.feed.offset;
+    } else if (h.feed.from == R::TopHeight && usesHoleTop(op.type) && !out.top) {
+        out.holeFeed = h.top.offset + h.feed.offset; // the Top's offset counts too
+
     } else {
         out.feed = value(h.feed, true, "feed");
         if (*out.feed > out.retract) {
