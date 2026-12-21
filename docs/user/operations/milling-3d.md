@@ -99,9 +99,11 @@ With any boundary but **None**, more fields appear:
 | **Containment** | **Tool outside** | **Tool inside** keeps the whole tool inside the area: inside its outer loop and outside its holes. **Tool centred** keeps the tool's centre inside. **Tool outside** lets the tool's edge reach just past, so all of the area gets cut. |
 | **Boundary offset** | 0 mm | Moves the boundary out (positive) or in (negative) before the containment or the contact point is applied. A positive offset grows the area and shrinks its holes. |
 
-A project from before this change whose operation machined outside its boundary opens with a
-note about that operation. Machining outside a boundary is no longer offered, so that operation
-does not generate until you choose its **Containment**.
+A project saved before 0.5.0 whose operation machined outside its boundary opens with a note
+about that operation. Machining outside a boundary is no longer offered, so that operation does
+not generate until you choose its **Containment** on the **Geometry** tab. An operation default
+of yours that machined outside its boundary loses the boundary: new operations of that type
+start with **None**.
 
 With **Selected faces**, contour, waterline and steep and shallow finishing also cut only between
 the highest and lowest points of those faces, unless the **Top** and **Bottom** heights on the
@@ -127,8 +129,13 @@ The rest is what the earlier operations really left, allowance included. A rest 
 with a 6 mm end mill after a 10 mm one with the same **Radial stock to leave** cuts the corners
 and the stairs, and leaves the walls alone.
 
+Rest roughing judges the rest by the tool's width at each height above its tip. A bull nose
+leaves a small fillet of stock at the foot of every wall and post; a rest pass with a tool whose
+corner radius is as large leaves that fillet alone and cuts only the gaps and corners the larger
+tool could not reach. A flat end mill after a bull nose takes the fillet.
+
 A finishing operation that finds no rest gives an empty toolpath with the warning *no remaining
-stock to finish*.
+stock to finish* (flat area finishing: *No rest material on the flats*).
 
 ## Settings shared by several operations
 
@@ -184,6 +191,11 @@ radius from the tool while you leave it unset, and 0 turns it off.
 
 The leads run at the **Lead feed rate** of the **Cutting** tab.
 
+With a machining boundary, a lead shrinks to fit inside it. One that cannot fit is left out with
+the warning *leads removed where they would leave the machining boundary*. Parallel passes run
+from edge to edge of their boundary, so inside one they have no leads, and a parallel pass links
+to the next along the surface only where the link stays inside the boundary.
+
 ## 3D roughing
 
 Removes the bulk of the material around the part, level by level from the top down, and leaves an
@@ -202,28 +214,35 @@ outline.
 | --- | --- | --- |
 | **Radial stock to leave** | 0.3 mm | Material left on the walls for a later finishing operation. |
 | **Axial stock to leave** | 0.3 mm | Material left on the floors. |
-| **Surface resolution** | 0 (from the tool) | See [above](#settings-shared-by-several-operations). |
+| **Fine step down** | 1.25 mm | Extra levels this far apart between the step-down levels, cutting only next to sloped and rounded walls, so the stairs left on fillets, chamfers and drafts are at most about this tall. 0: none. |
+| **Extra levels at flat areas** | On | Where a flat lies between two step-down levels, adds a partial level at its height plus the axial stock to leave, so every flat keeps only the allowance. The step-down levels stay where the step down puts them. |
+| **Order** | **Level by level** | **Area by area** cuts each area (a pocket, say) through all its levels before moving to the next. |
+| **Direction** | **Climb** | **Climb**, **Conventional** or **Both**. With Both, a cut runs the other way where that saves a lift, so the tool lifts less. The pass along the walls always climbs. |
+| **Largest engagement** | The angle of the Load limit | How much of the tool's edge may be in the material at any point. Typing it changes the Load limit. The feeds stay as you set them. |
+| **Load limit** | The preset's Radial depth (ae), at most the tool's diameter | The stepover: the width of a straight cut at the largest engagement. Typing it changes Largest engagement. Once you type either one, the width is kept: on another tool it stays and the angle changes. Until then, both follow the radial depth of the tool's preset. A width larger than the tool's diameter is refused when generating. |
+| **Smallest path radius** | 0 | The tightest turn the tool's centre makes at depth: in the clearing, the pass along the walls, the leads and the links. Sharp inside corners keep their material, and a link that cannot keep to it lifts instead. At most half the tool radius; a larger value is refused when generating. 0: no limit. |
+| **Pass along walls** | On | A last pass along the walls at the radial stock to leave, which takes what the clearing left on them. Off is faster, and leaves what the clearing left on the walls for a later operation. |
+| **Smallest piece** | 0.3 mm² | Pieces of material smaller than this are left uncut. A larger value means fewer lifts; a smaller one leaves less for the finishing tool. |
+| **Rest machining** | Off | See [Rest machining](#rest-machining). |
 | **Entry** | **Helix (circular)** | **Helix (circular)**, **Ramp along path** or **Plunge**. Plunge needs a centre-cutting tool or a pre-drilled hole. |
 | **Ramp angle** | The preset's ramp angle, else 2° | Angle of the ramp or helix, 0.1° to 45°. Shown with Helix and Ramp. |
 | **Helix radius** | 80% of the tool radius | Radius of the helical entry. Shown with Helix. |
 | **Smallest helix radius** | 30% of the tool radius | Where the helix or ramp does not fit a closed area, it shrinks, down to this radius. An area too small for it is left uncut. Shown with Helix and Ramp. |
-| **Direction** | **Climb** | **Climb**, **Conventional** or **Both**. With Both, a cut runs the other way where that saves a lift, so the tool lifts less. The pass along the walls always climbs. |
 | **Lead radius** | 1.27 mm | Arcs that bring the tool into each cut and take it out again, tangent to the cut. Smaller where this size does not fit. 0: none. |
-| **Smallest path radius** | 0 | The tightest turn the tool's centre makes at depth: in the clearing, the pass along the walls, the leads and the links. Sharp inside corners keep their material, and a link that cannot keep to it lifts instead. At most half the tool radius; a larger value is refused when generating. 0: no limit. |
-| **Largest engagement** | The angle of the Load limit | How much of the tool's edge may be in the material at any point. Typing it changes the Load limit. The feeds stay as you set them. |
-| **Load limit** | The preset's Radial depth (ae), at most the tool's diameter | The stepover: the width of a straight cut at the largest engagement. Typing it changes Largest engagement. Once you type either one, the width is kept: on another tool it stays and the angle changes. Until then, both follow the radial depth of the tool's preset. |
-| **Pass along walls** | On | A last pass along the walls at the radial stock to leave, which takes what the clearing left on them. Off is faster, and leaves what the clearing left on the walls for a later operation. |
-| **Smallest piece** | 0.3 mm² | Pieces of material smaller than this are left uncut. A larger value means fewer lifts; a smaller one leaves less for the finishing tool. |
 | **Longest stay-down** | 20 mm | Longest move at depth from one cut to the next. A longer one lifts. A move that cuts nothing runs at the link feed; one that cuts, and keeps within the engagement limit, runs at the cutting feed. 0: lift, except for the step or two over to a cut that starts where the last one ended. |
 | **Retract type** | **Minimum** | How high the tool lifts between cuts. **Minimum** lifts the lowest that is safe: just off the floor, the approach height, or over the retract height. **Full (retract height)** always goes over the retract height. |
-| **Fine step down** | 1.25 mm | Extra levels this far apart between the step-down levels, cutting only next to sloped and rounded walls, so the stairs left on fillets, chamfers and drafts are at most about this tall. 0: none. |
-| **Order** | **Level by level** | **Area by area** cuts each area (a pocket, say) through all its levels before moving to the next. |
-| **Extra levels at flat areas** | On | Where a flat lies between two step-down levels, adds a partial level at its height plus the axial stock to leave, so every flat keeps only the allowance. The step-down levels stay where the step down puts them. |
-| **Rest machining** | Off | See [Rest machining](#rest-machining). |
+| **Surface resolution** | 0 (from the tool) | See [above](#settings-shared-by-several-operations). |
 | **Smoothing (arcs)** | On | With **Smoothing tolerance**, 0.005 mm. |
 
-The **Machining boundary** is on the **Geometry** tab, and the **Entry gap** and **Collisions**
-on the **Heights** tab.
+The **Settings** tab groups these under **Stock to leave**, **Levels**, **Clearing**, **Entry**,
+**Linking** and **Accuracy**, in the order of the table. The **Machining boundary** is on the
+**Geometry** tab, and the **Entry gap** and **Collisions** on the **Heights** tab.
+
+Moves at depth from one cut to the next that cut nothing run at the **Link feed rate** on the
+**Cutting** tab, which comes from the cutting preset's **Link feed**. Moves that cut run at the
+feed rate. With a link feed of 0 a toolpath that links at depth is refused, naming the link
+feed. Tools and projects saved before 0.5.0 have 0 there until you set it, and such a project
+opens with a note naming each 3D roughing operation it affects.
 
 A 4 mm step down with a 10 mm end mill leaves 4 mm stairs on a drafted wall. The fine step down
 cuts those to 1.25 mm, so the finishing tool meets an even load. Raise it to 2 mm on a part with
@@ -298,13 +317,16 @@ Waterline finishing has no rest machining.
 ## 3D flat area finishing
 
 Finishes only the flat areas (floors, ledges, tops) to their exact heights, and leaves the walls
-alone. Each flat gets contour-parallel loops at its own height, the preset's ae apart. Flats open
-to the side of the stock are entered from outside it; the others by the **Entry** you choose.
+alone. Each flat gets contour-parallel loops at its own height, the preset's ae apart. The flat
+areas are finished one at a time, the nearest next, and the loops round a post follow one another
+out. Flats open to the side of the stock are entered from outside it; the others by the **Entry**
+you choose.
 
 Only the flats between the **Top** and **Bottom** heights are finished: the part's top and bottom
 unless you set them.
 
-Use a tool with a flat bottom: a flat or bull-nose end mill. Any other tool is refused.
+Use a tool with a flat bottom: a flat or bull-nose end mill. With any other tool the toolpath is
+empty, with the warning *flat areas need a tool with a flat bottom (flat or bull-nose end mill)*.
 
 | Parameter | Default | What it does |
 | --- | --- | --- |

@@ -28,7 +28,8 @@ A setup added after it carries on from the last setup in the tree: see
 
 Select the setup in the tree to show its page in the property panel. In the tree, a setup's line
 shows its name, the estimated run time of its operations once they have toolpaths, and its work
-offset in the **Details** column.
+offset in the **Details** column. While the in-process stock of its operations is worked out the
+line also counts how many are ready, such as *· stock 5/14*.
 
 ## The setup page
 
@@ -38,7 +39,9 @@ open. **Tailstock and supports** and **Turret: tools and blocks** (lathes only),
 **Post** are folded away; click a heading to open or close it. The **Fixtures** heading shows
 how many are ticked, for example **Fixtures (2)**.
 
-A length field takes a formula, such as `#part_size_z + 2` for the stock's height: see
+A number field takes a formula, such as `#part_size_z + 2` for the stock's height: the stock's
+sizes, offsets and position, the WCS offsets, the fixture **Clearance**, the lathe supports, the
+turret's stickouts and tips, and a pattern's counts, spacings, centre and angle. See
 [Formulas and variables](formulas.md).
 
 ![A setup's page: stock offset 1 mm from the part, no workholding, G54](images/setup-page.png){ width="354" }
@@ -101,7 +104,8 @@ Changing the machine keeps the setup's operations.
 The **Stock** section sets what the part is cut from and how the part lies in it (**Part in the
 stock**, **Stock axes**). The **Workholding** section's **Set up...** chooses the vise, chuck or
 fixture plate and its jaws. Both are on their own page:
-[Stock and workholding](stock-and-workholding.md).
+[Stock and workholding](stock-and-workholding.md). **Workholding** on the setup's right-click
+menu opens **Libraries > Workholding Library**.
 
 **Fixtures** lists the project's other models with a check box each. A checked model (a clamp, a
 sub-plate, a tombstone you imported with **Import Fixture** on the setup's right-click menu) is

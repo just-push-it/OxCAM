@@ -31,7 +31,8 @@ lathes to 4000 rpm. All of them have a 10,000 mm/min max feed. The mills have 54
 stations. A lathe's X is a radius.
 
 Built-in machines are read-only. A setup can use one as it is; to change anything, make your own
-from it.
+from it. They are the `.json` files in the `machines` folder of OxCAM's installed data
+(`share/oxcam`, next to `bin`).
 
 ## Making your own machine
 
@@ -42,7 +43,8 @@ shows a `*` while there are unsaved changes, and selecting another machine or cl
 asks **Save the changes to this machine?**
 
 Saving is off while something is wrong, and the window lists the reason: an id that is
-not usable or is a built-in's, a machine with no name, an axis not named X, Y, Z, A, B or C. An
+not usable or is a built-in's, a machine with no name, a value that cannot work (rotary limits
+the wrong way round, a spindle min above the max), an axis not named X, Y, Z, A, B or C. An
 id another of your machines has is refused when you save.
 
 **Delete** removes a machine from your library after asking; projects that use it keep their own
@@ -113,7 +115,7 @@ The max rates go into the cycle time estimate for rapids.
 |---|---|
 | **Spindle min**, **Spindle max** | The spindle's speed range in rpm |
 | **Max feed** | The fastest feed the machine takes |
-| **Rapid** | The rapid rate, for the cycle time estimate where an axis has no max rate |
+| **Rapid** | The rapid rate, for the cycle time estimate where an axis has no max rate. Some roughing strategies also use it to choose between lifting and staying down to the next cut. |
 | **Tool capacity** | Pockets in the changer; on a lathe, the turret's stations |
 | **Tool change time** | Seconds per tool change, for the cycle time estimate |
 | **Work offsets** | How many work offsets the control has: a setup's **Work offset** list stops there |
@@ -169,19 +171,19 @@ sizes. A part of the machine's CAD can stand in for any of them: set the size he
 |---|---|
 | **Headstock diameter**, **Headstock length** | The headstock, behind the nose |
 | **Workholding mount** | Where a setup's workholding seats on the spindle: its back this far along Z from the nose |
-| **Chuck diameter**, **Chuck length**, **Chuck grip** | The chuck for setups with none of their own: its size in front of the nose and how far the bar goes into it |
+| **Chuck diameter**, **Chuck length**, **Chuck grip** | The chuck for setups with none of their own: its size in front of the nose and how far the bar goes into it. Toolpaths keep clear of it as they do of a setup's own chuck. |
 
 **Enclosure** is the inside of the enclosure: **X, door side**, **X, back**, **Y, floor**, **Y,
 roof**, **Z, headstock end**, **Z, far end**, all 0 for none, and **Wall**, how thick the walls
 are drawn.
 
-**Tailstock** has **Tailstock front** (its place at home), **Tailstock diameter** and
+Tick **Tailstock** if the machine has one. It has **Tailstock front** (its place at home), **Tailstock diameter** and
 **Tailstock length**. **Quill takes** names what the quill takes (MT 4, or the maker's own); a
 setup offers the centres that fit it, or every centre when it is empty. **Quill travel** is the
 quill's stroke: a setup whose quill is out further says so. At 0 it is **Not stated** and nothing
 is said.
 
-**Sub-spindle** has **Sub-spindle nose** (at Z2 0, facing the main spindle), its diameter and
+Tick **Sub-spindle** if the machine has one. It has **Sub-spindle nose** (at Z2 0, facing the main spindle), its diameter and
 length, its chuck's diameter, length and grip, and **Z2 while it cuts**. **Sub-spindle lowest
 speed** and **Sub-spindle highest speed** are its speed range; with the highest at 0 (**Not
 stated**) nothing is checked against it.
@@ -234,7 +236,8 @@ machine it first offers to duplicate it into your library. Model the machine at 
 file's origin is the machine's.
 
 The **Import machine parts** window lists every body with its assembly and file. **Merge** makes
-**One part per subassembly** (or leave **Each body on its own**), **Merge selected...** names a
+**One part per subassembly**, or per subassembly further down in a deeper assembly (or leave
+**Each body on its own**), **Merge selected...** names a
 group of rows as one part, and bodies unticked under **Import** are left out. STL files carry no
 unit, so set the **STL unit** (**Millimetres**, **Inches** or **Metres**).
 
@@ -308,6 +311,10 @@ feed to fit: you change the value, or the machine's limit.
 | Work offset | *work offset 30: the machine has 24 (machine library: Work offsets)* |
 
 Rapids are not checked against **Max feed**.
+
+A turning operation's **Spindle limit** or **Spindle speed** is checked when it generates: above
+the machine's **Spindle max** (on the sub-spindle, its **Sub-spindle highest speed**), the
+operation does not generate and the message names both values.
 
 !!! warning "Travel is checked as a span, not as a position"
     The travel check compares how far each operation's toolpath moves along X, Y and Z with the

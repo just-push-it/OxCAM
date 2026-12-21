@@ -5,7 +5,9 @@ keep-out areas. They come from the setup:
 
 - the fixtures ticked in the setup's **Fixtures** section;
 - the setup's workholding: every part of the vise, chuck or fixture with **Collides** on;
-- on a lathe, the **Tailstock** and the **Steady rest**.
+- on a lathe, the **Tailstock** and the **Steady rest**;
+- on a lathe setup with no workholding and no fixtures, the machine's own chuck (see
+  [Turning and holes on a lathe](#turning-and-holes-on-a-lathe)).
 
 All of them are kept the setup's fixture **Clearance** away (1 mm by default, in the setup's
 **Fixtures** section). Setting them up is on [Stock and workholding](stock-and-workholding.md).
@@ -38,7 +40,8 @@ On a 3-axis toolpath, **Avoid / trim** keeps the tool out of the way.
 fixtures level by level. A pocket in a part held in a vise clears up to the jaw and leaves the
 material the tool cannot reach without coming within the clearance of the jaw. The passes,
 entries, leads and links stay out of those places. A chamfer cuts each edge in the stretches
-clear of the fixtures, each in and out by its own leads.
+clear of the fixtures, each in and out by its own leads. The passes go round a fixture's corners
+and follow a smooth offset of a round one, such as a bolt head.
 
 Every other 3-axis operation is cut back after it is planned:
 
@@ -145,7 +148,8 @@ smaller holder or bar, or keep the operation clear of it".
 
 **Bore soft jaws** cuts the jaws themselves and is not checked against them.
 
-A lathe setup with no workholding and no fixtures holds the work in the machine's own chuck.
+A lathe setup with no workholding and no fixtures holds the work in the machine's own chuck, on
+the main spindle.
 Toolpaths keep clear of that chuck the same way they keep clear of a setup's own chuck. The chuck
 is where the machine simulation shows it: the size the machine gives, with the back of the stock
 inside it by the machine's grip. To have a chuck's jaws kept clear of instead, choose a chuck

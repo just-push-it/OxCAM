@@ -96,6 +96,10 @@ used.
 
 Words are written only when their value changes (X, Y, Z, A, B, C, F, the motion code).
 
+On `FanucLathe` there is no Y word until a move takes the tool off the spindle's centre in Y as
+the program writes it, so a rounding error in Y writes nothing. Such a move on a machine without
+a Y axis stops the post with an error that names the machine.
+
 ## Helpers for subclasses
 
 | Member | Does |
@@ -117,7 +121,7 @@ Words are written only when their value changes (X, Y, Z, A, B, C, F, the motion
 | `takePending()`, `flushPending()` | Takes the pending words; writes them as a block |
 | `selectPlane(plane)` | Queues `G17`/`G18`/`G19` when the plane changes |
 | `workOffsetCode(n)` | The code of work offset `n` as the manifest declares it; an error for one it does not declare |
-| `forgetModes()` | After code the post did not write (the engine calls it after `raw`, when the post has it): writes `safeStart` again and forgets the motion code, the axes, the feed, the cycle and the spindle speed, so each is written again. Any coolant may be on (`coolantsUnsure` is null): the next `coolant` writes the coolant off first. A subclass that keeps state of its own resets it here too; the lathe writes its polar and cylindrical interpolation off blocks (`polarOff`, `wrapOff`) first |
+| `forgetModes()` | After code the post did not write (the engine calls it after `raw`, when the post has it): writes `safeStart` again and forgets the motion code, the axes, the feed, the cycle and the spindle speed, so each is written again. Any coolant may be on (`coolantsUnsure` is null): the next `coolant` writes the coolant off first. A subclass that keeps state of its own resets it here too; the lathe writes its polar and cylindrical interpolation off blocks (`polarOff`, `wrapOff`) first, and takes the feed mode from `safeStart` (`G99`), so the next move with the spindle stopped writes `G98` again |
 
 ## Overriding
 
