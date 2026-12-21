@@ -163,6 +163,9 @@ std::vector<Arg> geometryArgs() {
             "Which side of the selected geometry the tool cuts (contours): inside or outside a "
             "closed one, left or right of an open one (DL-0109).",
             kSides),
+        arg("open", ArgType::Boolean, false,
+            "The edges set or added make one open contour, in the order given, as the GUI's "
+            "open mode picks them (DL-0109)."),
     };
 }
 

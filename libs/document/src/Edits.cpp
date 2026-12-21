@@ -963,6 +963,7 @@ void applyGeometry(const Document& doc, const Setup& setup, Operation& op, const
     if (args.contains("clear") && args.at("clear").get<bool>()) {
         op.geometry.clear();
     }
+    const std::vector<ShapeRef> before = op.geometry;
     if (args.contains("set")) {
         op.geometry =
             withSide(shapeRefsFromIds(doc, args.at("set"), command, at + "/set", op.geometry));
@@ -1025,6 +1026,38 @@ void applyGeometry(const Document& doc, const Setup& setup, Operation& op, const
         !args.contains("loop_of")) {
         for (ShapeRef& r : op.geometry) {
             r.side = *side; // the side of what is selected
+        }
+    }
+    if (args.value("open", false)) {
+        // The edges this call picked make one open contour, in the order given (#483), as the
+        // GUI's open mode picks them.
+        int next = 0;
+        for (const ShapeRef& r : op.geometry) {
+            next = std::max(next, r.contour);
+        }
+        ++next;
+        bool any = false;
+        for (ShapeRef& r : op.geometry) {
+            const bool isNew = std::none_of(before.begin(), before.end(),
+                                            [&](const ShapeRef& b) { return b.sameShape(r); });
+            if (isNew || args.contains("set")) {
+                if (r.type != cad::SubShapeType::Edge) {
+                    refuse(command, at + "/open", "an open contour is made of edges");
+                }
+                r.contour = next;
+                any = true;
+            }
+        }
+        if (!any) {
+            refuse(command, at + "/open", "open goes with the edges set or added");
+        }
+    }
+    if (!op.geometry.empty()) {
+        // Kept but never read would look picked (#483).
+        const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+        if (info && !strategies::selectsGeometry(*info, op.parameters)) {
+            refuse(command, at + (args.contains("set") ? "/set" : "/add"),
+                   fmt::format("{} uses no selected geometry", info->label));
         }
     }
 }
@@ -1122,6 +1155,13 @@ Setup patchedSetup(const Setup& setup, const Json& patch, std::string_view comma
         }
     }
     const Json was = setupToJson(setup);
+    if (patch.contains("wcs") && patch.at("wcs").is_object() &&
+        patch.at("wcs").contains("origin") && setup.originFrom && !patch.contains("origin_from")) {
+        // It would be put back where origin_from keeps it (#483).
+        refuse(command, fmt::format("{}/wcs/origin", path),
+               "the WCS origin is kept where origin_from puts it: set origin_from (a point of the "
+               "stock's, the part's or the fixtures' box, or a picked point, and an offset)");
+    }
     Json merged = was;
     merged.merge_patch(patch);
     refuseNewShapeRefs(was, merged, command, path);

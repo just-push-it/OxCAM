@@ -64,13 +64,10 @@ constexpr std::array<std::pair<CycleFeature, std::string_view>, 5> kCycleFeature
 constexpr double kTwoPi = 2.0 * kPi;
 constexpr double kPeckClearance = 0.5; // re-entry gap above the previous peck depth [mm]
 
-double round6(double v) {
-    const double r = std::round(v * 1e6) / 1e6;
+// `v` to the nearest multiple of 1/`perUnit`.
+double roundTo(double v, double perUnit) {
+    const double r = std::round(v * perUnit) / perUnit;
     return r == 0.0 ? 0.0 : r; // no negative zero
-}
-
-Json vec3(const Vec3& v) {
-    return Json::array({round6(v.x()), round6(v.y()), round6(v.z())});
 }
 
 Vec3 vec3From(const Json& j) {
@@ -771,56 +768,63 @@ std::vector<PathRun> sampleRuns(const Toolpath& path, double chordTolerance) {
     return runs;
 }
 
-Json toJson(const Toolpath& path) {
+Json toJson(const Toolpath& path, double resolution) {
+    const double perUnit = resolution > 0.0 ? std::round(1.0 / resolution) : 0.0;
+    const auto num = [&](double v) {
+        return perUnit > 0.0 ? roundTo(v, perUnit) : (v == 0.0 ? 0.0 : v);
+    };
+    const auto pt = [&](const Vec3& v) {
+        return Json::array({num(v.x()), num(v.y()), num(v.z())});
+    };
     Json moves = Json::array();
     for (const Move& m : path.moves) {
         Json j;
         switch (m.kind) {
         case MoveKind::Rapid:
-            j = {{"k", "R"}, {"p", vec3(m.end)}};
+            j = {{"k", "R"}, {"p", pt(m.end)}};
             break;
         case MoveKind::Linear:
             j = {{"k", "L"},
-                 {"p", vec3(m.end)},
+                 {"p", pt(m.end)},
                  {"f", std::string(toString(m.feedClass))},
-                 {"F", round6(m.feedRate * 60.0)}};
+                 {"F", num(m.feedRate * 60.0)}};
             if (m.pitch > 0.0) {
-                j["pitch"] = round6(m.pitch);
+                j["pitch"] = num(m.pitch);
             }
             break;
         case MoveKind::ArcCW:
         case MoveKind::ArcCCW:
             j = {{"k", m.kind == MoveKind::ArcCW ? "CW" : "CCW"},
-                 {"p", vec3(m.end)},
-                 {"c", vec3(m.center)},
+                 {"p", pt(m.end)},
+                 {"c", pt(m.center)},
                  {"f", std::string(toString(m.feedClass))},
-                 {"F", round6(m.feedRate * 60.0)}};
+                 {"F", num(m.feedRate * 60.0)}};
             if (m.plane != ArcPlane::XY) {
                 j["pl"] = m.plane == ArcPlane::ZX ? "ZX" : "YZ";
             }
             break;
         case MoveKind::Dwell:
             j = {{"k", "D"},
-                 {"p", vec3(m.end)},
+                 {"p", pt(m.end)},
                  {"f", std::string(toString(m.feedClass))},
-                 {"t", round6(m.dwell)}};
+                 {"t", num(m.dwell)}};
             if (m.function != MachineFunction::None) {
                 j["fn"] = std::string(toString(m.function));
             }
             break;
         case MoveKind::Cycle:
             j = {{"k", "CY"},
-                 {"p", vec3(m.end)},
+                 {"p", pt(m.end)},
                  {"f", std::string(toString(m.feedClass))},
                  {"i", m.cycle},
-                 {"F", round6(m.feedRate * 60.0)}};
+                 {"F", num(m.feedRate * 60.0)}};
             break;
         case MoveKind::Probe:
             j = {{"k", "P"},
-                 {"p", vec3(m.end)},
+                 {"p", pt(m.end)},
                  {"f", std::string(toString(m.feedClass))},
                  {"i", m.probe},
-                 {"F", round6(m.feedRate * 60.0)}};
+                 {"F", num(m.feedRate * 60.0)}};
             if (m.measure) {
                 j["measure"] = true;
             }
@@ -830,65 +834,67 @@ Json toJson(const Toolpath& path) {
             j["stop"] = true;
         }
         if (m.orient) {
-            j["o"] = round6(*m.orient);
+            j["o"] = num(*m.orient);
         }
         if ((m.axis - Vec3::UnitZ()).norm() > 1e-12) {
-            j["a"] = {std::round(m.axis.x() * 1e9) / 1e9, std::round(m.axis.y() * 1e9) / 1e9,
-                      std::round(m.axis.z() * 1e9) / 1e9};
+            const auto unit = [&](double v) {
+                return perUnit > 0.0 ? roundTo(v, 1e9) : (v == 0.0 ? 0.0 : v);
+            };
+            j["a"] = {unit(m.axis.x()), unit(m.axis.y()), unit(m.axis.z())};
         }
         moves.push_back(std::move(j));
     }
     Json cycles = Json::array();
     for (const DrillCycle& c : path.cycles) {
         Json cj{{"type", std::string(toString(c.type))},
-                {"top", round6(c.topZ)},
-                {"bottom", round6(c.bottomZ)},
-                {"retract", round6(c.retractZ)},
-                {"peck", round6(c.peck)},
-                {"chip_break_retract", round6(c.chipBreakRetract)},
-                {"dwell", round6(c.dwell)},
-                {"F", round6(c.feedRate * 60.0)},
-                {"pitch", round6(c.pitch)}};
+                {"top", num(c.topZ)},
+                {"bottom", num(c.bottomZ)},
+                {"retract", num(c.retractZ)},
+                {"peck", num(c.peck)},
+                {"chip_break_retract", num(c.chipBreakRetract)},
+                {"dwell", num(c.dwell)},
+                {"F", num(c.feedRate * 60.0)},
+                {"pitch", num(c.pitch)}};
         // Written only when used, so the toolpaths of earlier versions read the same.
         if (c.peckReduction > 0.0) {
-            cj["peck_reduction"] = round6(c.peckReduction);
-            cj["min_peck"] = round6(c.minPeck);
+            cj["peck_reduction"] = num(c.peckReduction);
+            cj["min_peck"] = num(c.minPeck);
         }
         if (c.cumulativeDepth > 0.0) {
-            cj["cumulative_depth"] = round6(c.cumulativeDepth);
+            cj["cumulative_depth"] = num(c.cumulativeDepth);
         }
         if (c.type == CycleType::BackBore || c.type == CycleType::FineBore) {
-            cj["shift"] = {round6(c.shift.x()), round6(c.shift.y())};
-            cj["orient"] = round6(c.orient);
+            cj["shift"] = {num(c.shift.x()), num(c.shift.y())};
+            cj["orient"] = num(c.orient);
         }
         cycles.push_back(std::move(cj));
     }
     Json probes = Json::array();
     for (const ProbeCycle& c : path.probes) {
         probes.push_back({{"feature", std::string(toString(c.feature))},
-                          {"nominal", vec3(c.nominal)},
-                          {"direction", vec3(c.direction)},
-                          {"size", round6(c.size)},
+                          {"nominal", pt(c.nominal)},
+                          {"direction", pt(c.direction)},
+                          {"size", num(c.size)},
                           {"work_offset", c.workOffset},
                           {"axes", c.axes},
-                          {"tolerance", round6(c.tolerance)},
-                          {"approach", round6(c.approach)},
-                          {"overtravel", round6(c.overtravel)},
-                          {"fast_F", round6(c.fastFeed * 60.0)},
-                          {"measure_F", round6(c.measureFeed * 60.0)},
-                          {"stylus_diameter", round6(c.stylusDiameter)},
-                          {"trigger_offset", round6(c.triggerOffset)}});
+                          {"tolerance", num(c.tolerance)},
+                          {"approach", num(c.approach)},
+                          {"overtravel", num(c.overtravel)},
+                          {"fast_F", num(c.fastFeed * 60.0)},
+                          {"measure_F", num(c.measureFeed * 60.0)},
+                          {"stylus_diameter", num(c.stylusDiameter)},
+                          {"trigger_offset", num(c.triggerOffset)}});
     }
     Json doc{{"operation", path.operationId.toString()},
              {"strategy", path.strategy},
              {"tool_number", path.toolNumber},
-             {"tool_diameter", round6(path.toolDiameter)},
-             {"spindle_rpm", round6(path.spindleSpeed * 60.0)},
+             {"tool_diameter", num(path.toolDiameter)},
+             {"spindle_rpm", num(path.spindleSpeed * 60.0)},
              {"coolant", tooling::coolantJson(path.coolant)},
              {"compensation", path.compensation == Compensation::Left    ? "left"
                               : path.compensation == Compensation::Right ? "right"
                                                                          : "none"},
-             {"start", vec3(path.start)},
+             {"start", pt(path.start)},
              {"moves", std::move(moves)},
              {"cycles", std::move(cycles)},
              {"warnings", path.warnings}};
@@ -905,14 +911,14 @@ Json toJson(const Toolpath& path) {
                    {"last_move", h.lastMove},
                    {"tool_part", h.toolPart},
                    {"body", h.body},
-                   {"distance", round6(h.distance)},
-                   {"clearance", round6(h.clearance)},
+                   {"distance", num(h.distance)},
+                   {"clearance", num(h.clearance)},
                    {"contact", h.contact},
-                   {"position", vec3(h.position)},
-                   {"tip", vec3(h.tip)}};
+                   {"position", pt(h.position)},
+                   {"tip", pt(h.tip)}};
             if (!h.rotary.empty()) {
                 j["rotary"] = h.rotary;
-                j["angle_deg"] = round6(h.angle);
+                j["angle_deg"] = num(h.angle);
             }
             if (h.part) {
                 j["part"] = true;
@@ -931,28 +937,28 @@ Json toJson(const Toolpath& path) {
         doc["live_axes"] = path.liveAxes == LiveAxes::Polar  ? "polar"
                            : path.liveAxes == LiveAxes::Wrap ? "wrap"
                                                              : "held_c";
-        doc["live_c"] = round6(path.liveC);
+        doc["live_c"] = num(path.liveC);
     }
     if (path.live) {
         doc["live"] = true;
     }
     if (const auto& t = path.transfer) {
-        doc["transfer"] = {{"approach_z2", round6(t->approachZ2)},
-                           {"pick_z2", round6(t->pickZ2)},
-                           {"work_z2", round6(t->workZ2)},
-                           {"F", round6(t->feed * 60.0)},
+        doc["transfer"] = {{"approach_z2", num(t->approachZ2)},
+                           {"pick_z2", num(t->pickZ2)},
+                           {"work_z2", num(t->workZ2)},
+                           {"F", num(t->feed * 60.0)},
                            {"sync", t->sync == SpindleTransfer::Sync::Angle     ? "angle"
                                     : t->sync == SpindleTransfer::Sync::Stopped ? "stopped"
                                                                                 : "speed"},
-                           {"angle_deg", round6(radToDeg(t->angle))},
-                           {"rpm", round6(t->spindle * 60.0)},
+                           {"angle_deg", num(radToDeg(t->angle))},
+                           {"rpm", num(t->spindle * 60.0)},
                            {"part_off", t->partOff},
-                           {"dwell", round6(t->dwell)}};
+                           {"dwell", num(t->dwell)}};
     }
     if (path.isTurning()) {
         doc["turning"] = {{"tip_quadrant", path.tipQuadrant},
-                          {"surface_speed", round6(path.surfaceSpeed * 0.06)}, // m/min
-                          {"max_rpm", round6(path.maxSpindle * 60.0)}};
+                          {"surface_speed", num(path.surfaceSpeed * 0.06)}, // m/min
+                          {"max_rpm", num(path.maxSpindle * 60.0)}};
     }
     return doc;
 }

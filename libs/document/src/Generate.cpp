@@ -771,11 +771,69 @@ struct ContourSelection {
 /// first. Outlines without a side of their own take the side they open to (automaticSide);
 /// outside when that cannot be told. The open contours (DL-0109) each on its side, the one it
 /// opens to unless flipped.
-ContourSelection contourOutlines(const Document& doc, const Setup& setup, const Operation& op,
+/// A 2D contour's picked walls (#478) as the edges along their foot, as if those had been
+/// picked: the walls of a model on one side joined where their feet meet, each run of joined
+/// edges a contour of its own.
+Operation wallsAsFeet(const Document& doc, const Setup& setup, const Operation& op) {
+    if (op.type != "contour2d") {
+        return op;
+    }
+    Operation out = op;
+    out.geometry.clear();
+    int next = 0;
+    for (const ShapeRef& ref : op.geometry) {
+        next = std::max(next, ref.contour);
+    }
+    std::map<std::pair<Uuid, GeometrySide>, std::vector<int>> walls;
+    for (const ShapeRef& ref : op.geometry) {
+        const ModelEntry* entry = doc.project().findModel(ref.modelId);
+        const cad::Model* model = doc.model(ref.modelId);
+        const std::optional<int> index =
+            entry && model && ref.type == cad::SubShapeType::Face
+                ? cad::matchSubShape(*model, ref.type, ref.signature, ref.index)
+                : std::nullopt;
+        if (!index) {
+            out.geometry.push_back(ref);
+            continue;
+        }
+        const Vec3 axis = modelToWcs(*entry, setup).linear().transpose() * Vec3::UnitZ();
+        if (cad::isWallFace(*model, *index, axis)) {
+            walls[{ref.modelId, ref.side}].push_back(*index);
+        } else if (cad::isFloorFace(*model, *index, axis)) {
+            out.geometry.push_back(ref);
+        } else {
+            throw userError("a selected face is neither flat across the tool axis nor a wall "
+                            "along it: pick the floor, the walls, or the edges along the foot");
+        }
+    }
+    for (const auto& [key, faces] : walls) {
+        const cad::Model& model = requireModel(doc, key.first);
+        for (const std::vector<int>& run : cad::wallFootEdges(
+                 model, faces,
+                 modelToWcs(*doc.project().findModel(key.first), setup).linear().transpose() *
+                     Vec3::UnitZ())) {
+            ++next;
+            for (const int e : run) {
+                ShapeRef foot;
+                foot.modelId = key.first;
+                foot.type = cad::SubShapeType::Edge;
+                foot.index = e;
+                foot.signature = cad::signatureOf(model, cad::SubShapeType::Edge, e);
+                foot.side = key.second;
+                foot.contour = next;
+                out.geometry.push_back(foot);
+            }
+        }
+    }
+    return out;
+}
+
+ContourSelection contourOutlines(const Document& doc, const Setup& setup, const Operation& picked,
                                  double tol, bool byHeight) {
-    if (op.geometry.empty()) {
+    if (picked.geometry.empty()) {
         throw userError("select the faces or the edges (closed loops) to follow");
     }
+    const Operation op = wallsAsFeet(doc, setup, picked);
     ContourSelection selection;
     // Open contours run on their own; the closed ones join the loops below.
     std::vector<bool> open(op.geometry.size(), false);
@@ -4828,6 +4886,18 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
     inFrame.fixtureHits.insert(inFrame.fixtureHits.end(), found.begin(), found.end());
 }
 
+/// Each warning once (#483): passes, levels and pattern copies each give theirs.
+toolpath::Toolpath withWarningsOnce(toolpath::Toolpath tp) {
+    std::vector<std::string> once;
+    for (std::string& w : tp.warnings) {
+        if (std::find(once.begin(), once.end(), w) == once.end()) {
+            once.push_back(std::move(w));
+        }
+    }
+    tp.warnings = std::move(once);
+    return tp;
+}
+
 } // namespace
 
 toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& setup,
@@ -4843,7 +4913,7 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
         toolpath::Toolpath tp =
             withCutterWarnings(doc, setup, op, generateIn(doc, setup, setup, op, cancel, progress));
         checkPatternCopies(doc, setup, op, tp, cancel); // DL-0121
-        return tp;
+        return withWarningsOnce(std::move(tp));
     }
     if (op.type.rfind("turn_", 0) == 0 || op.type == "bar_pull" || op.type == "spindle_transfer") {
         throw userError("turning operations cannot have a tool orientation of their own");
@@ -4862,7 +4932,7 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
     toolpath::Toolpath tp = withCutterWarnings(
         doc, setup, op, generateIn(doc, setup, operationSetup(setup, op), op, cancel, progress));
     checkPatternCopies(doc, setup, op, tp, cancel);
-    return tp;
+    return withWarningsOnce(std::move(tp));
 }
 
 toolpath::Toolpath toolpathInWcs(const toolpath::Toolpath& inFrame, const Operation& op) {
@@ -5467,11 +5537,18 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
         }
         return {lo, hi};
     };
-    // The selected faces' centres along the WCS Z.
+    // The selected faces' centres along the WCS Z; a 2D contour's walls by the edges along
+    // their foot (#478).
     auto geometryRange = [&]() -> std::pair<double, double> {
         double lo = std::numeric_limits<double>::infinity();
         double hi = -lo;
-        for (const ShapeRef& ref : op.geometry) {
+        std::vector<ShapeRef> picked = op.geometry;
+        try {
+            picked = wallsAsFeet(doc, setup, op).geometry;
+        } catch (const Error&) {
+            // A face it refuses: generating says so.
+        }
+        for (const ShapeRef& ref : picked) {
             if (const ModelEntry* entry = project.findModel(ref.modelId)) {
                 const double z = (modelToWcs(*entry, setup) * ref.signature.centroid).z();
                 lo = std::min(lo, z);

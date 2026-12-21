@@ -300,7 +300,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // longer rapids into a step of a stepped hole it has not cut yet (#473)
 // 72: a 2D pocket or plunge rough clears over a hole going down from its floor, which it kept out
 // of as an island (#475); a chamfer takes a width of 0, its flank on the picked edge (#477)
-inline constexpr int kToolpathRevision = 72;
+// 73: projects save their toolpaths' numbers exactly, so a reopened project posts what a fresh
+// generate does (#507); a 2D contour takes picked walls, along their foot (#478)
+inline constexpr int kToolpathRevision = 73;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

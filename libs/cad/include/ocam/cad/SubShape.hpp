@@ -81,6 +81,20 @@ matchSubShapes(const Model& model, SubShapeType type,
 /// gives all of it. Just {edgeIndex} when no such face has the edge.
 std::vector<int> edgeLoopOf(const Model& model, int edgeIndex, const Vec3& axis);
 
+/// Whether face `faceIndex` (1-based) is a wall along `axis` (model coordinates): a plane the
+/// axis lies in, or a cylinder or an extrusion along the axis.
+bool isWallFace(const Model& model, int faceIndex, const Vec3& axis);
+
+/// Whether face `faceIndex` (1-based) is a plane across `axis` (model coordinates): a floor.
+bool isFloorFace(const Model& model, int faceIndex, const Vec3& axis);
+
+/// The edges (1-based) along the foot of the walls `faceIndices` (isWallFace), each the face's
+/// edges at its lowest point along `axis` across that axis, joined where they meet: one list per
+/// run of joined edges, closed (a pocket's or a part's outline all round) or open. Throws
+/// Error(InvalidArgument) for a face that is no wall.
+std::vector<std::vector<int>> wallFootEdges(const Model& model, const std::vector<int>& faceIndices,
+                                            const Vec3& axis);
+
 /// The edges (1-based) of the outline containing edge `edgeIndex` on a cylindrical face about
 /// the axis through `axisPoint` along `axisDirection` (model coordinates; the axis within
 /// `tolerance` of the cylinder's): one click on a groove or a pad wrapped around a part gives

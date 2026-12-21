@@ -1,0 +1,635 @@
+{
+  "format": "oxcam.toollib",
+  "holders": [
+    {
+      "comment": "",
+      "id": "ea0d28ca-2c7b-425d-8553-967d0f001426",
+      "iso": {
+        "bar_type": "S",
+        "boring_bar": false,
+        "clamping": "P",
+        "clearance": "N",
+        "f": 32.0,
+        "hand": "R",
+        "height": 25.0,
+        "insert_shape": "C",
+        "insert_size": 12,
+        "length": "M",
+        "style": "L",
+        "width": 25.0
+      },
+      "kind": "turning",
+      "name": "PCLNR 2525M 12",
+      "profile": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          12.5,
+          0.0,
+          0.0
+        ],
+        [
+          12.5,
+          150.0,
+          0.0
+        ],
+        [
+          0.0,
+          150.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "comment": "",
+      "id": "0ac295f6-58b4-4f3e-bea7-0057a12344cf",
+      "iso": {
+        "bar_type": "S",
+        "boring_bar": false,
+        "clamping": "P",
+        "clearance": "N",
+        "f": 32.0,
+        "hand": "R",
+        "height": 25.0,
+        "insert_shape": "V",
+        "insert_size": 16,
+        "length": "M",
+        "style": "J",
+        "width": 25.0
+      },
+      "kind": "turning",
+      "name": "SVJBR 2525M 16",
+      "profile": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          12.5,
+          0.0,
+          0.0
+        ],
+        [
+          12.5,
+          150.0,
+          0.0
+        ],
+        [
+          0.0,
+          150.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "comment": "",
+      "id": "f7df5d26-0818-44d4-b43a-f25037018c75",
+      "iso": {
+        "bar_type": "S",
+        "boring_bar": true,
+        "clamping": "S",
+        "clearance": "C",
+        "f": 9.0,
+        "hand": "R",
+        "height": 12.0,
+        "insert_shape": "C",
+        "insert_size": 6,
+        "length": "M",
+        "style": "L",
+        "width": 12.0
+      },
+      "kind": "turning",
+      "name": "S12M-SCLCR 06",
+      "profile": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          6.0,
+          0.0,
+          0.0
+        ],
+        [
+          6.0,
+          150.0,
+          0.0
+        ],
+        [
+          0.0,
+          150.0,
+          0.0
+        ]
+      ]
+    }
+  ],
+  "id": "0c4a0001-0000-4000-8000-000000000000",
+  "name": "Sample metric lathe tools (generic starting values; check your tool vendor's data)",
+  "tools": [
+    {
+      "coating": "",
+      "comment": "",
+      "holder": "ea0d28ca-2c7b-425d-8553-967d0f001426",
+      "id": "2232350a-bfbd-4abf-8161-b662f18fbaf6",
+      "insert": {
+        "cutting_edge_angle_deg": 95.0,
+        "hand": "R",
+        "inscribed_circle": 12.7,
+        "nose_radius": 0.8,
+        "orientation": 3,
+        "relief_angle_deg": 0.0,
+        "shape": "C",
+        "thickness": 4.76,
+        "thread_pitch": 1.5,
+        "width": 3.0
+      },
+      "material": "carbide",
+      "name": "CNMG 120408 rough",
+      "number": 1,
+      "part_number": "",
+      "presets": [
+        {
+          "axial_depth": 2.0,
+          "coolant": "flood",
+          "feed_per_tooth": 0.25,
+          "id": "a974e102-7ca9-4c76-be75-833221f990be",
+          "lead_feed": 0.0,
+          "lead_feed_per_rev": 0.25,
+          "link_feed": 0.0,
+          "material_group": "general",
+          "name": "6061",
+          "part_off_end_feed": 0.0,
+          "plunge_feed": 0.0,
+          "pull_feed": 0.0,
+          "radial_depth": 0.0,
+          "ramp_angle_deg": 2.0,
+          "ramp_feed": 0.0,
+          "surface_speed": 250.00000000000003
+        }
+      ],
+      "stickout": 0.0,
+      "type": "turning_insert",
+      "vendor": ""
+    },
+    {
+      "coating": "",
+      "comment": "",
+      "holder": "0ac295f6-58b4-4f3e-bea7-0057a12344cf",
+      "id": "4d13bcd8-20bd-4f89-803b-710b87550a2e",
+      "insert": {
+        "cutting_edge_angle_deg": 92.99999999999999,
+        "hand": "R",
+        "inscribed_circle": 9.525,
+        "nose_radius": 0.4,
+        "orientation": 3,
+        "relief_angle_deg": 0.0,
+        "shape": "V",
+        "thickness": 4.76,
+        "thread_pitch": 1.5,
+        "width": 3.0
+      },
+      "material": "carbide",
+      "name": "VNMG 160404 finish",
+      "number": 2,
+      "part_number": "",
+      "presets": [
+        {
+          "axial_depth": 0.5,
+          "coolant": "flood",
+          "feed_per_tooth": 0.1,
+          "id": "b55cb98f-962e-46e7-9563-7de78ab74745",
+          "lead_feed": 0.0,
+          "lead_feed_per_rev": 0.1,
+          "link_feed": 0.0,
+          "material_group": "general",
+          "name": "6061",
+          "part_off_end_feed": 0.0,
+          "plunge_feed": 0.0,
+          "pull_feed": 0.0,
+          "radial_depth": 0.0,
+          "ramp_angle_deg": 2.0,
+          "ramp_feed": 0.0,
+          "surface_speed": 300.0
+        }
+      ],
+      "stickout": 0.0,
+      "type": "turning_insert",
+      "vendor": ""
+    },
+    {
+      "coating": "",
+      "comment": "",
+      "id": "b514facd-f9ea-4c3b-8147-c36a47a22698",
+      "insert": {
+        "cutting_edge_angle_deg": 95.0,
+        "hand": "N",
+        "inscribed_circle": 12.7,
+        "nose_radius": 0.2,
+        "orientation": 3,
+        "relief_angle_deg": 7.0,
+        "shape": "C",
+        "thickness": 4.76,
+        "thread_pitch": 1.5,
+        "width": 3.0
+      },
+      "material": "carbide",
+      "name": "Groove 3 mm OD",
+      "number": 3,
+      "part_number": "",
+      "presets": [
+        {
+          "axial_depth": 0.0,
+          "coolant": "flood",
+          "feed_per_tooth": 0.05,
+          "id": "93d77e13-4544-448c-9732-524264798677",
+          "lead_feed": 0.0,
+          "lead_feed_per_rev": 0.05,
+          "link_feed": 0.0,
+          "material_group": "general",
+          "name": "6061",
+          "part_off_end_feed": 0.0,
+          "plunge_feed": 0.0,
+          "pull_feed": 0.0,
+          "radial_depth": 0.0,
+          "ramp_angle_deg": 2.0,
+          "ramp_feed": 0.0,
+          "surface_speed": 150.0
+        }
+      ],
+      "stickout": 0.0,
+      "type": "grooving_insert",
+      "vendor": ""
+    },
+    {
+      "coating": "",
+      "comment": "",
+      "id": "493ef473-f57c-4a1a-8dc6-5901e50a4950",
+      "insert": {
+        "cutting_edge_angle_deg": 95.0,
+        "hand": "R",
+        "inscribed_circle": 12.7,
+        "nose_radius": 0.1,
+        "orientation": 3,
+        "relief_angle_deg": 7.0,
+        "shape": "C",
+        "thickness": 4.76,
+        "thread_pitch": 2.0,
+        "width": 3.0
+      },
+      "material": "carbide",
+      "name": "Thread OD 2.0",
+      "number": 4,
+      "part_number": "",
+      "presets": [
+        {
+          "axial_depth": 0.0,
+          "coolant": "flood",
+          "feed_per_tooth": 2.0,
+          "id": "bfc8165b-10c5-4fe9-bbff-78469c415523",
+          "lead_feed": 0.0,
+          "lead_feed_per_rev": 2.0,
+          "link_feed": 0.0,
+          "material_group": "general",
+          "name": "6061",
+          "part_off_end_feed": 0.0,
+          "plunge_feed": 0.0,
+          "pull_feed": 0.0,
+          "radial_depth": 0.0,
+          "ramp_angle_deg": 2.0,
+          "ramp_feed": 0.0,
+          "surface_speed": 120.0
+        }
+      ],
+      "stickout": 0.0,
+      "type": "threading_insert",
+      "vendor": ""
+    },
+    {
+      "coating": "",
+      "comment": "",
+      "geometry": {
+        "corner_radius": 0.0,
+        "diameter": 16.0,
+        "flute_length": 90.0,
+        "flutes": 2,
+        "neck_diameter": 0.0,
+        "neck_length": 0.0,
+        "overall_length": 140.0,
+        "shank_diameter": 16.0,
+        "thread_pitch": 0.0,
+        "tip_angle_deg": 118.0,
+        "tip_diameter": 0.0,
+        "tip_length": 0.0
+      },
+      "id": "0ce1e2da-d2bb-4b01-8ed7-45d9a4b926fb",
+      "material": "carbide",
+      "name": "Drill 16 on centre",
+      "number": 5,
+      "part_number": "",
+      "presets": [
+        {
+          "axial_depth": 0.0,
+          "coolant": "flood",
+          "feed_per_tooth": 0.1,
+          "id": "74be10ad-9ba7-4dfe-9fff-2b2cc505c6fe",
+          "lead_feed": 446.0,
+          "lead_feed_per_rev": 0.0,
+          "link_feed": 446.0,
+          "material_group": "general",
+          "name": "6061",
+          "part_off_end_feed": 0.0,
+          "plunge_feed": 240.0,
+          "pull_feed": 0.0,
+          "radial_depth": 0.0,
+          "ramp_angle_deg": 2.0,
+          "ramp_feed": 446.0,
+          "surface_speed": 80.0
+        }
+      ],
+      "stickout": 0.0,
+      "type": "drill",
+      "vendor": ""
+    },
+    {
+      "coating": "",
+      "comment": "",
+      "holder": "f7df5d26-0818-44d4-b43a-f25037018c75",
+      "id": "0f4e8314-c591-4162-bc4a-6f6b8ebc5e25",
+      "insert": {
+        "cutting_edge_angle_deg": 95.0,
+        "hand": "R",
+        "inscribed_circle": 6.35,
+        "nose_radius": 0.4,
+        "orientation": 2,
+        "relief_angle_deg": 7.0,
+        "shape": "C",
+        "thickness": 4.76,
+        "thread_pitch": 1.5,
+        "width": 3.0
+      },
+      "material": "carbide",
+      "name": "Boring CCMT 060204",
+      "number": 6,
+      "part_number": "",
+      "presets": [
+        {
+          "axial_depth": 1.0,
+          "coolant": "flood",
+          "feed_per_tooth": 0.12,
+          "id": "dd52a787-c89d-443c-9f79-361983337f1d",
+          "lead_feed": 0.0,
+          "lead_feed_per_rev": 0.12,
+          "link_feed": 0.0,
+          "material_group": "general",
+          "name": "6061",
+          "part_off_end_feed": 0.0,
+          "plunge_feed": 0.0,
+          "pull_feed": 0.0,
+          "radial_depth": 0.0,
+          "ramp_angle_deg": 2.0,
+          "ramp_feed": 0.0,
+          "surface_speed": 200.0
+        }
+      ],
+      "stickout": 0.0,
+      "type": "turning_insert",
+      "vendor": ""
+    },
+    {
+      "coating": "",
+      "comment": "",
+      "id": "694532a4-16f0-4013-bbe4-934446cabbaf",
+      "insert": {
+        "cutting_edge_angle_deg": 95.0,
+        "hand": "R",
+        "inscribed_circle": 6.35,
+        "nose_radius": 0.1,
+        "orientation": 2,
+        "relief_angle_deg": 7.0,
+        "shape": "C",
+        "thickness": 4.76,
+        "thread_pitch": 1.5,
+        "width": 3.0
+      },
+      "material": "carbide",
+      "name": "Thread ID 1.5",
+      "number": 7,
+      "part_number": "",
+      "presets": [
+        {
+          "axial_depth": 0.0,
+          "coolant": "flood",
+          "feed_per_tooth": 1.5,
+          "id": "2ca1bb09-dc22-4bae-b7dc-f9dc8493108b",
+          "lead_feed": 0.0,
+          "lead_feed_per_rev": 1.5,
+          "link_feed": 0.0,
+          "material_group": "general",
+          "name": "6061",
+          "part_off_end_feed": 0.0,
+          "plunge_feed": 0.0,
+          "pull_feed": 0.0,
+          "radial_depth": 0.0,
+          "ramp_angle_deg": 2.0,
+          "ramp_feed": 0.0,
+          "surface_speed": 100.0
+        }
+      ],
+      "stickout": 0.0,
+      "type": "threading_insert",
+      "vendor": ""
+    },
+    {
+      "coating": "",
+      "comment": "",
+      "id": "e4d71ca8-c0d2-4317-b9aa-fea4823b331b",
+      "insert": {
+        "cutting_edge_angle_deg": 95.0,
+        "hand": "N",
+        "inscribed_circle": 12.7,
+        "nose_radius": 0.2,
+        "orientation": 3,
+        "relief_angle_deg": 7.0,
+        "shape": "C",
+        "thickness": 4.76,
+        "thread_pitch": 1.5,
+        "width": 3.0
+      },
+      "material": "carbide",
+      "name": "Part off 3 mm",
+      "number": 8,
+      "part_number": "",
+      "presets": [
+        {
+          "axial_depth": 0.0,
+          "coolant": "flood",
+          "feed_per_tooth": 0.06,
+          "id": "d60d5cf8-69cc-42ce-96c4-6a5e72e1eea5",
+          "lead_feed": 0.0,
+          "lead_feed_per_rev": 0.06,
+          "link_feed": 0.0,
+          "material_group": "general",
+          "name": "6061",
+          "part_off_end_feed": 0.03,
+          "plunge_feed": 0.0,
+          "pull_feed": 0.0,
+          "radial_depth": 0.0,
+          "ramp_angle_deg": 2.0,
+          "ramp_feed": 0.0,
+          "surface_speed": 120.0
+        }
+      ],
+      "stickout": 0.0,
+      "type": "parting_insert",
+      "vendor": ""
+    },
+    {
+      "coating": "",
+      "comment": "",
+      "geometry": {
+        "corner_radius": 0.0,
+        "diameter": 5.5,
+        "flute_length": 40.0,
+        "flutes": 2,
+        "neck_diameter": 0.0,
+        "neck_length": 0.0,
+        "overall_length": 80.0,
+        "shank_diameter": 6.0,
+        "thread_pitch": 0.0,
+        "tip_angle_deg": 118.0,
+        "tip_diameter": 0.0,
+        "tip_length": 0.0
+      },
+      "id": "bf8b1145-5a21-4525-9cf8-b2f7227d08ed",
+      "live": true,
+      "material": "carbide",
+      "name": "Live drill 5.5",
+      "number": 9,
+      "part_number": "",
+      "presets": [
+        {
+          "axial_depth": 0.0,
+          "coolant": "flood",
+          "feed_per_tooth": 0.06,
+          "id": "da1b3d2b-724d-46a2-8b3a-046d031b4c09",
+          "lead_feed": 446.0,
+          "lead_feed_per_rev": 0.0,
+          "link_feed": 446.0,
+          "material_group": "general",
+          "name": "6061",
+          "part_off_end_feed": 0.0,
+          "plunge_feed": 300.0,
+          "pull_feed": 0.0,
+          "radial_depth": 0.0,
+          "ramp_angle_deg": 2.0,
+          "ramp_feed": 446.0,
+          "surface_speed": 60.0
+        }
+      ],
+      "stickout": 0.0,
+      "type": "drill",
+      "vendor": ""
+    },
+    {
+      "coating": "",
+      "comment": "",
+      "geometry": {
+        "corner_radius": 0.0,
+        "diameter": 8.0,
+        "flute_length": 50.0,
+        "flutes": 2,
+        "neck_diameter": 0.0,
+        "neck_length": 0.0,
+        "overall_length": 100.0,
+        "shank_diameter": 8.0,
+        "thread_pitch": 0.0,
+        "tip_angle_deg": 118.0,
+        "tip_diameter": 0.0,
+        "tip_length": 0.0
+      },
+      "id": "b1e050f0-5eec-45a4-a91d-5c4543754f28",
+      "live": true,
+      "material": "carbide",
+      "name": "Live drill 8 radial",
+      "number": 10,
+      "part_number": "",
+      "presets": [
+        {
+          "axial_depth": 0.0,
+          "coolant": "flood",
+          "feed_per_tooth": 0.08,
+          "id": "d2be9bd5-8c8f-40c4-807f-9c284fbf1c60",
+          "lead_feed": 446.0,
+          "lead_feed_per_rev": 0.0,
+          "link_feed": 446.0,
+          "material_group": "general",
+          "name": "6061",
+          "part_off_end_feed": 0.0,
+          "plunge_feed": 350.0,
+          "pull_feed": 0.0,
+          "radial_depth": 0.0,
+          "ramp_angle_deg": 2.0,
+          "ramp_feed": 446.0,
+          "surface_speed": 60.0
+        }
+      ],
+      "stickout": 0.0,
+      "type": "drill",
+      "vendor": ""
+    },
+    {
+      "coating": "",
+      "comment": "",
+      "geometry": {
+        "corner_radius": 0.0,
+        "diameter": 10.0,
+        "flute_length": 22.0,
+        "flutes": 3,
+        "neck_diameter": 0.0,
+        "neck_length": 0.0,
+        "overall_length": 72.0,
+        "shank_diameter": 10.0,
+        "thread_pitch": 0.0,
+        "tip_angle_deg": 0.0,
+        "tip_diameter": 0.0,
+        "tip_length": 0.0
+      },
+      "id": "35ab5959-bc9e-4546-90f8-81e89688baba",
+      "live": true,
+      "material": "carbide",
+      "name": "Live end mill 10",
+      "number": 11,
+      "part_number": "",
+      "presets": [
+        {
+          "axial_depth": 3.0,
+          "coolant": "flood",
+          "feed_per_tooth": 0.04,
+          "id": "0a8b419a-934d-4ad3-9e7a-e534edcfe345",
+          "lead_feed": 900.0,
+          "lead_feed_per_rev": 0.0,
+          "link_feed": 900.0,
+          "material_group": "general",
+          "name": "6061",
+          "part_off_end_feed": 0.0,
+          "plunge_feed": 300.0,
+          "pull_feed": 0.0,
+          "radial_depth": 4.0,
+          "ramp_angle_deg": 2.0,
+          "ramp_feed": 600.0,
+          "surface_speed": 120.0
+        }
+      ],
+      "stickout": 0.0,
+      "type": "flat_end_mill",
+      "vendor": ""
+    }
+  ],
+  "units": "mm",
+  "version": 7
+}

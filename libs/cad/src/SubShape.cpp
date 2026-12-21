@@ -342,6 +342,109 @@ std::vector<int> edgeLoopOf(const Model& model, int edgeIndex, const Vec3& axis)
     return {edgeIndex};
 }
 
+bool isWallFace(const Model& model, int faceIndex, const Vec3& axis) {
+    const ShapeIndexMap faces = mapOf(model, SubShapeType::Face);
+    if (faceIndex < 1 || faceIndex > faces.Extent() || axis.isZero()) {
+        return false;
+    }
+    const Vec3 a = axis.normalized();
+    BRepAdaptor_Surface surf(TopoDS::Face(faces(faceIndex)), true);
+    switch (surf.GetType()) {
+    case GeomAbs_Plane:
+        return std::abs(toVec(surf.Plane().Axis().Direction()).dot(a)) < 1e-6;
+    case GeomAbs_Cylinder:
+        return directionsMatch(toVec(surf.Cylinder().Axis().Direction()), a, 1e-6);
+    case GeomAbs_SurfaceOfExtrusion:
+        return directionsMatch(toVec(surf.Direction()), a, 1e-6);
+    default:
+        return false;
+    }
+}
+
+bool isFloorFace(const Model& model, int faceIndex, const Vec3& axis) {
+    const ShapeIndexMap faces = mapOf(model, SubShapeType::Face);
+    if (faceIndex < 1 || faceIndex > faces.Extent() || axis.isZero()) {
+        return false;
+    }
+    BRepAdaptor_Surface surf(TopoDS::Face(faces(faceIndex)), true);
+    return surf.GetType() == GeomAbs_Plane &&
+           directionsMatch(toVec(surf.Plane().Axis().Direction()), axis.normalized(), 1e-9);
+}
+
+std::vector<std::vector<int>> wallFootEdges(const Model& model, const std::vector<int>& faceIndices,
+                                            const Vec3& axis) {
+    const ShapeIndexMap faces = mapOf(model, SubShapeType::Face);
+    const ShapeIndexMap edges = mapOf(model, SubShapeType::Edge);
+    const Vec3 a = axis.normalized();
+    const auto along = [&](const gp_Pnt& p) {
+        return a.dot(Vec3(p.X(), p.Y(), p.Z()));
+    };
+    constexpr double kTol = 1e-4;
+    std::vector<int> foot;
+    for (const int faceIndex : faceIndices) {
+        if (!isWallFace(model, faceIndex, axis)) {
+            throw Error(ErrorCode::InvalidArgument, "the face is not a wall along the tool axis");
+        }
+        const TopoDS_Shape& face = faces(faceIndex);
+        double lowest = std::numeric_limits<double>::infinity();
+        for (TopExp_Explorer vx(face, TopAbs_VERTEX); vx.More(); vx.Next()) {
+            lowest = std::min(lowest, along(BRep_Tool::Pnt(TopoDS::Vertex(vx.Current()))));
+        }
+        for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+            const TopoDS_Edge& edge = TopoDS::Edge(ex.Current());
+            if (BRep_Tool::Degenerated(edge)) {
+                continue;
+            }
+            const BRepAdaptor_Curve curve(edge);
+            const double t0 = curve.FirstParameter(), t1 = curve.LastParameter();
+            bool low = true;
+            for (const double t : {t0, 0.5 * (t0 + t1), t1}) {
+                low = low && std::abs(along(curve.Value(t)) - lowest) <= kTol;
+            }
+            const int index = edges.FindIndex(edge);
+            if (low && index > 0 && std::find(foot.begin(), foot.end(), index) == foot.end()) {
+                foot.push_back(index);
+            }
+        }
+    }
+    // Joined where they share a vertex.
+    std::vector<int> group(foot.size());
+    for (std::size_t i = 0; i < foot.size(); ++i) {
+        group[i] = static_cast<int>(i);
+    }
+    const auto root = [&](int i) {
+        while (group[i] != i) {
+            i = group[i];
+        }
+        return i;
+    };
+    const auto ends = [&](int index) {
+        TopoDS_Vertex v0, v1;
+        TopExp::Vertices(TopoDS::Edge(edges(index)), v0, v1);
+        return std::pair{v0, v1};
+    };
+    for (std::size_t i = 0; i < foot.size(); ++i) {
+        const auto [a0, a1] = ends(foot[i]);
+        for (std::size_t j = i + 1; j < foot.size(); ++j) {
+            const auto [b0, b1] = ends(foot[j]);
+            if (a0.IsSame(b0) || a0.IsSame(b1) || a1.IsSame(b0) || a1.IsSame(b1)) {
+                group[root(static_cast<int>(j))] = root(static_cast<int>(i));
+            }
+        }
+    }
+    std::vector<std::vector<int>> out;
+    std::vector<int> slot(foot.size(), -1);
+    for (std::size_t i = 0; i < foot.size(); ++i) {
+        const int r = root(static_cast<int>(i));
+        if (slot[r] < 0) {
+            slot[r] = static_cast<int>(out.size());
+            out.emplace_back();
+        }
+        out[slot[r]].push_back(foot[i]);
+    }
+    return out;
+}
+
 std::vector<int> edgeLoopAround(const Model& model, int edgeIndex, const Vec3& axisPoint,
                                 const Vec3& axisDirection, double tolerance) {
     const ShapeIndexMap edges = mapOf(model, SubShapeType::Edge);
