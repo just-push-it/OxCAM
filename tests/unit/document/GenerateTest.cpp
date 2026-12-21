@@ -396,6 +396,10 @@ TEST_CASE("boring a stepped hole feeds from above its highest step (#473)",
 
     // A new Bore keeps its Feed measured from the Top height; one from a file saved before Bore
     // had a Top height, with no Feed of its own, keeps feeding from above each hole's top.
+    ::ocam::test::edit(f.doc).modify("new", [&](Project& p) {
+        Operation& op = *p.findOperation(id);
+        op.heights = defaultHeights(op); // as a Bore added in the app starts
+    });
     CHECK(f.doc.project().findOperation(id)->heights.feed ==
           HeightSetting{HeightRef::TopHeight, 2.0, std::nullopt});
     {
