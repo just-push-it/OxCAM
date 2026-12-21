@@ -33,7 +33,11 @@
 #include <StepData_StepModel.hxx>
 #include <StepGeom_CartesianPoint.hxx>
 #include <StepGeom_Curve.hxx>
+#include <StepGeom_Pcurve.hxx>
 #include <StepGeom_Surface.hxx>
+#include <StepRepr_DefinitionalRepresentation.hxx>
+#include <StepRepr_Representation.hxx>
+#include <StepRepr_RepresentationItem.hxx>
 #include <StepShape_ConnectedFaceSet.hxx>
 #include <StepShape_EdgeCurve.hxx>
 #include <StepShape_EdgeLoop.hxx>
@@ -244,6 +248,18 @@ void refuseDamagedModel(const occ::handle<StepData_StepModel>& model,
             requireVertexPoint(entity, edge->EdgeStart());
             requireVertexPoint(entity, edge->EdgeEnd());
             if (edge->EdgeGeometry().IsNull()) {
+                missing(entity);
+            }
+        } else if (const auto representation = occ::down_cast<StepRepr_Representation>(entity);
+                   !representation.IsNull()) {
+            if (const auto items = representation->Items(); !items.IsNull()) {
+                requireAll(entity, items);
+            }
+        } else if (const auto pcurve = occ::down_cast<StepGeom_Pcurve>(entity); !pcurve.IsNull()) {
+            // The 2D curve of an edge on a face: the first item of its representation.
+            const auto curve = pcurve->ReferenceToCurve();
+            if (curve.IsNull() || curve->NbItems() < 1 ||
+                occ::down_cast<StepGeom_Curve>(curve->ItemsValue(1)).IsNull()) {
                 missing(entity);
             }
         } else if (const auto vertex = occ::down_cast<StepShape_VertexPoint>(entity);

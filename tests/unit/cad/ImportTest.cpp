@@ -110,7 +110,7 @@ TEST_CASE("damaged STEP files that crashed OpenCASCADE are refused (#506)", "[ca
         ++files;
         CHECK_THROWS_AS(cad::Model::importStep(entry.path()), Error);
     }
-    CHECK(files == 7);
+    CHECK(files == 8);
 }
 
 TEST_CASE("STEP import honours cancellation", "[cad][import]") {
