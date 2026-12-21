@@ -189,7 +189,8 @@ TEST_CASE("offset nests a ring by its loops' orientation (#370)", "[geom2d][clip
     CHECK(totalArea(grown) < before + 50.0);
 }
 
-TEST_CASE("simplify drops the vertices within epsilon of their neighbours' line", "[geom2d][clip]") {
+TEST_CASE("simplify drops the vertices within epsilon of their neighbours' line",
+          "[geom2d][clip]") {
     // A 10 mm square with a hole, every side cut into 100 pieces that wobble by 1 micron.
     const auto wobbly = [](double x0, double y0, double size, bool hole) {
         std::vector<Vec2> pts;
