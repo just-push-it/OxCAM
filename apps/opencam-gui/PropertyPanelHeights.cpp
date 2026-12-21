@@ -930,9 +930,8 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
     const Vec3 zNow = current ? current->zAxis.normalized() : Vec3(Vec3::UnitZ());
     auto* zFromFace = pickButton(QStringLiteral("opZFace"), tr("Z ⟂ face"));
     zFromFace->setObjectName(QStringLiteral("opZFace"));
-    zFromFace->setToolTip(tr("Turns the tool axis to the outward normal of a planar face: the "
-                             "selected face, or the next one you pick. The origin stays at the "
-                             "setup's WCS origin"));
+    zFromFace->setToolTip(tr("Turns the tool axis to the outward normal of the planar face you "
+                             "pick next. The origin stays at the setup's WCS origin"));
     connect(zFromFace, &QPushButton::clicked, this, [this, edit, wcsFromProject, xNow] {
         withPick(QStringLiteral("opZFace"), cad::SubShapeType::Face,
                  tr("Pick a planar face for the operation's tool axis"),
@@ -966,9 +965,8 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
     });
     auto* xFromEdge = pickButton(QStringLiteral("opXEdge"), tr("X ∥ edge"));
     xFromEdge->setObjectName(QStringLiteral("opXEdge"));
-    xFromEdge->setToolTip(tr("Turns the operation's +X about the tool axis along a straight "
-                             "edge: the selected edge, or the next one you pick; again on the "
-                             "same edge reverses X"));
+    xFromEdge->setToolTip(tr("Turns the operation's +X about the tool axis along the straight "
+                             "edge you pick next; again on the same edge reverses X"));
     connect(xFromEdge, &QPushButton::clicked, this, [this, edit, wcsFromProject, xNow, zNow] {
         withPick(QStringLiteral("opXEdge"), cad::SubShapeType::Edge,
                  tr("Pick a straight edge for the operation's X direction"),
