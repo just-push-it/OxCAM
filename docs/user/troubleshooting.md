@@ -170,10 +170,11 @@ the new version cuts those operations differently. Look at their toolpaths befor
 [When posting is refused](posting.md#when-posting-is-refused) lists what OxCAM checks before it
 writes a program. The messages:
 
-### "setup 'Setup 1': machine '...' is neither a built-in machine nor in the project"
+### "setup 'Setup 1': machine '...' is neither a built-in machine (in ...) nor in the project"
 
 The setup's machine is missing: the page shows **Not found:** in its place. Choose one under
-**Machine** on the setup's page.
+**Machine** on the setup's page. If it is one of OxCAM's own machines, its file is missing from
+the folder the message names: install OxCAM again.
 
 ### "motion in X spans 812.000 mm but the axis travel is 762.000 mm"
 

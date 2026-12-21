@@ -8,7 +8,7 @@
   "projects": [
     {
       "file": "projects/pocket_test.ocam",
-      "budgets": { "3D rough": 30, "Rest rough": 60, "Flat areas": 75 }
+      "budgets": { "3D rough": 30, "Rest rough": 60, "Flat areas": 75, "3D rough, no wall pass": 30 }
     },
     {
       "file": "projects/block_2d.ocam",

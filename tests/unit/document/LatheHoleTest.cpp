@@ -274,7 +274,7 @@ TEST_CASE("what a lathe cannot do on its axis is refused", "[document][lathe][ho
     }
     SECTION("a tap cycle without a tap") {
         CHECK_THROWS_WITH(f.generate(f.add("drill", 0, Json{{"cycle", "tap"}})),
-                          ContainsSubstring("Tap operation"));
+                          ContainsSubstring("Tapping operation"));
     }
     SECTION("a move off the axis, in the machine") {
         toolpath::Toolpath tp = f.generate(f.add("drill", 0));
@@ -891,7 +891,37 @@ TEST_CASE("a turned thread longer than its room warns, and cuts a gouge (#390)",
         setLength(id, 30.0);
         const toolpath::Toolpath fits = f.generate(id);
         CHECK(runsPast(fits) == fits.warnings.end());
+        CHECK(fits.warnings.empty());
         CHECK(gouge().gougeVolume == Approx(before).margin(1e-9));
+    }
+    const auto flank = [](const toolpath::Toolpath& tp) {
+        return std::find_if(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+            return w.find("the threading insert's flank runs into the part") != std::string::npos;
+        });
+    };
+    SECTION("inside: the nose stops a mm short of the floor, the insert's flank does not") {
+        f.addDeep("drill", 0, kBoreDepth);
+        const double before = gouge().gougeVolume;
+        const Uuid id = f.add("turn_thread", 1,
+                              Json{{"spindle_rpm", 800}, {"side", "inside"}, {"length", 34.0}});
+        const toolpath::Toolpath tp = f.generate(id);
+        CHECK(runsPast(tp) == tp.warnings.end());
+        REQUIRE(flank(tp) != tp.warnings.end());
+        CHECK_THAT(*flank(tp), ContainsSubstring("at Z-35.000"));
+        CHECK(gouge().gougeVolume > before);
+    }
+    SECTION(
+        "outside: the nose stops half a mm short of the shoulder, the insert's flank does not") {
+        const double before = gouge().gougeVolume;
+        const Uuid id = f.add("turn_thread", 1, Json{{"spindle_rpm", 800}, {"length", 19.5}});
+        const toolpath::Toolpath tp = f.generate(id);
+        CHECK(runsPast(tp) == tp.warnings.end());
+        REQUIRE(flank(tp) != tp.warnings.end());
+        CHECK_THAT(*flank(tp), ContainsSubstring("at Z-20.000"));
+        CHECK(gouge().gougeVolume > before);
+        // Room for the insert: neither.
+        setLength(id, 15.0);
+        CHECK(f.generate(id).warnings.empty());
     }
 }
 
@@ -975,6 +1005,28 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
         CHECK_THROWS_WITH(f.generate(kOffset), ContainsSubstring("no Y axis"));
         f.machine("generic-lathe-live-y");
         CHECK_NOTHROW(f.generate(kOffset));
+    }
+    SECTION("on a bar, a radial live tool is checked against the setup's WCS, not its own (#494)") {
+        const auto bar = [&](double offAxis) {
+            ::ocam::test::edit(f.doc).modify("bar", [&](Project& p) {
+                Setup& s = p.setups.front();
+                s.stock = Stock{};
+                s.stock.kind = StockKind::Cylinder;
+                s.stock.size = StockSize::Fixed;
+                s.stock.axis = 2;
+                s.stock.diameter = kDiameter + 2.0;
+                s.stock.length = kLength + 10.0;
+                s.stock.position[2] = StockPosition{StockSide::Max, 1.0};
+                s.originFrom.reset();
+                s.wcs.origin = Vec3(offAxis, 0, kLength);
+            });
+        };
+        bar(0.0);
+        CHECK_NOTHROW(f.generate(kCross)); // across the part: its tool frame is off the axis
+        CHECK_NOTHROW(f.generate(kBolts));
+        bar(3.0);
+        CHECK_THROWS_WITH(f.generate(kCross), ContainsSubstring("WCS origin is off the cylinder"));
+        CHECK_THROWS_WITH(f.generate(kBolts), ContainsSubstring("WCS origin is off the cylinder"));
     }
     SECTION("what a turret cannot reach") {
         const auto tilted = [&](const Vec3& z) {

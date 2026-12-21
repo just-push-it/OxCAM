@@ -1631,8 +1631,16 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         const Regions& material = plan.material;
         // Where the tool is clear of every material at or above this level it may plunge and
         // start from; in rest roughing hops must also miss material above the level.
-        const Regions above = zp.material ? restAbove(z, plan.partZone)
-                                          : geom2d::subtract(stockOutline, clearedDownTo(z), clip);
+        // Simplified to a tenth of the chord tolerance before it is grown by the tool's radius
+        // (here and below): the levels under this one cleared nearly the same outlines, and
+        // where they left the films along the walls (the pass along the walls off, #334), what
+        // stands of them came out with points micrometres apart, zigzagging. Grown with each of
+        // those points, each a corner, those outlines took most of the operation's time (a pocket
+        // with two posts: 2 minutes, against 9 s with the pass along the walls, #489).
+        const Regions above =
+            detail::simplified(zp.material ? restAbove(z, plan.partZone)
+                                           : geom2d::subtract(stockOutline, clearedDownTo(z), clip),
+                               0.1 * tol, tol);
         const Regions aboveReach = geom2d::offset(above, r + 0.5 * rim, clip);
         const Regions air = geom2d::subtract(Regions{item.piece}, aboveReach, clip);
         // Around the piece, where nothing at or above the level and not the part is within the
@@ -1644,7 +1652,9 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         // Material at or above the level that is not this level's (left to a deeper level that
         // runs later, standing over the slab): not on the clearing's grid, so links keep clear.
         const Regions standing = geom2d::offset(
-            tidy(geom2d::subtract(geom2d::subtract(above, material, clip), plan.partZone, clip)),
+            detail::simplified(tidy(geom2d::subtract(geom2d::subtract(above, material, clip),
+                                                     plan.partZone, clip)),
+                               0.1 * tol, tol),
             r + 0.5 * rim, clip);
         const Regions travel = geom2d::subtract(
             geom2d::subtract(Regions{{Polyline::rectangle(around.min, around.max), {}}},
@@ -1864,9 +1874,8 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
     // The flat bottom finishes the floor; a bull-nose corner only blends into it.
     const double flatR = cutter.flatRadius();
     if (flatR < 0.05 * r) {
-        tp.warnings.push_back(
-            "flat areas need a tool with a flat bottom (flat or bull-nose end mill)");
-        return tp;
+        throw Error(ErrorCode::InvalidArgument,
+                    "flat areas need a tool with a flat bottom (flat or bull-nose end mill)");
     }
     const double zTolerance = std::max(tol, 0.001);
     std::vector<FlatLevel> levels = flatLevels(part, fp.maxSlope, zTolerance, tol);
@@ -2249,7 +2258,7 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
                               " flat area(s) too small for the tool were left");
     }
     if (fp.restMaterial && !restFound) {
-        tp.warnings.push_back("No rest material on the flats");
+        tp.warnings.push_back("no rest material on the flats");
     } else if (!cutAnything) {
         tp.warnings.push_back("no flat area the tool can reach");
     }

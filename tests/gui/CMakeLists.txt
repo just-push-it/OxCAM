@@ -1115,6 +1115,15 @@ add_test(NAME gui.machine_library_continuous
             --screenshot-machines ${PROJECT_BINARY_DIR}/machine_library_continuous.png
             --machine generic-4axis-vmc --machine-continuous A)
 set_tests_properties(gui.machine_library_continuous PROPERTIES LABELS gui TIMEOUT 60)
+# A sub-spindle's C2 and a turret's T are rotary axes (#461): their limits are degrees, not
+# lengths converted to inches, and they have no Continuous (not saved).
+foreach(axis C2 T)
+    add_test(NAME gui.machine_library_axis_${axis}
+        COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+                --screenshot-machines ${PROJECT_BINARY_DIR}/machine_library_axis_${axis}.png
+                --machine trunnion-demo --machine-add-axis ${axis})
+    set_tests_properties(gui.machine_library_axis_${axis} PROPERTIES LABELS gui TIMEOUT 60)
+endforeach()
 # How a machine stands, chosen in its editor (DL-0077): the demo trunnion stood on its side,
 # Y up and its front at +Z (not saved).
 add_test(NAME gui.machine_library_orientation

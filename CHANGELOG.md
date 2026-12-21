@@ -8,8 +8,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D flat area finishing refuses a tool without a flat bottom** (#464). With a ball end mill
+  it gave an empty toolpath and a warning, so the operation looked generated and posted nothing.
+  It now refuses, as pencil finishing does with a wrong tool, and the message asks for a flat or
+  bull-nose end mill
 - **3D flat (Flat areas) takes seconds where it took minutes on a ragged floor** (#491). On the
-  performance suite's pocket test it took over two minutes; it now takes under 20 s. Each loop
+  performance suite's pocket test it took over two minutes; it now takes about 20 s. Each loop
   is now the loop before it moved in by a stepover, where it was the whole flat's outline moved
   in by several at once. 2D pocket and the rotary flats plan their loops the same way: their
   loops can move by up to a hundredth of a millimetre, and where a loop starts can move a little
@@ -17,6 +21,44 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- **A machine with a sub-spindle can be saved** (#461). A copy of the built-in sub-spindle lathe,
+  or any machine with a Z2, C2, T or W axis, kept Save to library greyed with "Axis names are X,
+  Y, Z, A, B or C." The Machine Library now takes every axis name its Axes table offers. A C2
+  or T axis's limits are in degrees in the Axes table, as A, B and C's are: in inches they were
+  converted as lengths
+- **3D roughing with Pass along walls off no longer takes minutes to generate** (#489). On a
+  pocket with two posts it took about 2 minutes, twelve times as long as with the pass on, though
+  it cuts less. It now takes about 15 s, and the toolpath is the same. The time went into the
+  thin film each level leaves on the walls without the pass: the levels under it keep clear of
+  it, and its outline was crowded with points a few thousandths of a millimetre apart
+- **Live tools on a lathe are refused when the setup's WCS is off the bar's axis** (#494), with
+  the message turning gives. The post writes X about the WCS, so a face hole on Ø48 was drilled on
+  Ø42 with the WCS 3 mm off. A setup that carries on an earlier setup's stock with its origin
+  off the spindle axis is now told that, not that its Z axis is wrong
+- **A thread whose insert reaches the part with its flank, not its tip, now warns** (#497): "the
+  threading insert's flank runs into the part at Z...". An inside thread stopping 1 mm short of
+  the bore floor still cut into it with the insert's width, with no warning
+- **Lathe finishing no longer warns "rough it first"** (#498). Roughing still says what its tool
+  cannot reach
+- **The deepest gouge on a lathe no longer doubles once a live tool has milled the part** (#496).
+  The simulated stock lost a thin ring where an inside thread's insert ran past a bore floor,
+  so an ID thread's 0.8 mm runout read as 1.65 mm deep
+- **A reopened project posts a live tool's move round the part as one C move again** (#495).
+  Read back from the saved toolpaths, the link came out as about 60 `G0 C` blocks
+- **A 0 in an operation's own speeds and feeds is named as the operation's** (#484), not blamed
+  on the cutting preset
+- **A built-in machine or post missing from the install is named with the folder it should be
+  in** (#485), instead of being reported as a machine or post that does not exist
+- **A damaged post defaults file is reported** (#486). When `<post id>.defaults.json` cannot
+  be read, posting says so, naming the file: the post uses its own defaults until you save
+  yours again. A value in it that the post refuses (an option it no longer has, or a value out of
+  its range) is said too, naming the option, and the post's own value is used for it
+- **`--verify` takes a program from a post that writes arcs as straight lines** (#487), where
+  the lines end on the arc, keep within the post's tolerance of it and go all the way round it;
+  lines off it still fail
+- **`oxcam-cli backplot` reads past macro lines** (#488): `#` variables, bracketed expressions
+  and IF, WHILE, GOTO, DO and END. The moves around them are drawn, and a warning says how many
+  lines were skipped
 - **A damaged STEP file is refused instead of crashing OxCAM** (#506). An edge ending on a plain
   `VERTEX` (with no point) or another kind of entity, a vertex without an x, y, z point, an
   entity that refers back to itself, or a reference OpenCASCADE could not read (a syntax error, an
@@ -24,6 +66,43 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **`oxcam-cli backplot` refuses a word that is only a sign** (#502). `X+` with no number gave
   "invalid number ''" (or stopped the program in builds with checks on); it now says the word
   has no value
+
+### UX Improvements
+
+- **Cutting Presets warn of a 0 Link feed** (#462). A preset from a 0.4.0 tool library has 0
+  there, and now gets the red line the other feeds get. The Link feed has a tooltip, and a
+  preset's tooltip on the tool's page lists its link feed
+- **Tooltips and messages name what is on screen** (#465). 3D roughing's Direction explains Both,
+  and Drilling's Cycle says that with a Dwell a drill does not peck. The Preferences tooltips
+  name the Colours tab and the project's page. The thread mill refusal names Tool form, the lathe
+  refusals name Tapping, the chamfer refusal lists every pointed tool, and the probing messages
+  use the field labels. The Workholding Library, Copy, Paste, fixture, Clearance, holder search
+  and Live tool tooltips say all they do, and the AI agents' query tool lists every query
+- **Small wording fixes** (#466). Update from library is spelled one way everywhere. A recorded
+  part opens in Edit Part
+
+## 0.5.1
+
+A release of the 0.5.0 programs with their downloads fixed.
+
+### Fixes
+
+- **The Windows download starts on a PC without the Visual C++ Redistributable** (#472). The
+  0.5.0 zip left out Microsoft's C++ runtime DLLs, so on a PC that had never installed the
+  redistributable OxCAM stopped at once with "MSVCP140.dll was not found". The DLLs are now in
+  `bin` next to the programs
+- **Counted texts read as plain English again** (#471). The 0.5.0 programs were built without
+  their translations, so the interface showed the raw texts: the post window said "532 line(s)."
+  and the same went for tools, warnings, edges and the other counts. It says "532 lines." again
+- **The Linux download is 63 MB instead of 386 MB** (#470). The programs carried their debug
+  information, which made them 1.1 GB unpacked. It is left out now; a crash's backtrace still
+  names the functions
+- **The Linux install steps list every package OxCAM needs** (#468, #469). With only the two
+  packages the docs named, `oxcam-gui` stopped with "cannot open shared object file" for
+  `libxcb-cursor.so.0` and others. The README, Getting started and Troubleshooting give the whole
+  `apt install` line, and say the Linux download needs glibc 2.38 or newer (Ubuntu 24.04, Debian
+  13 or newer)
+- **The user docs match the 0.5.0 app** (#467)
 
 ## 0.5.0
 
@@ -165,8 +244,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Turning: a constant rpm is the Spindle speed you set** (#266 follow-up). With **Constant
   surface speed** off, a turning operation's Cutting tab has a **Spindle speed (rpm)** in place
   of the Spindle limit, and the spindle turns at exactly that (G97), the feeds per revolution at
-  it. The Cutting speed is not shown then: it no longer counts. Threading is always at a
-  constant rpm, so its page has the Spindle speed and neither Constant surface speed nor the
+  it. The Cutting speed is shown next to it, as what that rpm gives (#291). Threading is always
+  at a constant rpm, so its page has the Spindle speed and neither Constant surface speed nor the
   limit. With Constant surface speed on, the page shows Cutting speed, Constant surface speed
   and Spindle limit. A Spindle speed of 0 is refused when generating, naming it, and one above
   the machine's Spindle max is refused like the limit. Projects of earlier versions open with

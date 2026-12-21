@@ -429,6 +429,10 @@ public:
     /// after each what its Min and Max cells show (and whether they can be edited) and whether
     /// the machine edited has it continuous (#328).
     std::string toggleContinuous(const QString& axis);
+    /// Adds an axis with the Add axis button and names it `axis` as a user would, chooses inches
+    /// and says what its Min and Max cells show, whether its Continuous box can be ticked and
+    /// the limits of the machine edited (#461).
+    std::string addAxisInInches(const QString& axis);
 
 private:
     MachineLibraryDialog& d_;

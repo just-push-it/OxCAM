@@ -286,7 +286,12 @@ TEST_CASE("back-plotter handles common G-code forms", "[post][backplot]") {
     const auto inch = backplot("G20 G90\nG0 X1 Y2 Z0.5\n");
     CHECK((inch.path.moves.back().end - Vec3(25.4, 50.8, 12.7)).norm() < 1e-9);
 
-    CHECK_THROWS_AS(backplot("G1 X10 Y#5\n"), Error);
+    // A macro variable in a word: the line is read past, and said so (#488).
+    const auto macro = backplot("G1 X10 Y#5\n");
+    CHECK(macro.path.moves.empty());
+    CHECK(macro.warnings ==
+          std::vector<std::string>{"1 macro line not read (line 1): what it does is not drawn"});
+    CHECK_THROWS_AS(backplot("G1 X10 Y$5\n"), Error); // not G-code at all
     CHECK_THROWS_WITH(backplot("G1 X+ Y5. F100.\n"), ContainsSubstring("word 'X' has no value"));
     CHECK_THROWS_WITH(backplot("N+\n"), ContainsSubstring("word 'N' has no value"));
     CHECK_THROWS_AS(backplot("G0 X0 Y0\nG2 X10 Y0 F100\n"), Error); // arc without centre

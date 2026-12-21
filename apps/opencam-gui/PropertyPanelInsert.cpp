@@ -261,7 +261,7 @@ void PropertyPanel::buildInsert(QFormLayout* form, const document::Operation& op
         // The library's copy, when it was changed there after the project took its own.
         if (const std::optional<document::Snippet> library = SnippetLibrary::find(snippet->id);
             library && document::libraryIsNewer(*library, *snippet)) {
-            auto* update = new QPushButton(tr("Update From Library"));
+            auto* update = new QPushButton(tr("Update from library"));
             update->setObjectName(QStringLiteral("insertUpdateSnippet"));
             update->setToolTip(tr("The snippet library has a newer '%1' (saved %2): use it in "
                                   "this project, for every insert that uses it")

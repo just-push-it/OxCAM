@@ -293,7 +293,7 @@ PostsDialog::PostsDialog(ProjectHooks project, QWidget* parent)
     copy_ = button(tr("Copy to My Posts..."), &PostsDialog::copySelected);
     rename_ = button(tr("Rename..."), &PostsDialog::renameSelected);
     delete_ = button(tr("Delete..."), &PostsDialog::deleteSelected);
-    update_ = button(tr("Update from Library..."), &PostsDialog::updateSelected);
+    update_ = button(tr("Update from library..."), &PostsDialog::updateSelected);
     saveToMine_ = button(tr("Save to My Posts"), &PostsDialog::saveSelectedToMine);
     actions->addStretch();
     layout->addLayout(actions);
@@ -1211,7 +1211,7 @@ void PostsDialog::updateSelected() {
     }
     const Row source = *row;
     if (QMessageBox::question(
-            this, tr("Update from Library"),
+            this, tr("Update from library"),
             tr("Replace the project's copy of %1 with the one in My posts?\n\nThe programs the "
                "project's setups post with it may change: post them again and check them before "
                "cutting. Undo puts the old copy back.")
@@ -1221,7 +1221,7 @@ void PostsDialog::updateSelected() {
     }
     QString why;
     if (!updateFromLibrary(source, &why)) {
-        QMessageBox::warning(this, tr("Update from Library"), why);
+        QMessageBox::warning(this, tr("Update from library"), why);
     }
 }
 

@@ -106,6 +106,10 @@ double engagementAngle(double width, double radius);
 /// run, so a wall keeps the allowance plus that (0.15 mm at most).
 double clearingCell(double toolRadius);
 
+/// The regions with each loop simplified to `eps` (Douglas-Peucker, arcs first discretized to
+/// `tol`): for offsets whose precision does not matter, or loops crowded with points.
+geom2d::Regions simplified(const geom2d::Regions& regions, double eps, double tol);
+
 /// One connected piece of a level's allowed tool-centre area and what it needs to be cleared.
 struct LevelClearing {
     geom2d::Region area;       ///< Allowed tool centres (clear of the part and its allowance).

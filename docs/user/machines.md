@@ -44,7 +44,7 @@ asks **Save the changes to this machine?**
 
 Saving is off while something is wrong, and the window lists the reason: an id that is
 not usable or is a built-in's, a machine with no name, a value that cannot work (rotary limits
-the wrong way round, a spindle min above the max), an axis not named X, Y, Z, A, B or C. An
+the wrong way round, a spindle min above the max), an axis not named X, Y, Z, A, B, C, T, W, Z2 or C2. An
 id another of your machines has is refused when you save.
 
 **Delete** removes a machine from your library after asking; projects that use it keep their own
