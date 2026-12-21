@@ -57,6 +57,17 @@ include(OpenCAMHelpers)
 # the fixture generator alike.
 find_package(OpenCASCADE CONFIG REQUIRED)
 
+# OpenCASCADE's TKernel names the C++ library (stdc++) as a link library. GCC links it anyway;
+# naming it puts the shared libstdc++ on the link line ahead of -static-libstdc++, which the
+# Linux release build uses so its programs run on systems with an older libstdc++.
+if(TARGET TKernel)
+    get_target_property(_ocam_tkernel_libs TKernel INTERFACE_LINK_LIBRARIES)
+    if(_ocam_tkernel_libs)
+        list(REMOVE_ITEM _ocam_tkernel_libs "stdc++" "$<LINK_ONLY:stdc++>")
+        set_target_properties(TKernel PROPERTIES INTERFACE_LINK_LIBRARIES "${_ocam_tkernel_libs}")
+    endif()
+endif()
+
 # Generated test fixtures (STEP files and a sample project), used by tests in several directories.
 set(OCAM_FIXTURE_DIR ${PROJECT_BINARY_DIR}/fixtures)
 
