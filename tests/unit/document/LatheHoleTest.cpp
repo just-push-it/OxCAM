@@ -1006,6 +1006,28 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
         f.machine("generic-lathe-live-y");
         CHECK_NOTHROW(f.generate(kOffset));
     }
+    SECTION("on a bar, a radial live tool is checked against the setup's WCS, not its own (#494)") {
+        const auto bar = [&](double offAxis) {
+            ::ocam::test::edit(f.doc).modify("bar", [&](Project& p) {
+                Setup& s = p.setups.front();
+                s.stock = Stock{};
+                s.stock.kind = StockKind::Cylinder;
+                s.stock.size = StockSize::Fixed;
+                s.stock.axis = 2;
+                s.stock.diameter = kDiameter + 2.0;
+                s.stock.length = kLength + 10.0;
+                s.stock.position[2] = StockPosition{StockSide::Max, 1.0};
+                s.originFrom.reset();
+                s.wcs.origin = Vec3(offAxis, 0, kLength);
+            });
+        };
+        bar(0.0);
+        CHECK_NOTHROW(f.generate(kCross)); // across the part: its tool frame is off the axis
+        CHECK_NOTHROW(f.generate(kBolts));
+        bar(3.0);
+        CHECK_THROWS_WITH(f.generate(kCross), ContainsSubstring("WCS origin is off the cylinder"));
+        CHECK_THROWS_WITH(f.generate(kBolts), ContainsSubstring("WCS origin is off the cylinder"));
+    }
     SECTION("what a turret cannot reach") {
         const auto tilted = [&](const Vec3& z) {
             ::ocam::test::edit(f.doc).modify("tilt", [&](Project& p) {

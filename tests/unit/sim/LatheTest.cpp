@@ -1030,3 +1030,33 @@ TEST_CASE("an inside thread run into a bore's floor takes off the dexels only wh
         CHECK(lost == 0);
     }
 }
+
+TEST_CASE("a long thread's surface meets the bar beside it on the same points round",
+          "[sim][lathe]") {
+    // A 0.5 mm lead along 150 mm of a bar of radius 20: thousands of rows along it, which alone
+    // would take fewer segments round than the bar beyond the thread (71 at 0.02 mm). The two
+    // share their rims only on the same angles, or the surface has gaps at their edge.
+    const double radius = 20.0;
+    const double chord = 0.02;
+    LatheStock bar = LatheStock::cylinder(-200, 0, radius);
+    const double half = 0.5 * std::tan(kPi / 6.0);
+    const Polyline point =
+        Polyline::fromPoints({Vec2(-half, 0.5), Vec2(half, 0.5), Vec2(0.0, 0.0)}, true);
+    bar.cutThread(point, Vec2(5.0, radius - 0.3), Vec2(-150.0, radius - 0.3), 0.5);
+    const DisplayMesh m = latheStockMesh(bar, chord, {}, {});
+    // The angles round of every point on the bar's outside, uncut.
+    std::vector<double> angles;
+    for (const auto& p : m.positions) {
+        const double x = p[0];
+        const double y = p[1];
+        if (std::abs(std::hypot(x, y) - radius) < 1e-4) {
+            angles.push_back(std::atan2(y, x));
+        }
+    }
+    std::sort(angles.begin(), angles.end());
+    std::size_t distinct = 0;
+    for (std::size_t k = 0; k < angles.size(); ++k) {
+        distinct += (k == 0 || angles[k] - angles[k - 1] > 1e-4) ? 1 : 0;
+    }
+    CHECK(distinct == static_cast<std::size_t>(revolvedSegments(radius, chord)));
+}

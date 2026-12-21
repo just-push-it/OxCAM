@@ -484,13 +484,15 @@ std::vector<double> stripRows(const ThreadGroup& g, const Vec2& p, const Vec2& q
 
 /// How many segments round a thread's strips take: enough for the chord tolerance at `rmax`, and
 /// for `rows` along Z, fewer rather than more triangles than a part deserves.
+constexpr int kStripSegmentsMin = 36, kStripSegmentsMax = 96;
 int stripSegments(double rmax, double chord, std::size_t rows) {
     rmax = std::max(rmax, 1e-3);
     const int segments = std::clamp(
-        static_cast<int>(std::ceil(kPi / std::acos(1.0 - std::min(chord, 0.5 * rmax) / rmax))), 36,
-        96);
+        static_cast<int>(std::ceil(kPi / std::acos(1.0 - std::min(chord, 0.5 * rmax) / rmax))),
+        kStripSegmentsMin, kStripSegmentsMax);
     const double budget = 400000.0;
-    return std::clamp(static_cast<int>(budget / (2.0 * static_cast<double>(rows))), 36, segments);
+    return std::clamp(static_cast<int>(budget / (2.0 * static_cast<double>(rows))),
+                      kStripSegmentsMin, segments);
 }
 
 /// The surface over one edge of the profile, its `rows` from stripRows. Along Z, the rows follow
@@ -971,7 +973,18 @@ DisplayMesh latheStockMesh(const LatheStock& stock, double chordTolerance,
             strips.push_back(std::move(strip));
         }
     }
-    const int segments = stripSegments(rmax, chordTolerance, rows);
+    // Where the edges no thread touches take a count the strips may (a long thread's rows would
+    // take fewer), the strips take theirs, so the two meet on the same points.
+    double loopsRmax = 0.0;
+    for (const auto& loop : loops) {
+        for (const Vec2& p : loop) {
+            loopsRmax = std::max(loopsRmax, p.y());
+        }
+    }
+    const int untouched = loopsRmax > 0.0 ? revolvedSegments(loopsRmax, chordTolerance) : 0;
+    const int segments = untouched >= kStripSegmentsMin && untouched <= kStripSegmentsMax
+                             ? untouched
+                             : stripSegments(rmax, chordTolerance, rows);
     for (const Strip& strip : strips) {
         threadStrip(strip.users, strip.p, strip.q, strip.along, strip.rows, segments, colour,
                     cutColour ? cutColour(false, strip.users.front()->firstCut) : kStockColour,

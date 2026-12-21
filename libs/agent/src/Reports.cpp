@@ -477,7 +477,8 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
     Json options = document::postOptionsFor(
         doc.project(), *setup, machine, script,
         ownDefaults ? post::readPostDefaults(args.postLibrary, postId, &defaultsProblems)
-                    : Json::object());
+                    : Json::object(),
+        &defaultsProblems, post::postDefaultsFile(args.postLibrary, postId));
     for (const std::string& option : args.options) {
         const auto equals = option.find('=');
         if (equals == std::string::npos || equals == 0) {
@@ -647,8 +648,8 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
         // Unless given, as fine as the program's last decimal allows (#399).
         const double tolerance = args.tolerance.value_or(post::defaultVerifyTolerance(plotted));
         // Lathe feeds per revolution at constant surface speed have no rpm to compare against.
-        const auto diff =
-            post::compareBackplot(out.toolpaths, plotted.path, tolerance, &deviation, !lathe);
+        const auto diff = post::compareBackplot(out.toolpaths, plotted.path, tolerance, &deviation,
+                                                !lathe, script.manifest().tolerance);
         if (diff) {
             logError("verification failed: {}", *diff);
             r.exitCode = kExitProblems;

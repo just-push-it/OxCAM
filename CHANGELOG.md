@@ -45,9 +45,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   in** (#485), instead of being reported as a machine or post that does not exist
 - **A damaged post defaults file is reported** (#486). When `<post id>.defaults.json` cannot
   be read, posting says so, naming the file: the post uses its own defaults until you save
-  yours again
+  yours again. A value in it that the post refuses (an option it no longer has, or a value out of
+  its range) is said too, naming the option, and the post's own value is used for it
 - **`--verify` takes a program from a post that writes arcs as straight lines** (#487), where
-  each line ends on the arc; lines off it still fail
+  the lines end on the arc, keep within the post's tolerance of it and go all the way round it;
+  lines off it still fail
 - **`oxcam-cli backplot` reads past macro lines** (#488): `#` variables, bracketed expressions
   and IF, WHILE, GOTO, DO and END. The moves around them are drawn, and a warning says how many
   lines were skipped

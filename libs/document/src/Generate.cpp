@@ -3459,7 +3459,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     }
     if (const machine::Machine* m = findMachineFor(project, setup);
         m && m->isLathe() && liveDrive(op, tool)) {
-        checkLiveOnSpindleAxis(doc, setup);
+        checkLiveOnSpindleAxis(doc, owner); // the setup's WCS, not the tool's frame (radial tools)
     }
     const tooling::CuttingPreset* preset = op.presetId ? tool->findPreset(*op.presetId) : nullptr;
     // Speeds and feeds come only from the operation's cutting preset: nothing is guessed.

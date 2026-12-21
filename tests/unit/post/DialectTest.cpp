@@ -160,13 +160,14 @@ TEST_CASE("macro lines are read past and counted, the moves around them drawn (#
                                       "WHILE [#100 LT 3] DO1\n"
                                       "G1 X#100 F100\n"
                                       "END1\n"
+                                      "N 40 GOTO 50\n"
                                       "N40 G1 X3 F100\n",
                                       options);
     REQUIRE(r.path.moves.size() == 2);
     CHECK(r.path.moves[1].end.x() == 3.0);
     REQUIRE(r.warnings.size() == 1);
     CHECK(r.warnings[0] ==
-          "5 macro lines not read (lines 2, 3, 4, 5, 6): what they do is not drawn");
+          "6 macro lines not read (lines 2, 3, 4, 5, 6, 7): what they do is not drawn");
     // One line, said so.
     CHECK(backplot("G0 X1\n#1=2\n", options).warnings ==
           std::vector<std::string>{"1 macro line not read (line 2): what it does is not drawn"});
@@ -209,12 +210,57 @@ TEST_CASE("verify takes an arc written as lines on it, not lines off it (#487)",
         plotted.moves.back().end = Vec3(-10, 0, -2); // the arc's end, as the program rounds it
         return plotted;
     };
-    CHECK(compareBackplot({expected}, lines(10.0, 0.0, 1.0), 1e-3).value_or("") == "");
-    const auto off = compareBackplot({expected}, lines(10.0, 0.01, 1.0), 1e-3);
+    // Every degree, the lines stay within 0.0004 mm of the arcs.
+    CHECK(compareBackplot({expected}, lines(1.0, 0.0, 1.0), 1e-3).value_or("") == "");
+    const auto off = compareBackplot({expected}, lines(1.0, 0.01, 1.0), 1e-3);
     REQUIRE(off);
     CHECK_THAT(*off, ContainsSubstring("a line's end on the arc"));
     // The same points the other way round (CW) are not the arc.
-    CHECK(compareBackplot({expected}, lines(10.0, 0.0, -1.0), 1e-3).has_value());
+    CHECK(compareBackplot({expected}, lines(1.0, 0.0, -1.0), 1e-3).has_value());
+    // Every 10 degrees, the lines' middles are 0.038 mm inside: not within 0.001, but within the
+    // post's own 0.05.
+    const auto coarse = compareBackplot({expected}, lines(10.0, 0.0, 1.0), 1e-3);
+    REQUIRE(coarse);
+    CHECK_THAT(*coarse, ContainsSubstring("a line between its ends and the arc"));
+    CHECK(compareBackplot({expected}, lines(10.0, 0.0, 1.0), 1e-3, nullptr, true, 0.05)
+              .value_or("") == "");
+
+    toolpath::Move line;
+    line.kind = toolpath::MoveKind::Linear;
+    line.feedRate = 10.0;
+    // One line across the half circle, through its centre: its ends are the arc's.
+    {
+        toolpath::Toolpath half;
+        half.start = Vec3(10, 0, 0);
+        toolpath::Move flat = arc;
+        flat.end = Vec3(-10, 0, 0);
+        half.moves.push_back(flat);
+        toolpath::Toolpath across;
+        across.start = half.start;
+        line.end = flat.end;
+        across.moves.push_back(line);
+        const auto through = compareBackplot({half}, across, 1.5e-3);
+        REQUIRE(through);
+        CHECK_THAT(*through, ContainsSubstring("a line between its ends and the arc differs by "
+                                               "10.000000"));
+    }
+    // A full circle is not a step out along it and back to its start.
+    {
+        toolpath::Toolpath full;
+        full.start = Vec3(10, 0, 0);
+        toolpath::Move round = arc;
+        round.end = full.start;
+        full.moves.push_back(round);
+        toolpath::Toolpath outAndBack;
+        outAndBack.start = full.start;
+        line.end = Vec3(10 * std::cos(0.01), 10 * std::sin(0.01), 0);
+        outAndBack.moves.push_back(line);
+        line.end = full.start;
+        outAndBack.moves.push_back(line);
+        const auto back = compareBackplot({full}, outAndBack, 1.5e-3);
+        REQUIRE(back);
+        CHECK_THAT(*back, ContainsSubstring("the lines' direction along the arc"));
+    }
 }
 
 TEST_CASE("a dialect round-trips through JSON, and bad ones name the code", "[post][dialect]") {

@@ -719,6 +719,11 @@ DisplayMesh revolvedMesh(const geom2d::Regions& profile, double chordTolerance,
     return revolvedLoops(loops, chordTolerance, colour, creaseAngle, colourStep, {});
 }
 
+int revolvedSegments(double rmax, double chordTolerance) {
+    const double tol = std::clamp(chordTolerance, 1e-4, 0.5 * rmax);
+    return std::clamp(static_cast<int>(std::ceil(kPi / std::acos(1.0 - tol / rmax))), 24, 2048);
+}
+
 DisplayMesh revolvedLoops(const std::vector<std::vector<Vec2>>& loops, double chordTolerance,
                           const ProfileColour& colour, double creaseAngle, double colourStep,
                           const std::function<bool(const Vec2&, const Vec2&)>& skip) {
@@ -732,9 +737,7 @@ DisplayMesh revolvedLoops(const std::vector<std::vector<Vec2>>& loops, double ch
     if (rmax <= 0.0) {
         return mesh;
     }
-    const double tol = std::clamp(chordTolerance, 1e-4, 0.5 * rmax);
-    const int segments =
-        std::clamp(static_cast<int>(std::ceil(kPi / std::acos(1.0 - tol / rmax))), 24, 2048);
+    const int segments = revolvedSegments(rmax, chordTolerance);
     std::vector<double> cs(static_cast<std::size_t>(segments) + 1),
         sn(static_cast<std::size_t>(segments) + 1);
     for (int k = 0; k <= segments; ++k) {

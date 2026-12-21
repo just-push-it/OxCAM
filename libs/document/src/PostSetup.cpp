@@ -486,7 +486,8 @@ std::string workOffsetName(const Project& project, const Setup& setup, int workO
 }
 
 Json postOptionsFor(const Project& project, const Setup& setup, const machine::Machine& machine,
-                    const post::PostScript& post, const Json& yourDefaults) {
+                    const post::PostScript& post, const Json& yourDefaults,
+                    std::vector<std::string>* problems, const std::filesystem::path& defaultsFile) {
     // Values are for one post: the setup's for its post, the machine's for its default post.
     auto postsWith = [&](const Setup& s) {
         try {
@@ -505,8 +506,14 @@ Json postOptionsFor(const Project& project, const Setup& setup, const machine::M
             try {
                 (void)post.optionValues(Json{{id, value}});
                 program[id] = value;
-            } catch (const Error&) {
-                // not one of the post's program options, or a value it refuses: not used
+            } catch (const Error& e) {
+                // Not one of the post's program options, or a value it refuses: not used.
+                if (problems) {
+                    const std::u8string file = defaultsFile.u8string();
+                    problems->push_back(fmt::format("{}: {}: the post's own value is used",
+                                                    std::string(file.begin(), file.end()),
+                                                    e.what()));
+                }
             }
         }
     }
@@ -1037,7 +1044,8 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
     std::vector<std::string> defaultsProblems;
     const Json options =
         postOptionsFor(doc.project(), *setup, machine, *post,
-                       post::readPostDefaults(postLibrary, post->manifest().id, &defaultsProblems));
+                       post::readPostDefaults(postLibrary, post->manifest().id, &defaultsProblems),
+                       &defaultsProblems, post::postDefaultsFile(postLibrary, post->manifest().id));
     PostOutput out = postSetup(doc, setupId, machine, *post, cancel, progress, options, only);
     out.warnings.insert(out.warnings.begin(), defaultsProblems.begin(), defaultsProblems.end());
     return out;

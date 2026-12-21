@@ -931,3 +931,54 @@ TEST_CASE("a link across C 0 turns the part the short way, as the control does (
     CHECK(solve(genericLatheLive(), cached, Transform3::Identity(), SolveOptions{})
               .path.moves.size() == 1);
 }
+
+TEST_CASE("a cached link from near the axis is one rapid; one past half a turn is not merged",
+          "[machine][kinematics][live]") {
+    const auto round6 = [](Vec3 p) {
+        for (int k = 0; k < 3; ++k) {
+            p[k] = std::round(p[k] * 1e6) / 1e6;
+        }
+        return p;
+    };
+    const auto at = [](double radius, double degrees) {
+        return Vec3(radius * std::cos(degToRad(degrees)), radius * std::sin(degToRad(degrees)),
+                    5.0);
+    };
+    toolpath::Move rapid;
+    rapid.kind = toolpath::MoveKind::Rapid;
+    rapid.feedClass = toolpath::FeedClass::Rapid;
+    rapid.axis = Vec3::UnitZ();
+    SECTION("from 0.01 mm off the axis: rounding the start moves its C by 2e-5 rad") {
+        toolpath::Toolpath tp;
+        tp.live = true;
+        tp.start = at(0.01, 20.0);
+        rapid.end = at(20.0, 60.0);
+        tp.moves.push_back(rapid);
+        toolpath::Toolpath cached = followC(tp, 0.01);
+        REQUIRE(cached.moves.size() > 1);
+        cached.start = round6(cached.start);
+        for (toolpath::Move& piece : cached.moves) {
+            piece.end = round6(piece.end);
+        }
+        CHECK(solve(genericLatheLive(), cached, Transform3::Identity(), SolveOptions{})
+                  .path.moves.size() == 1);
+    }
+    SECTION("rapids turning C on past 180 degrees are not one move, which would turn back") {
+        toolpath::Toolpath tp;
+        tp.live = true;
+        tp.start = at(20.0, 0.0);
+        for (int k = 1; k <= 32; ++k) {
+            rapid.end = round6(at(20.0, radToDeg(0.1 * k)));
+            tp.moves.push_back(rapid);
+        }
+        const SolveResult solved =
+            solve(genericLatheLive(), tp, Transform3::Identity(), SolveOptions{});
+        REQUIRE(solved.rotary);
+        REQUIRE(solved.path.moves.size() > 1);
+        double c = solved.rotary->start.c;
+        for (const IndexAngles& q : solved.rotary->angles) {
+            CHECK(std::remainder(q.c - c, 2.0 * kPi) > 0.0); // every move turns C forwards
+            c = q.c;
+        }
+    }
+}

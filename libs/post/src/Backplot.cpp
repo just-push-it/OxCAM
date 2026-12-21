@@ -114,8 +114,11 @@ bool isMacroLine(std::string_view line) {
                    ? static_cast<char>(std::toupper(static_cast<unsigned char>(line[k])))
                    : '\0';
     };
-    if (upper(i) == 'N') { // a sequence number first
+    if (upper(i) == 'N') { // a sequence number first, N10 or N 10
         ++i;
+        while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i]))) {
+            ++i;
+        }
         while (i < line.size() && std::isdigit(static_cast<unsigned char>(line[i]))) {
             ++i;
         }
@@ -1019,7 +1022,8 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
 
 std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>& expected,
                                            const toolpath::Toolpath& plottedIn, double tol,
-                                           double* maxDeviation, bool compareFeeds) {
+                                           double* maxDeviation, bool compareFeeds,
+                                           double chordTolerance) {
     const toolpath::Toolpath plotted = toolpath::expandCycles(plottedIn);
     double maxDev = 0.0;
     std::size_t pi = 0;
@@ -1171,20 +1175,51 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
                                           toolpath::toString(plotted.moves[pi].kind)));
             }
             if (arcAsLines) {
+                const Vec2 centre = toolpath::planeCoords(em.center, em.plane);
+                const double radius = (toolpath::planeCoords(epos, em.plane) - centre).norm();
+                const double length = radius * std::abs(toolpath::arcSweep(epos, em));
                 double reached = 0.0;
                 while (true) {
                     const Move& pm = plotted.moves[pi];
                     double along = 0.0;
                     const double dev = offArc(epos, em, pm.end, along);
-                    maxDev = std::max(maxDev, dev);
+                    // Between its ends a line is furthest inside the arc where it comes nearest
+                    // the centre (in the arc's plane), and its middle shows which way it goes.
+                    const Vec2 a = toolpath::planeCoords(ppos, em.plane) - centre;
+                    const Vec2 d = toolpath::planeCoords(pm.end, em.plane) -
+                                   toolpath::planeCoords(ppos, em.plane);
+                    const double nearest = d.squaredNorm() > 0.0
+                                               ? std::clamp(-a.dot(d) / d.squaredNorm(), 0.0, 1.0)
+                                               : 0.0;
+                    double middle = 0.0;
+                    double unused = 0.0;
+                    const double lineDev =
+                        std::max(offArc(epos, em, ppos + nearest * (pm.end - ppos), unused),
+                                 offArc(epos, em, 0.5 * (ppos + pm.end), middle));
+                    maxDev = std::max({maxDev, dev, lineDev});
                     if (dev > tol) {
                         return finish(describe("a line's end on the arc", dev));
                     }
+                    // The post's lines keep within its own tolerance of the arc.
+                    if (lineDev > tol + chordTolerance) {
+                        return finish(describe("a line between its ends and the arc", lineDev));
+                    }
                     // The arc's end (where a full circle's is its start too) ends the lines.
                     const bool atEnd = (pm.end - em.end).norm() <= tol;
-                    if (!atEnd && along < reached - tol) {
+                    const double back = std::max(atEnd ? 0.0 : reached - along, reached - middle);
+                    if (back > tol) {
+                        return finish(describe("the lines' direction along the arc", back));
+                    }
+                    // The last line goes the rest of the way round: a full circle is all of it.
+                    // A line spans the arc its length is the chord of.
+                    const double chord = std::sqrt(d.squaredNorm());
+                    const double spans =
+                        radius > 0.0
+                            ? 2.0 * radius * std::asin(std::min(1.0, chord / (2.0 * radius)))
+                            : 0.0;
+                    if (atEnd && length - reached > spans + tol) {
                         return finish(
-                            describe("the lines' direction along the arc", reached - along));
+                            describe("the lines' way round the arc", length - reached - spans));
                     }
                     reached = std::max(reached, along);
                     if (atEnd || pi + 1 >= plotted.moves.size() ||
