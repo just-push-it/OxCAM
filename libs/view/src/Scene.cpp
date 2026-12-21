@@ -18,14 +18,26 @@
 #include <Geom_Axis2Placement.hxx>
 #include <Geom_CartesianPoint.hxx>
 #include <Graphic3d_TransformPers.hxx>
+#include <Prs3d_ArrowAspect.hxx>
+#include <Prs3d_DimensionAspect.hxx>
 #include <Prs3d_Drawer.hxx>
 #include <Prs3d_LineAspect.hxx>
 #include <Prs3d_PointAspect.hxx>
 #include <Prs3d_ShadingAspect.hxx>
+#include <Prs3d_TextAspect.hxx>
+#include <PrsDim_AngleDimension.hxx>
+#include <PrsDim_DiameterDimension.hxx>
+#include <PrsDim_LengthDimension.hxx>
+#include <PrsDim_RadiusDimension.hxx>
+#include <Standard_Failure.hxx>
 #include <V3d_AmbientLight.hxx>
 #include <V3d_DirectionalLight.hxx>
 #include <algorithm>
+#include <cmath>
 #include <gp_Ax2.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Pln.hxx>
 #include <span>
 
 namespace ocam::view {
@@ -33,6 +45,9 @@ namespace {
 
 /// Selected machine parts in the machine library's preview.
 constexpr std::uint32_t kHighlightColour = 0x2EC4FF;
+/// An inspection measurement's dimension (#438): apart from the part and from the selection
+/// colour its features are highlighted in.
+constexpr std::uint32_t kDimensionColour = 0x2EC4FF;
 /// A model see-through over the simulated stock.
 constexpr double kGhostTransparency = 0.6;
 /// A stock model, as the stock overlay of other stock shapes (setStock).
@@ -62,6 +77,68 @@ occ::handle<AIS_TextLabel> overlayLabel(const Vec3& at, const std::string& text,
     label->SetZLayer(Graphic3d_ZLayerId_Topmost);
     label->SetText(TCollection_ExtendedString(("  " + text + "  ").c_str(), true));
     return label;
+}
+
+gp_Pnt toPnt(const Vec3& p) {
+    return gp_Pnt(p.x(), p.y(), p.z());
+}
+
+gp_Dir toDir(const Vec3& d) {
+    return gp_Dir(d.x(), d.y(), d.z());
+}
+
+/// The OCCT dimension a measurement is drawn as (project frame), or null when its geometry
+/// gives none.
+occ::handle<PrsDim_Dimension> dimensionPrs(const Dimension& dimension) {
+    using Kind = document::MeasurementDimension::Kind;
+    const document::MeasurementDimension& g = dimension.geometry;
+    occ::handle<PrsDim_Dimension> prs;
+    double size = 0.0; // across what it measures
+    try {
+        switch (g.kind) {
+        case Kind::Length: {
+            occ::handle<PrsDim_LengthDimension> length = new PrsDim_LengthDimension(
+                toPnt(g.first), toPnt(g.second), gp_Pln(gp_Ax3(toPnt(g.first), toDir(g.normal))));
+            size = (g.second - g.first).norm();
+            if (g.along.norm() > 0.0) {
+                length->SetDirection(toDir(g.along));
+                size = std::abs(g.along.dot(g.second - g.first));
+            }
+            prs = length;
+            break;
+        }
+        case Kind::Diameter:
+        case Kind::Radius: {
+            const gp_Circ circle(
+                gp_Ax2(toPnt(g.centre), toDir(g.normal), toDir(g.first - g.centre)), g.radius);
+            if (g.kind == Kind::Diameter) {
+                prs = new PrsDim_DiameterDimension(circle);
+            } else {
+                prs = new PrsDim_RadiusDimension(circle, toPnt(g.first));
+            }
+            size = g.kind == Kind::Diameter ? 2.0 * g.radius : g.radius;
+            break;
+        }
+        case Kind::Angle:
+            prs = new PrsDim_AngleDimension(toPnt(g.first), toPnt(g.centre), toPnt(g.second));
+            size = (g.first - g.centre).norm();
+            break;
+        }
+    } catch (const Standard_Failure&) {
+        return {}; // degenerate geometry (a zero direction)
+    }
+    if (!prs || !prs->IsValid()) {
+        return {};
+    }
+    prs->SetCustomValue(TCollection_ExtendedString(dimension.text.c_str(), true));
+    // Arrows that fit what is measured, up to the usual size on a drawing.
+    occ::handle<Prs3d_DimensionAspect> aspect = new Prs3d_DimensionAspect();
+    aspect->MakeArrows3d(false);
+    aspect->MakeText3d(false);
+    aspect->ArrowAspect()->SetLength(std::clamp(0.15 * size, 0.2, 4.0));
+    aspect->TextAspect()->SetHeight(16.0);
+    prs->SetDimensionAspect(aspect);
+    return prs;
 }
 
 } // namespace
@@ -402,6 +479,34 @@ void Scene::setHeightPlanes(const std::vector<HeightPlane>& planes) {
             context_->SetLocation(label, TopLoc_Location(toTrsf(viewFromProject_)));
             heightPrs_.push_back(label);
         }
+    }
+}
+
+void Scene::setDimensions(const std::vector<Dimension>& dimensions) {
+    if (dimensions == dimensions_) {
+        return;
+    }
+    dimensions_ = dimensions;
+    showDimensions();
+}
+
+void Scene::showDimensions() {
+    for (const auto& prs : dimensionPrs_) {
+        context_->Remove(prs, false);
+    }
+    dimensionPrs_.clear();
+    for (const Dimension& dimension : dimensions_) {
+        occ::handle<PrsDim_Dimension> prs = dimensionPrs(dimension);
+        if (!prs) {
+            continue;
+        }
+        prs->DimensionAspect()->SetCommonColor(quantity(kDimensionColour));
+        // Over the part, as the features it measures are highlighted.
+        prs->SetZLayer(Graphic3d_ZLayerId_Topmost);
+        context_->Display(prs, 0, -1, false);
+        context_->Deactivate(prs);
+        context_->SetLocation(prs, TopLoc_Location(toTrsf(viewFromProject_)));
+        dimensionPrs_.push_back(prs);
     }
 }
 
@@ -770,6 +875,9 @@ void Scene::setViewFromProject(const Transform3& xf) {
         place(prs, xf);
     }
     for (const auto& prs : heightPrs_) {
+        place(prs, xf);
+    }
+    for (const auto& prs : dimensionPrs_) {
         place(prs, xf);
     }
     place(runPrs_, xf);

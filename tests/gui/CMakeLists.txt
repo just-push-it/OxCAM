@@ -23,6 +23,8 @@ ocam_add_executable(oxcam-gui-test
         InsertCheck.hpp
         InspectionCheck.cpp
         InspectionCheck.hpp
+        InspectionPickCheck.cpp
+        InspectionPickCheck.hpp
         JawOffsetCheck.cpp
         JawOffsetCheck.hpp
         JawSets.cpp
@@ -1366,6 +1368,19 @@ add_test(NAME gui.inspections
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/hole_plate.step --inspection-test
             --screenshot-window ${PROJECT_BINARY_DIR}/inspection.png)
 set_tests_properties(gui.inspections PROPERTIES LABELS gui TIMEOUT 300)
+# Inspections (#438): one Pick takes a measurement's features click by click, and the measurement
+# shown is drawn in the view as a dimension (InspectionPickCheck.cpp).
+add_test(NAME gui.inspection_picks
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/hole_plate.step
+            --inspection-pick-test)
+set_tests_properties(gui.inspection_picks PROPERTIES LABELS gui TIMEOUT 300)
+# The inspection page's dimensions saved for reviews (#438).
+add_test(NAME gui.inspection_dimension_screenshots
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/hole_plate.step
+            --inspection-dimension-screenshots ${PROJECT_BINARY_DIR}/inspection_dimension)
+set_tests_properties(gui.inspection_dimension_screenshots PROPERTIES LABELS gui TIMEOUT 300)
 add_test(NAME gui.in_process_no_box
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/in-process-box-settings
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam

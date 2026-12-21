@@ -38,6 +38,10 @@
 #include <Bnd_Box.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <NCollection_List.hxx>
+#include <PrsDim_AngleDimension.hxx>
+#include <PrsDim_DiameterDimension.hxx>
+#include <PrsDim_LengthDimension.hxx>
+#include <PrsDim_RadiusDimension.hxx>
 #include <QAbstractButton>
 #include <QApplication>
 #include <QCheckBox>
@@ -309,6 +313,16 @@ std::vector<view::HeightPlane> OcctViewProbe::heightPlanes() const {
 
 std::size_t OcctViewProbe::heightPresentationsDisplayed() const {
     return v_.scene_ ? view::test::SceneProbe(*v_.scene_).heightPresentationsDisplayed() : 0;
+}
+
+std::vector<view::Dimension> OcctViewProbe::dimensions() const {
+    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).dimensions()
+                     : std::vector<view::Dimension>{};
+}
+
+std::vector<std::string> OcctViewProbe::dimensionsDisplayed() const {
+    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).dimensionsDisplayed()
+                     : std::vector<std::string>{};
 }
 
 std::optional<std::vector<view::LimitRing>> OcctViewProbe::limitRings() const {
@@ -2656,6 +2670,21 @@ std::size_t SceneProbe::heightPresentationsDisplayed() const {
     return static_cast<std::size_t>(
         std::count_if(s_.heightPrs_.begin(), s_.heightPrs_.end(),
                       [&](const auto& prs) { return s_.context_->IsDisplayed(prs); }));
+}
+
+std::vector<std::string> SceneProbe::dimensionsDisplayed() const {
+    std::vector<std::string> out;
+    for (const auto& prs : s_.dimensionPrs_) {
+        if (!s_.context_->IsDisplayed(prs)) {
+            continue;
+        }
+        out.emplace_back(occ::down_cast<PrsDim_LengthDimension>(prs)     ? "length"
+                         : occ::down_cast<PrsDim_DiameterDimension>(prs) ? "diameter"
+                         : occ::down_cast<PrsDim_RadiusDimension>(prs)   ? "radius"
+                         : occ::down_cast<PrsDim_AngleDimension>(prs)    ? "angle"
+                                                                         : "other");
+    }
+    return out;
 }
 
 bool SceneProbe::stockOutlined() const {

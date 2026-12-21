@@ -76,6 +76,33 @@ std::vector<const Characteristic*> characteristicsByNumber(const Inspection& ins
 std::optional<double> modelNominal(const Document& doc, MeasurementType type,
                                    const std::vector<ShapeRef>& features);
 
+/// Where a characteristic is drawn in the 3D view as a drawing dimension (#438), project frame.
+struct MeasurementDimension {
+    enum class Kind {
+        Length,   ///< A line from `first` to `second`, drawn in the plane through them across
+                  ///< `normal`.
+        Diameter, ///< Across the circle about `centre` on the axis `normal`, of `radius`.
+        Radius,   ///< From `centre` out to that circle, towards `first`.
+        Angle,    ///< At the vertex `centre`, between its sides through `first` and `second`.
+    };
+    Kind kind = Kind::Length;
+    Vec3 first = Vec3::Zero();
+    Vec3 second = Vec3::Zero();
+    Vec3 centre = Vec3::Zero();
+    Vec3 normal = Vec3::UnitZ(); ///< Unit.
+    double radius = 0.0;
+    /// A length measured along this unit direction rather than straight from `first` to
+    /// `second` (a depth, whose ends sit on a cone's wall at different radii); zero: straight.
+    Vec3 along = Vec3::Zero();
+    bool operator==(const MeasurementDimension&) const = default;
+};
+/// The dimension a characteristic is drawn as, on the features it has now: a diameter or radius
+/// on a round feature; a distance or depth between two features (a depth also along one hole's
+/// wall); the angle between two. None for a position, a flatness or a note, and when the
+/// features do not give one (one missing, two that are parallel for an angle, the same point).
+std::optional<MeasurementDimension> measurementDimension(const Document& doc,
+                                                         const Characteristic& c);
+
 /// A value as shown and exported: in the display unit (degrees for an angle), with 3 decimals in
 /// mm, 4 in inches, 2 in degrees, more when the value has them (up to 4, 5, 4), a '.' point.
 std::string valueText(MeasurementType type, double value, LengthUnit unit);

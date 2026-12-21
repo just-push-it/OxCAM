@@ -77,6 +77,8 @@ public:
     void setLimitRings(const std::vector<view::LimitRing>& rings);
     /// The heights being edited (#195), or none.
     void setHeightPlanes(const std::vector<view::HeightPlane>& planes);
+    /// The inspection measurement being edited, drawn as a dimension (#438), or none.
+    void setDimensions(const std::vector<view::Dimension>& dimensions);
 
     using ToolpathView = view::ToolpathView;
     /// Shows exactly these toolpaths (unchanged ones are not re-displayed).

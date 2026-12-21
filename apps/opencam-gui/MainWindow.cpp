@@ -585,6 +585,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     connect(panel_, &PropertyPanel::limitRingsShown, this,
             [this](const std::vector<view::LimitRing>& rings) { view_->setLimitRings(rings); });
     connect(panel_, &PropertyPanel::heightPlanesShown, view_, &OcctView::setHeightPlanes);
+    connect(panel_, &PropertyPanel::dimensionsShown, view_, &OcctView::setDimensions);
     connect(panel_, &PropertyPanel::featureHighlighted, this,
             [this](const std::vector<document::ShapeRef>& shapes) {
                 std::vector<OcctView::PickedShape> shown;

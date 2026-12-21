@@ -21,6 +21,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <functional>
@@ -261,6 +262,104 @@ TEST_CASE("nominals come from the model's features", "[document][inspection]") {
     (void)cmd::run(doc, "characteristic.add",
                    Json{{"features", {through}}, {"fields", {{"type", "diameter"}}}});
     CHECK(doc.project().inspection.characteristics.back().nominal == Approx(hp::kThroughDiameter));
+}
+
+TEST_CASE("a characteristic is drawn as a dimension that measures its nominal",
+          "[document][inspection]") {
+    Document doc = holePlate();
+    using Dim = MeasurementDimension;
+    const auto dimension = [&](MeasurementType type, const std::vector<std::string>& ids) {
+        (void)cmd::run(doc, "characteristic.add",
+                       Json{{"features", ids}, {"fields", {{"type", toString(type)}}}});
+        const Characteristic& c = doc.project().inspection.characteristics.back();
+        return std::pair(measurementDimension(doc, c), c.nominal);
+    };
+    const auto length = [](const Dim& d) {
+        return (d.second - d.first).norm();
+    };
+    const auto angle = [](const Dim& d) {
+        const Vec3 a = (d.first - d.centre).normalized();
+        const Vec3 b = (d.second - d.centre).normalized();
+        return std::acos(std::clamp(a.dot(b), -1.0, 1.0)) * 180.0 / 3.14159265358979323846;
+    };
+    const std::string through = throughWall(doc);
+    const std::string top = planeFacing(doc, Vec3::UnitZ());
+    const std::string bottom = planeFacing(doc, -Vec3::UnitZ());
+    const std::string left = planeFacing(doc, -Vec3::UnitX());
+    const std::string right = planeFacing(doc, Vec3::UnitX());
+
+    // A diameter and a radius: the hole's circle, on its axis.
+    for (MeasurementType type : {MeasurementType::Diameter, MeasurementType::Radius}) {
+        const auto [d, nominal] = dimension(type, {through});
+        REQUIRE(d);
+        CHECK(d->kind ==
+              (type == MeasurementType::Diameter ? Dim::Kind::Diameter : Dim::Kind::Radius));
+        CHECK(d->radius == Approx(hp::kThroughDiameter / 2));
+        CHECK(std::abs(d->normal.z()) == Approx(1.0));
+        CHECK((d->first - d->centre).norm() == Approx(hp::kThroughDiameter / 2));
+    }
+    // Distances: a line as long as the nominal, square to the faces, in a plane through it.
+    for (const auto& [a, b] :
+         {std::pair(top, bottom), std::pair(left, right), std::pair(left, through)}) {
+        const auto [d, nominal] = dimension(MeasurementType::Distance, {a, b});
+        REQUIRE(d);
+        CHECK(d->kind == Dim::Kind::Length);
+        CHECK(length(*d) == Approx(nominal));
+        CHECK(std::abs(d->normal.dot(d->second - d->first)) < 1e-9);
+    }
+    // A plane and a circle: from the plane to the circle's centre (the through hole's top edge,
+    // the plate's thickness above its bottom).
+    {
+        const std::string topEdge =
+            idOf(doc, cad::SubShapeType::Edge, [](const cad::SubShapeGeometry& g) {
+                return g.kind == K::Circle &&
+                       std::abs(g.radius - hp::kThroughDiameter / 2) < 1e-6 &&
+                       std::abs(g.point.z() - hp::kThickness) < 1e-6;
+            });
+        const auto [d, nominal] = dimension(MeasurementType::Distance, {bottom, topEdge});
+        REQUIRE(d);
+        CHECK(nominal == Approx(hp::kThickness));
+        CHECK(length(*d) == Approx(nominal));
+    }
+    // A hole's depth: along its wall, as long as it is deep.
+    {
+        const auto [d, nominal] = dimension(MeasurementType::Depth, {flatWall(doc)});
+        REQUIRE(d);
+        CHECK(length(*d) == Approx(hp::kFlatDepth));
+        CHECK(std::abs((d->second - d->first).normalized().z()) == Approx(1.0));
+    }
+    // A drill point's depth: each end on the cone's wall (Ø6 at its top, nothing at the tip),
+    // measured along its axis.
+    {
+        const std::string tip =
+            idOf(doc, cad::SubShapeType::Face,
+                 [](const cad::SubShapeGeometry& g) { return g.kind == K::Cone; });
+        const auto [d, nominal] = dimension(MeasurementType::Depth, {tip});
+        REQUIRE(d);
+        CHECK(std::abs(d->along.z()) == Approx(1.0));
+        CHECK(std::abs(d->along.dot(d->second - d->first)) == Approx(hp::drillTipLength()));
+        const Vec3 axis(hp::kDrillX, hp::kDrillY, 0.0);
+        const auto fromAxis = [&](const Vec3& p) {
+            return Vec3(p.x() - axis.x(), p.y() - axis.y(), 0.0).norm();
+        };
+        const double wide = std::max(fromAxis(d->first), fromAxis(d->second));
+        const double narrow = std::min(fromAxis(d->first), fromAxis(d->second));
+        CHECK(wide == Approx(hp::kDrillDiameter / 2));
+        CHECK(narrow == Approx(0.0).margin(1e-6));
+    }
+    // Angles: sides at the nominal, between faces, and between an axis and a face.
+    for (const auto& [a, b] : {std::pair(top, right), std::pair(through, top)}) {
+        const auto [d, nominal] = dimension(MeasurementType::Angle, {a, b});
+        REQUIRE(d);
+        CHECK(d->kind == Dim::Kind::Angle);
+        CHECK(angle(*d) == Approx(nominal));
+    }
+    // Nothing to draw: parallel faces' angle, a plane's diameter, a flatness, one feature of a
+    // distance.
+    CHECK_FALSE(dimension(MeasurementType::Angle, {top, bottom}).first);
+    CHECK_FALSE(dimension(MeasurementType::Diameter, {top}).first);
+    CHECK_FALSE(dimension(MeasurementType::Flatness, {top}).first);
+    CHECK_FALSE(dimension(MeasurementType::Distance, {top}).first);
 }
 
 TEST_CASE("characteristics and parts by command, undone exactly", "[document][inspection]") {
