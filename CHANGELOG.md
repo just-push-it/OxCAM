@@ -17,9 +17,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
-- **A STEP file with a vertex that has no point is refused instead of crashing OxCAM** (#506).
-  A damaged or hand-edited file whose edge ends on a plain `VERTEX` made the import crash; it
-  now stops with a message naming the vertex
+- **A damaged STEP file whose edge does not end on a vertex is refused instead of crashing
+  OxCAM** (#506). An edge ending on a plain `VERTEX` (with no point) or on another kind of entity
+  made the import crash; it now stops with a message naming the edge and what it ends on
 - **`oxcam-cli backplot` refuses a word that is only a sign** (#502). `X+` with no number gave
   "invalid number ''" (or stopped the program in builds with checks on); it now says the word
   has no value

@@ -74,7 +74,7 @@ TEST_CASE("STEP import errors", "[cad][import]") {
     std::filesystem::remove(garbage);
 }
 
-TEST_CASE("STEP data with a vertex that has no point is refused, not a crash (#506)",
+TEST_CASE("STEP data with an edge that does not end on a vertex is refused, not a crash (#506)",
           "[cad][import]") {
     for (const char* name : {"block_pocket.step", "shaft.step"}) {
         INFO(name);
@@ -91,7 +91,8 @@ TEST_CASE("STEP data with a vertex that has no point is refused, not a crash (#5
             FAIL("expected an exception");
         } catch (const Error& e) {
             CHECK(e.code() == ErrorCode::Parse);
-            CHECK(std::string(e.what()).find("has no point") != std::string::npos);
+            CHECK(std::string(e.what()).find("should end on a VERTEX_POINT; #") !=
+                  std::string::npos);
         }
         const auto path = std::filesystem::temp_directory_path() / "oxcam_plain_vertex.step";
         std::ofstream(path, std::ios::binary) << text;

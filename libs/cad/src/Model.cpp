@@ -22,14 +22,20 @@
 #include <Message_ProgressScope.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
-#include <StepData_StepModel.hxx>
-#include <StepShape_Vertex.hxx>
-#include <StepShape_VertexPoint.hxx>
 #include <TopExp.hxx>
 #include <TopoDS_Compound.hxx>
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdint>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ocam::cad {
@@ -64,20 +70,94 @@ private:
     std::vector<Message_Gravity> levels_;
 };
 
-// OpenCASCADE takes every vertex it transfers for a VERTEX_POINT: a plain VERTEX, which has no
-// point (a damaged or hand-edited file), crashes the transfer (#506). Such data is refused.
-void refuseVerticesWithoutPoints(STEPControl_Reader& reader, const std::string& sourceName) {
-    const occ::handle<StepData_StepModel> model = reader.StepModel();
-    if (model.IsNull()) {
-        return;
+// OpenCASCADE takes both ends of an EDGE_CURVE for VERTEX_POINTs: an end that is another entity
+// (a damaged or hand-edited file) crashes it, while it checks the data it reads and again when
+// it builds the faces (#506). Such data is refused before OpenCASCADE reads it. Only simple
+// instances are looked at: an end that is a complex instance, or one that is missing, is left
+// to OpenCASCADE, which reads those without crashing.
+void refuseEdgesWithoutVertices(std::string_view text, const std::string& sourceName) {
+    std::unordered_map<std::uint64_t, std::string_view> types;
+    std::vector<std::pair<std::uint64_t, std::array<std::uint64_t, 2>>> edges;
+    const auto is = [](std::string_view a, std::string_view b) {
+        return a.size() == b.size() &&
+               std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+                   return std::toupper(static_cast<unsigned char>(x)) == y;
+               });
+    };
+    std::size_t i = 0;
+    const auto skipBlanks = [&] {
+        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) {
+            ++i;
+        }
+    };
+    const auto readNumber = [&] {
+        std::uint64_t n = 0;
+        while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) {
+            n = n * 10 + static_cast<std::uint64_t>(text[i] - '0');
+            ++i;
+        }
+        return n;
+    };
+    // Moves past the statement's ';' (one outside a string), reading up to two references on
+    // the way into `refs` when it is given.
+    const auto finishStatement = [&](std::array<std::uint64_t, 2>* refs, std::size_t* found) {
+        bool quoted = false;
+        while (i < text.size() && (quoted || text[i] != ';')) {
+            if (text[i] == '\'') {
+                quoted = !quoted;
+            } else if (!quoted && refs && *found < 2 && text[i] == '#') {
+                ++i;
+                (*refs)[(*found)++] = readNumber();
+                continue;
+            }
+            ++i;
+        }
+        ++i;
+    };
+    while (i < text.size()) {
+        skipBlanks();
+        if (i >= text.size() || text[i] != '#') {
+            finishStatement(nullptr, nullptr);
+            continue;
+        }
+        ++i;
+        const std::uint64_t id = readNumber();
+        skipBlanks();
+        if (i >= text.size() || text[i] != '=') {
+            finishStatement(nullptr, nullptr);
+            continue;
+        }
+        ++i;
+        skipBlanks();
+        const std::size_t name = i;
+        while (i < text.size() &&
+               (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_')) {
+            ++i;
+        }
+        const std::string_view type = text.substr(name, i - name);
+        if (!type.empty()) { // empty: a complex instance
+            types.emplace(id, type);
+        }
+        if (is(type, "EDGE_CURVE")) {
+            std::array<std::uint64_t, 2> ends{0, 0};
+            std::size_t found = 0;
+            finishStatement(&ends, &found);
+            if (found == 2) {
+                edges.push_back({id, ends});
+            }
+        } else {
+            finishStatement(nullptr, nullptr);
+        }
     }
-    for (int i = 1; i <= model->NbEntities(); ++i) {
-        const occ::handle<Standard_Transient>& entity = model->Value(i);
-        if (!occ::down_cast<StepShape_Vertex>(entity).IsNull() &&
-            occ::down_cast<StepShape_VertexPoint>(entity).IsNull()) {
-            throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": vertex #" +
-                                              std::to_string(model->IdentLabel(entity)) +
-                                              " has no point");
+    for (const auto& [edge, ends] : edges) {
+        for (const std::uint64_t end : ends) {
+            const auto it = types.find(end);
+            if (it != types.end() && !is(it->second, "VERTEX_POINT")) {
+                throw Error(ErrorCode::Parse,
+                            "damaged STEP data in " + sourceName + ": edge #" +
+                                std::to_string(edge) + " should end on a VERTEX_POINT; #" +
+                                std::to_string(end) + " is " + std::string(it->second));
+            }
         }
     }
 }
@@ -86,7 +166,6 @@ void refuseVerticesWithoutPoints(STEPControl_Reader& reader, const std::string& 
 Model transferRoots(STEPControl_Reader& reader, std::string_view sourceName, CancelToken& cancel,
                     ProgressSink& progress) {
     cancel.throwIfCancelled();
-    refuseVerticesWithoutPoints(reader, std::string(sourceName));
     reader.SetSystemLengthUnit(1.0); // millimetres
     occ::handle<ProgressAdapter> indicator = new ProgressAdapter(cancel, progress, 0.2, 1.0);
     reader.TransferRoots(indicator->Start());
@@ -106,6 +185,7 @@ Model transferRoots(STEPControl_Reader& reader, std::string_view sourceName, Can
 Model Model::importStepData(std::string_view stepText, std::string_view sourceName,
                             CancelToken& cancel, ProgressSink& progress) {
     progress.report(0.0, "Reading STEP data");
+    refuseEdgesWithoutVertices(stepText, std::string(sourceName));
     std::istringstream stream{std::string(stepText)};
     STEPControl_Reader reader;
     if (reader.ReadStream(std::string(sourceName).c_str(), stream) != IFSelect_RetDone) {
@@ -122,12 +202,17 @@ Model Model::importStep(const std::filesystem::path& path, CancelToken& cancel,
     }
 
     progress.report(0.0, "Reading STEP file");
+    {
+        std::ifstream in(path, std::ios::binary);
+        const std::string text{std::istreambuf_iterator<char>(in),
+                               std::istreambuf_iterator<char>()};
+        refuseEdgesWithoutVertices(text, utf8Path(path));
+    }
     STEPControl_Reader reader;
     if (reader.ReadFile(utf8Path(path).c_str()) != IFSelect_RetDone) {
         throw Error(ErrorCode::Parse, "not a readable STEP file: " + utf8Path(path));
     }
     cancel.throwIfCancelled();
-    refuseVerticesWithoutPoints(reader, utf8Path(path));
 
     reader.SetSystemLengthUnit(1.0); // millimetres
     occ::handle<ProgressAdapter> indicator = new ProgressAdapter(cancel, progress, 0.2, 1.0);
