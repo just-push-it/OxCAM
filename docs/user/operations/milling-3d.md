@@ -188,9 +188,9 @@ The leads run at the **Lead feed rate** of the **Cutting** tab.
 
 Removes the bulk of the material around the part, level by level from the top down, and leaves an
 even allowance for finishing. Each level is cleared by following the remaining material with the
-tool's engagement held at that of a straight cut one stepover wide, so a 10 mm end mill at 1 mm ae
-never takes a full-width slot in a corner. The step down is the preset's ap and the stepover its
-ae.
+tool's engagement held at that of a straight cut one stepover wide, so a 10 mm end mill at a 1 mm
+stepover never takes a full-width slot in a corner. The step down is the preset's ap, and the
+stepover is the **Load limit**.
 
 The levels go from the **Top** height (the stock's top unless you set it) down to the **Bottom**
 height (the part's lowest point or the stock's bottom, whichever is higher).
@@ -211,7 +211,7 @@ outline.
 | **Lead radius** | 1.27 mm | Arcs that bring the tool into each cut and take it out again, tangent to the cut. Smaller where this size does not fit. 0: none. |
 | **Smallest path radius** | 0 | The tightest turn the tool's centre makes at depth: in the clearing, the pass along the walls, the leads and the links. Sharp inside corners keep their material, and a link that cannot keep to it lifts instead. At most half the tool radius; a larger value is refused when generating. 0: no limit. |
 | **Largest engagement** | The angle of the Load limit | How much of the tool's edge may be in the material at any point. Typing it changes the Load limit. The feeds stay as you set them. |
-| **Load limit** | The preset's Radial depth (ae) | The stepover: the width of a straight cut at the largest engagement. Typing it changes Largest engagement. On another tool the width stays and the angle changes. |
+| **Load limit** | The preset's Radial depth (ae), at most the tool's diameter | The stepover: the width of a straight cut at the largest engagement. Typing it changes Largest engagement. Once you type either one, the width is kept: on another tool it stays and the angle changes. Until then, both follow the radial depth of the tool's preset. |
 | **Pass along walls** | On | A last pass along the walls at the radial stock to leave, which takes what the clearing left on them. Off is faster, and leaves what the clearing left on the walls for a later operation. |
 | **Smallest piece** | 0.3 mm² | Pieces of material smaller than this are left uncut. A larger value means fewer lifts; a smaller one leaves less for the finishing tool. |
 | **Longest stay-down** | 20 mm | Longest move at depth from one cut to the next. A longer one lifts. A move that cuts nothing runs at the link feed; one that cuts, and keeps within the engagement limit, runs at the cutting feed. 0: lift, except for the step or two over to a cut that starts where the last one ended. |
