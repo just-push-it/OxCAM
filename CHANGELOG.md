@@ -23,9 +23,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **3D flat (Flat areas) takes seconds where it took minutes on a ragged floor** (#491). On the
   performance suite's pocket test it took over two minutes; it now takes about 20 s. Each loop
   is now the loop before it moved in by a stepover, where it was the whole flat's outline moved
-  in by several at once. 2D pocket and the rotary flats plan their loops the same way: their
-  loops can move by up to a hundredth of a millimetre, and where a loop starts can move a little
-  along it
+  in by several at once. 2D pocket and the rotary flats plan their loops the same way. On the
+  pocket test the passes stay within 0.05 mm of 0.5.0's, in fewer, longer moves; where a loop
+  starts, and the link into it, can move along it (1.3 mm there)
 
 ### Fixes
 
