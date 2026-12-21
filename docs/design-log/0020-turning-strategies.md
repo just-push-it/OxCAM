@@ -103,6 +103,10 @@ setup's stock with the earlier holes.
   disc wider than the depth of cut is reported, with its Z range and the widest such disc
   (bisection on inward offsets). Nose fillets and a 95° holder's leading-edge wedge on an
   ordinary shoulder stay below that.
+  The piece is measured only where it is that thick (#483, `thickPlaces`): what is left is
+  shrunk by half the depth of cut and grown back by the same, a morphological opening, which
+  drops every part no disc that wide fits in. A thin skin along the part, joined to a thick
+  place behind a collar, used to stretch the reported Z range over its whole length.
 - *Finishing that roughs: removed (#498).* Finishing used to warn where its pass swept stock
   holding a disc wider than 1 mm ("rough it first"). The maintainer decided finishing should not
   have this warning; it is gone, not reworded. Roughing still says where it leaves stock thicker

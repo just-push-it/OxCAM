@@ -24,8 +24,9 @@ newer version, so a library you save here no longer opens in 0.4.0. Libraries sa
 as before.
 
 OxCAM does not list a library of its own. The install has a sample metric library,
-`share/oxcam/tool-libraries/sample-metric.ocamtools`, with generic starting values. Add it with
-**Import** if you want a starting point.
+`share/oxcam/tool-libraries/sample-metric.ocamtools`, with generic starting values, and one for lathes,
+`sample-lathe-metric.ocamtools`, next to it. Add them with **Import** if you want a starting
+point.
 
 Selecting a tool under **Tools** in the project tree shows its number, name, type, main sizes and
 number of presets on the property page. **Edit project tools…** there opens this window on

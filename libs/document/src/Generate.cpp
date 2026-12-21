@@ -4886,6 +4886,18 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
     inFrame.fixtureHits.insert(inFrame.fixtureHits.end(), found.begin(), found.end());
 }
 
+/// Each warning once (#483): passes, levels and pattern copies each give theirs.
+toolpath::Toolpath withWarningsOnce(toolpath::Toolpath tp) {
+    std::vector<std::string> once;
+    for (std::string& w : tp.warnings) {
+        if (std::find(once.begin(), once.end(), w) == once.end()) {
+            once.push_back(std::move(w));
+        }
+    }
+    tp.warnings = std::move(once);
+    return tp;
+}
+
 } // namespace
 
 toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& setup,
@@ -4901,7 +4913,7 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
         toolpath::Toolpath tp =
             withCutterWarnings(doc, setup, op, generateIn(doc, setup, setup, op, cancel, progress));
         checkPatternCopies(doc, setup, op, tp, cancel); // DL-0121
-        return tp;
+        return withWarningsOnce(std::move(tp));
     }
     if (op.type.rfind("turn_", 0) == 0 || op.type == "bar_pull" || op.type == "spindle_transfer") {
         throw userError("turning operations cannot have a tool orientation of their own");
@@ -4920,7 +4932,7 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
     toolpath::Toolpath tp = withCutterWarnings(
         doc, setup, op, generateIn(doc, setup, operationSetup(setup, op), op, cancel, progress));
     checkPatternCopies(doc, setup, op, tp, cancel);
-    return tp;
+    return withWarningsOnce(std::move(tp));
 }
 
 toolpath::Toolpath toolpathInWcs(const toolpath::Toolpath& inFrame, const Operation& op) {
@@ -4948,14 +4960,6 @@ toolpath::Toolpath generateToolpath(const Document& doc, const Setup& setup, con
     if (auto w = holderWarning(doc.project(), setup, op)) {
         tp.warnings.push_back(std::move(*w));
     }
-    // Each warning once (#483): passes, levels and pattern copies each give theirs.
-    std::vector<std::string> once;
-    for (std::string& w : tp.warnings) {
-        if (std::find(once.begin(), once.end(), w) == once.end()) {
-            once.push_back(std::move(w));
-        }
-    }
-    tp.warnings = std::move(once);
     return tp;
 }
 

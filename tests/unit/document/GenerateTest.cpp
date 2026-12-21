@@ -1666,6 +1666,19 @@ TEST_CASE("a 2D contour on picked walls follows their foot (#478)", "[document][
     REQUIRE(side.index > 0);
     sameMoves(f.generate(f.addOperation("contour2d", {side})),
               f.generate(f.addOperation("contour2d", oneEdge)));
+    // Two walls that do not meet: two open contours, which each say they take no tabs. The user is
+    // told once (#483), generated, from the cache and as the operation's own toolpath.
+    const Uuid two =
+        f.addOperation("contour2d", {blockWalls[0], blockWalls[2]}, Json{{"tabs", true}});
+    const auto tabWarnings = [](const toolpath::Toolpath& tp) {
+        return std::count_if(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+            return w.find("holding tabs are for closed outlines") != std::string::npos;
+        });
+    };
+    const Operation& twoOp = *f.doc.project().findOperation(two);
+    CHECK(tabWarnings(*cachedToolpath(f.doc, f.setup(), twoOp, f.cancel, f.progress)) == 1);
+    CHECK(tabWarnings(*cachedToolpath(f.doc, f.setup(), twoOp, f.cancel, f.progress)) == 1);
+    CHECK(tabWarnings(f.generate(two)) == 1);
 }
 
 TEST_CASE("a 2D contour refuses a face neither flat nor a wall, saying what to pick (#478)",
