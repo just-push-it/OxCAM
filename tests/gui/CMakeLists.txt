@@ -59,6 +59,8 @@ ocam_add_executable(oxcam-gui-test
         PostsScreenshots.hpp
         ToolFoldersCheck.cpp
         ToolFoldersCheck.hpp
+        ToolTypesCheck.cpp
+        ToolTypesCheck.hpp
         ProjectVariablesCheck.cpp
         ProjectVariablesCheck.hpp
         SetupSheetCheck.cpp
@@ -1630,6 +1632,12 @@ add_test(NAME gui.tool_folders
             --quiet-windows --check-tool-folders ${PROJECT_BINARY_DIR}/tool_folders)
 set_tests_properties(gui.tool_folders PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "tool folders check: all ok")
+# The lists of tool types in the tool library (issue #426): ToolTypesCheck.cpp.
+add_test(NAME gui.tool_types
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool_types
+            --quiet-windows --check-tool-types ${PROJECT_BINARY_DIR}/tool_types)
+set_tests_properties(gui.tool_types PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "tool types check: all ok")
 # Values typed with units in fields (issue #158): what the checks do is in UnitFieldsCheck.cpp.
 add_test(NAME gui.unit_fields
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-unit_fields

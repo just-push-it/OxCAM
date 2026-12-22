@@ -742,6 +742,14 @@ public:
     bool selectToolNamed(const QString& name);
     /// Selects the first tool the list shows; false when it shows none.
     bool selectFirstShown();
+    /// The type filter beside the search field.
+    QComboBox* typeFilter() const;
+    /// The current tool's Type field.
+    QComboBox* typeField() const;
+    /// The current tool; null when there is none.
+    const tooling::Tool* currentTool() const;
+    /// The New Tool button's menu.
+    QMenu* newToolMenu() const;
     /// The drawing of the tool or holder beside the editors.
     ToolProfileView& preview();
     /// The current tool's Holder box: its entries' texts, top to bottom (no separators).

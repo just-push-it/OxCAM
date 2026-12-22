@@ -4,6 +4,13 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
+## Unreleased
+
+### UX Improvements
+
+- **Tool types are listed alphabetically** (#426) in the Tool Library: the type filter, the **New
+  Tool** menu and the tool's **Type** field
+
 ## 0.5.3
 
 ### Fixes

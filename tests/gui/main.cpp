@@ -70,6 +70,9 @@
 //   --check-tool-folders <dir> [<json>...]  drive the tool library window's Import and folders,
 //                                   check the lists and the library, then exit (ToolFoldersCheck);
 //                                   with files, import those and save screenshots instead
+//   --check-tool-types <dir>        pick every entry of the tool library's lists of tool types,
+//                                   check the order and what each does, save a picture of each
+//                                   list, then exit (ToolTypesCheck)
 //   --check-unit-fields             type values with units into fields: other units of the same
 //                                   quantity convert, others are refused, focus selects the
 //                                   number; then exit (UnitFieldsCheck)
@@ -520,6 +523,7 @@
 #include "ToolLibrariesDialog.hpp"
 #include "ToolLibraryDialog.hpp"
 #include "ToolTips.hpp"
+#include "ToolTypesCheck.hpp"
 #include "ToolpathDataDialog.hpp"
 #include "Translations.hpp"
 #include "TreeRenameCheck.hpp"
@@ -8598,6 +8602,12 @@ int main(int argc, char** argv) {
                        "then exit. With files, import those and save screenshots instead."),
         QStringLiteral("dir"));
     parser.addOption(checkToolFolders);
+    const QCommandLineOption checkToolTypes(
+        QStringLiteral("check-tool-types"),
+        QStringLiteral("Pick from the tool library's lists of tool types, check the result, then "
+                       "exit"),
+        QStringLiteral("dir"));
+    parser.addOption(checkToolTypes);
     const QCommandLineOption checkUnitFields(
         QStringLiteral("check-unit-fields"),
         QStringLiteral("Type values with units into fields, check how they read, then exit"));
@@ -8680,6 +8690,9 @@ int main(int argc, char** argv) {
     }
     if (parser.isSet(checkToolFolders)) {
         return ocam::gui::checkToolFolders(parser.value(checkToolFolders), files);
+    }
+    if (parser.isSet(checkToolTypes)) {
+        return ocam::gui::checkToolTypes(parser.value(checkToolTypes));
     }
     if (parser.isSet(checkOperationDefaultsOption)) {
         if (!parser.isSet(settingsDir)) {
