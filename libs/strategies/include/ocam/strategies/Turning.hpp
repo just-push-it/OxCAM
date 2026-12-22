@@ -205,8 +205,8 @@ TurnFaceParams turnFaceParams(const Json& values, const tooling::CuttingPreset* 
 /// not the setup's with the earlier holes.
 bool turnWorksOnStockLeft(std::string_view operationType, const Json& values);
 /// Whether its toolpath depends on that stock: it starts from it, measures a height from it, or
-/// has a height or a limit of its own that is checked against it. Always for those that come in
-/// close to the part or into its bore: roughing, finishing, threading and inside grooves.
+/// has a height or a limit of its own that is checked against it (finishing and inside
+/// grooves always).
 bool turnReadsStockLeft(std::string_view operationType, const Json& values);
 /// The limits of a turning operation's Heights tab, placed on its geometry (before any mirroring).
 /// Throws Error(InvalidArgument) for a front behind its back, or an outer inside its inner.

@@ -536,7 +536,7 @@ TEST_CASE("a part bored from solid bar comes out to size", "[document][lathe][ho
         REQUIRE(final);
         CHECK(final->volume() == Approx(fixtures::bored::kVolume).epsilon(0.01));
     }
-    SECTION("an earlier hole changes a later turning operation, and so does the stock turned") {
+    SECTION("an earlier hole changes a later turning operation; an earlier turning one does not") {
         const auto before = f.generate(inside);
         const std::string key =
             toolpathInputKey(f.doc, *f.doc.project().findSetup(f.setupId), f.op(inside));
@@ -552,11 +552,10 @@ TEST_CASE("a part bored from solid bar comes out to size", "[document][lathe][ho
 
         const std::string again =
             toolpathInputKey(f.doc, *f.doc.project().findSetup(f.setupId), f.op(inside));
-        // Inside, what stands in front of the part is in the way (#449).
-        ::ocam::test::edit(f.doc).modify("left on the face", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("rename", [&](Project& p) {
             p.findSetup(f.setupId)->operations.front().parameters["stock_to_leave"] = 0.1;
         });
-        CHECK(toolpathInputKey(f.doc, *f.doc.project().findSetup(f.setupId), f.op(inside)) !=
+        CHECK(toolpathInputKey(f.doc, *f.doc.project().findSetup(f.setupId), f.op(inside)) ==
               again);
     }
 }

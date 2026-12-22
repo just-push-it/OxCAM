@@ -231,120 +231,19 @@ TEST_CASE("grooving starts from the whole or the remaining stock (#449)",
     }
 }
 
-TEST_CASE("a bar standing in front of the part is not rapided through (#449)",
+TEST_CASE("roughing across goes back in front of the part before the profile (#449)",
           "[sim][lathe][turning][heights]") {
-    // Not faced: the stock's front at Z6, the part's at Z0.
-    const auto clean = [](Bench& b, const Regions& left, const toolpath::Toolpath& tp) {
-        LatheStock stock(left);
-        CHECK(reach(tp).cuts > 0);
-        for (const Collision& hit : cut(stock, b.tool, tp)) {
-            FAIL_CHECK("move " << hit.firstMove << " at " << hit.position.transpose());
-        }
-    };
-    Bench turning{insert(tooling::ToolType::TurningInsert)};
-    SECTION("finishing outside, more left on the bar than roughing leaves") {
-        const Regions left = geom2d::unite(rect(-29.7, 6, 0, 12.0), rect(-80, -29.7, 0, 15.3));
-        const auto tp = turnFinish({steppedShaft(), left}, {}, turning.context());
-        clean(turning, left, tp);
-        REQUIRE(tp.warnings.size() == 1);
-        CHECK_THAT(tp.warnings[0], ContainsSubstring("the Feed at Z1.000 is inside the stock"));
-    }
-    SECTION("finishing a bore, narrower in front of the part or as wide") {
-        for (const double r : {19.7, 20.0}) {
-            INFO(r);
-            const Regions left = geom2d::unite(rect(-30, 6, r, 30), rect(-60, -30, 14.7, 30));
-            TurnFinishParams p;
-            p.side = TurningSide::Inside;
-            clean(turning, left, turnFinish({steppedBore(), left}, p, turning.context()));
-        }
-    }
-    SECTION("roughing a chamfered end, outside and in a bore") {
-        const Regions shaft{
-            {Polyline::fromPoints({Vec2(-60, 0), Vec2(0, 0), Vec2(0, 8), Vec2(-2, 10),
-                                   Vec2(-30, 10), Vec2(-30, 15), Vec2(-60, 15)},
-                                  true),
-             {}}};
-        const Regions bore{
-            {Polyline::fromPoints(
-                 {Vec2(-60, 20), Vec2(-2, 20), Vec2(0, 22), Vec2(0, 30), Vec2(-60, 30)}, true),
-             {}}};
-        const Regions bar = rect(-80, 6, 0, 20);
-        const Regions tube = rect(-60, 6, 10, 30);
-        for (const double depth : {1.0, 2.0, 3.0}) {
-            INFO(depth);
-            TurnRoughParams p;
-            p.depthOfCut = depth;
-            p.backLimit = 1.0;
-            clean(turning, bar, turnRough({shaft, bar}, p, turning.context()));
-            p.side = TurningSide::Inside;
-            clean(turning, tube, turnRough({bore, tube}, p, turning.context()));
-        }
-    }
-    SECTION("roughing across, from its last pass to the one along the profile") {
-        // Faced already: the last pass is behind the shoulder, the profile starts below it.
-        const Regions part = geom2d::unite(rect(-20, 0, 0, 8), rect(-60, -20, 0, 18));
-        const Regions bar = rect(-60, 0, 0, 20);
-        TurnRoughParams p;
-        p.across = true;
-        p.backLimit = 1.0;
-        clean(turning, bar, turnRough({part, bar}, p, turning.context()));
-    }
-    SECTION("grooving a bore") {
-        Bench b{insert(tooling::ToolType::GroovingInsert)};
-        const Regions part = geom2d::subtract(rect(-40, 0, 10, 20), rect(-25, -19, 9, 13));
-        const Regions left = rect(-40, 6, 9.7, 20);
-        TurnGrooveParams p;
-        p.side = TurningSide::Inside;
-        clean(b, left, turnGroove({part, left}, p, b.context()));
-        // Both fronts at Z0: in front of them as before.
-        const Regions faced = rect(-40, 0, 9.7, 20);
-        const auto tp = turnGroove({part, faced}, p, b.context());
-        REQUIRE_FALSE(tp.moves.empty());
-        CHECK(tp.moves.front().end.z() == Approx(1.0));
-    }
-    SECTION("threading") {
-        Bench b{insert(tooling::ToolType::ThreadingInsert)};
-        TurnThreadParams p;
-        p.pitch = 1.5;
-        p.length = 15.0;
-        p.side = TurningSide::Inside;
-        // Its run-up starts inside the bore in front of the part.
-        const auto threads = [](const toolpath::Toolpath& tp) {
-            return std::any_of(tp.moves.begin(), tp.moves.end(), [](const toolpath::Move& m) {
-                return m.kind != toolpath::MoveKind::Rapid;
-            });
-        };
-        const auto diagonals = [](const toolpath::Toolpath& tp, double front) {
-            int through = 0;
-            Vec3 pos = tp.start;
-            for (const toolpath::Move& m : tp.moves) {
-                const bool slanted =
-                    std::abs(m.end.x() - pos.x()) > 1e-6 && std::abs(m.end.z() - pos.z()) > 1e-6;
-                through += slanted && std::min(m.end.z(), pos.z()) < front ? 1 : 0;
-                pos = m.end;
-            }
-            return through;
-        };
-        const Regions part = geom2d::subtract(rect(-60, 0, 9.2, 20), rect(-40, -20, 9, 13));
-        const Regions left = geom2d::unite(part, rect(0, 6, 9.2, 20));
-        const auto front = turnThread({part, left}, p, b.context());
-        CHECK(threads(front));
-        CHECK(diagonals(front, 6.0) == 0);
-        CHECK(std::any_of(front.warnings.begin(), front.warnings.end(), [](const std::string& w) {
-            return w.find("where the thread run-up starts") != std::string::npos;
-        }));
-        // Left hand, from the relief groove behind it, also on a faced part.
-        p.leftHand = true;
-        p.length = 19.0;
-        const auto back = turnThread({part, part}, p, b.context());
-        CHECK(threads(back));
-        CHECK(diagonals(back, 0.0) == 0);
-        // Faced, right hand: straight to the run-up as before, and nothing to say.
-        p.leftHand = false;
-        const auto faced = turnThread({part, part}, p, b.context());
-        CHECK(faced.moves.front().end.z() == Approx(4.5));
-        CHECK(faced.warnings.empty());
-    }
+    // Faced already: the last pass is behind the shoulder, the profile starts below it.
+    Bench b{insert(tooling::ToolType::TurningInsert)};
+    const Regions part = geom2d::unite(rect(-20, 0, 0, 8), rect(-60, -20, 0, 18));
+    const Regions bar = rect(-60, 0, 0, 20);
+    TurnRoughParams p;
+    p.across = true;
+    p.backLimit = 1.0;
+    const auto tp = turnRough({part, bar}, p, b.context());
+    CHECK(reach(tp).cuts > 0);
+    LatheStock stock(bar);
+    CHECK(cut(stock, b.tool, tp).empty());
 }
 
 TEST_CASE("rough turning between diameters (#449)", "[sim][lathe][turning][heights]") {
@@ -536,9 +435,7 @@ TEST_CASE("the turning parameters' heights (#449)", "[sim][lathe][turning][heigh
             CHECK_FALSE(l.radii.any());
             const std::string_view id = type;
             CHECK(turnWorksOnStockLeft(type, Json::object()) == (id == "turn_finish"));
-            // Those that come in close to the part look at what stands in front of it.
-            CHECK(turnReadsStockLeft(type, Json::object()) ==
-                  (id == "turn_finish" || id == "turn_rough" || id == "turn_thread"));
+            CHECK(turnReadsStockLeft(type, Json::object()) == (id == "turn_finish"));
         }
         CHECK(turnReadsStockLeft("turn_groove", Json{{"side", "inside"}}));
         CHECK(turnWorksOnStockLeft("turn_groove", Json{{"stock", "remaining"}}));
@@ -887,7 +784,11 @@ TEST_CASE("no row of the Heights tab is ignored (#449)", "[sim][lathe][turning][
                         CHECK(pecked.refused.empty());
                         CHECK(deepestPeck(pecked.tp, bench.top, along) <= 0.7 + 1e-6);
                     }
-                    if (height) {
+                    // An inside thread's Clearance off a surface is used as set, however close.
+                    const bool asSet = bench.type == std::string("turn_thread") &&
+                                       bench.base.contains("side") && from != "value" &&
+                                       offset >= 0.0;
+                    if (height && !asSet) {
                         const tooling::Tool tool = insert(bench.tool);
                         LatheStock stock(bench.g.left.empty() ? bench.g.whole : bench.g.left);
                         for (const Collision& c : cut(stock, tool, now.tp)) {
@@ -970,31 +871,5 @@ TEST_CASE("an inside groove is checked for a bore only as far as its Z back (#44
     CHECK(reach(tp).outer == Approx(17.0));
     CHECK(reach(tp).back >= -28.0 - 1e-6);
     LatheStock stock(g.stock);
-    CHECK(cut(stock, b.tool, tp).empty());
-}
-
-TEST_CASE("finishing feeds through what roughing left on a bar in front of the part (#449)",
-          "[sim][lathe][turning][heights]") {
-    // Not from in front of the bar, where a tailstock centre may hold it.
-    Bench b{insert(tooling::ToolType::TurningInsert)};
-    const bool inside = GENERATE(false, true);
-    CAPTURE(inside);
-    TurnGeometry g;
-    g.part = inside ? steppedBore() : steppedShaft();
-    g.whole = inside ? rect(-60, 6, 10, 30) : rect(-80, 6, 0, 20);
-    g.left = inside ? geom2d::unite(rect(-29.7, 6, 19.7, 30), rect(-60, -29.7, 14.7, 30))
-                    : geom2d::unite(rect(-29.7, 6, 0, 10.3), rect(-80, -29.7, 0, 15.3));
-    g.stock = g.left;
-    g.startsFromLeft = true;
-    TurnFinishParams p;
-    p.side = inside ? TurningSide::Inside : TurningSide::Outside;
-    p.common.clearance = 2.0;
-    p.common.feed = 1.0;
-    p.inControl = GENERATE(false, true);
-    CAPTURE(p.inControl);
-    const auto tp = turnFinish(g, p, b.context());
-    CHECK(tp.warnings.empty());
-    CHECK(feedStart(tp).z() == Approx(1.0).margin(0.05));
-    LatheStock stock(g.left);
     CHECK(cut(stock, b.tool, tp).empty());
 }

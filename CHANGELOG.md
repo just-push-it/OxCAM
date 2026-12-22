@@ -21,15 +21,7 @@ the GitHub release takes its notes from it, so every release needs its section b
   diameter, as 0.5 did
 - **Fixed: roughing with passes across Z could rapid through the part** (#449). After its last pass the
   tool went straight to the start of the profile pass, through any shoulder between them. It now goes
-  back in front of the part first. 0.5.3 has this fault
-- **Fixed: turning could rapid through a bar that stands in front of the part** (#449). With the bar 2 mm
-  or more proud and not faced first, **Finish** came down into it at rapid, and **Rough**, inside
-  **Groove** and inside **Thread** crossed it on their way in or out. They now feed
-  through what is left of it, or start in front of it. **Thread** warns when stock stands where its run-up starts. 0.5.3 has
-  this fault
-- **Fixed: inside threading could rapid through a bore not turned to size yet** (#449). Its clearance is
-  measured from the finished bore. When more stock than that is left in the bore, the tool now stays
-  inside it, with a warning. 0.5.3 has this fault
+  back in front of the part first
 
 ### Installing
 
