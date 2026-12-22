@@ -14,6 +14,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   another type right after adding it. The defaults are ±0 until you set them, and measurements you
   already have stay as they are
 
+## 0.5.3
+
+### Fixes
+
+- **Parts are solid again on Linux** (#517). In the Linux downloads of 0.5.0 to 0.5.2 a part, its
+  stock and its workholding were see-through lines until the project was simulated, in the 3D view
+  and in `oxcam-cli render`. The macOS download gets the same fix
+
 ## 0.5.2
 
 ### Toolpath Changes

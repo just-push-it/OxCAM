@@ -133,6 +133,16 @@ set_tests_properties(gui.render_as_screenshot PROPERTIES
     PASS_REGULAR_EXPRESSION "render: checked"
     SKIP_REGULAR_EXPRESSION "render skipped"
     LABELS gui TIMEOUT 300)
+# A project that has never been simulated is solid in the 3D view, not lines (#517).
+add_test(NAME gui.solid_without_simulation
+    COMMAND ${CMAKE_COMMAND} -DPNG_CHECK=$<TARGET_FILE:oxcam-png-check>
+            -DGUI_TEST=$<TARGET_FILE:oxcam-gui-test>
+            -DPROJECT=${PROJECT_SOURCE_DIR}/tests/perf/projects/block_2d.ocam
+            -DWORK_DIR=${PROJECT_BINARY_DIR}/gui-solid
+            -P ${PROJECT_SOURCE_DIR}/tests/cmake/RenderSolid.cmake)
+set_tests_properties(gui.solid_without_simulation PROPERTIES
+    PASS_REGULAR_EXPRESSION "solid: checked"
+    LABELS gui TIMEOUT 300)
 # The sample project simulated and shown.
 add_test(NAME gui.smoke_test_simulation
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
