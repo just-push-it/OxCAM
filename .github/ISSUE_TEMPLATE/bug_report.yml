@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: OxCAM contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Help > Report a Bug opens this form with the fields version, system, machine and post filled in
+# by their ids (apps/opencam-gui/BugReportDialog.cpp).
+name: Bug report
+description: Something in OxCAM does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce it
+  - type: input
+    id: version
+    attributes:
+      label: OxCAM version
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+  - type: input
+    id: machine
+    attributes:
+      label: Machine
+  - type: input
+    id: post
+    attributes:
+      label: Post

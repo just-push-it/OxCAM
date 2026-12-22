@@ -29,6 +29,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   another type right after adding it. The defaults are ±0 until you set them, and measurements you
   already have stay as they are
 
+### Help menu
+
+- **Help > Report a Bug** (#384) opens a new GitHub issue in your browser with OxCAM's version, your
+  system and the current setup's machine and post filled in. You see each line first and can leave
+  it out, or copy the report instead. Nothing is posted until you submit the issue on GitHub, and
+  your project and file names are never in it
+- **Help > Documentation** (#384) opens the documentation for the version you have
+
 ### UX Improvements
 
 - **Tool types are listed alphabetically** (#426) in the Tool Library: the type filter, the **New

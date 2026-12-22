@@ -15,6 +15,8 @@ ocam_add_executable(oxcam-gui-test
         Focus.hpp
         FormulaFieldsCheck.cpp
         FormulaFieldsCheck.hpp
+        HelpMenuCheck.cpp
+        HelpMenuCheck.hpp
         HolderEditorCheck.cpp
         HolderEditorCheck.hpp
         InProcessStockCheck.cpp
@@ -111,6 +113,7 @@ if(TARGET Qt6::QOffscreenIntegrationPlugin)
     endif()
 endif()
 ocam_add_memory_cap(oxcam-gui-test 0)
+set_target_properties(oxcam-gui-test PROPERTIES AUTOMOC ON)
 # Runs from bin/ beside oxcam-gui, which copies Qt's platform plugin there.
 add_dependencies(oxcam-gui-test oxcam-gui)
 set(OCAM_GUI_SOURCE_DIR ${PROJECT_SOURCE_DIR}/apps/opencam-gui)
@@ -1482,6 +1485,14 @@ add_test(NAME gui.libraries_menu
             --libraries-menu-test ${PROJECT_BINARY_DIR}/libraries_menu)
 set_tests_properties(gui.libraries_menu PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "libraries menu check: all ok")
+# Help > Documentation and Report a Bug (#384): what the check does is in HelpMenuCheck.cpp.
+add_test(NAME gui.help_menu
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-help_menu
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --help-menu-test ${PROJECT_SOURCE_DIR}/.github/ISSUE_TEMPLATE/bug_report.yml
+            --help-menu-screenshot ${PROJECT_BINARY_DIR}/help_menu_report.png)
+set_tests_properties(gui.help_menu PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "help menu check: all ok")
 # Libraries > Posts (#262): what each check does is in its file, Posts*Check.cpp and Post*Check.cpp.
 foreach(check IN ITEMS posts-list post-copy post-rename post-edit post-delete post-defaults)
     string(REPLACE "-" "_" name "${check}")
