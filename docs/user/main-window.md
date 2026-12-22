@@ -455,8 +455,23 @@ See also [The Libraries menu](#the-libraries-menu).
 | Entry | What it does |
 | --- | --- |
 | **Start Hub** | Opens [the start hub](#the-start-hub). |
+| **Documentation** | Opens this documentation in the browser, for the version you have. |
+| **Report a Bug...** | See [Reporting a bug](#reporting-a-bug). |
 | **Check for Updates...** | Asks GitHub whether a newer release of OxCAM is out. See [The update check](preferences.md#the-update-check). |
 | **About OxCAM** | Shows the version and the licence. |
+
+#### Reporting a bug
+
+**Help > Report a Bug...** lists what a report would say about your OxCAM: its version and build,
+your operating system, and the machine and post of the current setup. Untick what you want to
+leave out. Your project, its files and their names are never part of it.
+
+**Open GitHub Issue** opens GitHub's bug form in your browser with the ticked lines filled in. Say
+there what happened, attach files if you want to, and submit it. Nothing is posted until you do.
+This needs a GitHub account.
+
+Without a GitHub account, **Copy Report** copies the ticked lines, to paste into an email or a
+message on the [OxCAM Discord server](https://discord.gg/kUUKaJesYF).
 
 ### While the simulation is open
 

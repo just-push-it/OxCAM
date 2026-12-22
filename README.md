@@ -161,7 +161,8 @@ asks at any time.
 
 The [OxCAM Discord server](https://discord.gg/kUUKaJesYF) is the place for questions, ideas and
 showing what you've cut. Bugs and feature requests go in the
-[issue tracker](https://github.com/just-push-it/OxCAM/issues).
+[issue tracker](https://github.com/just-push-it/OxCAM/issues); Help > Report a Bug starts an issue
+with your version, system, machine and post filled in.
 
 ## Contributing
 
