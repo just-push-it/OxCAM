@@ -1338,7 +1338,9 @@ void adoptOutlineSides(Project& p) {
 }
 
 // Turning kept one Clearance, the air gap to each side, and a Z range with two heights; they are
-// rows of the Heights tab now (DL-0133), with their formulas, which read each other by name.
+// rows of the Heights tab now (DL-0133), with their formulas. Formulas that read them by name go on
+// reading the row, or the value they read where there is no row for it: a Z range that was not
+// limited, a clearance left at its default.
 // `zRanges`: the operations that had a Z range (earlierZBack, at open).
 void adoptTurningHeights(Project& p, std::vector<Uuid>* zRanges) {
     for (Setup& s : p.setups) {
@@ -1350,7 +1352,8 @@ void adoptTurningHeights(Project& p, std::vector<Uuid>* zRanges) {
                 zRanges->push_back(op.id);
             }
             const std::map<std::string, std::string> before = op.formulas;
-            std::map<std::string, std::string> names; // of the old parameters in formulas
+            const Json saved = op.parameters;
+            std::map<std::string, std::string> names; // what formulas read for the old parameters
             const bool changed = strategies::adoptTurningHeights(
                 op.type, op.parameters,
                 [&](const std::string& from, const std::string& to, double factor) {
@@ -1364,25 +1367,35 @@ void adoptTurningHeights(Project& p, std::vector<Uuid>* zRanges) {
                                               ? old->second
                                               : fmt::format("({}) * {:g}", old->second, factor);
                     }
-                    names.emplace("#" + from, factor == 1.0
-                                                  ? "#" + to
-                                                  : fmt::format("(#{} / {:g})", to, factor));
+                    names.emplace(from, factor == 1.0 ? "#" + to
+                                                      : fmt::format("(#{} / {:g})", to, factor));
                 });
-            if (!changed) {
-                continue;
+            std::vector<std::pair<std::string, double>> earlier{{"clearance", 1.0}};
+            if (op.type == "turn_rough" || op.type == "turn_finish") {
+                earlier.insert(earlier.end(), {{"z_front", 0.0}, {"z_back", 0.0}});
             }
-            for (auto& [key, text] : op.formulas) {
-                for (const auto& [from, to] : names) {
-                    for (std::size_t at = text.find(from); at != std::string::npos;
-                         at = text.find(from, at + 1)) {
-                        const std::size_t end = at + from.size();
-                        if (end < text.size() &&
-                            (std::isalnum(static_cast<unsigned char>(text[end])) ||
-                             text[end] == '_' || text[end] == '.')) {
-                            continue; // a longer name
-                        }
-                        text.replace(at, from.size(), to);
-                        at += to.size() - 1;
+            for (const auto& [name, usual] : earlier) {
+                // One of the project's own by that name, in a file that has the rows already.
+                const bool own = !changed && std::any_of(p.variables.begin(), p.variables.end(),
+                                                         [&key = name](const ProjectVariable& v) {
+                                                             return v.name == key;
+                                                         });
+                if (own || names.contains(name)) {
+                    continue;
+                }
+                const auto formula = before.find(name);
+                const Json value = saved.value(name, Json());
+                names.emplace(name,
+                              formula != before.end()
+                                  ? fmt::format("({})", formula->second)
+                                  : formulaLength(value.is_number() ? value.get<double>() : usual,
+                                                  p.displayUnit));
+            }
+            // More than once: a formula put in for a name may read another.
+            for (int pass = 0; pass < 3; ++pass) {
+                for (auto& [key, text] : op.formulas) {
+                    for (const auto& [from, to] : names) {
+                        text = replaceInFormula(text, from, to);
                     }
                 }
             }

@@ -5792,7 +5792,7 @@ std::optional<double> earlierZBack(const Document& doc, const Uuid& operationId,
                                    CancelToken& cancel) {
     const Setup* setup = nullptr;
     const Operation* op = doc.project().findOperation(operationId, &setup);
-    if (!op || !setup || op->formulas.contains("z_back_offset")) {
+    if (!op || !setup) {
         return std::nullopt;
     }
     try {

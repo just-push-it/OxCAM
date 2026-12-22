@@ -878,3 +878,67 @@ TEST_CASE("turning operations of earlier versions open as they were (#449)",
     const Operation& past = old.project().setups.front().operations[1];
     CHECK(past.parameters.at("z_back_offset").get<double>() == Approx(-kLength));
 }
+
+TEST_CASE("formulas of earlier turning operations keep what they read (#449)",
+          "[document][lathe][heights]") {
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "ranges_project.ocam");
+    // Saved as an earlier version did, and opened.
+    const auto opened = [&](const Json& parameters, std::map<std::string, std::string> formulas) {
+        ::ocam::test::edit(doc).modify("as saved before", [&](Project& p) {
+            Operation& op = p.setups.front().operations[1];
+            op.parameters = parameters;
+            op.formulas = std::move(formulas);
+        });
+        const std::filesystem::path file =
+            std::filesystem::temp_directory_path() / "ocam_turning_formulas_449.ocam";
+        doc.save(file);
+        Document old = Document::open(file);
+        std::filesystem::remove(file);
+        return old;
+    };
+    const auto value = [](const Document& d, const char* key) {
+        return d.project().setups.front().operations[1].parameters.at(key).get<double>();
+    };
+    // An edit that evaluates every formula again.
+    const auto touch = [](Document& d) {
+        ::ocam::test::edit(d).modify("touch", [](Project& p) {
+            p.setups.front().operations[1].parameters["retract"] = 0.75;
+        });
+    };
+    SECTION("a Z back of a formula past the part's end stops at the end") {
+        Document old =
+            opened(Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -500.0}},
+                   {{"z_back", "-250 * 2"}, {"stock_to_leave", "0.3 + (#z_back + 500) / 100"}});
+        for (int k = 0; k < 2; ++k) {
+            CHECK(value(old, "z_back_offset") == Approx(-kLength).margin(1e-3));
+            CHECK(value(old, "stock_to_leave") == Approx(0.3));
+            touch(old);
+        }
+    }
+    SECTION("a formula that reads a Z back past the end goes on reading it") {
+        Document old = opened(Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -500.0}},
+                              {{"stock_to_leave", "0.3 + (#z_back + 500) / 100"}});
+        for (int k = 0; k < 2; ++k) {
+            CHECK(value(old, "z_back_offset") == Approx(-kLength));
+            CHECK(value(old, "stock_to_leave") == Approx(0.3));
+            touch(old);
+        }
+    }
+    SECTION("a Z back within the part keeps its formula as it is") {
+        const Document old =
+            opened(Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -10.0}},
+                   {{"z_back", "-5 * 2"}});
+        CHECK(old.project().setups.front().operations[1].formulas.at("z_back_offset") == "-5 * 2");
+    }
+    SECTION("a Z range that was not limited and a clearance never set have a value") {
+        Document old = opened(
+            Json{
+                {"z_range", "whole"}, {"z_front", -1.0}, {"z_back", -3.0}, {"stock_to_leave", 0.3}},
+            {{"z_front", "0 - 1"}, {"stock_to_leave", "(#z_front - #z_back + #clearance) / 10"}});
+        touch(old);
+        const Operation& op = old.project().setups.front().operations[1];
+        CHECK(op.formulas.size() == 1);
+        CHECK(op.formulas.at("stock_to_leave") == "((0 - 1) - (-3) + 1) / 10");
+        CHECK(value(old, "stock_to_leave") == Approx(0.3));
+    }
+}

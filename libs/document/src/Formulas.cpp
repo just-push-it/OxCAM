@@ -18,6 +18,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -1689,6 +1690,26 @@ std::optional<double> projectVariableValue(std::string_view text, LengthUnit uni
     } catch (const Error&) {
         return std::nullopt;
     }
+}
+
+std::string replaceInFormula(std::string text, const std::string& name, const std::string& with) {
+    const std::string from = "#" + name;
+    for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at)) {
+        const std::size_t end = at + from.size();
+        if (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) ||
+                                  text[end] == '_' || text[end] == '.')) {
+            at = end; // a longer name
+            continue;
+        }
+        text.replace(at, from.size(), with);
+        at += with.size();
+    }
+    return text;
+}
+
+std::string formulaLength(double mm, LengthUnit unit) {
+    const double value = fromMm(mm, unit);
+    return value < 0.0 ? fmt::format("({:.10g})", value) : fmt::format("{:.10g}", value);
 }
 
 std::vector<FormulaVariable> projectVariables(const Project& project,

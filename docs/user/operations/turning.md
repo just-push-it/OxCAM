@@ -121,8 +121,9 @@ diameters. For inside work they are bores, and the offset of **Clearance** and *
 inwards, away from the wall.
 
 As a new operation has them, **Clearance** and **Feed** are 2 mm off the stock it starts from (1 mm
-each side), and the limits and Z rows limit nothing. Finishing feeds from 2 mm off the part. Inside,
-finishing and threading also keep their clearance from the part.
+each side), and the limits and Z rows limit nothing. **Face** has its **Clearance** 1 mm in front of
+the stock. Finishing feeds from 2 mm off the part. Inside, finishing and threading also keep their
+clearance from the part.
 
 Which rows an operation has:
 
@@ -157,7 +158,9 @@ the operation starts from:
 
 **Finish** has **Remaining stock** by default and the others **Whole stock**. **Rough** has
 **Remaining stock** while its **Z front** or **Z back** is limited and you have not chosen. While you
-have not set the reference of **Clearance** and **Feed**, it follows this choice.
+have not set the reference of **Clearance** and **Feed**, it follows this choice, except where it is
+**Part** by default: the **Feed** of **Finish**, and the **Clearance** of inside finishing and
+threading.
 
 ## Face
 

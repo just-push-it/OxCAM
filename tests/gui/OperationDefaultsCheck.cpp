@@ -5,12 +5,19 @@
 
 #include "MainWindow.hpp"
 #include "OperationDefaults.hpp"
+#include "PreferencesDialog.hpp"
 
 #include <ocam/strategies/Common.hpp>
 
+#include <QComboBox>
 #include <QCoreApplication>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QPixmap>
+#include <QScrollArea>
 #include <QSettings>
 #include <QStringList>
 #include <cstdio>
@@ -31,6 +38,55 @@ void expect(bool ok, const char* what) {
 void save(const char* type, const char* json) {
     QSettings().setValue(QStringLiteral("operationDefaults/") + QLatin1String(type),
                          QString::fromUtf8(json));
+}
+
+/// The editor of a row of the Operation Defaults page.
+template <class Editor> Editor* editorOf(QWidget& page, const QString& label) {
+    for (QFormLayout* form : page.findChildren<QFormLayout*>()) {
+        for (int row = 0; row < form->rowCount(); ++row) {
+            const QLayoutItem* name = form->itemAt(row, QFormLayout::LabelRole);
+            const QLayoutItem* field = form->itemAt(row, QFormLayout::FieldRole);
+            const auto* text = name ? qobject_cast<QLabel*>(name->widget()) : nullptr;
+            if (text && field && field->widget() && text->text() == label) {
+                return field->widget()->findChild<Editor*>();
+            }
+        }
+    }
+    return nullptr;
+}
+
+/// The Stock shown for new Rough operations follows their Z back, typed in (#449).
+void checkFollowing(const CommandRegistry& commands) {
+    PreferencesDialog dialog(commands);
+    dialog.showPage(PreferencesDialog::OperationDefaults);
+    dialog.showOperationType("turn_rough");
+    QScrollArea* area = nullptr;
+    for (QScrollArea* a : dialog.findChildren<QScrollArea*>()) {
+        if (a->widget() && editorOf<QComboBox>(*a->widget(), QStringLiteral("Stock"))) {
+            area = a;
+        }
+    }
+    expect(area, "Rough has a Stock default");
+    if (!area) {
+        return;
+    }
+    const auto stock = [&] {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        const auto* combo = editorOf<QComboBox>(*area->widget(), QStringLiteral("Stock"));
+        return combo ? combo->currentData().toString() : QString();
+    };
+    expect(stock() == QLatin1String("whole"), "whole while its Z rows limit nothing");
+    auto* back = editorOf<QDoubleSpinBox>(*area->widget(), QStringLiteral("Z back offset"));
+    expect(back, "Rough has a Z back offset default");
+    if (!back) {
+        return;
+    }
+    back->setValue(5.0);
+    expect(stock() == QLatin1String("remaining"), "remaining once the Z back is limited");
+    expect(editorOf<QDoubleSpinBox>(*area->widget(), QStringLiteral("Z back offset")) == back,
+           "the field typed in stays");
+    back->setValue(0.0);
+    expect(stock() == QLatin1String("whole"), "whole again without the limit");
 }
 
 bool has(const Json& values, std::string_view key) {
@@ -82,6 +138,7 @@ int checkOperationDefaults(const QString& screenshot) {
     // The window says it once, naming the types.
     MainWindow window;
     window.showDroppedBoundaryDefaults(dropped);
+    checkFollowing(window.commands());
     QCoreApplication::processEvents();
     auto* box = window.findChild<QMessageBox*>(QStringLiteral("droppedBoundaryDefaults"));
     expect(box && box->isVisible(), "the window says so");

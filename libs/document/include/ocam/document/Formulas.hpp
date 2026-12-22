@@ -194,6 +194,12 @@ bool isBuiltinVariable(std::string_view name);
 /// Nullopt for anything else.
 std::optional<double> projectVariableValue(std::string_view text, LengthUnit unit);
 
+/// `text` with `with` in place of each #name it reads.
+std::string replaceInFormula(std::string text, const std::string& name, const std::string& with);
+
+/// A length [mm] as a formula writes it in `unit`, in brackets where it is negative.
+std::string formulaLength(double mm, LengthUnit unit);
+
 /// The project's variables with their values in its display unit. One whose value cannot be read,
 /// or whose formula cannot be evaluated (DL-0126), has none (the formulas using it cannot be
 /// evaluated either).

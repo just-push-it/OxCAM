@@ -640,20 +640,38 @@ void PreferencesDialog::rebuildDefaultsPage() {
         const strategies::ParamDef* def;
         QWidget* label;
         QWidget* field;
+        QWidget* editor;
+        strategies::ParamDef shown; ///< With the built-in value the editor has.
+        std::function<QWidget*(const strategies::ParamDef&, const Json*)> edit;
     };
     auto rows = std::make_shared<std::vector<Row>>();
-    auto updateRows = [this, type, info, rows] {
+    connect(page, &QObject::destroyed, this, [rows] {}); // as long as the page
+    auto updateRows = [this, type, info, held = std::weak_ptr(rows)] {
+        const auto kept = held.lock();
+        if (!kept) {
+            return;
+        }
         const Json shown = defaultsFor(type);
-        for (const Row& r : *rows) {
+        for (Row& r : *kept) {
+            // A built-in value may follow another row (a turning height its Stock, that the Z
+            // rows). The row being edited has its own value now: its editor stays.
+            if (r.def->defaultFrom && !shown.contains(r.def->key)) {
+                strategies::ParamDef now = info->withDefaults(*r.def, shown);
+                if (now.defaultValue != r.shown.defaultValue ||
+                    now.defaultChoice != r.shown.defaultChoice) {
+                    QWidget* editor = r.edit(now, nullptr);
+                    delete r.field->layout()->replaceWidget(r.editor, editor);
+                    r.editor->deleteLater();
+                    r.editor = editor;
+                    r.shown = std::move(now);
+                }
+            }
             const bool applies = info->applies(*r.def, shown);
             r.label->setEnabled(applies);
             r.field->setEnabled(applies);
         }
     };
     const Json shown = defaultsFor(type);
-    // Built-in values may follow a choice (a turning height its Stock): shown again as they are.
-    const bool follow = std::any_of(info->params.begin(), info->params.end(),
-                                    [](const strategies::ParamDef& d) { return !!d.defaultFrom; });
     for (const strategies::ParamDef& def : info->params) {
         const std::string key = def.key;
         const bool set = defaultsFor(type).contains(key);
@@ -669,21 +687,22 @@ void PreferencesDialog::rebuildDefaultsPage() {
         reset->setEnabled(set);
         reset->setAutoRaise(true);
         const Json* current = shown.contains(key) ? &shown.at(key) : nullptr;
-        QWidget* editor = createParamEditor(
-            info->withDefaults(def, shown), current, displayUnit(),
-            [this, type, key, label, reset, updateRows,
-             again = follow && def.kind == strategies::ParamKind::Choice](const Json& value) {
-                defaultsFor(type)[key] = value;
-                setBold(label, true);
-                reset->setEnabled(true);
-                updateRows();
-                markTypes();
-                if (again) {
-                    QMetaObject::invokeMethod(
-                        this, [this] { rebuildDefaultsPage(); }, Qt::QueuedConnection);
-                }
-            });
-        editor->setToolTip(QString()); // the label explains it
+        const auto edit = [this, type, key, label, reset,
+                           updateRows](const strategies::ParamDef& with, const Json* value) {
+            QWidget* made =
+                createParamEditor(with, value, displayUnit(),
+                                  [this, type, key, label, reset, updateRows](const Json& changed) {
+                                      defaultsFor(type)[key] = changed;
+                                      setBold(label, true);
+                                      reset->setEnabled(true);
+                                      updateRows();
+                                      markTypes();
+                                  });
+            made->setToolTip(QString()); // the label explains it
+            return made;
+        };
+        const strategies::ParamDef with = info->withDefaults(def, shown);
+        QWidget* editor = edit(with, current);
         row->addWidget(editor, 1);
         row->addWidget(reset);
         connect(reset, &QToolButton::clicked, this, [this, type, key] {
@@ -693,7 +712,7 @@ void PreferencesDialog::rebuildDefaultsPage() {
             QTimer::singleShot(0, this, [this] { rebuildDefaultsPage(); });
         });
         form->addRow(label, field);
-        rows->push_back({&def, label, field});
+        rows->push_back({&def, label, field, editor, with, edit});
     }
     updateRows();
     const int scroll = defaultsPage_->widget() ? defaultsPage_->verticalScrollBar()->value() : 0;

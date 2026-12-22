@@ -45,8 +45,21 @@ earlier operations left (`left`) and which one the operation starts from (`stock
 
 **Rapids stay out of the stock.** A clearance or feed that is not the operation's own default is
 compared with the stock that is really there (`left`). One inside it is moved 1 mm out of it, with a
-warning naming both diameters. The operation's own default is off the stock by construction, and is
-not compared, so its toolpath and its key do not depend on operations it does not read.
+warning naming both diameters. The operation's own default is off the stock by construction and is
+not compared, except in front of the part.
+
+**A bar in front of the part.** The part's front was taken for the stock's front. With the bar standing
+further out, not faced yet, rapids went through it, in 0.5.3 too. Finishing, roughing, threading and
+inside grooves now look at what is left there, so their toolpaths depend on the operations before them:
+
+- Finishing starts feeding in front of the bar when what is left of it is in the way, with a
+  warning naming the Feed that moved.
+- Roughing's profile pass feeds through what its passes along Z left standing in front.
+- Roughing across Z goes back in front of the part before its profile pass; it went there straight
+  from its last pass, through the shoulders between.
+- Inside work goes into the bore and out of it along Z, from in front of the bar.
+- Threading warns when stock stands where its run-up starts, as it does for the part. The run-up is
+  the user's, and it is not moved.
 
 **Limits.** An unset limit (its default reference with offset 0) is absent, and the code path is the
 one from before.
@@ -64,7 +77,10 @@ one from before.
 **Earlier files.** `clearance` c becomes a clearance and a feed offset of 2c (c along Z), with its
 formulas. A limited `z_range` becomes two values. Its passes used to stop at the part's back end
 whatever the Z back said, so on opening a Z back further than that is set to where they stopped. The
-part is needed for that, which is why it happens in `Document::open`.
+part is needed for that, which is why it happens in `Document::open`. A Z back with a formula f that is
+past the end becomes `max(f, #part_min_z)`, less Past back end. Other formulas that read the old Z back,
+the Z rows of a range that was not limited, or a clearance left at its default get the value (or
+formula) they read, since no row holds it any more.
 
 ## Sources
 
@@ -80,8 +96,10 @@ None.
   a bore; roughing and finishing between diameters, outside and inside, cut to the limit and not
   past it; facing between two Z; a clearance off the part with the bar still standing. Each
   toolpath is cut into the stock that is there and no rapid goes through it.
+- The same tag: with the bar 6 mm in front of the part, finishing, roughing and grooving, outside
+  and in a bore, cut into the stock with no rapid through it.
 - `[document][lathe][heights]`: an operation saved with a Clearance, a Z range and formulas opens
-  with the same moves.
+  with the same moves, and its formulas keep their values through the next edit.
 - Before and after, all operations of the lathe fixture projects as the version before saved them:
   every toolpath but grooving's is the same, move for move.
 - GUI `gui.turning_heights`, `gui.turning_heights_face`: the rows are on the Heights tab, Stock on

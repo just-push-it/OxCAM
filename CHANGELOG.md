@@ -13,11 +13,17 @@ the GitHub release takes its notes from it, so every release needs its section b
   earlier operations left, or as a value. **Outer limit** and **Inner limit** set the largest and
   smallest diameter an operation cuts, for example rough only down to the stock's OD less 0.25.
   **Clearance** moved here from the Settings tab and now reads on the diameter, and **Z range** became
-  the **Z front** and **Z back** rows. Your projects open with the values they had
+  the **Z front** and **Z back** rows. Your projects open with the values they had. A **Z back** past
+  the part's end opens at the end, where the passes stopped
 - **Choose whole or remaining stock** (#449) with **Stock** on a turning operation's Settings tab.
   **Grooving starts from the whole stock again**, so on a part that is already turned it feeds in from
   the bar's diameter. Set **Stock** to **Remaining stock** to start each plunge just off the turned
   diameter, as 0.5 did
+- **Turning no longer rapids through a bar that stands in front of the part** (#449). With the bar 2 mm
+  or more proud and not faced first, **Finish** came down into it at rapid, and **Rough**, inside
+  **Groove** and inside **Thread** crossed it on their way in or out. They now start in front of it
+  and feed through what is left. **Thread** warns when stock stands where its run-up starts. **Rough**
+  with passes across Z also crossed the part's shoulders at rapid before its profile pass
 
 ### Installing
 
