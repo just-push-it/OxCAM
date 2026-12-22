@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # A part and a stock that have no mesh yet are drawn solid, not as lines (#517): the viewer has to
-# mesh them itself, with the mesher OpenCASCADE registers. As lines they cover about 2% of the
-# picture, solid far more. Run on a project that has not been simulated.
+# mesh them itself, with the mesher OpenCASCADE registers. As lines they cover 2% of the picture (13%
+# in the GUI, with its toolpaths and view cube), solid over 40%. PROJECT has not been simulated.
 #   cmake -DLAUNCHER=<oxcam-capped-run> -DCLI=<oxcam-cli> -DPNG_CHECK=<oxcam-png-check>
 #         -DPROJECT=<project.ocam> -DWORK_DIR=<dir> [-DGUI_TEST=<oxcam-gui-test>]
 #         [-DREQUIRED=ON] -P RenderSolid.cmake
@@ -23,7 +23,7 @@ function(expect_solid file what)
         message(FATAL_ERROR "${file} does not read as a PNG: ${output}${errors}")
     endif()
     set(drawn "${CMAKE_MATCH_1}")
-    if(drawn LESS 10)
+    if(drawn LESS 30)
         message(FATAL_ERROR "${what} is drawn as lines, not solid: it covers ${drawn}% of ${file}")
     endif()
     message(STATUS "${what} covers ${drawn}% of the picture")
