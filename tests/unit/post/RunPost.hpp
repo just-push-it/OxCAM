@@ -71,10 +71,11 @@ export default class extends FanucMill {
                             "test-mill.js", cancel);
 }
 
-/// The mill post with 4 decimals for lengths and 2 for feeds (back-plots within 1e-4 mm).
+/// The mill post with 5 decimals for lengths and 2 for feeds (back-plots within 1e-4 mm: an arc's
+/// centre, its start plus I and J each rounded, is within 1.5e-5 mm; with 4 decimals 1.4e-4).
 inline const PostScript& fineMill() {
     static const PostScript post =
-        millWith("this.decimals = { ...this.decimals, linear: 4, feed: 2 };");
+        millWith("this.decimals = { ...this.decimals, linear: 5, feed: 2 };");
     return post;
 }
 

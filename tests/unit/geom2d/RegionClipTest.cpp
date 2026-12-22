@@ -188,3 +188,74 @@ TEST_CASE("offset nests a ring by its loops' orientation (#370)", "[geom2d][clip
     CHECK(totalArea(grown) > before);
     CHECK(totalArea(grown) < before + 50.0);
 }
+
+TEST_CASE("simplify drops the vertices within epsilon of their neighbours' line",
+          "[geom2d][clip]") {
+    // A 10 mm square with a hole, every side cut into 100 pieces that wobble by 1 micron.
+    const auto wobbly = [](double x0, double y0, double size, bool hole) {
+        std::vector<Vec2> pts;
+        const Vec2 corners[] = {{x0, y0}, {x0 + size, y0}, {x0 + size, y0 + size}, {x0, y0 + size}};
+        for (int side = 0; side < 4; ++side) {
+            const Vec2 a = corners[side];
+            const Vec2 b = corners[(side + 1) % 4];
+            const Vec2 normal = Vec2(b.y() - a.y(), a.x() - b.x()).normalized();
+            for (int i = 0; i < 100; ++i) {
+                pts.push_back(a + (b - a) * (i / 100.0) + normal * (i % 2 == 0 ? 0.0 : 0.001));
+            }
+        }
+        if (hole) {
+            std::reverse(pts.begin(), pts.end());
+        }
+        return Polyline::fromPoints(pts, true);
+    };
+    const Regions regions{Region{wobbly(0, 0, 10, false), {wobbly(4, 4, 2, true)}}};
+    const Regions simple = simplify(regions, 0.01);
+    REQUIRE(simple.size() == 1);
+    REQUIRE(simple[0].holes.size() == 1);
+    CHECK(simple[0].outer.vertices().size() == 4);
+    CHECK(simple[0].holes[0].vertices().size() == 4);
+    CHECK_THAT(totalArea(simple), WithinAbs(100.0 - 4.0, 0.05));
+
+    // Vertices farther from the line than epsilon stay.
+    const Regions kept = simplify(regions, 0.0001);
+    CHECK(kept[0].outer.vertices().size() > 300);
+}
+
+TEST_CASE("pocket loops shrunk from the first loop thinned stay where shrinking at once puts them",
+          "[geom2d][clip]") {
+    // How a pocket builds its loops (#491): the first is the area shrunk by a stepover and thinned
+    // to half the tolerance, each other the first shrunk by k - 1 stepovers. Thinning each loop
+    // from the one before instead moved the loops up to 0.1 mm off over 96 loops here, a little
+    // more every loop, the thinned chords' sag on the round islands adding up.
+    const double tol = 0.01;
+    const double stepover = 0.25;
+    const ClipOptions clip{tol};
+    Region pocket{Polyline::rectangle({0, 0}, {60, 40}), {}};
+    Polyline island = Polyline::circle({18, 20}, 7);
+    island.reverse();
+    pocket.holes.push_back(island);
+    Polyline small = Polyline::circle({44, 14}, 3);
+    small.reverse();
+    pocket.holes.push_back(small);
+    const Regions start = offset(Regions{pocket}, -3.0, clip); // a 6 mm tool's centres
+    const Regions first = simplify(offset(start, -stepover, clip), 0.5 * tol, clip);
+
+    int levels = 0;
+    for (int k = 1;; ++k) {
+        const Regions level = k == 1 ? first : offset(first, -(k - 1) * stepover, clip);
+        const Regions atOnce = offset(start, -k * stepover, clip);
+        if (level.empty() && atOnce.empty()) {
+            break;
+        }
+        INFO("loop " << k);
+        // Within the tolerance of each other both ways, so each loop is a stepover from the next
+        // give or take twice the tolerance, and no band between them is wider than that.
+        CHECK(totalArea(subtract(level, offset(atOnce, tol, clip), clip)) < 1e-5);
+        CHECK(totalArea(subtract(offset(atOnce, -tol, clip), level, clip)) < 1e-5);
+        // And all of the area shrunk at once within the tolerance of the loop: a thin tip of it
+        // the loop lacks shows here and not above, where shrinking by the tolerance takes it off.
+        CHECK(totalArea(subtract(atOnce, offset(level, tol, clip), clip)) < 1e-5);
+        ++levels;
+    }
+    CHECK(levels > 35);
+}

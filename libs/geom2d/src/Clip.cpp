@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
+#include <vector>
 
 namespace ocam::geom2d {
 namespace {
@@ -200,6 +202,98 @@ Regions offset(const Regions& regions, double delta, const ClipOptions& options)
     // Rebuild nesting (and merge anything that grew together).
     c2::PolyTreeD tree;
     c2::BooleanOp(c2::ClipType::Union, c2::FillRule::NonZero, inflated, {}, tree, kDecimals);
+    return toRegions(tree);
+}
+
+std::vector<Vec2> thinLoop(const std::vector<Vec2>& loop, double eps) {
+    if (loop.size() < 4) {
+        return loop;
+    }
+    std::vector<Vec2> pts = loop;
+    pts.push_back(loop.front());
+    std::vector<char> keep(pts.size(), 0);
+    keep.front() = keep.back() = 1;
+    // The point farthest from the first splits the loop in two runs: a run whose ends are the
+    // same point has no line to measure from.
+    std::size_t far = 1;
+    for (std::size_t i = 1; i + 1 < pts.size(); ++i) {
+        if ((pts[i] - pts[0]).squaredNorm() > (pts[far] - pts[0]).squaredNorm()) {
+            far = i;
+        }
+    }
+    keep[far] = 1;
+    std::vector<std::pair<std::size_t, std::size_t>> runs{{0, far}, {far, pts.size() - 1}};
+    while (!runs.empty()) {
+        const auto [a, c] = runs.back();
+        runs.pop_back();
+        if (c <= a + 1) {
+            continue;
+        }
+        // Distance to the segment, not the line through it: a spur's tip beyond the segment's
+        // end can lie near the line and far from the loop that is left.
+        const Vec2 d = pts[c] - pts[a];
+        const double len2 = d.squaredNorm();
+        double worst = 0.0;
+        std::size_t at = a;
+        for (std::size_t i = a + 1; i < c; ++i) {
+            const Vec2 v = pts[i] - pts[a];
+            const double t = len2 > 1e-24 ? std::clamp(v.dot(d) / len2, 0.0, 1.0) : 0.0;
+            const double dist = (v - t * d).norm();
+            if (dist > worst) {
+                worst = dist;
+                at = i;
+            }
+        }
+        if (worst > eps) {
+            keep[at] = 1;
+            runs.emplace_back(a, at);
+            runs.emplace_back(at, c);
+        }
+    }
+    std::vector<Vec2> out;
+    for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
+        if (keep[i]) {
+            out.push_back(pts[i]);
+        }
+    }
+    return out;
+}
+
+// Not Clipper2's SimplifyPaths: it drops a vertex near the line through its neighbours as they
+// are at that moment, so a run of drops along a gentle curve can cut the corner by several
+// epsilons, and a pocket's loops, each thinned from the one before, drifted (#491).
+Regions simplify(const Regions& regions, double epsilon, const ClipOptions& options) {
+    c2::PathsD simple;
+    for (const c2::PathD& path : toPaths(regions, options.chordTolerance)) {
+        std::vector<Vec2> loop;
+        loop.reserve(path.size());
+        for (const c2::PointD& p : path) {
+            loop.emplace_back(p.x, p.y);
+        }
+        // thinLoop keeps the first point: start at one it would keep anyway, the farthest from
+        // the middle of the loop's box.
+        if (!loop.empty()) {
+            Vec2 lo = loop.front();
+            Vec2 hi = loop.front();
+            for (const Vec2& p : loop) {
+                lo = lo.cwiseMin(p);
+                hi = hi.cwiseMax(p);
+            }
+            const Vec2 mid = 0.5 * (lo + hi);
+            const auto far =
+                std::max_element(loop.begin(), loop.end(), [&](const Vec2& a, const Vec2& b) {
+                    return (a - mid).squaredNorm() < (b - mid).squaredNorm();
+                });
+            std::rotate(loop.begin(), far, loop.end());
+        }
+        c2::PathD thin;
+        for (const Vec2& p : thinLoop(loop, epsilon)) {
+            thin.emplace_back(p.x(), p.y());
+        }
+        simple.push_back(std::move(thin));
+    }
+    c2::PolyTreeD tree;
+    c2::BooleanOp(c2::ClipType::Union, c2::FillRule::NonZero, simple, {}, tree, kDecimals);
     return toRegions(tree);
 }
 

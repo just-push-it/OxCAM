@@ -17,8 +17,24 @@ islands, leaving no reachable material.
 
 - **Allowed centre area:** A = pocket ⊖ disk(R + stock to leave), computed with Clipper2 round
   offsets.
-- **Loop levels:** level k is A ⊖ disk(k·w) for stepover w, computed from A directly so errors do
-  not accumulate.
+- **Loop levels:** level k is A ⊖ disk(k·w) for stepover w. Level 1 is A ⊖ disk(w) thinned
+  (below), T; level k ≥ 2 is T ⊖ disk((k−1)·w), each shrunk from T in one go.
+- **Why from T, not A:** until #491 every level was shrunk from A. On the ragged outline the drop
+  cutter traces for a 3D flat that took Clipper minutes (about 90 s for the flat areas of the
+  pocket test): each of the outline's small notches puts a round corner on every level. Shrunk by
+  one stepover the notches narrower than two stepovers are gone, and thinning T removes the
+  vertices of the corners left; shrinking T far is quick. The pocket test's flat areas take
+  about 20 s, against about two minutes in 0.5.0.
+- **Thinning:** T's loops are thinned by Douglas-Peucker to ε = tol/2 (tol: the chord
+  tolerance; `geom2d::thinLoop`, DL-0128): every vertex dropped is within ε of the loop left.
+- **Tolerance:** T is within ε of A ⊖ disk(w) both ways, so level k is within ε of A ⊖ disk(k·w)
+  (erosion keeps the bound: A ⊖ disk(w + ε) ⊆ T, so A ⊖ disk(k·w + ε) ⊆ T ⊖ disk((k−1)·w);
+  the other way only notches narrower than 2ε close), plus Clipper's arc tolerance. The error
+  does not grow with k, and loops are a stepover apart within 2·tol. Shrinking each level from
+  the one before, thinned, was tried first: the thinned chords' sag carried on and grew,
+  0.1 mm off after 96 levels around round islands, while the spacing stayed right.
+- **Coverage:** the walls are level 0, A itself, unthinned. With the spacing above the coverage
+  argument below holds with w + 2·tol in place of w, and the residual clean-up takes what is left.
 - **Containment tree:** each level-k region's parent is the level k−1 region that contains its
   interior point.
 - **Order:** post-order, so a node's inside (its children) is cut before its own loops. Each loop
@@ -90,6 +106,9 @@ entry types:
 
 The test runs 300 regions per CI run; 10,000 regions were run for phase 3 acceptance. Also:
 
+- `RegionClipTest.cpp`, "pocket loops shrunk from the first loop thinned stay where shrinking at
+  once puts them": over the 39 levels of a 0.25 mm stepover around two round islands, each level
+  is within the tolerance (0.01 mm) of A ⊖ disk(k·w), both ways;
 - `StrategiesTest.cpp`: islands, entries, direction, cancellation;
 - golden file `tests/golden/pocket_rect_island.json`.
 

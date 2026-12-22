@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ModelImpl.hpp"
+#include "StepRead.hpp"
 #include "ocam/cad/occt/ShapeAccess.hpp"
 
 #include <ocam/foundation/Error.hpp>
@@ -27,6 +28,8 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ocam::cad {
@@ -84,11 +87,8 @@ Model transferRoots(STEPControl_Reader& reader, std::string_view sourceName, Can
 Model Model::importStepData(std::string_view stepText, std::string_view sourceName,
                             CancelToken& cancel, ProgressSink& progress) {
     progress.report(0.0, "Reading STEP data");
-    std::istringstream stream{std::string(stepText)};
     STEPControl_Reader reader;
-    if (reader.ReadStream(std::string(sourceName).c_str(), stream) != IFSelect_RetDone) {
-        throw Error(ErrorCode::Parse, "not readable STEP data: " + std::string(sourceName));
-    }
+    readStepText(reader, stepText, sourceName, cancel);
     return transferRoots(reader, sourceName, cancel, progress);
 }
 
@@ -101,9 +101,7 @@ Model Model::importStep(const std::filesystem::path& path, CancelToken& cancel,
 
     progress.report(0.0, "Reading STEP file");
     STEPControl_Reader reader;
-    if (reader.ReadFile(utf8Path(path).c_str()) != IFSelect_RetDone) {
-        throw Error(ErrorCode::Parse, "not a readable STEP file: " + utf8Path(path));
-    }
+    readStepFile(reader, path, nullptr, cancel);
     cancel.throwIfCancelled();
 
     reader.SetSystemLengthUnit(1.0); // millimetres

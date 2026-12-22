@@ -20,6 +20,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   above the stock, so no rapid into an uncut step. A Top height you set is used as set. Bores
   in existing projects keep their heights as saved and cut as before: set their **Feed (R
   plane)** to **Top height** to get the new behaviour
+- **3D flat (Flat areas) takes seconds where it took minutes on a ragged floor** (#491). On the
+  performance suite's pocket test it took over two minutes; it now takes about 20 s. The
+  loops were each moved in from the flat's ragged outline. Now the first loop in from the wall
+  is smoothed once and the others are moved in from it. 2D pocket and the rotary flats plan
+  their loops the same way. On the pocket test the passes stay within 0.05 mm of 0.5.0's, in
+  fewer, longer moves; where a loop starts, and the link into it, can move along it (1.3 mm
+  there)
 - **2D contour takes the wall you pick** (#478). Pick vertical wall faces and the contour follows
   their foot, as if you had picked the edges there: pocket walls from inside, outside walls from
   outside. A wall used to be refused. A face that is neither flat nor a wall, such as a fillet, is
@@ -80,6 +87,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **`oxcam-cli backplot` reads past macro lines** (#488): `#` variables, bracketed expressions
   and IF, WHILE, GOTO, DO and END. The moves around them are drawn, and a warning says how many
   lines were skipped
+- **A damaged STEP file is refused instead of crashing OxCAM** (#506). An edge ending on a plain
+  `VERTEX` (with no point) or another kind of entity, a vertex without an x, y, z point, an
+  entity that refers back to itself, or a reference OpenCASCADE could not read (a syntax error, an
+  unknown entity) made the import crash, of a part or of a machine's parts; it now stops with a
+  message naming the entity
+- **`oxcam-cli backplot` refuses a word that is only a sign** (#502). `X+` with no number gave
+  "invalid number ''" (or stopped the program in builds with checks on) and `X-` "invalid number
+  '-'"; both now say the word has no value
 
 ### UX Improvements
 
