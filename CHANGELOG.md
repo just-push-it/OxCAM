@@ -4,7 +4,7 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
-## Unreleased
+## 0.5.3
 
 ### Fixes
 
