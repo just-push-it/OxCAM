@@ -21,6 +21,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **For generators**: `wcs.from` says what the work zero is set from, and `picture()` takes
   `style: "print"` for a white background (#455)
 
+## 0.5.3
+
+### Fixes
+
+- **Parts are solid again on Linux** (#517). In the Linux downloads of 0.5.0 to 0.5.2 a part, its
+  stock and its workholding were see-through lines until the project was simulated, in the 3D view
+  and in `oxcam-cli render`. The macOS download gets the same fix
+
 ## 0.5.2
 
 ### Toolpath Changes
