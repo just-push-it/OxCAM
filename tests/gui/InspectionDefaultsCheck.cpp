@@ -21,8 +21,11 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QTableWidget>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -121,6 +124,28 @@ int checkInspectionDefaults(MainWindow& window, const QString& screenshots) {
         dialog.accept();
     }
     expect(kept(), "OK in millimetres leaves the values set in inches as they were");
+    // A tolerance too small to show in inches: back in millimetres it shows as it is kept.
+    setInspectionDefaults(
+        {{T::Diameter, {.plus = 0.0001}},
+         {T::Distance, {.form = F::Deviations, .upper = 0.0002, .lower = -0.0001}}});
+    {
+        PreferencesDialog dialog(window.commands());
+        auto* unit = dialog.findChild<QComboBox*>(QStringLiteral("preferencesUnit"));
+        const auto shows = [&](const char* name, double value) {
+            const auto* box = dialog.findChild<UnitSpinBox*>(pref(name));
+            return box && std::abs(box->value() - value) < 1e-9;
+        };
+        const auto inMillimetres = [&] {
+            return shows("diameter_plus", 0.0001) && shows("distance_upper", 0.0002) &&
+                   shows("distance_lower", -0.0001);
+        };
+        expect(unit && inMillimetres(), "small tolerances show in millimetres");
+        if (unit) {
+            unit->setCurrentIndex(1);
+            unit->setCurrentIndex(0);
+        }
+        expect(inMillimetres(), "and still do after a look at them in inches");
+    }
     ToleranceDefaults defaults;
     defaults[T::Diameter] = {.plus = 0.05};
     defaults[T::Distance] = {.form = F::Deviations, .upper = 0.1, .lower = -0.2};
@@ -205,7 +230,42 @@ int checkInspectionDefaults(MainWindow& window, const QString& screenshots) {
         expect(test::grabWithView(window, *probe.view()).save(named(QStringLiteral("_plan"))),
                "saved the plan");
     }
-    QSettings().remove(QStringLiteral("inspectionTolerances"));
+
+    // Saved right after it was added and opened again in the same window: no longer new. Last:
+    // the document the lines above look at is gone.
+    add();
+    const document::Characteristic added = plan.back();
+    QTemporaryDir dir;
+    const QString file = dir.filePath(QStringLiteral("inspection_defaults.ocam"));
+    probe.saveAs(std::filesystem::path(file.toStdU16String()));
+    bool opened = false;
+    {
+        QEventLoop loop;
+        QObject::connect(&window, &MainWindow::loadFinished, &loop, [&](bool ok) {
+            opened = ok;
+            loop.quit();
+        });
+        QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+        window.openFile(file);
+        loop.exec();
+    }
+    settle();
+    expect(opened, "the project saved opens again");
+    probe.tree()->select(Selection(Selection::Kind::Inspection, Uuid()));
+    settle();
+    const auto reopened = [&] {
+        return probe.document()->project().inspection.characteristics.back();
+    };
+    expect(reopened() == added, "with the measurement as it was added");
+    if (auto* table = panel->findChild<QTableWidget*>(QStringLiteral("inspectionPlanTable"));
+        table && !panel->findChild<QComboBox*>(QStringLiteral("inspectionType"))) {
+        table->setCurrentCell(table->rowCount() - 1, 0);
+        settle();
+    }
+    setType(T::Radius);
+    expect(reopened().type == T::Radius && same(reopened().tolerance, added.tolerance),
+           "a type change there leaves its tolerance alone");
+    probe.newDocument(); // gives the file's lock back before its folder goes
     return failed;
 }
 

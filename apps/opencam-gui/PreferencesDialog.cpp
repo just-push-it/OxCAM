@@ -133,6 +133,7 @@ QWidget* PreferencesDialog::buildGeneral() {
     auto* page = new QWidget;
     auto* form = new QFormLayout(page);
     unit_ = new QComboBox;
+    unit_->setObjectName(QStringLiteral("preferencesUnit"));
     unit_->addItem(tr("Millimetres"));
     unit_->addItem(tr("Inches"));
     unit_->setCurrentIndex(preferredUnit() == LengthUnit::Inch ? 1 : 0);
@@ -803,11 +804,7 @@ QWidget* PreferencesDialog::buildInspectionTolerances() {
                 box->setDecimals(4);
                 box->setRange(negative ? -1e5 : 0.0, 1e5);
             } else {
-                auto* length = new LengthSpinBox(0.0, displayUnit(), negative ? -1e7 : 0.0, 1e7);
-                // The same length in the other unit; what is kept does not change.
-                connect(unit_, &QComboBox::currentIndexChanged, length,
-                        [this, length] { length->setUnit(displayUnit()); });
-                box = length;
+                box = new LengthSpinBox(0.0, displayUnit(), negative ? -1e7 : 0.0, 1e7);
             }
             box->setObjectName(name + key);
             box->setAccessibleName(label);
@@ -844,6 +841,15 @@ QWidget* PreferencesDialog::buildInspectionTolerances() {
                 w->setVisible(!symmetric);
             }
         };
+        // In the other unit, from the lengths kept: a field rounds what it shows.
+        connect(unit_, &QComboBox::currentIndexChanged, form, [this, plus, upper, lower, show] {
+            for (UnitSpinBox* box : {plus, upper, lower}) {
+                if (auto* length = qobject_cast<LengthSpinBox*>(box)) {
+                    length->setUnit(displayUnit());
+                }
+            }
+            show();
+        });
         const auto onEdit = [&](UnitSpinBox* box,
                                 std::function<void(CharacteristicTolerance&, double)> set) {
             connect(box, &QDoubleSpinBox::valueChanged, this, [this, type, box, set, show] {

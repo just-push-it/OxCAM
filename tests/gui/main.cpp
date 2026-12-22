@@ -263,9 +263,9 @@
 //   --inspection-test               with --smoke-test of hole_plate.step: an inspection plan,
 //                                   a part recorded, undo, the PDF and CSV (InspectionCheck.cpp);
 //                                   with --screenshot-window, pictures of the steps
-//   --inspection-defaults-test      with --smoke-test of hole_plate.step: a new measurement's
-//                                   tolerance, the default for its type in Preferences (#436);
-//                                   with --screenshot-window, pictures of both
+//   --inspection-defaults-test      with --smoke-test of hole_plate.step and --settings-dir: a new
+//                                   measurement's tolerance, the default for its type in
+//                                   Preferences (#436); with --screenshot-window, pictures
 //   --inspection-pick-test          with --smoke-test of hole_plate.step: one Pick takes a
 //                                   measurement's features click by click, Esc stops it, and
 //                                   the measurement shown is drawn as a dimension (#438)
@@ -8025,9 +8025,10 @@ int main(int argc, char** argv) {
     parser.addOption(inspectionTestOption);
     const QCommandLineOption inspectionDefaultsTestOption(
         QStringLiteral("inspection-defaults-test"),
-        QStringLiteral("With --smoke-test of hole_plate.step: a new measurement's tolerance, "
-                       "the default for its type in Preferences (#436); with "
-                       "--screenshot-window, pictures of both."));
+        QStringLiteral(
+            "With --smoke-test of hole_plate.step and --settings-dir: a new "
+            "measurement's tolerance, the default for its type in Preferences (#436); with "
+            "--screenshot-window, pictures of both."));
     parser.addOption(inspectionDefaultsTestOption);
     const QCommandLineOption inspectionPickTestOption(
         QStringLiteral("inspection-pick-test"),
@@ -8641,6 +8642,11 @@ int main(int argc, char** argv) {
                          parser.value(simLook).toUtf8().constData());
             return 2;
         }
+    }
+    // It sets and removes the inspection tolerances: never in the user's own settings.
+    if (parser.isSet(inspectionDefaultsTestOption) && !parser.isSet(settingsDir)) {
+        std::fprintf(stderr, "--inspection-defaults-test needs --settings-dir\n");
+        return 2;
     }
     // It sets and removes the setup sheet library folder: never in the user's own settings.
     if (parser.isSet(setupSheetTestOption) && !parser.isSet(settingsDir)) {

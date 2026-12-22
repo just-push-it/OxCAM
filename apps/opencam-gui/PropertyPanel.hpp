@@ -54,7 +54,10 @@ class PropertyPanel : public QScrollArea {
 public:
     explicit PropertyPanel(QWidget* parent = nullptr);
 
-    void setDocument(document::Document* doc) { doc_ = doc; }
+    void setDocument(document::Document* doc) {
+        doc_ = doc;
+        newCharacteristic_.reset(); // a project opened has none just added
+    }
 
     /// Supplies the faces and edges currently selected in the 3D view, as references.
     using PickedShapesFn = std::function<std::vector<document::ShapeRef>()>;
