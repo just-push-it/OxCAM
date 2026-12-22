@@ -4,6 +4,8 @@
 find_package(Qt6 REQUIRED COMPONENTS Network Widgets)
 # The background in-process stock runs below generation, in a TBB arena of low priority (#240).
 find_package(TBB CONFIG REQUIRED)
+# The signature on a release's hashes (ReleaseSignature.cpp).
+find_package(unofficial-sodium CONFIG REQUIRED)
 
 # The application's code, as a library: oxcam-gui is main.cpp on top of it, and the GUI checks
 # (tests/gui, oxcam-gui-test) drive the same code. Test code never goes in here.
@@ -16,6 +18,8 @@ add_library(oxcam_gui_lib STATIC
     AppStartup.hpp
     AppStyle.cpp
     AppStyle.hpp
+    AppUpdate.cpp
+    AppUpdate.hpp
     BugReportDialog.cpp
     BugReportDialog.hpp
     BuildInfo.hpp
@@ -95,6 +99,8 @@ add_library(oxcam_gui_lib STATIC
     PropertyPanelProject.cpp
     PropertyPanelSetup.cpp
     PropertyPanelTurret.cpp
+    ReleaseSignature.cpp
+    ReleaseSignature.hpp
     SetupPlacementPanel.cpp
     SetupPlacementPanel.hpp
     SetupSheetExport.cpp
@@ -136,6 +142,8 @@ add_library(oxcam_gui_lib STATIC
     Units.hpp
     UpdateCheck.cpp
     UpdateCheck.hpp
+    UpdateSystem.cpp
+    UpdateSystem.hpp
     ViewColors.cpp
     ViewColors.hpp
     WheelGuard.cpp
@@ -159,7 +167,12 @@ target_link_libraries(oxcam_gui_lib PUBLIC
     Qt6::Widgets
     TBB::tbb
     ${OCAM_OCCT_MODELING_LIBS}
-    TKService TKV3d TKOpenGl)
+    TKService TKV3d TKOpenGl
+    PRIVATE unofficial-sodium::sodium)
+if(WIN32)
+    # The publisher's signature on an installer (UpdateSystem.cpp).
+    target_link_libraries(oxcam_gui_lib PRIVATE wintrust crypt32)
+endif()
 set_target_properties(oxcam_gui_lib PROPERTIES AUTOMOC ON)
 ocam_set_warnings(oxcam_gui_lib)
 ocam_enable_sanitizers(oxcam_gui_lib)

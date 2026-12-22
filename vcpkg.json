@@ -29,6 +29,7 @@
     "gui": {
       "description": "Qt 6 desktop application",
       "dependencies": [
+        "libsodium",
         {
           "name": "qtbase",
           "default-features": false,

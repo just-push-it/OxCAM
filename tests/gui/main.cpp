@@ -333,6 +333,10 @@
 //   --library-holder-test <dir>     with --smoke-test of the sample project: a project tool takes
 //                                   a holder from a tool library, "From library…" (#257)
 //                                   (LibraryHolderCheck)
+//   --app-update-test <dir>         with --smoke-test of the sample project: updating from the app
+//                                   (#384), with releases made and signed in <dir>
+//   --app-update-real <dir>         with --smoke-test: install the signed installer in <dir>, on a
+//                                   GitHub runner (AppUpdateCheck)
 //   --copy-holders-test <dir>       with --smoke-test of the sample project: Copy to Project on a
 //                                   library's Holders tab (#257), and its search (#320)
 //                                   (CopyHoldersCheck)
@@ -472,6 +476,7 @@
 
 #include "AgentAttachCheck.hpp"
 #include "AppStartup.hpp"
+#include "AppUpdateCheck.hpp"
 #include "Appearance.hpp"
 #include "ComboLists.hpp"
 #include "CopyHoldersCheck.hpp"
@@ -8135,6 +8140,18 @@ int main(int argc, char** argv) {
                        "Holders tab (#257)."),
         QStringLiteral("dir"));
     parser.addOption(copyHoldersTestOption);
+    const QCommandLineOption appUpdateTestOption(
+        QStringLiteral("app-update-test"),
+        QStringLiteral("With --smoke-test of the sample project: updating from the app, with "
+                       "releases made and signed in <dir> (#384)."),
+        QStringLiteral("dir"));
+    parser.addOption(appUpdateTestOption);
+    const QCommandLineOption appUpdateRealOption(
+        QStringLiteral("app-update-real"),
+        QStringLiteral("With --smoke-test, on a machine that is thrown away: install the signed "
+                       "installer in <dir> (test-windows-update.ps1)."),
+        QStringLiteral("dir"));
+    parser.addOption(appUpdateRealOption);
     const QCommandLineOption jawOffsetTestOption(
         QStringLiteral("jaw-offset-test"),
         QStringLiteral("With --smoke-test of the chuck project and --select-setup: a jaw set's "
@@ -10972,6 +10989,15 @@ int main(int argc, char** argv) {
                 if (parser.isSet(libraryHolderTestOption)) {
                     QApplication::exit(ocam::gui::checkLibraryHolder(
                         window, parser.value(libraryHolderTestOption)));
+                    return;
+                }
+                if (parser.isSet(appUpdateTestOption)) {
+                    QApplication::exit(
+                        ocam::gui::checkAppUpdate(window, parser.value(appUpdateTestOption)));
+                    return;
+                }
+                if (parser.isSet(appUpdateRealOption)) {
+                    ocam::gui::runRealUpdate(window, parser.value(appUpdateRealOption));
                     return;
                 }
                 if (parser.isSet(copyHoldersTestOption)) {

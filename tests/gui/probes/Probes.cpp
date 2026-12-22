@@ -711,6 +711,15 @@ PostsDialog* MainWindowProbe::openPosts() {
     return dialog;
 }
 
+void MainWindowProbe::setUpdates(std::optional<UpdateIdentity> identity, UpdateSystem system) {
+    w_.updateIdentity_ = std::move(identity);
+    w_.updateSystem_ = std::move(system);
+}
+
+void MainWindowProbe::offerRelease(const UpdateCheck::Release& release) {
+    w_.offerRelease(release);
+}
+
 void MainWindowProbe::newDocument() {
     w_.setDocument(w_.newDocument());
 }

@@ -7,6 +7,7 @@
 ;   Stage       the staged folder (bin\, share\)
 ;   FileList    a text file naming every file of Stage, one relative path per line
 ;   OutputDir, OutputName   where the installer goes
+;   Compression             lzma2/max for a release
 
 #define AppExe "bin\oxcam-gui.exe"
 #define Mutexes "OxCAM-GUI,Global\OxCAM-GUI"
@@ -35,7 +36,7 @@ UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName=OxCAM
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputName}
-Compression=lzma2/max
+Compression={#Compression}
 SolidCompression=yes
 ChangesAssociations=yes
 ; The window holds these while it runs (apps/opencam-gui/main.cpp). Setup and Uninstall then ask
@@ -66,22 +67,71 @@ Root: HKA; Subkey: "Software\Classes\OxCAM.ToolLibrary\shell\open\command"; Valu
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,OxCAM}"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: RunByOxCAM
 
 [UninstallDelete]
 Type: files; Name: "{app}\files-to-remove.txt"
 
 [Code]
+// Updating from the app (apps/opencam-gui/UpdateSystem.cpp): OxCAM runs this installer with
+// /OxCAMUpdate=<event>. By now it has the user's permission: setting the event tells OxCAM to
+// close, and the installer starts the new one at the end.
+function OpenEvent(Access: DWORD; Inherit: BOOL; Name: String): THandle;
+  external 'OpenEventW@kernel32.dll stdcall';
+function SetEvent(Event: THandle): BOOL;
+  external 'SetEvent@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function RunByOxCAM: Boolean;
+begin
+  Result := ExpandConstant('{param:OxCAMUpdate|}') <> '';
+end;
+
+function InitializeSetup: Boolean;
+var
+  Event: THandle;
+  I: Integer;
+begin
+  Result := True;
+  if not RunByOxCAM then
+    Exit;
+  Event := OpenEvent(2, False, ExpandConstant('{param:OxCAMUpdate|}'));
+  if Event <> 0 then
+  begin
+    SetEvent(Event);
+    CloseHandle(Event);
+  end;
+  // Another OxCAM window may stay open: after this wait AppMutex asks the user to close it.
+  for I := 1 to 150 do
+  begin
+    if not CheckForMutexes('{#Mutexes}') then
+      Exit;
+    Sleep(100);
+  end;
+end;
+
 // AppMutex looks only when Setup starts. This looks again right before the files are replaced, and
-// for oxcam-cli too, which has no mutex: Windows lets nobody write to a program that runs.
+// for oxcam-cli too, which has no mutex: Windows lets nobody write to a program that runs. A program
+// that has just ended may still be held for a moment, as after /OxCAMUpdate.
 function IsInUse(const Path: String): Boolean;
+var
+  I: Integer;
 begin
   Result := False;
-  if FileExists(Path) then
+  if not FileExists(Path) then
+    Exit;
+  for I := 1 to 20 do
+  begin
     try
       TFileStream.Create(Path, fmOpenReadWrite or fmShareDenyNone).Free;
+      Result := False;
+      Exit;
     except
       Result := True;
     end;
+    Sleep(100);
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

@@ -17,6 +17,7 @@ path is listed.
 | json-schema-validator (pboettch) | MIT | tooling, document | 2 |
 | miniz | MIT | document | 2 |
 | oneTBB | Apache-2.0 | sim, strategies | 5 |
+| libsodium | ISC | oxcam-gui (the signature on a release's hashes) | #384 |
 | nanobind (with tsl::robin_map) | BSD-3-Clause (robin_map: MIT) | Python bindings (optional, `OCAM_BUILD_PYTHON`) | 6 |
 | QuickJS-ng | MIT (its Unicode data tables: Unicode-3.0) | post (JavaScript post engine) | ADR-0006 |
 | RapidCheck | BSD-2-Clause | tests | 3 |

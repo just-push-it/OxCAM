@@ -52,6 +52,7 @@
 #include <ocam/document/ToolpathCache.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Release.hpp>
 #include <ocam/foundation/Version.hpp>
 #include <ocam/strategies/Common.hpp>
 #include <ocam/view/ProjectScene.hpp>
@@ -3891,6 +3892,29 @@ void MainWindow::showNewerRelease(const UpdateCheck::Release& release) {
     updateBanner_->show();
 }
 
+void MainWindow::offerRelease(const UpdateCheck::Release& release) {
+    const QString found = tr("OxCAM %1 is available; you have %2.").arg(release.version, version());
+    const auto files = AppUpdate::filesOf(release);
+    if (updateIdentity_ && files && updateSystem_.installed()) {
+        const auto answer = QMessageBox::question(
+            this, tr("Check for Updates"),
+            found + QStringLiteral("\n\n") +
+                tr("Download and install it? OxCAM closes and starts again."));
+        if (answer == QMessageBox::Yes) {
+            (new AppUpdate(
+                 *files, *updateIdentity_, updateSystem_, [this] { return maybeSave(); }, this))
+                ->start();
+        }
+        return;
+    }
+    const auto answer = QMessageBox::question(this, tr("Check for Updates"),
+                                              found + QStringLiteral("\n\n") +
+                                                  tr("Open its page on GitHub to download it?"));
+    if (answer == QMessageBox::Yes) {
+        QDesktopServices::openUrl(QUrl(release.url));
+    }
+}
+
 void MainWindow::checkForUpdatesNow() {
     // One request at a time: asking again before its answer has been shown does nothing.
     if (updateCheckPending_) {
@@ -3913,15 +3937,8 @@ void MainWindow::checkForUpdatesNow() {
                         .arg(error.toHtmlEscaped(), UpdateCheck::releasesPage()));
                 return;
             }
-            if (const auto newer = UpdateCheck::knownNewer()) {
-                const auto answer = QMessageBox::question(
-                    this, tr("Check for Updates"),
-                    tr("OxCAM %1 is available; you have %2.\n\nOpen its page on GitHub to "
-                       "download it?")
-                        .arg(newer->version, version()));
-                if (answer == QMessageBox::Yes) {
-                    QDesktopServices::openUrl(QUrl(newer->url));
-                }
+            if (isNewerRelease(newest->version.toStdString(), kVersionString)) {
+                offerRelease(*newest);
                 return;
             }
             QMessageBox::information(
