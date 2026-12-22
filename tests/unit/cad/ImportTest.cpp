@@ -119,6 +119,50 @@ TEST_CASE("damaged STEP files that crashed OpenCASCADE are refused (#506)", "[ca
     CHECK(files == 8);
 }
 
+TEST_CASE("valid STEP files the damage checks must not refuse (#506)", "[cad][import]") {
+    // The block, with valid entities added that no solid uses: a styled item whose style's
+    // context is the presentation representation holding it (a loop the schema allows), and a
+    // vertex on a 2D point in a plain representation.
+    const std::string extras[] = {
+        "#9001=REPRESENTATION_CONTEXT('3D','3D');\n"
+        "#9002=CARTESIAN_POINT('',(0.,0.,0.));\n"
+        "#9003=COLOUR_RGB('',1.,0.,0.);\n"
+        "#9004=FILL_AREA_STYLE_COLOUR('',#9003);\n"
+        "#9005=FILL_AREA_STYLE('',(#9004));\n"
+        "#9006=SURFACE_STYLE_FILL_AREA(#9005);\n"
+        "#9007=SURFACE_SIDE_STYLE('',(#9006));\n"
+        "#9008=SURFACE_STYLE_USAGE(.BOTH.,#9007);\n"
+        "#9009=PRESENTATION_STYLE_BY_CONTEXT((#9008),#9011);\n"
+        "#9010=STYLED_ITEM('',(#9009),#9002);\n"
+        "#9011=MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(#9010),#9001);\n",
+        "#9001=REPRESENTATION_CONTEXT('2D','2D');\n"
+        "#9002=CARTESIAN_POINT('',(1.,2.));\n"
+        "#9003=VERTEX_POINT('',#9002);\n"
+        "#9004=REPRESENTATION('',(#9003),#9001);\n",
+    };
+    const cad::Model block = cad::Model::importStep(fixture("block_pocket.step"));
+    const double volume = block.info().volume;
+    for (const std::string& extra : extras) {
+        INFO(extra);
+        std::string text = block.exportStepData();
+        const std::size_t data = text.find("DATA;");
+        REQUIRE(data != std::string::npos);
+        const std::size_t end = text.find("ENDSEC;", data);
+        REQUIRE(end != std::string::npos);
+        text.insert(end, extra);
+        CancelToken cancel;
+        NullProgress progress;
+        CHECK_THAT(cad::Model::importStepData(text, "extra.step", cancel, progress).info().volume,
+                   WithinRel(volume, 1e-9));
+        const auto path = std::filesystem::temp_directory_path() / "oxcam_valid_extra.step";
+        std::ofstream(path, std::ios::binary) << text;
+        CHECK_THAT(cad::Model::importStep(path).info().volume, WithinRel(volume, 1e-9));
+        const auto parts = cad::importStepAssembly(path, cancel, progress);
+        CHECK(parts.size() == 1);
+        std::filesystem::remove(path);
+    }
+}
+
 TEST_CASE("STEP import honours cancellation", "[cad][import]") {
     CancelToken cancel;
     cancel.requestCancel();

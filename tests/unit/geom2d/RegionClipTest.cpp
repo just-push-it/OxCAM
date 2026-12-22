@@ -252,6 +252,9 @@ TEST_CASE("pocket loops shrunk from the first loop thinned stay where shrinking 
         // give or take twice the tolerance, and no band between them is wider than that.
         CHECK(totalArea(subtract(level, offset(atOnce, tol, clip), clip)) < 1e-5);
         CHECK(totalArea(subtract(offset(atOnce, -tol, clip), level, clip)) < 1e-5);
+        // And all of the area shrunk at once within the tolerance of the loop: a thin tip of it
+        // the loop lacks shows here and not above, where shrinking by the tolerance takes it off.
+        CHECK(totalArea(subtract(atOnce, offset(level, tol, clip), clip)) < 1e-5);
         ++levels;
     }
     CHECK(levels > 35);

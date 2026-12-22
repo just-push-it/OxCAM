@@ -30,8 +30,10 @@ Regions offset(const Regions& regions, double delta, const ClipOptions& options 
 /// of the loop that is left, and every kept point is one of the loop's.
 std::vector<Vec2> thinLoop(const std::vector<Vec2>& loop, double eps);
 
-/// The regions with each loop thinned by thinLoop to within `epsilon`, and the nesting rebuilt:
-/// every boundary is within `epsilon` of the one it came from (#491).
+/// The regions with each loop thinned by thinLoop to within `epsilon`, and the nesting rebuilt
+/// (#491). Arcs are cut into chords at `options.chordTolerance` first, so every boundary is within
+/// `epsilon` of the loops as cut: within `epsilon` plus that tolerance of an arc, as its chords
+/// lie up to the tolerance inside it. Coordinates are rounded to 1e-6 mm.
 Regions simplify(const Regions& regions, double epsilon, const ClipOptions& options = {});
 
 /// Area swept by a disk of `radius` moving along open point paths (round ends). Used to verify

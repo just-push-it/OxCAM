@@ -20,6 +20,7 @@
 #include <StepData_StepModel.hxx>
 #include <StepGeom_CartesianPoint.hxx>
 #include <StepGeom_Curve.hxx>
+#include <StepGeom_GeometricRepresentationItem.hxx>
 #include <StepGeom_Pcurve.hxx>
 #include <StepGeom_Surface.hxx>
 #include <StepRepr_DefinitionalRepresentation.hxx>
@@ -35,6 +36,7 @@
 #include <StepShape_ManifoldSolidBrep.hxx>
 #include <StepShape_OrientedEdge.hxx>
 #include <StepShape_PolyLoop.hxx>
+#include <StepShape_TopologicalRepresentationItem.hxx>
 #include <StepShape_VertexLoop.hxx>
 #include <StepShape_VertexPoint.hxx>
 #include <XSControl_WorkSession.hxx>
@@ -92,17 +94,25 @@ void refuseReferenceCycles(const occ::handle<StepData_StepModel>& model,
     enum : std::uint8_t { Unseen, OnPath, Done };
     std::vector<std::uint8_t> state(static_cast<std::size_t>(count) + 1, Unseen);
     std::vector<std::pair<int, std::vector<int>>> path; // entity, the ones it refers to left
+    // Only geometry and topology: the links OpenCASCADE follows into itself as it builds a shape.
+    // Elsewhere a valid file may loop, as a presentation style whose context is the
+    // representation that holds it.
+    const auto shape = [&](int num) {
+        const occ::handle<Standard_Transient>& entity = model->Value(num);
+        return entity->IsKind(STANDARD_TYPE(StepGeom_GeometricRepresentationItem)) ||
+               entity->IsKind(STANDARD_TYPE(StepShape_TopologicalRepresentationItem));
+    };
     const auto refersTo = [&](int num) {
         std::vector<int> shared;
         for (Interface_EntityIterator it = graph.Shareds(model->Value(num)); it.More(); it.Next()) {
-            if (const int next = model->Number(it.Value()); next > 0) {
+            if (const int next = model->Number(it.Value()); next > 0 && shape(next)) {
                 shared.push_back(next);
             }
         }
         return shared;
     };
     for (int root = 1; root <= count; ++root) {
-        if (state[static_cast<std::size_t>(root)] != Unseen) {
+        if (state[static_cast<std::size_t>(root)] != Unseen || !shape(root)) {
             continue;
         }
         state[static_cast<std::size_t>(root)] = OnPath;
@@ -163,10 +173,18 @@ void refuseDamagedModel(const occ::handle<StepData_StepModel>& model,
         if (vertex.IsNull()) {
             missing(at);
         }
-        if (occ::down_cast<StepShape_VertexPoint>(vertex).IsNull()) {
+        const auto vertexPoint = occ::down_cast<StepShape_VertexPoint>(vertex);
+        if (vertexPoint.IsNull()) {
             throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": " + label(at) +
                                               " should end on a VERTEX_POINT; " + label(vertex) +
                                               " is not one");
+        }
+        // The vertex is made from an x, y, z point: one with other than 3 coordinates, or another
+        // kind of point, crashes it too. A vertex no edge or loop ends on is never made.
+        const auto point = occ::down_cast<StepGeom_CartesianPoint>(vertexPoint->VertexGeometry());
+        if (point.IsNull() || point->NbCoordinates() != 3) {
+            throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": vertex " +
+                                              label(vertex) + " has no x, y, z point");
         }
     };
     for (int i = 1; i <= model->NbEntities(); ++i) {
@@ -227,15 +245,6 @@ void refuseDamagedModel(const occ::handle<StepData_StepModel>& model,
             if (curve.IsNull() || curve->NbItems() < 1 ||
                 occ::down_cast<StepGeom_Curve>(curve->ItemsValue(1)).IsNull()) {
                 missing(entity);
-            }
-        } else if (const auto vertex = occ::down_cast<StepShape_VertexPoint>(entity);
-                   !vertex.IsNull()) {
-            // The vertex is made from an x, y, z point: one with other than 3 coordinates, or
-            // another kind of point, crashes it too.
-            const auto point = occ::down_cast<StepGeom_CartesianPoint>(vertex->VertexGeometry());
-            if (point.IsNull() || point->NbCoordinates() != 3) {
-                throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": vertex " +
-                                                  label(entity) + " has no x, y, z point");
             }
         }
     }

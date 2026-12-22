@@ -93,8 +93,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   unknown entity) made the import crash, of a part or of a machine's parts; it now stops with a
   message naming the entity
 - **`oxcam-cli backplot` refuses a word that is only a sign** (#502). `X+` with no number gave
-  "invalid number ''" (or stopped the program in builds with checks on); it now says the word
-  has no value
+  "invalid number ''" (or stopped the program in builds with checks on) and `X-` "invalid number
+  '-'"; both now say the word has no value
 
 ### UX Improvements
 

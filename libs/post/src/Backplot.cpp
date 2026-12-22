@@ -65,7 +65,7 @@ std::vector<Word> tokenize(std::string_view line, int lineNo) {
         if (!number.empty() && number.front() == '+') {
             number.erase(0, 1);
         }
-        if (number.empty()) { // "X+": a sign alone
+        if (number.empty() || number == "-") { // "X+" or "X-": a sign alone
             throw Error(ErrorCode::Parse,
                         fmt::format("line {}: word '{}' has no value", lineNo, c));
         }
