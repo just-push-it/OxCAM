@@ -67,15 +67,16 @@ positioning: lay pages out with tables. A table's `<thead>` rows come again on e
 over. An image's `width` is in CSS pixels (1/96 inch). The HTML file is the same HTML, so a browser
 shows it as the PDF does, or better.
 
-A `<header>` element starts a page of the PDF and is printed at the top of every page up to the
-next `<header>`. Put it straight in the `<body>` or a `<div>`, not in a table; it takes the sheet's
-`<style>`, not the styles of the elements around it. If one takes more than half a page, they are
-all printed once, where they stand. In the HTML file a `<header>` is shown where it stands.
+In the PDF, a `<header>` element is printed at the top of every page up to the next `<header>`.
+Each one after the first starts a new page. Put it straight in the `<body>` or a `<div>`, not in a
+table. The sheet's `<style>` applies to what is inside it: a rule for `header` itself, or for an
+element around it, does not. If one takes more than half a page, they are all printed once, where
+they stand. In the HTML file a `<header>` is shown where it stands.
 
 In a table that is not inside another one, a page break does not split a row that takes, with the
 `<thead>`, up to 90% of a page. Cells that span rows are not kept whole. A table whose `<thead>`
-would be parted from the first three rows under it starts on a new page, if the `<thead>` and the
-row take less than half a page.
+would be parted from one of the first three rows under it starts on a new page, if the new page
+brings them together and they take less than half a page (up to 90% for the first row).
 
 ## Rules
 

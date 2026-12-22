@@ -148,7 +148,9 @@ the header rows alone at the foot of a page. `keepRowsWhole` (PdfWriter) lays th
 goes down each top-level table:
 
 - A table starts on a new page when the top of its header and the bottom of one of the first three
-  rows under it are on different pages, and the header and that row take less than half a page.
+  rows under it are on different pages, the header and that row take less than half a page (0.9 of
+  a page for the first row, which Qt never leaves without the header), and the new page brings them
+  together. With three tall rows it may not: the table then stays, and the row moves down as below.
   So does one that Qt leaves with only its top edge on the page before: Qt draws its header twice.
 - A body row that a break would split gets top padding until it starts on the next page, if the row
   and the header take up to 0.9 of a page. A taller row stays split. Header rows get no padding.

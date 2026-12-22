@@ -39,9 +39,9 @@ using HtmlImage = std::pair<QUrl, QImage>;
 /// a row that fits on a page, and a table's header rows with the first three rows under them.
 void keepRowsWhole(QTextDocument& doc);
 
-/// `html` laid out on pages of `size` for `device`. Each <header> element starts a page and is
-/// drawn at the top of every page up to the next one; one that would take more than half a page
-/// stays where it is in the text, and then none is repeated.
+/// `html` laid out on pages of `size` for `device`. Each <header> element after the first starts a
+/// page; each is drawn at the top of every page up to the next one; one that would take more than
+/// half a page stays where it is in the text, and then none is repeated.
 class HtmlPages {
 public:
     HtmlPages(const QString& html, const std::vector<HtmlImage>& images, const QSizeF& size,

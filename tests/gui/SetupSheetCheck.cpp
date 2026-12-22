@@ -148,6 +148,42 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
         }
         expect(moved, "a table parted from its header moves to a new page");
         expect(kept, "a table moved to a new page keeps the break after it");
+        // Nor of tall rows, three of which do not fit under the header.
+        bool tallWhole = true;
+        bool tallHeaded = true;
+        for (const bool ownPage : {false, true}) {
+            for (int i = 0; i < 160; ++i) {
+                const int before = i / 16;
+                const int lines = 8 + i % 16;
+                QTextDocument text;
+                text.setHtml(
+                    QStringLiteral("<p>x</p>").repeated(before) +
+                    QStringLiteral("<table cellpadding=\"5\"><thead><tr><td>A</td></tr></thead>") +
+                    (QStringLiteral("<tr><td>") + QStringLiteral("one<br>").repeated(lines) +
+                     QStringLiteral("one</td></tr>"))
+                        .repeated(7) +
+                    QStringLiteral("</table>"));
+                auto* table = qobject_cast<QTextTable*>(text.rootFrame()->childFrames().first());
+                if (ownPage) {
+                    QTextTableFormat format = table->format();
+                    format.setPageBreakPolicy(QTextFormat::PageBreak_AlwaysBefore);
+                    table->setFormat(format);
+                }
+                text.setPageSize(QSizeF(400, 600));
+                keepRowsWhole(text);
+                std::vector<int> pages;
+                for (int row = 0; row < table->rows(); ++row) {
+                    const QRectF box = text.documentLayout()->blockBoundingRect(
+                        table->cellAt(row, 0).firstCursorPosition().block());
+                    pages.push_back(static_cast<int>(box.top() / 600.0));
+                    tallWhole =
+                        tallWhole && pages.back() == static_cast<int>((box.bottom() - 1.0) / 600.0);
+                }
+                tallHeaded = tallHeaded && pages[0] == pages[1];
+            }
+        }
+        expect(tallWhole, "no tall row under a header is parted by a page break");
+        expect(tallHeaded, "a header is on the page of its first tall row");
         // What follows a moved row keeps its place: laid out afresh, nothing moves.
         QString page;
         for (int t = 0; t < 8; ++t) {
@@ -228,6 +264,13 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
             }
         }
         expect(all, "each page has the header of its part of the sheet at its top");
+        const std::vector<QColor> commented =
+            topsOf(head +
+                   QStringLiteral("<header><!-- </header> --><table width=\"100%\"><tr><td "
+                                  "class=\"a\">Name</td></tr></table></header><table>") +
+                   rows + QStringLiteral("</table></body></html>"));
+        expect(commented.size() >= 2 && commented.back() == QColor(Qt::red),
+               "a header ends at its own end tag, not at one in a comment");
         const std::vector<QColor> tall =
             topsOf(head +
                    headed("a", QStringLiteral("<p>text</p>"))

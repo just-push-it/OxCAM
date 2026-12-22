@@ -317,6 +317,7 @@ void keepRowsWhole(QTextTable& table) {
             layOutAgain();
         }
     }
+    bool padded = false; // a row was moved down: the table stays where it is
     for (int row = 0; row < table.rows(); ++row) {
         const RowExtent extent = rowExtent(table, row);
         if (extent.bottom <= extent.top) {
@@ -325,13 +326,22 @@ void keepRowsWhole(QTextTable& table) {
         const bool parted = pageOf(extent.top) != pageOf(extent.bottom - 1.0);
         if (header && row < headers + kRowsUnderHeader) {
             const bool alone = pageOf(headerExtent()->top) != pageOf(extent.bottom - 1.0);
-            if (alone && headerHeight + extent.bottom - extent.top < 0.5 * page) {
-                QTextTableFormat format = table.format();
+            // The first row takes its header along wherever it goes, so it moves the table.
+            const double limit = row <= headers ? 0.9 : 0.5;
+            const QTextTableFormat before = table.format();
+            if (alone && !padded &&
+                !before.pageBreakPolicy().testFlag(QTextFormat::PageBreak_AlwaysBefore) &&
+                headerHeight + extent.bottom - extent.top < limit * page) {
+                QTextTableFormat format = before;
                 format.setPageBreakPolicy(format.pageBreakPolicy() |
                                           QTextFormat::PageBreak_AlwaysBefore);
                 table.setFormat(format);
                 layOutAgain();
-                continue;
+                if (pageOf(headerExtent()->top) == pageOf(rowExtent(table, row).bottom - 1.0)) {
+                    continue;
+                }
+                table.setFormat(before); // the rows above leave it no room on a new page either
+                layOutAgain();
             }
         }
         if (row < headers || !parted || extent.bottom - extent.top + headerHeight > 0.9 * page) {
@@ -352,6 +362,7 @@ void keepRowsWhole(QTextTable& table) {
             format.setTopPadding(padding + room);
             cell.setFormat(format);
         }
+        padded = true;
         layOutAgain();
     }
 }
@@ -369,6 +380,24 @@ QString headerMark(std::size_t i) {
     return QStringLiteral("oxcam-header-%1").arg(i);
 }
 
+/// Where the end tag of the <header> whose content starts at `from` is, comments skipped; -1 when
+/// it has none.
+qsizetype headerEnd(const QString& html, qsizetype from) {
+    while ((from = html.indexOf(u"<", from)) >= 0) {
+        const QStringView rest = QStringView(html).sliced(from);
+        if (rest.startsWith(u"<!--")) {
+            from = commentEnd(html, from);
+            continue;
+        }
+        if (rest.size() > 8 && rest.startsWith(u"</header", Qt::CaseInsensitive) &&
+            (htmlSpace(rest[8]) || rest[8] == u'/' || rest[8] == u'>')) {
+            return from;
+        }
+        ++from;
+    }
+    return -1;
+}
+
 PageHeaders partHeaders(const QString& html) {
     PageHeaders parted;
     QString styles;
@@ -379,7 +408,7 @@ PageHeaders partHeaders(const QString& html) {
             styles += QStringView(html).sliced(from, (close < 0 ? html.size() : close) - from);
             styles += QStringLiteral("</style>");
         } else if (tag == u"header" && from >= done) {
-            const qsizetype close = html.indexOf(u"</header", end, Qt::CaseInsensitive);
+            const qsizetype close = headerEnd(html, end);
             const qsizetype after = close < 0 ? -1 : html.indexOf(u'>', close);
             if (after < 0) {
                 return false; // not closed: part of the text
