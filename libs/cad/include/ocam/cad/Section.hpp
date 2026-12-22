@@ -51,6 +51,19 @@ struct FaceOutline {
 FaceOutline faceOutline(const Model& model, int faceIndex, const Transform3& toFrame,
                         double curveTolerance = 1e-3, bool keepOpenHoles = true);
 
+/// A face going up from a floor (sidesFromFloor).
+struct FloorSide {
+    int face = 0;     ///< 1-based index.
+    double top = 0.0; ///< Its highest point along the frame's Z.
+};
+
+/// The faces that lead up from a flat face (1-based index, perpendicular to the frame's Z) by
+/// shared edges, through faces that lie between its height and `topZ` and are not flat across Z
+/// themselves: the fillet at its foot, a drafted or straight wall, the round over it. Upright
+/// ones are among them.
+std::vector<FloorSide> sidesFromFloor(const Model& model, int faceIndex, const Transform3& toFrame,
+                                      double topZ);
+
 /// Closed loops chained from edges (1-based indices, any order and direction) in another frame,
 /// flattened onto the frame's XY plane; `z` is their lowest point. Throws
 /// Error(InvalidArgument) when the edges do not chain into closed loops, naming the gap (in the

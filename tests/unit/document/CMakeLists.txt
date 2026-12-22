@@ -36,6 +36,7 @@ ocam_add_test(document
         MoveCopyTest.cpp
         ModelPlacementTest.cpp
         PlacementTest.cpp
+        PocketFloorsDocTest.cpp
         ProbingTest.cpp
         ProjectLockTest.cpp
         ProjectTest.cpp

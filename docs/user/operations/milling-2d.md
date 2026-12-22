@@ -47,10 +47,19 @@ Clears the material inside the selected floor faces, level by level, with offset
 the inside out that keep the tool's load even. Select the pocket's floor on the Geometry tab.
 Top defaults to the top of the stock, Bottom to the floor you selected.
 
-The selected floor faces must lie at one height. A floor that faces away from the tool (a face
-looking down, or a 4th-axis Tool orientation of the wrong sign) is refused, and the message
-gives the Tool orientation that faces it, such as *use Tilt 180°*. Plunge roughing refuses it
-the same way.
+Select several floors to cut several pockets in one operation. Each is cut to its own floor, and
+one pocket is finished before the next. In a stepped pocket, select every step: the whole opening
+is cleared down to the highest one, and the deeper ones go on from there. Step downs are spread
+over each depth, and the axial stock to leave stays on every floor. A pocket the tool does not fit
+in is left out, with a warning that gives its floor's Z.
+
+With floors at different heights, Bottom at **Selected geometry** is each pocket's own floor, and
+its offset moves every floor by the same amount (-0.1 mm: each pocket 0.1 mm deeper). The Heights
+tab shows the lowest. Any other Bottom is one height that all the selected pockets are cut to.
+
+A floor that faces away from the tool (a face looking down, or a 4th-axis Tool orientation of the
+wrong sign) is refused, and the message gives the Tool orientation that faces it, such as *use
+Tilt 180°*. Plunge roughing refuses it the same way.
 
 | Parameter | Default | What it does |
 |---|---|---|

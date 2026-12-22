@@ -736,4 +736,65 @@ FaceOutline faceOutline(const Model& model, int faceIndex, const Transform3& toF
     return {geom2d::buildRegions(std::move(loops), curveTolerance), pln.Location().Z(), up};
 }
 
+std::vector<FloorSide> sidesFromFloor(const Model& model, int faceIndex, const Transform3& toFrame,
+                                      double topZ) {
+    constexpr double kAbout = 1e-4;
+    ShapeIndexMap faces;
+    TopExp::MapShapes(model.impl().shape, TopAbs_FACE, faces);
+    if (faceIndex < 1 || faceIndex > faces.Extent()) {
+        throw Error(ErrorCode::InvalidArgument, "face index out of range");
+    }
+    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>,
+                               TopTools_ShapeMapHasher>
+        edgeFaces;
+    TopExp::MapShapesAndAncestors(model.impl().shape, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+    const auto& m = toFrame.matrix();
+    gp_Trsf trsf;
+    trsf.SetValues(m(0, 0), m(0, 1), m(0, 2), m(0, 3), m(1, 0), m(1, 1), m(1, 2), m(1, 3), m(2, 0),
+                   m(2, 1), m(2, 2), m(2, 3));
+    const TopLoc_Location moved(trsf);
+    // The lowest and the highest point of a face along the frame's Z.
+    const auto extent = [&](int face) {
+        Bnd_Box box;
+        BRepBndLib::AddOptimal(faces(face).Moved(moved), box, false, false);
+        if (box.IsVoid()) {
+            return std::pair{-std::numeric_limits<double>::infinity(),
+                             std::numeric_limits<double>::infinity()};
+        }
+        double x0 = 0.0, y0 = 0.0, z0 = 0.0, x1 = 0.0, y1 = 0.0, z1 = 0.0;
+        box.Get(x0, y0, z0, x1, y1, z1);
+        return std::pair{z0, z1};
+    };
+    const double floorZ = extent(faceIndex).first;
+
+    std::vector<FloorSide> sides;
+    std::vector<char> seen(static_cast<std::size_t>(faces.Extent()) + 1, 0);
+    seen[static_cast<std::size_t>(faceIndex)] = 1;
+    std::vector<int> open{faceIndex};
+    while (!open.empty()) {
+        const int from = open.back();
+        open.pop_back();
+        for (TopExp_Explorer ex(faces(from), TopAbs_EDGE); ex.More(); ex.Next()) {
+            const int k = edgeFaces.FindIndex(ex.Current());
+            if (k == 0) {
+                continue;
+            }
+            for (const TopoDS_Shape& next : edgeFaces(k)) {
+                const int face = faces.FindIndex(next);
+                if (face == 0 || seen[static_cast<std::size_t>(face)]) {
+                    continue;
+                }
+                seen[static_cast<std::size_t>(face)] = 1;
+                const auto [lo, hi] = extent(face);
+                if (lo < floorZ - kAbout || hi > topZ + kAbout || hi - lo < kAbout) {
+                    continue;
+                }
+                sides.push_back({face, hi});
+                open.push_back(face);
+            }
+        }
+    }
+    return sides;
+}
+
 } // namespace ocam::cad

@@ -93,6 +93,27 @@ inline constexpr double kRecessDiameter = 30, kRecessFloor = 5, kBossDiameter = 
 inline constexpr double kTall[2] = {35, 30}, kLow[2] = {85, 30}, kLowTop = 12;
 } // namespace recess_boss
 
+/// stepped_pockets.step: a block with pockets of several depths for one 2D pocket (#510), every
+/// floor at its own height (kTop less its depth): a pocket with an island standing to the top; a
+/// pocket whose floor steps down from wall to wall, the deep part's floor filleted all round; a
+/// step inside a step, the innermost round; a slot open at the front; and a slot kNarrow wide.
+namespace stepped_pockets {
+inline constexpr double kLength = 170, kWidth = 110, kTop = 30;
+inline constexpr double kCornerRadius = 5;
+struct Box {
+    double x0, y0, x1, y1, floor;
+};
+inline constexpr Box kIsland{10, 10, 55, 45, 25};
+inline constexpr double kPost[2] = {32, 27}, kPostDiameter = 10;
+inline constexpr Box kShallow{10, 60, 45, 100, 24}, kDeep{45, 60, 75, 100, 16};
+inline constexpr double kFootRadius = 2; // round the foot of kDeep
+inline constexpr Box kOuter{90, 50, 160, 100, 26}, kInner{100, 58, 145, 92, 20};
+inline constexpr double kRound[2] = {122, 75}, kRoundDiameter = 16, kRoundFloor = 12;
+inline constexpr Box kOpen{75, 0, 100, 30, 22}; // open at y = 0
+inline constexpr double kNarrow = 4;
+inline constexpr Box kSlot{130, 20, 150, 20 + kNarrow, 23};
+} // namespace stepped_pockets
+
 /// corner_holes.step: a block with its vertical outside edges rounded and a pocket with rounded
 /// corners (the size of the blind hole), among real holes (#406): a blind hole, a through hole
 /// whose wall is two half cylinders, and a half hole through the block's front side (y = 0).

@@ -177,7 +177,9 @@ its plane.
 | **Bottom** | The final depth. | Top of part for Facing; the selected geometry (the floor or the outline) for 2D pocket, Plunge roughing and 2D contour; bottom of part for the others | **Bottom of part**, **Selected geometry**, **Bottom of stock**, **Top height**, **Top of part**, **WCS zero** |
 
 Every row also offers **Picked face / edge**. **Selected geometry** is the floor or the edges on
-the Geometry tab, and is offered only on operations that select geometry.
+the Geometry tab, and is offered only on operations that select geometry. A
+[2D pocket](operations/milling-2d.md#2d-pocket) on floors at different heights cuts each to its
+own.
 
 Not every operation has a Top and a Bottom: a chamfer's depth comes from its width and the
 tool's angle, a trace goes as deep as its **Depth**. Hole operations have a **Feed (R plane)** and a Bottom measured from each

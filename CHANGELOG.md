@@ -6,6 +6,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Toolpath Changes
+
+- **One 2D pocket cuts pockets of different depths** (#510). Pick all their floors and each pocket
+  is cut to its own floor, one after another. It refused floors at different heights, so every
+  depth needed an operation of its own. A stepped pocket is cleared over its whole opening down to
+  the first step, and the deeper part goes on from there. Bottom at **Selected geometry** with an
+  offset moves every floor by it, and any other Bottom is one height for all of them. 2D pockets on
+  floors at one height cut as before
+
 ### Setup sheets
 
 - **The setup sheet is easier to read at the machine and has less on it** (#455). Each setup starts

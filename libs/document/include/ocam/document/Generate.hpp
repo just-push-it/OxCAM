@@ -305,7 +305,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 74: the loops of 2D pocket, 3D flat and rotary flats are shrunk from the first loop, thinned to
 // half the tolerance, instead of from the outline: the same loops within the tolerance, and 3D
 // flat on a ragged flat no longer takes minutes (#491)
-inline constexpr int kToolpathRevision = 74;
+// 75: a 2D pocket takes floors at different heights and cuts each to its own, which it refused; its
+// toolpaths on floors at one height are the same (#510)
+inline constexpr int kToolpathRevision = 75;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

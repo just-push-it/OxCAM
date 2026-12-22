@@ -65,6 +65,30 @@ struct PocketParams {
 toolpath::Toolpath pocket(const geom2d::Regions& pocket, double topZ, double bottomZ,
                           const PocketParams& params, const Context& ctx);
 
+/// One floor of a pocket() with floors at different heights.
+struct PocketFloor {
+    /// A sloped face going up from the floor (a draft, a fillet at its foot), seen from above.
+    struct Side {
+        double top = 0.0; ///< Its highest point.
+        geom2d::Regions plan;
+    };
+    geom2d::Regions area; ///< Outer boundary plus islands as holes, in XY.
+    double z = 0.0;       ///< The height it is cut to (+ stock to leave).
+    std::vector<Side> sides;
+};
+
+/// Clears each floor's area from `topZ` down to its own height (DL-0131), one connected pocket
+/// after another. In a stepped pocket (floors that meet or lie one inside another) the whole
+/// opening is cleared down to the highest floor, then what goes deeper from there; the `sides`
+/// between two floors belong to the opening above them. Floors all at one height are cleared as
+/// the pocket() above clears them.
+toolpath::Toolpath pocket(const std::vector<PocketFloor>& floors, double topZ,
+                          const PocketParams& params, const Context& ctx);
+
+/// What is open above the highest of `floors`: their areas and the `sides` between two of them,
+/// as one area to clear to a single height.
+geom2d::Regions pocketOpening(const std::vector<PocketFloor>& floors, double chordTolerance);
+
 // -- Contour --------------------------------------------------------------------------------
 
 enum class ContourSide { Outside, Inside };
