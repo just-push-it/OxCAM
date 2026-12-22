@@ -4,6 +4,14 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
+## Unreleased
+
+### Fixes
+
+- **Parts are solid again on Linux** (#517). In the Linux downloads of 0.5.0 to 0.5.2 a part, its
+  stock and its workholding were see-through lines until the project was simulated, in the 3D view
+  and in `oxcam-cli render`. The macOS download gets the same fix
+
 ## 0.5.2
 
 ### Toolpath Changes
