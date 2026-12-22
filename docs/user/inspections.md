@@ -16,6 +16,11 @@ The **Plan** tab lists the characteristics by number, with their type, nominal, 
 method. **Add** adds one, numbered one past the highest, and selects it. **Delete** removes the
 selected one, along with the values the recorded parts have for it.
 
+A new characteristic starts with the tolerance set for its type in
+[Preferences](preferences.md#inspection-tolerances). Choosing another type for it brings that
+type's tolerance, until you edit its tolerance or select another characteristic; from then on its
+tolerance changes only when you change it.
+
 The fields under the list belong to the selected characteristic:
 
 | Field | What it does |

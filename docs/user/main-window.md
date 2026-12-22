@@ -539,7 +539,7 @@ same key, say ++t++, and it toggles the toolpaths on and off.
 
 ## Preferences
 
-**Edit > Preferences** has five tabs. Changes apply when you click **OK**.
+**Edit > Preferences** has six tabs. Changes apply when you click **OK**.
 
 | Tab | What it sets |
 | --- | --- |
@@ -548,6 +548,7 @@ same key, say ++t++, and it toggles the toolpaths on and off.
 | **Toolbar** | The commands in the toolbar's **Pinned** section. |
 | **Operation Defaults** | The values new operations of each type start with. |
 | **Colours** | The colours of the 3D view. |
+| **Inspection Tolerances** | The tolerances new inspection measurements start with. |
 
 [Preferences](preferences.md) describes each of them.
 

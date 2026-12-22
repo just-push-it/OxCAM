@@ -115,6 +115,8 @@ std::string toleranceText(const Characteristic& c, LengthUnit unit);
 /// The project file's forms (DL-0124). The FromJson functions throw Error(InvalidArgument) with
 /// a message naming what is wrong (a type, form or date not of the lists, a number below 1, too
 /// many features for the type, a value of the wrong kind for its type).
+Json toJson(const CharacteristicTolerance& tolerance);
+CharacteristicTolerance toleranceFromJson(const Json& json);
 Json toJson(const Characteristic& c);
 Characteristic characteristicFromJson(const Json& json);
 Json toJson(const InspectedPart& part);

@@ -23,6 +23,8 @@ ocam_add_executable(oxcam-gui-test
         InsertCheck.hpp
         InspectionCheck.cpp
         InspectionCheck.hpp
+        InspectionDefaultsCheck.cpp
+        InspectionDefaultsCheck.hpp
         InspectionPickCheck.cpp
         InspectionPickCheck.hpp
         JawOffsetCheck.cpp
@@ -1385,6 +1387,14 @@ add_test(NAME gui.inspection_picks
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/hole_plate.step
             --inspection-pick-test)
 set_tests_properties(gui.inspection_picks PROPERTIES LABELS gui TIMEOUT 300)
+# A new measurement's tolerance (#436): the default for its type in Preferences
+# (InspectionDefaultsCheck.cpp). It changes the preferences: settings of its own.
+add_test(NAME gui.inspection_defaults
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-inspection_defaults
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/hole_plate.step
+            --inspection-defaults-test
+            --screenshot-window ${PROJECT_BINARY_DIR}/inspection_defaults.png)
+set_tests_properties(gui.inspection_defaults PROPERTIES LABELS gui TIMEOUT 300)
 # The inspection page's dimensions saved for reviews (#438).
 add_test(NAME gui.inspection_dimension_screenshots
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings

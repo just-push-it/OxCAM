@@ -4,6 +4,16 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
+## Unreleased
+
+### Inspections
+
+- **Default tolerances for inspection measurements** (#436). Set them for diameters, radii,
+  distances and angles in the new **Edit > Preferences > Inspection Tolerances** tab, as ± or
+  +/−. A new measurement starts with the default for its type, and so does one you change to
+  another type right after adding it. The defaults are ±0 until you set them, and measurements you
+  already have stay as they are
+
 ## 0.5.2
 
 ### Toolpath Changes

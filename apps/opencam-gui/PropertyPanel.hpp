@@ -292,6 +292,14 @@ private:
     /// The characteristic and the recorded part its tables show selected.
     std::optional<Uuid> inspectionRow_;
     std::optional<Uuid> inspectionPart_;
+    /// The characteristic just added, until another one is shown or its tolerance is edited: a
+    /// type chosen for it brings that type's starting tolerance (#436). Kept by type, so that an
+    /// undone type change is still the tolerance it started with.
+    struct NewCharacteristic {
+        Uuid id;
+        std::map<document::MeasurementType, document::CharacteristicTolerance> started;
+    };
+    std::optional<NewCharacteristic> newCharacteristic_;
     void buildTool(const tooling::Tool& tool);
     void buildSetup(const document::Setup& setup);
     void buildOperation(const document::Operation& op, const document::Setup& setup);

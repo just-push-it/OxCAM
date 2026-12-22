@@ -263,6 +263,9 @@
 //   --inspection-test               with --smoke-test of hole_plate.step: an inspection plan,
 //                                   a part recorded, undo, the PDF and CSV (InspectionCheck.cpp);
 //                                   with --screenshot-window, pictures of the steps
+//   --inspection-defaults-test      with --smoke-test of hole_plate.step: a new measurement's
+//                                   tolerance, the default for its type in Preferences (#436);
+//                                   with --screenshot-window, pictures of both
 //   --inspection-pick-test          with --smoke-test of hole_plate.step: one Pick takes a
 //                                   measurement's features click by click, Esc stops it, and
 //                                   the measurement shown is drawn as a dimension (#438)
@@ -477,6 +480,7 @@
 #include "InProcessStockCheck.hpp"
 #include "InsertCheck.hpp"
 #include "InspectionCheck.hpp"
+#include "InspectionDefaultsCheck.hpp"
 #include "InspectionPickCheck.hpp"
 #include "JawOffsetCheck.hpp"
 #include "JawSets.hpp"
@@ -8019,6 +8023,12 @@ int main(int argc, char** argv) {
                        "Inspection page, a part recorded, undo, and the PDF and CSV exports "
                        "(#307); with --screenshot-window, pictures of the steps."));
     parser.addOption(inspectionTestOption);
+    const QCommandLineOption inspectionDefaultsTestOption(
+        QStringLiteral("inspection-defaults-test"),
+        QStringLiteral("With --smoke-test of hole_plate.step: a new measurement's tolerance, "
+                       "the default for its type in Preferences (#436); with "
+                       "--screenshot-window, pictures of both."));
+    parser.addOption(inspectionDefaultsTestOption);
     const QCommandLineOption inspectionPickTestOption(
         QStringLiteral("inspection-pick-test"),
         QStringLiteral("With --smoke-test of hole_plate.step: one Pick takes a measurement's "
@@ -10874,6 +10884,12 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(inspectionTestOption)) {
                     QApplication::exit(ocam::gui::checkInspections(
+                        window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                               : QString()));
+                    return;
+                }
+                if (parser.isSet(inspectionDefaultsTestOption)) {
+                    QApplication::exit(ocam::gui::checkInspectionDefaults(
                         window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
                                                                : QString()));
                     return;
