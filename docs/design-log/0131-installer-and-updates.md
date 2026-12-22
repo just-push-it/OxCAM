@@ -1,4 +1,4 @@
-# DL-0130: The Windows installer, signing and updates from the app
+# DL-0131: The Windows installer, signing and updates from the app
 
 - **Status:** installer implemented (#384); signing waits for the project's signing accounts;
   updates from the app proposed

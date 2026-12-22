@@ -1,7 +1,7 @@
 ; SPDX-FileCopyrightText: OxCAM contributors
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ;
-; The Windows installer (docs/design-log/0130-installer-and-updates.md), an Inno Setup script.
+; The Windows installer (docs/design-log/0131-installer-and-updates.md), an Inno Setup script.
 ; .github/scripts/build-windows-installer.ps1 compiles it from a staged release and passes:
 ;   AppVersion  the version, for example 0.6.0
 ;   Stage       the staged folder (bin\, share\)

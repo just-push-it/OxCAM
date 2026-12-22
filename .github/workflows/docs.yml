@@ -10,6 +10,11 @@
 # The formulas page's variables tables are committed, written by tools/docs-variables. CI's
 # docs.formula_variables_up_to_date test (it needs the project built) checks them on every
 # pull request, before the change reaches main.
+#
+# The site has a copy for each release from 0.5.0 on, `latest` and `dev` (main), all built here
+# from the release's tags (tools/docs-site, DL-0130). It is published again after each run of the
+# release workflow, so a new release's copy appears. That run is on main, not on the tag: the
+# github-pages environment only takes deployments from main.
 
 name: Docs
 
@@ -17,12 +22,16 @@ on:
   pull_request:
   push:
     branches: [main]
+  # However it ended: only releases that are published get a copy.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   # By hand on main: publishes the head of main.
   workflow_dispatch:
 
 concurrency:
-  # Pull requests: one run per pull request, a new push cancels the old run. Main (push and
-  # manual runs): one group, and a running publish is never cancelled; a newer run that queues
+  # Pull requests: one run per pull request, a new push cancels the old run. Main (push, release
+  # and manual runs): one group, and a running publish is never cancelled; a newer run that queues
   # behind it replaces any older one still waiting.
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -46,8 +55,22 @@ jobs:
       - name: Install MkDocs
         run: python -m pip install -r docs/requirements.txt
 
+      - name: Test the site builder
+        run: python -m unittest discover -s tools/docs-site
+
       - name: Build
-        run: mkdocs build --strict
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts \
+            --exclude-pre-releases --json tagName --jq '.[].tagName')
+          args=()
+          for tag in $tags; do
+            git fetch --quiet --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+            args+=(--release "$tag")
+          done
+          python tools/docs-site/build_docs_site.py --out site "${args[@]}"
 
       - name: Upload the site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
