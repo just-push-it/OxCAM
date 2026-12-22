@@ -145,8 +145,17 @@ sized to the picture instead of 20 mm.
 
 Qt repeats a table's `<thead>` on each page, but splits a row's lines over a page break and can leave
 the header rows alone at the foot of a page. `keepRowsWhole` (PdfWriter) lays the document out, then
-goes down each top-level table: a row that a break would split gets top padding until it starts on the next
-page, and a table whose header rows would be apart from the first three rows under them starts on a new page.
+goes down each top-level table:
+
+- A table starts on a new page when the top of its header and the bottom of one of the first three
+  rows under it are on different pages, and the header and that row take less than half a page.
+- A body row that a break would split gets top padding until it starts on the next page, if the row
+  and the header take up to 0.9 of a page. A taller row stays split. Header rows get no padding.
+- Cells that span rows are left out of both.
+
+In print style the view is fitted to the models, the stock and the triad with its labels. V3d's own
+`FitAll` leaves the triad out, because `AIS_Trihedron` is infinite. Round stock is drawn with its two
+ends and the two sides of its outline as seen from the eye, not with the seam of its surface.
 
 ## Sources
 

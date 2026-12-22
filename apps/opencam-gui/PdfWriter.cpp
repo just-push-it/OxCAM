@@ -24,6 +24,7 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -279,21 +280,35 @@ void keepRowsWhole(QTextTable& table) {
         return static_cast<int>(std::floor(y / page));
     };
     const int headers = std::min(table.format().headerRowCount(), table.rows());
-    double headerHeight = 0.0;
-    if (headers > 0) {
-        headerHeight = rowExtent(table, headers - 1).bottom - rowExtent(table, 0).top;
-    }
+    // Of the header rows with a cell of their own: there may be none.
+    const auto headerExtent = [&]() -> std::optional<RowExtent> {
+        std::optional<RowExtent> all;
+        for (int row = 0; row < headers; ++row) {
+            const RowExtent extent = rowExtent(table, row);
+            if (extent.bottom <= extent.top) {
+                continue;
+            }
+            if (!all) {
+                all = extent;
+            }
+            all->bottom = std::max(all->bottom, extent.bottom);
+        }
+        return all;
+    };
+    const std::optional<RowExtent> header = headerExtent();
+    const double headerHeight = header ? header->bottom - header->top : 0.0;
     for (int row = 0; row < table.rows(); ++row) {
         const RowExtent extent = rowExtent(table, row);
         if (extent.bottom <= extent.top) {
             continue; // nothing of its own
         }
         const bool parted = pageOf(extent.top) != pageOf(extent.bottom - 1.0);
-        if (headers > 0 && row < headers + kRowsUnderHeader) {
-            const bool alone = pageOf(rowExtent(table, 0).top) != pageOf(extent.bottom - 1.0);
+        if (header && row < headers + kRowsUnderHeader) {
+            const bool alone = pageOf(headerExtent()->top) != pageOf(extent.bottom - 1.0);
             if (alone && headerHeight + extent.bottom - extent.top < 0.5 * page) {
                 QTextTableFormat format = table.format();
-                format.setPageBreakPolicy(QTextFormat::PageBreak_AlwaysBefore);
+                format.setPageBreakPolicy(format.pageBreakPolicy() |
+                                          QTextFormat::PageBreak_AlwaysBefore);
                 table.setFormat(format);
                 layOutAgain();
                 continue;

@@ -367,8 +367,9 @@ void InsertPrs::Compute(const occ::handle<PrsMgr_PresentationManager>& /*manager
 
 MarkersPrs::MarkersPrs(std::vector<Vec3> points) : points_(std::move(points)) {}
 
-LinesPrs::LinesPrs(std::vector<std::pair<Vec3, Vec3>> segments, std::uint32_t rgb, double width)
-    : segments_(std::move(segments)), rgb_(rgb), width_(width) {}
+LinesPrs::LinesPrs(std::vector<std::pair<Vec3, Vec3>> segments, std::uint32_t rgb, double width,
+                   bool dashed)
+    : segments_(std::move(segments)), rgb_(rgb), width_(width), dashed_(dashed) {}
 
 void LinesPrs::Compute(const occ::handle<PrsMgr_PresentationManager>& /*manager*/,
                        const occ::handle<Prs3d_Presentation>& prs, const int /*mode*/) {
@@ -384,7 +385,8 @@ void LinesPrs::Compute(const occ::handle<PrsMgr_PresentationManager>& /*manager*
     const Quantity_Color colour(((rgb_ >> 16) & 0xFF) / 255.0, ((rgb_ >> 8) & 0xFF) / 255.0,
                                 (rgb_ & 0xFF) / 255.0, Quantity_TOC_sRGB);
     occ::handle<Graphic3d_Group> group = prs->NewGroup();
-    group->SetGroupPrimitivesAspect(new Graphic3d_AspectLine3d(colour, Aspect_TOL_DASH, width_));
+    group->SetGroupPrimitivesAspect(
+        new Graphic3d_AspectLine3d(colour, dashed_ ? Aspect_TOL_DASH : Aspect_TOL_SOLID, width_));
     group->AddPrimitiveArray(array);
 }
 

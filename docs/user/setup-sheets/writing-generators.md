@@ -64,9 +64,13 @@ paragraphs, `<table>` (with `width`, `cellspacing`, `cellpadding`, borders throu
 `border-collapse`), `<img>` with `width`/`height`, `<b>`, `<i>`, `<s>`, `<br>`, colours, fonts and
 `page-break-before: always` / `page-break-after: always`. It has no flexbox, grid, floats or
 positioning: lay pages out with tables. A table's `<thead>` rows come again on each page it runs
-over, and a page break does not split a row that fits on a page. An image's `width` is in CSS
-pixels (1/96 inch). The HTML file is the same HTML, so a browser shows it as the PDF does, or
-better.
+over. An image's `width` is in CSS pixels (1/96 inch). The HTML file is the same HTML, so a browser
+shows it as the PDF does, or better.
+
+In a table that is not inside another one, a page break does not split a row that takes, with the
+`<thead>`, up to 90% of a page. Cells that span rows are not kept whole. A table whose `<thead>`
+would be parted from the first three rows under it starts on a new page, if the `<thead>` and the
+row take less than half a page.
 
 ## Rules
 

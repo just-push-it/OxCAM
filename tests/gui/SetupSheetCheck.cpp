@@ -117,6 +117,36 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
             }
             headed = headed && pageOf(0, false) == pageOf(4, true);
         }
+        // A header row whose cells all span rows has no place of its own: the table stays put. A
+        // table that moves keeps the break after it.
+        const auto policyOf = [](int before, const QString& head) {
+            QTextDocument text;
+            text.setHtml(QStringLiteral("<p>x</p>").repeated(before) +
+                         QStringLiteral("<table><thead>") + head +
+                         QStringLiteral("</thead><tbody><tr><td>1<br>1<br>1</td><td>2</td></"
+                                        "tr><tr><td>1</td><td>2</td></tr></tbody>"
+                                        "</table>"));
+            text.setPageSize(QSizeF(400, 600));
+            auto* table = qobject_cast<QTextTable*>(text.rootFrame()->childFrames().first());
+            QTextTableFormat format = table->format();
+            format.setPageBreakPolicy(QTextFormat::PageBreak_AlwaysAfter);
+            table->setFormat(format);
+            keepRowsWhole(text);
+            return table->format().pageBreakPolicy();
+        };
+        expect(
+            policyOf(1, QStringLiteral("<tr><td rowspan=\"2\">A</td><td rowspan=\"2\">B</td></tr>"
+                                       "<tr></tr>")) == QTextFormat::PageBreak_AlwaysAfter,
+            "a header of spanned cells does not move its table");
+        bool moved = false;
+        bool kept = true;
+        for (int before = 0; before < 60; ++before) {
+            const auto policy = policyOf(before, QStringLiteral("<tr><td>A</td><td>B</td></tr>"));
+            moved = moved || policy.testFlag(QTextFormat::PageBreak_AlwaysBefore);
+            kept = kept && policy.testFlag(QTextFormat::PageBreak_AlwaysAfter);
+        }
+        expect(moved, "a table parted from its header moves to a new page");
+        expect(kept, "a table moved to a new page keeps the break after it");
         // What follows a moved row keeps its place: laid out afresh, nothing moves.
         QString page;
         for (int t = 0; t < 8; ++t) {
@@ -165,13 +195,50 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
                 doc, view::renderOptionsFromJson(
                          doc, Json{{"style", style}, {"width", 200}, {"height", 150}}));
             QImage image;
-            image.loadFromData(r.png.data(), static_cast<int>(r.png.size()), "PNG");
+            expect(image.loadFromData(r.png.data(), static_cast<int>(r.png.size()), "PNG"),
+                   "the picture decodes");
             return image;
         };
         expect(picture("print").pixelColor(0, 0) == QColor(Qt::white),
                "a picture in the print style has a white background");
         expect(picture("screen").pixelColor(0, 0) != QColor(Qt::white),
                "a picture in the screen style has the view's background");
+
+        // Nothing is cut off at the edge, wherever the zero is: not the axes, nor their names.
+        const document::Setup setup = doc.project().setups.front();
+        bool clear = true;
+        for (const double x : {-60.0, -30.0, 0.0, 30.0, 60.0}) {
+            probe.modify("Move zero", [&](document::Project& p) {
+                p.setups.front().originFrom.reset();
+                p.setups.front().wcs.origin = setup.wcs.origin + Vec3(x, 0.5 * x, 0.0);
+            });
+            for (const char* seen : {"iso", "top", "front"}) {
+                const view::RenderResult r =
+                    view::render(doc, view::renderOptionsFromJson(doc, Json{{"style", "print"},
+                                                                            {"view", seen},
+                                                                            {"toolpaths", "none"},
+                                                                            {"width", 500},
+                                                                            {"height", 360}}));
+                QImage image;
+                bool white =
+                    image.loadFromData(r.png.data(), static_cast<int>(r.png.size()), "PNG");
+                for (int i = 0; i < image.width(); ++i) {
+                    const int j = std::min(i, image.height() - 1);
+                    for (const QPoint at : {QPoint(i, 2), QPoint(i, image.height() - 3),
+                                            QPoint(2, j), QPoint(image.width() - 3, j)}) {
+                        white = white && image.pixelColor(at) == QColor(Qt::white);
+                    }
+                }
+                if (!white) {
+                    std::printf("  cut off: %s, zero moved %g\n", seen, x);
+                    image.save(QDir(dir).filePath(
+                        QStringLiteral("cut-off-%1-%2.png").arg(QString::fromLatin1(seen)).arg(x)));
+                }
+                clear = clear && white;
+            }
+        }
+        probe.modify("Move zero back", [&](document::Project& p) { p.setups.front() = setup; });
+        expect(clear, "a picture for paper has nothing cut off at its edges");
     }
 
     // Only the images' src attributes become data: URLs, read as a browser reads them.
