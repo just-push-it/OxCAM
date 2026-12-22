@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <map>
 
 using namespace ocam;
 using namespace ocam::sim;
@@ -91,16 +92,20 @@ Reach reach(const toolpath::Toolpath& tp) {
     return r;
 }
 
-/// The radius the first plunge of `tp` feeds from.
-double plungeStart(const toolpath::Toolpath& tp) {
+/// Where `tp` first feeds from.
+Vec3 feedStart(const toolpath::Toolpath& tp) {
     Vec3 pos = tp.start;
     for (const toolpath::Move& m : tp.moves) {
         if (m.kind != toolpath::MoveKind::Rapid) {
-            return pos.x();
+            return pos;
         }
         pos = m.end;
     }
-    return -1.0;
+    return Vec3::Constant(-1.0);
+}
+/// The radius the first plunge of `tp` feeds from.
+double plungeStart(const toolpath::Toolpath& tp) {
+    return feedStart(tp).x();
 }
 
 /// Whether two toolpaths move alike.
@@ -620,4 +625,311 @@ TEST_CASE("the turning parameters' heights (#449)", "[sim][lathe][turning][heigh
         bare.common.surfaceSpeed = p.common.surfaceSpeed;
         CHECK(same(turnRough(g, p, b.context()), turnRough(g, bare, b.context())));
     }
+}
+
+namespace {
+
+/// What an operation with these values does, as generating it: its moves and what it says, or why
+/// it refuses.
+struct Outcome {
+    std::string refused;
+    toolpath::Toolpath tp;
+};
+
+struct RowBench {
+    const char* type;
+    Json base;
+    TurnGeometry g;
+    tooling::ToolType tool;
+    std::map<std::string, std::vector<double>> limits; ///< Each limit at places in the metal.
+};
+
+Outcome outcome(const RowBench& row, Json values) {
+    if (findStrategy(row.type)->find("css")) {
+        values["css"] = false;
+    }
+    tooling::CuttingPreset preset;
+    preset.axialDepth = 2.0;
+    Bench b{insert(row.tool)};
+    const std::string_view type = row.type;
+    Outcome out;
+    try {
+        TurnGeometry g = row.g;
+        g.startsFromLeft = turnWorksOnStockLeft(type, values);
+        g.stock = g.startsFromLeft ? g.left : g.whole;
+        const TurnPlacedLimits limits = turnLimits(type, values, g);
+        const auto ranged = [&](auto params) {
+            params.zRange = limits.zRange;
+            params.limits = limits.radii;
+            return params;
+        };
+        if (type == "turn_face") {
+            TurnFaceParams p = turnFaceParams(values, &preset);
+            if (limits.zRange) {
+                p.front = limits.zRange->front;
+                p.back = limits.zRange->back;
+            }
+            out.tp = turnFace(g, p, b.context());
+        } else if (type == "turn_rough") {
+            out.tp = turnRough(g, ranged(turnRoughParams(values, &preset)), b.context());
+        } else if (type == "turn_finish") {
+            out.tp = turnFinish(g, ranged(turnFinishParams(values, &preset)), b.context());
+        } else if (type == "turn_groove") {
+            out.tp = turnGroove(g, ranged(turnGrooveParams(values, &preset)), b.context());
+        } else if (type == "turn_thread") {
+            out.tp = turnThread(g, turnThreadParams(values, &preset), b.context());
+        } else if (type == "turn_partoff") {
+            out.tp = turnPartOff(g, turnPartOffParams(values, &preset), b.context());
+        } else {
+            TurnRoughParams p = turnSoftJawsParams(values, &preset, true);
+            p.zRange = TurnZRange{0.0, -10.0};
+            out.tp = turnRough({g.part, g.whole}, p, b.context());
+        }
+    } catch (const Error& e) {
+        out.refused = e.what();
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("no row of the Heights tab is ignored (#449)", "[sim][lathe][turning][heights]") {
+    const auto stocked = [](const Regions& part, const Regions& whole, const Regions& left) {
+        TurnGeometry g{part, whole};
+        g.whole = whole;
+        g.left = left;
+        return g;
+    };
+    using tooling::ToolType;
+    const TurnGeometry shaft =
+        stocked(steppedShaft(), rect(-80, 2, 0, 20),
+                geom2d::unite(rect(-29.4, 0.5, 0, 10.6), rect(-80, -29.4, 0, 15.6)));
+    const TurnGeometry proud = stocked(steppedShaft(), rect(-80, 8, 0, 20), rect(-80, 2, 0, 20));
+    const TurnGeometry bore =
+        stocked(steppedBore(), rect(-60, 2, 10, 30),
+                geom2d::unite(rect(-29.4, 0.5, 19.4, 30), rect(-60, -29.4, 14.4, 30)));
+    const TurnGeometry grooved =
+        stocked(geom2d::subtract(rect(-60, 0, 0, 12), rect(-25, -15, 7, 13)), rect(-80, 2, 0, 20),
+                rect(-80, 0.5, 0, 12.6));
+    const TurnGeometry groovedBore =
+        stocked(geom2d::subtract(rect(-60, 0, 12, 30), rect(-25, -15, 11, 17)), rect(-60, 2, 8, 30),
+                rect(-60, 0.5, 11.4, 30));
+    const TurnGeometry groovedFace =
+        stocked(geom2d::subtract(rect(-30, 0, 0, 20), rect(-6, 1, 8, 16)), rect(-40, 2, 0, 22),
+                rect(-40, 0.5, 0, 20.5));
+    // The first step turned to size, the second not yet: a Z range over it.
+    const TurnGeometry second = stocked(steppedShaft(), rect(-80, 2, 0, 20),
+                                        geom2d::unite(rect(-30, 0, 0, 10), rect(-80, -30, 0, 18)));
+    const TurnGeometry jaws = stocked(rect(-20, 0, 20, 40), rect(-20, 0, 15, 40), {});
+    const Json ranged{{"z_front_from", "value"},
+                      {"z_front_offset", -30.0},
+                      {"z_back_from", "value"},
+                      {"z_back_offset", -50.0}};
+    const auto with = [](Json a, const Json& b) {
+        a.update(b);
+        return a;
+    };
+    const Json in{{"side", "inside"}};
+    const std::map<std::string, std::vector<double>> onShaft{{"outer", {28.0, 33.0, 37.0}},
+                                                             {"inner", {22.0, 27.0, 33.0}},
+                                                             {"z_front", {-1.0, -10.0, -20.0}},
+                                                             {"z_back", {-10.0, -35.0, -40.0}}};
+    const std::map<std::string, std::vector<double>> onProfile{{"outer", {22.0, 25.0, 28.0}},
+                                                               {"inner", {22.0, 25.0, 28.0}},
+                                                               {"z_front", {-1.0, -10.0, -20.0}},
+                                                               {"z_back", {-10.0, -35.0, -40.0}}};
+    const std::map<std::string, std::vector<double>> onRange{{"outer", {31.0, 33.0, 35.0}},
+                                                             {"inner", {31.0, 33.0, 35.0}},
+                                                             {"z_front", {-30.0, -25.0, -20.0}},
+                                                             {"z_back", {-35.0, -40.0, -45.0}}};
+    const std::map<std::string, std::vector<double>> inBore{{"outer", {24.0, 32.0, 36.0}},
+                                                            {"inner", {24.0, 28.0, 32.0}},
+                                                            {"z_front", {-1.0, -10.0, -20.0}},
+                                                            {"z_back", {-10.0, -35.0, -40.0}}};
+    const std::map<std::string, std::vector<double>> onWall{{"outer", {32.0, 35.0, 38.0}},
+                                                            {"inner", {32.0, 35.0, 38.0}},
+                                                            {"z_front", {-1.0, -10.0, -20.0}},
+                                                            {"z_back", {-10.0, -35.0, -40.0}}};
+    const auto across = [](std::vector<double> outer, std::vector<double> inner) {
+        return std::map<std::string, std::vector<double>>{{"outer", std::move(outer)},
+                                                          {"inner", std::move(inner)},
+                                                          {"z_front", {-16.0, -18.0, -20.0}},
+                                                          {"z_back", {-18.0, -20.0, -22.0}}};
+    };
+    const std::vector<RowBench> benches{
+        {"turn_face",
+         Json::object(),
+         proud,
+         ToolType::TurningInsert,
+         {{"z_front", {7.0, 5.0, 3.0}}, {"z_back", {1.0, 0.5, -1.0}}}},
+        {"turn_rough", Json::object(), shaft, ToolType::TurningInsert, onShaft},
+        {"turn_rough", {{"stock", "remaining"}}, shaft, ToolType::TurningInsert, onProfile},
+        {"turn_rough", {{"pattern", "across"}}, shaft, ToolType::TurningInsert, onShaft},
+        {"turn_rough", ranged, second, ToolType::TurningInsert, onRange},
+        {"turn_rough",
+         {{"inner_from", "value"}, {"inner_offset", 24.0}},
+         shaft,
+         ToolType::TurningInsert,
+         onShaft},
+        {"turn_rough", in, bore, ToolType::TurningInsert, inBore},
+        {"turn_rough", with(in, {{"pattern", "across"}}), bore, ToolType::TurningInsert, inBore},
+        {"turn_finish", Json::object(), shaft, ToolType::TurningInsert, onProfile},
+        {"turn_finish", {{"compensation", "control"}}, shaft, ToolType::TurningInsert, onProfile},
+        {"turn_finish", ranged, second, ToolType::TurningInsert, {}},
+        {"turn_finish",
+         {{"inner_from", "value"}, {"inner_offset", 24.0}},
+         shaft,
+         ToolType::TurningInsert,
+         onProfile},
+        {"turn_finish", in, bore, ToolType::TurningInsert, onWall},
+        {"turn_finish", with(in, {{"outer_from", "value"}, {"outer_offset", 36.0}}), bore,
+         ToolType::TurningInsert, onWall},
+        {"turn_groove", Json::object(), grooved, ToolType::GroovingInsert,
+         across({15.0, 18.0, 22.0}, {15.0, 18.0, 22.0})},
+        {"turn_groove",
+         {{"stock", "remaining"}},
+         grooved,
+         ToolType::GroovingInsert,
+         across({15.0, 18.0, 22.0}, {15.0, 18.0, 22.0})},
+        {"turn_groove", in, groovedBore, ToolType::GroovingInsert, across({26.0, 29.0, 32.0}, {})},
+        {"turn_groove",
+         {{"side", "face"}},
+         groovedFace,
+         ToolType::GroovingInsert,
+         {{"outer", {25.0, 27.0, 29.0}},
+          {"inner", {18.0, 20.0, 22.0}},
+          {"z_back", {-2.0, -3.0, -4.0}}}},
+        {"turn_thread", {{"pitch", 1.5}}, shaft, ToolType::ThreadingInsert, {}},
+        {"turn_thread", with(in, {{"pitch", 1.5}}), bore, ToolType::ThreadingInsert, {}},
+        {"turn_partoff", Json::object(), shaft, ToolType::PartingInsert, {}},
+        {"turn_soft_jaws", Json::object(), jaws, ToolType::TurningInsert, {}},
+    };
+    // Said of the row: a height moved out of the stock or on to the Clearance.
+    const auto told = [](const Outcome& o, const std::string& name) {
+        return std::any_of(o.tp.warnings.begin(), o.tp.warnings.end(), [&](const std::string& w) {
+            return w.find("the " + name) != std::string::npos;
+        });
+    };
+    int checked = 0;
+    for (const RowBench& bench : benches) {
+        const std::string named = std::string(bench.type) + " " + bench.base.dump();
+        const StrategyInfo& info = *findStrategy(bench.type);
+        for (const ParamDef& def : info.params) {
+            const std::string key = def.key;
+            if (def.place != ParamPlace::Heights || !key.ends_with("_from")) {
+                continue;
+            }
+            const std::string row = key.substr(0, key.size() - 5);
+            const bool height = row == "clearance" || row == "feed";
+            const bool along = bench.type == std::string("turn_face") ||
+                               bench.base.value("side", std::string()) == "face";
+            const auto places = bench.limits.find(row);
+            for (const auto& [from, label] : def.choices) {
+                // A limit off the part or the stock is a place like any other.
+                if (!height && (from != "value" || places == bench.limits.end())) {
+                    continue;
+                }
+                const std::vector<double> offsets =
+                    !height           ? places->second
+                    : from != "value" ? std::vector<double>{0.0, 1.0, 2.0, 5.0, -1.0, -3.0}
+                    : along           ? std::vector<double>{3.0, 5.0, 9.0}
+                                      : std::vector<double>{22.0, 27.0, 33.0, 42.0, 46.0};
+                std::vector<std::pair<double, Outcome>> seen;
+                std::string refused;
+                int cuts = 0;
+                for (const double offset : offsets) {
+                    Json values = bench.base;
+                    values[key] = from;
+                    values[row + "_offset"] = offset;
+                    Outcome now = outcome(bench, values);
+                    if (!now.refused.empty()) {
+                        refused += "\n    " + std::to_string(offset) + ": " + now.refused;
+                        continue;
+                    }
+                    ++cuts;
+                    const std::string name = row == "feed" ? "Feed" : "Clearance";
+                    if (height) {
+                        const tooling::Tool tool = insert(bench.tool);
+                        LatheStock stock(bench.g.left.empty() ? bench.g.whole : bench.g.left);
+                        for (const Collision& c : cut(stock, tool, now.tp)) {
+                            FAIL_CHECK(named << ": " << row << " " << from << " " << offset
+                                             << ": rapid " << c.depth << " deep");
+                        }
+                    }
+                    for (const auto& [other, was] : seen) {
+                        ++checked;
+                        if (same(was.tp, now.tp) &&
+                            !(height && (told(now, name) || told(was, name)))) {
+                            FAIL_CHECK(named << ": " << row << " " << from << " " << offset
+                                             << " cuts as " << other);
+                        }
+                    }
+                    seen.emplace_back(offset, std::move(now));
+                }
+                // Refusing them all would compare nothing.
+                INFO(named << ": " << row << " " << from << refused);
+                CHECK((cuts >= 2 || !height));
+            }
+        }
+    }
+    CHECK(checked > 500);
+}
+
+TEST_CASE("the Feed of a finish between limits or without a Z front is where it is set (#449)",
+          "[sim][lathe][turning][heights]") {
+    Bench b{insert(tooling::ToolType::TurningInsert)};
+    TurnGeometry g{steppedShaft(),
+                   geom2d::unite(rect(-29.4, 0, 0, 10.6), rect(-80, -29.4, 0, 15.6))};
+    g.whole = kBar;
+    g.left = g.stock;
+    g.startsFromLeft = true;
+    TurnFinishParams p;
+    p.common.clearance = 8.0;
+    p.common.feed = 1.0;
+    SECTION("off the whole stock, between limits") {
+        p.common.feedFrom = TurnFrom::Stock;
+        p.limits.outer = 13.0;
+        CHECK(plungeStart(turnFinish(g, p, b.context())) == Approx(21.0));
+    }
+    SECTION("a diameter, without a Z front") {
+        p.common.feedFrom = TurnFrom::Value;
+        p.common.feed = 17.0;
+        CHECK(plungeStart(turnFinish(g, p, b.context())) == Approx(17.0));
+    }
+    SECTION("on the part") {
+        p.common.feedFrom = TurnFrom::Part;
+        p.common.feed = 0.0;
+        const auto tp = turnFinish(g, p, b.context());
+        CHECK(tp.warnings.empty());
+        CHECK(feedStart(tp).z() == Approx(0.0).margin(1e-6));
+        // The control's compensation has nowhere to come on.
+        p.inControl = true;
+        CHECK_THROWS_WITH(turnFinish(g, p, b.context()), ContainsSubstring("set the Feed off"));
+    }
+    SECTION("inside the part") {
+        p.common.feedFrom = TurnFrom::Part;
+        p.common.feed = -0.5;
+        const auto tp = turnFinish(g, p, b.context());
+        REQUIRE(tp.warnings.size() == 1);
+        CHECK_THAT(tp.warnings.front(), ContainsSubstring("the Feed at Z-0.500 is inside"));
+    }
+}
+
+TEST_CASE("an inside groove is checked for a bore only as far as its Z back (#449)",
+          "[sim][lathe][turning][heights]") {
+    Bench b{insert(tooling::ToolType::GroovingInsert)};
+    const Regions part = geom2d::subtract(rect(-60, 0, 12, 30), rect(-50, -19, 11, 17));
+    // Drilled to Z-30 only.
+    TurnGeometry g{part, geom2d::unite(rect(-30, 0, 10, 30), rect(-60, -30, 0, 30))};
+    TurnGrooveParams p;
+    p.side = TurningSide::Inside;
+    p.common.clearance = 1.0;
+    p.common.feed = 1.0;
+    CHECK_THROWS_WITH(turnGroove(g, p, b.context()), ContainsSubstring("needs a bore"));
+    p.zRange = TurnZRange{std::nullopt, -28.0};
+    const auto tp = turnGroove(g, p, b.context());
+    CHECK(reach(tp).outer == Approx(17.0));
+    CHECK(reach(tp).back >= -28.0 - 1e-6);
+    LatheStock stock(g.stock);
+    CHECK(cut(stock, b.tool, tp).empty());
 }

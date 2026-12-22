@@ -46,7 +46,13 @@ earlier operations left (`left`) and which one the operation starts from (`stock
 **Rapids stay out of the stock.** A clearance or feed that is not the operation's own default is
 compared with the stock that is really there (`left`). One inside it is moved 1 mm out of it, with a
 warning naming both diameters. The operation's own default is off the stock by construction and is
-not compared, except in front of the part.
+not compared, except in front of the part, between diameter limits, and for inside threading, whose
+clearance is off the finished bore.
+
+**No row is ignored.** An offset of 0 is used as set, and one inside the stock or the part is moved out
+with a warning. A stretch between diameter limits, and a finish without a Z front, start feeding where
+the Feed says, its reference and Value included. Along Z a Value counts as its distance off the stock.
+Compensation in control refuses a Feed on the part: it has no move to come on over.
 
 **A bar in front of the part.** The part's front was taken for the stock's front. With the bar standing
 further out, not faced yet, rapids went through it, in 0.5.3 too. Finishing, roughing, threading and
@@ -98,6 +104,9 @@ None.
   toolpath is cut into the stock that is there and no rapid goes through it.
 - The same tag: with the bar 6 mm in front of the part, finishing, roughing and grooving, outside
   and in a bore, cut into the stock with no rapid through it.
+- The same tag: every Clearance and Feed reference of every turning operation at several offsets, and
+  every limit at places in the metal. No two cut alike unless a warning says the height was moved, and
+  no rapid goes through the stock.
 - `[document][lathe][heights]`: an operation saved with a Clearance, a Z range and formulas opens
   with the same moves, and its formulas keep their values through the next edit.
 - Before and after, all operations of the lathe fixture projects as the version before saved them:

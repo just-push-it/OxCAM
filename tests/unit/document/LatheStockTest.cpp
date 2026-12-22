@@ -924,6 +924,15 @@ TEST_CASE("formulas of earlier turning operations keep what they read (#449)",
             touch(old);
         }
     }
+    SECTION("names in capitals are the same names") {
+        Document old = opened(Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -500.0}},
+                              {{"stock_to_leave", "0.3 + (#Z_BACK + 500) / 100 + #Clearance - 1"}});
+        for (int k = 0; k < 2; ++k) {
+            CHECK(value(old, "z_back_offset") == Approx(-kLength));
+            CHECK(value(old, "stock_to_leave") == Approx(0.3));
+            touch(old);
+        }
+    }
     SECTION("a Z back within the part keeps its formula as it is") {
         const Document old =
             opened(Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -10.0}},

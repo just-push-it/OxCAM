@@ -1694,7 +1694,18 @@ std::optional<double> projectVariableValue(std::string_view text, LengthUnit uni
 
 std::string replaceInFormula(std::string text, const std::string& name, const std::string& with) {
     const std::string from = "#" + name;
-    for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at)) {
+    // Names read in either case.
+    const auto sameLetter = [](char a, char b) {
+        return std::tolower(static_cast<unsigned char>(a)) ==
+               std::tolower(static_cast<unsigned char>(b));
+    };
+    for (std::size_t at = 0;;) {
+        const auto found = std::search(text.begin() + static_cast<std::ptrdiff_t>(at), text.end(),
+                                       from.begin(), from.end(), sameLetter);
+        if (found == text.end()) {
+            return text;
+        }
+        at = static_cast<std::size_t>(found - text.begin());
         const std::size_t end = at + from.size();
         if (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) ||
                                   text[end] == '_' || text[end] == '.')) {
@@ -1704,7 +1715,6 @@ std::string replaceInFormula(std::string text, const std::string& name, const st
         text.replace(at, from.size(), with);
         at += with.size();
     }
-    return text;
 }
 
 std::string formulaLength(double mm, LengthUnit unit) {

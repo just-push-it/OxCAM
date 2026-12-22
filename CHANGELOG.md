@@ -27,6 +27,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   **Groove** and inside **Thread** crossed it on their way in or out. They now start in front of it
   and feed through what is left. **Thread** warns when stock stands where its run-up starts. 0.5.3 has
   this fault
+- **Fixed: inside threading could rapid through a bore not turned to size yet** (#449). Its clearance is
+  measured from the finished bore. When more stock than that is left in the bore, the tool now stays
+  inside it, with a warning. 0.5.3 has this fault
 
 ### Installing
 

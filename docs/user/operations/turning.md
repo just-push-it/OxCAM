@@ -144,7 +144,10 @@ To take only the skin off a bar and leave the rest for the next operation, set *
 A limit is cut as set, also behind the part's back end. Generation refuses when stock still stands
 outside the outer limit where the tool has to go (inside the inner limit, in a bore): machine that
 stock first. A clearance or feed set inside stock that is still there is moved out of it, with a
-warning. A feed set further out than the clearance starts at the clearance, with a warning.
+warning. A feed set further out than the clearance starts at the clearance, with a warning. Where the
+tool comes in along Z, as **Rough** does, **Feed** is as far in front as its diameter is off the stock.
+A **Feed** of 0 off the part starts feeding on the part; with **Compensation** in control the operation
+then refuses, because the compensation needs a feed move to come on.
 
 ## Whole or remaining stock
 
