@@ -1047,8 +1047,8 @@ TEST_CASE("a long thread's surface meets the bar beside it on the same points ro
     // The angles round of every point on the bar's outside, uncut.
     std::vector<double> angles;
     for (const auto& p : m.positions) {
-        const double x = p[0];
-        const double y = p[1];
+        const double x = static_cast<double>(p[0]);
+        const double y = static_cast<double>(p[1]);
         if (std::abs(std::hypot(x, y) - radius) < 1e-4) {
             angles.push_back(std::atan2(y, x));
         }
