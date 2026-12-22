@@ -4,7 +4,7 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
-## Unreleased
+## 0.5.2
 
 ### Toolpath Changes
 
@@ -31,9 +31,33 @@ the GitHub release takes its notes from it, so every release needs its section b
   their foot, as if you had picked the edges there: pocket walls from inside, outside walls from
   outside. A wall used to be refused. A face that is neither flat nor a wall, such as a fillet, is
   refused with what to pick instead
+- **A 2D pocket clears over a hole in its floor** (#475). A hole going down from the pocket floor
+  was kept out of as if it were a boss, which left a post round it the full depth of the pocket.
+  2D pocket and plunge roughing now cut over it, and still keep out of a boss that stands inside
+  such a hole and comes up past the floor
+- **A chamfer Width of 0 cuts a chamfer that is already in the model** (#477). Pick the chamfer's
+  bottom edge and set Width to 0: the tool's flank follows that edge. It used to be refused
+- **A wrapped 4th-axis operation refuses a WCS off the bar's axis** (#479), and says to move it on
+  to the axis with **Origin from**. With the WCS on a corner of the stock box, a groove went
+  round that corner's X axis instead of the bar's and cut past the far side of the bar
 
 ### Fixes
 
+- **A tapped hole is no longer a gouge in the simulation** (#476). A tap, or a drill in a tapping
+  cycle, cuts its thread wider than the modelled hole, and the simulation now allows for it, as it
+  does for a thread mill
+- **Verify takes 4th-axis moves that only turn the part** (#480). On short A moves it failed with
+  a wrong feed, such as "feed 1.9 mm/min, program has 6.0". It now compares the time each move
+  takes
+- **No G18 or G19 inside G112 on a Haas lathe** (#481). A live contour's vertical lead-ins were
+  written as arcs in those planes, which the control refuses. They are now short lines
+- **A lathe drill takes the hole on the spindle's axis as its pick** (#482). It was refused as if
+  the drill were a live tool
+- **The post settings dialog fits on the screen** (#492). With many options, as the Fanuc lathe
+  post has, the Post button was below the bottom of a 1000 pixel tall screen. The options now
+  scroll
+- **An inside thread warns when the side of its insert runs into the shoulder as it leaves the
+  thread** (#493), with how far and at which Z
 - **A machine with a sub-spindle can be saved** (#461). A copy of the built-in sub-spindle lathe,
   or any machine with a Z2, C2, T or W axis, kept Save to library greyed with "Axis names are X,
   Y, Z, A, B or C." The Machine Library now takes every axis name its Axes table offers. A C2
