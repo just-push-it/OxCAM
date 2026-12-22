@@ -15,6 +15,8 @@
 #include <utility>
 #include <vector>
 
+class QTextDocument;
+
 namespace ocam::gui {
 
 struct PdfPage {
@@ -28,6 +30,10 @@ struct PdfPage {
 
 /// An image of the HTML, by the URL its <img src> gives.
 using HtmlImage = std::pair<QUrl, QImage>;
+
+/// Moves what a page break would part in the tables of `doc` (its page size set) to the next page:
+/// a row that fits on a page, and a table's header rows with the first three rows under them.
+void keepRowsWhole(QTextDocument& doc);
 
 /// Lays out `html` on pages of `page` and writes them to `path`. Throws ocam::Error(Io) when the
 /// file cannot be written.

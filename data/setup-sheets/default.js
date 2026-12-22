@@ -1,333 +1,242 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// OxCAM's setup sheet (ADR-0012, docs/user/setup-sheets). A cover with the project and the program's
-// totals, then one page per setup: its program, machine, work offset, stock and workholding, two
-// pictures of the setup, the tools and the operations. Laid out with tables only, so the PDF
-// (Qt's HTML subset) and the HTML file look alike. Copy it in Libraries > Setup Sheets to make
-// your own.
-//
-// Speeds and feeds are written with their `text`: the value as the editors show it (ADR-0004).
+// OxCAM's setup sheet (ADR-0012, docs/user/setup-sheets): what the operator needs to load the
+// tools, hold the part, set the work zero and run the right program. Each setup starts on a page
+// of its own: the setup, two pictures of it, its tools by number and its operations in order.
+// Laid out with tables only, so the PDF (Qt's HTML subset) and the HTML file look alike. Copy it in
+// Libraries > Setup Sheets to make your own; the data has much more than this sheet prints.
 
-import { escape, picture } from "oxcam:sheet";
+import { escape, picture, warning } from "oxcam:sheet";
 
 export const manifest = {
   id: "default",
   name: "Setup sheet",
-  version: "1.0.0",
-  description: "The project, then each setup: machine, work offset, stock, workholding, pictures, tools and operations with their speeds, feeds and times.",
+  version: "2.0.0",
+  description: "A page for each setup: program, machine, stock, workholding, work zero, pictures, tools and operations.",
   engine: 1,
+  page: { margin: 13 },
 };
 
 const STYLE = `
-body { font-family: sans-serif; font-size: 9pt; color: #1a1a1a; }
-h1 { font-size: 16pt; margin: 0 0 4pt 0; }
-h2 { font-size: 13pt; margin: 0 0 4pt 0; }
-h3 { font-size: 10pt; margin: 8pt 0 3pt 0; }
-table { border-collapse: collapse; }
-td, th { padding: 2pt 4pt; vertical-align: top; }
-th { background-color: #e4e8ec; text-align: left; font-weight: bold; }
-.grid td, .grid th { border: 1px solid #9aa3ab; }
-.label { color: #5a6570; white-space: nowrap; }
-.num { text-align: right; white-space: nowrap; }
-.muted { color: #5a6570; }
+body { font-family: sans-serif; font-size: 11pt; color: #000000; }
+h1 { font-size: 20pt; margin: 0; }
+h2 { font-size: 14pt; margin: 0; }
+.label { color: #444444; }
+.note { font-size: 10pt; color: #444444; }
+.rule td { border-bottom: 1px solid #a0a0a0; }
+.title td { font-size: 14pt; font-weight: bold; }
+.names td { font-size: 10pt; color: #444444; border-bottom: 2px solid #000000; }
 .page { page-break-before: always; }
-.ops td, .ops th { font-size: 8pt; }
 `;
 
-/// Text for the sheet: escaped; null, undefined and "" become a dash.
+/// Room between two tables: Qt gives an empty paragraph no height.
+const GAP = `<p style="font-size: 9pt; margin: 0;">&nbsp;</p>`;
+
+/// Text for the sheet, its line breaks kept.
 function t(value) {
-  if (value === null || value === undefined || value === "") {
-    return "&#8212;";
+  return escape(String(value)).replace(/\n/g, "<br>");
+}
+
+/// A length as it is set: up to four decimals, no zeros at its end ("6.35", "10").
+function size(value) {
+  return String(Number(value.toFixed(4)));
+}
+
+function join(parts, separator) {
+  return parts.filter((p) => p).join(separator);
+}
+
+/// "setup 1", for the setup of that name; its name when more than one has it.
+function setupNamed(name, sheet) {
+  const found = sheet.setups.filter((s) => s.name === name);
+  return found.length === 1 ? `setup ${found[0].index}` : t(name);
+}
+
+function stockText(setup, sheet) {
+  const stock = setup.stock;
+  if (stock.source === "from_setup") {
+    return stock.from_setup ? `From ${setupNamed(stock.from_setup, sheet)}` : "";
   }
-  return escape(String(value));
+  const material = sheet.project.material && t(sheet.project.material);
+  return join([stockSize(stock, sheet.units), material], ", ");
 }
 
-/// A number with `decimals` decimals, or a dash.
-function n(value, decimals) {
-  return typeof value === "number" ? value.toFixed(decimals) : "&#8212;";
-}
-
-/// A speed or feed as the editors show it, with its unit.
-function speed(value, unit) {
-  return value ? `${escape(value.text)}&nbsp;${escape(unit)}` : "&#8212;";
-}
-
-/// Seconds as h:mm:ss (m:ss under an hour).
-function duration(seconds) {
-  if (typeof seconds !== "number") {
-    return "&#8212;";
-  }
-  const total = Math.round(seconds);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const two = (v) => String(v).padStart(2, "0");
-  return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
-}
-
-/// Rows of label and value cells, `columns` pairs to a row.
-function facts(pairs, columns) {
-  let rows = "";
-  for (let i = 0; i < pairs.length; i += columns) {
-    rows += "<tr>";
-    for (let c = 0; c < columns; ++c) {
-      const pair = pairs[i + c];
-      rows += pair
-        ? `<td class="label" width="12%">${pair[0]}</td><td width="${Math.floor(76 / columns)}%"><b>${pair[1]}</b></td>`
-        : "<td></td><td></td>";
-    }
-    rows += "</tr>";
-  }
-  return `<table width="100%" cellspacing="0" cellpadding="2">${rows}</table>`;
-}
-
-function stockText(stock, units) {
+function stockSize(stock, units) {
   const len = units.length;
-  const size = (v) => `${n(v, len === "in" ? 4 : 2)}`;
-  let shape = "";
   switch (stock.kind) {
     case "box":
-      shape = `Box ${stock.size.map(size).join(" &#215; ")} ${len}`;
-      break;
+      return `${stock.size.map(size).join(" &#215; ")} ${len}`;
     case "cylinder":
-      shape = `Bar &#216;${size(stock.diameter)} &#215; ${size(stock.length)} ${len}`;
-      break;
+      return `&#216;${size(stock.diameter)} &#215; ${size(stock.length)} ${len}`;
     case "tube":
-      shape = `Tube &#216;${size(stock.diameter)} / &#216;${size(stock.inner_diameter)} &#215; ${size(stock.length)} ${len}`;
-      break;
+      return `&#216;${size(stock.diameter)} &#215; ${size(stock.length)} ${len}, bore &#216;${size(stock.inner_diameter)} ${len}`;
     case "hex":
-      shape = `Hex ${size(stock.across_flats)} AF &#215; ${size(stock.length)} ${len}`;
-      break;
+      return `Hex ${size(stock.across_flats)} &#215; ${size(stock.length)} ${len}`;
     case "model":
-      shape = `${t(stock.model)} (${stock.size.map(size).join(" &#215; ")} ${len})`;
-      break;
+      return `${stock.model ? t(stock.model) + ", " : ""}${stock.size.map(size).join(" &#215; ")} ${len}`;
     default:
-      shape = "";
+      return "";
   }
-  if (stock.source === "from_setup") {
-    shape = `From setup ${t(stock.from_setup)}${shape ? ": " + shape : ""}`;
-  }
-  if (stock.problem) {
-    shape += ` <span class="muted">(${t(stock.problem)})</span>`;
-  }
-  return shape || "&#8212;";
 }
 
-function workholdingText(setup, units) {
+function workholdingText(setup, sheet) {
+  const units = sheet.units;
   const w = setup.workholding;
   const parts = [];
   if (w) {
-    let text = t(w.name);
-    if (w.holding) {
-      text += `, ${t(w.holding)}`;
-    }
-    if (w.jaw_set) {
-      text += `, jaws ${t(w.jaw_set.name)}`;
-      if (w.jaw_set.option) {
-        text += ` (${t(w.jaw_set.option)})`;
-      }
-    }
-    if (w.jaws === "opening" && typeof w.opening === "number") {
-      text += `, open ${n(w.opening, 3)} ${units.length}`;
-    }
-    if (typeof w.grip_depth === "number") {
-      text += `, grip ${n(w.grip_depth, 3)} ${units.length}`;
-    }
-    if (w.from_setup) {
-      text += ` <span class="muted">(kept from ${t(w.from_setup)})</span>`;
-    }
-    parts.push(text);
+    const jaws = w.jaw_set;
+    parts.push(join([
+      w.name && t(w.name),
+      w.holding && t(w.holding),
+      jaws && jaws.name && `${t(jaws.name)}${jaws.option ? ` (${t(jaws.option)})` : ""}`,
+      jaws && jaws.grip === "inside" && "gripped inside",
+      typeof w.grip_depth === "number" && `grip ${size(w.grip_depth)} ${units.length}`,
+      w.from_setup && `kept from ${setupNamed(w.from_setup, sheet)}`,
+    ], ", "));
   }
-  for (const fixture of setup.fixtures) {
-    parts.push(t(fixture));
-  }
-  if (setup.tailstock) {
-    parts.push("Tailstock");
-  }
-  if (setup.steady_rest) {
-    parts.push("Steady rest");
-  }
-  return parts.length ? parts.join("; ") : "&#8212;";
+  parts.push(...setup.fixtures.map(t));
+  parts.push(setup.tailstock && "Tailstock");
+  parts.push(setup.steady_rest && "Steady rest");
+  return join(parts, "<br>");
 }
 
-function wcsText(setup, units) {
-  const o = setup.wcs.origin.map((v) => n(v, units.length === "in" ? 4 : 3));
-  return `${t(setup.work_offset.code)} at X${o[0]} Y${o[1]} Z${o[2]}`;
-}
-
-function toolTable(setup, units) {
-  const len = units.length;
-  const dec = len === "in" ? 4 : 3;
-  let rows = "";
-  for (const tool of setup.tools) {
-    const description = [tool.name, tool.comment].filter((s) => s).map(t).join("<br>");
-    const size = tool.turning
-      ? `R${n(tool.insert.nose_radius, dec)}`
-      : `&#216;${n(tool.diameter, dec)}${tool.corner_radius > 0 ? ` R${n(tool.corner_radius, dec)}` : ""}`;
-    rows += `<tr>
-      <td class="num"><b>T${tool.number}</b></td>
-      <td>${description || "&#8212;"}</td>
-      <td>${t(tool.type_label)}</td>
-      <td class="num">${size}</td>
-      <td class="num">${tool.turning ? "&#8212;" : tool.flutes}</td>
-      <td>${t(tool.holder)}</td>
-      <td class="num">${n(tool.stickout, dec)}</td>
-      <td class="num">${n(tool.gauge_length, dec)}</td>
-      <td>${tool.operations.map(t).join(", ")}</td>
-    </tr>`;
+/// The work offset and where its zero is, in the words of the setup page's WCS origin.
+function zeroText(setup, units) {
+  const code = `<b>${t(setup.work_offset.code)}</b>`;
+  const from = setup.wcs.from;
+  if (!from) {
+    return code;
   }
-  return `<table class="grid" width="100%" cellspacing="0" cellpadding="3">
-    <tr><th>Tool</th><th>Description</th><th>Type</th><th>Size (${len})</th><th>Flutes</th>
-        <th>Holder</th><th>Stickout (${len})</th><th>Gauge length (${len})</th><th>Operations</th></tr>
-    ${rows}
-  </table>`;
-}
-
-/// The stock to leave the operation's parameters give: "0.200", or radial above axial.
-function stockToLeave(op) {
-  const p = (key) => op.parameters.find((x) => x.key === key);
-  const all = p("stock_to_leave");
-  const xy = p("stock_to_leave_xy");
-  const z = p("stock_to_leave_z");
-  if (xy && z) {
-    return `${t(xy.text)}<br>${t(z.text)}`;
+  const lathe = setup.machine && setup.machine.lathe;
+  const moved = (axis) => {
+    const by = from.offset[axis];
+    return by ? ` ${by > 0 ? "+" : "&#8722;"}${size(Math.abs(by))} ${units.length}` : "";
+  };
+  if (from.reference === "point") {
+    const offsets = ["X", "Y", "Z"].map((name, axis) => moved(axis) && name + moved(axis));
+    return join([code, from.point && t(from.point), ...offsets], ", ");
   }
-  return all ? t(all.text) : "&#8212;";
-}
-
-function operationTable(setup, units) {
-  const len = units.length;
-  const dec = len === "in" ? 4 : 3;
-  let rows = "";
-  setup.operations.forEach((op, i) => {
-    if (!op.enabled) {
-      rows += `<tr class="muted"><td class="num">${i + 1}</td><td colspan="12"><s>${t(op.name)}</s> (off)</td></tr>`;
-      return;
-    }
-    const f = op.feeds || {};
-    const feeds = [];
-    const feed = (label, value) => {
-      if (value) feeds.push(`${label}&nbsp;${escape(value.text)}`);
-    };
-    feed("Cut", f.cut);
-    feed("Plunge", f.plunge);
-    feed("Ramp", f.ramp);
-    feed("Lead", f.lead);
-    feed("Pull", f.pull);
-    const perTurn = [];
-    if (op.feed_per_tooth) perTurn.push(`fz&nbsp;${escape(op.feed_per_tooth.text)}`);
-    if (op.feed_per_rev) perTurn.push(`${speed(op.feed_per_rev, units.feed_per_rev)}`);
-    if (f.lead_per_rev) perTurn.push(`Lead&nbsp;${speed(f.lead_per_rev, units.feed_per_rev)}`);
-    const spindle = op.spindle
-      ? escape(op.spindle.text)
-      : op.surface_speed
-        ? `${speed(op.surface_speed, units.surface_speed)}`
-        : "&#8212;";
-    const depths = [];
-    if (op.axial_depth > 0) depths.push(`ap&nbsp;${n(op.axial_depth, dec)}`);
-    if (op.radial_depth > 0) depths.push(`ae&nbsp;${n(op.radial_depth, dec)}`);
-    const h = op.heights;
-    const z = typeof h.top === "number" || typeof h.bottom === "number"
-      ? `${n(h.top, dec)}<br>${n(h.bottom, dec)}`
-      : "&#8212;";
-    const name = t(op.name) + (op.comment ? `<br><span class="muted">${t(op.comment)}</span>` : "");
-    const time = op.time_problem
-      ? `<span class="muted">${t(op.time_problem)}</span>`
-      : duration(op.time) + (op.times_machined > 1 ? ` <span class="muted">(${op.times_machined}&#215;)</span>` : "");
-    rows += `<tr>
-      <td class="num">${i + 1}</td>
-      <td>${name}</td>
-      <td>${t(op.strategy_label)}</td>
-      <td class="num">${op.tool === null ? "&#8212;" : "T" + op.tool}</td>
-      <td class="num">${spindle}</td>
-      <td>${feeds.join("<br>") || "&#8212;"}</td>
-      <td>${perTurn.join("<br>") || "&#8212;"}</td>
-      <td>${op.coolant ? t(op.coolant.name) : "&#8212;"}</td>
-      <td>${depths.join("<br>") || "&#8212;"}</td>
-      <td class="num">${stockToLeave(op)}</td>
-      <td class="num">${z}</td>
-      <td class="num">${time}</td>
-    </tr>`;
+  const words = [
+    ["left", "centre", "right"],
+    ["front", "centre", "back"],
+    lathe ? ["back", "middle", "front"] : ["bottom", "middle", "top"],
+  ];
+  const places = ["X", "Y", "Z"].map((name, axis) => {
+    // A lathe's zero is on the spindle: only Z says something, unless it was moved off it.
+    const onSpindle = lathe && axis < 2 && from.box[axis] === 1 && !from.offset[axis];
+    return onSpindle ? "" : `${name} ${words[axis][from.box[axis]]}${moved(axis)}`;
   });
-  return `<table class="grid ops" width="100%" cellspacing="0" cellpadding="3">
-    <tr><th width="3%">#</th><th width="13%">Operation</th><th width="10%">Strategy</th>
-        <th width="5%">Tool</th><th width="7%">Spindle (${units.spindle_speed})</th>
-        <th width="15%">Feeds (${units.feed})</th><th width="9%">Per tooth / rev (${len})</th>
-        <th width="8%">Coolant</th><th width="10%">Depths (${len})</th>
-        <th width="8%">Stock to leave (${len})</th><th width="7%">Top / bottom (${len})</th>
-        <th width="5%">Time</th></tr>
-    ${rows}
+  const what = { stock_box: "Stock", part_box: "Part", fixture_box: "Fixture" }[from.reference];
+  return `${code}, ${what}: ${join(places, ", ")}`;
+}
+
+function facts(rows) {
+  const lines = rows
+    .filter(([, value]) => value)
+    .map(([label, value]) => `<tr><td class="label" width="18%">${label}</td><td width="82%">${value}</td></tr>`);
+  return `<table class="rule" width="100%" cellspacing="0" cellpadding="5">${lines.join("")}</table>`;
+}
+
+/// A table whose title and column names come again on each page it runs over. `columns`: name,
+/// width in percent and the cell of a row; a column with nothing in it is left out.
+function list(title, columns, rows) {
+  const cells = columns.map((c) => rows.map(c.cell));
+  const shown = columns.map((c, i) => i).filter((i) => cells[i].some((text) => text));
+  if (!shown.length) {
+    return "";
+  }
+  const total = shown.reduce((sum, i) => sum + columns[i].width, 0);
+  // The last column takes what is left, so every table is as wide as the page.
+  const width = (i) =>
+    i === shown[shown.length - 1] ? "" : `width="${Math.round((100 * columns[i].width) / total)}%"`;
+  return `<table class="rule" width="100%" cellspacing="0" cellpadding="5">
+    <thead>
+      <tr class="title"><td colspan="${shown.length}">${title}</td></tr>
+      <tr class="names">${shown.map((i) => `<td ${width(i)}>${columns[i].name}</td>`).join("")}</tr>
+    </thead>
+    <tbody>${rows.map((row, r) => `<tr>${shown.map((i) => `<td ${width(i)}>${cells[i][r]}</td>`).join("")}</tr>`).join("")}</tbody>
   </table>`;
+}
+
+function described(name, comment) {
+  return join([t(name), comment && `<span class="note">${t(comment)}</span>`], "<br>");
+}
+
+function toolSize(tool) {
+  if (tool.turning) {
+    return tool.insert.nose_radius > 0 ? `R${size(tool.insert.nose_radius)}` : "";
+  }
+  return `&#216;${size(tool.diameter)}${tool.corner_radius > 0 ? ` R${size(tool.corner_radius)}` : ""}`;
+}
+
+function toolList(setup, units) {
+  const tools = [...setup.tools].sort((a, b) => a.number - b.number);
+  return list("Tools", [
+    { name: "", width: 8, cell: (tool) => `<b>T${tool.number}</b>` },
+    { name: "Tool", width: 35, cell: (tool) => described(tool.name || tool.type_label, tool.comment) },
+    { name: `Size (${units.length})`, width: 14, cell: toolSize },
+    { name: `Stickout (${units.length})`, width: 15, cell: (tool) => (tool.stickout ? size(tool.stickout) : "") },
+    { name: "Holder", width: 28, cell: (tool) => (tool.holder ? t(tool.holder) : "") },
+  ], tools);
+}
+
+function operationList(setup) {
+  return list("Operations", [
+    { name: "", width: 8, cell: (op) => String(op.index) },
+    { name: "Operation", width: 78, cell: (op) => described(op.name, op.comment) },
+    { name: "Tool", width: 14, cell: (op) => (op.tool === null ? "" : `T${op.tool}`) },
+  ], setup.operations.filter((op) => op.enabled).map((op, i) => ({ ...op, index: i + 1 })));
 }
 
 function setupPage(setup, sheet) {
-  const units = sheet.units;
-  const machine = setup.machine ? t(setup.machine.name) : `<span class="muted">${t(setup.machine_problem)}</span>`;
-  const post = setup.post
-    ? `${t(setup.post.name)} ${t(setup.post.version)}`
-    : `<span class="muted">${t(setup.post_problem)}</span>`;
-  const iso = picture({ setup: setup.id, view: "iso", width: 900, height: 640, toolpaths: "none" });
-  const top = picture({ setup: setup.id, view: "top", width: 900, height: 640, toolpaths: "none" });
-  const totals = setup.totals;
-  return `
-  <div class="page">
-    <h2>Setup ${setup.index}: ${t(setup.name)}</h2>
-    ${facts([
-      ["Program", `${t(setup.program.name)} (O${setup.program.number})`],
-      ["Machine", machine],
-      ["Work offset", wcsText(setup, units)],
-      ["Post", post],
-      ["Part", t(setup.part)],
-      ["Stock", stockText(setup.stock, units)],
-      ["Workholding", workholdingText(setup, units)],
-      ["Time", `${duration(totals.time)} (${totals.tools} tools, ${totals.tool_changes} tool changes)`],
-    ], 2)}
-    <table width="100%" cellspacing="0" cellpadding="4"><tr>
-      <td width="50%" align="center"><img src="${iso}" width="330"></td>
-      <td width="50%" align="center"><img src="${top}" width="330"></td>
+  const { project, units, setups } = sheet;
+  const first = setup.index === 1;
+  const title = setups.length > 1
+    ? `Setup ${setup.index} of ${setups.length}: ${t(setup.name)}`
+    : t(setup.name);
+  const view = (name) => picture({
+    setup: setup.id, view: name, width: 1000, height: 720, toolpaths: "none", style: "print",
+  });
+  return `<div${first ? "" : ' class="page"'}>
+    <table width="100%" cellspacing="0" cellpadding="5"><tr>
+      <td width="70%"><h1>${t(project.name)}</h1><h2>${title}</h2></td>
+      <td width="30%" align="right">${join([project.part && `<b>${t(project.part)}</b>`, t(sheet.time.slice(0, 10))], "<br>")}</td>
     </tr></table>
-    <h3>Tools</h3>
-    ${toolTable(setup, units)}
-    <h3>Operations</h3>
-    ${operationTable(setup, units)}
+    ${GAP}
+    ${facts([
+      ["Program", `<b>O${setup.program.number}</b>`],
+      ["Machine", setup.machine && t(setup.machine.name)],
+      ["Stock", stockText(setup, sheet)],
+      ["Workholding", workholdingText(setup, sheet)],
+      ["Work zero", zeroText(setup, units)],
+      ["Notes", first && project.notes && t(project.notes)],
+    ])}
+    ${GAP}
+    <table width="100%" cellspacing="0" cellpadding="0"><tr>
+      <td width="50%" align="left"><img src="${view("iso")}" width="330"></td>
+      <td width="50%" align="right"><img src="${view("top")}" width="330"></td>
+    </tr></table>
+    ${GAP}
+    ${toolList(setup, units)}
+    ${GAP}
+    ${operationList(setup)}
   </div>`;
 }
 
+/// What the sheet cannot give is said to who exports it.
+function warnOfProblems(setup) {
+  const problems = [
+    setup.machine_problem,
+    setup.stock.problem,
+    ...setup.operations.map((op) => op.time_problem && `${op.name}: ${op.time_problem}`),
+  ];
+  problems.filter((p) => p).forEach((p) => warning(`${setup.name}: ${p}`));
+}
+
 export default function (sheet) {
-  const p = sheet.project;
-  const date = sheet.time.slice(0, 10);
-  let setupRows = "";
-  for (const setup of sheet.setups) {
-    setupRows += `<tr>
-      <td>${setup.index}</td><td>${t(setup.name)}</td>
-      <td>${t(setup.program.name)} (O${setup.program.number})</td>
-      <td>${setup.machine ? t(setup.machine.name) : "&#8212;"}</td>
-      <td>${t(setup.work_offset.code)}</td>
-      <td>${setup.post ? t(setup.post.name) : "&#8212;"}</td>
-      <td class="num">${setup.totals.tools}</td>
-      <td class="num">${duration(setup.totals.time)}</td>
-    </tr>`;
-  }
-  return `<html><head><meta charset="utf-8"><title>${t(p.name)}</title><style>${STYLE}</style></head><body>
-    <h1>${t(p.name)}</h1>
-    ${facts([
-      ["Part", t(p.part)],
-      ["Material", t(p.material)],
-      ["Programmer", t(p.programmer)],
-      ["Date", t(date)],
-      ["File", t(p.file)],
-      ["Units", p.display_unit === "in" ? "inch" : "mm"],
-    ], 2)}
-    ${p.notes ? `<p>${t(p.notes).replace(/\n/g, "<br>")}</p>` : ""}
-    <h3>Setups</h3>
-    <table class="grid" width="100%" cellspacing="0" cellpadding="3">
-      <tr><th>#</th><th>Setup</th><th>Program</th><th>Machine</th><th>Work offset</th>
-          <th>Post</th><th>Tools</th><th>Time</th></tr>
-      ${setupRows}
-      <tr><td colspan="6"><b>Program</b></td><td class="num"><b>${sheet.totals.tools}</b></td>
-          <td class="num"><b>${duration(sheet.totals.time)}</b></td></tr>
-    </table>
-    ${sheet.setups.map((s) => setupPage(s, sheet)).join("")}
+  sheet.setups.forEach(warnOfProblems);
+  return `<html><head><title>${t(sheet.project.name)}</title><style>${STYLE}</style></head><body>
+    ${sheet.setups.map((setup) => setupPage(setup, sheet)).join("")}
   </body></html>`;
 }

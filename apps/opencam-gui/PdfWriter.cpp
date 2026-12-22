@@ -14,10 +14,16 @@
 #include <QMarginsF>
 #include <QPdfWriter>
 #include <QSaveFile>
+#include <QTextBlock>
 #include <QTextDocument>
+#include <QTextFrame>
+#include <QTextLayout>
+#include <QTextTable>
 #include <QVariant>
 #include <algorithm>
+#include <cmath>
 #include <iterator>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -227,6 +233,94 @@ template <class F> void forEachTag(const QString& html, F&& f) {
     }
 }
 
+/// The top and bottom of a table row's text, in the document's coordinates, and the height of the
+/// lowest of its cells' first lines.
+struct RowExtent {
+    double top = 0.0;
+    double bottom = 0.0;
+    double firstLine = 0.0;
+};
+
+RowExtent rowExtent(const QTextTable& table, int row) {
+    const QAbstractTextDocumentLayout* layout = table.document()->documentLayout();
+    RowExtent extent{std::numeric_limits<double>::max(), std::numeric_limits<double>::lowest(),
+                     std::numeric_limits<double>::max()};
+    for (int column = 0; column < table.columns(); ++column) {
+        const QTextTableCell cell = table.cellAt(row, column);
+        if (cell.row() != row || cell.rowSpan() != 1) {
+            continue; // of more than one row: not kept together
+        }
+        const QTextBlock first = cell.firstCursorPosition().block();
+        if (first.layout()->lineCount() > 0) {
+            extent.firstLine = std::min(extent.firstLine, first.layout()->lineAt(0).height());
+        }
+        const int last = cell.lastCursorPosition().block().blockNumber();
+        for (QTextBlock b = first; b.isValid() && b.blockNumber() <= last; b = b.next()) {
+            const QRectF box = layout->blockBoundingRect(b);
+            extent.top = std::min(extent.top, box.top());
+            extent.bottom = std::max(extent.bottom, box.bottom());
+        }
+    }
+    return extent;
+}
+
+/// The rows that stay with a table's header rows.
+constexpr int kRowsUnderHeader = 3;
+
+void keepRowsWhole(QTextTable& table) {
+    // Laid out again from the start after each change: Qt's own update of what follows a changed
+    // table loses the height of the paragraphs there.
+    const auto layOutAgain = [&table] {
+        QTextDocument* doc = table.document();
+        doc->markContentsDirty(0, doc->characterCount());
+    };
+    const double page = table.document()->pageSize().height();
+    const auto pageOf = [page](double y) {
+        return static_cast<int>(std::floor(y / page));
+    };
+    const int headers = std::min(table.format().headerRowCount(), table.rows());
+    double headerHeight = 0.0;
+    if (headers > 0) {
+        headerHeight = rowExtent(table, headers - 1).bottom - rowExtent(table, 0).top;
+    }
+    for (int row = 0; row < table.rows(); ++row) {
+        const RowExtent extent = rowExtent(table, row);
+        if (extent.bottom <= extent.top) {
+            continue; // nothing of its own
+        }
+        const bool parted = pageOf(extent.top) != pageOf(extent.bottom - 1.0);
+        if (headers > 0 && row < headers + kRowsUnderHeader) {
+            const bool alone = pageOf(rowExtent(table, 0).top) != pageOf(extent.bottom - 1.0);
+            if (alone && headerHeight + extent.bottom - extent.top < 0.5 * page) {
+                QTextTableFormat format = table.format();
+                format.setPageBreakPolicy(QTextFormat::PageBreak_AlwaysBefore);
+                table.setFormat(format);
+                layOutAgain();
+                continue;
+            }
+        }
+        if (row < headers || !parted || extent.bottom - extent.top + headerHeight > 0.9 * page) {
+            continue;
+        }
+        // Down until its first line no longer fits: the row then starts on the next page.
+        const double room =
+            std::max(page * (pageOf(extent.top) + 1) - extent.top - extent.firstLine + 1.0, 0.0);
+        for (int column = 0; column < table.columns(); ++column) {
+            QTextTableCell cell = table.cellAt(row, column);
+            if (cell.row() != row || cell.column() != column) {
+                continue;
+            }
+            QTextTableCellFormat format = cell.format().toTableCellFormat();
+            const double padding = format.hasProperty(QTextFormat::TableCellTopPadding)
+                                       ? format.topPadding()
+                                       : table.format().cellPadding();
+            format.setTopPadding(padding + room);
+            cell.setFormat(format);
+        }
+        layOutAgain();
+    }
+}
+
 /// Where the policy goes: after `html`'s doctype when the text starts with one (after ASCII
 /// whitespace), else at its start. A doctype ends at its first '>', as a browser ends it.
 qsizetype policyAt(const QString& html) {
@@ -269,6 +363,15 @@ QPageSize PdfPage::defaultSize() {
                : QPageSize(QPageSize::A4);
 }
 
+void keepRowsWhole(QTextDocument& doc) {
+    const auto frames = doc.rootFrame()->childFrames(); // in the document's order
+    for (QTextFrame* frame : frames) {
+        if (auto* table = qobject_cast<QTextTable*>(frame)) {
+            keepRowsWhole(*table);
+        }
+    }
+}
+
 void writeHtmlPdf(const QString& path, const QString& html, const std::vector<HtmlImage>& images,
                   const PdfPage& page) {
     QSaveFile file(path);
@@ -297,6 +400,7 @@ void writeHtmlPdf(const QString& path, const QString& html, const std::vector<Ht
     }
     doc.setHtml(html);
     doc.setPageSize(writer.pageLayout().paintRectPixels(kLayoutDpi).size());
+    keepRowsWhole(doc);
     doc.print(&writer); // ends its painter: the PDF is complete in `file`
     if (!file.commit()) {
         fail();

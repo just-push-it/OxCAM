@@ -174,7 +174,7 @@ The panel shows the page of the item selected in the tree:
 
 | Selected | The page |
 | --- | --- |
-| The project | Its **Name**, the **Part**, **Material** and **Programmer** that the [setup sheet](setup-sheets/README.md) shows, the **Display unit** (**Millimetres** or **Inches**), **Notes** (click **Save notes** to keep them), the **Variables** table (see [Formulas and variables](formulas.md)) and **Check**, which says **No problems found.** or names the first problem. |
+| The project | Its **Name**, the **Part**, **Material** and **Programmer** for the [setup sheet](setup-sheets/README.md), the **Display unit** (**Millimetres** or **Inches**), **Notes** (click **Save notes** to keep them), the **Variables** table (see [Formulas and variables](formulas.md)) and **Check**, which says **No problems found.** or names the first problem. |
 | A model | Its **Name**, the file it was **Imported from**, and its **Geometry**: size, volume, number of faces, the holes along Z, and the setups it is the stock or a fixture of. The **Position** and **Turn and align** sections move it in the project; see [The model's page](project-files.md#the-models-page). |
 | A tool | Read-only: its name, type, diameter, flute length, flutes and number of presets. **Edit project tools…** opens the [tool library](tool-library.md). |
 | A setup | See [Setups](setups.md). |

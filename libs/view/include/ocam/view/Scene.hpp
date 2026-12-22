@@ -237,8 +237,8 @@ public:
     void setInProcessStock(bool on);
     /// Whether the stock overlay (a box, cylinder or hex stock) is drawn now.
     bool stockOverlayShown() const;
-    /// Work coordinate system triad, or none.
-    void setWcs(const std::optional<document::Frame>& wcs);
+    /// Work coordinate system triad with axes of `size` mm, or none.
+    void setWcs(const std::optional<document::Frame>& wcs, double size = 20.0);
     /// An operation's own tool axis (#118): an arrow from `frame`'s origin along its Z, with
     /// `label` at its tip, beside the WCS triad, or none. Its X and Y are no axes of the work.
     void setToolAxis(const std::optional<document::Frame>& frame,
@@ -314,6 +314,8 @@ private:
     /// The part's colour: its own, or the "under transparent stock" one while the simulated
     /// stock is see-through.
     void applyModelColor();
+    /// Draws a shape's edges in Colors::lines, when set.
+    void colourEdges(const occ::handle<AIS_Shape>& shape) const;
     /// While simulating, models show as the scene says; over an opaque stock a shown part is
     /// drawn see-through on top of it (it would be inside it). Fixtures as the scene says.
     void applyModelVisibility();

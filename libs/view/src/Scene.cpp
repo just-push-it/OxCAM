@@ -219,6 +219,7 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
                 ais->SetTransparency(kStockModelTransparency);
             }
             ais->Attributes()->SetFaceBoundaryDraw(true);
+            colourEdges(ais);
             // The object's own display mode: re-displaying it after the simulation hid it would
             // otherwise fall back to the context default, wireframe.
             ais->SetDisplayMode(AIS_Shaded);
@@ -309,6 +310,12 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
             ais->SetColor(quantity(colors_.stockBox));
             ais->SetTransparency(0.75);
             ais->SetDisplayMode(AIS_Shaded);
+            if (colors_.lines) {
+                ais->Attributes()->SetFaceBoundaryDraw(true);
+                colourEdges(ais);
+                // Behind the part where their faces meet, so the two do not mix there.
+                ais->SetPolygonOffsets(Aspect_POM_Fill, 2.0f, 8.0f);
+            }
             context_->Display(ais, AIS_Shaded, -1, false);
             context_->Deactivate(ais); // not selectable
             stock_ = ais;
@@ -317,7 +324,14 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
     }
 }
 
-void Scene::setWcs(const std::optional<document::Frame>& wcs) {
+void Scene::colourEdges(const occ::handle<AIS_Shape>& shape) const {
+    if (colors_.lines) {
+        shape->Attributes()->SetFaceBoundaryAspect(
+            new Prs3d_LineAspect(quantity(*colors_.lines), Aspect_TOL_SOLID, 2.0));
+    }
+}
+
+void Scene::setWcs(const std::optional<document::Frame>& wcs, double size) {
     if (wcs_) {
         context_->Remove(wcs_, false);
         wcs_.Nullify();
@@ -330,7 +344,20 @@ void Scene::setWcs(const std::optional<document::Frame>& wcs) {
                                                gp_Dir(f.zAxis.x(), f.zAxis.y(), f.zAxis.z()),
                                                gp_Dir(f.xAxis.x(), f.xAxis.y(), f.xAxis.z())));
             occ::handle<AIS_Trihedron> triad = new AIS_Trihedron(placement);
-            triad->SetSize(20.0);
+            triad->SetSize(size);
+            if (colors_.lines) {
+                // For paper: heavier, with labels that still read when the picture is reduced.
+                const Quantity_Color colour = quantity(*colors_.lines);
+                triad->SetTextColor(colour); // first: gives the triad aspects of its own
+                triad->SetArrowColor(colour);
+                const occ::handle<Prs3d_DatumAspect>& datum = triad->Attributes()->DatumAspect();
+                for (const auto part :
+                     {Prs3d_DatumParts_XAxis, Prs3d_DatumParts_YAxis, Prs3d_DatumParts_ZAxis}) {
+                    datum->LineAspect(part)->SetColor(colour);
+                    datum->LineAspect(part)->SetWidth(5.0);
+                    datum->TextAspect(part)->SetHeight(56.0);
+                }
+            }
             // Over everything (a depth of its own): the origin and axes show from any
             // side, inside the stock, the part or the vise.
             triad->SetZLayer(Graphic3d_ZLayerId_Topmost);

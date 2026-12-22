@@ -4,6 +4,21 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
+## Unreleased
+
+### Setup sheets
+
+- **The setup sheet is easier to read at the machine and has less on it** (#455). Each setup starts
+  on its own page with the program number, machine, stock, workholding and work zero, two pictures,
+  the tools and the operations. The cover, speeds, feeds, depths, times and post are gone from it. The
+  work zero reads as on the setup page ("G54, Stock: X left, Y front, Z top"), tools are listed by
+  number, and the pictures have a white background. For the old layout, or to print other
+  values, use a generator of your own: it still receives all the data
+- **A page break in a setup sheet's PDF no longer splits a table row** (#455), in your own
+  generators' sheets too
+- **For generators**: `wcs.from` says what the work zero is set from, and `picture()` takes
+  `style: "print"` for a white background (#455)
+
 ## 0.5.2
 
 ### Toolpath Changes

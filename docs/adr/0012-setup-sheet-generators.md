@@ -111,7 +111,7 @@ does not generate has no time and says why; its setup's total is then not given.
 
 A generator asks for a picture with `picture(request)`, where `request` takes the arguments of
 the `render` command (ADR-0010 section 5): `setup` (id or name), `view` (`iso`, `top`, `front`,
-...), `width`, `height`, `part`, `stock`, `fixtures`, `toolpaths`, and `simulation` (the simulated
+...), `width`, `height`, `part`, `stock`, `fixtures`, `toolpaths`, `style`, and `simulation` (the simulated
 stock after an operation, or at a move of it). It answers with a URL, `oxcam-picture:<n>`, for the
 generator to put in an `<img src>`; the same request twice gives the same URL. The request is
 checked when it is made, so a bad one stops the generator at its line.

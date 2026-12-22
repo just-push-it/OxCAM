@@ -52,7 +52,7 @@ This is the only module a generator can import.
 
 | Export | |
 |---|---|
-| `picture(request)` | Asks for a picture and returns its URL (`oxcam-picture:<n>`) for an `<img src>`. `request` takes the arguments of `oxcam-cli render`: `setup` (id or name), `view` (`iso`, `top`, `bottom`, `front`, `back`, `left`, `right`), `width`, `height`, `part`, `stock`, `fixtures`, `toolpaths` (`"all"`, `"none"` or an operation). A request is checked when it is made: a wrong one stops the generator at that line. The same request twice gives the same URL and one picture |
+| `picture(request)` | Asks for a picture and returns its URL (`oxcam-picture:<n>`) for an `<img src>`. `request` takes the arguments of `oxcam-cli render`: `setup` (id or name), `view` (`iso`, `top`, `bottom`, `front`, `back`, `left`, `right`), `width`, `height`, `part`, `stock`, `fixtures`, `toolpaths` (`"all"`, `"none"` or an operation), `style` (`"screen"`, the 3D view's colours and the default, or `"print"`, a white background with dark lines and a larger WCS triad). A request is checked when it is made: a wrong one stops the generator at that line. The same request twice gives the same URL and one picture |
 | `escape(text)` | The text with `&`, `<`, `>`, `"` and `'` written as entities, for text from the project |
 | `warning(text)` | A warning shown after the export; the sheet is still written |
 | `error(text)` | Stops the export with this message (`<file>: <text>`) |
@@ -63,8 +63,10 @@ The PDF is laid out by Qt's text engine, which supports a subset of HTML 4 and C
 paragraphs, `<table>` (with `width`, `cellspacing`, `cellpadding`, borders through
 `border-collapse`), `<img>` with `width`/`height`, `<b>`, `<i>`, `<s>`, `<br>`, colours, fonts and
 `page-break-before: always` / `page-break-after: always`. It has no flexbox, grid, floats or
-positioning: lay pages out with tables. An image's `width` is in CSS pixels (1/96 inch). The HTML
-file is the same HTML, so a browser shows it as the PDF does, or better.
+positioning: lay pages out with tables. A table's `<thead>` rows come again on each page it runs
+over, and a page break does not split a row that fits on a page. An image's `width` is in CSS
+pixels (1/96 inch). The HTML file is the same HTML, so a browser shows it as the PDF does, or
+better.
 
 ## Rules
 

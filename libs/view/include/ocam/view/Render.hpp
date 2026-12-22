@@ -28,6 +28,9 @@ struct RenderOptions {
     std::string view = "iso";
     int width = 1200;
     int height = 800;
+    /// For paper (the arguments' style "print"): a white background, dark edges and a WCS triad
+    /// sized to the picture. renderOptionsFromJson sets `colors` with it.
+    bool print = false;
     bool part = true;     ///< The part models.
     bool stock = true;    ///< The setup's stock.
     bool fixtures = true; ///< Fixtures and workholding.

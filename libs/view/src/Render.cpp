@@ -250,6 +250,11 @@ Json renderArgsSchema() {
                             "(default iso)"}}},
           {"width", {{"type", "integer"}, {"minimum", kMinSize}, {"maximum", kMaxSize}}},
           {"height", {{"type", "integer"}, {"minimum", kMinSize}, {"maximum", kMaxSize}}},
+          {"style",
+           {{"type", "string"},
+            {"enum", Json::array({"screen", "print"})},
+            {"description", "The colours of the 3D view (screen, the default), or a white "
+                            "background with dark lines (print)"}}},
           {"part", {{"type", "boolean"}, {"description", "Show the part (default true)"}}},
           {"stock",
            {{"type", "boolean"},
@@ -309,6 +314,19 @@ RenderOptions renderOptionsFromJson(const document::Document& doc, const Json& a
     }
     options.width = sizeArg(args, "width", options.width);
     options.height = sizeArg(args, "height", options.height);
+    if (const auto it = args.find("style"); it != args.end()) {
+        if (*it != "screen" && *it != "print") {
+            throw invalid(fmt::format("style must be screen or print, not {}", text(*it)));
+        }
+        options.print = *it == "print";
+        if (options.print) {
+            options.colors.backgroundTop = 0xFFFFFF;
+            options.colors.backgroundBottom = 0xFFFFFF;
+            options.colors.lines = 0x202020;
+            options.colors.part = 0xDCE0E6;
+            options.colors.fixture = 0xA3B1C6;
+        }
+    }
     options.part = boolArg(args, "part", options.part);
     options.stock = boolArg(args, "stock", options.stock);
     options.fixtures = boolArg(args, "fixtures", options.fixtures);
@@ -562,6 +580,13 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
         const bool framed = !content.models.empty() || content.stock.has_value();
         if (framed) {
             view->FitAll(0.05, false);
+            if (options.print) {
+                double width = 0.0;
+                double height = 0.0;
+                view->Size(width, height);
+                scene.setWcs(content.wcs, 0.16 * std::min(width, height));
+                view->FitAll(0.12, false); // room for the triad's labels
+            }
         }
         scene.setToolpaths(paths);
         if (simulation) {
