@@ -22,6 +22,11 @@ path is listed.
 | RapidCheck | BSD-2-Clause | tests | 3 |
 | Manifold | Apache-2.0 | tests (oracle only) | 5 |
 
+The release workflow makes the Windows installer with Inno Setup (Inno Setup License, a BSD-like
+licence; Copyright (C) 1997-2026 Jordan Russell, portions Copyright (C) 2000-2026 Martijn Laan,
+<https://jrsoftware.org/>). The installer and uninstaller contain its setup program. OxCAM's own
+programs contain nothing of it.
+
 ## Not allowed
 
 - Shewchuk's Triangle (non-commercial license).

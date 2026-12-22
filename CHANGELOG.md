@@ -19,6 +19,16 @@ the GitHub release takes its notes from it, so every release needs its section b
   the bar's diameter. Set **Stock** to **Remaining stock** to start each plunge just off the turned
   diameter, as 0.5 did
 
+### Installing
+
+- **OxCAM for Windows has an installer** (#384). It puts OxCAM in Program Files and the Start menu,
+  and a double-click on a project (`.ocam`) or a tool library (`.ocamtools`) opens it in OxCAM.
+  Run a newer version's installer to update. Updating and uninstalling leave your projects, settings
+  and libraries as they are. The installer is not signed yet, so Windows warns about an unknown
+  publisher. The ZIP stays available
+- **Every release has a `SHA256SUMS` file** (#384) with the hash of each download, to check a file
+  against
+
 ### Setup sheets
 
 - **The setup sheet is easier to read at the machine and has less on it** (#455). Each setup starts
