@@ -300,6 +300,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // longer rapids into a step of a stepped hole it has not cut yet (#473)
 // 72: a 2D pocket or plunge rough clears over a hole going down from its floor, which it kept out
 // of as an island (#475); a chamfer takes a width of 0, its flank on the picked edge (#477)
+// 73: projects save their toolpaths' numbers exactly, so a reopened project posts what a fresh
+// generate does (#507); a 2D contour takes picked walls, along their foot (#478)
 // 74: the loops of 2D pocket, 3D flat and rotary flats are shrunk from the first loop, thinned to
 // half the tolerance, instead of from the outline: the same loops within the tolerance, and 3D
 // flat on a ragged flat no longer takes minutes (#491)

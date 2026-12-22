@@ -143,7 +143,7 @@ Json ToolpathCache::toJson(const std::map<Uuid, std::string>& current) const {
         if (const Path path = find(id, key)) {
             entries.push_back({{"operation", id.toString()},
                                {"key", key},
-                               {"toolpath", toolpath::toJson(*path)}});
+                               {"toolpath", toolpath::toJson(*path, 0.0)}});
         }
     }
     return {{"format", "oxcam.toolpath-cache"},

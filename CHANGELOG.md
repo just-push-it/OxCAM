@@ -27,6 +27,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   their loops the same way. On the pocket test the passes stay within 0.05 mm of 0.5.0's, in
   fewer, longer moves; where a loop starts, and the link into it, can move along it (1.3 mm
   there)
+- **2D contour takes the wall you pick** (#478). Pick vertical wall faces and the contour follows
+  their foot, as if you had picked the edges there: pocket walls from inside, outside walls from
+  outside. A wall used to be refused. A face that is neither flat nor a wall, such as a fillet, is
+  refused with what to pick instead
 
 ### Fixes
 
@@ -59,6 +63,16 @@ the GitHub release takes its notes from it, so every release needs its section b
   so an ID thread's 0.8 mm runout read as 1.65 mm deep
 - **A reopened project posts a live tool's move round the part as one C move again** (#495).
   Read back from the saved toolpaths, the link came out as about 60 `G0 C` blocks
+- **A reopened project posts the same G-code as before it was saved** (#507). The saved toolpaths
+  were rounded, so on a 4th-axis part the inverse-time F of short A moves came out slightly
+  different, and now and then a coordinate by 0.001 mm. They are now saved exactly, which makes
+  project files somewhat larger. Projects from earlier versions generate their toolpaths again
+- **An operation shows each warning once** (#483), not once for every pass that gives it
+- **Lathe roughing's "the tool cannot reach the stock" names only the Z range where the stock left
+  is thicker than a pass** (#483), not all the stock joined to it
+- **`setup.set` and `operation.geometry` refuse what they used to drop** (#483), for the command
+  line and AI agents: a WCS origin that Origin from would put straight back, and geometry for an
+  operation that uses none. Both answered "ok"
 - **A 0 in an operation's own speeds and feeds is named as the operation's** (#484), not blamed
   on the cutting preset
 - **A built-in machine or post missing from the install is named with the folder it should be
@@ -84,6 +98,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **A sample lathe tool library** (#483): `sample-lathe-metric.ocamtools`, next to the milling
+  one, with 11 tools, among them turning inserts, a parting tool and live tools. Add it with
+  **Import** in the Tool Library
+- **`operation.geometry` makes open contours** (#483): with `open: true` the edges it sets or adds
+  are one open contour, as the Geometry tab's Open mode picks them
 - **Cutting Presets warn of a 0 Link feed** (#462). A preset from a 0.4.0 tool library has 0
   there, and now gets the red line the other feeds get. The Link feed has a tooltip, and a
   preset's tooltip on the tool's page lists its link feed

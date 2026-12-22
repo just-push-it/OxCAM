@@ -1596,6 +1596,109 @@ TEST_CASE("contour from edge loops and simulating up to an operation", "[documen
     (void)facing;
 }
 
+TEST_CASE("a 2D contour on picked walls follows their foot (#478)", "[document][generate]") {
+    using namespace fixtures::block_pocket;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
+    const cad::Model& model = *f.doc.model(f.modelId);
+    const auto ref = [&](cad::SubShapeType type, int i) {
+        return ShapeRef{f.modelId, type, i, cad::signatureOf(model, type, i)};
+    };
+    // The edges round a floor and the walls standing on them.
+    const auto footAndWalls = [&](const ShapeRef& floor) {
+        std::pair<std::vector<ShapeRef>, std::vector<ShapeRef>> out;
+        std::vector<int> walls;
+        const std::vector<std::vector<int>> loops = cad::faceEdgeLoops(model, floor.index);
+        for (const int e : loops.front()) {
+            out.first.push_back(ref(cad::SubShapeType::Edge, e));
+            for (const int face : cad::facesAround(model, cad::SubShapeType::Edge, e)) {
+                if (cad::isWallFace(model, face, Vec3::UnitZ()) &&
+                    std::find(walls.begin(), walls.end(), face) == walls.end()) {
+                    walls.push_back(face);
+                }
+            }
+        }
+        for (const int face : walls) {
+            out.second.push_back(ref(cad::SubShapeType::Face, face));
+        }
+        return out;
+    };
+    const auto sameMoves = [](const toolpath::Toolpath& a, const toolpath::Toolpath& b) {
+        REQUIRE(a.moves.size() == b.moves.size());
+        for (std::size_t k = 0; k < a.moves.size(); ++k) {
+            INFO("move " << k << " " << a.moves[k].end.transpose() << " / "
+                         << b.moves[k].end.transpose());
+            CHECK(a.moves[k].feedClass == b.moves[k].feedClass);
+            CHECK((a.moves[k].end - b.moves[k].end).norm() < 1e-9);
+        }
+    };
+    // The pocket: its 4 walls and 4 corner fillets, from inside; the block's 4 sides from outside.
+    const auto [pocketFoot, pocketWalls] = footAndWalls(f.faceAtHeight(kHeight - kPocketDepth));
+    ShapeRef bottom;
+    for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Face); ++i) {
+        const auto sig = cad::signatureOf(model, cad::SubShapeType::Face, i);
+        if (std::abs(sig.centroid.z()) < 1e-6 &&
+            std::abs(std::abs(sig.direction.z()) - 1.0) < 1e-9) {
+            bottom = ref(cad::SubShapeType::Face, i);
+        }
+    }
+    REQUIRE(bottom.index > 0);
+    const auto [blockFoot, blockWalls] = footAndWalls(bottom);
+    REQUIRE(pocketWalls.size() == 8);
+    REQUIRE(blockWalls.size() == 4);
+    for (const auto& [foot, walls] :
+         {std::pair{pocketFoot, pocketWalls}, {blockFoot, blockWalls}}) {
+        const auto byEdges =
+            f.generate(f.addOperation("contour2d", foot, Json::object(), testing::stepDown(10.0)));
+        const auto byWalls =
+            f.generate(f.addOperation("contour2d", walls, Json::object(), testing::stepDown(10.0)));
+        REQUIRE_FALSE(byEdges.moves.empty());
+        sameMoves(byWalls, byEdges);
+    }
+    // One wall alone: the open run along its foot, as its one bottom edge gives.
+    std::vector<ShapeRef> oneEdge{blockFoot.front()};
+    oneEdge.front().contour = 1;
+    ShapeRef side;
+    for (const int face : cad::facesAround(model, cad::SubShapeType::Edge, oneEdge.front().index)) {
+        if (cad::isWallFace(model, face, Vec3::UnitZ())) {
+            side = ref(cad::SubShapeType::Face, face);
+        }
+    }
+    REQUIRE(side.index > 0);
+    sameMoves(f.generate(f.addOperation("contour2d", {side})),
+              f.generate(f.addOperation("contour2d", oneEdge)));
+    // Two walls that do not meet: two open contours, which each say they take no tabs. The user is
+    // told once (#483), generated, from the cache and as the operation's own toolpath.
+    const Uuid two =
+        f.addOperation("contour2d", {blockWalls[0], blockWalls[2]}, Json{{"tabs", true}});
+    const auto tabWarnings = [](const toolpath::Toolpath& tp) {
+        return std::count_if(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+            return w.find("holding tabs are for closed outlines") != std::string::npos;
+        });
+    };
+    const Operation& twoOp = *f.doc.project().findOperation(two);
+    CHECK(tabWarnings(*cachedToolpath(f.doc, f.setup(), twoOp, f.cancel, f.progress)) == 1);
+    CHECK(tabWarnings(*cachedToolpath(f.doc, f.setup(), twoOp, f.cancel, f.progress)) == 1);
+    CHECK(tabWarnings(f.generate(two)) == 1);
+}
+
+TEST_CASE("a 2D contour refuses a face neither flat nor a wall, saying what to pick (#478)",
+          "[document][generate]") {
+    using namespace fixtures::fillet_pocket;
+    Fixture f("fillet_pocket.step", tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
+    const cad::Model& model = *f.doc.model(f.modelId);
+    ShapeRef fillet;
+    for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Face); ++i) {
+        if (!cad::isWallFace(model, i, Vec3::UnitZ()) &&
+            !cad::isFloorFace(model, i, Vec3::UnitZ())) {
+            fillet = {f.modelId, cad::SubShapeType::Face, i,
+                      cad::signatureOf(model, cad::SubShapeType::Face, i)};
+        }
+    }
+    REQUIRE(fillet.index > 0);
+    CHECK_THROWS_WITH(f.generate(f.addOperation("contour2d", {fillet})),
+                      ContainsSubstring("pick the floor, the walls, or the edges along the foot"));
+}
+
 TEST_CASE("smoothing is applied to every operation that has it", "[document][generate]") {
     const auto arcs = [](const toolpath::Toolpath& tp) {
         return std::count_if(tp.moves.begin(), tp.moves.end(),
@@ -2359,6 +2462,16 @@ TEST_CASE("generated toolpaths are cached and saved with the project", "[documen
     REQUIRE(restored != nullptr);
     CHECK_FALSE(toolpath::compareToolpaths(*first, *restored).has_value());
     CHECK(restored->toolId == first->toolId);
+    // Its points exactly as generated, so a reopened project posts what a fresh generate does
+    // (#507).
+    const auto restoredPocket = reopened.toolpathCache().find(pocket, key(reopened, pocket));
+    REQUIRE(restoredPocket != nullptr);
+    REQUIRE(restoredPocket->moves.size() == pocketPath->moves.size());
+    double gap = 0.0;
+    for (std::size_t k = 0; k < pocketPath->moves.size(); ++k) {
+        gap = std::max(gap, (restoredPocket->moves[k].end - pocketPath->moves[k].end).norm());
+    }
+    CHECK(gap == 0.0);
     CHECK(cached(reopened, pocket) == reopened.toolpathCache().find(pocket, key(reopened, pocket)));
 
     // Changed inputs: generated again; only the current toolpaths are saved.

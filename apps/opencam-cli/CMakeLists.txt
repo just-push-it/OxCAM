@@ -23,6 +23,12 @@ if(OCAM_BUILD_TESTS)
     set_tests_properties(cli.toollib_check_sample PROPERTIES
         PASS_REGULAR_EXPRESSION "8 tools, 1 holders, no problems"
         LABELS cli)
+    add_test(NAME cli.toollib_check_sample_lathe
+        COMMAND ${cli} toollib check
+            ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-lathe-metric.ocamtools)
+    set_tests_properties(cli.toollib_check_sample_lathe PROPERTIES
+        PASS_REGULAR_EXPRESSION "11 tools, 3 holders, no problems"
+        LABELS cli)
     add_test(NAME cli.project_info
         COMMAND ${cli} project info ${OCAM_FIXTURE_DIR}/sample_project.ocam)
     set_tests_properties(cli.project_info PROPERTIES
