@@ -10,6 +10,9 @@ folders under it. Click the project or a library to edit it on the right. The li
 of the window says how the list shown stands, "12 tools, 3 holders, no problems." for example, or
 lists its problems in red.
 
+On Windows, with OxCAM installed by its installer, a double-click on a `.ocamtools` file adds the
+library to your list and opens the window on it.
+
 [Libraries](libraries.md) says what the tool libraries have in common with the other libraries.
 
 ## Your libraries and the project's tools

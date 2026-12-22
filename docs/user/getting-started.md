@@ -10,15 +10,46 @@ to the page that covers it in depth.
 
 ## Install
 
-Download the archive for your system from
-[GitHub Releases](https://github.com/just-push-it/OxCAM/releases), unpack it and run
-`bin/oxcam-gui`. The archive has the program, the command-line `oxcam-cli`, and in
+Download OxCAM for your system from
+[GitHub Releases](https://github.com/just-push-it/OxCAM/releases).
+
+### Windows
+
+Run the installer, `OxCAM-<version>-Windows-AMD64-setup.exe`. It needs Windows 10 version 1903 or
+newer and an administrator's permission. It is not signed yet, so Windows warns about an unknown
+publisher: in "Windows protected your PC", choose **More info**, then **Run anyway**.
+
+The installer puts OxCAM in Program Files and in the Start menu. A double-click on a project
+(`.ocam`) then opens it, and one on a tool library (`.ocamtools`) adds it to your
+[tool libraries](tool-library.md) and shows it.
+
+To update, run the newer version's installer. Close OxCAM first: the installer asks you to if it
+is open. To uninstall, use **Settings > Apps** in Windows. Your projects, settings and libraries
+stay as they are both times.
+
+There is also a `.zip` with the same programs, for a PC where you can't install: see
+[The archives](#the-archives).
+
+### The archives
+
+The `.zip` for Windows and the `.tar.gz` for macOS and Linux need no installing. Unpack the
+archive and run `bin/oxcam-gui`. The archive has the program, the command-line `oxcam-cli`, and in
 `share/oxcam` the built-in posts, machines and setup sheet and a sample tool library. Keep the
 archive's folders together: OxCAM reads its built-in posts and machines from `share/oxcam`.
+
+### Linux
 
 OxCAM for Linux runs on Debian 12, Ubuntu 22.04 or newer, and on other distributions with glibc
 2.35 or newer. Besides the archive there is an `.AppImage`, OxCAM in one file: make it
 executable (`chmod +x OxCAM-*.AppImage`) and run it. It needs FUSE 3 (the `fuse3` package).
+
+### Checking a download
+
+Each release has a file `SHA256SUMS` with the SHA-256 hash of every download. To compare, run
+`Get-FileHash <file>` in PowerShell on Windows, `shasum -a 256 <file>` on macOS or
+`sha256sum <file>` on Linux.
+
+### Newer releases
 
 OxCAM asks GitHub for the newest release's version when it starts, at most once a day, and says
 when there is one. Nothing about you or your projects is sent.
