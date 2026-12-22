@@ -136,10 +136,11 @@ int checkToolTypes(const QString& directory) {
             const auto type = std::find_if(types.begin(), types.end(), [&](tooling::ToolType t) {
                 return trToolType(t) == action->text();
             });
-            // The solid boring bar is no type of its own.
-            const bool right =
-                isNew && (type != types.end() ? added->type == *type
-                                              : added->type == tooling::makeSolidBoringBar(1).type);
+            // The solid boring bar is no type of its own: a turning insert with solid geometry.
+            const bool solidBar = action->text() == ToolLibraryDialog::tr("Solid boring bar");
+            const bool right = isNew && added->solid.has_value() == solidBar &&
+                               (solidBar ? added->type == tooling::makeSolidBoringBar(1).type
+                                         : type != types.end() && added->type == *type);
             expect(right, QStringLiteral("New Tool > ") + action->text());
         }
     }
