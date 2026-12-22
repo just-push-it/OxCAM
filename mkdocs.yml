@@ -6,6 +6,7 @@
 # docs/design-log, docs/ip) are not part of it. Build it with:
 #   pip install -r docs/requirements.txt
 #   mkdocs build --strict
+# The published site has a copy for each release and a version switch: tools/docs-site builds it.
 
 site_name: OxCAM
 site_description: User documentation for OxCAM, an open-source CAM program

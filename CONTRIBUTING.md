@@ -87,7 +87,9 @@ vendor's feature or product.
   it ([README.md](README.md#releasing)).
 - A change users will see or use updates the user documentation in [docs/user](docs/user) in
   the same pull request: the page about the feature, or a new one in `mkdocs.yml`'s `nav`. The
-  site is built with `mkdocs build --strict` (`pip install -r docs/requirements.txt`), and CI
+  site is built with `mkdocs build --strict` (`pip install -r docs/requirements.txt`); what a
+  pull request changes shows in the site's `dev` version, and in a release's from its tag
+  ([DL-0130](docs/design-log/0130-documentation-per-release.md)). CI
   fails on a broken link between its pages or to a heading on them (links to other sites are not
   checked). When a strategy's parameters or the formula variables change, write
   the formulas page's tables again with `cmake --build --preset <preset> --target docs_variables`
