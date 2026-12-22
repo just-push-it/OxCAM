@@ -43,3 +43,7 @@ change reaches a ranged operation. It posts and verifies. The toolpaths were plo
 - **Undercuts** (a surface rising towards the chuck) are still not roughed: grooving reaches recesses,
   and back turning (DL-0050) takes them from behind.
 - **Inside across Z:** works as outside, but has not been tried on a real bore's proportions.
+
+## Later
+
+The Z range is the Heights tab's Z front and Z back since DL-0132. Either can be set alone.

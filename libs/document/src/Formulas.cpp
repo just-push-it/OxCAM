@@ -341,7 +341,10 @@ std::optional<double> cuttingValue(std::string_view field, const tooling::Cuttin
 std::optional<double> parameterValue(const Context& c, const Operation& op,
                                      const strategies::ParamDef& def, FieldQuantity q,
                                      LengthUnit unit) {
-    double stored = def.defaultValue; // in the parameter object's units
+    // In the parameter object's units.
+    double stored = def.defaultFrom && c.info
+                        ? c.info->withDefaults(def, op.parameters).defaultValue
+                        : def.defaultValue;
     if (op.parameters.is_object() && op.parameters.contains(def.key) &&
         op.parameters.at(def.key).is_number()) {
         stored = op.parameters.at(def.key).get<double>();

@@ -351,20 +351,25 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#overshoot` | Past the axis | Settings | mm or in | How far the facing passes go past the centreline, so no pip is left |
 | `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
 | `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
-| `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
+| `#clearance_offset` | Clearance offset | Heights | mm or in |  |
+| `#z_front_offset` | Z front offset | Heights | mm or in |  |
+| `#z_back_offset` | Z back offset | Heights | mm or in |  |
 
 #### Turning: rough
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#z_front` | Z front | Settings | mm or in | Where the range starts, towards the front of the part |
-| `#z_back` | Z back | Settings | mm or in | Where the range ends, towards the chuck |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the profile for the finishing operation |
 | `#retract` | Pull-off | Settings | mm or in | Distance the tool pulls off at 45° after each pass |
 | `#back_limit` | Past back end | Settings | mm or in | How far beyond the part's back end the passes may run |
 | `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
 | `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
-| `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
+| `#clearance_offset` | Clearance offset | Heights | mm or in |  |
+| `#feed_offset` | Feed offset | Heights | mm or in |  |
+| `#outer_offset` | Outer limit offset | Heights | mm or in |  |
+| `#inner_offset` | Inner limit offset | Heights | mm or in |  |
+| `#z_front_offset` | Z front offset | Heights | mm or in |  |
+| `#z_back_offset` | Z back offset | Heights | mm or in |  |
 
 #### Turning: bore soft jaws
 
@@ -374,19 +379,23 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#retract` | Pull-off | Settings | mm or in | Distance the tool pulls off at 45° after each pass |
 | `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
 | `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
-| `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
+| `#clearance_offset` | Clearance offset | Heights | mm or in |  |
+| `#feed_offset` | Feed offset | Heights | mm or in |  |
 
 #### Turning: finish
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#z_front` | Z front | Settings | mm or in | Where the range starts, towards the front of the part |
-| `#z_back` | Z back | Settings | mm or in | Where the range ends, towards the chuck |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the profile; negative cuts under it |
 | `#back_limit` | Past back end | Settings | mm or in | How far beyond the part's back end the pass may run |
 | `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
 | `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
-| `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
+| `#clearance_offset` | Clearance offset | Heights | mm or in |  |
+| `#feed_offset` | Feed offset | Heights | mm or in |  |
+| `#outer_offset` | Outer limit offset | Heights | mm or in |  |
+| `#inner_offset` | Inner limit offset | Heights | mm or in |  |
+| `#z_front_offset` | Z front offset | Heights | mm or in |  |
+| `#z_back_offset` | Z back offset | Heights | mm or in |  |
 
 #### Turning: groove
 
@@ -397,7 +406,12 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#peck` | Peck depth | Settings | mm or in | 0 = single plunge |
 | `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
 | `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
-| `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
+| `#clearance_offset` | Clearance offset | Heights | mm or in |  |
+| `#feed_offset` | Feed offset | Heights | mm or in |  |
+| `#outer_offset` | Outer limit offset | Heights | mm or in |  |
+| `#inner_offset` | Inner limit offset | Heights | mm or in |  |
+| `#z_front_offset` | Z front offset | Heights | mm or in |  |
+| `#z_back_offset` | Z back offset | Heights | mm or in |  |
 
 #### Turning: thread
 
@@ -414,7 +428,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#spring_passes` | Spring passes | Settings | whole number | Extra passes at full depth that clean up what deflection left |
 | `#lead_in` | Run-up | Settings | mm or in | 0 = 3 leads |
 | `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
-| `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
+| `#clearance_offset` | Clearance offset | Heights | mm or in |  |
 
 #### Turning: part off
 
@@ -426,7 +440,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#slow_distance` | End feed distance | Cutting | mm or in | The cutting preset's part-off end feed runs over this last radial distance, as the part comes off; 0 = the feed per revolution all the way |
 | `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
 | `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
-| `#clearance` | Clearance | Settings | mm or in | Air gap kept for approaches and retracts |
+| `#clearance_offset` | Clearance offset | Heights | mm or in |  |
+| `#feed_offset` | Feed offset | Heights | mm or in |  |
 
 #### Bar pull
 

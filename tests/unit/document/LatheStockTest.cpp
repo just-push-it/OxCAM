@@ -379,14 +379,14 @@ TEST_CASE("roughing across Z and turning a Z range", "[document][lathe][range]")
         ::ocam::test::edit(doc).modify("behind the flange", [&](Project& p) {
             Operation& o = p.setups.front().operations[1];
             o.parameters["pattern"] = "along";
-            o.parameters["z_front"] = -kEndLength - kFlangeLength;
-            o.parameters["z_back"] = -kLength;
+            o.parameters["z_front_offset"] = -kEndLength - kFlangeLength;
+            o.parameters["z_back_offset"] = -kLength;
         });
         CHECK_THROWS_WITH(generate(1), ContainsSubstring("where the tool comes from"));
     }
     SECTION("nonsense is refused") {
         ::ocam::test::edit(doc).modify("backwards", [&](Project& p) {
-            p.setups.front().operations[1].parameters["z_back"] = 5.0;
+            p.setups.front().operations[1].parameters["z_back_offset"] = 5.0;
         });
         CHECK_THROWS_WITH(generate(1), ContainsSubstring("must be in front of its back"));
     }
@@ -473,7 +473,7 @@ TEST_CASE("back turning with a left-hand tool", "[document][lathe][backturn]") {
     }
     SECTION("from behind with stock still there, it is refused") {
         ::ocam::test::edit(doc).modify("deeper", [&](Project& p) {
-            p.setups.front().operations[3].parameters["z_back"] = -kLength + 10.0;
+            p.setups.front().operations[3].parameters["z_back_offset"] = -kLength + 10.0;
         });
         CHECK_THROWS_WITH(generate(3), ContainsSubstring("where the tool comes from"));
     }
@@ -826,4 +826,55 @@ TEST_CASE("a lathe setup's stock from a model is its turned outline", "[document
                                      [&](Project& p) { p.setups.front().stock.model = partId; });
     CHECK_THROWS_WITH(latheGeometry(f.doc, f.first(), f.cancel),
                       ContainsSubstring("choose its stock model"));
+}
+
+TEST_CASE("turning operations of earlier versions open as they were (#449)",
+          "[document][lathe][heights]") {
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "ranges_project.ocam");
+    const auto generate = [&](const Document& d, std::size_t k) {
+        const Setup& s = d.project().setups.front();
+        return generateToolpath(d, s, s.operations[k], cancel, progress);
+    };
+    ::ocam::test::edit(doc).modify("wider", [&](Project& p) {
+        p.setups.front().operations[2].parameters["clearance_offset"] = 3.0;
+        p.setups.front().operations[2].parameters["feed_offset"] = 3.0;
+        p.setups.front().operations[1].parameters = Json{{"z_front_from", "value"},
+                                                         {"z_front_offset", 0.0},
+                                                         {"z_back_from", "value"},
+                                                         {"z_back_offset", -kLength}};
+    });
+    const toolpath::Toolpath now = generate(doc, 2);
+    ::ocam::test::edit(doc).modify("as saved before", [&](Project& p) {
+        Operation& range = p.setups.front().operations[2];
+        range.parameters = Json{
+            {"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -kEndLength}, {"clearance", 1.5}};
+        range.formulas = {{"clearance", "1 + 0.5"}, {"stock_to_leave", "#clearance - 1.5"}};
+        // Its passes stopped at the part's back end.
+        Operation& past = p.setups.front().operations[1];
+        past.parameters = Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -500.0}};
+        past.formulas.clear();
+    });
+    const std::filesystem::path file =
+        std::filesystem::temp_directory_path() / "ocam_turning_heights_449.ocam";
+    doc.save(file);
+    const Document old = Document::open(file);
+    std::filesystem::remove(file);
+    const Operation& op = old.project().setups.front().operations[2];
+    CHECK(op.parameters.at("clearance_offset") == Json(3.0));
+    CHECK(op.parameters.at("feed_offset") == Json(3.0));
+    CHECK(op.parameters.at("z_back_offset") == Json(-kEndLength));
+    CHECK_FALSE(op.parameters.contains("clearance"));
+    CHECK_FALSE(op.parameters.contains("z_range"));
+    CHECK(op.formulas.at("clearance_offset") == "(1 + 0.5) * 2");
+    CHECK(op.formulas.at("stock_to_leave") == "(#clearance_offset / 2) - 1.5");
+    CHECK(op.parameters.at("stock_to_leave").get<double>() == Approx(0.0).margin(1e-9));
+    const toolpath::Toolpath then = generate(old, 2);
+    REQUIRE(then.moves.size() == now.moves.size());
+    for (std::size_t k = 0; k < now.moves.size(); ++k) {
+        CHECK((then.moves[k].end - now.moves[k].end).norm() < 1e-9);
+    }
+    const Operation& past = old.project().setups.front().operations[1];
+    CHECK(past.parameters.at("z_back_offset").get<double>() == Approx(-kLength));
 }

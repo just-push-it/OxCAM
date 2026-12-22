@@ -16,6 +16,7 @@
 #include <ocam/foundation/Sha256.hpp>
 #include <ocam/foundation/Units.hpp>
 #include <ocam/strategies/Strategies.hpp>
+#include <ocam/strategies/Turning.hpp>
 
 #include <fmt/format.h>
 #include <miniz.h>
@@ -1336,6 +1337,59 @@ void adoptOutlineSides(Project& p) {
     }
 }
 
+// Turning kept one Clearance, the air gap to each side, and a Z range with two heights; they are
+// rows of the Heights tab now (DL-0132), with their formulas, which read each other by name.
+// `zRanges`: the operations that had a Z range (earlierZBack, at open).
+void adoptTurningHeights(Project& p, std::vector<Uuid>* zRanges) {
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            if (op.type.rfind("turn_", 0) != 0 || !op.parameters.is_object()) {
+                continue;
+            }
+            if (zRanges && op.parameters.value("z_range", Json()) == Json("limited")) {
+                zRanges->push_back(op.id);
+            }
+            const std::map<std::string, std::string> before = op.formulas;
+            std::map<std::string, std::string> names; // of the old parameters in formulas
+            const bool changed = strategies::adoptTurningHeights(
+                op.type, op.parameters,
+                [&](const std::string& from, const std::string& to, double factor) {
+                    const auto old = before.find(from);
+                    if (to.empty()) {
+                        op.formulas.erase(from);
+                        return;
+                    }
+                    if (old != before.end()) {
+                        op.formulas[to] = factor == 1.0
+                                              ? old->second
+                                              : fmt::format("({}) * {:g}", old->second, factor);
+                    }
+                    names.emplace("#" + from, factor == 1.0
+                                                  ? "#" + to
+                                                  : fmt::format("(#{} / {:g})", to, factor));
+                });
+            if (!changed) {
+                continue;
+            }
+            for (auto& [key, text] : op.formulas) {
+                for (const auto& [from, to] : names) {
+                    for (std::size_t at = text.find(from); at != std::string::npos;
+                         at = text.find(from, at + 1)) {
+                        const std::size_t end = at + from.size();
+                        if (end < text.size() &&
+                            (std::isalnum(static_cast<unsigned char>(text[end])) ||
+                             text[end] == '_' || text[end] == '.')) {
+                            continue; // a longer name
+                        }
+                        text.replace(at, from.size(), to);
+                        at += to.size() - 1;
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Drilling, tapping and boring on a lathe chose what turns themselves: first with "drive"
 // ("spindle", the default, or "live"), then with their own Live tool ("live_tool"). Live or
 // static is the tool's own setting now (DL-0097, #278), and both go. An operation on a lathe
@@ -1835,7 +1889,8 @@ Json toJson(const Project& project) {
     return doc;
 }
 
-Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::string>* notes) {
+Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::string>* notes,
+                        std::vector<Uuid>* earlierZRanges) {
     // Saved before presets had a Link feed (tool library version 7, #331): noteZeroLinkFeeds.
     // (A version that is not a number is left to the upgrade and the schema to refuse.)
     bool beforeLinkFeed = false;
@@ -1948,6 +2003,7 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         adoptExplicitFeeds(p, doc);
         adoptToolLengths(p);
         adoptOutlineSides(p);
+        adoptTurningHeights(p, earlierZRanges);
         adoptBackBoreMethods(p);
         adoptLiveTool(p, notes);
         if (beforeLinkFeed && notes) {

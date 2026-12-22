@@ -165,8 +165,9 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
     ArchiveContents archive = readArchive(bytes, name);
 
     Document doc;
+    std::vector<Uuid> earlierZRanges;
     doc.project_ = projectFromJson(parseJson(archive.projectJson, name + "/project.json"),
-                                   name + "/project.json", &doc.openNotes_);
+                                   name + "/project.json", &doc.openNotes_, &earlierZRanges);
 
     for (machine::Machine& m : doc.project_.machines) {
         machine::attachPartFiles(
@@ -237,6 +238,12 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
             "Spindle speed, on the operation's Cutting tab, set to that speed: {} rpm. Check it.",
             op->name, setup->name, e.diameter, e.atLimit ? ", at most its Spindle limit" : "",
             e.rpm));
+    }
+    // And a turning operation's Z range ends where its passes did (DL-0132).
+    for (const Uuid& id : earlierZRanges) {
+        if (const auto back = earlierZBack(doc, id, cancel)) {
+            doc.project_.findOperation(id)->parameters["z_back_offset"] = *back;
+        }
     }
     doc.path_ = path;
     doc.stampFile(bytes);

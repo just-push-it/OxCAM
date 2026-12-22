@@ -6,6 +6,19 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Turning
+
+- **Turning operations have a Heights tab** (#449). Set the diameter the tool rapids to
+  (**Clearance**) and where it starts feeding (**Feed**), measured from the stock, the part, the stock
+  earlier operations left, or as a value. **Outer limit** and **Inner limit** set the largest and
+  smallest diameter an operation cuts, for example rough only down to the stock's OD less 0.25.
+  **Clearance** moved here from the Settings tab and now reads on the diameter, and **Z range** became
+  the **Z front** and **Z back** rows. Your projects open with the values they had
+- **Choose whole or remaining stock** (#449) with **Stock** on a turning operation's Settings tab.
+  **Grooving starts from the whole stock again**, so on a part that is already turned it feeds in from
+  the bar's diameter. Set **Stock** to **Remaining stock** to start each plunge just off the turned
+  diameter, as 0.5 did
+
 ### Setup sheets
 
 - **The setup sheet is easier to read at the machine and has less on it** (#455). Each setup starts

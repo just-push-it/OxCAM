@@ -305,7 +305,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 74: the loops of 2D pocket, 3D flat and rotary flats are shrunk from the first loop, thinned to
 // half the tolerance, instead of from the outline: the same loops within the tolerance, and 3D
 // flat on a ragged flat no longer takes minutes (#491)
-inline constexpr int kToolpathRevision = 74;
+// 75: turning's heights, limits and Stock are the operation's own; grooving starts from the whole
+// stock again unless its Stock is the remaining stock (#449)
+inline constexpr int kToolpathRevision = 75;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
@@ -331,6 +333,12 @@ struct EarlierSpindleSpeed {
 /// without what that needs (a preset with a cutting speed, the setup's lathe geometry) is left
 /// out: its Spindle speed stays 0, and generating it is refused, naming the field.
 std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, CancelToken& cancel);
+
+/// Where the Z range of a rough or finish turning operation of an earlier version ended, when its
+/// Z back is behind that: its passes went no further than Past back end behind the part (DL-0132).
+/// Document::open sets it, so the operation cuts what it did.
+std::optional<double> earlierZBack(const Document& doc, const Uuid& operationId,
+                                   CancelToken& cancel);
 
 /// The diameter a turning operation at a constant rpm (Constant surface speed off, or threading)
 /// shows its cutting speed at, next to its Spindle speed (#291): a thread's major diameter

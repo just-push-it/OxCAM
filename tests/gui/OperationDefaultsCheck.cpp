@@ -50,6 +50,8 @@ int checkOperationDefaults(const QString& screenshot) {
     save("contour3d", R"({"boundary": "box", "boundary_side": "inside"})");
     // Pencil outside no boundary: nothing to drop.
     save("pencil3d", R"({"boundary_side": "outside", "corner_angle": 30})");
+    // Turning's Clearance, on the Heights tab since #449.
+    save("turn_rough", R"({"clearance": 1.5, "retract": 0.7})");
     const std::vector<std::string> dropped = migrateOperationDefaults();
     expect(dropped == std::vector<std::string>{"zlevel_rough", "parallel3d"},
            "the two that machined outside a boundary are named");
@@ -66,6 +68,9 @@ int checkOperationDefaults(const QString& screenshot) {
     const Json pencil = operationDefaults("pencil3d");
     expect(!has(pencil, strategies::kBoundaryKey) && pencil.value("corner_angle", 0.0) == 30.0,
            "pencil keeps its corner angle");
+    const Json turning = operationDefaults("turn_rough");
+    expect(turning == Json{{"clearance_offset", 3.0}, {"feed_offset", 3.0}, {"retract", 0.7}},
+           "rough turning keeps its clearance, on the diameter");
     // The side is gone from the settings too, not only filtered out on reading.
     const QString stored =
         QSettings().value(QStringLiteral("operationDefaults/parallel3d")).toString();

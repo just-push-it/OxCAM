@@ -247,6 +247,13 @@ TEST_CASE("grooving plunges from just off the stock earlier operations left (#39
     using namespace strategies;
     const double clear = TurnCommon{}.clearance;
     Bench b{groovingInsert()};
+    // Its Stock set to Remaining stock (#449).
+    const auto from = [](const Regions& part, const Regions& left) {
+        TurnGeometry g{part, left};
+        g.left = left;
+        g.startsFromLeft = true;
+        return g;
+    };
     // Where each cut starts and how far from the axis.
     const auto cutStarts = [](const toolpath::Toolpath& tp) {
         std::vector<double> radii;
@@ -263,7 +270,7 @@ TEST_CASE("grooving plunges from just off the stock earlier operations left (#39
         // A 6 wide groove down to Ø18; the bar behind the part is still Ø40.
         const Regions part = geom2d::subtract(rect(-60, 0, 0, 12), rect(-25, -19, 9, 13));
         const Regions turned = geom2d::unite(rect(-60, 0, 0, 12.3), rect(-70, -60, 0, 20));
-        const auto tp = turnGroove({part, turned}, {}, b.context());
+        const auto tp = turnGroove(from(part, turned), {}, b.context());
         CHECK(tp.warnings.empty());
         const auto starts = cutStarts(tp);
         REQUIRE_FALSE(starts.empty());
@@ -285,7 +292,7 @@ TEST_CASE("grooving plunges from just off the stock earlier operations left (#39
         TurnGrooveParams groove;
         groove.side = tooling::TurningSide::Inside;
         groove.peck = 1.0;
-        const auto tp = turnGroove({part, bored}, groove, b.context());
+        const auto tp = turnGroove(from(part, bored), groove, b.context());
         const auto starts = cutStarts(tp);
         REQUIRE_FALSE(starts.empty());
         for (const double r : starts) {

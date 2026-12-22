@@ -14,21 +14,38 @@
 #include <ocam/geom2d/Region.hpp>
 #include <ocam/tooling/Profile.hpp>
 
+#include <functional>
 #include <limits>
+#include <optional>
 
 namespace ocam::strategies {
 
 struct TurnGeometry {
     geom2d::Regions part;  ///< Half profile of the finished part, (z, r >= 0).
-    geom2d::Regions stock; ///< Half profile of the stock before the operation.
+    geom2d::Regions stock; ///< Half profile of the stock the operation starts from.
     /// Outside roughing and finishing: the programmed point stays at or in front of this z (the
     /// chuck's jaws in front of it, the insert's reach and the clearance off) [mm].
     double zSign = 1.0; ///< -1 while mirrored in Z (back turning): for the messages.
     double backStop = -std::numeric_limits<double>::infinity();
+    /// What the heights are measured from (DL-0132), besides the part: the setup's stock with the
+    /// earlier holes, and what every earlier operation left. Empty: `stock`.
+    geom2d::Regions whole = {};
+    geom2d::Regions left = {};
+    bool startsFromLeft = false; ///< `stock` is what the earlier operations left.
 };
 
+/// What a turning height is measured from (DL-0132).
+enum class TurnFrom { Stock, Part, Remaining, Value };
+
 struct TurnCommon {
-    double clearance = 1.0;    ///< Air gap for approaches and retracts [mm].
+    /// Where the tool rapids to between cuts, and where its feed starts: how far off the reference
+    /// [mm], across the axis and along it; with Value the radius itself (facing and face grooves:
+    /// the Z). Without a reference, the operation's own: the stock it starts from, or the part for
+    /// finishing's feed and inside finishing and threading.
+    double clearance = 1.0;
+    std::optional<TurnFrom> clearanceFrom;
+    double feed = 1.0;
+    std::optional<TurnFrom> feedFrom;
     double surfaceSpeed = 0.0; ///< Constant surface speed [mm/s]; 0 = constant spindle speed.
     double maxSpindle = 0.0;   ///< Spindle limit under constant surface speed [rev/s].
 };
@@ -36,34 +53,45 @@ struct TurnCommon {
 struct TurnFaceParams {
     TurnCommon common;
     double depthOfCut = 1.0;
-    double stockToLeave = 0.0; ///< Left on the front face (axial).
-    double overshoot = 0.5;    ///< Past the axis [mm].
+    double stockToLeave = 0.0;   ///< Left on the front face (axial).
+    double overshoot = 0.5;      ///< Past the axis [mm].
+    std::optional<double> front; ///< Where facing starts [mm]; unset: the stock's front.
+    std::optional<double> back;  ///< How deep it goes; unset: the part's front.
 };
 
-/// The part of the profile a rough or finish operation works on, WCS Z [mm].
+/// The part of the profile an operation works on, WCS Z [mm]; an unset end is not limited.
 struct TurnZRange {
-    double front = 0.0;
-    double back = 0.0;
+    std::optional<double> front;
+    std::optional<double> back;
+};
+
+/// The largest and smallest radius an operation cuts [mm]; unset: not limited.
+struct TurnLimits {
+    std::optional<double> outer;
+    std::optional<double> inner;
+    bool any() const noexcept { return outer || inner; }
 };
 
 struct TurnRoughParams {
     TurnCommon common;
     tooling::TurningSide side = tooling::TurningSide::Outside;
     std::optional<TurnZRange> zRange; ///< Unset: the whole profile.
-    bool across = false;              ///< Level passes across Z, as in facing, instead of along it.
-    bool awayFromChuck = false;       ///< Passes run towards the front (back turning).
-    double depthOfCut = 2.0;          ///< Radial, per pass.
-    double stockToLeave = 0.3;        ///< Left on the profile (radial and axial).
-    double retract = 0.5;             ///< 45 degree pull-off after each pass.
-    double backLimit = 0.0;           ///< How far beyond the part's back end passes may run [mm].
-    bool profilePass = true;          ///< Finish with a pass along the allowance (even steps out).
+    TurnLimits limits;
+    bool across = false;        ///< Level passes across Z, as in facing, instead of along it.
+    bool awayFromChuck = false; ///< Passes run towards the front (back turning).
+    double depthOfCut = 2.0;    ///< Radial, per pass.
+    double stockToLeave = 0.3;  ///< Left on the profile (radial and axial).
+    double retract = 0.5;       ///< 45 degree pull-off after each pass.
+    double backLimit = 0.0;     ///< How far beyond the part's back end passes may run [mm].
+    bool profilePass = true;    ///< Finish with a pass along the allowance (even steps out).
 };
 
 struct TurnFinishParams {
     TurnCommon common;
     tooling::TurningSide side = tooling::TurningSide::Outside;
     std::optional<TurnZRange> zRange; ///< Unset: the whole profile.
-    bool awayFromChuck = false;       ///< Passes run towards the front (back turning).
+    TurnLimits limits;
+    bool awayFromChuck = false; ///< Passes run towards the front (back turning).
     /// The program is the profile itself, and the control compensates the nose (G41/G42).
     bool inControl = false;
     double stockToLeave = 0.0;
@@ -78,6 +106,8 @@ struct TurnGrooveParams {
     double stockToLeave = 0.0;
     std::optional<double> step; ///< Sideways step between plunges [mm]; unset: kGrooveStepShare w.
     double peck = 0.0;          ///< Radial peck depth; 0 = single plunge.
+    std::optional<TurnZRange> zRange; ///< Unset: every groove.
+    TurnLimits limits;
 };
 
 struct TurnThreadParams {
@@ -171,10 +201,26 @@ BarPullParams barPullParams(const Json& values, const tooling::Tool& tool);
 
 TurnCommon turnCommon(const Json& values, const tooling::CuttingPreset* preset);
 TurnFaceParams turnFaceParams(const Json& values, const tooling::CuttingPreset* preset);
-/// Whether a turning operation works from the stock every earlier operation left, not only the
-/// setup's with the earlier holes: finishing and grooving (what is left to cut, and from where),
-/// and roughing limited to a Z range.
+/// Whether a turning operation starts from the stock every earlier operation left (its Stock),
+/// not the setup's with the earlier holes.
 bool turnWorksOnStockLeft(std::string_view operationType, const Json& values);
+/// Whether its toolpath depends on that stock: it starts from it, measures a height from it, or
+/// has a height or a limit of its own that is checked against it (finishing always).
+bool turnReadsStockLeft(std::string_view operationType, const Json& values);
+/// The limits of a turning operation's Heights tab, placed on its geometry (before any mirroring).
+/// Throws Error(InvalidArgument) for a front behind its back, or an outer inside its inner.
+struct TurnPlacedLimits {
+    std::optional<TurnZRange> zRange;
+    TurnLimits radii;
+};
+TurnPlacedLimits turnLimits(std::string_view operationType, const Json& values,
+                            const TurnGeometry& geometry);
+/// Turning parameters of earlier versions (Clearance as an air gap, Z range with its two heights)
+/// as the Heights tab's. `renamed` is called with each number's old and new key and the factor
+/// its value took. Returns whether anything changed.
+bool adoptTurningHeights(std::string_view operationType, Json& values,
+                         const std::function<void(const std::string& from, const std::string& to,
+                                                  double factor)>& renamed = {});
 TurnRoughParams turnRoughParams(const Json& values, const tooling::CuttingPreset* preset);
 /// Boring soft jaws (DL-0069): roughing passes in the jaws, `inside` for a bore (an outside grip),
 /// else on their outside, then the profile pass if asked.

@@ -266,14 +266,188 @@ void requireEndClearance(const tooling::TurningShape& shape) {
 }
 
 toolpath::Toolpath beginTurning(const Context& ctx, std::string_view name, const TurnCommon& c,
-                                const geom2d::Aabb2& stock, int quadrant) {
+                                const geom2d::Aabb2& stock, double clear, int quadrant) {
     toolpath::Toolpath tp = beginToolpath(ctx, name, Vec2::Zero());
-    tp.start =
-        at(stock.max.x() + 5.0 * c.clearance, std::max(stock.max.y(), 0.0) + 5.0 * c.clearance);
+    tp.start = at(stock.max.x() + 5.0 * clear, std::max(stock.max.y(), 0.0) + 5.0 * clear);
     tp.surfaceSpeed = c.surfaceSpeed;
     tp.maxSpindle = c.maxSpindle;
     tp.tipQuadrant = quadrant;
     return tp;
+}
+
+// -- Heights (DL-0132) --------------------------------------------------------------------------
+
+/// The air gap where a height's own is none (measured from the part with stock standing on it)
+/// [mm].
+constexpr double kLeastGap = 1.0;
+
+const Regions& wholeOf(const TurnGeometry& g) {
+    return g.whole.empty() ? g.stock : g.whole;
+}
+const Regions& leftOf(const TurnGeometry& g) {
+    return g.left.empty() ? g.stock : g.left;
+}
+/// The stock a height is measured from.
+const Regions& stockOf(const TurnGeometry& g, TurnFrom from) {
+    return from == TurnFrom::Remaining ? leftOf(g) : wholeOf(g);
+}
+/// The reference of the stock the operation starts from.
+TurnFrom startOf(const TurnGeometry& g) {
+    return g.startsFromLeft ? TurnFrom::Remaining : TurnFrom::Stock;
+}
+
+/// A height as the passes use it: up is out of the cut, so a bore's radii are negative.
+struct Height {
+    TurnFrom from = TurnFrom::Stock;
+    double at = 0.0;
+    double gap = 0.0; ///< The air it leaves [mm].
+    bool own = false; ///< Not the operation's usual one: checked against the stock left.
+};
+
+/// `value`: where it is with TurnFrom::Value; `start`: the top of what the operation starts from.
+Height placed(const std::optional<TurnFrom>& from, TurnFrom usual, double offset, double value,
+              double start, const std::function<double(TurnFrom)>& base) {
+    Height h;
+    h.from = from.value_or(usual);
+    h.own = h.from != usual || offset < 0.0;
+    if (h.from == TurnFrom::Value) {
+        h.at = value;
+        h.gap = value - start;
+    } else {
+        h.at = base(h.from) + offset;
+        h.gap = offset;
+    }
+    if (!(h.gap > 0.0) || !std::isfinite(h.gap)) {
+        h.gap = kLeastGap;
+    }
+    return h;
+}
+
+/// The front of what `from` names.
+double frontOf(const TurnGeometry& g, TurnFrom from) {
+    const Regions& s = from == TurnFrom::Part ? g.part : stockOf(g, from);
+    return boundsOf(s.empty() ? g.part : s).max.x();
+}
+
+/// A height across the axis, in front of the part: as far off its reference along Z.
+Height inFront(const Height& across, double offset, const TurnGeometry& g) {
+    Height h = across;
+    h.at = across.from == TurnFrom::Value
+               ? boundsOf(g.stock.empty() ? g.part : g.stock).max.x() + across.gap
+               : frontOf(g, across.from) + offset;
+    return h;
+}
+
+std::string shownDiameter(double r) {
+    return fmt::format("Ø{:.3f}", 2.0 * std::abs(r));
+}
+std::string shownZ(const TurnGeometry& g, double z) {
+    return fmt::format("Z{:.3f}", g.zSign * z);
+}
+
+/// A rapid never goes into the stock: a height the user set inside what stands there up to `top`
+/// goes out of it, and says so.
+void keepOutOfStock(Height& h, double top, const char* name,
+                    const std::function<std::string(double)>& shown, toolpath::Toolpath& tp) {
+    if (!h.own || !(h.at < top - 1e-6)) {
+        return;
+    }
+    const double raised = top + kLeastGap;
+    tp.warnings.push_back(fmt::format("the {} at {} is inside the stock, which stands to {}: "
+                                      "moved out to {}",
+                                      name, shown(h.at), shown(top), shown(raised)));
+    h.at = raised;
+}
+
+/// Feeding starts no further out than the Clearance, where the rapids end.
+double feedWithin(double feed, double clearance, const std::function<std::string(double)>& shown,
+                  toolpath::Toolpath& tp) {
+    if (feed <= clearance + 1e-6) {
+        return std::min(feed, clearance);
+    }
+    std::string text = fmt::format("the Feed at {} is outside the Clearance: feeding starts at {}",
+                                   shown(feed), shown(clearance));
+    if (std::find(tp.warnings.begin(), tp.warnings.end(), text) == tp.warnings.end()) {
+        tp.warnings.push_back(std::move(text));
+    }
+    return clearance;
+}
+
+/// Refuses a limit that would send the tool under stock standing outside it, from z0 to z1. Stock
+/// over no more than `over` of that along Z is let go: the skin on a shoulder where a cut ends.
+void requireNoneOutside(const TurnGeometry& g, const TurnLimits& limits, bool od, double z0,
+                        double z1, double over) {
+    constexpr double kTol = 0.01; // the clipping's noise
+    const std::optional<double>& limit = od ? limits.outer : limits.inner;
+    const Regions& left = leftOf(g);
+    if (!limit || left.empty() || z1 <= z0) {
+        return;
+    }
+    const double top = boundsOf(left).max.y() + 1.0;
+    const double lo = od ? *limit + kTol : -1.0;
+    const double hi = od ? top : *limit - kTol;
+    if (hi <= lo) {
+        return;
+    }
+    for (const geom2d::Region& r : geom2d::intersect(
+             left, {{geom2d::Polyline::rectangle(Vec2(z0, lo), Vec2(z1, hi)), {}}}, {1e-3})) {
+        const geom2d::Aabb2 b = r.bounds();
+        if (b.max.x() - b.min.x() <= over + kTol) {
+            continue;
+        }
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("stock stands {} (Ø{:.3f}) from Z{:.3f} to Z{:.3f}, to Ø{:.3f}: "
+                                "machine it first, or {} the limit",
+                                od ? "outside the Outer limit" : "inside the Inner limit",
+                                2.0 * *limit, g.zSign * b.max.x(), g.zSign * b.min.x(),
+                                2.0 * (od ? b.max.y() : std::max(0.0, b.min.y())),
+                                od ? "raise" : "lower"));
+    }
+}
+
+/// The stretches of a pass (z, r) between the limits, cut exactly there.
+std::vector<std::vector<Vec2>> withinLimits(const std::vector<Vec2>& pass,
+                                            const TurnLimits& limits) {
+    constexpr double kTol = 1e-6;
+    const double lo = limits.inner ? *limits.inner - kTol : -kInf;
+    const double hi = limits.outer ? *limits.outer + kTol : kInf;
+    std::vector<std::vector<Vec2>> runs;
+    std::vector<Vec2> run;
+    const auto end = [&] {
+        if (run.size() >= 2) {
+            runs.push_back(run);
+        }
+        run.clear();
+    };
+    for (std::size_t k = 0; k + 1 < pass.size(); ++k) {
+        const Vec2& a = pass[k];
+        const Vec2& b = pass[k + 1];
+        const double dr = b.y() - a.y();
+        double t0 = 0.0;
+        double t1 = 1.0;
+        if (std::abs(dr) < 1e-12) {
+            t1 = a.y() >= lo && a.y() <= hi ? 1.0 : -1.0;
+        } else {
+            t0 = std::max(0.0, std::min((lo - a.y()) / dr, (hi - a.y()) / dr));
+            t1 = std::min(1.0, std::max((lo - a.y()) / dr, (hi - a.y()) / dr));
+        }
+        if (!(t1 > t0)) {
+            end();
+            continue;
+        }
+        if (t0 > 0.0) {
+            end();
+        }
+        if (run.empty()) {
+            run.push_back(a + t0 * (b - a));
+        }
+        run.push_back(t1 < 1.0 ? Vec2(a + t1 * (b - a)) : b);
+        if (t1 < 1.0) {
+            end();
+        }
+    }
+    end();
+    return runs;
 }
 
 } // namespace
@@ -496,16 +670,17 @@ namespace {
 /// beyond the radius it starts at on its side, is in the way of a tool coming along Z.
 void requireClearInFront(const TurnGeometry& g, const std::optional<TurnZRange>& range,
                          double rangeFront, double radius, double clear, bool od) {
-    if (!range || g.stock.empty()) {
+    const Regions& left = leftOf(g);
+    if (!range || !range->front || left.empty()) {
         return;
     }
-    const geom2d::Aabb2 sb = boundsOf(g.stock);
+    const geom2d::Aabb2 sb = boundsOf(left);
     const Vec2 lo(rangeFront + 0.02, od ? radius : -1.0); // past the clipping's noise
     const Vec2 hi(rangeFront + clear, od ? sb.max.y() + 1.0 : radius);
     if (hi.y() <= lo.y()) {
         return;
     }
-    if (!geom2d::intersect(g.stock, {{geom2d::Polyline::rectangle(lo, hi), {}}}, {1e-3}).empty()) {
+    if (!geom2d::intersect(left, {{geom2d::Polyline::rectangle(lo, hi), {}}}, {1e-3}).empty()) {
         throw Error(ErrorCode::InvalidArgument,
                     fmt::format("stock stands where the tool comes from, next to the Z range at "
                                 "Z{:.3f}: machine it first, or start the range further along",
@@ -558,6 +733,9 @@ Regions mirrored(const Regions& regions) {
 TurnGeometry mirrored(const TurnGeometry& g) {
     TurnGeometry m{mirrored(g.part), mirrored(g.stock)};
     m.zSign = -g.zSign;
+    m.whole = mirrored(g.whole);
+    m.left = mirrored(g.left);
+    m.startsFromLeft = g.startsFromLeft;
     return m;
 }
 
@@ -565,7 +743,10 @@ std::optional<TurnZRange> mirrored(const std::optional<TurnZRange>& range) {
     if (!range) {
         return std::nullopt;
     }
-    return TurnZRange{-range->back, -range->front};
+    const auto flip = [](const std::optional<double>& z) {
+        return z ? std::optional<double>(-*z) : std::nullopt;
+    };
+    return TurnZRange{flip(range->back), flip(range->front)};
 }
 
 toolpath::Toolpath mirrored(toolpath::Toolpath tp) {
@@ -580,6 +761,76 @@ toolpath::Toolpath mirrored(toolpath::Toolpath tp) {
         : tp.compensation == toolpath::Compensation::Right ? toolpath::Compensation::Left
                                                            : tp.compensation;
     return tp;
+}
+
+/// How a pass between limits gets to its stretches and away from them.
+struct RunHeights {
+    double clearRadius = 0.0; ///< Where the rapids cross.
+    double clearZ = 0.0;      ///< In front of what is cut.
+    double gap = 0.0;         ///< Before and after each cut.
+};
+
+/// One stretch of a profile between the limits: down on to it (up in a bore) from clear of the
+/// stock left there, along it, and off again.
+void followRun(toolpath::PathBuilder& b, const Context& ctx, const TurnGeometry& g,
+               const tooling::TurningShape& shape, bool od, const std::vector<Vec2>& run,
+               const RunHeights& h, const TurnLimits& limits) {
+    const auto [backmost, frontmost] = std::minmax_element(
+        run.begin(), run.end(), [](const Vec2& p, const Vec2& q) { return p.x() < q.x(); });
+    requireNoneOutside(g, limits, od, backmost->x(), frontmost->x(), kLeastGap);
+    const double dir = od ? 1.0 : -1.0;
+    const LoopSet left = loopsOf(leftOf(g).empty() ? g.part : leftOf(g));
+    const double front = boundsOf(leftOf(g).empty() ? g.part : leftOf(g)).max.x();
+    double ahead = 0.0;
+    for (const Vec2& q : shape.outline.discretize(1e-2)) {
+        ahead = std::max(ahead, q.x());
+    }
+    // Along the bore inside the narrowest on the way.
+    const auto way = [&](double z) {
+        if (od) {
+            return h.clearRadius;
+        }
+        const double narrowest = lowestIn(left, z, std::max(front, z + 1e-3));
+        return std::max(0.0, std::min(h.clearRadius, narrowest - h.gap));
+    };
+    const Vec2 s = run.front();
+    // Up a wall from its foot the front is open; otherwise straight down on to the start.
+    const bool open = dir * (run[1].y() - s.y()) > 1e-9;
+    const double x = open ? s.x() + h.gap : s.x();
+    const double z0 = x - reachBehind(shape) - 1e-3;
+    const double z1 = x + ahead + 1e-3;
+    const double off = s.y() + dir * h.gap;
+    double from = od ? std::max(off, highestIn(left, z0, z1) + h.gap)
+                     : std::min(off, lowestIn(left, z0, z1) - h.gap);
+    const double in = way(x);
+    if (dir * (from - in) > 0.0) {
+        from = in;
+    }
+    b.rapid(at(std::max(h.clearZ, b.position().z()), od ? in : b.position().x()));
+    b.rapid(at(std::max(h.clearZ, b.position().z()), in));
+    b.rapid(at(x, in));
+    b.rapid(at(x, from));
+    if (dir * (from - off) > 1e-9) {
+        b.feed(at(x, off), FeedClass::LeadIn, ctx.feeds.lead);
+    }
+    b.feed(at(s.x(), s.y()), FeedClass::LeadIn, ctx.feeds.lead);
+    for (std::size_t k = 1; k < run.size(); ++k) {
+        b.feed(at(run[k].x(), run[k].y()), FeedClass::Cut, ctx.feeds.cut);
+    }
+    const Vec2 e = run.back();
+    if (od) {
+        const std::optional<double> behind = stockBehind(g, shape, e);
+        b.feed(at(e.x(), std::max(e.y(), behind.value_or(e.y())) + h.gap), FeedClass::LeadOut,
+               ctx.feeds.lead);
+        b.rapid(at(e.x(), std::max(b.position().x(), h.clearRadius)));
+        b.rapid(at(std::max(h.clearZ, e.x()), b.position().x()));
+        return;
+    }
+    // Off a bore's wall; off a blind one's bottom along the axis.
+    const Vec2 away = e.y() < h.gap ? Vec2(e.x() + h.gap, e.y()) : Vec2(e.x(), e.y() - h.gap);
+    b.feed(at(away.x(), away.y()), FeedClass::LeadOut, ctx.feeds.lead);
+    b.rapid(at(away.x(), std::min(away.y(), way(away.x()))));
+    b.rapid(at(std::max(h.clearZ, away.x()), b.position().x()));
 }
 
 } // namespace
@@ -597,21 +848,34 @@ toolpath::Toolpath turnFace(const TurnGeometry& g, const TurnFaceParams& p, cons
                                 radToDeg(kPi - shape.leadAngle)));
     }
     const geom2d::Aabb2 sb = boundsOf(g.stock), pb = boundsOf(g.part);
-    toolpath::Toolpath tp = beginTurning(ctx, "turn_face", p.common, sb, 3);
-    const double target = pb.max.x() + p.stockToLeave;
-    const auto levels = depthLevels(sb.max.x(), target, p.depthOfCut);
+    // The heights read along Z.
+    Height clearance =
+        placed(p.common.clearanceFrom, startOf(g), p.common.clearance, p.common.clearance,
+               sb.max.x(), [&](TurnFrom from) { return frontOf(g, from); });
+    const double clear = clearance.gap;
+    toolpath::Toolpath tp = beginTurning(ctx, "turn_face", p.common, sb, clear, 3);
+    const double leftFront = boundsOf(leftOf(g)).max.x();
+    keepOutOfStock(clearance, leftFront, "Clearance", [&](double z) { return shownZ(g, z); }, tp);
+    if (p.front && leftFront > *p.front + 0.01) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("stock stands in front of the Z front (Z{:.3f}, to Z{:.3f}): "
+                                "machine it first, or move the Z front out",
+                                *p.front, leftFront));
+    }
+    const double target = p.back.value_or(pb.max.x()) + p.stockToLeave;
+    const auto levels =
+        depthLevels(std::min(sb.max.x(), p.front.value_or(sb.max.x())), target, p.depthOfCut);
     if (levels.empty()) {
         tp.warnings.push_back("nothing to face: the stock front is at or behind the part's front");
         return tp;
     }
-    const double clear = p.common.clearance;
     const double rSafe = sb.max.y() + clear;
     const double bore = innerAt(loopsOf(g.stock), sb.max.x() - 1e-6);
     // The nose centre must cross the axis, or its arc leaves a small nub at the centre.
     const double rn = tooling::turningShape(ctx.tool).noseRadius;
     const double xEnd = bore > 1e-6 && bore < kInf ? bore - p.overshoot : -(p.overshoot + rn);
     toolpath::PathBuilder b(tp);
-    b.rapid(at(sb.max.x() + clear, rSafe));
+    b.rapid(at(clearance.at, rSafe));
     for (const double z : levels) {
         ctx.cancel.throwIfCancelled();
         b.rapid(at(z, rSafe));
@@ -641,17 +905,35 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     const tooling::TurningShape shape = tooling::turningShape(ctx.tool, p.side);
     requireEndClearance(shape);
     const double rn = shape.noseRadius;
-    const double clear = p.common.clearance;
+    const double dir = od ? 1.0 : -1.0; // retract direction in radius
     const geom2d::ClipOptions clip{1e-3};
     const geom2d::Aabb2 sb = boundsOf(g.stock), pb = boundsOf(g.part);
-    toolpath::Toolpath tp = beginTurning(ctx, "turn_rough", p.common, sb, od ? 3 : 2);
+    const auto surface = [&](const Regions& stock) {
+        return od ? boundsOf(stock).max.y()
+                  : -innerAt(loopsOf(stock), boundsOf(stock).max.x() - 1e-6);
+    };
+    const auto base = [&](TurnFrom from) {
+        if (from == TurnFrom::Part) {
+            return od ? pb.max.y() : 0.0; // a bore's below, once it is known how deep this cuts
+        }
+        return surface(stockOf(g, from));
+    };
+    Height clearance = placed(p.common.clearanceFrom, startOf(g), p.common.clearance,
+                              dir * p.common.clearance, surface(g.stock), base);
+    Height feedAt = placed(p.common.feedFrom, startOf(g), p.common.feed, dir * p.common.feed,
+                           surface(g.stock), base);
+    toolpath::Toolpath tp =
+        beginTurning(ctx, "turn_rough", p.common, sb, clearance.gap, od ? 3 : 2);
 
     const Regions partOffset =
         p.stockToLeave > 0.0 ? geom2d::offset(g.part, p.stockToLeave, clip) : g.part;
     const Regions keepOut = geom2d::offset(g.part, p.stockToLeave + rn, clip);
     const double fullBack = backOf(g, pb, p.backLimit, p.side, 0.0, tp);
-    const double rangeFront = p.zRange ? std::min(pb.max.x(), p.zRange->front) : pb.max.x();
-    const double zBack = p.zRange ? std::max(fullBack, p.zRange->back) : fullBack;
+    const bool fromHere = p.zRange && p.zRange->front;
+    const bool toHere = p.zRange && p.zRange->back;
+    const double rangeFront = fromHere ? std::min(pb.max.x(), *p.zRange->front) : pb.max.x();
+    const double zBack =
+        toHere ? (od ? std::max(g.backStop, *p.zRange->back) : *p.zRange->back) : fullBack;
     if (zBack >= rangeFront) {
         throw Error(ErrorCode::InvalidArgument,
                     fmt::format("the Z range from Z{:.3f} to Z{:.3f} holds none of the part",
@@ -659,8 +941,14 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     }
     // Roughing does not face: material in front of the part's front face (plus allowance) is
     // left to facing.
+    const double lowest = std::max(-1.0, p.limits.inner.value_or(-1.0));
+    const double highest = std::min(sb.max.y() + 1.0, p.limits.outer.value_or(sb.max.y() + 1.0));
+    if (highest <= lowest) {
+        tp.warnings.push_back("no stock to remove between the limits");
+        return tp;
+    }
     const Regions window{
-        {geom2d::Polyline::rectangle(Vec2(zBack, -1.0), Vec2(rangeFront, sb.max.y() + 1.0)), {}}};
+        {geom2d::Polyline::rectangle(Vec2(zBack, lowest), Vec2(rangeFront, highest)), {}}};
     const Regions material = geom2d::intersect(
         geom2d::subtract(
             geom2d::subtract(g.stock, partOffset, clip),
@@ -686,25 +974,69 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     const geom2d::Aabb2 mb = boundsOf(material);
     const LoopSet keepLoops = loopsOf(keepOut);
     const LoopSet matLoops = loopsOf(material);
-    const double zFront = p.zRange ? rangeFront + clear : sb.max.x() + clear;
+    const auto shownR = [](double r) {
+        return shownDiameter(r);
+    };
+    const auto shownAlong = [&](double z) {
+        return shownZ(g, z);
+    };
+    const Regions takenOff = geom2d::intersect(material, reached, clip);
+    const double leftFront = boundsOf(leftOf(g)).max.x();
+    // The narrowest of a bore as far in as this cuts, short of the bottom of a blind one.
+    const auto narrowest = [&](const Regions& r) {
+        const double deepest =
+            (takenOff.empty() ? leftFront : boundsOf(takenOff).min.x()) + kLeastGap;
+        return lowestIn(loopsOf(r), deepest, std::max(leftFront, deepest + kLeastGap));
+    };
+    if (!od && clearance.from == TurnFrom::Part) {
+        clearance.at = p.common.clearance - narrowest(g.part);
+    }
+    if (!od && feedAt.from == TurnFrom::Part) {
+        feedAt.at = p.common.feed - narrowest(g.part);
+    }
+    if (!takenOff.empty()) {
+        requireNoneOutside(g, p.limits, od, boundsOf(takenOff).min.x(),
+                           fromHere ? rangeFront : boundsOf(leftOf(g)).max.x(), kLeastGap);
+    }
+    // In front of the range, or of the stock: the rapids at zClear, the feeds from zFront.
+    Height clearFront = inFront(clearance, p.common.clearance, g);
+    keepOutOfStock(clearFront, leftFront, "Clearance", shownAlong, tp);
+    const double zClear = fromHere ? rangeFront + clearance.gap : clearFront.at;
+    double zFront = rangeFront + feedAt.gap;
+    if (!fromHere) {
+        Height feedFront = inFront(feedAt, p.common.feed, g);
+        keepOutOfStock(feedFront, leftFront, "Feed", shownAlong, tp);
+        zFront = feedFront.at;
+    }
+    zFront = feedWithin(zFront, zClear, shownAlong, tp);
 
     std::vector<double> levels;
     double stockRadius = 0.0;
     if (od) {
         stockRadius = sb.max.y();
-        levels = depthLevels(stockRadius, mb.min.y(), p.depthOfCut);
+        levels = depthLevels(std::min(stockRadius, p.limits.outer.value_or(stockRadius)),
+                             mb.min.y(), p.depthOfCut);
     } else {
         stockRadius = innerAt(loopsOf(g.stock), sb.max.x() - 1e-6);
-        if (!(stockRadius > clear) || stockRadius == kInf) {
+        if (!(stockRadius > clearance.gap) || stockRadius == kInf) {
             throw Error(ErrorCode::InvalidArgument,
                         "inside roughing needs a bore in the stock (tube stock or drilling first)");
         }
         // Increasing radii from the bore out to the part (depthLevels works on descending values).
-        for (const double v : depthLevels(-stockRadius, -mb.max.y(), p.depthOfCut)) {
+        for (const double v :
+             depthLevels(-std::max(stockRadius, p.limits.inner.value_or(stockRadius)), -mb.max.y(),
+                         p.depthOfCut)) {
             levels.push_back(-v);
         }
     }
-    const double dir = od ? 1.0 : -1.0; // retract direction in radius
+    // In a bore, what is still there once this has cut: the tool crosses it on the way out.
+    const auto stays = [&] {
+        return p.across || takenOff.empty() ? leftOf(g)
+                                            : geom2d::subtract(leftOf(g), takenOff, clip);
+    };
+    keepOutOfStock(clearance, od ? boundsOf(leftOf(g)).max.y() : -narrowest(stays()), "Clearance",
+                   shownR, tp);
+    const double rClear = od ? clearance.at : std::max(0.0, -clearance.at);
     // A leading edge ahead of the nose reaches a shoulder first: the passes end where it does.
     const std::vector<Vec2> edgeLimit =
         shape.leadAngle > kPi / 2.0 + 1e-9
@@ -712,13 +1044,14 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
                              shape.leadAngle)
             : std::vector<Vec2>{};
     if (!p.across) {
-        requireClearInFront(g, p.zRange, rangeFront, od ? mb.min.y() : mb.max.y(), clear, od);
+        requireClearInFront(g, p.zRange, rangeFront, od ? mb.min.y() : mb.max.y(), clearance.gap,
+                            od);
     }
     toolpath::PathBuilder b(tp);
-    if (p.zRange) {
-        b.rapid(at(sb.max.x() + clear, od ? stockRadius + clear : stockRadius - clear));
+    if (fromHere) {
+        b.rapid(at(clearFront.at, rClear));
     }
-    b.rapid(at(zFront, od ? stockRadius + clear : stockRadius - clear));
+    b.rapid(at(zClear, rClear));
     double previous = stockRadius;
     bool any = false;
     if (p.across) {
@@ -732,6 +1065,7 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
         // come down: the passes stop where they stopped in front of it.
         double stopRadius = od ? -kInf : kInf;
         double from = mb.max.x();
+        const LoopSet left = loopsOf(leftOf(g));
         for (const double z : depthLevels(mb.max.x(), mb.min.x(), p.depthOfCut)) {
             ctx.cancel.throwIfCancelled();
             const double centre = z + rn + 1e-7;
@@ -742,12 +1076,26 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
                 material,
                 {{geom2d::Polyline::rectangle(Vec2(z, -1.0), Vec2(from, sb.max.y() + 1.0)), {}}},
                 clip);
-            from = z;
+            const double before = std::exchange(from, z);
             if (band.empty()) {
                 continue;
             }
             const geom2d::Aabb2 bb = boundsOf(band);
-            const double start = (od ? bb.max.y() : bb.min.y()) + dir * clear;
+            // Off the stock there, or at the Feed's own diameter.
+            const auto standing = [&](const LoopSet& loops) {
+                return od ? highestIn(loops, z, before) : -lowestIn(loops, z, before);
+            };
+            Height feedHere = feedAt;
+            if (feedAt.from == startOf(g)) {
+                feedHere.at = (od ? bb.max.y() : -bb.min.y()) + p.common.feed;
+            } else if (feedAt.from == TurnFrom::Remaining) {
+                feedHere.at = standing(left) + p.common.feed;
+            }
+            keepOutOfStock(feedHere, standing(left), "Feed", shownR, tp);
+            // A bore may be narrower there than where the clearance is measured: from off that.
+            const bool narrower = !od && !feedAt.own && !clearance.own;
+            const double start =
+                dir * (narrower ? feedHere.at : feedWithin(feedHere.at, dir * rClear, shownR, tp));
             const double end =
                 od ? std::max(bb.min.y(), std::isfinite(stopRadius) ? stopRadius : bb.min.y())
                    : std::min(bb.max.y(), std::isfinite(stopRadius) ? stopRadius : bb.max.y());
@@ -755,11 +1103,11 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
                 continue;
             }
             any = true;
-            b.rapid(at(z, od ? stockRadius + clear : stockRadius - clear));
+            b.rapid(at(z, rClear));
             b.rapid(at(z, start));
             b.feed(at(z, end), FeedClass::Cut, ctx.feeds.cut);
             b.feed(at(z + p.retract, end + dir * p.retract), FeedClass::LeadOut, ctx.feeds.lead);
-            b.rapid(at(z + p.retract, od ? stockRadius + clear : stockRadius - clear));
+            b.rapid(at(z + p.retract, rClear));
         }
         levels.clear();
     }
@@ -800,14 +1148,15 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
               {}}},
             clip);
         if (!band.empty()) {
-            zEnd = std::max(zEnd, boundsOf(band).min.x() - clear);
+            zEnd = std::max(zEnd, boundsOf(band).min.x() - feedAt.gap);
         }
         previous = x;
         any = true;
+        b.rapid(at(zClear, x));
         b.rapid(at(zFront, x));
         b.feed(at(zEnd, x), FeedClass::Cut, ctx.feeds.cut);
         b.feed(at(zEnd + p.retract, x + dir * p.retract), FeedClass::LeadOut, ctx.feeds.lead);
-        b.rapid(at(zFront, x + dir * p.retract));
+        b.rapid(at(zClear, x + dir * p.retract));
     }
     if (!any) {
         tp.warnings.push_back("no rough pass reaches the stock");
@@ -819,21 +1168,29 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
             noseCentrePath(g.part, p.stockToLeave, rn, shape.trailingAngle,
                            od ? std::max(zBack, g.backStop + rn) : zBack, p.side, shape.leadAngle);
         std::erase_if(centre, [](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
-        // A limited Z range is the user's: the pass runs to its back Z whatever stock is there.
-        // The full part stops where the stock earlier operations left ends.
-        if (p.zRange) {
+        // A Z back is the user's: the pass runs to it whatever stock is there. The full part stops
+        // where the stock ends.
+        if (fromHere) {
             centre = fromFront(std::move(centre), rangeFront + rn);
-        } else {
+        }
+        if (!toHere) {
             centre = trimmedToStock(std::move(centre), g, p.stockToLeave, rn);
         }
+        std::vector<Vec2> prog;
         if (centre.size() >= 2) {
-            std::vector<Vec2> prog;
             for (const Vec2& c : centre) {
                 prog.emplace_back(c.x() - rn, od ? c.y() - rn : c.y() + rn);
             }
             prog = simplify2(prog, 1e-4);
+        }
+        const double clear = feedAt.gap;
+        if (p.limits.any()) {
+            for (const std::vector<Vec2>& run : withinLimits(prog, p.limits)) {
+                followRun(b, ctx, g, shape, od, run, {rClear, zClear, clear}, p.limits);
+            }
+        } else if (!prog.empty()) {
             const Vec2 s = prog.front();
-            b.rapid(at(zFront, s.y() + dir * clear));
+            b.rapid(at(zClear, s.y() + dir * clear));
             b.rapid(at(s.x() + clear, s.y() + dir * clear));
             b.feed(at(s.x(), s.y()), FeedClass::LeadIn, ctx.feeds.lead);
             for (std::size_t k = 1; k < prog.size(); ++k) {
@@ -848,10 +1205,10 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
             }
         }
     }
-    b.rapid(at(b.position().z(), od ? stockRadius + clear : stockRadius - clear));
-    b.rapid(at(zFront, od ? stockRadius + clear : stockRadius - clear));
-    if (p.zRange) {
-        b.rapid(at(sb.max.x() + clear, od ? stockRadius + clear : stockRadius - clear));
+    b.rapid(at(b.position().z(), rClear));
+    b.rapid(at(zClear, rClear));
+    if (fromHere) {
+        b.rapid(at(clearFront.at, rClear));
     }
     b.rapid(tp.start);
     return tp;
@@ -873,28 +1230,51 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     const tooling::TurningShape shape = tooling::turningShape(ctx.tool, p.side);
     requireEndClearance(shape);
     const double rn = shape.noseRadius;
-    const double clear = p.common.clearance;
+    const double dir = od ? 1.0 : -1.0;
     const geom2d::Aabb2 sb = boundsOf(g.stock.empty() ? g.part : g.stock), pb = boundsOf(g.part);
-    toolpath::Toolpath tp = beginTurning(ctx, "turn_finish", p.common, sb, od ? 3 : 2);
+    const Regions& leftStock = leftOf(g).empty() ? g.part : leftOf(g);
+    // Outside the clearance is off the stock; a bore's off where the pass starts, known below.
+    const auto across = [&](double bore) {
+        const auto base = [&](TurnFrom from) {
+            if (from == TurnFrom::Part) {
+                return od ? pb.max.y() : -bore;
+            }
+            const Regions& stock = stockOf(g, from).empty() ? g.part : stockOf(g, from);
+            return od ? boundsOf(stock).max.y()
+                      : -innerAt(loopsOf(stock), boundsOf(stock).max.x() - 1e-6);
+        };
+        return std::pair(placed(p.common.clearanceFrom, od ? startOf(g) : TurnFrom::Part,
+                                p.common.clearance, dir * p.common.clearance,
+                                od ? sb.max.y() : -bore, base),
+                         placed(p.common.feedFrom, TurnFrom::Part, p.common.feed,
+                                dir * p.common.feed, od ? sb.max.y() : -bore, base));
+    };
+    toolpath::Toolpath tp =
+        beginTurning(ctx, "turn_finish", p.common, sb, across(0.0).first.gap, od ? 3 : 2);
     const double fullBack = backOf(g, pb, p.backLimit, p.side, rn, tp);
     // In control the program is the profile: the control offsets the nose.
     const double offset = p.inControl ? 0.0 : rn;
-    const double rangeFront = p.zRange ? std::min(pb.max.x(), p.zRange->front) : pb.max.x();
-    const double zBack = p.zRange ? std::max(fullBack, p.zRange->back + offset) : fullBack;
+    const bool fromHere = p.zRange && p.zRange->front;
+    const bool toHere = p.zRange && p.zRange->back;
+    const double rangeFront = fromHere ? std::min(pb.max.x(), *p.zRange->front) : pb.max.x();
+    const double zBack = toHere ? (od ? std::max(g.backStop + rn, *p.zRange->back + offset)
+                                      : *p.zRange->back + offset)
+                                : fullBack;
     if (p.zRange && zBack >= rangeFront + offset) {
         throw Error(ErrorCode::InvalidArgument,
                     fmt::format("the Z range from Z{:.3f} to Z{:.3f} holds none of the part",
-                                g.zSign * rangeFront, g.zSign * p.zRange->back));
+                                g.zSign * rangeFront, g.zSign * (zBack - offset)));
     }
     std::vector<Vec2> centre = noseCentrePath(g.part, p.stockToLeave, offset, shape.trailingAngle,
                                               zBack, p.side, shape.leadAngle);
     // Inside: only where there is a bore to run in.
     std::erase_if(centre, [&](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
-    // A limited Z range is the user's: the pass runs to its back Z whatever stock is there.
-    // The full part stops where the stock earlier operations left ends.
-    if (p.zRange) {
+    // A Z back is the user's: the pass runs to it whatever stock is there. The full part stops
+    // where the stock ends.
+    if (fromHere) {
         centre = fromFront(std::move(centre), rangeFront + offset);
-    } else {
+    }
+    if (!toHere) {
         centre = trimmedToStock(std::move(centre), g, p.stockToLeave, rn);
     }
     if (centre.size() < 2) {
@@ -906,8 +1286,32 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         prog.emplace_back(c.x() - offset, od ? c.y() - offset : c.y() + offset);
     }
     prog = simplify2(prog, 1e-4);
-    const double dir = od ? 1.0 : -1.0;
-    const double rSafe = od ? sb.max.y() + clear : std::max(0.0, prog.front().y() - clear);
+    auto [clearance, feedAt] = across(prog.front().y());
+    const double clear = clearance.gap;
+    const double lead = feedAt.gap;
+    const auto shownR = [](double r) {
+        return shownDiameter(r);
+    };
+    const auto shownAlong = [&](double z) {
+        return shownZ(g, z);
+    };
+    const double leftFront = boundsOf(leftStock).max.x();
+    const LoopSet leftLoops = loopsOf(leftStock);
+    // In front of the part, off the stock there unless the clearance is measured from the part.
+    Height clearFront = inFront(clearance, p.common.clearance, g);
+    if (!od && !clearance.own) {
+        clearFront.at = sb.max.x() + clear;
+    }
+    keepOutOfStock(clearFront, leftFront, "Clearance", shownAlong, tp);
+    // In a bore it is crossed in front of the pass, and between limits along it, short of the
+    // bottom of a blind one.
+    const double crossed =
+        p.limits.any() ? std::min(prog.back().x() + kLeastGap, prog.front().x()) : prog.front().x();
+    keepOutOfStock(clearance,
+                   od ? boundsOf(leftStock).max.y()
+                      : -lowestIn(leftLoops, crossed, std::max(leftFront, crossed + kLeastGap)),
+                   "Clearance", shownR, tp);
+    const double rSafe = od ? clearance.at : std::max(0.0, -clearance.at);
     if (p.inControl) {
         // Towards the chuck the material is on the left of an outside pass in the lathe plane as
         // controls see it: the tool keeps right of it, and left of a bore's.
@@ -915,25 +1319,75 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     }
     toolpath::PathBuilder b(tp);
     const Vec2 s = prog.front();
-    if (p.zRange) {
+    if (fromHere) {
         // Past whatever stands in front of the range, and down on to it from off the surface.
-        requireClearInFront(g, p.zRange, s.x(), s.y(), clear, od);
-        b.rapid(at(sb.max.x() + clear, rSafe));
+        requireClearInFront(g, p.zRange, s.x(), s.y(), std::max(clear, lead), od);
+        b.rapid(at(clearFront.at, rSafe));
     }
-    b.rapid(at(s.x() + clear, rSafe));
+    if (p.limits.any()) {
+        const std::vector<std::vector<Vec2>> runs = withinLimits(prog, p.limits);
+        if (runs.empty()) {
+            tp.moves.clear();
+            tp.warnings.push_back("no profile to finish between the limits");
+            return tp;
+        }
+        for (const std::vector<Vec2>& run : runs) {
+            followRun(b, ctx, g, shape, od, run, {rSafe, clearFront.at, lead}, p.limits);
+        }
+        b.rapid(tp.start);
+        return tp;
+    }
+    // Where feeding starts: off the part's start, or further off where the Feed is measured from
+    // stock standing there.
+    double zFeed = s.x() + lead;
+    double rFeed = dir * (s.y() + (fromHere || p.inControl ? dir * lead : 0.0));
+    if (feedAt.from == TurnFrom::Stock || feedAt.from == TurnFrom::Remaining) {
+        if (fromHere) {
+            const LoopSet stock = loopsOf(stockOf(g, feedAt.from));
+            const double z0 = s.x() - reachBehind(shape);
+            rFeed =
+                std::max(rFeed, (od ? highestIn(stock, z0, zFeed) : -lowestIn(stock, z0, zFeed)) +
+                                    p.common.feed);
+        } else {
+            zFeed = std::max(zFeed, frontOf(g, feedAt.from) + p.common.feed);
+        }
+    } else if (feedAt.from == TurnFrom::Value && fromHere) {
+        const double z0 = s.x() - reachBehind(shape);
+        keepOutOfStock(feedAt,
+                       std::max(dir * s.y(), od ? highestIn(leftLoops, z0, zFeed)
+                                                : -lowestIn(leftLoops, z0, zFeed)),
+                       "Feed", shownR, tp);
+        rFeed = feedWithin(feedAt.at, dir * rSafe, shownR, tp);
+    }
+    if (!fromHere) {
+        if (lead < kLeastGap) {
+            // Closer than what earlier operations may have left on the face.
+            Height front{feedAt.from, zFeed, lead, true};
+            keepOutOfStock(front, leftFront, "Feed", shownAlong, tp);
+            zFeed = front.at;
+        }
+        zFeed = feedWithin(zFeed, std::max(clearFront.at, s.x() + lead), shownAlong, tp);
+    }
+    rFeed = std::min(rFeed, dir * rSafe);
+    b.rapid(at(zFeed, rSafe));
     // Compensation comes on over a move across the radius too.
-    b.rapid(at(s.x() + clear, s.y() + (p.zRange || p.inControl ? dir * clear : 0.0)));
+    b.rapid(at(zFeed, dir * rFeed));
+    if (rFeed > dir * s.y() + lead + 1e-9 || zFeed > s.x() + lead + 1e-9) {
+        b.feed(at(s.x() + lead,
+                  std::abs(dir * rFeed - s.y()) > lead ? s.y() + dir * lead : dir * rFeed),
+               FeedClass::LeadIn, ctx.feeds.lead);
+    }
     b.feed(at(s.x(), s.y()), FeedClass::LeadIn, ctx.feeds.lead);
     for (std::size_t k = 1; k < prog.size(); ++k) {
         b.feed(at(prog[k].x(), prog[k].y()), FeedClass::Cut, ctx.feeds.cut);
     }
     const Vec2 e = prog.back();
     // Off the wall; off a blind bore's bottom, whose axis it ends on, along the axis instead.
-    Vec2 off = !od && e.y() < clear ? Vec2(e.x() + clear, e.y()) : Vec2(e.x(), e.y() + dir * clear);
+    Vec2 off = !od && e.y() < lead ? Vec2(e.x() + lead, e.y()) : Vec2(e.x(), e.y() + dir * lead);
     if (od) {
         // On the face of stock behind the end: up it, clear of that stock, before the rapid.
         if (const auto behind = stockBehind(g, shape, e)) {
-            off.y() = std::max(off.y(), *behind + clear);
+            off.y() = std::max(off.y(), *behind + lead);
         }
         b.feed(at(off.x(), off.y()), FeedClass::LeadOut, ctx.feeds.lead);
         // Up to the safe radius unless the lead-out has already reached it.
@@ -941,7 +1395,7 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         if (up > off.y() + 1e-3) {
             b.rapid(at(off.x(), up));
         }
-        b.rapid(at(sb.max.x() + clear, up));
+        b.rapid(at(clearFront.at, up));
     } else {
         // Out of the bore along Z, inside the narrowest of it and the stock on the way.
         double narrowest = lowestIn(loopsOf(g.part), off.x(), pb.max.x());
@@ -955,7 +1409,7 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         if (out < off.y()) {
             b.rapid(at(off.x(), out));
         }
-        b.rapid(at(sb.max.x() + clear, out));
+        b.rapid(at(clearFront.at, out));
     }
     b.rapid(tp.start);
     return tp;
@@ -969,9 +1423,16 @@ toolpath::Toolpath faceGrooves(const TurnGeometry& g, const TurnGrooveParams& p,
                                const Context& ctx) {
     const tooling::TurningShape shape = tooling::turningShape(ctx.tool, TurningSide::Face);
     const double w = shape.width;
-    const double clear = p.common.clearance;
     const geom2d::Aabb2 sb = boundsOf(g.stock.empty() ? g.part : g.stock), pb = boundsOf(g.part);
-    toolpath::Toolpath tp = beginTurning(ctx, "turn_groove", p.common, sb, 8);
+    // The heights read along Z.
+    const auto base = [&](TurnFrom from) {
+        return frontOf(g, from);
+    };
+    Height clearance = placed(p.common.clearanceFrom, startOf(g), p.common.clearance,
+                              p.common.clearance, sb.max.x(), base);
+    Height feedAt =
+        placed(p.common.feedFrom, startOf(g), p.common.feed, p.common.feed, sb.max.x(), base);
+    toolpath::Toolpath tp = beginTurning(ctx, "turn_groove", p.common, sb, clearance.gap, 8);
     const LoopSet loops = loopsOf(g.part);
     // The part's front at a radius (-infinity off the part).
     const auto front = [&](double r) {
@@ -1014,13 +1475,34 @@ toolpath::Toolpath faceGrooves(const TurnGeometry& g, const TurnGrooveParams& p,
                               "faces on both sides)");
         return tp;
     }
-    const double zSafe = sb.max.x() + clear;
+    const auto shown = [&](double z) {
+        return shownZ(g, z);
+    };
+    const double leftFront = boundsOf(leftOf(g).empty() ? g.part : leftOf(g)).max.x();
+    keepOutOfStock(clearance, leftFront, "Clearance", shown, tp);
+    keepOutOfStock(feedAt, leftFront, "Feed", shown, tp);
+    const double zSafe = clearance.at;
+    const double zFeed = feedWithin(feedAt.at, zSafe, shown, tp);
+    const double zFront = p.zRange ? p.zRange->front.value_or(kInf) : kInf;
+    const double zBack = p.zRange ? p.zRange->back.value_or(-kInf) : -kInf;
+    if (leftFront > zFront + 0.01) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("stock stands in front of the Z front (Z{:.3f}, to Z{:.3f}): "
+                                "machine it first, or move the Z front out",
+                                zFront, leftFront));
+    }
     const double step = std::clamp(p.step.value_or(kGrooveStepShare * w), 0.1 * w, w);
     toolpath::PathBuilder b(tp);
     b.rapid(at(zSafe, tp.start.x()));
+    bool any = false;
     for (const auto& [rl, rh] : grooves) {
-        const double lo = rl + p.stockToLeave;
-        const double hi = rh - p.stockToLeave - w;
+        if (rh <= p.limits.inner.value_or(-kInf) + 1e-9 ||
+            rl >= p.limits.outer.value_or(kInf) - 1e-9) {
+            continue;
+        }
+        any = true;
+        const double lo = std::max(rl + p.stockToLeave, p.limits.inner.value_or(-kInf));
+        const double hi = std::min(rh - p.stockToLeave, p.limits.outer.value_or(kInf)) - w;
         if (hi < lo - 1e-9) {
             tp.warnings.push_back(fmt::format(
                 "the face groove at radius {:.3f} is narrower than the insert ({:.3f} mm)", rl, w));
@@ -1039,10 +1521,14 @@ toolpath::Toolpath faceGrooves(const TurnGeometry& g, const TurnGrooveParams& p,
                     floor = std::max(floor, front(m));
                 }
             }
-            floor += p.stockToLeave;
+            floor = std::max(floor + p.stockToLeave, zBack);
+            if (floor >= zFeed) {
+                continue;
+            }
             b.rapid(at(zSafe, r));
+            b.rapid(at(zFeed, r));
             if (p.peck > 0.0) {
-                for (double z = zSafe - clear - p.peck; z > floor; z -= p.peck) {
+                for (double z = zFeed - feedAt.gap - p.peck; z > floor; z -= p.peck) {
                     b.feed(at(z, r), FeedClass::Cut, ctx.feeds.cut);
                     b.rapid(at(z + 0.5, r));
                     b.rapid(at(z + 0.05, r));
@@ -1051,6 +1537,11 @@ toolpath::Toolpath faceGrooves(const TurnGeometry& g, const TurnGrooveParams& p,
             b.feed(at(floor, r), FeedClass::Cut, ctx.feeds.cut);
             b.rapid(at(zSafe, r));
         }
+    }
+    if (!any) {
+        tp.moves.clear();
+        tp.warnings.push_back("no face grooves between the limits");
+        return tp;
     }
     b.rapid(tp.start);
     return tp;
@@ -1073,10 +1564,10 @@ toolpath::Toolpath turnGroove(const TurnGeometry& g, const TurnGrooveParams& p,
     const double dir = od ? 1.0 : -1.0;
     const tooling::TurningShape shape = tooling::turningShape(ctx.tool, p.side);
     const double w = shape.width;
-    const double clear = p.common.clearance;
     const geom2d::Aabb2 sb = boundsOf(g.stock.empty() ? g.part : g.stock), pb = boundsOf(g.part);
-    toolpath::Toolpath tp = beginTurning(ctx, "turn_groove", p.common, sb, od ? 3 : 2);
     const LoopSet loops = loopsOf(g.part);
+    const Regions& leftStock = leftOf(g).empty() ? g.part : leftOf(g);
+    const LoopSet leftLoops = loopsOf(leftStock);
     const auto breaks = breakpoints(loops, pb.min.x(), pb.max.x());
     auto envelope = [&](double z) {
         return od ? outerAt(loops, z) : -innerAt(loops, z);
@@ -1103,42 +1594,76 @@ toolpath::Toolpath turnGroove(const TurnGeometry& g, const TurnGrooveParams& p,
             }
         }
     }
+    // The surfaces the heights are measured from, a bore's the narrowest on the way in.
+    const double deepest = grooves.empty() ? pb.min.x() : grooves.back().first;
+    const auto narrowest = [&](const Regions& r) {
+        const LoopSet l = loopsOf(r);
+        return lowestIn(l, deepest, std::max(boundsOf(r).max.x(), deepest + 1e-3));
+    };
+    const auto base = [&](TurnFrom from) {
+        const Regions& stock = stockOf(g, from).empty() ? g.part : stockOf(g, from);
+        if (od) {
+            return from == TurnFrom::Part ? pb.max.y() : boundsOf(stock).max.y();
+        }
+        const double part = narrowest(g.part);
+        return -(from == TurnFrom::Part ? part : std::min(part, narrowest(stock)));
+    };
+    const double start = base(startOf(g));
+    Height clearance = placed(p.common.clearanceFrom, startOf(g), p.common.clearance,
+                              dir * p.common.clearance, start, base);
+    const Height feedAt =
+        placed(p.common.feedFrom, startOf(g), p.common.feed, dir * p.common.feed, start, base);
+    toolpath::Toolpath tp =
+        beginTurning(ctx, "turn_groove", p.common, sb, clearance.gap, od ? 3 : 2);
     if (grooves.empty()) {
         tp.warnings.push_back(
             "the part has no grooves (recesses below the profile seen from the front)");
         return tp;
     }
-    double rSafe = sb.max.y() + clear; // signed
-    if (!od) {
-        // Clear of the narrowest of the stock and the part on the way in.
-        const LoopSet stockLoops = loopsOf(g.stock.empty() ? g.part : g.stock);
-        double bore = kInf;
-        for (const double z : breakpoints(stockLoops, grooves.front().first, sb.max.x())) {
-            bore = std::min(bore, innerAt(stockLoops, std::min(z, sb.max.x() - 1e-6)));
-        }
-        for (const double z : breaks) {
-            if (z > grooves.front().first) {
-                bore = std::min(bore, innerAt(loops, z - 1e-7));
-            }
-        }
-        if (!(bore > clear) || bore == kInf) {
-            throw Error(ErrorCode::InvalidArgument,
-                        "inside grooving needs a bore in the stock (tube stock or drilling first)");
-        }
-        rSafe = -(bore - clear);
+    if (!od && (!(-start > clearance.gap) || !std::isfinite(start))) {
+        throw Error(ErrorCode::InvalidArgument,
+                    "inside grooving needs a bore in the stock (tube stock or drilling first)");
     }
-    const double step = std::clamp(p.step.value_or(kGrooveStepShare * w), 0.1 * w, w);
-    // The stock there (signed like the radii): each plunge feeds from just off it, not the bar.
-    const LoopSet stockLoops = loopsOf(g.stock.empty() ? g.part : g.stock);
-    auto stockTop = [&](double z0, double z1) {
-        return od ? highestIn(stockLoops, z0, z1) : -lowestIn(stockLoops, z0, z1);
+    const auto shown = [](double r) {
+        return shownDiameter(r);
     };
+    // What is left there (signed like the radii).
+    const auto leftTop = [&](double z0, double z1) {
+        return od ? highestIn(leftLoops, z0, z1) : -lowestIn(leftLoops, z0, z1);
+    };
+    keepOutOfStock(clearance,
+                   od ? boundsOf(leftStock).max.y()
+                      : -std::min(narrowest(g.part), narrowest(leftStock)),
+                   "Clearance", shown, tp);
+    const double rSafe = od ? clearance.at : std::min(0.0, clearance.at); // signed
+    const double step = std::clamp(p.step.value_or(kGrooveStepShare * w), 0.1 * w, w);
+    // Where feeding starts over z0 to z1: measured from the remaining stock, each plunge's own.
+    const auto feedOver = [&](double z0, double z1, double floor) {
+        const double top = std::max(leftTop(z0, z1), floor);
+        Height h = feedAt;
+        if (feedAt.from == TurnFrom::Remaining) {
+            h.at = top + p.common.feed;
+        }
+        keepOutOfStock(h, top, "Feed", shown, tp);
+        return feedWithin(h.at, rSafe, shown, tp);
+    };
+    const double zFront = p.zRange ? p.zRange->front.value_or(kInf) : kInf;
+    const double zBack = p.zRange ? p.zRange->back.value_or(-kInf) : -kInf;
+    // How deep and from where the limits let it cut (signed).
+    const double lowest = od ? p.limits.inner.value_or(-kInf) : -p.limits.outer.value_or(kInf);
+    const double highest = od ? p.limits.outer.value_or(kInf) : -p.limits.inner.value_or(-kInf);
+    const double zClear = pb.max.x() + clearance.gap;
+    bool any = false;
     toolpath::PathBuilder b(tp);
-    b.rapid(at(pb.max.x() + clear, dir * rSafe));
+    b.rapid(at(zClear, dir * rSafe));
     for (const auto& [zl, zh] : grooves) {
-        const double lo = zl + p.stockToLeave;
-        const double hi = zh - p.stockToLeave - w;
+        if (zh <= zBack + 1e-9 || zl >= zFront - 1e-9) {
+            continue;
+        }
+        const double lo = std::max(zl + p.stockToLeave, zBack);
+        const double hi = std::min(zh - p.stockToLeave, zFront) - w;
         if (hi < lo - 1e-9) {
+            any = true;
             tp.warnings.push_back(fmt::format(
                 "the groove at Z{:.3f} is narrower than the insert ({:.3f} mm)", zh, w));
             continue;
@@ -1156,22 +1681,28 @@ toolpath::Toolpath turnGroove(const TurnGeometry& g, const TurnGrooveParams& p,
                     floor = std::max({floor, envelope(q + 1e-7), envelope(q - 1e-7)});
                 }
             }
-            floors.push_back(floor + p.stockToLeave);
+            floors.push_back(std::max(floor + p.stockToLeave, lowest));
         }
+        if (*std::min_element(floors.begin(), floors.end()) >= highest - 1e-9) {
+            continue; // the groove is outside the limits
+        }
+        any = true;
+        requireNoneOutside(g, p.limits, od, lo, hi + w, 0.0);
         // Along the groove clear of the stock over all of it, down to each plunge's own.
-        const double travel = std::min(
-            rSafe, std::max(stockTop(lo, hi + w), *std::max_element(floors.begin(), floors.end())) +
-                       clear);
+        const double travel = feedOver(lo, hi + w, *std::max_element(floors.begin(), floors.end()));
         b.rapid(at(positions.front(), dir * rSafe));
         for (std::size_t k = 0; k < positions.size(); ++k) {
             ctx.cancel.throwIfCancelled();
             const double z = positions[k];
             const double floor = floors[k];
-            const double from = std::min(travel, std::max(stockTop(z, z + w), floor) + clear);
+            if (floor >= highest - 1e-9) {
+                continue;
+            }
+            const double from = std::min(travel, feedOver(z, z + w, floor));
             b.rapid(at(z, dir * travel));
             b.rapid(at(z, dir * from));
             if (p.peck > 0.0) {
-                for (double r = from - clear - p.peck; r > floor; r -= p.peck) {
+                for (double r = from - feedAt.gap - p.peck; r > floor; r -= p.peck) {
                     b.feed(at(z, dir * r), FeedClass::Cut, ctx.feeds.cut);
                     b.rapid(at(z, dir * (r + 0.5)));
                     b.rapid(at(z, dir * (r + 0.05)));
@@ -1182,8 +1713,13 @@ toolpath::Toolpath turnGroove(const TurnGeometry& g, const TurnGrooveParams& p,
         }
         b.rapid(at(positions.back(), dir * rSafe));
     }
+    if (!any) {
+        tp.moves.clear();
+        tp.warnings.push_back("no grooves between the limits");
+        return tp;
+    }
     if (!od) {
-        b.rapid(at(pb.max.x() + clear, dir * rSafe)); // out of the bore along Z first
+        b.rapid(at(zClear, dir * rSafe)); // out of the bore along Z first
     }
     b.rapid(tp.start);
     return tp;
@@ -1366,19 +1902,26 @@ toolpath::Toolpath turnThread(const TurnGeometry& g, const TurnThreadParams& p,
     // Crest: where the cut starts, the major outside and the minor inside. Depth: towards the part.
     const double depth = threadDepth(p, pitch);
     const double crest = threadCrest(g.part, p, depth);
+    const double gap = p.common.clearance > 0.0 && p.common.clearanceFrom != TurnFrom::Value
+                           ? p.common.clearance
+                           : kLeastGap;
     if (!od && !g.stock.empty()) {
         const double bore = innerAt(loopsOf(g.stock), boundsOf(g.stock).max.x() - 1e-6);
-        if (!(bore > p.common.clearance) || bore == kInf) {
+        if (!(bore > gap) || bore == kInf) {
             throw Error(
                 ErrorCode::InvalidArgument,
                 "inside threading needs a bore in the stock (tube stock or drilling first)");
         }
     }
     const double leadIn = p.leadIn > 0.0 ? p.leadIn : 3.0 * pitch * p.starts;
-    const double clear = p.common.clearance;
     TurnCommon common = p.common;
     common.surfaceSpeed = 0.0; // threads need a constant spindle speed
-    toolpath::Toolpath tp = beginTurning(ctx, "turn_thread", common, pb, od ? 3 : 2);
+    geom2d::Aabb2 around = pb;
+    if (common.clearanceFrom && *common.clearanceFrom != (od ? startOf(g) : TurnFrom::Part) &&
+        !leftOf(g).empty()) {
+        around.extend(boundsOf(leftOf(g))); // the clearance no longer says where the stock ends
+    }
+    toolpath::Toolpath tp = beginTurning(ctx, "turn_thread", common, around, gap, od ? 3 : 2);
     // The cut runs from `from` to `to`, with its run-up beyond `from`: right hand towards the
     // chuck, left hand away from it.
     const double from = p.leftHand ? zBack : zFront;
@@ -1418,10 +1961,29 @@ toolpath::Toolpath turnThread(const TurnGeometry& g, const TurnThreadParams& p,
     }
     // Clear of the crest all along, tapered or not, and of the stock outside.
     const double zRun = from + along * leadIn;
-    const double stockRadius = g.stock.empty() ? -kInf : boundsOf(g.stock).max.y();
-    const double rSafe =
-        od ? std::max({crest + taperAt(zRun), crest + taperAt(to), stockRadius}) + clear
-           : std::min(crest + taperAt(zRun), crest + taperAt(to)) - clear;
+    const double crestTop = od ? std::max(crest + taperAt(zRun), crest + taperAt(to))
+                               : -std::min(crest + taperAt(zRun), crest + taperAt(to));
+    // What stands from the thread to the front.
+    const auto standing = [&](const Regions& r) {
+        if (r.empty()) {
+            return crestTop;
+        }
+        const double top = od ? boundsOf(r).max.y()
+                              : -lowestIn(loopsOf(r), std::min(to, zRun),
+                                          std::max({to, zRun, boundsOf(r).max.x()}));
+        return std::max(crestTop, top);
+    };
+    Height clearance =
+        placed(p.common.clearanceFrom, od ? startOf(g) : TurnFrom::Part, p.common.clearance,
+               dir * p.common.clearance, standing(g.stock), [&](TurnFrom ref) {
+                   if (ref == TurnFrom::Part) {
+                       return od ? std::max(crestTop, pb.max.y()) : crestTop;
+                   }
+                   return standing(stockOf(g, ref));
+               });
+    keepOutOfStock(
+        clearance, standing(leftOf(g)), "Clearance", [](double r) { return shownDiameter(r); }, tp);
+    const double rSafe = od ? clearance.at : std::max(0.0, -clearance.at);
     if (into == kInf) {
         // The nose path may stop short while the insert does not: its flanks widen away from the
         // nose, along the cut and on the way out of it at its end (#390).
@@ -1468,11 +2030,29 @@ toolpath::Toolpath turnPartOff(const TurnGeometry& g, const TurnPartOffParams& p
     }
     const tooling::TurningShape shape = tooling::turningShape(ctx.tool);
     const geom2d::Aabb2 sb = boundsOf(g.stock.empty() ? g.part : g.stock), pb = boundsOf(g.part);
-    toolpath::Toolpath tp = beginTurning(ctx, "turn_partoff", p.common, sb, 3);
     const double zRef =
         pb.min.x() - p.zOffset - shape.width; // left corner; the right face cuts the part
-    const double clear = p.common.clearance;
-    const double rSafe = sb.max.y() + clear;
+    const Regions& leftStock = leftOf(g).empty() ? g.part : leftOf(g);
+    const double there = highestIn(loopsOf(leftStock), zRef, zRef + shape.width);
+    const auto base = [&](TurnFrom from) {
+        const Regions& stock = stockOf(g, from).empty() ? g.part : stockOf(g, from);
+        return from == TurnFrom::Part ? pb.max.y() : boundsOf(stock).max.y();
+    };
+    Height clearance = placed(p.common.clearanceFrom, startOf(g), p.common.clearance,
+                              p.common.clearance, sb.max.y(), base);
+    Height feedAt =
+        placed(p.common.feedFrom, startOf(g), p.common.feed, p.common.feed, sb.max.y(), base);
+    if (feedAt.from == TurnFrom::Remaining && std::isfinite(there)) {
+        feedAt.at = there + p.common.feed; // what stands where it cuts
+    }
+    toolpath::Toolpath tp = beginTurning(ctx, "turn_partoff", p.common, sb, clearance.gap, 3);
+    const auto shown = [](double r) {
+        return shownDiameter(r);
+    };
+    keepOutOfStock(clearance, boundsOf(leftStock).max.y(), "Clearance", shown, tp);
+    keepOutOfStock(feedAt, there, "Feed", shown, tp);
+    const double rSafe = clearance.at;
+    const double rFeed = feedWithin(feedAt.at, rSafe, shown, tp);
     const double slowFrom = p.xEnd + std::max(0.0, p.slowDistance);
     if (slowFrom > p.xEnd && ctx.feeds.partOffEnd <= 0.0) {
         throw Error(ErrorCode::InvalidArgument,
@@ -1481,11 +2061,12 @@ toolpath::Toolpath turnPartOff(const TurnGeometry& g, const TurnPartOffParams& p
                         "feeds, or set \"End feed distance\" to 0");
     }
     toolpath::PathBuilder b(tp);
-    b.rapid(at(pb.max.x() + clear, rSafe));
+    b.rapid(at(pb.max.x() + clearance.gap, rSafe));
     b.rapid(at(zRef, rSafe));
-    double r = rSafe;
+    b.rapid(at(zRef, rFeed));
+    double r = rFeed;
     if (p.peck > 0.0) {
-        for (double next = r - clear - p.peck; next > slowFrom; next -= p.peck) {
+        for (double next = r - feedAt.gap - p.peck; next > slowFrom; next -= p.peck) {
             b.feed(at(zRef, next), FeedClass::Cut, ctx.feeds.cut);
             b.rapid(at(zRef, next + 0.5));
             b.rapid(at(zRef, next + 0.05));
@@ -1653,9 +2234,27 @@ Feeds turningFeeds(std::string_view operationType, const Json& values,
 
 namespace {
 
+/// The heights of facing and of face grooves read along Z; the others are diameters.
+bool alongZ(const ParamReader& r) {
+    return r.info().id == "turn_face" || (r.info().find("side") && r.choice("side") == "face");
+}
+
+TurnFrom fromName(const std::string& name) {
+    return name == "part"        ? TurnFrom::Part
+           : name == "remaining" ? TurnFrom::Remaining
+           : name == "value"     ? TurnFrom::Value
+                                 : TurnFrom::Stock;
+}
+
 TurnCommon commonFrom(const ParamReader& r, const tooling::CuttingPreset* preset) {
     TurnCommon c;
-    c.clearance = r.number("clearance");
+    const double k = alongZ(r) ? 1.0 : 0.5;
+    c.clearance = k * r.number("clearance_offset");
+    c.clearanceFrom = fromName(r.choice("clearance_from"));
+    if (r.info().find("feed_offset")) {
+        c.feed = k * r.number("feed_offset");
+        c.feedFrom = fromName(r.choice("feed_from"));
+    }
     // The limit counts only with constant surface speed: at a constant rpm it is not shown,
     // so nothing in the output comes from it (ADR-0004).
     if (r.info().find("css") && r.flag("css")) {
@@ -1694,41 +2293,186 @@ TurnFaceParams turnFaceParams(const Json& values, const tooling::CuttingPreset* 
     return p;
 }
 
-bool turnWorksOnStockLeft(std::string_view operationType, const Json& values) {
-    if (operationType == "turn_finish" || operationType == "turn_groove") {
-        return true;
-    }
-    const StrategyInfo* info = findStrategy(std::string(operationType));
-    if (!info || operationType != "turn_rough") {
-        return false;
-    }
-    return ParamReader(*info, values).choice("z_range") == "limited";
-}
-
 namespace {
 
-std::optional<TurnZRange> zRangeFrom(const ParamReader& r) {
-    if (r.choice("z_range") != "limited") {
-        return std::nullopt;
+/// Whether a row of the Heights tab is measured from its usual reference (ParamDef's default).
+bool usual(const ParamReader& r, const Json& values, const std::string& row) {
+    const ParamDef* from = r.info().find(row + "_from");
+    if (!from) {
+        return true;
     }
-    const TurnZRange range{r.number("z_front"), r.number("z_back")};
-    if (range.back >= range.front) {
-        throw Error(ErrorCode::InvalidArgument,
-                    fmt::format("the Z range's front (Z{:.3f}) must be in front of its back "
-                                "(Z{:.3f})",
-                                range.front, range.back));
-    }
-    return range;
+    Json unset = values.is_object() ? values : Json::object();
+    unset.erase(from->key);
+    return r.choice(from->key) == r.info().withDefaults(*from, unset).defaultChoice;
+}
+
+/// A limit at its own default: nothing is limited there.
+bool unlimited(const ParamReader& r, const Json& values, const std::string& row) {
+    return !r.info().find(row + "_from") ||
+           (usual(r, values, row) && r.number(row + "_offset") == 0.0);
 }
 
 } // namespace
+
+bool turnWorksOnStockLeft(std::string_view operationType, const Json& values) {
+    const StrategyInfo* info = findStrategy(operationType);
+    if (!info || !info->find("stock") || operationType.rfind("turn_", 0) != 0) {
+        return false;
+    }
+    return ParamReader(*info, values).choice("stock") == "remaining";
+}
+
+bool turnReadsStockLeft(std::string_view operationType, const Json& values) {
+    const StrategyInfo* info = findStrategy(operationType);
+    if (!info || !info->find("stock") || operationType.rfind("turn_", 0) != 0) {
+        return false;
+    }
+    if (operationType == "turn_finish" || turnWorksOnStockLeft(operationType, values)) {
+        return true; // finishing comes in close to the part, past what is left on it
+    }
+    const ParamReader r(*info, values);
+    for (const std::string row : {"clearance", "feed"}) {
+        if (info->find(row + "_from") &&
+            (!usual(r, values, row) || r.number(row + "_offset") < 0.0)) {
+            return true;
+        }
+    }
+    for (const std::string row : {"outer", "inner", "z_front", "z_back"}) {
+        if (!unlimited(r, values, row)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+TurnPlacedLimits turnLimits(std::string_view operationType, const Json& values,
+                            const TurnGeometry& g) {
+    TurnPlacedLimits out;
+    const StrategyInfo* info = findStrategy(operationType);
+    if (!info || !info->find("z_front_from") || g.part.empty()) {
+        return out;
+    }
+    const ParamReader r(*info, values);
+    const geom2d::Aabb2 pb = boundsOf(g.part);
+    const Regions& stock = wholeOf(g).empty() ? g.part : wholeOf(g);
+    const geom2d::Aabb2 sb = boundsOf(stock);
+    const auto along = [&](const std::string& row, double partAt) -> std::optional<double> {
+        if (unlimited(r, values, row)) {
+            return std::nullopt;
+        }
+        const std::string from = r.choice(row + "_from");
+        const double base = from == "value" ? 0.0 : from == "stock" ? sb.max.x() : partAt;
+        return base + r.number(row + "_offset");
+    };
+    const std::optional<double> front = along("z_front", pb.max.x());
+    const std::optional<double> back =
+        along("z_back", operationType == "turn_face" ? pb.max.x() : pb.min.x());
+    if (front || back) {
+        const double f = front.value_or(std::max(pb.max.x(), sb.max.x()));
+        const double b = back.value_or(operationType == "turn_face" ? pb.max.x() : pb.min.x());
+        if (b >= f) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the Z range's front (Z{:.3f}) must be in front of its back "
+                                    "(Z{:.3f})",
+                                    f, b));
+        }
+        out.zRange = TurnZRange{front, back};
+    }
+    // Diameters of the surface it cuts: the stock's is its outside, or its bore at the front; the
+    // part's are its largest and smallest there.
+    const bool inside = info->find("side") && r.choice("side") == "inside";
+    const auto surface = [&](bool ofPart, bool outer) {
+        if (!ofPart) {
+            const double bore = innerAt(loopsOf(stock), sb.max.x() - 1e-6);
+            return inside ? (std::isfinite(bore) ? bore : 0.0) : sb.max.y();
+        }
+        if (r.info().find("side") && r.choice("side") == "face") {
+            return outer ? pb.max.y() : pb.min.y();
+        }
+        const LoopSet loops = loopsOf(g.part);
+        double least = kInf, most = 0.0;
+        for (const double z : samplesIn(loops, pb.min.x(), pb.max.x())) {
+            const double at = inside ? innerAt(loops, z) : outerAt(loops, z);
+            if (std::isfinite(at) && (!inside || at > 1e-6)) { // where there is a bore
+                least = std::min(least, at);
+                most = std::max(most, at);
+            }
+        }
+        return outer ? most : std::isfinite(least) ? least : 0.0;
+    };
+    const auto across = [&](const std::string& row, bool outer) -> std::optional<double> {
+        if (unlimited(r, values, row)) {
+            return std::nullopt;
+        }
+        const std::string from = r.choice(row + "_from");
+        return (from == "value" ? 0.0 : surface(from == "part", outer)) +
+               0.5 * r.number(row + "_offset");
+    };
+    out.radii.outer = across("outer", true);
+    out.radii.inner = across("inner", false);
+    if (out.radii.outer && *out.radii.outer <= std::max(0.0, out.radii.inner.value_or(0.0))) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("the Outer limit (Ø{:.3f}) must be larger than the Inner limit "
+                                "(Ø{:.3f})",
+                                2.0 * *out.radii.outer, 2.0 * out.radii.inner.value_or(0.0)));
+    }
+    return out;
+}
+
+bool adoptTurningHeights(std::string_view operationType, Json& values,
+                         const std::function<void(const std::string& from, const std::string& to,
+                                                  double factor)>& renamed) {
+    const StrategyInfo* info = findStrategy(operationType);
+    if (operationType.rfind("turn_", 0) != 0 || !info || !values.is_object()) {
+        return false;
+    }
+    bool changed = false;
+    const auto move = [&](const std::string& from, const std::string& to, double factor) {
+        if (values.contains(from) && values.at(from).is_number()) {
+            values[to] = factor * values.at(from).get<double>();
+        }
+        if (renamed) {
+            renamed(from, to, factor);
+        }
+    };
+    const auto drop = [&](const std::string& key) {
+        if (renamed) {
+            renamed(key, "", 0.0);
+        }
+        values.erase(key);
+    };
+    if (values.contains("clearance")) {
+        // An air gap to each side: twice that on the diameter.
+        const Json side = values.value("side", Json());
+        const double k = operationType == "turn_face" || side == Json("face") ? 1.0 : 2.0;
+        move("clearance", "clearance_offset", k);
+        if (info->find("feed_offset")) {
+            move("clearance", "feed_offset", k);
+        }
+        drop("clearance");
+        changed = true;
+    }
+    if (values.contains("z_range") || values.contains("z_front") || values.contains("z_back")) {
+        const bool limited = values.value("z_range", Json()) == Json("limited");
+        for (const std::string row : {"z_front", "z_back"}) {
+            if (limited && info->find(row + "_from")) {
+                values[row + "_from"] = "value";
+                values[row + "_offset"] = 0.0; // the default it had
+                move(row, row + "_offset", 1.0);
+            }
+            drop(row);
+        }
+        values.erase("z_range");
+        changed = true;
+    }
+    return changed;
+}
 
 TurnRoughParams turnRoughParams(const Json& values, const tooling::CuttingPreset* preset) {
     const ParamReader r(*findStrategy("turn_rough"), values);
     TurnRoughParams p;
     p.common = commonFrom(r, preset);
     p.side = sideFrom(r);
-    p.zRange = zRangeFrom(r);
     p.across = r.choice("pattern") == "across";
     p.awayFromChuck = r.choice("direction") == "away_from_chuck";
     p.depthOfCut = presetStepDown(preset);
@@ -1757,7 +2501,6 @@ TurnFinishParams turnFinishParams(const Json& values, const tooling::CuttingPres
     TurnFinishParams p;
     p.common = commonFrom(r, preset);
     p.side = sideFrom(r);
-    p.zRange = zRangeFrom(r);
     p.awayFromChuck = r.choice("direction") == "away_from_chuck";
     p.inControl = r.choice("compensation") == "control";
     p.stockToLeave = r.number("stock_to_leave");

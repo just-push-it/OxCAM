@@ -651,6 +651,9 @@ void PreferencesDialog::rebuildDefaultsPage() {
         }
     };
     const Json shown = defaultsFor(type);
+    // Built-in values may follow a choice (a turning height its Stock): shown again as they are.
+    const bool follow = std::any_of(info->params.begin(), info->params.end(),
+                                    [](const strategies::ParamDef& d) { return !!d.defaultFrom; });
     for (const strategies::ParamDef& def : info->params) {
         const std::string key = def.key;
         const bool set = defaultsFor(type).contains(key);
@@ -666,15 +669,20 @@ void PreferencesDialog::rebuildDefaultsPage() {
         reset->setEnabled(set);
         reset->setAutoRaise(true);
         const Json* current = shown.contains(key) ? &shown.at(key) : nullptr;
-        QWidget* editor =
-            createParamEditor(def, current, displayUnit(),
-                              [this, type, key, label, reset, updateRows](const Json& value) {
-                                  defaultsFor(type)[key] = value;
-                                  setBold(label, true);
-                                  reset->setEnabled(true);
-                                  updateRows();
-                                  markTypes();
-                              });
+        QWidget* editor = createParamEditor(
+            info->withDefaults(def, shown), current, displayUnit(),
+            [this, type, key, label, reset, updateRows,
+             again = follow && def.kind == strategies::ParamKind::Choice](const Json& value) {
+                defaultsFor(type)[key] = value;
+                setBold(label, true);
+                reset->setEnabled(true);
+                updateRows();
+                markTypes();
+                if (again) {
+                    QMetaObject::invokeMethod(
+                        this, [this] { rebuildDefaultsPage(); }, Qt::QueuedConnection);
+                }
+            });
         editor->setToolTip(QString()); // the label explains it
         row->addWidget(editor, 1);
         row->addWidget(reset);

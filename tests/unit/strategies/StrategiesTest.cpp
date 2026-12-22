@@ -48,8 +48,11 @@ TEST_CASE("every strategy says what it is for, every parameter what it does",
             INFO(def.key);
             CHECK_FALSE(def.label.empty());
             // The machining boundary's containment and contact point show their labels alone
-            // (#373).
-            if (def.key != ocam::strategies::kBoundaryToolKey &&
+            // (#373), and so do turning's Stock and heights (#449).
+            const bool turning =
+                info.id.starts_with("turn_") &&
+                (def.key == "stock" || def.place == ocam::strategies::ParamPlace::Heights);
+            if (!turning && def.key != ocam::strategies::kBoundaryToolKey &&
                 def.key != ocam::strategies::kBoundaryContactKey) {
                 CHECK_FALSE(def.help.empty());
             }

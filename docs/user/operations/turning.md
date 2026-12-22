@@ -98,8 +98,66 @@ machine's.
 The built-in lathe posts write turning feeds per revolution, as the preset has them. See
 [Post processors](../posts/README.md).
 
-**Clearance** (default 1 mm, on the **Settings** tab of every turning operation) is the air gap
-the tool keeps for its approaches and retracts.
+## Heights
+
+The **Heights** tab says where the tool moves at rapid, where it starts to feed, and how far in and
+along the operation cuts. Each row has a reference and, under it, an offset added to that
+reference. With **Value** as the reference, the number is the position itself. Clearance, feed and
+the two limits are diameters, so **Stock** with -0.25 on a Ø50 bar is Ø49.75. The Z rows are
+distances along Z in the setup's WCS.
+
+| Row | Reference | What it sets |
+| --- | --- | --- |
+| **Clearance** | Stock, Part, Remaining stock, Value | The diameter the tool rapids to between cuts. In front of the part it keeps half the offset along Z, the same gap as at the side. |
+| **Feed** | Stock, Part, Remaining stock, Value | Where the tool stops moving at rapid and starts feeding. |
+| **Outer limit** | Stock, Part, Value | The largest diameter the operation cuts. |
+| **Inner limit** | Stock, Part, Value | The smallest diameter the operation cuts. |
+| **Z front** | Part front, Value | Where the cut starts, towards the front of the part. |
+| **Z back** | Part back, Value | Where the cut ends, towards the chuck. It must be behind **Z front**. |
+
+**Stock** is the setup's stock with the holes of earlier operations. **Remaining stock** is what all
+the earlier operations left. **Part** is the finished part. For outside work these are outside
+diameters. For inside work they are bores, and the offset of **Clearance** and **Feed** goes
+inwards, away from the wall.
+
+As a new operation has them, **Clearance** and **Feed** are 2 mm off the stock it starts from (1 mm
+each side), and the limits and Z rows limit nothing. Finishing feeds from 2 mm off the part. Inside,
+finishing and threading also keep their clearance from the part.
+
+Which rows an operation has:
+
+| Operation | Rows |
+| --- | --- |
+| **Rough**, **Finish**, **Groove** | All of them |
+| **Face** | **Clearance**, **Z front** and **Z back**, all along Z. **Z front** and **Z back** are measured from the stock's front, the part's front or a value. |
+| **Thread** | **Clearance** |
+| **Part off** | **Clearance** and **Feed** |
+| **Bore soft jaws** | **Clearance** and **Feed**, measured from the jaws (**Stock**) or their finished bore (**Part**) |
+
+Grooves in a **Face** read **Clearance** and **Feed** along Z too, by default 1 mm in front of the
+stock.
+
+To take only the skin off a bar and leave the rest for the next operation, set **Inner limit** to
+**Stock** with -0.25. In a bore, set **Outer limit** to **Stock** with 0.25.
+
+A limit is cut as set, also behind the part's back end. Generation refuses when stock still stands
+outside the outer limit where the tool has to go (inside the inner limit, in a bore): machine that
+stock first. A clearance or feed set inside stock that is still there is moved out of it, with a
+warning. A feed set further out than the clearance starts at the clearance, with a warning.
+
+## Whole or remaining stock
+
+**Stock**, on the **Settings** tab of every turning operation but **Bore soft jaws**, chooses the stock
+the operation starts from:
+
+- **Whole stock**: the setup's stock with the holes of earlier operations, whatever has been turned
+  since.
+- **Remaining stock**: what the earlier operations left. Passes over what is already gone are
+  dropped, and the approach comes in to what is there.
+
+**Finish** has **Remaining stock** by default and the others **Whole stock**. **Rough** has
+**Remaining stock** while its **Z front** or **Z back** is limited and you have not chosen. While you
+have not set the reference of **Clearance** and **Feed**, it follows this choice.
 
 ## Face
 
@@ -124,16 +182,14 @@ not face: material in front of the part's front face is left to a **Face** opera
 | **Side** | Outside (OD) | The outside diameter, or a bore (**Inside (ID)**). Inside roughing needs a bore in the stock: tube stock, or a drilling operation before it. |
 | **Pattern** | Along Z (turning) | **Along Z (turning)**: passes along the spindle axis. **Across Z (facing)**: radial passes stepping along it, for parts wider than they are long. |
 | **Direction** | Towards the chuck | **Away from the chuck** is back turning: it needs a left-hand or neutral tool and room to start behind what it cuts. |
-| **Z range** | Whole profile | **Between two Z** limits the passes to the part of the profile between **Z front** and **Z back**. |
-| **Z front** | 0 mm | With **Between two Z**: where the range starts, towards the front of the part, in the setup's WCS. |
-| **Z back** | 0 mm | With **Between two Z**: where the range ends, towards the chuck. It must be behind **Z front**. |
 | **Stock to leave** | 0.3 mm | Left on the profile for the finishing operation. |
 | **Pull-off** | 0.5 mm | How far the tool pulls off at 45° after each pass. |
-| **Past back end** | 0 mm | How far beyond the part's back end the passes may run. |
+| **Past back end** | 0 mm | How far beyond the part's back end the passes may run. Not used while **Z back** is set. |
 | **Profile pass** | On | A last pass along the allowance that takes off the steps the level passes left. |
 
-A Z range that holds none of the part is refused. So is one with stock standing next to it where
-the tool comes from: machine that stock first, or start the range further along.
+A **Z front** and **Z back** with none of the part between them are refused. So is a **Z front**
+with stock standing next to it where the tool comes from: machine that stock first, or start
+further along.
 
 Roughing leaves the stock its tool cannot reach from the front, such as stock behind a collar
 that the insert's trailing edge would meet, or a corner its leading edge stops short of.
@@ -154,16 +210,15 @@ One pass along the profile, from the front back, outside or in a bore.
 | **Side** | Outside (OD) | As for roughing. |
 | **Compensation** | In computer | **In computer**: the program is the nose path, already offset. **In control (G41/G42)**: the program is the profile, and the control offsets the nose, so wear and a different nose radius are set on the machine. |
 | **Direction** | Towards the chuck | As for roughing. |
-| **Z range** | Whole profile | As for roughing, with **Z front** and **Z back** (both default 0 mm). |
 | **Stock to leave** | 0 mm | Left on the profile. Negative cuts under it. |
-| **Past back end** | 0 mm | How far beyond the part's back end the pass may run. |
+| **Past back end** | 0 mm | How far beyond the part's back end the pass may run. Not used while **Z back** is set. |
 
 With **In control (G41/G42)**, the control needs the tool's nose radius and tip orientation on its
 offset page, and the tool's **Orientation** in OxCAM must be the one the cut needs: generation
 refuses otherwise and says which.
 
-Finishing works on the stock the earlier operations left. Over the whole profile the pass stops
-where that stock ends, such as at a hole drilled before it; a **Z range** runs to its **Z back**.
+Over the whole profile the pass stops where the stock it starts from ends, such as at a hole drilled
+before it. With **Z back** set it runs to there.
 
 At the end of the pass, an outside tool that finishes against stock still standing behind the
 part, such as the bar left for parting off, feeds up that stock's face until it is clear of it,
@@ -183,8 +238,9 @@ across its width, each down to the floor.
 | **Plunge step** | 80% of the insert width | Sideways step between plunges, at most the insert width. |
 | **Peck depth** | 0 mm | Depth of each peck; the tool backs off 0.5 mm between pecks. 0 is one plunge. |
 
-Each plunge feeds in from just clear of the stock the earlier operations left, so on a turned
-part it starts at the turned diameter.
+Each plunge feeds in from the **Feed** height: by default just clear of the whole stock, so of the bar.
+On a turned part, set **Stock** to **Remaining stock** (or only the reference of **Feed**), and each
+plunge starts just clear of the turned diameter instead.
 
 A groove narrower than the insert is skipped with a warning. A part with no grooves on the chosen
 side gives an empty toolpath and a warning.
@@ -300,7 +356,7 @@ with no workholding of its own holds the part in the machine's chuck, and genera
 of that chuck, where the simulation shows it. When the part reaches behind that, the passes stop
 short and generation warns: the part behind is not turned. A move that would still reach the chuck
 refuses the toolpath, and the message names it and gives the place. Grip the bar shorter, or
-limit the operation with **Past back end** or a **Z range**.
+limit the operation with **Past back end** or **Z back**.
 
 A hole drilled on the spindle axis that reaches the chuck is refused the same way, unless
 **Collisions** is **Disabled**: set its **Bottom** height to stop short. Live-tool milling keeps
