@@ -67,15 +67,19 @@ repository or in OxCAM's programs.
 - **Upgrades.** `AppId` never changes, so a new version installs over the old one. The installer
   leaves `installed-files.txt` beside the programs, and an upgrade deletes the files the earlier
   list names and the new one doesn't. A built-in post that is no longer shipped would otherwise
-  still be offered. A file OxCAM didn't install is on no list and stays.
+  still be offered. A file OxCAM didn't install is on no list and stays. The earlier list is copied
+  to `files-to-remove.txt` before the first file is replaced and goes when the cleanup is done. After
+  an interrupted upgrade, or when a file can't be deleted, the next setup goes on from it.
 - **File types.** `.ocam` is `OxCAM.Project` and `.ocamtools` is `OxCAM.ToolLibrary`, both opened
   by `oxcam-gui "%1"`. OxCAM opens a tool library by adding it to the user's list and showing it.
   STEP files aren't registered, because they usually belong to the user's CAD program.
 - **While OxCAM is open.** `oxcam-gui` holds the mutexes `OxCAM-GUI` and `Global\OxCAM-GUI`. Setup
   and Uninstall look for them and ask the user to close OxCAM; run silently with
   `/SUPPRESSMSGBOXES`, they stop instead. They never close the window themselves, because its
-  project may have unsaved changes. `oxcam-cli` holds no mutex: when it runs, setup says so and
-  offers to close it, and a silent setup closes it.
+  project may have unsaved changes; Inno Setup's own offer to close programs is off
+  (`CloseApplications=no`). Right before it replaces files, setup looks once more, for a window
+  opened meanwhile and for `oxcam-cli`, which holds no mutex. When one runs, setup says so and stops
+  with the installed version untouched.
 - **Uninstalling** removes the files, the Start menu entry and the file types. Projects,
   `%APPDATA%\OxCAM` and the settings under `HKEY_CURRENT_USER\Software\OxCAM` stay, so OxCAM
   installed again has them.
@@ -132,7 +136,8 @@ file.
 
 - Until signing is set up, SmartScreen warns about the installer and Windows shows an unknown
   publisher when it asks for permission.
-- No rollback when an upgrade fails halfway: run the installer again.
+- No rollback when an upgrade fails halfway: run the installer again. It replaces every file and
+  finishes the cleanup.
 - The runner's account is an administrator without permission prompts, so the test doesn't cover
   the prompt itself.
 - A copy unpacked from the ZIP isn't found or removed by the installer. Both can be used side by

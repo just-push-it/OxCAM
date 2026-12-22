@@ -85,8 +85,26 @@ foreach ($type in @{ '.ocam' = 'OxCAM.Project'; '.ocamtools' = 'OxCAM.ToolLibrar
 Assert-That 'the file only 0.0.1 has is there' (Test-Path $dropped)
 Set-Content "$app\my notes.txt" 'mine'
 
-Write-Host "Upgrade to $Version"
+Write-Host 'Upgrade while oxcam-cli runs'
+$guiHash = (Get-FileHash $gui).Hash
+$listHash = (Get-FileHash "$app\installed-files.txt").Hash
+# Open like this, a file can't be written to or deleted: as when it is a program that runs.
+$held = [IO.File]::Open($cli, 'Open', 'Read', 'Read')
+Assert-That 'setup refuses' ((Invoke-Setup $Installer 'refused-cli.log') -ne 0)
+$held.Dispose()
+Assert-That 'its log names oxcam-cli' (Select-String -Quiet -SimpleMatch 'oxcam-cli is running' "$env:RUNNER_TEMP\refused-cli.log")
+Assert-That 'OxCAM 0.0.1 is untouched' ((Get-Installed)[0].DisplayVersion -eq '0.0.1' -and (Get-FileHash $gui).Hash -eq $guiHash -and
+    (Get-FileHash "$app\installed-files.txt").Hash -eq $listHash)
+
+Write-Host "Upgrade to $Version while a file it no longer has can't be deleted"
+$toRemove = "$app\files-to-remove.txt"
+$held = [IO.File]::Open($dropped, 'Open', 'Read', 'Read')
 Assert-That 'setup ends with 0' ((Invoke-Setup $Installer 'upgrade.log') -eq 0)
+$held.Dispose()
+Assert-That 'the file is noted for the next setup' ((Test-Path $dropped) -and
+    "$(Get-Content $toRemove -ErrorAction SilentlyContinue)" -eq 'share\oxcam\posts\no-longer-shipped.js')
+Assert-That 'the next setup ends with 0' ((Invoke-Setup $Installer 'again.log') -eq 0)
+Assert-That 'nothing is left to delete' (-not (Test-Path $toRemove))
 Assert-That "Windows lists OxCAM $Version, once" ((Get-Installed).Count -eq 1 -and (Get-Installed)[0].DisplayVersion -eq $Version)
 Assert-That 'the file only 0.0.1 had is gone' (-not (Test-Path $dropped))
 $listed = Get-Content "$app\installed-files.txt"
@@ -112,9 +130,9 @@ if ($window) {
     # A second window, without administrator rights as on a user's PC, and the first one closed.
     $secondProject = Join-Path $documents 'second part.ocam'
     Copy-Item $Project $secondProject
-    runas /trustlevel:0x20000 "\`"$gui\`" \`"$secondProject\`""
+    runas /trustlevel:0x20000 "`"$gui`" `"$secondProject`""
     $second = Wait-Window 'second part'
-    Assert-That 'a second window opens' ($null -ne $second)
+    Assert-That "a second window opens (runas ended with $LASTEXITCODE)" ($null -ne $second)
     Stop-Process $window -Force
     $window.WaitForExit()
     if ($second) {
