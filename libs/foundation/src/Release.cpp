@@ -96,8 +96,22 @@ std::optional<PublishedRelease> parseGitHubRelease(std::string_view json) {
         !url->get_ref<const std::string&>().starts_with("https://")) {
         return std::nullopt;
     }
-    return PublishedRelease{std::string(withoutV(trim(tagText))),
-                            url->get_ref<const std::string&>()};
+    PublishedRelease release{
+        std::string(withoutV(trim(tagText))), url->get_ref<const std::string&>(), {}};
+    if (const auto assets = doc.find("assets"); assets != doc.end() && assets->is_array()) {
+        for (const auto& asset : *assets) {
+            if (!asset.is_object()) {
+                continue;
+            }
+            const auto name = asset.find("name");
+            const auto link = asset.find("browser_download_url");
+            if (name != asset.end() && name->is_string() && link != asset.end() &&
+                link->is_string() && link->get_ref<const std::string&>().starts_with("https://")) {
+                release.files.push_back({name->get<std::string>(), link->get<std::string>()});
+            }
+        }
+    }
+    return release;
 }
 
 std::string changelogSection(std::string_view changelog, std::string_view version) {

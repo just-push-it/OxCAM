@@ -37,11 +37,17 @@ struct PublishedRelease {
     std::string version;
     /// The release's web page.
     std::string url;
+    /// Its downloads.
+    struct File {
+        std::string name;
+        std::string url;
+    };
+    std::vector<File> files;
 };
 
-/// Reads GitHub's answer to GET /repos/{owner}/{repo}/releases/latest (its "tag_name" and
-/// "html_url"). nullopt when the answer is not that, the tag is not a version or the page is
-/// not an https:// address.
+/// Reads GitHub's answer to GET /repos/{owner}/{repo}/releases/latest (its "tag_name",
+/// "html_url" and "assets"). nullopt when the answer is not that, the tag is not a version or the
+/// page is not an https:// address; downloads without one are left out.
 [[nodiscard]] std::optional<PublishedRelease> parseGitHubRelease(std::string_view json);
 
 /// The text of a Markdown changelog under the "## <version>" heading, up to the next "## "

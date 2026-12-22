@@ -7,6 +7,10 @@
 
 #pragma once
 
+#include "AppUpdate.hpp"
+#include "UpdateCheck.hpp"
+#include "UpdateSystem.hpp"
+
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Document.hpp>
 #include <ocam/document/Sketch.hpp>
@@ -269,6 +273,10 @@ public:
     void newDocument();
     /// The window's link to AI agents.
     AgentLink& agentLink() const;
+    /// Whom updates are checked against, and what installs them (AppUpdate).
+    void setUpdates(std::optional<UpdateIdentity> identity, UpdateSystem system);
+    /// What Help > Check for Updates does with a newer release.
+    void offerRelease(const UpdateCheck::Release& release);
     /// Simulation mode on or off, as opening and closing the simulation sets it.
     void setSimulationMode(bool on);
     /// Renames the first operation of the first setup as the user's own undo step.

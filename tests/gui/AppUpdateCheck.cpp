@@ -1,0 +1,303 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "AppUpdateCheck.hpp"
+
+#include "AppUpdate.hpp"
+#include "MainWindow.hpp"
+#include "ReleaseSigner.hpp"
+#include "probes/Probes.hpp"
+
+#include <QApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
+#include <QMessageBox>
+#include <QProgressDialog>
+#include <QPushButton>
+#include <QTimer>
+#include <cstdio>
+#include <filesystem>
+#include <functional>
+
+namespace ocam::gui {
+namespace {
+
+using test::MainWindowProbe;
+using test::ReleaseSigner;
+
+const QString kVersion = QStringLiteral("99.0.0");
+const QString kInstaller = QStringLiteral("OxCAM-99.0.0-Windows-AMD64-setup.exe");
+// test-windows-update.ps1 makes a certificate with these.
+const Publisher kPublisher{QStringLiteral("OxCAM Test Publisher"),
+                           QStringLiteral("1.3.6.1.4.1.311.97.990309390.766961637")};
+
+void write(const QString& path, const QByteArray& bytes) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
+        std::printf("could not write %s: FAILED\n", qPrintable(path));
+    }
+}
+
+QByteArray sumsOf(const QByteArray& installer, const QString& name = kInstaller) {
+    return QCryptographicHash::hash(installer, QCryptographicHash::Sha256).toHex() + "  " +
+           name.toUtf8() + "\n";
+}
+
+UpdateCheck::Release releaseIn(const QDir& dir) {
+    UpdateCheck::Release release{
+        kVersion, QStringLiteral("https://github.com/just-push-it/OxCAM/releases/tag/v99.0.0")};
+    for (const QString& name :
+         {kInstaller, QStringLiteral("SHA256SUMS"), QStringLiteral("SHA256SUMS.minisig")}) {
+        release.files.insert(name, QUrl::fromLocalFile(dir.filePath(name)));
+    }
+    return release;
+}
+
+/// Answers the message boxes that open, and notes what they say.
+class Answers : public QObject {
+public:
+    Answers() {
+        connect(&timer_, &QTimer::timeout, this, [this] { look(); });
+        timer_.start(30);
+    }
+    /// The button for each question, by a part of its text.
+    std::vector<std::pair<QString, QMessageBox::StandardButton>> answers;
+    /// Where to save a picture of each message, by a part of its text.
+    std::vector<std::pair<QString, QString>> pictures;
+    QStringList seen;
+
+private:
+    void look() {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!box) {
+            return;
+        }
+        const QString text = box->text();
+        seen << text;
+        for (const auto& [part, png] : pictures) {
+            if (text.contains(part)) {
+                box->grab().save(png);
+            }
+        }
+        for (const auto& [part, button] : answers) {
+            if (text.contains(part)) {
+                if (auto* b = box->button(button)) {
+                    b->click();
+                    return;
+                }
+            }
+        }
+        box->reject();
+    }
+    QTimer timer_;
+};
+
+} // namespace
+
+int checkAppUpdate(MainWindow& window, const QString& directory) {
+    int failed = 0;
+    const auto expect = [&failed](bool ok, const QString& what) {
+        std::printf("%s: %s\n", qPrintable(what), ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    QDir().mkpath(directory);
+    const QDir dir(directory);
+    MainWindowProbe probe(window);
+    probe.saveAs(
+        std::filesystem::path(dir.filePath(QStringLiteral("project.ocam")).toStdU16String()));
+
+    const ReleaseSigner signer;
+    const QByteArray installer = QByteArray("the new installer ").repeated(5000);
+    const auto put = [&](const QByteArray& file, const QByteArray& sums, const ReleaseSigner& key,
+                         const char* comment) {
+        write(dir.filePath(kInstaller), file);
+        write(dir.filePath(QStringLiteral("SHA256SUMS")), sums);
+        write(dir.filePath(QStringLiteral("SHA256SUMS.minisig")),
+              QByteArray::fromStdString(key.sign(sums.toStdString(), comment)));
+    };
+    const auto putGood = [&] {
+        put(installer, sumsOf(installer), signer, "OxCAM 99.0.0");
+    };
+
+    // The stand-in for the system, and what it was asked to do.
+    QString publisherProblem;
+    bool installs = true;
+    bool installed = true;
+    int checks = 0;
+    int runs = 0;
+    int quits = 0;
+    bool ranTheInstaller = false;
+    UpdateSystem system;
+    system.installed = [&] {
+        return installed;
+    };
+    system.lock = [](const QString&) {
+        return std::static_pointer_cast<void>(std::make_shared<int>(0));
+    };
+    system.checkPublisher = [&](const QString&, const Publisher& publisher) {
+        ++checks;
+        return publisher.name == kPublisher.name ? publisherProblem : QStringLiteral("wrong name");
+    };
+    system.run = [&](const QString& path, QObject* context, std::function<void()> started,
+                     std::function<void()> notStarted) {
+        ++runs;
+        QFile file(path);
+        ranTheInstaller = file.open(QIODevice::ReadOnly) && file.readAll() == installer;
+        QTimer::singleShot(50, context, installs ? started : notStarted);
+    };
+    system.quit = [&] {
+        ++quits;
+    };
+    const UpdateIdentity identity{QString::fromStdString(signer.publicKey()), kPublisher};
+    probe.setUpdates(identity, system);
+
+    Answers answers;
+    answers.pictures = {
+        {QStringLiteral("Download and install"), dir.filePath(QStringLiteral("offer.png"))},
+        {QStringLiteral("signed hashes name"), dir.filePath(QStringLiteral("stopped.png"))}};
+    const auto yes = std::pair{QStringLiteral("Download and install"), QMessageBox::Yes};
+
+    // Offers the release and waits until the update has ended: what its last message said.
+    const auto offer = [&](const std::function<void()>& meanwhile = {}) {
+        answers.seen.clear();
+        checks = runs = quits = 0;
+        ranTheInstaller = false;
+        probe.offerRelease(releaseIn(dir));
+        QElapsedTimer waited;
+        waited.start();
+        if (meanwhile) {
+            meanwhile();
+        }
+        while (window.findChild<AppUpdate*>() && waited.elapsed() < 20000) {
+            QApplication::processEvents(QEventLoop::AllEvents, 20);
+            QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+        return answers.seen.isEmpty() ? QString() : answers.seen.last();
+    };
+    const auto stopped = [&](const QString& what, const QString& why) {
+        const QString said = offer();
+        expect(runs == 0 && quits == 0 && said.contains(why) &&
+                   said.contains(QStringLiteral("was not installed")),
+               QStringLiteral("%1 stops the update: %2").arg(what, said));
+    };
+
+    putGood();
+    answers.answers = {{QStringLiteral("Download and install"), QMessageBox::No}};
+    offer();
+    expect(answers.seen.size() == 1 && checks == 0 && runs == 0, QStringLiteral("No does nothing"));
+
+    answers.answers = {yes};
+    offer();
+    expect(answers.seen.size() == 1 && checks == 1 && runs == 1 && quits == 1 && ranTheInstaller,
+           QStringLiteral("a good release is installed and OxCAM closes"));
+
+    put(installer + "x", sumsOf(installer), signer, "OxCAM 99.0.0");
+    stopped(QStringLiteral("a changed installer"), QStringLiteral("signed hashes name"));
+    expect(checks == 0, QStringLiteral("a changed installer's publisher is not even asked"));
+    put(installer, sumsOf(installer), ReleaseSigner{}, "OxCAM 99.0.0");
+    stopped(QStringLiteral("another key"), QStringLiteral("another key"));
+    put(installer, sumsOf(installer), signer, "OxCAM 98.0.0");
+    stopped(QStringLiteral("another release's hashes"), QStringLiteral("not for OxCAM 99.0.0"));
+    put(installer, sumsOf(installer, QStringLiteral("other.exe")), signer, "OxCAM 99.0.0");
+    stopped(QStringLiteral("hashes without the installer"), QStringLiteral("do not list"));
+    putGood();
+    write(dir.filePath(QStringLiteral("SHA256SUMS")), sumsOf("something else"));
+    stopped(QStringLiteral("changed hashes"), QStringLiteral("do not match their signature"));
+    putGood();
+    QFile::remove(dir.filePath(QStringLiteral("SHA256SUMS.minisig")));
+    stopped(QStringLiteral("a missing signature"), QStringLiteral("could not be downloaded"));
+    putGood();
+    QFile::remove(dir.filePath(kInstaller));
+    stopped(QStringLiteral("a missing installer"), QStringLiteral("could not be downloaded"));
+
+    putGood();
+    publisherProblem = QStringLiteral("The installer is not signed.");
+    stopped(QStringLiteral("a bad publisher's signature"), publisherProblem);
+    publisherProblem.clear();
+
+    installs = false;
+    const QString notStarted = offer();
+    expect(runs == 1 && quits == 0 && notStarted.contains(QStringLiteral("did not start")),
+           QStringLiteral("without permission to install OxCAM stays open: %1").arg(notStarted));
+    installs = true;
+
+    // Unsaved changes: Cancel keeps OxCAM open, Discard goes on.
+    probe.renameFirstOperation("Changed");
+    answers.answers = {yes, {QStringLiteral("Save changes"), QMessageBox::Cancel}};
+    offer();
+    expect(checks == 1 && runs == 0 && quits == 0 && answers.seen.size() == 2,
+           QStringLiteral("Cancel at the unsaved changes stops the update"));
+    answers.answers = {yes, {QStringLiteral("Save changes"), QMessageBox::Discard}};
+    offer();
+    expect(runs == 1 && quits == 1, QStringLiteral("Discard at the unsaved changes installs"));
+
+    // Cancel in the progress window.
+    answers.answers = {yes};
+    offer([&] {
+        if (auto* progress = window.findChild<QProgressDialog*>()) {
+            progress->findChild<QPushButton*>()->click();
+        }
+    });
+    expect(runs == 0 && quits == 0 && answers.seen.size() == 1,
+           QStringLiteral("Cancel while downloading stops the update"));
+
+    // Where OxCAM cannot install, it offers the release's page as before.
+    const QString page = QStringLiteral("Open its page on GitHub");
+    installed = false;
+    expect(offer().contains(page), QStringLiteral("a copy from the ZIP is offered the page"));
+    installed = true;
+    UpdateCheck::Release bare = releaseIn(dir);
+    bare.files.remove(QStringLiteral("SHA256SUMS.minisig"));
+    answers.seen.clear();
+    probe.offerRelease(bare);
+    expect(answers.seen.size() == 1 && answers.seen.last().contains(page),
+           QStringLiteral("an unsigned release's page is offered"));
+    probe.setUpdates(updateIdentity(), system);
+    expect(offer().contains(page) && runs == 0,
+           QStringLiteral("without the project's keys the page is offered"));
+
+    std::printf("app update check: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 1;
+}
+
+void runRealUpdate(MainWindow& window, const QString& directory) {
+    const QDir dir(directory);
+    QFile installer(dir.filePath(kInstaller));
+    if (!installer.open(QIODevice::ReadOnly)) {
+        std::printf("no installer in %s: FAILED\n", qPrintable(directory));
+        QApplication::exit(1);
+        return;
+    }
+    const ReleaseSigner signer;
+    const QByteArray sums = sumsOf(installer.readAll());
+    write(dir.filePath(QStringLiteral("SHA256SUMS")), sums);
+    write(dir.filePath(QStringLiteral("SHA256SUMS.minisig")),
+          QByteArray::fromStdString(signer.sign(sums.toStdString(), "OxCAM 99.0.0")));
+    // As oxcam-gui does: the installer waits for this process to end.
+    announceToInstaller();
+    MainWindowProbe probe(window);
+    probe.setUpdates(UpdateIdentity{QString::fromStdString(signer.publicKey()), kPublisher},
+                     updateSystem());
+    auto* answers = new Answers;
+    answers->answers = {{QStringLiteral("Download and install"), QMessageBox::Yes}};
+    auto* watch = new QTimer(&window);
+    QObject::connect(watch, &QTimer::timeout, &window, [answers] {
+        // Anything after the offer is the reason it stopped.
+        if (answers->seen.size() > 1 ||
+            (answers->seen.size() == 1 &&
+             !answers->seen.first().contains(QStringLiteral("Download and install")))) {
+            std::printf("real update stopped: %s\n", qPrintable(answers->seen.last()));
+            std::fflush(stdout);
+            QApplication::exit(1);
+        }
+    });
+    watch->start(200);
+    probe.offerRelease(releaseIn(dir));
+}
+
+} // namespace ocam::gui
