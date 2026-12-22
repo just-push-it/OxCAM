@@ -315,6 +315,18 @@ jobs:
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/support/lsan.supp
         run: ${{ matrix.test-wrapper }} ctest --preset ${{ matrix.preset }}
 
+      # Real installers, a certificate only this runner trusts, and the app updating itself.
+      - name: Update from the app (Windows)
+        if: matrix.preset == 'ci-msvc-gui'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $build = 'build/ci-msvc-gui'
+          cmake --install $build --prefix "$build/stage" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'cmake --install failed.' }
+          .github/scripts/test-windows-update.ps1 -Stage "$build/stage" `
+            -TestProgram "$build/bin/oxcam-gui-test.exe" -Project tests/perf/projects/block_2d.ocam
+
       - name: Upload vcpkg logs on failure
         if: failure()
         uses: actions/upload-artifact@v7

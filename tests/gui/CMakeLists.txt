@@ -9,6 +9,8 @@ ocam_add_executable(oxcam-gui-test
         main.cpp
         AgentAttachCheck.cpp
         AgentAttachCheck.hpp
+        AppUpdateCheck.cpp
+        AppUpdateCheck.hpp
         CopyHoldersCheck.cpp
         CopyHoldersCheck.hpp
         Focus.cpp
@@ -1473,6 +1475,13 @@ add_test(NAME gui.library_holder
             --library-holder-test ${PROJECT_BINARY_DIR}/library_holder)
 set_tests_properties(gui.library_holder PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "library holder check: all ok")
+# Updating from the app (#384): AppUpdateCheck.cpp.
+add_test(NAME gui.app_update
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-app_update
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --app-update-test ${PROJECT_BINARY_DIR}/app_update)
+set_tests_properties(gui.app_update PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "app update check: all ok")
 add_test(NAME gui.copy_holders
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-copy_holders
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
@@ -1736,3 +1745,21 @@ set_tests_properties(gui.formula_places gui.project_variables gui.tree_rename gu
 get_property(guiTests DIRECTORY PROPERTY TESTS)
 set_property(TEST ${guiTests} APPEND PROPERTY ENVIRONMENT "OXCAM_SIMULATION_CACHE=none"
     "OCAM_MEMORY_CAP_GB=${OCAM_TEST_MEMORY_CAP_GB}")
+
+# What an update is checked with (UpdateVerificationTest.cpp); no window.
+find_package(unofficial-sodium CONFIG REQUIRED)
+target_sources(oxcam-gui-test PRIVATE ReleaseSigner.hpp)
+target_link_libraries(oxcam-gui-test PRIVATE unofficial-sodium::sodium)
+add_executable(test_update UpdateVerificationTest.cpp ReleaseSigner.hpp)
+target_link_libraries(test_update PRIVATE oxcam_gui_lib unofficial-sodium::sodium
+                                          Catch2::Catch2WithMain)
+ocam_add_memory_cap(test_update ${OCAM_TEST_MEMORY_CAP_GB})
+ocam_set_warnings(test_update)
+if(MSVC)
+    target_compile_definitions(test_update PRIVATE
+        "OCAM_SIGNED_PROGRAM=\"${CMAKE_CXX_COMPILER}\""
+        "OCAM_UNSIGNED_PROGRAM=\"$<TARGET_FILE:oxcam-cli>\"")
+    add_dependencies(test_update oxcam-cli)
+endif()
+add_test(NAME update.verification COMMAND test_update)
+set_tests_properties(update.verification PROPERTIES LABELS "gui-build" TIMEOUT 120)

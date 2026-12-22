@@ -58,6 +58,22 @@ TEST_CASE("GitHub's latest release answer gives its version and page", "[release
     CHECK_FALSE(parseGitHubRelease(""));
 }
 
+TEST_CASE("a release's downloads", "[release]") {
+    const auto r = parseGitHubRelease(R"({"tag_name": "v0.6.0", "html_url": "https://x",
+        "assets": [{"name": "SHA256SUMS", "browser_download_url": "https://x/SHA256SUMS"},
+                   {"name": "plain", "browser_download_url": "http://x/plain"},
+                   {"name": 3, "browser_download_url": "https://x/3"}, {}, 7]})");
+    REQUIRE(r);
+    REQUIRE(r->files.size() == 1);
+    CHECK(r->files[0].name == "SHA256SUMS");
+    CHECK(r->files[0].url == "https://x/SHA256SUMS");
+    // None at all is still a release.
+    const auto none =
+        parseGitHubRelease(R"({"tag_name": "v0.6.0", "html_url": "https://x", "assets": null})");
+    REQUIRE(none);
+    CHECK(none->files.empty());
+}
+
 TEST_CASE("the changelog section of a version", "[release]") {
     const std::string changelog = "# Changelog\n"
                                   "\n"

@@ -1,7 +1,7 @@
 # DL-0131: The Windows installer, signing and updates from the app
 
-- **Status:** installer implemented (#384); signing waits for the project's signing accounts;
-  updates from the app proposed
+- **Status:** installer implemented (#384); updates from the app implemented and switched off until
+  the project has its signing accounts
 - **Module:** packaging/windows, .github/workflows/release.yml, apps/opencam-gui
 - **Patent gate:** low; ordinary use of published tools and standard signatures
 - **Author(s):** OxCAM contributors
@@ -106,11 +106,35 @@ it.
 `.tar.gz` and an AppImage for Linux. All of them are in `SHA256SUMS`. A `.dmg` waits for the Apple
 Developer ID, because an unsigned one opens with the same warning as the archive.
 
-**Updating from the app** comes in a second step. OxCAM will download the installer after the user
-agrees, and run it only when two independent checks pass: `SHA256SUMS` carries a valid Ed25519
-(minisign) signature by the project's key and names the installer's hash, and the installer has a
-valid Authenticode signature by the project's publisher. Until both keys exist, Check for Updates
-opens the release's page as before.
+**Updating from the app.** Help > Check for Updates downloads the installer after the user agrees,
+and runs it only when two independent checks pass. Someone who can replace a release's files on
+GitHub has neither key, and either key alone isn't enough.
+
+1. *The hashes.* `SHA256SUMS.minisig` must be a valid Ed25519 signature of `SHA256SUMS` by the
+   project's key. It is a prehashed [minisign](https://jedisct1.github.io/minisign/) signature,
+   checked with libsodium ([ReleaseSignature.cpp](../../apps/opencam-gui/ReleaseSignature.cpp)).
+   Its trusted comment, which is signed too, must be `OxCAM <version>`, so an old release's signed
+   files can't be passed off as a new one, and the version must be newer than the one that is
+   running. The installer isn't downloaded until this has passed. Its SHA-256 must then be the one
+   listed.
+2. *The publisher.* `WinVerifyTrust` must accept the installer's Authenticode signature, with
+   revocation checked for the whole chain. The signing certificate must have the project's name and
+   its own usage number (EKU). Artifact Signing renews its certificates every few days, so a
+   certificate can't be pinned, but the number stays the same for one identity.
+
+The installer is opened before the checks so that others may only read it, and stays open until it
+runs. Nobody can swap it in between. OxCAM then asks about unsaved changes and starts the installer
+with `/SILENT /OxCAMUpdate=<event>`. The installer sets that event as soon as it runs, which is
+after Windows has asked for permission, and only then does OxCAM close. When the user refuses the
+permission, OxCAM is still open with the project in it. At the end the installer opens the new
+OxCAM as the ordinary user. A check that fails deletes the download, and OxCAM says which one it
+was.
+
+`updateIdentity()` in [AppUpdate.cpp](../../apps/opencam-gui/AppUpdate.cpp) holds the public key,
+the publisher's name and the usage number. **All three are empty until the maintainer has them**,
+and while one is empty OxCAM can check nothing, so it downloads nothing: Check for Updates opens the
+release's page as before. It also does so for a copy from the ZIP, on macOS and Linux, and for a
+release without the signature file.
 
 ## Sources
 
@@ -124,6 +148,12 @@ opens the release's page as before.
   desktop apps run on Windows*. <https://learn.microsoft.com/windows/msix/>
 - Microsoft, *Programmatic Identifiers* (file types).
   <https://learn.microsoft.com/windows/win32/shell/fa-progids>
+- minisign, signature format. <https://jedisct1.github.io/minisign/>
+- libsodium documentation. <https://doc.libsodium.org/>
+- Microsoft, *WinVerifyTrust function*; *Example C Program: Verifying the Signature of a PE File*.
+  <https://learn.microsoft.com/windows/win32/seccrypto/>
+- Microsoft, *Artifact Signing trust models* (the usage number that identifies a publisher).
+  <https://learn.microsoft.com/azure/artifact-signing/concept-trust-models>
 - The signing research in the comments of #384.
 
 ## Correctness and tests
@@ -132,6 +162,13 @@ opens the release's page as before.
 away afterwards. It refuses to run anywhere else. `gui.libraries_menu` opens a tool library as a
 file.
 
+`update.verification` checks signatures made by minisign itself, and refuses every damaged, foreign
+or misdirected one. `gui.app_update` runs whole updates from local files with a stand-in for
+Windows. `.github/scripts/test-windows-update.ps1`, in the `ci-msvc-gui` job, updates an installed
+0.0.1 to 99.0.0 with real installers and a certificate that only the runner trusts, and checks that
+an unsigned and an untrusted installer are refused. The test keys are made while the tests run or
+have only their public half in `tests/`; none is in a shipped program (ADR-0009).
+
 ## Known limitations
 
 - Until signing is set up, SmartScreen warns about the installer and Windows shows an unknown
@@ -139,6 +176,10 @@ file.
 - No rollback when an upgrade fails halfway: run the installer again. It replaces every file and
   finishes the cleanup.
 - The runner's account is an administrator without permission prompts, so the test doesn't cover
-  the prompt itself.
+  the prompt itself, nor refusing it during an update.
+- The two checks protect against a changed download. They can't protect against a program that
+  already runs as the same user, which could as well change OxCAM's shortcuts.
+- When `oxcam-cli` runs during an update, the installer says so and stops after OxCAM has closed. The
+  user opens the old version again and repeats the update later.
 - A copy unpacked from the ZIP isn't found or removed by the installer. Both can be used side by
   side, and share the user's settings and libraries.
