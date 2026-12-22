@@ -111,11 +111,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **`oxcam-cli backplot` reads past macro lines** (#488): `#` variables, bracketed expressions
   and IF, WHILE, GOTO, DO and END. The moves around them are drawn, and a warning says how many
   lines were skipped
-- **A damaged STEP file is refused instead of crashing OxCAM** (#506). An edge ending on a plain
+- **Many damaged STEP files are refused instead of crashing OxCAM** (#506). An edge ending on a plain
   `VERTEX` (with no point) or another kind of entity, a vertex without an x, y, z point, an
   entity that refers back to itself, or a reference OpenCASCADE could not read (a syntax error, an
   unknown entity) made the import crash, of a part or of a machine's parts; it now stops with a
-  message naming the entity
+  message naming the entity. Some damaged files can still crash or hang the import (#514)
 - **`oxcam-cli backplot` refuses a word that is only a sign** (#502). `X+` with no number gave
   "invalid number ''" (or stopped the program in builds with checks on) and `X-` "invalid number
   '-'"; both now say the word has no value
