@@ -243,7 +243,9 @@ jobs:
           cd dist
           sha256sum OxCAM-* | tee ../SHA256SUMS
 
-      # Signing SHA256SUMS goes here (#384).
+      # Signing SHA256SUMS goes here (#384), and SHA256SUMS.minisig into the upload below and the
+      # release: `minisign -S -m SHA256SUMS -t "OxCAM <version>"`. OxCAM checks that comment
+      # before it updates itself (docs/design-log/0131-installer-and-updates.md).
 
       - uses: actions/upload-artifact@v7
         with:

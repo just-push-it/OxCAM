@@ -9,8 +9,10 @@
 
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QString>
+#include <QUrl>
 #include <optional>
 
 class QNetworkAccessManager;
@@ -24,6 +26,8 @@ public:
     struct Release {
         QString version;
         QString url;
+        /// Its downloads by name. Only an answer just received has them.
+        QHash<QString, QUrl> files{};
     };
 
     explicit UpdateCheck(QObject* parent = nullptr);

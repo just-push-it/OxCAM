@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include "AppUpdate.hpp"
 #include "Commands.hpp"
 #include "PostsDialog.hpp"
 #include "ProjectTree.hpp"
 #include "UpdateCheck.hpp"
+#include "UpdateSystem.hpp"
 
 #include <ocam/document/Document.hpp>
 #include <ocam/document/ProjectLock.hpp>
@@ -228,7 +230,12 @@ private:
     void showNewerRelease(const UpdateCheck::Release& release);
     /// Help > Check for Updates: checks now and says what it found.
     void checkForUpdatesNow();
+    /// Offers a newer release: to install it when this copy was installed by the installer and
+    /// the release can be checked, else to open its page.
+    void offerRelease(const UpdateCheck::Release& release);
     bool updateCheckPending_ = false;
+    std::optional<UpdateIdentity> updateIdentity_ = updateIdentity();
+    UpdateSystem updateSystem_ = updateSystem();
     void deleteSelected();
     /// Posts a setup, or with `only` just those of its operations (#140), and shows the program.
     void postProcess(const Uuid& setupId, const std::vector<Uuid>& only);

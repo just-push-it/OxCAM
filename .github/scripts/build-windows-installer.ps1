@@ -8,7 +8,9 @@ param(
     [Parameter(Mandatory)] [string] $Stage,
     [Parameter(Mandatory)] [string] $Version,
     # The installer to write, for example build\OxCAM-0.6.0-Windows-AMD64-setup.exe.
-    [Parameter(Mandatory)] [string] $Output
+    [Parameter(Mandatory)] [string] $Output,
+    # Hardly compressed, for tests.
+    [switch] $Fast
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) { throw 'This script installs a compiler and is for GitHub runners only.' }
@@ -37,7 +39,8 @@ Get-ChildItem $Stage -Recurse -File |
 $outputDir = Split-Path ([IO.Path]::GetFullPath($Output, $PWD.Path))
 $outputName = [IO.Path]::GetFileNameWithoutExtension($Output)
 $script = Join-Path $PSScriptRoot '..\..\packaging\windows\oxcam.iss'
-& $iscc /Qp "/DAppVersion=$Version" "/DStage=$Stage" "/DFileList=$fileList" `
+$compression = if ($Fast) { 'lzma2/fast' } else { 'lzma2/max' }
+& $iscc /Qp "/DCompression=$compression" "/DAppVersion=$Version" "/DStage=$Stage" "/DFileList=$fileList" `
     "/DOutputDir=$outputDir" "/DOutputName=$outputName" $script
 if ($LASTEXITCODE -ne 0) { throw "ISCC ended with $LASTEXITCODE." }
 Get-Item $Output | Select-Object Name, Length

@@ -11,7 +11,6 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSettings>
-#include <QUrl>
 
 namespace ocam::gui {
 namespace {
@@ -102,8 +101,12 @@ void UpdateCheck::checkNow() {
             emit finished(std::nullopt, tr("GitHub's answer does not name a release."));
             return;
         }
-        const Release newest{QString::fromStdString(release->version),
-                             QString::fromStdString(release->url)};
+        Release newest{QString::fromStdString(release->version),
+                       QString::fromStdString(release->url)};
+        for (const PublishedRelease::File& file : release->files) {
+            newest.files.insert(QString::fromStdString(file.name),
+                                QUrl(QString::fromStdString(file.url)));
+        }
         QSettings settings;
         settings.setValue(kVersionKey, newest.version);
         settings.setValue(kUrlKey, newest.url);
