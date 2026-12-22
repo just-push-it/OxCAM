@@ -1,4 +1,4 @@
-# DL-0132: Turning's Heights tab, diameter limits, and whole or remaining stock
+# DL-0133: Turning's Heights tab, diameter limits, and whole or remaining stock
 
 - **Status:** implemented
 - **Module:** libs/strategies (`Turning.hpp`: `TurnFrom`, `TurnLimits`, `turnLimits`,

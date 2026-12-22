@@ -335,7 +335,7 @@ struct EarlierSpindleSpeed {
 std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, CancelToken& cancel);
 
 /// Where the Z range of a rough or finish turning operation of an earlier version ended, when its
-/// Z back is behind that: its passes went no further than Past back end behind the part (DL-0132).
+/// Z back is behind that: its passes went no further than Past back end behind the part (DL-0133).
 /// Document::open sets it, so the operation cuts what it did.
 std::optional<double> earlierZBack(const Document& doc, const Uuid& operationId,
                                    CancelToken& cancel);

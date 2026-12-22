@@ -46,4 +46,4 @@ change reaches a ranged operation. It posts and verifies. The toolpaths were plo
 
 ## Later
 
-The Z range is the Heights tab's Z front and Z back since DL-0132. Either can be set alone.
+The Z range is the Heights tab's Z front and Z back since DL-0133. Either can be set alone.

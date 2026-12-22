@@ -82,7 +82,7 @@ front of the part's front face is left to facing. Levels with no material betwee
 previous level are skipped.
 
 **Against the stock that is there (#385, #393, #394).** Which stock an operation starts from is its
-Stock setting (DL-0132): the setup's with the earlier holes, or what the earlier operations left
+Stock setting (DL-0133): the setup's with the earlier holes, or what the earlier operations left
 (`turnWorksOnStockLeft`).
 
 - *Exits.* An outside pass that ends at programmed point e looks at the stock behind it, over the
@@ -111,7 +111,7 @@ Stock setting (DL-0132): the setup's with the earlier holes, or what the earlier
   holding a disc wider than 1 mm ("rough it first"). The maintainer decided finishing should not
   have this warning; it is gone, not reworded. Roughing still says where it leaves stock thicker
   than its depth of cut.
-- *Grooving,* with Remaining stock (DL-0132). Each plunge starts at the clearance above the highest stock under the insert's
+- *Grooving,* with Remaining stock (DL-0133). Each plunge starts at the clearance above the highest stock under the insert's
   width; the tool moves between a groove's plunges at the clearance above the highest stock
   over the groove, and between grooves at the bar's radius as before.
 

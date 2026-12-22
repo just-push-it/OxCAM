@@ -239,7 +239,7 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
             op->name, setup->name, e.diameter, e.atLimit ? ", at most its Spindle limit" : "",
             e.rpm));
     }
-    // And a turning operation's Z range ends where its passes did (DL-0132).
+    // And a turning operation's Z range ends where its passes did (DL-0133).
     for (const Uuid& id : earlierZRanges) {
         if (const auto back = earlierZBack(doc, id, cancel)) {
             doc.project_.findOperation(id)->parameters["z_back_offset"] = *back;

@@ -917,7 +917,7 @@ std::vector<StrategyInfo> buildStrategies() {
           length("stock_to_leave", "Stock to leave", 0.0, -1.0, 20.0, kLeaveSurface),
           length("resolution", "Surface resolution", 0.0, 0.0, 5.0, kResolution)}});
 
-    // The Stock and the Heights tab of the turning operations (DL-0132), each row what it is
+    // The Stock and the Heights tab of the turning operations (DL-0133), each row what it is
     // measured from and how far off it (with Value, where it is): diameters, along Z for facing,
     // face grooves and the Z rows. Defaults that follow the operation: the clearance and the feed
     // are off the stock it starts from, but finishing's feed, and the clearance inside finished

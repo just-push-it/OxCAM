@@ -113,7 +113,7 @@ std::vector<std::string> migrateOperationDefaults() {
             }
         }
     }
-    // Turning's Clearance and Z range are rows of its Heights tab now (DL-0132).
+    // Turning's Clearance and Z range are rows of its Heights tab now (DL-0133).
     for (const strategies::StrategyInfo& info : strategies::strategies()) {
         Json values = storedDefaults(info.id);
         if (strategies::adoptTurningHeights(info.id, values)) {

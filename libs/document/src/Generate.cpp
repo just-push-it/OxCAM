@@ -3805,7 +3805,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                            ctx.chordTolerance,
                            cancel,
                            progress};
-        // What the operation starts from (its Stock, DL-0132): the setup's stock with the bores of
+        // What the operation starts from (its Stock, DL-0133): the setup's stock with the bores of
         // earlier hole operations, or what every earlier operation left. The heights are measured
         // from either.
         strategies::TurnGeometry tg{lg.part, {}};

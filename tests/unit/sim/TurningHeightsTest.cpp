@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Turning's Heights tab and Stock (#449, DL-0132): where the tool rapids and starts to feed, and
+// Turning's Heights tab and Stock (#449, DL-0133): where the tool rapids and starts to feed, and
 // how far in and along each operation cuts.
 
 #include <ocam/foundation/Error.hpp>

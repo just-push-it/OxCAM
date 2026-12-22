@@ -27,14 +27,14 @@ struct TurnGeometry {
     /// chuck's jaws in front of it, the insert's reach and the clearance off) [mm].
     double zSign = 1.0; ///< -1 while mirrored in Z (back turning): for the messages.
     double backStop = -std::numeric_limits<double>::infinity();
-    /// What the heights are measured from (DL-0132), besides the part: the setup's stock with the
+    /// What the heights are measured from (DL-0133), besides the part: the setup's stock with the
     /// earlier holes, and what every earlier operation left. Empty: `stock`.
     geom2d::Regions whole = {};
     geom2d::Regions left = {};
     bool startsFromLeft = false; ///< `stock` is what the earlier operations left.
 };
 
-/// What a turning height is measured from (DL-0132).
+/// What a turning height is measured from (DL-0133).
 enum class TurnFrom { Stock, Part, Remaining, Value };
 
 struct TurnCommon {
