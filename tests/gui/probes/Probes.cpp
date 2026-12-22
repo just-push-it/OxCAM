@@ -1790,6 +1790,27 @@ void ToolLibraryDialogProbe::showHolderTab() {
     d_.lists_->setCurrentIndex(1);
 }
 
+QComboBox* ToolLibraryDialogProbe::typeFilter() const {
+    return d_.filterType_;
+}
+
+QComboBox* ToolLibraryDialogProbe::typeField() const {
+    return d_.type_;
+}
+
+const tooling::Tool* ToolLibraryDialogProbe::currentTool() const {
+    return d_.currentTool();
+}
+
+QMenu* ToolLibraryDialogProbe::newToolMenu() const {
+    for (const QPushButton* button : d_.findChildren<QPushButton*>()) {
+        if (button->text() == ToolLibraryDialog::tr("New Tool")) {
+            return button->menu();
+        }
+    }
+    return nullptr;
+}
+
 ToolProfileView& ToolLibraryDialogProbe::preview() {
     return *d_.preview_;
 }

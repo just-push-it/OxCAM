@@ -14,6 +14,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   another type right after adding it. The defaults are ±0 until you set them, and measurements you
   already have stay as they are
 
+### UX Improvements
+
+- **Tool types are listed alphabetically** (#426) in the Tool Library: the type filter, the **New
+  Tool** menu and the tool's **Type** field
+
 ## 0.5.3
 
 ### Fixes

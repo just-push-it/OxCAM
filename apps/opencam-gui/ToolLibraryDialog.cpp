@@ -51,12 +51,35 @@
 #include <cmath>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <set>
+#include <utility>
+#include <vector>
 
 namespace ocam::gui {
 namespace {
 
 using tooling::ToolType;
+
+/// The entries of a list, each with the name it is shown by.
+template <class T> using Named = std::vector<std::pair<QString, T>>;
+
+/// Sorts `entries` by their names as shown, in the user's locale, ignoring case.
+template <class T> void sortByName(Named<T>& entries) {
+    std::stable_sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) {
+        return QString::localeAwareCompare(a.first.toLower(), b.first.toLower()) < 0;
+    });
+}
+
+/// Every tool type with its translated name, sorted by it.
+Named<ToolType> toolTypesByName() {
+    Named<ToolType> types;
+    for (const ToolType t : tooling::allToolTypes()) {
+        types.emplace_back(trToolType(t), t);
+    }
+    sortByName(types);
+    return types;
+}
 
 // Geometry fields: id, label, degrees?
 struct FieldDef {
@@ -478,12 +501,21 @@ void ToolLibraryDialog::buildUi() {
     auto* addButton = new QPushButton(tr("New Tool"));
     addButton->setToolTip(tr("Adds a tool of the type you pick"));
     auto* addMenu = new QMenu(addButton);
-    for (ToolType t : tooling::allToolTypes()) {
-        addMenu->addAction(trToolType(t), this, [this, t] { addTool(t); });
+    // The tool types and the solid boring bar (no type of its own: nullopt), in one sorted list.
+    Named<std::optional<ToolType>> newTools{{tr("Solid boring bar"), std::nullopt}};
+    for (const auto& [name, t] : toolTypesByName()) {
+        newTools.emplace_back(name, t);
     }
-    addMenu->addAction(tr("Solid boring bar"), this, &ToolLibraryDialog::addSolidBoringBar)
-        ->setToolTip(tr("One piece of carbide with no insert or holder, such as a micro boring "
-                        "bar, set by the dimensions it is sold by"));
+    sortByName(newTools);
+    for (const auto& entry : newTools) {
+        if (const std::optional<ToolType> type = entry.second) {
+            addMenu->addAction(entry.first, this, [this, t = *type] { addTool(t); });
+        } else {
+            addMenu->addAction(entry.first, this, &ToolLibraryDialog::addSolidBoringBar)
+                ->setToolTip(tr("One piece of carbide with no insert or holder, such as a micro "
+                                "boring bar, set by the dimensions it is sold by"));
+        }
+    }
     addButton->setMenu(addMenu);
     listButtons->addWidget(addButton);
     auto* duplicate = new QPushButton(tr("Duplicate"));
@@ -534,13 +566,17 @@ void ToolLibraryDialog::buildUi() {
     filterType_ = new QComboBox;
     filterType_->setToolTip(tr("Show one family or one type of tool"));
     filterType_->addItem(tr("All types"), QString());
-    filterType_->addItem(tr("Milling"), QStringLiteral("family:milling"));
-    filterType_->addItem(tr("Hole making"), QStringLiteral("family:hole_making"));
-    filterType_->addItem(tr("Turning"), QStringLiteral("family:turning"));
-    filterType_->addItem(tr("Probing"), QStringLiteral("family:probing"));
+    Named<QString> families{{tr("Milling"), QStringLiteral("family:milling")},
+                            {tr("Hole making"), QStringLiteral("family:hole_making")},
+                            {tr("Turning"), QStringLiteral("family:turning")},
+                            {tr("Probing"), QStringLiteral("family:probing")}};
+    sortByName(families);
+    for (const auto& [name, id] : families) {
+        filterType_->addItem(name, id);
+    }
     filterType_->insertSeparator(filterType_->count());
-    for (ToolType t : tooling::allToolTypes()) {
-        filterType_->addItem(trToolType(t), QStringLiteral("type:") + typeId(t));
+    for (const auto& [name, t] : toolTypesByName()) {
+        filterType_->addItem(name, QStringLiteral("type:") + typeId(t));
     }
     // The longest type's name does not set the list's width.
     filterType_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -685,9 +721,11 @@ void ToolLibraryDialog::buildUi() {
     name_ = new QLineEdit;
     name_->setObjectName(QStringLiteral("toolName"));
     type_ = new QComboBox;
-    for (ToolType t : tooling::allToolTypes()) {
-        type_->addItem(trToolType(t), static_cast<int>(t));
+    for (const auto& [name, t] : toolTypesByName()) {
+        type_->addItem(name, static_cast<int>(t));
     }
+    // What the disabled editor shows while there is no tool.
+    type_->setCurrentIndex(type_->findData(static_cast<int>(tooling::allToolTypes().front())));
     material_ = new QLineEdit;
     coating_ = new QLineEdit;
     vendor_ = new QLineEdit;
