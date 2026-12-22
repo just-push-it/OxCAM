@@ -1,8 +1,8 @@
 # Preferences
 
-**Edit > Preferences** opens the **Preferences** window. It has five tabs: **General**,
-**Keyboard Shortcuts**, **Toolbar**, **Operation Defaults** and **Colours**. **OK** saves every
-tab and applies the changes; **Cancel** drops them.
+**Edit > Preferences** opens the **Preferences** window. It has six tabs: **General**,
+**Keyboard Shortcuts**, **Toolbar**, **Operation Defaults**, **Colours** and **Inspection
+Tolerances**. **OK** saves every tab and applies the changes; **Cancel** drops them.
 
 Preferences belong to your user account on this computer and apply to every project. They are
 not stored in a project. [Project files and saving](project-files.md#where-oxcam-keeps-its-files)
@@ -12,7 +12,7 @@ says where they are kept.
 
 | Preference | Choices | Default | What it changes |
 | --- | --- | --- | --- |
-| **Default units** | **Millimetres**, **Inches** | **Millimetres** | The display unit of new projects and the unit of new tools. A project keeps its own **Display unit** on its page in the **Properties** panel, so this does not change projects you already have. The **Operation Defaults** tab shows lengths in this unit. |
+| **Default units** | **Millimetres**, **Inches** | **Millimetres** | The display unit of new projects and the unit of new tools. A project keeps its own **Display unit** on its page in the **Properties** panel, so this does not change projects you already have. The **Operation Defaults** and **Inspection Tolerances** tabs show lengths in this unit. |
 | **Default tool library** | **(none)**, then each of your tool libraries | The library marked as default in the tool library window | The library listed first when you choose an operation's tool. Choosing **(none)** leaves the default as it is. **Libraries > Tool Libraries** manages the libraries: see [Tool library](tool-library.md). |
 | **Language** | **System default**, then each language OxCAM has a translation for | **System default** | The language of the menus, dialogs and tooltips. **System default** follows the system's language. Takes effect the next time OxCAM starts. |
 | **Theme** | **System (light or dark mode)**, **Light**, **Dark** | **System (light or dark mode)** | The colours of OxCAM's windows: as the system's light or dark mode, or always light or always dark. The 3D view keeps the colours of the **Colours** tab. Applies when you click **OK**. |
@@ -118,3 +118,10 @@ and **Restore Built-in Colours** resets them all. The new colours apply when you
 it (**View > Transparent Stock**). **Remaining stock (simulation)** is the uncut material in the
 simulation and the in-process stock. **Setup stock** is the setup's stock, drawn see-through.
 The background is a gradient from **Top** to **Bottom**.
+
+## Inspection Tolerances
+
+The tolerance a new **Diameter**, **Radius**, **Distance** or **Angle** starts with in an
+[inspection plan](inspections.md#the-plan): **±**, or **+/−** with an **Upper** and a **Lower**
+deviation. Each is ±0 until you set it. Lengths are in the **Default
+units**, angles in degrees. Characteristics already in a plan keep their tolerances.

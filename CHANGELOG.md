@@ -21,6 +21,19 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **For generators**: `wcs.from` says what the work zero is set from, and `picture()` takes
   `style: "print"` for a white background (#455)
 
+### Inspections
+
+- **Default tolerances for inspection measurements** (#436). Set them for diameters, radii,
+  distances and angles in the new **Edit > Preferences > Inspection Tolerances** tab, as ± or
+  +/−. A new measurement starts with the default for its type, and so does one you change to
+  another type right after adding it. The defaults are ±0 until you set them, and measurements you
+  already have stay as they are
+
+### UX Improvements
+
+- **Tool types are listed alphabetically** (#426) in the Tool Library: the type filter, the **New
+  Tool** menu and the tool's **Type** field
+
 ## 0.5.3
 
 ### Fixes

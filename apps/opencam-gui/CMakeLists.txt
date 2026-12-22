@@ -32,6 +32,8 @@ add_library(oxcam_gui_lib STATIC
     ImportReportDialog.hpp
     InspectionPartDialog.cpp
     InspectionPartDialog.hpp
+    InspectionDefaults.cpp
+    InspectionDefaults.hpp
     InspectionReport.cpp
     InspectionReport.hpp
     LatheFittingsDialog.cpp

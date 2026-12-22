@@ -70,6 +70,9 @@
 //   --check-tool-folders <dir> [<json>...]  drive the tool library window's Import and folders,
 //                                   check the lists and the library, then exit (ToolFoldersCheck);
 //                                   with files, import those and save screenshots instead
+//   --check-tool-types <dir>        pick every entry of the tool library's lists of tool types,
+//                                   check the order and what each does, save a picture of each
+//                                   list, then exit (ToolTypesCheck)
 //   --check-unit-fields             type values with units into fields: other units of the same
 //                                   quantity convert, others are refused, focus selects the
 //                                   number; then exit (UnitFieldsCheck)
@@ -263,6 +266,9 @@
 //   --inspection-test               with --smoke-test of hole_plate.step: an inspection plan,
 //                                   a part recorded, undo, the PDF and CSV (InspectionCheck.cpp);
 //                                   with --screenshot-window, pictures of the steps
+//   --inspection-defaults-test      with --smoke-test of hole_plate.step and --settings-dir: a new
+//                                   measurement's tolerance, the default for its type in
+//                                   Preferences (#436); with --screenshot-window, pictures
 //   --inspection-pick-test          with --smoke-test of hole_plate.step: one Pick takes a
 //                                   measurement's features click by click, Esc stops it, and
 //                                   the measurement shown is drawn as a dimension (#438)
@@ -477,6 +483,7 @@
 #include "InProcessStockCheck.hpp"
 #include "InsertCheck.hpp"
 #include "InspectionCheck.hpp"
+#include "InspectionDefaultsCheck.hpp"
 #include "InspectionPickCheck.hpp"
 #include "JawOffsetCheck.hpp"
 #include "JawSets.hpp"
@@ -520,6 +527,7 @@
 #include "ToolLibrariesDialog.hpp"
 #include "ToolLibraryDialog.hpp"
 #include "ToolTips.hpp"
+#include "ToolTypesCheck.hpp"
 #include "ToolpathDataDialog.hpp"
 #include "Translations.hpp"
 #include "TreeRenameCheck.hpp"
@@ -8019,6 +8027,13 @@ int main(int argc, char** argv) {
                        "Inspection page, a part recorded, undo, and the PDF and CSV exports "
                        "(#307); with --screenshot-window, pictures of the steps."));
     parser.addOption(inspectionTestOption);
+    const QCommandLineOption inspectionDefaultsTestOption(
+        QStringLiteral("inspection-defaults-test"),
+        QStringLiteral(
+            "With --smoke-test of hole_plate.step and --settings-dir: a new "
+            "measurement's tolerance, the default for its type in Preferences (#436); with "
+            "--screenshot-window, pictures of both."));
+    parser.addOption(inspectionDefaultsTestOption);
     const QCommandLineOption inspectionPickTestOption(
         QStringLiteral("inspection-pick-test"),
         QStringLiteral("With --smoke-test of hole_plate.step: one Pick takes a measurement's "
@@ -8598,6 +8613,12 @@ int main(int argc, char** argv) {
                        "then exit. With files, import those and save screenshots instead."),
         QStringLiteral("dir"));
     parser.addOption(checkToolFolders);
+    const QCommandLineOption checkToolTypes(
+        QStringLiteral("check-tool-types"),
+        QStringLiteral("Pick from the tool library's lists of tool types, check the result, then "
+                       "exit"),
+        QStringLiteral("dir"));
+    parser.addOption(checkToolTypes);
     const QCommandLineOption checkUnitFields(
         QStringLiteral("check-unit-fields"),
         QStringLiteral("Type values with units into fields, check how they read, then exit"));
@@ -8631,6 +8652,11 @@ int main(int argc, char** argv) {
                          parser.value(simLook).toUtf8().constData());
             return 2;
         }
+    }
+    // It sets and removes the inspection tolerances: never in the user's own settings.
+    if (parser.isSet(inspectionDefaultsTestOption) && !parser.isSet(settingsDir)) {
+        std::fprintf(stderr, "--inspection-defaults-test needs --settings-dir\n");
+        return 2;
     }
     // It sets and removes the setup sheet library folder: never in the user's own settings.
     if (parser.isSet(setupSheetTestOption) && !parser.isSet(settingsDir)) {
@@ -8680,6 +8706,9 @@ int main(int argc, char** argv) {
     }
     if (parser.isSet(checkToolFolders)) {
         return ocam::gui::checkToolFolders(parser.value(checkToolFolders), files);
+    }
+    if (parser.isSet(checkToolTypes)) {
+        return ocam::gui::checkToolTypes(parser.value(checkToolTypes));
     }
     if (parser.isSet(checkOperationDefaultsOption)) {
         if (!parser.isSet(settingsDir)) {
@@ -10874,6 +10903,12 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(inspectionTestOption)) {
                     QApplication::exit(ocam::gui::checkInspections(
+                        window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                               : QString()));
+                    return;
+                }
+                if (parser.isSet(inspectionDefaultsTestOption)) {
+                    QApplication::exit(ocam::gui::checkInspectionDefaults(
                         window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
                                                                : QString()));
                     return;

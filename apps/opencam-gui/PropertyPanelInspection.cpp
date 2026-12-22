@@ -5,6 +5,7 @@
 // (Plan) and the parts measured against it (Parts), with the PDF and CSV exports. Its own file:
 // PropertyPanel.cpp is to be split by page (#304).
 
+#include "InspectionDefaults.hpp"
 #include "InspectionPartDialog.hpp"
 #include "InspectionReport.hpp"
 #include "PropertyPanel.hpp"
@@ -176,6 +177,7 @@ void PropertyPanel::buildInspection() {
         // A feature pick waiting is for the characteristic shown: it does not go to another.
         cancelPick();
         inspectionRow_ = rowIds[static_cast<std::size_t>(row)];
+        newCharacteristic_.reset();
         refreshLater();
     });
     plan->addRow(table);
@@ -186,7 +188,9 @@ void PropertyPanel::buildInspection() {
         cancelPick();
         Characteristic c;
         c.number = document::nextCharacteristicNumber(doc_->project().inspection);
+        c.tolerance = startingTolerance(c.type);
         inspectionRow_ = c.id;
+        newCharacteristic_ = NewCharacteristic{c.id, {{c.type, c.tolerance}}};
         commit("Add characteristic",
                [&](Project& pr) { pr.inspection.characteristics.push_back(c); });
     });
@@ -279,9 +283,20 @@ void PropertyPanel::buildInspection() {
                 type->setCurrentIndex(type->count() - 1);
             }
         }
-        connect(type, &QComboBox::activated, this, [this, edit, fromModel, type](int index) {
+        connect(type, &QComboBox::activated, this, [this, id, edit, fromModel, type](int index) {
             const auto t = static_cast<MeasurementType>(type->itemData(index).toInt());
             cancelPick(); // the type may take fewer features than the one waiting
+            // A new one whose tolerance is still the one it started with takes the type's.
+            std::optional<document::CharacteristicTolerance> startsWith;
+            const Characteristic* now = doc_->project().inspection.findCharacteristic(id);
+            if (now && now->type != t && newCharacteristic_ && newCharacteristic_->id == id) {
+                auto& started = newCharacteristic_->started;
+                const auto was = started.find(now->type);
+                if (was != started.end() && was->second == now->tolerance) {
+                    startsWith = startingTolerance(t);
+                    started[t] = *startsWith;
+                }
+            }
             edit("Edit characteristic", [&](Characteristic& changed) {
                 changed.type = t;
                 const auto most = static_cast<std::size_t>(document::maxFeatures(t));
@@ -289,6 +304,9 @@ void PropertyPanel::buildInspection() {
                     changed.features.resize(most);
                 }
                 fromModel(changed);
+                if (startsWith) {
+                    changed.tolerance = *startsWith;
+                }
             });
         });
         plan->addRow(tr("Type"), type);
@@ -382,7 +400,8 @@ void PropertyPanel::buildInspection() {
                     }
                 }
             }
-            connect(form, &QComboBox::activated, this, [edit, form](int index) {
+            connect(form, &QComboBox::activated, this, [this, edit, form](int index) {
+                newCharacteristic_.reset();
                 const auto f = static_cast<ToleranceForm>(form->itemData(index).toInt());
                 edit("Edit tolerance", [&](Characteristic& changed) {
                     if (const auto same = document::toleranceInForm(changed, f)) {
@@ -395,7 +414,8 @@ void PropertyPanel::buildInspection() {
                                           double lowest,
                                           std::function<void(Characteristic&, double)> set) {
                 auto* box = valueBox(name, v, lowest, true);
-                connect(box, &QDoubleSpinBox::valueChanged, this, [edit, box, read, set] {
+                connect(box, &QDoubleSpinBox::valueChanged, this, [this, edit, box, read, set] {
+                    newCharacteristic_.reset();
                     const double typed = read(box);
                     edit("Edit tolerance", [&](Characteristic& changed) { set(changed, typed); });
                 });

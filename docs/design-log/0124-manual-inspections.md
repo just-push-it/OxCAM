@@ -120,6 +120,21 @@ form in the GUI keeps the zone: the new form's values are made from the old limi
 offered: a ± of a zone that is not centred on the nominal, or deviations that round a limit (a
 nominal far from its limits). Changing the form never changes which values pass.
 
+### Default tolerances (#436)
+
+A characteristic added in the GUI starts with the user's default tolerance for its type
+(Preferences > Inspection Tolerances: ± or deviations for each measured type, kept in mm or
+degrees, ±0 as shipped). Limits are sizes, so they are not offered as a default for any nominal.
+Nothing is copied from the characteristics already in the plan (the maintainer's decision).
+
+Choosing another type for it brings that type's default in the same undo step, while it is new:
+until its tolerance (a value or the form) is edited, or another characteristic is shown or added.
+The panel keeps that, not the project: a reopened project has no new ones. After that nothing but
+the user changes its tolerance (ADR-0013), and existing characteristics never follow a preference.
+
+The defaults are the GUI's. `characteristic.add` stores what it is given and reads no preference,
+so that a script does the same on every computer.
+
 ### Units
 
 Lengths are kept in millimetres and angles in degrees (the file's unit for an angle the user
@@ -233,7 +248,8 @@ None.
   from the model, remove cascading to the parts' values, refusals); undo; `applyChange` making
   the GUI's change; the CSV text.
 - `tests/gui` (`oxcam-gui-test --inspection-test`): the Inspection item, adding a characteristic,
-  picking its feature, recording a part and the PDF written.
+  picking its feature, recording a part and the PDF written; `--inspection-defaults-test`: the
+  preferences in inches and mm, and the tolerance a new characteristic starts with, with undo.
 
 ## Known limitations
 

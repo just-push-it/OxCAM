@@ -651,6 +651,19 @@ TEST_CASE("the panel's inspection changes run as commands", "[document][inspecti
     CHECK(byCommands.project() == beforeNote);
     byCommands.redo();
     byModify = byCommands.snapshot();
+    // A type with its starting tolerance (#436): one step, form and values, undone together.
+    const Project beforeType = byCommands.project();
+    both("Edit characteristic", [&](Project& p) {
+        for (Characteristic& c : p.inspection.characteristics) {
+            if (c.id == second) {
+                c.type = MeasurementType::Angle;
+                c.tolerance = {.form = ToleranceForm::Deviations, .upper = 0.5, .lower = -0.25};
+            }
+        }
+    });
+    byCommands.undo();
+    CHECK(byCommands.project() == beforeType);
+    byCommands.redo();
     // A characteristic deleted with its values, as characteristic.remove does.
     both("Delete characteristic", [&](Project& p) {
         std::erase_if(p.inspection.characteristics,

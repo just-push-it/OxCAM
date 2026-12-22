@@ -23,6 +23,8 @@ ocam_add_executable(oxcam-gui-test
         InsertCheck.hpp
         InspectionCheck.cpp
         InspectionCheck.hpp
+        InspectionDefaultsCheck.cpp
+        InspectionDefaultsCheck.hpp
         InspectionPickCheck.cpp
         InspectionPickCheck.hpp
         JawOffsetCheck.cpp
@@ -59,6 +61,8 @@ ocam_add_executable(oxcam-gui-test
         PostsScreenshots.hpp
         ToolFoldersCheck.cpp
         ToolFoldersCheck.hpp
+        ToolTypesCheck.cpp
+        ToolTypesCheck.hpp
         ProjectVariablesCheck.cpp
         ProjectVariablesCheck.hpp
         SetupSheetCheck.cpp
@@ -1395,6 +1399,14 @@ add_test(NAME gui.inspection_picks
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/hole_plate.step
             --inspection-pick-test)
 set_tests_properties(gui.inspection_picks PROPERTIES LABELS gui TIMEOUT 300)
+# A new measurement's tolerance (#436): the default for its type in Preferences
+# (InspectionDefaultsCheck.cpp). It changes the preferences: settings of its own.
+add_test(NAME gui.inspection_defaults
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-inspection_defaults
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/hole_plate.step
+            --inspection-defaults-test
+            --screenshot-window ${PROJECT_BINARY_DIR}/inspection_defaults.png)
+set_tests_properties(gui.inspection_defaults PROPERTIES LABELS gui TIMEOUT 300)
 # The inspection page's dimensions saved for reviews (#438).
 add_test(NAME gui.inspection_dimension_screenshots
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
@@ -1630,6 +1642,12 @@ add_test(NAME gui.tool_folders
             --quiet-windows --check-tool-folders ${PROJECT_BINARY_DIR}/tool_folders)
 set_tests_properties(gui.tool_folders PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "tool folders check: all ok")
+# The lists of tool types in the tool library (issue #426): ToolTypesCheck.cpp.
+add_test(NAME gui.tool_types
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool_types
+            --quiet-windows --check-tool-types ${PROJECT_BINARY_DIR}/tool_types)
+set_tests_properties(gui.tool_types PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "tool types check: all ok")
 # Values typed with units in fields (issue #158): what the checks do is in UnitFieldsCheck.cpp.
 add_test(NAME gui.unit_fields
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-unit_fields
