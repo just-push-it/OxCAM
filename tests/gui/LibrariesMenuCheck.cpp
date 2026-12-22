@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <vector>
 
 namespace ocam::gui {
 namespace {
@@ -188,6 +189,9 @@ int checkLibrariesMenu(MainWindow& window, const QString& directory) {
         return 1;
     }
     ToolLibraries::remove(opened);
+    std::vector<bool> outcomes;
+    QObject::connect(&window, &MainWindow::loadFinished, &window,
+                     [&outcomes](bool ok) { outcomes.push_back(ok); });
     on = openedOn(window, [&] {
         window.openFile(openedFile);
         QElapsedTimer waited;
@@ -221,6 +225,8 @@ int checkLibrariesMenu(MainWindow& window, const QString& directory) {
     window.openFile(damagedFile);
     check.expect(warned && ToolLibraries::files().size() == listed.size(),
                  QStringLiteral("a damaged library is refused with a message, and not listed"));
+    check.expect(outcomes == std::vector<bool>{true, false},
+                 QStringLiteral("loadFinished reports each library file's outcome"));
 
     std::printf("libraries menu check: %s\n", check.failed() == 0 ? "all ok" : "FAILED");
     std::fflush(stdout);

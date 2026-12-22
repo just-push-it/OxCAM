@@ -26,6 +26,20 @@ function Invoke-Setup([string] $File, [string] $Log) {
     if (-not $process.WaitForExit(600000)) { $process.Kill(); throw "$File did not end." }
     $process.ExitCode
 }
+# Setup and Uninstall end with an error for other reasons too: the log says that it was OxCAM.
+function Test-Refused([string] $File, [string] $Log) {
+    (Invoke-Setup $File $Log) -ne 0 -and
+        (Select-String -Quiet -SimpleMatch 'detected that OxCAM is currently running' "$env:RUNNER_TEMP\$Log")
+}
+# The window whose title has $Title, once it is there.
+function Wait-Window([string] $Title) {
+    for ($i = 0; $i -lt 60; $i++) {
+        Start-Sleep 1
+        $found = Get-Process oxcam-gui -ErrorAction SilentlyContinue |
+            Where-Object MainWindowTitle -like "*$Title*" | Select-Object -First 1
+        if ($found) { return $found }
+    }
+}
 function Get-Installed {
     @(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
         Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'OxCAM' })
@@ -85,21 +99,29 @@ Assert-That 'oxcam-cli reads the project' ($LASTEXITCODE -eq 0)
 
 Write-Host 'Double-click the project, and install while OxCAM is open'
 Start-Process $ownProject
-$window = $null
-for ($i = 0; $i -lt 60 -and -not $window; $i++) {
-    Start-Sleep 1
-    $window = Get-Process oxcam-gui -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1
-}
-Assert-That "oxcam-gui opened it (title: $($window.MainWindowTitle))" ($window -and $window.MainWindowTitle -like '*my part*')
+$window = Wait-Window 'my part'
+Assert-That "oxcam-gui opened it (title: $($window.MainWindowTitle))" ($null -ne $window)
 if ($window) {
     Assert-That 'it is the installed one' ($window.Path -eq $gui)
-    Assert-That 'setup refuses while it runs' ((Invoke-Setup $Installer 'refused.log') -ne 0)
-    Assert-That 'the uninstaller refuses while it runs' ((Invoke-Setup "$app\unins000.exe" 'refused-uninstall.log') -ne 0)
+    Assert-That 'setup refuses while it runs' (Test-Refused $Installer 'refused.log')
+    Assert-That 'the uninstaller refuses while it runs' (Test-Refused "$app\unins000.exe" 'refused-uninstall.log')
     $window.Refresh()
     Assert-That 'OxCAM is still open' (-not $window.HasExited)
     Assert-That 'OxCAM is still installed' ((Test-Path $gui) -and (Get-Installed).Count -eq 1)
+
+    # A second window, without administrator rights as on a user's PC, and the first one closed.
+    $secondProject = Join-Path $documents 'second part.ocam'
+    Copy-Item $Project $secondProject
+    runas /trustlevel:0x20000 "\`"$gui\`" \`"$secondProject\`""
+    $second = Wait-Window 'second part'
+    Assert-That 'a second window opens' ($null -ne $second)
     Stop-Process $window -Force
     $window.WaitForExit()
+    if ($second) {
+        Assert-That 'setup refuses while only the second runs' (Test-Refused $Installer 'refused-second.log')
+        Stop-Process $second -Force
+        $second.WaitForExit()
+    }
 }
 
 Write-Host 'Uninstall'

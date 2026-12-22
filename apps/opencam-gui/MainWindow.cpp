@@ -2057,11 +2057,13 @@ void MainWindow::openToolLibraryFile(const QString& path) {
         tooling::loadToolLibrary(file);
     } catch (const Error& e) {
         QMessageBox::warning(this, tr("Tool Libraries"), QString::fromUtf8(e.what()));
+        emit loadFinished(false);
         return;
     }
     // Listed as Import does, and shown once the window is up.
     ToolLibraries::add(file);
     QTimer::singleShot(0, this, [this, file] { editToolLibrary(file); });
+    emit loadFinished(true);
 }
 
 std::unique_ptr<document::Document> MainWindow::newDocument() const {

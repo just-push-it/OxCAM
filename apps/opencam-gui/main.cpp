@@ -35,8 +35,10 @@ void announceToInstaller() {
     ConvertStringSecurityDescriptorToSecurityDescriptorW(
         L"D:(A;;0x100000;;;WD)(A;;GA;;;SY)(A;;GA;;;BA)", SDDL_REVISION_1,
         &attributes.lpSecurityDescriptor, nullptr);
-    CreateMutexW(&attributes, FALSE, L"OxCAM-GUI");
-    CreateMutexW(&attributes, FALSE, L"Global\\OxCAM-GUI");
+    // Asking for no more than that, every further window holds them too: CreateMutexW would ask for
+    // all access and get nothing, and closing the first window would hide the others.
+    CreateMutexExW(&attributes, L"OxCAM-GUI", 0, SYNCHRONIZE);
+    CreateMutexExW(&attributes, L"Global\\OxCAM-GUI", 0, SYNCHRONIZE);
     LocalFree(attributes.lpSecurityDescriptor);
 #endif
 }
