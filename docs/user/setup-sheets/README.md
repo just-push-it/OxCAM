@@ -1,13 +1,31 @@
 # Setup sheets
 
 A setup sheet is the paper the operator works from: what to load, how to hold it, where zero is,
-which tools go in which pockets and what each operation does. OxCAM makes it from the project
+which tools go in which pockets and which program to run. OxCAM makes it from the project
 with a **generator**, a small JavaScript module, and writes it as a PDF or a standalone HTML file
 ([ADR-0012](https://github.com/just-push-it/OxCAM/blob/main/docs/adr/0012-setup-sheet-generators.md),
 [DL-0124](https://github.com/just-push-it/OxCAM/blob/main/docs/design-log/0124-setup-sheet-generators.md)).
 
 To make your own sheet, see [Writing a setup sheet generator](writing-generators.md) and
 [The sheet's data](data.md), which lists every field a generator receives.
+
+## The built-in sheet
+
+Each setup starts on its own page. The project's name, the setup's name, the project's **Part**
+and the date of the export are at the top of every page of the PDF. Then come:
+
+- the program number, the machine, the stock and its material, and the workholding;
+- the work offset, and where its zero is, as the setup page's **WCS origin** has it;
+- the project's notes, on the first setup's page;
+- two pictures of the part in its stock and workholding, with the work zero marked;
+- the tools in number order: size, stickout and holder;
+- the operations in program order, each with its tool. Operations that are turned off are left out.
+
+A line or column with nothing to show is left out. If a setup has no machine, its stock can't be
+worked out or an operation does not generate, OxCAM says so after the export.
+
+To print other values, such as speeds, feeds or times, copy the generator and add them:
+[the sheet's data](data.md) has them.
 
 ## Exporting a sheet
 
@@ -26,14 +44,14 @@ dialog's type list.
 A progress dialog shows each step and has a Cancel button. A generator's error names its file
 and line.
 
-The speeds and feeds on the sheet are the values the toolpaths are generated with, written as
-the operation editors show them ([ADR-0004](https://github.com/just-push-it/OxCAM/blob/main/docs/adr/0004-output-is-what-the-user-sees.md)).
+The speeds and feeds a generator receives are the values the toolpaths are generated with, written
+as the operation editors show them ([ADR-0004](https://github.com/just-push-it/OxCAM/blob/main/docs/adr/0004-output-is-what-the-user-sees.md)).
 
 ## The project's part, material and programmer
 
 The project's page in the Properties panel has **Part**, **Material** and **Programmer** fields.
-OxCAM saves them in the project and gives them to the generator, and the built-in sheet shows
-them on its cover.
+OxCAM saves them in the project and gives them to the generator. The built-in sheet shows the part
+and the material.
 
 ## Managing generators
 

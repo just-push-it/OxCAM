@@ -124,12 +124,48 @@ The text rounds half away from zero (`fmt` fixed notation of the value), and nev
 
 ### The default generator
 
-`data/setup-sheets/default.js`. One page per setup after a cover with the project and the program
-totals: header table (program, machine, work offset, WCS, post), stock and workholding, two
-pictures (iso and top, part in stock and workholding with the WCS), the tool table, the operation
-table (name, strategy, tool, spindle, cut, plunge and ramp feeds, coolant, stepdown, stepover,
-stock to leave, top and bottom, time) and the setup's totals. Laid out with tables only, so the PDF
-matches the HTML. It writes each speed and feed's `text` with its unit.
+`data/setup-sheets/default.js` (reworked for #455). It prints only what someone at the machine needs
+to load the tools, hold the part, set the work zero and run the right program. The data keeps
+everything else for other generators.
+
+There is no cover: each setup starts a page with the project, part and date, then the program number,
+machine, stock and material, workholding, work zero, and the notes (first setup only); two pictures;
+the tools by number (size, stickout, holder); the enabled operations in order, each with its tool. A
+line or column with no value is left out, not filled with a dash. Lengths are written with up to four
+decimals and no trailing zeros. Problems (no machine, stock that does not resolve, an operation that does not
+generate) go to whoever exports the sheet, as warnings. Laid out with tables only, so the PDF matches
+the HTML.
+
+The work zero is said as the setup page says it ("G54, Stock: X left, Y front, Z top"), from
+`wcs.from` in the data (`Setup::originFrom`), not as project coordinates, which mean nothing at the
+machine. On a lathe X and Y are left out while the zero is on the spindle axis.
+
+The pictures use the `render` argument `style: "print"`: white background, dark edges, and a WCS triad
+sized to the picture instead of 20 mm.
+
+Qt repeats a table's `<thead>` on each page, but splits a row's lines over a page break and can leave
+the header rows alone at the foot of a page. `keepRowsWhole` (PdfWriter) lays the document out, then
+goes down each top-level table:
+
+- A table starts on a new page when the top of its header and the bottom of one of the first three
+  rows under it are on different pages, the header and that row take less than half a page (0.9 of
+  a page for the first row, which Qt never leaves without the header), and the new page brings them
+  together. With three tall rows it may not: the table then stays, and the row moves down as below.
+  So does one that Qt leaves with only its top edge on the page before: Qt draws its header twice.
+- A body row that a break would split gets top padding until it starts on the next page, if the row
+  and the header take up to 0.9 of a page. A taller row stays split. Header rows get no padding.
+- Cells that span rows are left out of both.
+
+A `<header>` element is printed at the top of every page up to the next one, so a page that comes
+loose still says its part and setup. Qt has no running headers: `HtmlPages` (PdfWriter) cuts the
+`<header>` elements out, lays each out as a document of its own with the sheet's styles, and leaves
+their height (the tallest one's) free at the top of every page. A 1 px paragraph stands where each was,
+starts a page there and says from which page the header is drawn. The built-in sheet's `<header>` is
+the project, setup, part and date.
+
+In print style the view is fitted to the models, the stock and the triad with its labels. V3d's own
+`FitAll` leaves the triad out, because `AIS_Trihedron` is infinite. Round stock is drawn with its two
+ends and the two sides of its outline as seen from the eye, not with the seam of its surface.
 
 ## Sources
 
@@ -163,7 +199,7 @@ None.
     and uses no tool; times add up to the setup's;
   - the project's part, material and programmer round-trip through the file.
 - **Default generator**: runs on a generated project without errors or warnings, asks for its two
-  pictures and writes the project's fields and the speeds' texts (the same test file).
+  pictures and leaves out operations turned off (the same test file).
 - **GUI** (`oxcam-gui-test --setup-sheet-test`, `gui.setup_sheet`): the export's writer makes a PDF
   and an HTML file of the sample project with the default generator; the PDF is one, with its
   pictures, and the HTML has the project's name and part and every picture embedded.

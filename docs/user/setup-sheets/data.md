@@ -31,7 +31,7 @@ on a sheet so it reads as the screen does.
 | `machine` | `id`, `name`, `kinematics`, `lathe`; `null` with `machine_problem` |
 | `post` | `id`, `name`, `version`; `null` with `post_problem` |
 | `work_offset` | `number` and `code` (`"G54"`, as the setup's post writes it) |
-| `wcs` | `origin` (project coordinates), `x_axis`, `y_axis`, `z_axis` (unit vectors) |
+| `wcs` | `origin` (project coordinates), `x_axis`, `y_axis`, `z_axis` (unit vectors), `from`: what the origin is set from on the setup page, or `null` in a project of an earlier version that has only its coordinates. `from` has `reference` (`stock_box`, `part_box`, `fixture_box` or `point`), `offset` [x, y, z] from it along the WCS axes, and `box` [x, y, z] (for each axis 0 = its low side, 1 = the middle, 2 = its high side) or, for a picked point, `point` (what was picked) |
 | `stock` | `source` (`box`, `cylinder`, `tube`, `hex`, `from_setup`, `model`), `size_from`, `from_setup`; the resolved shape: `kind` `box` with `size` [x, y, z], `cylinder` or `tube` with `diameter`, `length`, `inner_diameter`, `hex` with `across_flats`, `length`, `model` with `model` and `size`; `problem` when it cannot be resolved |
 | `workholding` | `null`, or `name`, `type`, `holding`, `holding_kind`, `jaws` (`on_stock` or `opening`), `opening`, `grip_depth`, `jaw_set` {`name`, `option`, `grip`, `step`, `stop_offset`}, `from_setup` (kept from that setup) |
 | `fixtures` | Names of the fixture models |

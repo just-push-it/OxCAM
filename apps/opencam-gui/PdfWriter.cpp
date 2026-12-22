@@ -12,12 +12,23 @@
 #include <QByteArray>
 #include <QLocale>
 #include <QMarginsF>
+#include <QPainter>
+#include <QPalette>
 #include <QPdfWriter>
 #include <QSaveFile>
+#include <QTextBlock>
+#include <QTextBlockFormat>
+#include <QTextCursor>
 #include <QTextDocument>
+#include <QTextFrame>
+#include <QTextLayout>
+#include <QTextTable>
 #include <QVariant>
 #include <algorithm>
+#include <cmath>
 #include <iterator>
+#include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -227,6 +238,212 @@ template <class F> void forEachTag(const QString& html, F&& f) {
     }
 }
 
+/// The top and bottom of a table row's text, in the document's coordinates, and the height of the
+/// lowest of its cells' first lines.
+struct RowExtent {
+    double top = 0.0;
+    double bottom = 0.0;
+    double firstLine = 0.0;
+};
+
+RowExtent rowExtent(const QTextTable& table, int row) {
+    const QAbstractTextDocumentLayout* layout = table.document()->documentLayout();
+    RowExtent extent{std::numeric_limits<double>::max(), std::numeric_limits<double>::lowest(),
+                     std::numeric_limits<double>::max()};
+    for (int column = 0; column < table.columns(); ++column) {
+        const QTextTableCell cell = table.cellAt(row, column);
+        if (cell.row() != row || cell.rowSpan() != 1) {
+            continue; // of more than one row: not kept together
+        }
+        const QTextBlock first = cell.firstCursorPosition().block();
+        if (first.layout()->lineCount() > 0) {
+            extent.firstLine = std::min(extent.firstLine, first.layout()->lineAt(0).height());
+        }
+        const int last = cell.lastCursorPosition().block().blockNumber();
+        for (QTextBlock b = first; b.isValid() && b.blockNumber() <= last; b = b.next()) {
+            const QRectF box = layout->blockBoundingRect(b);
+            extent.top = std::min(extent.top, box.top());
+            extent.bottom = std::max(extent.bottom, box.bottom());
+        }
+    }
+    return extent;
+}
+
+/// The rows that stay with a table's header rows.
+constexpr int kRowsUnderHeader = 3;
+
+void keepRowsWhole(QTextTable& table) {
+    // Laid out again from the start after each change: Qt's own update of what follows a changed
+    // table loses the height of the paragraphs there.
+    const auto layOutAgain = [&table] {
+        QTextDocument* doc = table.document();
+        doc->markContentsDirty(0, doc->characterCount());
+    };
+    const double page = table.document()->pageSize().height();
+    const auto pageOf = [page](double y) {
+        return static_cast<int>(std::floor(y / page));
+    };
+    const int headers = std::min(table.format().headerRowCount(), table.rows());
+    // Of the header rows with a cell of their own: there may be none.
+    const auto headerExtent = [&]() -> std::optional<RowExtent> {
+        std::optional<RowExtent> all;
+        for (int row = 0; row < headers; ++row) {
+            const RowExtent extent = rowExtent(table, row);
+            if (extent.bottom <= extent.top) {
+                continue;
+            }
+            if (!all) {
+                all = extent;
+            }
+            all->bottom = std::max(all->bottom, extent.bottom);
+        }
+        return all;
+    };
+    const std::optional<RowExtent> header = headerExtent();
+    const double headerHeight = header ? header->bottom - header->top : 0.0;
+    const QTextTableFormat whole = table.format();
+    const int first = header ? pageOf(header->top) : 0;
+    const double edge = whole.border() + whole.cellSpacing() + whole.cellPadding();
+    if (first > 0 && !whole.pageBreakPolicy().testFlag(QTextFormat::PageBreak_AlwaysBefore) &&
+        header->top - first * page < edge + 0.5) {
+        // At the top of a page by itself: its edge may still be on the page before, and Qt then
+        // draws the header twice.
+        QTextTableFormat format = whole;
+        format.setPageBreakPolicy(format.pageBreakPolicy() | QTextFormat::PageBreak_AlwaysBefore);
+        table.setFormat(format);
+        layOutAgain();
+        if (pageOf(headerExtent()->top) != first) { // it was on this page as a whole
+            table.setFormat(whole);
+            layOutAgain();
+        }
+    }
+    bool padded = false; // a row was moved down: the table stays where it is
+    for (int row = 0; row < table.rows(); ++row) {
+        const RowExtent extent = rowExtent(table, row);
+        if (extent.bottom <= extent.top) {
+            continue; // nothing of its own
+        }
+        const bool parted = pageOf(extent.top) != pageOf(extent.bottom - 1.0);
+        if (header && row < headers + kRowsUnderHeader) {
+            const bool alone = pageOf(headerExtent()->top) != pageOf(extent.bottom - 1.0);
+            // The first row takes its header along wherever it goes, so it moves the table.
+            const double limit = row <= headers ? 0.9 : 0.5;
+            const QTextTableFormat before = table.format();
+            if (alone && !padded &&
+                !before.pageBreakPolicy().testFlag(QTextFormat::PageBreak_AlwaysBefore) &&
+                headerHeight + extent.bottom - extent.top < limit * page) {
+                QTextTableFormat format = before;
+                format.setPageBreakPolicy(format.pageBreakPolicy() |
+                                          QTextFormat::PageBreak_AlwaysBefore);
+                table.setFormat(format);
+                layOutAgain();
+                if (pageOf(headerExtent()->top) == pageOf(rowExtent(table, row).bottom - 1.0)) {
+                    continue;
+                }
+                table.setFormat(before); // the rows above leave it no room on a new page either
+                layOutAgain();
+            }
+        }
+        if (row < headers || !parted || extent.bottom - extent.top + headerHeight > 0.9 * page) {
+            continue;
+        }
+        // Down until its first line no longer fits: the row then starts on the next page.
+        const double room =
+            std::max(page * (pageOf(extent.top) + 1) - extent.top - extent.firstLine + 1.0, 0.0);
+        for (int column = 0; column < table.columns(); ++column) {
+            QTextTableCell cell = table.cellAt(row, column);
+            if (cell.row() != row || cell.column() != column) {
+                continue;
+            }
+            QTextTableCellFormat format = cell.format().toTableCellFormat();
+            const double padding = format.hasProperty(QTextFormat::TableCellTopPadding)
+                                       ? format.topPadding()
+                                       : table.format().cellPadding();
+            format.setTopPadding(padding + room);
+            cell.setFormat(format);
+        }
+        padded = true;
+        layOutAgain();
+    }
+}
+
+/// The <header> elements of a sheet, each a document of its own with the sheet's styles, and the
+/// sheet without them: a paragraph of 1 px with a mark (headerMark) stands where each one was, on a
+/// new page after the first.
+struct PageHeaders {
+    std::vector<QString> headers;
+    QString body;
+};
+
+/// The name of the anchor that stands for header `i`.
+QString headerMark(std::size_t i) {
+    return QStringLiteral("oxcam-header-%1").arg(i);
+}
+
+/// Where the end tag of the <header> whose content starts at `from` is, comments skipped; -1 when
+/// it has none.
+qsizetype headerEnd(const QString& html, qsizetype from) {
+    while ((from = html.indexOf(u"<", from)) >= 0) {
+        const QStringView rest = QStringView(html).sliced(from);
+        if (rest.startsWith(u"<!--")) {
+            from = commentEnd(html, from);
+            continue;
+        }
+        if (rest.size() > 8 && rest.startsWith(u"</header", Qt::CaseInsensitive) &&
+            (htmlSpace(rest[8]) || rest[8] == u'/' || rest[8] == u'>')) {
+            return from;
+        }
+        ++from;
+    }
+    return -1;
+}
+
+PageHeaders partHeaders(const QString& html) {
+    PageHeaders parted;
+    QString styles;
+    qsizetype done = 0;
+    forEachTag(html, [&](QStringView tag, qsizetype from, qsizetype end, const auto&) {
+        if (tag == u"style") {
+            const qsizetype close = html.indexOf(u"</style", end, Qt::CaseInsensitive);
+            styles += QStringView(html).sliced(from, (close < 0 ? html.size() : close) - from);
+            styles += QStringLiteral("</style>");
+        } else if (tag == u"header" && from >= done) {
+            const qsizetype close = headerEnd(html, end);
+            const qsizetype after = close < 0 ? -1 : html.indexOf(u'>', close);
+            if (after < 0) {
+                return false; // not closed: part of the text
+            }
+            parted.body += QStringView(html).sliced(done, from - done);
+            const std::size_t i = parted.headers.size();
+            parted.body +=
+                QStringLiteral("<p style=\"margin: 0;%1\"><a name=\"%2\">&nbsp;</a></p>")
+                    .arg(i > 0 ? QStringLiteral(" page-break-before: always;") : QString(),
+                         headerMark(i));
+            parted.headers.push_back(html.sliced(end, close - end));
+            done = after + 1;
+        }
+        return true;
+    });
+    parted.body += QStringView(html).sliced(done);
+    for (QString& header : parted.headers) {
+        header = QStringLiteral("<html><head>") + styles + QStringLiteral("</head><body>") +
+                 header + QStringLiteral("</body></html>");
+    }
+    return parted;
+}
+
+/// The paragraph of the anchor `mark`.
+QTextBlock blockOfMark(const QTextDocument& doc, const QString& mark) {
+    for (QTextBlock b = doc.begin(); b.isValid(); b = b.next()) {
+        for (auto it = b.begin(); !it.atEnd(); ++it) {
+            if (it.fragment().charFormat().anchorNames().contains(mark)) {
+                return b;
+            }
+        }
+    }
+    return {};
+}
+
 /// Where the policy goes: after `html`'s doctype when the text starts with one (after ASCII
 /// whitespace), else at its start. A doctype ends at its first '>', as a browser ends it.
 qsizetype policyAt(const QString& html) {
@@ -269,6 +486,84 @@ QPageSize PdfPage::defaultSize() {
                : QPageSize(QPageSize::A4);
 }
 
+void keepRowsWhole(QTextDocument& doc) {
+    const auto frames = doc.rootFrame()->childFrames(); // in the document's order
+    for (QTextFrame* frame : frames) {
+        if (auto* table = qobject_cast<QTextTable*>(frame)) {
+            keepRowsWhole(*table);
+        }
+    }
+}
+
+HtmlPages::HtmlPages(const QString& html, const std::vector<HtmlImage>& images, const QSizeF& size,
+                     QPaintDevice* device) {
+    const auto layOut = [&](const QString& text) {
+        auto doc = std::make_unique<GivenImagesDocument>();
+        doc->documentLayout()->setPaintDevice(device);
+        doc->setDocumentMargin(0.0);
+        for (const auto& [url, image] : images) {
+            doc->addResource(QTextDocument::ImageResource, url, image);
+        }
+        doc->setHtml(text);
+        return doc;
+    };
+    const PageHeaders parted = partHeaders(html);
+    for (const QString& header : parted.headers) {
+        std::unique_ptr<QTextDocument> doc = layOut(header);
+        doc->setTextWidth(size.width());
+        headerHeight_ = std::max(headerHeight_, std::ceil(doc->size().height()));
+        headers_.push_back({std::move(doc), 0});
+    }
+    if (headerHeight_ > 0.5 * size.height()) {
+        headers_.clear();
+        headerHeight_ = 0.0;
+    }
+    body_ = layOut(headers_.empty() ? html : parted.body);
+    for (std::size_t i = 0; i < headers_.size(); ++i) {
+        QTextCursor mark(blockOfMark(*body_, headerMark(i)));
+        QTextBlockFormat format = mark.blockFormat();
+        format.setLineHeight(1.0, QTextBlockFormat::FixedHeight);
+        mark.setBlockFormat(format);
+    }
+    body_->setPageSize(QSizeF(size.width(), size.height() - headerHeight_));
+    keepRowsWhole(*body_);
+    for (std::size_t i = 0; i < headers_.size(); ++i) {
+        const QTextBlock block = blockOfMark(*body_, headerMark(i));
+        const double top = body_->documentLayout()->blockBoundingRect(block).top();
+        headers_[i].firstPage = static_cast<int>(top / body_->pageSize().height());
+    }
+}
+
+HtmlPages::~HtmlPages() = default;
+
+int HtmlPages::count() const {
+    return body_->pageCount();
+}
+
+void HtmlPages::draw(QPainter& painter, int page) const {
+    const auto drawPart = [&painter](const QTextDocument& doc, const QRectF& part, double top) {
+        painter.save();
+        painter.translate(0.0, top - part.top());
+        painter.setClipRect(part);
+        QAbstractTextDocumentLayout::PaintContext context;
+        context.clip = part;
+        context.palette.setColor(QPalette::Text, Qt::black); // whatever the application's theme
+        doc.documentLayout()->draw(&painter, context);
+        painter.restore();
+    };
+    const Header* header = nullptr;
+    for (const Header& h : headers_) {
+        if (h.firstPage <= page) {
+            header = &h;
+        }
+    }
+    const QSizeF size = body_->pageSize();
+    if (header != nullptr) {
+        drawPart(*header->doc, QRectF(0.0, 0.0, size.width(), headerHeight_), 0.0);
+    }
+    drawPart(*body_, QRectF(QPointF(0.0, page * size.height()), size), headerHeight_);
+}
+
 void writeHtmlPdf(const QString& path, const QString& html, const std::vector<HtmlImage>& images,
                   const PdfPage& page) {
     QSaveFile file(path);
@@ -289,15 +584,17 @@ void writeHtmlPdf(const QString& path, const QString& html, const std::vector<Ht
                     QMarginsF(page.marginMm, page.marginMm, page.marginMm, page.marginMm),
                     QPageLayout::Millimeter));
 
-    GivenImagesDocument doc;
-    doc.documentLayout()->setPaintDevice(&writer);
-    doc.setDocumentMargin(0.0);
-    for (const auto& [url, image] : images) {
-        doc.addResource(QTextDocument::ImageResource, url, image);
-    }
-    doc.setHtml(html);
-    doc.setPageSize(writer.pageLayout().paintRectPixels(kLayoutDpi).size());
-    doc.print(&writer); // ends its painter: the PDF is complete in `file`
+    const HtmlPages pages(html, images, writer.pageLayout().paintRectPixels(kLayoutDpi).size(),
+                          &writer);
+    {
+        QPainter painter(&writer);
+        for (int i = 0; i < pages.count(); ++i) {
+            if (i > 0) {
+                writer.newPage();
+            }
+            pages.draw(painter, i);
+        }
+    } // the painter ends: the PDF is complete in `file`
     if (!file.commit()) {
         fail();
     }

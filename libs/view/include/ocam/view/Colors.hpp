@@ -10,6 +10,7 @@
 #include <ocam/toolpath/Toolpath.hpp>
 
 #include <cstdint>
+#include <optional>
 
 namespace ocam::view {
 
@@ -34,6 +35,9 @@ struct Colors {
     std::uint32_t geometry = 0x2BC46A;
     std::uint32_t backgroundTop = 0x4D5461;
     std::uint32_t backgroundBottom = 0x14171C;
+    /// The edges of the models and the stock, and the WCS triad, in one colour. Unset: edges in
+    /// their model's colour, the triad as OpenCASCADE draws it.
+    std::optional<std::uint32_t> lines;
 
     /// The colour of a move type in the toolpaths.
     std::uint32_t forMove(toolpath::FeedClass feedClass) const;

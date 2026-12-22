@@ -101,6 +101,37 @@ std::string_view stockSizeName(StockSize size) {
     return toString(size);
 }
 
+/// Where the WCS origin is set from, as the setup page's Origin from has it; null for an origin
+/// of an earlier version's file, which has only its coordinates.
+Json originFromJson(const Setup& s, const Shown& shown) {
+    if (!s.originFrom) {
+        return Json();
+    }
+    const WcsOrigin& o = *s.originFrom;
+    // The names the project file has for them.
+    const char* reference = "stock_box";
+    switch (o.from) {
+    case OriginFrom::StockBox:
+        break;
+    case OriginFrom::PartBox:
+        reference = "part_box";
+        break;
+    case OriginFrom::FixtureBox:
+        reference = "fixture_box";
+        break;
+    case OriginFrom::Point:
+        reference = "point";
+        break;
+    }
+    Json j{{"reference", reference}, {"offset", shown.vec(o.offset)}};
+    if (o.from == OriginFrom::Point) {
+        j["point"] = o.label;
+    } else {
+        j["box"] = o.box;
+    }
+    return j;
+}
+
 /// The resolved stock: its shape and size, or the setup it comes from.
 Json stockJson(const Document& doc, const Setup& s, const Shown& shown) {
     const Project& p = doc.project();
@@ -449,7 +480,8 @@ Json setupSheetData(const Document& doc, const SetupSheetOptions& options, Cance
         setup["wcs"] = Json{{"origin", shown.vec(s.wcs.origin)},
                             {"x_axis", Shown::direction(s.wcs.xAxis)},
                             {"y_axis", Shown::direction(s.wcs.yAxis())},
-                            {"z_axis", Shown::direction(s.wcs.zAxis)}};
+                            {"z_axis", Shown::direction(s.wcs.zAxis)},
+                            {"from", originFromJson(s, shown)}};
         setup["stock"] = stockJson(doc, s, shown);
         setup["workholding"] = workholdingJson(p, s, shown);
         Json fixtures = Json::array();

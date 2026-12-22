@@ -38,6 +38,7 @@
 #include <gp_Ax3.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Pln.hxx>
+#include <numbers>
 #include <span>
 
 namespace ocam::view {
@@ -219,6 +220,7 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
                 ais->SetTransparency(kStockModelTransparency);
             }
             ais->Attributes()->SetFaceBoundaryDraw(true);
+            colourEdges(ais);
             // The object's own display mode: re-displaying it after the simulation hid it would
             // otherwise fall back to the context default, wireframe.
             ais->SetDisplayMode(AIS_Shaded);
@@ -266,6 +268,10 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
         context_->Remove(stock_, false);
         stock_.Nullify();
     }
+    if (stockOutline_) {
+        context_->Remove(stockOutline_, false);
+        stockOutline_.Nullify();
+    }
     if (stock) {
         cad::Model solid;
         // Prepared for a dovetail holding (DL-0113): the box with the tenon and slots, in its
@@ -309,6 +315,14 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
             ais->SetColor(quantity(colors_.stockBox));
             ais->SetTransparency(0.75);
             ais->SetDisplayMode(AIS_Shaded);
+            if (colors_.lines) {
+                // Round stock would show its seam: setRoundStockOutline draws it instead.
+                ais->Attributes()->SetFaceBoundaryDraw(stock->kind !=
+                                                       document::StockShape::Kind::Cylinder);
+                colourEdges(ais);
+                // Behind the part where their faces meet, so the two do not mix there.
+                ais->SetPolygonOffsets(Aspect_POM_Fill, 2.0f, 8.0f);
+            }
             context_->Display(ais, AIS_Shaded, -1, false);
             context_->Deactivate(ais); // not selectable
             stock_ = ais;
@@ -317,7 +331,55 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
     }
 }
 
-void Scene::setWcs(const std::optional<document::Frame>& wcs) {
+void Scene::colourEdges(const occ::handle<AIS_Shape>& shape) const {
+    if (colors_.lines) {
+        shape->Attributes()->SetFaceBoundaryAspect(
+            new Prs3d_LineAspect(quantity(*colors_.lines), Aspect_TOL_SOLID, 2.0));
+    }
+}
+
+void Scene::setRoundStockOutline(const document::StockShape& stock, const Vec3& direction) {
+    if (stockOutline_) {
+        context_->Remove(stockOutline_, false);
+        stockOutline_.Nullify();
+    }
+    if (!colors_.lines || stock.kind != document::StockShape::Kind::Cylinder ||
+        stock.diameter <= 0.0 || stock.length <= 0.0) {
+        return;
+    }
+    const Vec3 axis = stock.axis.normalized();
+    const Vec3 along = stock.length * axis;
+    const Vec3 u = axis.unitOrthogonal();
+    const Vec3 v = axis.cross(u);
+    std::vector<std::pair<Vec3, Vec3>> segments;
+    constexpr int kSides = 96;
+    for (const double diameter : {stock.diameter, stock.innerDiameter}) {
+        if (diameter <= 0.0) {
+            continue;
+        }
+        const auto at = [&](int i) -> Vec3 {
+            const double angle = 2.0 * std::numbers::pi * i / kSides;
+            return stock.base + 0.5 * diameter * (std::cos(angle) * u + std::sin(angle) * v);
+        };
+        for (int i = 0; i < kSides; ++i) {
+            segments.emplace_back(at(i), at(i + 1));
+            segments.emplace_back(at(i) + along, at(i + 1) + along);
+        }
+    }
+    // The sides, where the surface turns away from the eye. Seen along the axis there are none.
+    const Vec3 across = axis.cross(direction);
+    if (across.norm() > 1e-6 * direction.norm()) {
+        const Vec3 radius = 0.5 * stock.diameter * across.normalized();
+        for (const Vec3& start : {Vec3(stock.base + radius), Vec3(stock.base - radius)}) {
+            segments.emplace_back(start, start + along);
+        }
+    }
+    stockOutline_ = new LinesPrs(std::move(segments), *colors_.lines, 2.0, false);
+    context_->Display(stockOutline_, 0, -1, false);
+    context_->Deactivate(stockOutline_);
+}
+
+void Scene::setWcs(const std::optional<document::Frame>& wcs, double size, double labelHeight) {
     if (wcs_) {
         context_->Remove(wcs_, false);
         wcs_.Nullify();
@@ -330,7 +392,20 @@ void Scene::setWcs(const std::optional<document::Frame>& wcs) {
                                                gp_Dir(f.zAxis.x(), f.zAxis.y(), f.zAxis.z()),
                                                gp_Dir(f.xAxis.x(), f.xAxis.y(), f.xAxis.z())));
             occ::handle<AIS_Trihedron> triad = new AIS_Trihedron(placement);
-            triad->SetSize(20.0);
+            triad->SetSize(size);
+            if (colors_.lines) {
+                // For paper: heavier, with labels that still read when the picture is reduced.
+                const Quantity_Color colour = quantity(*colors_.lines);
+                triad->SetTextColor(colour); // first: gives the triad aspects of its own
+                triad->SetArrowColor(colour);
+                const occ::handle<Prs3d_DatumAspect>& datum = triad->Attributes()->DatumAspect();
+                for (const auto part :
+                     {Prs3d_DatumParts_XAxis, Prs3d_DatumParts_YAxis, Prs3d_DatumParts_ZAxis}) {
+                    datum->LineAspect(part)->SetColor(colour);
+                    datum->LineAspect(part)->SetWidth(5.0);
+                    datum->TextAspect(part)->SetHeight(labelHeight);
+                }
+            }
             // Over everything (a depth of its own): the origin and axes show from any
             // side, inside the stock, the part or the vise.
             triad->SetZLayer(Graphic3d_ZLayerId_Topmost);

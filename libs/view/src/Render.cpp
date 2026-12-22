@@ -18,11 +18,13 @@
 #include <ocam/document/Simulate.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Progress.hpp>
+#include <ocam/geom2d/Bounds.hpp>
 
 #include <fmt/format.h>
 #include <miniz.h>
 
 #include <Aspect_DisplayConnection.hxx>
+#include <Bnd_Box.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <Image_PixMap.hxx>
 #include <Message.hxx>
@@ -35,6 +37,9 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <gp_Dir.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
 #include <mutex>
 
 #if defined(_WIN32)
@@ -214,6 +219,72 @@ void messagesToStderrOnce() {
     });
 }
 
+/// The WCS triad of a picture for paper: the length of its axes and the height of their names,
+/// over the shorter side of the picture.
+constexpr double kPrintAxis = 0.16;
+constexpr double kPrintLabel = 0.078;
+
+/// Fits the view to what is shown and to the triad with its labels. V3d_View::FitAll leaves the
+/// triad out: AIS_Trihedron is an infinite object to it.
+void fitWithTriad(const V3d_View& view, const std::optional<document::Frame>& wcs) {
+    const occ::handle<Graphic3d_Camera>& camera = view.Camera();
+    const Bnd_Box bounds = view.View()->MinMaxValues();
+    if (bounds.IsVoid()) {
+        return;
+    }
+    const gp_Dir up = camera->OrthogonalizedUp();
+    const gp_Dir right = camera->Direction().Crossed(up);
+    // On the picture's plane, from the camera's centre.
+    const auto onPicture = [&](const gp_Pnt& p) {
+        const gp_Vec d(camera->Center(), p);
+        return Vec2(d.Dot(gp_Vec(right)), d.Dot(gp_Vec(up)));
+    };
+    geom2d::Aabb2 shown;
+    const gp_Pnt low = bounds.CornerMin();
+    const gp_Pnt high = bounds.CornerMax();
+    for (int corner = 0; corner < 8; ++corner) {
+        shown.extend(onPicture(gp_Pnt((corner & 1) != 0 ? high.X() : low.X(),
+                                      (corner & 2) != 0 ? high.Y() : low.Y(),
+                                      (corner & 4) != 0 ? high.Z() : low.Z())));
+    }
+    std::optional<document::Frame> frame;
+    try {
+        if (wcs) {
+            frame = wcs->normalized();
+        }
+    } catch (const Error&) {
+        // invalid: no triad is drawn
+    }
+    // The picture's size over its shorter side, which is the camera's scale.
+    const double aspect = camera->Aspect();
+    const Vec2 size(std::max(aspect, 1.0), std::max(1.0 / aspect, 1.0));
+    constexpr double kFilled = 0.94; // the rest is margin
+    // The triad's size follows the scale and the scale the triad's: a few rounds settle it.
+    geom2d::Aabb2 all = shown;
+    double scale = camera->Scale();
+    for (int round = 0; round < 30; ++round) {
+        all = shown;
+        if (frame) {
+            const auto point = [&](const Vec3& p) {
+                return onPicture(gp_Pnt(p.x(), p.y(), p.z()));
+            };
+            all.extend(point(frame->origin));
+            for (const Vec3& axis : {frame->xAxis, frame->yAxis(), frame->zAxis}) {
+                // A label stands to the right of its axis' end and above it.
+                const Vec2 tip = point(frame->origin + kPrintAxis * scale * axis);
+                all.extend(tip);
+                all.extend(tip + Vec2::Constant(kPrintLabel * scale));
+            }
+        }
+        const Vec2 extent = all.size();
+        scale = std::max({extent.x() / size.x(), extent.y() / size.y(), 1e-6}) / kFilled;
+    }
+    const Vec2 middle = all.center();
+    const gp_Vec move = middle.x() * gp_Vec(right) + middle.y() * gp_Vec(up);
+    camera->SetEyeAndCenter(camera->Eye().Translated(move), camera->Center().Translated(move));
+    camera->SetScale(scale);
+}
+
 } // namespace
 
 void sendMessagesToStderr() {
@@ -250,6 +321,11 @@ Json renderArgsSchema() {
                             "(default iso)"}}},
           {"width", {{"type", "integer"}, {"minimum", kMinSize}, {"maximum", kMaxSize}}},
           {"height", {{"type", "integer"}, {"minimum", kMinSize}, {"maximum", kMaxSize}}},
+          {"style",
+           {{"type", "string"},
+            {"enum", Json::array({"screen", "print"})},
+            {"description", "The colours of the 3D view (screen, the default), or a white "
+                            "background with dark lines (print)"}}},
           {"part", {{"type", "boolean"}, {"description", "Show the part (default true)"}}},
           {"stock",
            {{"type", "boolean"},
@@ -309,6 +385,19 @@ RenderOptions renderOptionsFromJson(const document::Document& doc, const Json& a
     }
     options.width = sizeArg(args, "width", options.width);
     options.height = sizeArg(args, "height", options.height);
+    if (const auto it = args.find("style"); it != args.end()) {
+        if (*it != "screen" && *it != "print") {
+            throw invalid(fmt::format("style must be screen or print, not {}", text(*it)));
+        }
+        options.print = *it == "print";
+        if (options.print) {
+            options.colors.backgroundTop = 0xFFFFFF;
+            options.colors.backgroundBottom = 0xFFFFFF;
+            options.colors.lines = 0x202020;
+            options.colors.part = 0xDCE0E6;
+            options.colors.fixture = 0xA3B1C6;
+        }
+    }
     options.part = boolArg(args, "part", options.part);
     options.stock = boolArg(args, "stock", options.stock);
     options.fixtures = boolArg(args, "fixtures", options.fixtures);
@@ -562,6 +651,16 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
         const bool framed = !content.models.empty() || content.stock.has_value();
         if (framed) {
             view->FitAll(0.05, false);
+            if (options.print) {
+                if (content.stock && !simulation) {
+                    const gp_Dir seen = view->Camera()->Direction();
+                    scene.setRoundStockOutline(*content.stock, Vec3(seen.X(), seen.Y(), seen.Z()));
+                }
+                fitWithTriad(*view, content.wcs);
+                const double shorter = std::min(options.width, options.height);
+                scene.setWcs(content.wcs, kPrintAxis * view->Camera()->Scale(),
+                             kPrintLabel * shorter);
+            }
         }
         scene.setToolpaths(paths);
         if (simulation) {

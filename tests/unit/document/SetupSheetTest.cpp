@@ -230,6 +230,24 @@ TEST_CASE("setup sheet: the part, material and programmer are saved", "[document
     CHECK(none.part.empty());
 }
 
+TEST_CASE("setup sheet: where the WCS origin is set from", "[document][setup-sheet]") {
+    Sheet s;
+    const auto from = [&](const std::optional<WcsOrigin>& origin) {
+        ::ocam::test::edit(s.doc).modify(
+            "origin", [&](Project& p) { p.findSetup(s.setupId)->originFrom = origin; });
+        return s.data().at("setups")[0].at("wcs").at("from");
+    };
+    CHECK(from(std::nullopt).is_null());
+    WcsOrigin origin;
+    origin.from = OriginFrom::PartBox;
+    origin.box = {0, 1, 2};
+    origin.offset = Vec3(0.0, 0.0, 25.4);
+    CHECK(from(origin) ==
+          Json{{"reference", "part_box"}, {"box", {0, 1, 2}}, {"offset", {0.0, 0.0, 25.4}}});
+    ::ocam::test::edit(s.doc).modify("units", [](Project& p) { p.displayUnit = LengthUnit::Inch; });
+    CHECK(from(origin).at("offset") == Json{0.0, 0.0, 1.0});
+}
+
 TEST_CASE("setup sheet: shown numbers", "[document][setup-sheet]") {
     CHECK(shownNumber(1234.5, 0) == "1235");
     CHECK(shownNumber(-0.0001, 2) == "0.00");
@@ -249,9 +267,8 @@ TEST_CASE("setup sheet: the built-in generator runs", "[document][setup-sheet]")
     CHECK_THAT(r.html, ContainsSubstring("Block"));
     CHECK_THAT(r.html, ContainsSubstring("6061-T6"));
     CHECK_THAT(r.html, ContainsSubstring("6 mm flat"));
-    const Json op = opNamed(d.at("setups")[0], "facing");
-    CHECK_THAT(r.html, ContainsSubstring(op.at("spindle").at("text").get<std::string>()));
-    CHECK_THAT(r.html, ContainsSubstring(op.at("feeds").at("cut").at("text").get<std::string>()));
+    CHECK_THAT(r.html, ContainsSubstring("facing"));
+    CHECK_THAT(r.html, !ContainsSubstring("pocket2d")); // turned off: not in the program
     CHECK(r.pictures.size() == 2);
     CHECK(asked.size() == 2);
     CHECK(r.warnings.empty());

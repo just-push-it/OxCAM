@@ -11,18 +11,27 @@
 
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/post/SheetGenerator.hpp>
+#include <ocam/view/Render.hpp>
 
+#include <QAbstractTextDocumentLayout>
 #include <QApplication>
 #include <QDir>
 #include <QFile>
 #include <QImage>
 #include <QMessageBox>
+#include <QPainter>
 #include <QSettings>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextFrame>
+#include <QTextTable>
 #include <QTimer>
 #include <QUrl>
+#include <cmath>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -48,8 +57,9 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
     QFile pdf(pdfPath);
     const QByteArray pdfBytes = pdf.open(QIODevice::ReadOnly) ? pdf.readAll() : QByteArray();
     expect(pdfBytes.startsWith("%PDF-"), "the PDF is a PDF");
-    // Two pictures of each setup make it far larger than its text alone.
-    expect(pdfBytes.size() > 50000, "the PDF has its pictures");
+    // Two pictures of each setup, 1000 pixels wide (Qt writes each image's /Width).
+    expect(pdfBytes.count("/Width 1000") == 2 * static_cast<qsizetype>(doc.project().setups.size()),
+           "the PDF has its pictures");
 
     // An image of a file is not drawn, one given is (Qt writes each image's /Width).
     {
@@ -75,6 +85,253 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
         const QByteArray bytes = images.open(QIODevice::ReadOnly) ? images.readAll() : QByteArray();
         expect(written && bytes.contains("/Width 53"), "a given image is in the PDF");
         expect(written && !bytes.contains("/Width 37"), "an image of a file is not in the PDF");
+    }
+
+    // A page break parts no row of a table, and leaves no header without a row under it.
+    {
+        bool whole = true;
+        bool headed = true;
+        for (int before = 0; before < 60; ++before) {
+            QString page = QStringLiteral("<table><tbody>");
+            for (int i = 0; i < before; ++i) {
+                page += QStringLiteral("<tr><td>x</td></tr>");
+            }
+            page +=
+                QStringLiteral("</tbody></table><table cellpadding=\"5\"><thead><tr><td>Title</td>"
+                               "<td></td></tr><tr><td>A</td><td>B</td></tr></thead><tbody>");
+            for (int i = 0; i < 40; ++i) {
+                page += QStringLiteral("<tr><td>one</td><td>one<br>two<br>three</td></tr>");
+            }
+            QTextDocument text;
+            text.setHtml(page + QStringLiteral("</tbody></table>"));
+            text.setPageSize(QSizeF(400, 600));
+            keepRowsWhole(text);
+            const auto tables = text.rootFrame()->childFrames();
+            const auto* table = qobject_cast<QTextTable*>(tables.last());
+            const auto pageOf = [&](int row, bool bottom) {
+                const QTextBlock block = table->cellAt(row, 1).firstCursorPosition().block();
+                const QRectF box = text.documentLayout()->blockBoundingRect(block);
+                return static_cast<int>((bottom ? box.bottom() - 1.0 : box.top()) / 600.0);
+            };
+            for (int row = 0; row < table->rows(); ++row) {
+                whole = whole && pageOf(row, false) == pageOf(row, true);
+            }
+            headed = headed && pageOf(0, false) == pageOf(4, true);
+        }
+        // A header row whose cells all span rows has no place of its own: the table stays put. A
+        // table that moves keeps the break after it.
+        const auto policyOf = [](int before, const QString& head) {
+            QTextDocument text;
+            text.setHtml(QStringLiteral("<p>x</p>").repeated(before) +
+                         QStringLiteral("<table><thead>") + head +
+                         QStringLiteral("</thead><tbody><tr><td>1<br>1<br>1</td><td>2</td></"
+                                        "tr><tr><td>1</td><td>2</td></tr></tbody>"
+                                        "</table>"));
+            text.setPageSize(QSizeF(400, 600));
+            auto* table = qobject_cast<QTextTable*>(text.rootFrame()->childFrames().first());
+            QTextTableFormat format = table->format();
+            format.setPageBreakPolicy(QTextFormat::PageBreak_AlwaysAfter);
+            table->setFormat(format);
+            keepRowsWhole(text);
+            return table->format().pageBreakPolicy();
+        };
+        expect(
+            policyOf(1, QStringLiteral("<tr><td rowspan=\"2\">A</td><td rowspan=\"2\">B</td></tr>"
+                                       "<tr></tr>")) == QTextFormat::PageBreak_AlwaysAfter,
+            "a header of spanned cells does not move its table");
+        bool moved = false;
+        bool kept = true;
+        for (int before = 0; before < 60; ++before) {
+            const auto policy = policyOf(before, QStringLiteral("<tr><td>A</td><td>B</td></tr>"));
+            moved = moved || policy.testFlag(QTextFormat::PageBreak_AlwaysBefore);
+            kept = kept && policy.testFlag(QTextFormat::PageBreak_AlwaysAfter);
+        }
+        expect(moved, "a table parted from its header moves to a new page");
+        expect(kept, "a table moved to a new page keeps the break after it");
+        // Nor of tall rows, three of which do not fit under the header.
+        bool tallWhole = true;
+        bool tallHeaded = true;
+        for (const bool ownPage : {false, true}) {
+            for (int i = 0; i < 160; ++i) {
+                const int before = i / 16;
+                const int lines = 8 + i % 16;
+                QTextDocument text;
+                text.setHtml(
+                    QStringLiteral("<p>x</p>").repeated(before) +
+                    QStringLiteral("<table cellpadding=\"5\"><thead><tr><td>A</td></tr></thead>") +
+                    (QStringLiteral("<tr><td>") + QStringLiteral("one<br>").repeated(lines) +
+                     QStringLiteral("one</td></tr>"))
+                        .repeated(7) +
+                    QStringLiteral("</table>"));
+                auto* table = qobject_cast<QTextTable*>(text.rootFrame()->childFrames().first());
+                if (ownPage) {
+                    QTextTableFormat format = table->format();
+                    format.setPageBreakPolicy(QTextFormat::PageBreak_AlwaysBefore);
+                    table->setFormat(format);
+                }
+                text.setPageSize(QSizeF(400, 600));
+                keepRowsWhole(text);
+                std::vector<int> pages;
+                for (int row = 0; row < table->rows(); ++row) {
+                    const QRectF box = text.documentLayout()->blockBoundingRect(
+                        table->cellAt(row, 0).firstCursorPosition().block());
+                    pages.push_back(static_cast<int>(box.top() / 600.0));
+                    tallWhole =
+                        tallWhole && pages.back() == static_cast<int>((box.bottom() - 1.0) / 600.0);
+                }
+                tallHeaded = tallHeaded && pages[0] == pages[1];
+            }
+        }
+        expect(tallWhole, "no tall row under a header is parted by a page break");
+        expect(tallHeaded, "a header is on the page of its first tall row");
+        // What follows a moved row keeps its place: laid out afresh, nothing moves.
+        QString page;
+        for (int t = 0; t < 8; ++t) {
+            page += QStringLiteral("<div style=\"page-break-before: always\">");
+            for (int k = 0; k < 2; ++k) {
+                page +=
+                    QStringLiteral("<p style=\"margin: 0\">&nbsp;</p><table><thead><tr><td>A</td>"
+                                   "</tr></thead><tbody>");
+                for (int i = 0; i < 25; ++i) {
+                    page += QStringLiteral("<tr><td>one<br>two<br>three</td></tr>");
+                }
+                page += QStringLiteral("</tbody></table>");
+            }
+            page += QStringLiteral("</div>");
+        }
+        QTextDocument text;
+        text.setHtml(page);
+        text.setPageSize(QSizeF(400, 600));
+        keepRowsWhole(text);
+        const auto places = [&text] {
+            std::vector<QRectF> all;
+            for (QTextBlock b = text.begin(); b.isValid(); b = b.next()) {
+                all.push_back(text.documentLayout()->blockBoundingRect(b));
+            }
+            return all;
+        };
+        const std::vector<QRectF> before = places();
+        std::unique_ptr<QTextDocument> fresh(text.clone());
+        fresh->setPageSize(text.pageSize());
+        bool same = true;
+        std::size_t i = 0;
+        for (QTextBlock b = fresh->begin(); b.isValid(); b = b.next(), ++i) {
+            same = same && i < before.size() &&
+                   std::abs(fresh->documentLayout()->blockBoundingRect(b).top() - before[i].top()) <
+                       0.5;
+        }
+        expect(same, "what follows a moved row is where a fresh layout puts it");
+        expect(whole, "no row of a table is parted by a page break");
+        expect(headed, "a table's header is on the page of its first rows");
+    }
+
+    // A <header> is at the top of each page up to the next one, whatever follows it.
+    {
+        const auto topsOf = [](const QString& html) {
+            QImage device(400, 600, QImage::Format_RGB32);
+            const HtmlPages pages(html, {}, QSizeF(400, 600), &device);
+            std::vector<QColor> tops;
+            for (int i = 0; i < pages.count(); ++i) {
+                device.fill(Qt::white);
+                QPainter painter(&device);
+                pages.draw(painter, i);
+                painter.end();
+                tops.push_back(device.pixelColor(395, 5));
+            }
+            return tops;
+        };
+        const auto headed = [](const char* colour, const QString& then) {
+            return QStringLiteral("<header><table width=\"100%\" cellspacing=\"0\"><tr><td "
+                                  "class=\"%1\">Name<br>Setup</td></tr></table></header>")
+                       .arg(QLatin1String(colour)) +
+                   then;
+        };
+        const QString head =
+            QStringLiteral("<html><head><style>.a { background-color: #ff0000; } "
+                           ".b { background-color: #0000ff; }</style></head><body>");
+        const QString rows = QStringLiteral("<tr><td>one<br>two</td></tr>").repeated(40);
+        bool all = true;
+        for (const QString& body :
+             {QStringLiteral("<table>") + rows + QStringLiteral("</table>"),
+              QStringLiteral("<p>text</p><table><thead><tr><td>A</td></tr></thead>") + rows +
+                  QStringLiteral("</table>")}) {
+            const std::vector<QColor> tops = topsOf(head + headed("a", body) + headed("b", body) +
+                                                    QStringLiteral("</body></html>"));
+            const std::size_t half = tops.size() / 2;
+            all = all && half >= 2 && tops.size() == 2 * half;
+            for (std::size_t i = 0; i < tops.size(); ++i) {
+                all = all && tops[i] == QColor(i < half ? Qt::red : Qt::blue);
+            }
+        }
+        expect(all, "each page has the header of its part of the sheet at its top");
+        const std::vector<QColor> commented =
+            topsOf(head +
+                   QStringLiteral("<header><!-- </header> --><table width=\"100%\"><tr><td "
+                                  "class=\"a\">Name</td></tr></table></header><table>") +
+                   rows + QStringLiteral("</table></body></html>"));
+        expect(commented.size() >= 2 && commented.back() == QColor(Qt::red),
+               "a header ends at its own end tag, not at one in a comment");
+        const std::vector<QColor> tall =
+            topsOf(head +
+                   headed("a", QStringLiteral("<p>text</p>"))
+                       .replace(QStringLiteral("Name"), QStringLiteral("Name<br>").repeated(30)) +
+                   QStringLiteral("<table>") + rows + QStringLiteral("</table></body></html>"));
+        expect(tall.size() >= 2 && tall.front() == QColor(Qt::red) &&
+                   tall.back() != QColor(Qt::red),
+               "a header of more than half a page is not repeated");
+    }
+
+    // Pictures for paper have a white background.
+    {
+        const auto picture = [&](const char* style) {
+            const view::RenderResult r = view::render(
+                doc, view::renderOptionsFromJson(
+                         doc, Json{{"style", style}, {"width", 200}, {"height", 150}}));
+            QImage image;
+            expect(image.loadFromData(r.png.data(), static_cast<int>(r.png.size()), "PNG"),
+                   "the picture decodes");
+            return image;
+        };
+        expect(picture("print").pixelColor(0, 0) == QColor(Qt::white),
+               "a picture in the print style has a white background");
+        expect(picture("screen").pixelColor(0, 0) != QColor(Qt::white),
+               "a picture in the screen style has the view's background");
+
+        // Nothing is cut off at the edge, wherever the zero is: not the axes, nor their names.
+        const document::Setup setup = doc.project().setups.front();
+        bool clear = true;
+        for (const double x : {-60.0, -30.0, 0.0, 30.0, 60.0}) {
+            probe.modify("Move zero", [&](document::Project& p) {
+                p.setups.front().originFrom.reset();
+                p.setups.front().wcs.origin = setup.wcs.origin + Vec3(x, 0.5 * x, 0.0);
+            });
+            for (const char* seen : {"iso", "top", "front"}) {
+                const view::RenderResult r =
+                    view::render(doc, view::renderOptionsFromJson(doc, Json{{"style", "print"},
+                                                                            {"view", seen},
+                                                                            {"toolpaths", "none"},
+                                                                            {"width", 500},
+                                                                            {"height", 360}}));
+                QImage image;
+                bool white =
+                    image.loadFromData(r.png.data(), static_cast<int>(r.png.size()), "PNG");
+                for (int i = 0; i < image.width(); ++i) {
+                    const int j = std::min(i, image.height() - 1);
+                    for (const QPoint at : {QPoint(i, 2), QPoint(i, image.height() - 3),
+                                            QPoint(2, j), QPoint(image.width() - 3, j)}) {
+                        white = white && image.pixelColor(at) == QColor(Qt::white);
+                    }
+                }
+                if (!white) {
+                    std::printf("  cut off: %s, zero moved %g\n", seen, x);
+                    image.save(QDir(dir).filePath(
+                        QStringLiteral("cut-off-%1-%2.png").arg(QString::fromLatin1(seen)).arg(x)));
+                }
+                clear = clear && white;
+            }
+        }
+        probe.modify("Move zero back", [&](document::Project& p) { p.setups.front() = setup; });
+        expect(clear, "a picture for paper has nothing cut off at its edges");
     }
 
     // Only the images' src attributes become data: URLs, read as a browser reads them.

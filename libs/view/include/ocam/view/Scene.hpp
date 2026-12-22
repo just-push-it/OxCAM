@@ -237,8 +237,14 @@ public:
     void setInProcessStock(bool on);
     /// Whether the stock overlay (a box, cylinder or hex stock) is drawn now.
     bool stockOverlayShown() const;
-    /// Work coordinate system triad, or none.
-    void setWcs(const std::optional<document::Frame>& wcs);
+    /// For paper (Colors::lines): the outline of round stock as seen along `direction`, its ends
+    /// and its two sides. It has no edge along the sides, only a seam somewhere. setStock
+    /// removes it.
+    void setRoundStockOutline(const document::StockShape& stock, const Vec3& direction);
+    /// Work coordinate system triad with axes of `size` mm, or none. `labelHeight`: that of the
+    /// axis names in pixels, with Colors::lines.
+    void setWcs(const std::optional<document::Frame>& wcs, double size = 20.0,
+                double labelHeight = 16.0);
     /// An operation's own tool axis (#118): an arrow from `frame`'s origin along its Z, with
     /// `label` at its tip, beside the WCS triad, or none. Its X and Y are no axes of the work.
     void setToolAxis(const std::optional<document::Frame>& frame,
@@ -314,6 +320,8 @@ private:
     /// The part's colour: its own, or the "under transparent stock" one while the simulated
     /// stock is see-through.
     void applyModelColor();
+    /// Draws a shape's edges in Colors::lines, when set.
+    void colourEdges(const occ::handle<AIS_Shape>& shape) const;
     /// While simulating, models show as the scene says; over an opaque stock a shown part is
     /// drawn see-through on top of it (it would be inside it). Fixtures as the scene says.
     void applyModelVisibility();
@@ -346,6 +354,7 @@ private:
     };
     std::map<Uuid, ShownToolpath> toolpaths_;
     occ::handle<AIS_InteractiveObject> stock_;
+    occ::handle<AIS_InteractiveObject> stockOutline_;
     occ::handle<AIS_InteractiveObject> wcs_;
     std::vector<occ::handle<AIS_InteractiveObject>> toolAxisPrs_; ///< Its arrow and label.
     std::vector<LimitRing> limitRings_;

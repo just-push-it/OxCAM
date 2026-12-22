@@ -119,7 +119,8 @@ class LinesPrs : public AIS_InteractiveObject {
     DEFINE_STANDARD_RTTI_INLINE(LinesPrs, AIS_InteractiveObject)
 
 public:
-    LinesPrs(std::vector<std::pair<Vec3, Vec3>> segments, std::uint32_t rgb, double width);
+    LinesPrs(std::vector<std::pair<Vec3, Vec3>> segments, std::uint32_t rgb, double width,
+             bool dashed = true);
 
     bool AcceptDisplayMode(const int mode) const override { return mode == 0; }
 
@@ -133,6 +134,7 @@ private:
     std::vector<std::pair<Vec3, Vec3>> segments_;
     std::uint32_t rgb_ = 0;
     double width_ = 1.0;
+    bool dashed_ = true;
 };
 
 /// Point markers (project frame).

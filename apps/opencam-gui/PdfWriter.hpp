@@ -10,10 +10,16 @@
 #include <QImage>
 #include <QPageLayout>
 #include <QPageSize>
+#include <QSizeF>
 #include <QString>
 #include <QUrl>
+#include <memory>
 #include <utility>
 #include <vector>
+
+class QPaintDevice;
+class QPainter;
+class QTextDocument;
 
 namespace ocam::gui {
 
@@ -29,8 +35,36 @@ struct PdfPage {
 /// An image of the HTML, by the URL its <img src> gives.
 using HtmlImage = std::pair<QUrl, QImage>;
 
-/// Lays out `html` on pages of `page` and writes them to `path`. Throws ocam::Error(Io) when the
-/// file cannot be written.
+/// Moves what a page break would part in the tables of `doc` (its page size set) to the next page:
+/// a row that fits on a page, and a table's header rows with the first three rows under them.
+void keepRowsWhole(QTextDocument& doc);
+
+/// `html` laid out on pages of `size` for `device`. Each <header> element after the first starts a
+/// page; each is drawn at the top of every page up to the next one; one that would take more than
+/// half a page stays where it is in the text, and then none is repeated.
+class HtmlPages {
+public:
+    HtmlPages(const QString& html, const std::vector<HtmlImage>& images, const QSizeF& size,
+              QPaintDevice* device);
+    ~HtmlPages();
+    HtmlPages(const HtmlPages&) = delete;
+    HtmlPages& operator=(const HtmlPages&) = delete;
+
+    int count() const;
+    void draw(QPainter& painter, int page) const;
+
+private:
+    struct Header {
+        std::unique_ptr<QTextDocument> doc;
+        int firstPage = 0;
+    };
+    std::unique_ptr<QTextDocument> body_;
+    std::vector<Header> headers_;
+    double headerHeight_ = 0.0;
+};
+
+/// Lays out `html` as HtmlPages on pages of `page` and writes them to `path`. Throws
+/// ocam::Error(Io) when the file cannot be written.
 void writeHtmlPdf(const QString& path, const QString& html, const std::vector<HtmlImage>& images,
                   const PdfPage& page);
 
