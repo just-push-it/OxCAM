@@ -6215,9 +6215,11 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     }
     // The warnings of 5-axis finishing and swarf give lengths in the display unit (DL-0106), and
     // so does an entry gap's that is lowered (#263): only one the operation sets can be (the
-    // default never is), so the keys of the others stay. Fixture hits are kept in mm and said in
-    // it when shown, so no other key changes with it.
+    // default never is), so the keys of the others stay. A 2D pocket names the floors it could
+    // not cut by their heights where it has several (DL-0132). Fixture hits are kept in mm and
+    // said in it when shown, so no other key changes with it.
     if (op.type == "multiaxis_finish" || op.type == "swarf5x" ||
+        (op.type == "pocket2d" && op.geometry.size() > 1) ||
         op.parameters.contains(std::string(strategies::kEntryClearanceKey))) {
         h.update(fmt::format("unit {}|", toString(p.displayUnit)));
     }

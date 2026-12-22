@@ -224,6 +224,19 @@ TEST_CASE("what a 2D pocket on several floors says and refuses (#510)",
         CHECK(f.lowestIn(tp, kOpen) == Approx(kOpen.floor));
         CHECK(f.lowestIn(tp, kSlot) > kTop);
     }
+    SECTION("a kept toolpath's warning follows the display unit") {
+        const auto warningIn = [&](LengthUnit unit) {
+            ::ocam::test::edit(f.doc).modify("unit", [&](Project& p) { p.displayUnit = unit; });
+            const Setup* owner = nullptr;
+            const Operation* op = f.doc.project().findOperation(f.opId, &owner);
+            const auto tp = cachedToolpath(f.doc, *owner, *op, f.cancel, f.progress);
+            REQUIRE(tp->warnings.size() == 1);
+            return tp->warnings.front();
+        };
+        f.pick({kOpen.floor, kSlot.floor});
+        CHECK_THAT(warningIn(LengthUnit::Millimeter), ContainsSubstring(" mm"));
+        CHECK_THAT(warningIn(LengthUnit::Inch), ContainsSubstring(" in"));
+    }
     SECTION("a face looking down among them") {
         f.pick({kOpen.floor, kDeep.floor, 0.0});
         CHECK_THROWS_WITH(f.generate(), ContainsSubstring("faces away from the tool"));
