@@ -60,8 +60,8 @@ public:
     explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
 
-    /// Opens a project (.ocam) or imports a STEP model into the current project. Long work runs
-    /// on a worker thread; loadFinished() reports the outcome.
+    /// Opens a project (.ocam) or a tool library (.ocamtools), or imports a STEP model into the
+    /// current project. Long work runs on a worker thread; loadFinished() reports the outcome.
     void openFile(const QString& path);
 
     /// Posts the current setup and shows the program (Setup > Post Process).
@@ -290,6 +290,7 @@ private:
     /// A new empty document in the preferred unit.
     std::unique_ptr<document::Document> newDocument() const;
     void editToolLibrary(const std::filesystem::path& file);
+    void openToolLibraryFile(const QString& path);
     /// The tool library window on the default library.
     void showToolLibraries();
     /// Libraries > Tool Libraries: the tool library window on the project's tools (on the

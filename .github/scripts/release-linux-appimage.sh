@@ -13,8 +13,8 @@
 # linuxdeploy-plugin-qt is not needed. The AppImage uses the static type-2 runtime, so it does
 # not need libfuse2.
 #
-# Usage: release-linux-appimage.sh <build directory>, after `cmake --build <dir> --target
-# package` has made the CPack .tar.gz there. Replaces that .tar.gz and adds the .AppImage.
+# Usage: release-linux-appimage.sh <build directory>, after `release-stage.sh stage` has put the
+# release's files in its stage/ folder. Writes the .tar.gz and the .AppImage there.
 set -euo pipefail
 
 build=$(cd "$1" && pwd)
@@ -34,18 +34,19 @@ fetch https://github.com/AppImage/type2-runtime/releases/download/20251108/runti
     2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d runtime
 
 shopt -s nullglob
-archives=("$build"/OxCAM-*-Linux-x86_64.tar.gz)
-if [ ${#archives[@]} -ne 1 ]; then
-    echo "Expected one OxCAM-*-Linux-x86_64.tar.gz in $build, found ${#archives[@]}." >&2
+staged=("$build"/stage/OxCAM-*-Linux-x86_64)
+if [ ${#staged[@]} -ne 1 ]; then
+    echo "Expected one OxCAM-*-Linux-x86_64 in $build/stage, found ${#staged[@]}." >&2
     exit 1
 fi
-name=$(basename "${archives[0]}" .tar.gz)
+name=$(basename "${staged[0]}")
 version=${name#OxCAM-}
 version=${version%-Linux-x86_64}
 
 appdir="$build/AppDir"
 rm -rf "$appdir"
-cmake --install "$build" --prefix "$appdir/usr"
+mkdir -p "$appdir"
+cp -a "${staged[0]}" "$appdir/usr"
 
 # The tools are AppImages themselves; a container has no FUSE to mount them.
 export APPIMAGE_EXTRACT_AND_RUN=1
@@ -57,7 +58,6 @@ export NO_STRIP=1
     --desktop-file "$appdir/usr/share/applications/oxcam.desktop" \
     --icon-file "$appdir/usr/share/icons/hicolor/256x256/apps/oxcam.png"
 
-rm "${archives[0]}"
 tar -C "$appdir" --owner=0 --group=0 --transform "flags=r;s|^usr|$name|" \
     -czf "$build/$name.tar.gz" usr
 

@@ -1,4 +1,4 @@
-# DL-0131: One 2D pocket with floors at different heights
+# DL-0132: One 2D pocket with floors at different heights
 
 - **Status:** implemented
 - **Module:** libs/strategies (`pocket` on `PocketFloor`s), libs/cad (`sidesFromFloor`),

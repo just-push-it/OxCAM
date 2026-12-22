@@ -15,13 +15,19 @@
 #include <QAction>
 #include <QApplication>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QTimer>
 #include <QTreeWidget>
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <vector>
 
 namespace ocam::gui {
 namespace {
@@ -168,6 +174,59 @@ int checkLibrariesMenu(MainWindow& window, const QString& directory) {
     check.expect(
         isFile(on, file),
         QStringLiteral("simulating: Tool Libraries opens on the default library: %1").arg(on));
+
+    // A tool library opened as a file (a double-click in the file manager, #384): listed, and
+    // shown in the window.
+    library.id = Uuid::generate();
+    library.name = "Opened as a file";
+    const QString openedFile = QDir(directory).filePath(QStringLiteral("opened.ocamtools"));
+    const std::filesystem::path opened(openedFile.toStdU16String());
+    try {
+        tooling::saveToolLibrary(library, opened);
+    } catch (const Error& e) {
+        check.expect(false, QStringLiteral("the second library is written: ") +
+                                QString::fromUtf8(e.what()));
+        return 1;
+    }
+    ToolLibraries::remove(opened);
+    std::vector<bool> outcomes;
+    QObject::connect(&window, &MainWindow::loadFinished, &window,
+                     [&outcomes](bool ok) { outcomes.push_back(ok); });
+    on = openedOn(window, [&] {
+        window.openFile(openedFile);
+        QElapsedTimer waited;
+        waited.start();
+        while (waited.elapsed() < 500) {
+            QApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
+    });
+    check.expect(isFile(on, opened),
+                 QStringLiteral("a library opened as a file is shown: %1").arg(on));
+    const auto listed = ToolLibraries::files();
+    check.expect(std::count_if(listed.begin(), listed.end(),
+                               [&](const std::filesystem::path& f) {
+                                   std::error_code error;
+                                   return std::filesystem::equivalent(f, opened, error);
+                               }) == 1,
+                 QStringLiteral("a library opened as a file is listed"));
+
+    // One that is not a library: a message, and it is not listed.
+    const QString damagedFile = QDir(directory).filePath(QStringLiteral("damaged.ocamtools"));
+    if (QFile damaged(damagedFile); damaged.open(QIODevice::WriteOnly)) {
+        damaged.write("{");
+    }
+    bool warned = false;
+    QTimer::singleShot(300, &window, [&warned] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            warned = true;
+            box->reject();
+        }
+    });
+    window.openFile(damagedFile);
+    check.expect(warned && ToolLibraries::files().size() == listed.size(),
+                 QStringLiteral("a damaged library is refused with a message, and not listed"));
+    check.expect(outcomes == std::vector<bool>{true, false},
+                 QStringLiteral("loadFinished reports each library file's outcome"));
 
     std::printf("libraries menu check: %s\n", check.failed() == 0 ? "all ok" : "FAILED");
     std::fflush(stdout);

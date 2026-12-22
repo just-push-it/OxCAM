@@ -77,7 +77,7 @@ struct PocketFloor {
     std::vector<Side> sides;
 };
 
-/// Clears each floor's area from `topZ` down to its own height (DL-0131), one connected pocket
+/// Clears each floor's area from `topZ` down to its own height (DL-0132), one connected pocket
 /// after another. In a stepped pocket (floors that meet or lie one inside another) the whole
 /// opening is cleared down to the highest floor, then what goes deeper from there; the `sides`
 /// between two floors belong to the opening above them. Floors all at one height are cleared as

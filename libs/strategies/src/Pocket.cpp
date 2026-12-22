@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // 2D pocket: contour-parallel offset loops, innermost first, with helix / ramp / plunge entry
-// and residual clean-up. See docs/design-log/0007 (method after Held, 1991), and 0131 for floors
+// and residual clean-up. See docs/design-log/0007 (method after Held, 1991), and 0132 for floors
 // at different heights.
 
 #include "Clearing.hpp"
@@ -1172,7 +1172,7 @@ Regions openingOver(const std::vector<PocketFloor>& floors, const std::vector<Fl
     return out;
 }
 
-/// Clears pockets with floors at different heights (DL-0131): see the pocket() that takes
+/// Clears pockets with floors at different heights (DL-0132): see the pocket() that takes
 /// floors.
 class FloorsCutter {
 public:

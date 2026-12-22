@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// A 2D pocket on picked floors at different heights (#510, DL-0131): the simulated stock has
+// A 2D pocket on picked floors at different heights (#510, DL-0132): the simulated stock has
 // each floor at its own height, Bottom on the selected geometry moves each by its offset, and any
 // other Bottom is one height for all.
 
