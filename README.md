@@ -125,10 +125,18 @@ limits.
 
 ## Downloads
 
-[GitHub Releases](https://github.com/just-push-it/OxCAM/releases) has ready-built archives.
+[GitHub Releases](https://github.com/just-push-it/OxCAM/releases) has ready-built downloads.
 Each one contains `oxcam-gui`, `oxcam-cli`, the built-in posts and tool libraries, and the
-licence. Unpack it and run `bin/oxcam-gui`. The warning under [Status](#status) applies to
-these programs as well.
+licence. The warning under [Status](#status) applies to these programs as well.
+
+Windows has an installer (`-setup.exe`) and a `.zip` with the same programs. The installer puts
+OxCAM in Program Files and the Start menu and opens `.ocam` and `.ocamtools` files with it. A
+newer one installs over it, and the uninstaller leaves your projects, settings and libraries.
+It is not signed yet, so Windows warns about an unknown publisher. To use the `.zip`, unpack it
+and run `bin\oxcam-gui.exe`.
+
+macOS (Apple silicon) has a `.tar.gz` archive, which isn't signed either: unpack it and run
+`bin/oxcam-gui`.
 
 Linux has two downloads with the same programs: the `.tar.gz` archive and an `.AppImage`. Both
 run on Debian 12, Ubuntu 22.04 or newer, and on other distributions with glibc 2.35 or newer.
@@ -141,6 +149,8 @@ system: on Debian and Ubuntu the packages `libgl1`, `libopengl0`, `libx11-xcb1` 
 `oxcam-cli` and the `oxcam` Python module need only OpenGL and X11 (`libGL.so.1` and
 `libX11.so.6`, from `libgl1`). They need them for every subcommand, because one of them,
 `render`, draws the project. On a server without a display, run `render` under `xvfb-run`.
+
+Each release's `SHA256SUMS` file has the SHA-256 hash of every download.
 
 OxCAM checks GitHub for a newer release at startup, at most once a day, and says when there is
 one (in the start hub and the status bar). Only the newest release's version is read; nothing
@@ -188,8 +198,9 @@ Later builds reuse its binary cache. Run the tests in parallel with
 
 To make a package, run `cmake --build --preset msvc-release --target package`. It writes a
 relocatable ZIP (Windows) or TGZ named `OxCAM-<version>-<system>-<arch>`. The release workflow
-then makes the Linux `.tar.gz` and `.AppImage` from it with
-[release-linux-appimage.sh](.github/scripts/release-linux-appimage.sh).
+installs the build into a staging folder instead and makes the downloads from that: the archives,
+the Windows installer ([oxcam.iss](packaging/windows/oxcam.iss)) and the Linux `.AppImage`
+([release-linux-appimage.sh](.github/scripts/release-linux-appimage.sh)).
 
 ### Python bindings
 
@@ -225,7 +236,7 @@ generic starting points, so check them against your tool vendor's data.
    `release.changelog_describes_version` test fails while it is missing.
 3. Merge that, then push a tag that matches the version (`v0.3.0` for version 0.3.0). The
    [release workflow](.github/workflows/release.yml) refuses a tag without its changelog
-   section, builds the archives and publishes the release. Running copies of OxCAM find it on
+   section, builds the downloads, tests the Windows installer and publishes the release. Running copies of OxCAM find it on
    their next daily check.
 4. Start a new `## Unreleased` section for the next release.
 
@@ -245,6 +256,7 @@ generic starting points, so check them against your tool vendor's data.
 | `docs/design-log/` | One entry per algorithm, with citations. |
 | `docs/ip/` | Clean-room IP policy and patent-review records. |
 | `docs/user/` | The user documentation site ([mkdocs.yml](mkdocs.yml)), post processors included. |
+| `packaging/` | The Windows installer (Inno Setup). |
 | `tools/` | Build tools: the generated tables of the user documentation. |
 
 [cmake/ModuleGraph.cmake](cmake/ModuleGraph.cmake) enforces the library layering when CMake

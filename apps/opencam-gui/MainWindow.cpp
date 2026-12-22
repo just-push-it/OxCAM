@@ -2044,9 +2044,24 @@ std::optional<Uuid> MainWindow::currentSetupId() const {
 void MainWindow::openFile(const QString& path) {
     if (path.endsWith(QStringLiteral(".ocam"), Qt::CaseInsensitive)) {
         openProject(path);
+    } else if (path.endsWith(QStringLiteral(".ocamtools"), Qt::CaseInsensitive)) {
+        openToolLibraryFile(path);
     } else {
         importStep(path);
     }
+}
+
+void MainWindow::openToolLibraryFile(const QString& path) {
+    const std::filesystem::path file(QFileInfo(path).absoluteFilePath().toStdU16String());
+    try {
+        tooling::loadToolLibrary(file);
+    } catch (const Error& e) {
+        QMessageBox::warning(this, tr("Tool Libraries"), QString::fromUtf8(e.what()));
+        return;
+    }
+    // Listed as Import does, and shown once the window is up.
+    ToolLibraries::add(file);
+    QTimer::singleShot(0, this, [this, file] { editToolLibrary(file); });
 }
 
 std::unique_ptr<document::Document> MainWindow::newDocument() const {

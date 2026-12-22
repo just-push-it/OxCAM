@@ -150,15 +150,40 @@ jobs:
             exit 1
           fi
 
-      - name: Package
+      - name: Build
         shell: bash
-        run: cmake --build --preset "${{ matrix.preset }}" --target package
+        run: cmake --build --preset "${{ matrix.preset }}"
+
+      # The files of the release, in build/<preset>/stage, before anything packs them.
+      - name: Stage
+        shell: bash
+        run: bash .github/scripts/release-stage.sh stage "build/${{ matrix.preset }}"
+
+      # Signing the staged programs and libraries goes here (#384): the archives and the
+      # installer below are made from the signed files.
+
+      - name: Archive
+        if: runner.os != 'Linux'
+        shell: bash
+        run: bash .github/scripts/release-stage.sh archive "build/${{ matrix.preset }}"
 
       # The Linux .tar.gz with the libraries a desktop may lack in lib/, and the AppImage (#468).
       - name: Package the Linux downloads
         if: runner.os == 'Linux'
         shell: bash
         run: bash .github/scripts/release-linux-appimage.sh "build/${{ matrix.preset }}"
+
+      - name: Build the installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Get-Item 'build/${{ matrix.preset }}/stage/OxCAM-*-Windows-*'
+          $version = $stage.Name -replace '^OxCAM-(.*)-Windows-.*$', '$1'
+          .github/scripts/build-windows-installer.ps1 -Stage $stage -Version $version `
+            -Output "build/${{ matrix.preset }}/$($stage.Name)-setup.exe"
+
+      # Signing the installer goes here (#384).
 
       - name: Upload package
         uses: actions/upload-artifact@v7
@@ -167,9 +192,68 @@ jobs:
           path: build/${{ matrix.preset }}/OxCAM-*
           if-no-files-found: error
 
+  # Installs the installer over an earlier one and uninstalls it, on a clean machine.
+  test-installer:
+    name: test the Windows installer
+    needs: package
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: msvc-release
+          path: dist
+
+      - name: Install, upgrade and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-Item 'dist/OxCAM-*-setup.exe'
+          $version = $installer.Name -replace '^OxCAM-(.*)-Windows-.*$', '$1'
+          Expand-Archive (Get-Item 'dist/OxCAM-*.zip') earlier
+          $stage = Get-Item 'earlier/OxCAM-*'
+          Set-Content "$stage/share/oxcam/posts/no-longer-shipped.js" '// only in 0.0.1'
+          .github/scripts/build-windows-installer.ps1 -Stage $stage -Version 0.0.1 -Output earlier/earlier-setup.exe
+          .github/scripts/test-windows-installer.ps1 -Earlier (Get-Item earlier/earlier-setup.exe) `
+            -Installer $installer -Version $version -Project tests/perf/projects/block_2d.ocam
+
+      - name: Upload the installer's logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-logs
+          path: ${{ runner.temp }}/*.log
+          if-no-files-found: ignore
+
+  # The hash of every file of the release, published with it.
+  checksums:
+    name: checksums
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum OxCAM-* | tee ../SHA256SUMS
+
+      # Signing SHA256SUMS goes here (#384).
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checksums
+          path: SHA256SUMS
+          if-no-files-found: error
+
   publish:
     name: publish
-    needs: package
+    needs: [package, test-installer, checksums]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -187,6 +271,10 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Check the files against SHA256SUMS
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS
+
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -201,6 +289,7 @@ jobs:
             echo "No packages were downloaded." >&2
             exit 1
           fi
+          files+=(dist/SHA256SUMS)
           version="${GITHUB_REF_NAME#v}"
           notes=$(mktemp)
           {
@@ -221,9 +310,13 @@ jobs:
             echo
             echo "Prebuilt OxCAM ${version} for Windows (x64), Linux (x86_64) and macOS (Apple silicon)."
             echo
-            echo 'Unpack the archive and run `bin/oxcam-gui` (on Windows, `bin\oxcam-gui.exe`). `bin/oxcam-cli` is the command-line tool. The archive also contains the bundled posts, tool libraries and the licence.'
+            echo 'On Windows, run the installer (`-setup.exe`). It is not signed yet, so Windows may warn about an unknown publisher.'
+            echo
+            echo 'Or unpack the archive and run `bin/oxcam-gui` (on Windows, `bin\oxcam-gui.exe`). `bin/oxcam-cli` is the command-line tool. The archive also contains the bundled posts, tool libraries and the licence.'
             echo
             echo 'On Linux you can instead make the `.AppImage` executable and run it: it is the whole program in one file.'
+            echo
+            echo '`SHA256SUMS` has the SHA-256 hash of every download.'
             echo
             echo 'The G-code has not been validated on a physical controller yet. Dry-run every program.'
           } > "$notes"
