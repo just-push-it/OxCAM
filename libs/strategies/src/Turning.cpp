@@ -362,6 +362,12 @@ void keepOutOfStock(Height& h, double top, const char* name,
     h.at = raised;
 }
 
+/// Where the first peck starts from: past the Feed's air, or at the stock standing up to `top`
+/// where there is less air than that (a Feed on the stock, or held back by the Clearance).
+double firstPeckFrom(double feedFrom, double air, double top) {
+    return std::max(feedFrom - air, std::min(top, feedFrom));
+}
+
 /// Whether stock left from z on to its front is in the way of a tool there at `radius`: a bar
 /// standing in front of the part, not faced off yet.
 bool standsInFront(const TurnGeometry& g, double z, double radius, bool od) {
@@ -1431,7 +1437,16 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     }
     if (!fromHere) {
         const bool close = feedAt.from != TurnFrom::Value && feedAt.set < kLeastGap;
-        if (close || zFeed < s.x() || standsInFront(g, zFeed, dir * rFeed, od)) {
+        // What roughing left on a bar standing in front is fed through from off it: in front of
+        // the bar there may be a tailstock centre.
+        const double z0 = zFeed - reachBehind(shape);
+        const double bar = leftFront > zFeed ? (od ? highestIn(leftLoops, z0, leftFront)
+                                                   : -lowestIn(leftLoops, z0, leftFront))
+                                             : -kInf;
+        if (offPart && !close && standsInFront(g, zFeed, dir * rFeed, od) &&
+            bar <= dir * s.y() + kLeastGap && bar < dir * rSafe - 1e-3) {
+            rFeed = std::max(rFeed, bar + kLeastGap);
+        } else if (close || zFeed < s.x() || standsInFront(g, zFeed, dir * rFeed, od)) {
             // Closer than what earlier operations may have left on the face, or inside it.
             Height front{feedAt.from, zFeed, lead, feedAt.set, true};
             if (offPart) {
@@ -1606,7 +1621,8 @@ toolpath::Toolpath faceGrooves(const TurnGeometry& g, const TurnGrooveParams& p,
             b.rapid(at(zSafe, r));
             b.rapid(at(zFeed, r));
             if (p.peck > 0.0) {
-                for (double z = zFeed - feedAt.gap - p.peck; z > floor; z -= p.peck) {
+                for (double z = firstPeckFrom(zFeed, feedAt.gap, leftFront) - p.peck; z > floor;
+                     z -= p.peck) {
                     b.feed(at(z, r), FeedClass::Cut, ctx.feeds.cut);
                     b.rapid(at(z + 0.5, r));
                     b.rapid(at(z + 0.05, r));
@@ -1801,7 +1817,8 @@ toolpath::Toolpath turnGroove(const TurnGeometry& g, const TurnGrooveParams& p,
             b.rapid(at(z, dir * travel));
             b.rapid(at(z, dir * from));
             if (p.peck > 0.0) {
-                for (double r = from - feedAt.gap - p.peck; r > floor; r -= p.peck) {
+                const double entry = firstPeckFrom(from, feedAt.gap, leftTop(z, z + w));
+                for (double r = entry - p.peck; r > floor; r -= p.peck) {
                     b.feed(at(z, dir * r), FeedClass::Cut, ctx.feeds.cut);
                     b.rapid(at(z, dir * (r + 0.5)));
                     b.rapid(at(z, dir * (r + 0.05)));
@@ -2193,7 +2210,8 @@ toolpath::Toolpath turnPartOff(const TurnGeometry& g, const TurnPartOffParams& p
     b.rapid(at(zRef, rFeed));
     double r = rFeed;
     if (p.peck > 0.0) {
-        for (double next = r - feedAt.gap - p.peck; next > slowFrom; next -= p.peck) {
+        for (double next = firstPeckFrom(r, feedAt.gap, there) - p.peck; next > slowFrom;
+             next -= p.peck) {
             b.feed(at(zRef, next), FeedClass::Cut, ctx.feeds.cut);
             b.rapid(at(zRef, next + 0.5));
             b.rapid(at(zRef, next + 0.05));

@@ -13,6 +13,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
@@ -241,8 +242,8 @@ TEST_CASE("a bar standing in front of the part is not rapided through (#449)",
         }
     };
     Bench turning{insert(tooling::ToolType::TurningInsert)};
-    SECTION("finishing outside") {
-        const Regions left = geom2d::unite(rect(-29.7, 6, 0, 10.3), rect(-80, -29.7, 0, 15.3));
+    SECTION("finishing outside, more left on the bar than roughing leaves") {
+        const Regions left = geom2d::unite(rect(-29.7, 6, 0, 12.0), rect(-80, -29.7, 0, 15.3));
         const auto tp = turnFinish({steppedShaft(), left}, {}, turning.context());
         clean(turning, left, tp);
         REQUIRE(tp.warnings.size() == 1);
@@ -642,6 +643,7 @@ struct RowBench {
     TurnGeometry g;
     tooling::ToolType tool;
     std::map<std::string, std::vector<double>> limits; ///< Each limit at places in the metal.
+    double top = 0.0; ///< Where a plunge meets the stock left (a bore's radius negative).
 };
 
 Outcome outcome(const RowBench& row, Json values) {
@@ -689,6 +691,30 @@ Outcome outcome(const RowBench& row, Json values) {
         out.refused = e.what();
     }
     return out;
+}
+
+} // namespace
+
+namespace {
+
+/// The most a plunge of `tp` cuts at once, into stock standing to `top`: along Z, or across it.
+double deepestPeck(const toolpath::Toolpath& tp, double top, bool along) {
+    double most = 0.0, bottom = top;
+    Vec3 pos = tp.start;
+    for (const toolpath::Move& m : tp.moves) {
+        const auto depth = [&](const Vec3& q) {
+            return along ? q.z() : top < 0.0 ? -q.x() : q.x();
+        };
+        if (std::abs(along ? m.end.x() - pos.x() : m.end.z() - pos.z()) > 1e-9) {
+            bottom = top; // the next plunge
+        }
+        if (m.feedClass == toolpath::FeedClass::Cut && m.kind != toolpath::MoveKind::Rapid) {
+            most = std::max(most, bottom - depth(m.end));
+            bottom = std::min(bottom, depth(m.end));
+        }
+        pos = m.end;
+    }
+    return most;
 }
 
 } // namespace
@@ -785,23 +811,26 @@ TEST_CASE("no row of the Heights tab is ignored (#449)", "[sim][lathe][turning][
         {"turn_finish", with(in, {{"outer_from", "value"}, {"outer_offset", 36.0}}), bore,
          ToolType::TurningInsert, onWall},
         {"turn_groove", Json::object(), grooved, ToolType::GroovingInsert,
-         across({15.0, 18.0, 22.0}, {15.0, 18.0, 22.0})},
+         across({15.0, 18.0, 22.0}, {15.0, 18.0, 22.0}), 12.6},
         {"turn_groove",
          {{"stock", "remaining"}},
          grooved,
          ToolType::GroovingInsert,
-         across({15.0, 18.0, 22.0}, {15.0, 18.0, 22.0})},
-        {"turn_groove", in, groovedBore, ToolType::GroovingInsert, across({26.0, 29.0, 32.0}, {})},
+         across({15.0, 18.0, 22.0}, {15.0, 18.0, 22.0}),
+         12.6},
+        {"turn_groove", in, groovedBore, ToolType::GroovingInsert, across({26.0, 29.0, 32.0}, {}),
+         -11.4},
         {"turn_groove",
          {{"side", "face"}},
          groovedFace,
          ToolType::GroovingInsert,
          {{"outer", {25.0, 27.0, 29.0}},
           {"inner", {18.0, 20.0, 22.0}},
-          {"z_back", {-2.0, -3.0, -4.0}}}},
+          {"z_back", {-2.0, -3.0, -4.0}}},
+         0.5},
         {"turn_thread", {{"pitch", 1.5}}, shaft, ToolType::ThreadingInsert, {}},
         {"turn_thread", with(in, {{"pitch", 1.5}}), bore, ToolType::ThreadingInsert, {}},
-        {"turn_partoff", Json::object(), shaft, ToolType::PartingInsert, {}},
+        {"turn_partoff", Json::object(), shaft, ToolType::PartingInsert, {}, 15.6},
         {"turn_soft_jaws", Json::object(), jaws, ToolType::TurningInsert, {}},
     };
     // Said of the row: a height moved out of the stock or on to the Clearance.
@@ -848,6 +877,16 @@ TEST_CASE("no row of the Heights tab is ignored (#449)", "[sim][lathe][turning][
                     }
                     ++cuts;
                     const std::string name = row == "feed" ? "Feed" : "Clearance";
+                    if (height && info.find("peck")) {
+                        values["peck"] = 0.7;
+                        if (info.find("slow_distance")) {
+                            values["slow_distance"] = 0.0;
+                        }
+                        const Outcome pecked = outcome(bench, values);
+                        INFO(named << ": " << row << " " << from << " " << offset);
+                        CHECK(pecked.refused.empty());
+                        CHECK(deepestPeck(pecked.tp, bench.top, along) <= 0.7 + 1e-6);
+                    }
                     if (height) {
                         const tooling::Tool tool = insert(bench.tool);
                         LatheStock stock(bench.g.left.empty() ? bench.g.whole : bench.g.left);
@@ -931,5 +970,31 @@ TEST_CASE("an inside groove is checked for a bore only as far as its Z back (#44
     CHECK(reach(tp).outer == Approx(17.0));
     CHECK(reach(tp).back >= -28.0 - 1e-6);
     LatheStock stock(g.stock);
+    CHECK(cut(stock, b.tool, tp).empty());
+}
+
+TEST_CASE("finishing feeds through what roughing left on a bar in front of the part (#449)",
+          "[sim][lathe][turning][heights]") {
+    // Not from in front of the bar, where a tailstock centre may hold it.
+    Bench b{insert(tooling::ToolType::TurningInsert)};
+    const bool inside = GENERATE(false, true);
+    CAPTURE(inside);
+    TurnGeometry g;
+    g.part = inside ? steppedBore() : steppedShaft();
+    g.whole = inside ? rect(-60, 6, 10, 30) : rect(-80, 6, 0, 20);
+    g.left = inside ? geom2d::unite(rect(-29.7, 6, 19.7, 30), rect(-60, -29.7, 14.7, 30))
+                    : geom2d::unite(rect(-29.7, 6, 0, 10.3), rect(-80, -29.7, 0, 15.3));
+    g.stock = g.left;
+    g.startsFromLeft = true;
+    TurnFinishParams p;
+    p.side = inside ? TurningSide::Inside : TurningSide::Outside;
+    p.common.clearance = 2.0;
+    p.common.feed = 1.0;
+    p.inControl = GENERATE(false, true);
+    CAPTURE(p.inControl);
+    const auto tp = turnFinish(g, p, b.context());
+    CHECK(tp.warnings.empty());
+    CHECK(feedStart(tp).z() == Approx(1.0).margin(0.05));
+    LatheStock stock(g.left);
     CHECK(cut(stock, b.tool, tp).empty());
 }

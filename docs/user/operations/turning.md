@@ -145,7 +145,8 @@ A limit is cut as set, also behind the part's back end. Generation refuses when 
 outside the outer limit where the tool has to go (inside the inner limit, in a bore): machine that
 stock first. A clearance or feed set inside stock that is still there is moved out of it, with a
 warning. A feed set further out than the clearance starts at the clearance, with a warning. Where the
-tool comes in along Z, as **Rough** does, **Feed** is as far in front as its diameter is off the stock.
+tool comes in along Z, as **Rough** does, **Feed** is half its offset in front, the same gap as at the
+side: a **Value** of Ø52 on a Ø50 bar is 1 mm in front of it.
 A **Feed** of 0 off the part starts feeding on the part; with **Compensation** in control the operation
 then refuses, because the compensation needs a feed move to come on.
 

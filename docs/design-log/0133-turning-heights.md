@@ -51,7 +51,8 @@ clearance is off the finished bore.
 
 **No row is ignored.** An offset of 0 is used as set, and one inside the stock or the part is moved out
 with a warning. A stretch between diameter limits, and a finish without a Z front, start feeding where
-the Feed says, its reference and Value included. Along Z a Value counts as its distance off the stock.
+the Feed says, its reference and Value included. Along Z a Value counts as its distance off the stock, on the radius. Pecks are
+counted from the stock when the Feed leaves less air than its offset.
 Compensation in control refuses a Feed on the part: it has no move to come on over.
 
 **A bar in front of the part.** The part's front was taken for the stock's front. With the bar standing
@@ -59,7 +60,9 @@ further out, not faced yet, rapids went through it, in 0.5.3 too. Finishing, rou
 inside grooves now look at what is left there, so their toolpaths depend on the operations before them:
 
 - Finishing starts feeding in front of the bar when what is left of it is in the way, with a
-  warning naming the Feed that moved.
+  warning naming the Feed that moved. When at most 1 mm stands over the pass, as after roughing, it
+  comes down on to the bar at the Feed as set and feeds through that: a bar held on a tailstock
+  centre always stands in front, and there is no room for the tool there.
 - Roughing's profile pass feeds through what its passes along Z left standing in front.
 - Roughing across Z goes back in front of the part before its profile pass; it went there straight
   from its last pass, through the shoulders between.

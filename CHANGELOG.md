@@ -24,8 +24,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   back in front of the part first. 0.5.3 has this fault
 - **Fixed: turning could rapid through a bar that stands in front of the part** (#449). With the bar 2 mm
   or more proud and not faced first, **Finish** came down into it at rapid, and **Rough**, inside
-  **Groove** and inside **Thread** crossed it on their way in or out. They now start in front of it
-  and feed through what is left. **Thread** warns when stock stands where its run-up starts. 0.5.3 has
+  **Groove** and inside **Thread** crossed it on their way in or out. They now feed
+  through what is left of it, or start in front of it. **Thread** warns when stock stands where its run-up starts. 0.5.3 has
   this fault
 - **Fixed: inside threading could rapid through a bore not turned to size yet** (#449). Its clearance is
   measured from the finished bore. When more stock than that is left in the bore, the tool now stays
