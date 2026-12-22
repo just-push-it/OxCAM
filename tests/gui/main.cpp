@@ -342,6 +342,9 @@
 //   --libraries-menu-test <dir>     with --smoke-test of the sample project: the Libraries menu,
 //                                   which was Tools, and where its entries open (#257)
 //                                   (LibrariesMenuCheck)
+//   --help-menu-test <template>     with --smoke-test of the sample project: Help > Documentation
+//                                   and Report a Bug (#384), against the bug form <template>;
+//   --help-menu-screenshot <png>    saves the report's window too (HelpMenuCheck)
 //   --posts-list-test <dir>         with --smoke-test of the sample project: Libraries > Posts
 //   --post-copy-test <dir>          (#262), its list, copying, renaming, editing and deleting a
 //   --post-rename-test <dir>        post, with post and machine libraries in <dir>
@@ -477,6 +480,7 @@
 #include "Focus.hpp"
 #include "FormulaFieldsCheck.hpp"
 #include "FormulaPlacesCheck.hpp"
+#include "HelpMenuCheck.hpp"
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
 #include "ImportReportDialog.hpp"
@@ -8143,6 +8147,17 @@ int main(int argc, char** argv) {
         QStringLiteral("With --smoke-test of the sample project: the Libraries menu (#257)."),
         QStringLiteral("dir"));
     parser.addOption(librariesMenuTestOption);
+    const QCommandLineOption helpMenuTestOption(
+        QStringLiteral("help-menu-test"),
+        QStringLiteral("With --smoke-test of the sample project: Help > Documentation and Report "
+                       "a Bug, against the bug form <template> (#384)."),
+        QStringLiteral("template"));
+    parser.addOption(helpMenuTestOption);
+    const QCommandLineOption helpMenuScreenshotOption(
+        QStringLiteral("help-menu-screenshot"),
+        QStringLiteral("With --help-menu-test: saves the Report a Bug window to <png>."),
+        QStringLiteral("png"));
+    parser.addOption(helpMenuScreenshotOption);
     // Libraries > Posts (#262): each check in its own file.
     const struct {
         const char* name;
@@ -10967,6 +10982,12 @@ int main(int argc, char** argv) {
                 if (parser.isSet(librariesMenuTestOption)) {
                     QApplication::exit(ocam::gui::checkLibrariesMenu(
                         window, parser.value(librariesMenuTestOption)));
+                    return;
+                }
+                if (parser.isSet(helpMenuTestOption)) {
+                    QApplication::exit(
+                        ocam::gui::checkHelpMenu(window, parser.value(helpMenuTestOption),
+                                                 parser.value(helpMenuScreenshotOption)));
                     return;
                 }
                 for (std::size_t i = 0; i < postsCheckOptions.size(); ++i) {

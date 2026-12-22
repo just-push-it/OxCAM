@@ -16,6 +16,9 @@ add_library(oxcam_gui_lib STATIC
     AppStartup.hpp
     AppStyle.cpp
     AppStyle.hpp
+    BugReportDialog.cpp
+    BugReportDialog.hpp
+    BuildInfo.hpp
     ComboLists.cpp
     ComboLists.hpp
     Commands.cpp
@@ -160,6 +163,18 @@ target_link_libraries(oxcam_gui_lib PUBLIC
 set_target_properties(oxcam_gui_lib PROPERTIES AUTOMOC ON)
 ocam_set_warnings(oxcam_gui_lib)
 ocam_enable_sanitizers(oxcam_gui_lib)
+
+# Which commit this is, and whether it is a release (BuildInfo.hpp). Looked up on every build.
+set(OCAM_BUILD_INFO ${CMAKE_CURRENT_BINARY_DIR}/BuildInfo.cpp)
+add_custom_target(oxcam_build_info
+    COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DVERSION=${PROJECT_VERSION}
+            -DOUTPUT=${OCAM_BUILD_INFO} -P ${PROJECT_SOURCE_DIR}/cmake/WriteBuildInfo.cmake
+    BYPRODUCTS ${OCAM_BUILD_INFO}
+    COMMENT ""
+    VERBATIM)
+target_sources(oxcam_gui_lib PRIVATE ${OCAM_BUILD_INFO})
+set_source_files_properties(${OCAM_BUILD_INFO} PROPERTIES SKIP_AUTOMOC ON)
+add_dependencies(oxcam_gui_lib oxcam_build_info)
 
 # The application icon (docs/branding has the drawings): embedded under :/icons for the window
 # and taskbar, and in the Windows executable through oxcam-gui.rc.

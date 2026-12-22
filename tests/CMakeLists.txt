@@ -76,6 +76,12 @@ add_test(NAME release.changelog_describes_version
             -P ${PROJECT_SOURCE_DIR}/cmake/CheckChangelog.cmake)
 set_tests_properties(release.changelog_describes_version PROPERTIES LABELS release)
 
+# What the GUI takes for a release build (Help > Documentation, Help > Report a Bug; #384).
+add_test(NAME release.build_info
+    COMMAND ${CMAKE_COMMAND} -DWORK_DIR=${PROJECT_BINARY_DIR}/build_info_check
+            -P ${PROJECT_SOURCE_DIR}/cmake/CheckBuildInfo.cmake)
+set_tests_properties(release.build_info PROPERTIES LABELS release)
+
 # Every edit outside libs/document is a command (ADR-0010): Document's editing functions stay
 # private, and the check finds a program that reaches them.
 add_test(NAME modulegraph.document_edits

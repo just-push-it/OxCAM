@@ -4,6 +4,8 @@
 #include "MainWindow.hpp"
 
 #include "AgentLink.hpp"
+#include "BugReportDialog.hpp"
+#include "BuildInfo.hpp"
 #include "FieldFormulas.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibrary.hpp"
@@ -1006,6 +1008,18 @@ void MainWindow::createActions() {
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
     help->addAction(startHub);
+    command("help.documentation", tr("Help"), tr("Documentation"),
+            help->addAction(tr("&Documentation"), this, [] {
+                QDesktopServices::openUrl(documentationUrl(kVersionString, buildInfo()));
+            }));
+    command("help.reportBug", tr("Help"), tr("Report a Bug"),
+            help->addAction(tr("&Report a Bug..."), this, [this] {
+                const document::Project& project = doc_->project();
+                const auto id = currentSetupId();
+                BugReportDialog(bugReportLines(project, id ? project.findSetup(*id) : nullptr),
+                                this)
+                    .exec();
+            }));
     command("help.checkForUpdates", tr("Help"), tr("Check for Updates"),
             help->addAction(tr("Check for &Updates..."), this, &MainWindow::checkForUpdatesNow));
     command("help.about", tr("Help"), tr("About OxCAM"),
