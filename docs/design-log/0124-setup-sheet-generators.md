@@ -149,9 +149,17 @@ goes down each top-level table:
 
 - A table starts on a new page when the top of its header and the bottom of one of the first three
   rows under it are on different pages, and the header and that row take less than half a page.
+  So does one that Qt leaves with only its top edge on the page before: Qt draws its header twice.
 - A body row that a break would split gets top padding until it starts on the next page, if the row
   and the header take up to 0.9 of a page. A taller row stays split. Header rows get no padding.
 - Cells that span rows are left out of both.
+
+A `<header>` element is printed at the top of every page up to the next one, so a page that comes
+loose still says its part and setup. Qt has no running headers: `HtmlPages` (PdfWriter) cuts the
+`<header>` elements out, lays each out as a document of its own with the sheet's styles, and leaves
+their height (the tallest one's) free at the top of every page. A 1 px paragraph stands where each was,
+starts a page there and says from which page the header is drawn. The built-in sheet's `<header>` is
+the project, setup, part and date.
 
 In print style the view is fitted to the models, the stock and the triad with its labels. V3d's own
 `FitAll` leaves the triad out, because `AIS_Trihedron` is infinite. Round stock is drawn with its two

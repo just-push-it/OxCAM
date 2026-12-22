@@ -14,6 +14,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   work zero reads as on the setup page ("G54, Stock: X left, Y front, Z top"), tools are listed by
   number, and the pictures have a white background. For the old layout, or to print other
   values, use a generator of your own: it still receives all the data
+- **Every page of a setup sheet's PDF has the project, part and setup name at its top** (#455), also
+  when a setup runs onto more pages. In your own generators, put what should repeat in a `<header>`
 - **A page break in a setup sheet's PDF no longer splits a table row** (#455), in your own
   generators' sheets too
 - **For generators**: `wcs.from` says what the work zero is set from, and `picture()` takes

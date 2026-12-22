@@ -199,11 +199,11 @@ function setupPage(setup, sheet) {
     setup: setup.id, view: name, width: 1000, height: 720, toolpaths: "none", style: "print",
   });
   return `<div${first ? "" : ' class="page"'}>
-    <table width="100%" cellspacing="0" cellpadding="5"><tr>
+    <header><table width="100%" cellspacing="0" cellpadding="5"><tr>
       <td width="70%"><h1>${t(project.name)}</h1><h2>${title}</h2></td>
       <td width="30%" align="right">${join([project.part && `<b>${t(project.part)}</b>`, t(sheet.time.slice(0, 10))], "<br>")}</td>
     </tr></table>
-    ${GAP}
+    ${GAP}</header>
     ${facts([
       ["Program", `<b>O${setup.program.number}</b>`],
       ["Machine", setup.machine && t(setup.machine.name)],

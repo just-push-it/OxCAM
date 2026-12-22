@@ -19,6 +19,7 @@
 #include <QFile>
 #include <QImage>
 #include <QMessageBox>
+#include <QPainter>
 #include <QSettings>
 #include <QTextBlock>
 #include <QTextDocument>
@@ -186,6 +187,55 @@ int checkSetupSheet(MainWindow& window, const QString& dir) {
         expect(same, "what follows a moved row is where a fresh layout puts it");
         expect(whole, "no row of a table is parted by a page break");
         expect(headed, "a table's header is on the page of its first rows");
+    }
+
+    // A <header> is at the top of each page up to the next one, whatever follows it.
+    {
+        const auto topsOf = [](const QString& html) {
+            QImage device(400, 600, QImage::Format_RGB32);
+            const HtmlPages pages(html, {}, QSizeF(400, 600), &device);
+            std::vector<QColor> tops;
+            for (int i = 0; i < pages.count(); ++i) {
+                device.fill(Qt::white);
+                QPainter painter(&device);
+                pages.draw(painter, i);
+                painter.end();
+                tops.push_back(device.pixelColor(395, 5));
+            }
+            return tops;
+        };
+        const auto headed = [](const char* colour, const QString& then) {
+            return QStringLiteral("<header><table width=\"100%\" cellspacing=\"0\"><tr><td "
+                                  "class=\"%1\">Name<br>Setup</td></tr></table></header>")
+                       .arg(QLatin1String(colour)) +
+                   then;
+        };
+        const QString head =
+            QStringLiteral("<html><head><style>.a { background-color: #ff0000; } "
+                           ".b { background-color: #0000ff; }</style></head><body>");
+        const QString rows = QStringLiteral("<tr><td>one<br>two</td></tr>").repeated(40);
+        bool all = true;
+        for (const QString& body :
+             {QStringLiteral("<table>") + rows + QStringLiteral("</table>"),
+              QStringLiteral("<p>text</p><table><thead><tr><td>A</td></tr></thead>") + rows +
+                  QStringLiteral("</table>")}) {
+            const std::vector<QColor> tops = topsOf(head + headed("a", body) + headed("b", body) +
+                                                    QStringLiteral("</body></html>"));
+            const std::size_t half = tops.size() / 2;
+            all = all && half >= 2 && tops.size() == 2 * half;
+            for (std::size_t i = 0; i < tops.size(); ++i) {
+                all = all && tops[i] == QColor(i < half ? Qt::red : Qt::blue);
+            }
+        }
+        expect(all, "each page has the header of its part of the sheet at its top");
+        const std::vector<QColor> tall =
+            topsOf(head +
+                   headed("a", QStringLiteral("<p>text</p>"))
+                       .replace(QStringLiteral("Name"), QStringLiteral("Name<br>").repeated(30)) +
+                   QStringLiteral("<table>") + rows + QStringLiteral("</table></body></html>"));
+        expect(tall.size() >= 2 && tall.front() == QColor(Qt::red) &&
+                   tall.back() != QColor(Qt::red),
+               "a header of more than half a page is not repeated");
     }
 
     // Pictures for paper have a white background.

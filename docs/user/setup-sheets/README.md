@@ -11,9 +11,9 @@ To make your own sheet, see [Writing a setup sheet generator](writing-generators
 
 ## The built-in sheet
 
-Each setup starts on its own page:
+Each setup starts on its own page. The project's name, the setup's name, the project's **Part**
+and the date of the export are at the top of every page of the PDF. Then come:
 
-- the project's name, its **Part** and the date of the export;
 - the program number, the machine, the stock and its material, and the workholding;
 - the work offset, and where its zero is, as the setup page's **WCS origin** has it;
 - the project's notes, on the first setup's page;
