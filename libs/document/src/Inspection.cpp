@@ -806,24 +806,55 @@ std::string toleranceText(const Characteristic& c, LengthUnit unit) {
     return {};
 }
 
+Json toJson(const CharacteristicTolerance& tolerance) {
+    Json j{{"form", std::string(toString(tolerance.form))}};
+    if (tolerance.form == ToleranceForm::Symmetric) {
+        j["plus"] = tolerance.plus;
+    } else {
+        j["upper"] = tolerance.upper;
+        j["lower"] = tolerance.lower;
+    }
+    return j;
+}
+
+CharacteristicTolerance toleranceFromJson(const Json& t) {
+    if (!t.is_object()) {
+        invalid("'tolerance' is an object");
+    }
+    onlyKeys(t, {"form", "plus", "upper", "lower"}, "a tolerance");
+    const std::string form = t.contains("form") ? text(t, "form") : std::string("symmetric");
+    const auto f = parseToleranceForm(form);
+    if (!f) {
+        invalid(fmt::format("unknown tolerance form '{}' (symmetric, deviations or limits)", form));
+    }
+    CharacteristicTolerance tolerance;
+    tolerance.form = *f;
+    if (*f == ToleranceForm::Symmetric) {
+        tolerance.plus = number(t, "plus");
+        if (tolerance.plus < 0.0) {
+            invalid("a symmetric tolerance is not negative");
+        }
+    } else {
+        tolerance.upper = number(t, "upper");
+        tolerance.lower = number(t, "lower");
+        if (tolerance.lower > tolerance.upper) {
+            invalid("a tolerance's lower value is above its upper one");
+        }
+    }
+    return tolerance;
+}
+
 Json toJson(const Characteristic& c) {
     Json features = Json::array();
     for (const ShapeRef& ref : c.features) {
         features.push_back(shapeRefToJson(ref));
-    }
-    Json tolerance{{"form", std::string(toString(c.tolerance.form))}};
-    if (c.tolerance.form == ToleranceForm::Symmetric) {
-        tolerance["plus"] = c.tolerance.plus;
-    } else {
-        tolerance["upper"] = c.tolerance.upper;
-        tolerance["lower"] = c.tolerance.lower;
     }
     return Json{{"id", c.id.toString()},
                 {"number", c.number},
                 {"type", std::string(toString(c.type))},
                 {"features", std::move(features)},
                 {"nominal", c.nominal},
-                {"tolerance", std::move(tolerance)},
+                {"tolerance", toJson(c.tolerance)},
                 {"method", c.method}};
 }
 
@@ -869,30 +900,7 @@ Characteristic characteristicFromJson(const Json& j) {
     }
     c.nominal = number(j, "nominal");
     if (j.contains("tolerance")) {
-        const Json& t = j.at("tolerance");
-        if (!t.is_object()) {
-            invalid("'tolerance' is an object");
-        }
-        onlyKeys(t, {"form", "plus", "upper", "lower"}, "a tolerance");
-        const std::string form = t.contains("form") ? text(t, "form") : std::string("symmetric");
-        const auto f = parseToleranceForm(form);
-        if (!f) {
-            invalid(
-                fmt::format("unknown tolerance form '{}' (symmetric, deviations or limits)", form));
-        }
-        c.tolerance.form = *f;
-        if (*f == ToleranceForm::Symmetric) {
-            c.tolerance.plus = number(t, "plus");
-            if (c.tolerance.plus < 0.0) {
-                invalid("a symmetric tolerance is not negative");
-            }
-        } else {
-            c.tolerance.upper = number(t, "upper");
-            c.tolerance.lower = number(t, "lower");
-            if (c.tolerance.lower > c.tolerance.upper) {
-                invalid("a tolerance's lower value is above its upper one");
-            }
-        }
+        c.tolerance = toleranceFromJson(j.at("tolerance"));
     }
     c.method = text(j, "method");
     return c;

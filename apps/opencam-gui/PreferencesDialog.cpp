@@ -5,6 +5,7 @@
 
 #include "AgentLink.hpp"
 #include "Appearance.hpp"
+#include "InspectionReport.hpp"
 #include "OperationDefaults.hpp"
 #include "ParamEditors.hpp"
 #include "PostLibrary.hpp"
@@ -16,6 +17,7 @@
 #include "Units.hpp"
 #include "UpdateCheck.hpp"
 
+#include <ocam/document/Inspection.hpp>
 #include <ocam/strategies/Common.hpp>
 
 #include <QAction>
@@ -38,6 +40,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
+#include <QStandardItemModel>
 #include <QTabWidget>
 #include <QTimer>
 #include <QToolButton>
@@ -46,6 +49,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 
 namespace ocam::gui {
@@ -107,6 +111,7 @@ PreferencesDialog::PreferencesDialog(const CommandRegistry& commands, QWidget* p
     tabs_->addTab(buildToolbar(), tr("Toolbar"));
     tabs_->addTab(buildDefaults(), tr("Operation Defaults"));
     tabs_->addTab(buildColors(), tr("Colours"));
+    tabs_->addTab(buildInspectionTolerances(), tr("Inspection Tolerances"));
     layout->addWidget(tabs_);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -128,6 +133,7 @@ QWidget* PreferencesDialog::buildGeneral() {
     auto* page = new QWidget;
     auto* form = new QFormLayout(page);
     unit_ = new QComboBox;
+    unit_->setObjectName(QStringLiteral("preferencesUnit"));
     unit_->addItem(tr("Millimetres"));
     unit_->addItem(tr("Inches"));
     unit_->setCurrentIndex(preferredUnit() == LengthUnit::Inch ? 1 : 0);
@@ -767,6 +773,124 @@ QWidget* PreferencesDialog::buildColors() {
     return page;
 }
 
+// -- Inspection tolerances -------------------------------------------------------------------
+
+QWidget* PreferencesDialog::buildInspectionTolerances() {
+    using document::CharacteristicTolerance;
+    using document::MeasurementType;
+    using document::ToleranceForm;
+    tolerances_ = inspectionDefaults();
+    auto* page = new QWidget;
+    auto* rows = new QFormLayout(page);
+    for (const MeasurementType type : document::measurementTypes()) {
+        if (document::isNote(type)) {
+            continue;
+        }
+        const QString name =
+            QStringLiteral("inspectionDefault_%1_")
+                .arg(QString::fromStdString(std::string(document::toString(type))));
+        auto* form = new QComboBox;
+        form->setObjectName(name + QStringLiteral("form"));
+        form->setAccessibleName(measurementTypeText(type));
+        form->setMinimumContentsLength(5); // "+/−" in full
+        for (const ToleranceForm f : {ToleranceForm::Symmetric, ToleranceForm::Deviations}) {
+            form->addItem(toleranceFormText(f), static_cast<int>(f));
+        }
+        // The ranges of the inspection page's tolerance fields.
+        const auto valueBox = [&](const QString& key, const QString& label, bool negative) {
+            UnitSpinBox* box = nullptr;
+            if (document::isAngle(type)) {
+                box = new UnitSpinBox(Quantity::Angle, degreeText());
+                box->setDecimals(4);
+                box->setRange(negative ? -1e5 : 0.0, 1e5);
+            } else {
+                box = new LengthSpinBox(0.0, displayUnit(), negative ? -1e7 : 0.0, 1e7);
+            }
+            box->setObjectName(name + key);
+            box->setAccessibleName(label);
+            box->setKeyboardTracking(false);
+            return box;
+        };
+        auto* plus = valueBox(QStringLiteral("plus"), QStringLiteral("±"), false);
+        auto* upperLabel = new QLabel(tr("Upper"));
+        auto* upper = valueBox(QStringLiteral("upper"), tr("Upper"), true);
+        auto* lowerLabel = new QLabel(tr("Lower"));
+        auto* lower = valueBox(QStringLiteral("lower"), tr("Lower"), true);
+        const auto show = [this, type, form, plus, upperLabel, upper, lowerLabel, lower] {
+            const CharacteristicTolerance t = tolerances_[type];
+            const bool symmetric = t.form == ToleranceForm::Symmetric;
+            form->setCurrentIndex(form->findData(static_cast<int>(t.form)));
+            // A ± cannot give an uneven zone, as on the inspection page.
+            if (auto* items = qobject_cast<QStandardItemModel*>(form->model())) {
+                items->item(0)->setEnabled(symmetric || t.upper == -t.lower);
+            }
+            const auto put = [](UnitSpinBox* box, double value) {
+                const QSignalBlocker block(box);
+                if (auto* length = qobject_cast<LengthSpinBox*>(box)) {
+                    length->setMm(value);
+                } else {
+                    box->setValue(value);
+                }
+            };
+            put(plus, t.plus);
+            put(upper, t.upper);
+            put(lower, t.lower);
+            plus->setVisible(symmetric);
+            for (QWidget* w :
+                 std::initializer_list<QWidget*>{upperLabel, upper, lowerLabel, lower}) {
+                w->setVisible(!symmetric);
+            }
+        };
+        // In the other unit, from the lengths kept: a field rounds what it shows.
+        connect(unit_, &QComboBox::currentIndexChanged, form, [this, plus, upper, lower, show] {
+            for (UnitSpinBox* box : {plus, upper, lower}) {
+                if (auto* length = qobject_cast<LengthSpinBox*>(box)) {
+                    length->setUnit(displayUnit());
+                }
+            }
+            show();
+        });
+        const auto onEdit = [&](UnitSpinBox* box,
+                                std::function<void(CharacteristicTolerance&, double)> set) {
+            connect(box, &QDoubleSpinBox::valueChanged, this, [this, type, box, set, show] {
+                auto* length = qobject_cast<LengthSpinBox*>(box);
+                set(tolerances_[type], length ? length->mm() : box->value());
+                show();
+            });
+        };
+        onEdit(plus, [](CharacteristicTolerance& t, double v) { t.plus = v; });
+        onEdit(upper, [](CharacteristicTolerance& t, double v) {
+            t.upper = v;
+            t.lower = std::min(t.lower, v);
+        });
+        onEdit(lower, [](CharacteristicTolerance& t, double v) {
+            t.lower = v;
+            t.upper = std::max(t.upper, v);
+        });
+        connect(form, &QComboBox::activated, this, [this, type, form, show] {
+            document::Characteristic c; // the zone about a nominal of 0
+            c.type = type;
+            c.tolerance = tolerances_[type];
+            const auto f = static_cast<ToleranceForm>(form->currentData().toInt());
+            if (const auto same = document::toleranceInForm(c, f)) {
+                tolerances_[type] = *same;
+            }
+            show();
+        });
+        auto* row = new QWidget;
+        auto* line = new QHBoxLayout(row);
+        line->setContentsMargins(0, 0, 0, 0);
+        for (QWidget* w :
+             std::initializer_list<QWidget*>{form, plus, upperLabel, upper, lowerLabel, lower}) {
+            line->addWidget(w);
+        }
+        line->addStretch();
+        show();
+        rows->addRow(measurementTypeText(type), row);
+    }
+    return page;
+}
+
 bool turntableOrbit() {
     return QSettings().value(QStringLiteral("turntableOrbit"), true).toBool();
 }
@@ -805,6 +929,7 @@ void PreferencesDialog::accept() {
         setOperationDefaults(type, values);
     }
     colors_.save();
+    setInspectionDefaults(tolerances_);
     QDialog::accept();
 }
 

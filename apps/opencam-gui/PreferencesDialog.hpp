@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Edit > Preferences: general settings, keyboard shortcuts of the commands, the commands pinned
-// to the toolbar, and the starting values of new operations by type. Nothing is saved until OK.
+// to the toolbar, the starting values of new operations by type, and the tolerances new inspection
+// measurements start with. Nothing is saved until OK.
 
 #pragma once
 
 #include "Commands.hpp"
+#include "InspectionDefaults.hpp"
 #include "ViewColors.hpp"
 
 #include <ocam/foundation/Json.hpp>
@@ -39,7 +41,7 @@ class PreferencesDialog : public QDialog {
     Q_OBJECT
 
 public:
-    enum Page { General, Shortcuts, Toolbar, OperationDefaults, Colors };
+    enum Page { General, Shortcuts, Toolbar, OperationDefaults, Colors, InspectionTolerances };
 
     explicit PreferencesDialog(const CommandRegistry& commands, QWidget* parent = nullptr);
 
@@ -55,6 +57,7 @@ private:
     QWidget* buildToolbar();
     QWidget* buildDefaults();
     QWidget* buildColors();
+    QWidget* buildInspectionTolerances();
     LengthUnit displayUnit() const;
 
     const CommandRegistry& commands_;
@@ -97,6 +100,10 @@ private:
 
     // Colors, as edited.
     ViewColors colors_;
+
+    // Inspection tolerances, as edited.
+    ToleranceDefaults tolerances_;
+
     Json& defaultsFor(const std::string& type);
     void rebuildDefaultsPage();
     void markTypes();
