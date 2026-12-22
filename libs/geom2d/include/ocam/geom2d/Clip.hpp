@@ -9,6 +9,8 @@
 
 #include "ocam/geom2d/Region.hpp"
 
+#include <vector>
+
 namespace ocam::geom2d {
 
 enum class JoinStyle { Round, Miter, Square };
@@ -23,8 +25,13 @@ struct ClipOptions {
 /// that vanish are removed; regions that split produce several outputs.
 Regions offset(const Regions& regions, double delta, const ClipOptions& options = {});
 
-/// The regions with the vertices that lie within `epsilon` of the line through their neighbours
-/// taken out, and the nesting rebuilt.
+/// A closed loop's points (not repeating the first) with those within `eps` of the segment between
+/// their kept neighbours dropped (Douglas-Peucker, DL-0128): every dropped point is within `eps`
+/// of the loop that is left, and every kept point is one of the loop's.
+std::vector<Vec2> thinLoop(const std::vector<Vec2>& loop, double eps);
+
+/// The regions with each loop thinned by thinLoop to within `epsilon`, and the nesting rebuilt:
+/// every boundary is within `epsilon` of the one it came from (#491).
 Regions simplify(const Regions& regions, double epsilon, const ClipOptions& options = {});
 
 /// Area swept by a disk of `radius` moving along open point paths (round ends). Used to verify

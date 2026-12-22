@@ -8,6 +8,7 @@
 #include "ocam/cad/Assembly.hpp"
 
 #include "ModelImpl.hpp"
+#include "StepRead.hpp"
 #include "ocam/cad/occt/ShapeAccess.hpp"
 
 #include <ocam/foundation/Error.hpp>
@@ -201,9 +202,11 @@ std::vector<AssemblyPart> importStepAssembly(const std::filesystem::path& path, 
     reader.SetLayerMode(false);
     DESTEP_Parameters params;
     params.ReadSubshapeNames = true; // the bodies' names
-    if (reader.ReadFile(utf8Path(path).c_str(), params) != IFSelect_RetDone) {
+    try {
+        readStepFile(reader.ChangeReader(), path, &params, cancel);
+    } catch (...) {
         XCAFApp_Application::GetApplication()->Close(doc);
-        throw Error(ErrorCode::Parse, "not a readable STEP file: " + utf8Path(path));
+        throw;
     }
     cancel.throwIfCancelled();
     occ::handle<ProgressAdapter> indicator = new ProgressAdapter(cancel, progress, 0.2, 0.9);

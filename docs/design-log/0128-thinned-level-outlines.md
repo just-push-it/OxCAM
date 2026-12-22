@@ -1,7 +1,8 @@
 # DL-0128: Thinned level outlines in Z-level roughing
 
 - **Status:** implemented
-- **Module:** libs/strategies (`thinLoop`, `thinned`, `zLevelRough` in `Pocket.cpp`)
+- **Module:** libs/strategies (`thinned`, `zLevelRough` in `Pocket.cpp`); libs/geom2d (`thinLoop`,
+  shared with the pocket loops' thinning, DL-0007)
 - **Patent gate:** low (citation only). Polyline simplification and polygon offsets.
 - **Author(s):** OxCAM contributors
 

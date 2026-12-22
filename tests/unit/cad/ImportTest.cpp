@@ -3,6 +3,7 @@
 
 #include "FixtureSpecs.hpp"
 
+#include <ocam/cad/Assembly.hpp>
 #include <ocam/cad/Model.hpp>
 #include <ocam/cad/Tessellation.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -103,12 +104,17 @@ TEST_CASE("STEP data with an edge that does not end on a vertex is refused, not 
 
 TEST_CASE("damaged STEP files that crashed OpenCASCADE are refused (#506)", "[cad][import]") {
     // tests/fuzz/regressions/step: files that crashed 0.5.0 (fuzz_step's, a vertex whose point is
-    // a POINT_ON_CURVE, a curve that is its own 3D curve), each refused now.
+    // a POINT_ON_CURVE, a curve that is its own 3D curve), each refused now, as a model and as a
+    // machine's parts.
     int files = 0;
     for (const auto& entry : std::filesystem::directory_iterator(OCAM_STEP_REGRESSIONS)) {
         INFO(entry.path().filename().string());
         ++files;
         CHECK_THROWS_AS(cad::Model::importStep(entry.path()), Error);
+        // The same file as a machine part, through the assembly import.
+        CancelToken cancel;
+        NullProgress progress;
+        CHECK_THROWS_AS(cad::importStepAssembly(entry.path(), cancel, progress), Error);
     }
     CHECK(files == 8);
 }

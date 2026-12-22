@@ -21,11 +21,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   in existing projects keep their heights as saved and cut as before: set their **Feed (R
   plane)** to **Top height** to get the new behaviour
 - **3D flat (Flat areas) takes seconds where it took minutes on a ragged floor** (#491). On the
-  performance suite's pocket test it took over two minutes; it now takes about 20 s. Each loop
-  is now the loop before it moved in by a stepover, where it was the whole flat's outline moved
-  in by several at once. 2D pocket and the rotary flats plan their loops the same way. On the
-  pocket test the passes stay within 0.05 mm of 0.5.0's, in fewer, longer moves; where a loop
-  starts, and the link into it, can move along it (1.3 mm there)
+  performance suite's pocket test it took over two minutes; it now takes about 20 s. The
+  loops were each moved in from the flat's ragged outline. Now the first loop in from the wall
+  is smoothed once and the others are moved in from it. 2D pocket and the rotary flats plan
+  their loops the same way. On the pocket test the passes stay within 0.05 mm of 0.5.0's, in
+  fewer, longer moves; where a loop starts, and the link into it, can move along it (1.3 mm
+  there)
 
 ### Fixes
 
@@ -75,7 +76,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **A damaged STEP file is refused instead of crashing OxCAM** (#506). An edge ending on a plain
   `VERTEX` (with no point) or another kind of entity, a vertex without an x, y, z point, an
   entity that refers back to itself, or a reference OpenCASCADE could not read (a syntax error, an
-  unknown entity) made the import crash; it now stops with a message naming the entity
+  unknown entity) made the import crash, of a part or of a machine's parts; it now stops with a
+  message naming the entity
 - **`oxcam-cli backplot` refuses a word that is only a sign** (#502). `X+` with no number gave
   "invalid number ''" (or stopped the program in builds with checks on); it now says the word
   has no value
