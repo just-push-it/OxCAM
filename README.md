@@ -4,7 +4,7 @@ OxCAM is an open-source CAM program for milling machines and lathes. You give it
 and it makes the toolpaths, simulates the cut and posts the G-code. It is written from scratch
 under clean-room rules and licensed under the GPL.
 
-[Documentation](https://just-push-it.github.io/OxCAM/) ·
+[Documentation](https://just-push-it.github.io/OxCAM/latest/) ·
 [Discord](https://discord.gg/kUUKaJesYF) ·
 [Downloads](https://github.com/just-push-it/OxCAM/releases) ·
 [Contributing](CONTRIBUTING.md)
@@ -24,8 +24,8 @@ model, set it up, generate toolpaths, simulate the stock and post a program.
 
 ## What it does
 
-The [documentation](https://just-push-it.github.io/OxCAM/) describes the program and each
-operation. Start with [Getting started](https://just-push-it.github.io/OxCAM/getting-started/),
+The [documentation](https://just-push-it.github.io/OxCAM/latest/) describes the program and each
+operation. Start with [Getting started](https://just-push-it.github.io/OxCAM/latest/getting-started/),
 which takes you from a model to a G-code program.
 
 ### Projects, tools and workholding
@@ -96,7 +96,7 @@ built-in posts for a generic Fanuc-style mill, 4-axis mill and lathe, a Haas-sty
 lathe, Centroid CNC12 mills and lathes, and MASSO G3 mills and lathes. Libraries > Posts lists
 them next to your own posts and the project's, and has an editor. To customize a built-in post,
 copy it to My Posts. The documentation explains
-[how posting works and how to write a post](https://just-push-it.github.io/OxCAM/posts/).
+[how posting works and how to write a post](https://just-push-it.github.io/OxCAM/latest/posts/).
 
 Between operations you can insert stops, dwells, messages, raw G-code, or snippets from a
 library of your own G-code templates.
@@ -227,7 +227,8 @@ generic starting points, so check them against your tool vendor's data.
 3. Merge that, then push a tag that matches the version (`v0.3.0` for version 0.3.0). The
    [release workflow](.github/workflows/release.yml) refuses a tag without its changelog
    section, builds the archives and publishes the release. Running copies of OxCAM find it on
-   their next daily check.
+   their next daily check. The [docs workflow](.github/workflows/docs.yml) then adds the
+   release's copy of the documentation, taken from the tag, and points `latest` at it.
 4. Start a new `## Unreleased` section for the next release.
 
 ### Repository layout
@@ -246,7 +247,7 @@ generic starting points, so check them against your tool vendor's data.
 | `docs/design-log/` | One entry per algorithm, with citations. |
 | `docs/ip/` | Clean-room IP policy and patent-review records. |
 | `docs/user/` | The user documentation site ([mkdocs.yml](mkdocs.yml)), post processors included. |
-| `tools/` | Build tools: the generated tables of the user documentation. |
+| `tools/` | Build tools: the generated tables of the user documentation, and its site with a copy for each release. |
 
 [cmake/ModuleGraph.cmake](cmake/ModuleGraph.cmake) enforces the library layering when CMake
 configures the build.

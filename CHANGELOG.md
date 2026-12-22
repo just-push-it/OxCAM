@@ -37,6 +37,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   your project and file names are never in it
 - **Help > Documentation** (#384) opens the documentation for the version you have
 
+### Documentation
+
+- **The [documentation](https://just-push-it.github.io/OxCAM/) has a copy for each release** (#384),
+  from 0.5.0 on, and a switch between the versions at the top of every page. `latest` is the newest
+  release and `dev` what is being worked on. Links to the old addresses lead to `latest`
+
 ### UX Improvements
 
 - **Tool types are listed alphabetically** (#426) in the Tool Library: the type filter, the **New
