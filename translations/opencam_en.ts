@@ -1191,6 +1191,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>The cycle. Automatic: a tap taps, a reamer or boring bar bores and other tools drill, pecking with full retracts in holes deeper than 3 × the tool diameter; with a Dwell set, a drill drills with the dwell and does not peck. Chip break: after each peck the tool backs off a little to break the chip. Peck: after each peck it goes back up to the R plane to clear the chips. Peck tap: the tap goes in a peck depth at a time from the R plane, reversing out to it after each; the setup&apos;s post must take peck tapping. Boring (stop + rapid out): the spindle stops at the bottom and the tool comes straight out. Fine boring: the spindle stops at its orientation and the tool shifts off the wall before it comes out, leaving no mark</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>How far above each hole&apos;s top the helix starts: the tool feeds down from the R plane (the Feed height) to here, then goes down on the helix. 0 = at the hole&apos;s top. Lowered to the R plane, with a warning, when above it. Not used by reamers and boring bars, which bore in a cycle</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1200,6 +1204,10 @@
     </message>
     <message>
         <source>Smallest radius the helix or ramp into a closed area shrinks to where its own does not fit; an area too small for it is left. While not set, 30% of the tool radius</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Climb: the teeth enter the material at full chip thickness, the usual choice on CNC machines (better finish and tool life). Conventional: the opposite, for loose machines or hard skins. Both: a cut runs the other way where that saves a lift; the pass along the walls still climbs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1872,10 +1880,6 @@
     </message>
     <message>
         <source>Cycle</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The cycle. Automatic: a tap taps, a reamer or boring bar bores and other tools drill, pecking with full retracts in holes deeper than 3 × the tool diameter. Chip break: after each peck the tool backs off a little to break the chip. Peck: after each peck it goes back up to the R plane to clear the chips. Peck tap: the tap goes in a peck depth at a time from the R plane, reversing out to it after each; the setup&apos;s post must take peck tapping. Boring (stop + rapid out): the spindle stops at the bottom and the tool comes straight out. Fine boring: the spindle stops at its orientation and the tool shifts off the wall before it comes out, leaving no mark</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3286,6 +3290,10 @@ Once allowed, AI agents can read the project open here, change it (each change i
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Feed rate of 3D roughing&apos;s moves at depth from one cut to the next, where they cut nothing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Link feed</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3419,6 +3427,10 @@ Once allowed, AI agents can read the project open here, change it (each change i
     </message>
     <message>
         <source>No lead feed: operations with lead moves (contours, chamfers) will not generate.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No link feed: 3D roughing that links from one cut to the next at depth will not generate.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3683,6 +3695,10 @@ Once allowed, AI agents can read the project open here, change it (each change i
     <name>ocam::gui::InspectionPartDialog</name>
     <message>
         <source>Record Part</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit Part</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -4296,6 +4312,10 @@ Once allowed, AI agents can read the project open here, change it (each change i
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Axis names are X, Y, Z, A, B, C, T, W, Z2 or C2.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Carried by</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4719,10 +4739,6 @@ Once allowed, AI agents can read the project open here, change it (each change i
     </message>
     <message>
         <source>Give the machine a name.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Axis names are X, Y, Z, A, B or C.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5748,6 +5764,14 @@ Once allowed, AI agents can read the project open here, change it (each change i
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Copy the toolpaths or the folder selected in the project tree</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Paste what was copied: after the selected toolpath, at the end of the selected folder, or at the end of the selected setup</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Rename the item selected in the project tree</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5898,10 +5922,6 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Your vises: bodies from STEP files, the moving jaw and its range, for the setups to hold the stock in</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Show or hide the simulation panel</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6026,14 +6046,6 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Copy the toolpaths selected in the project tree</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Paste the toolpaths copied: after the selected toolpath, or at the end of the selected setup</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Post only the toolpaths selected in the project tree, of one setup, as a complete program; those turned off are not posted</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6047,6 +6059,10 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>The post processors: built in, your own and the project&apos;s; copy, rename, delete, import, export and edit their JavaScript</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your workholding (vises, chucks and their jaws, collets, fixture plates and dovetails): bodies from STEP files, the moving members and their range, for the setups to hold the stock in</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7362,7 +7378,7 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Update from Library...</source>
+        <source>Update from library...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7687,7 +7703,7 @@ Delete it permanently? This cannot be undone.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Update from Library</source>
+        <source>Update from library</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7728,10 +7744,6 @@ The programs the project&apos;s setups post with it may change: post them again 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The display unit of new projects and the unit of new tools. Each project keeps its own display unit (Project &gt; Display unit).</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Default units</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7753,6 +7765,10 @@ The programs the project&apos;s setups post with it may change: post them again 
     </message>
     <message>
         <source>Language</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The colours of OxCAM&apos;s windows: as the system&apos;s light or dark mode, or always light or always dark. The 3D view keeps the colours set on the Colours tab.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7900,6 +7916,10 @@ The programs the project&apos;s setups post with it may change: post them again 
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>The display unit of new projects and the unit of new tools. Each project keeps its own Display unit, on the project&apos;s page.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>The library listed first when choosing an operation&apos;s tool. Libraries &gt; Tool Libraries manages the libraries.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7965,10 +7985,6 @@ The programs the project&apos;s setups post with it may change: post them again 
     </message>
     <message>
         <source>Dark</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The colours of OxCAM&apos;s windows: as the system&apos;s light or dark mode, or always light or always dark. The 3D view keeps the colours set on the View page.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8250,10 +8266,6 @@ The programs the project&apos;s setups post with it may change: post them again 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Edit project tools...</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Setup</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8323,14 +8335,6 @@ The programs the project&apos;s setups post with it may change: post them again 
     </message>
     <message>
         <source>Fixtures</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Toolpaths of this setup keep the tool and its holder clear of it</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>How close the tool, its shank and its holder may come to the fixtures</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8612,6 +8616,14 @@ The programs the project&apos;s setups post with it may change: post them again 
     </message>
     <message>
         <source>Mount the work on a face, edge or point of the machine (a zero-point plate, a rotary table, a faceplate)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Toolpaths of this setup keep the tool, its shank and its holder clear of it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How close the tool, its shank and its holder may come to the fixtures, the workholding and a lathe&apos;s chuck</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9672,6 +9684,10 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Edit project tools…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Inspection</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10094,6 +10110,10 @@ In your library: copied into the project when chosen</source>
     </message>
     <message>
         <source>Final depth of the operation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Top of the holes: the highest of the selected holes, or one height you set. A Feed height measured from it is above every step of the holes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10983,10 +11003,6 @@ The offset goes into the range from the reference. Open: the tool runs out past 
     </message>
     <message>
         <source>Snippet</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Update From Library</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -12814,6 +12830,10 @@ Delete it permanently? This cannot be undone.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Search name, ISO designation, vendor, part number or comment</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>%1 (does not fit)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13286,10 +13306,6 @@ Delete it permanently? This cannot be undone.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Live or static, for every operation that uses this tool. On a lathe a live tool turns itself in a driven (live) holder while the part stands still; a static one stands still while the spindle turns the part, on its axis. A drill, reamer, boring bar or tap can be either. A milling cutter is always live, a turning tool always static.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Product URL</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13307,6 +13323,10 @@ Delete it permanently? This cannot be undone.</source>
     </message>
     <message>
         <source>Adds the tools of tool libraries exported from Autodesk Fusion as JSON, each file&apos;s in a folder of the file&apos;s name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Live or static, for every operation that uses this tool. On a lathe a live tool turns itself in a driven (live) holder while the part stands still; a static one stands still while the spindle turns the part, on its axis. A drill, spot drill, centre drill, reamer, boring bar or tap can be either. A milling cutter is always live, a turning tool always static.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -13385,6 +13405,10 @@ Delete it permanently? This cannot be undone.</source>
     </message>
     <message>
         <source>ramp %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>link %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -13654,10 +13678,6 @@ Delete it permanently? This cannot be undone.</source>
     </message>
     <message>
         <source>Copies the selected holders into the open project; those it has already are left as they are</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Search name, vendor, part number or comment</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
