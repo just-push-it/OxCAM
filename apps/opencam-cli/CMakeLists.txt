@@ -232,6 +232,18 @@ if(OCAM_BUILD_TESTS)
         PASS_REGULAR_EXPRESSION "render: checked"
         SKIP_REGULAR_EXPRESSION "render skipped"
         LABELS "cli;display")
+    # A project that has never been simulated: its part and stock are solid, not lines (#517).
+    add_test(NAME cli.render_solid
+        COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
+                -DCLI=$<TARGET_FILE:oxcam-cli> -DPNG_CHECK=$<TARGET_FILE:oxcam-png-check>
+                -DPROJECT=${PROJECT_SOURCE_DIR}/tests/perf/projects/block_2d.ocam
+                -DWORK_DIR=${PROJECT_BINARY_DIR}/render-solid
+                -DREQUIRED=${OCAM_TESTS_REQUIRE_RENDER}
+                -P ${PROJECT_SOURCE_DIR}/tests/cmake/RenderSolid.cmake)
+    set_tests_properties(cli.render_solid PROPERTIES
+        PASS_REGULAR_EXPRESSION "solid: checked"
+        SKIP_REGULAR_EXPRESSION "render skipped"
+        LABELS "cli;display")
     if(NOT WIN32 AND NOT APPLE)
         # Without X, render says so by name and exits 2; it does not crash.
         add_test(NAME cli.render_no_display

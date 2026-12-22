@@ -12,6 +12,8 @@
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
+#include <BRepMesh_DiscretAlgoFactory.hxx>
+#include <BRepMesh_IncrementalMeshFactory.hxx>
 #include <BRep_Builder.hxx>
 #include <Bnd_Box.hxx>
 #include <DESTEP_Parameters.hxx>
@@ -235,7 +237,27 @@ ModelInfo Model::info() const {
     return impl_->info->info;
 }
 
+namespace {
+
+/// Makes sure OpenCASCADE's viewer has a mesher: without one it draws shapes that have no mesh yet
+/// as lines (#517). The factory registers itself with a static object, but a linker drops that
+/// object from a static OpenCASCADE (Linux, macOS) unless something refers to the factory, as this
+/// does. Where it is registered already (the DLLs on Windows) nothing changes.
+void ensureViewerMesher() {
+    static const occ::handle<BRepMesh_DiscretAlgoFactory> mesher = [] {
+        occ::handle<BRepMesh_DiscretAlgoFactory> found =
+            BRepMesh_DiscretAlgoFactory::FindFactory("FastDiscret");
+        if (found.IsNull()) {
+            found = new BRepMesh_IncrementalMeshFactory(); // its constructor registers it
+        }
+        return found;
+    }();
+}
+
+} // namespace
+
 const TopoDS_Shape& occtShape(const Model& model) {
+    ensureViewerMesher(); // every shape the viewer draws comes from here
     return model.impl().shape;
 }
 
