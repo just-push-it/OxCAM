@@ -65,6 +65,10 @@ public:
     /// object deletes itself at the end.
     void start();
 
+protected:
+    /// Keeps the progress window open while the installer starts.
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     void fetch(const QUrl& url, qint64 limit, std::function<void(QByteArray)> done);
     void fetchInstaller();

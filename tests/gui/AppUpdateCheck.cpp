@@ -14,6 +14,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QKeyEvent>
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QPushButton>
@@ -131,6 +132,7 @@ int checkAppUpdate(MainWindow& window, const QString& directory) {
     int runs = 0;
     int quits = 0;
     bool ranTheInstaller = false;
+    std::function<void()> whileStarting;
     UpdateSystem system;
     system.installed = [&] {
         return installed;
@@ -148,6 +150,9 @@ int checkAppUpdate(MainWindow& window, const QString& directory) {
         QFile file(path);
         ranTheInstaller = file.open(QIODevice::ReadOnly) && file.readAll() == installer;
         QTimer::singleShot(50, context, installs ? started : notStarted);
+        if (whileStarting) {
+            whileStarting();
+        }
     };
     system.quit = [&] {
         ++quits;
@@ -175,6 +180,10 @@ int checkAppUpdate(MainWindow& window, const QString& directory) {
         while (window.findChild<AppUpdate*>() && waited.elapsed() < 20000) {
             QApplication::processEvents(QEventLoop::AllEvents, 20);
             QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+        if (auto* unfinished = window.findChild<AppUpdate*>()) {
+            expect(false, QStringLiteral("the update ends within 20 seconds"));
+            delete unfinished;
         }
         return answers.seen.isEmpty() ? QString() : answers.seen.last();
     };
@@ -244,6 +253,27 @@ int checkAppUpdate(MainWindow& window, const QString& directory) {
     });
     expect(runs == 0 && quits == 0 && answers.seen.size() == 1,
            QStringLiteral("Cancel while downloading stops the update"));
+
+    // Once the installer starts, the progress window can't be closed: the installer waits for
+    // OxCAM.
+    bool stayed = false;
+    whileStarting = [&] {
+        if (auto* progress = window.findChild<QProgressDialog*>()) {
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+            QApplication::sendEvent(progress, &escape);
+            progress->close();
+            stayed = progress->isVisible();
+        }
+    };
+    answers.answers = {yes, {QStringLiteral("Save changes"), QMessageBox::Discard}};
+    offer();
+    whileStarting = nullptr;
+    expect(stayed && runs == 1 && quits == 1,
+           QStringLiteral("closing the progress window while the installer starts does nothing "
+                          "(it stayed: %1, runs: %2, OxCAM closed: %3)")
+               .arg(stayed)
+               .arg(runs)
+               .arg(quits));
 
     // Where OxCAM cannot install, it offers the release's page as before.
     const QString page = QStringLiteral("Open its page on GitHub");

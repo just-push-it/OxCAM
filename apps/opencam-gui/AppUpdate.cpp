@@ -11,6 +11,7 @@
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QMessageBox>
 #include <QNetworkAccessManager>
@@ -190,7 +191,10 @@ void AppUpdate::checkAndRun() {
         finish();
         return;
     }
-    // Still in the way of the window: the project cannot change until OxCAM closes.
+    // Still in the way of the window: the project cannot change until OxCAM closes. The installer
+    // can't be called back, so neither Escape nor the close button takes the progress window away.
+    progress_->disconnect(this);
+    progress_->installEventFilter(this);
     progress_->setLabelText(tr("Starting the installer..."));
     progress_->setCancelButton(nullptr);
     progress_->setRange(0, 0);
@@ -203,6 +207,15 @@ void AppUpdate::checkAndRun() {
             quit();
         },
         [this] { stop(tr("The installer did not start.")); });
+}
+
+bool AppUpdate::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == progress_ &&
+        (event->type() == QEvent::Close || event->type() == QEvent::KeyPress)) {
+        event->ignore();
+        return true;
+    }
+    return QObject::eventFilter(watched, event);
 }
 
 void AppUpdate::stop(const QString& why) {
@@ -226,6 +239,7 @@ void AppUpdate::finish(bool running) {
     }
     if (progress_) {
         progress_->disconnect(this);
+        progress_->removeEventFilter(this);
         progress_->hide();
         progress_->deleteLater();
     }
