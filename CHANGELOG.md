@@ -19,11 +19,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   **Grooving starts from the whole stock again**, so on a part that is already turned it feeds in from
   the bar's diameter. Set **Stock** to **Remaining stock** to start each plunge just off the turned
   diameter, as 0.5 did
-- **Turning no longer rapids through a bar that stands in front of the part** (#449). With the bar 2 mm
+- **Fixed: roughing with passes across Z could rapid through the part** (#449). After its last pass the
+  tool went straight to the start of the profile pass, through any shoulder between them. It now goes
+  back in front of the part first. 0.5.3 has this fault
+- **Fixed: turning could rapid through a bar that stands in front of the part** (#449). With the bar 2 mm
   or more proud and not faced first, **Finish** came down into it at rapid, and **Rough**, inside
   **Groove** and inside **Thread** crossed it on their way in or out. They now start in front of it
-  and feed through what is left. **Thread** warns when stock stands where its run-up starts. **Rough**
-  with passes across Z also crossed the part's shoulders at rapid before its profile pass
+  and feed through what is left. **Thread** warns when stock stands where its run-up starts. 0.5.3 has
+  this fault
 
 ### Installing
 

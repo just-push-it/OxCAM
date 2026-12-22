@@ -307,7 +307,7 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // flat on a ragged flat no longer takes minutes (#491)
 // 75: turning's heights, limits and Stock are the operation's own; grooving starts from the whole
 // stock again unless its Stock is the remaining stock; turning no longer rapids through a bar
-// standing in front of the part (#449)
+// standing in front of the part, nor roughing across Z through the part's shoulders (#449)
 inline constexpr int kToolpathRevision = 75;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
