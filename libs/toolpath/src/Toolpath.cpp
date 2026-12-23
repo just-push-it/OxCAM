@@ -397,9 +397,6 @@ Vec3 slerp(const Vec3& a, const Vec3& b, double t) {
     return (std::sin((1.0 - t) * angle) / s * a + std::sin(t * angle) / s * b).normalized();
 }
 
-namespace {
-
-/// Fixture hits moved with their moves, `firstOf` as expandCycles gives it.
 void remapHits(std::vector<FixtureHit>& hits, const std::vector<std::size_t>& firstOf) {
     if (firstOf.size() < 2) {
         hits.clear();
@@ -414,8 +411,6 @@ void remapHits(std::vector<FixtureHit>& hits, const std::vector<std::size_t>& fi
         h.lastMove = std::max(h.firstMove, end > 0 ? end - 1 : 0);
     }
 }
-
-} // namespace
 
 std::size_t moveBeforeExpansion(const std::vector<std::size_t>& firstOf, std::size_t expanded) {
     if (firstOf.size() < 2) {

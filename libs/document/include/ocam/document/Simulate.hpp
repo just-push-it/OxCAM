@@ -76,7 +76,8 @@ struct OperationSimulation {
     /// stockInputKeys for the stock after it: what it and the operations before it depend on.
     std::string inputKey;
     /// WCS, as generated but with canned cycles expanded into their moves, so playback shows
-    /// every feed, peck and retract.
+    /// every feed, peck and retract, and with the control's compensation applied (millCutPath,
+    /// latheCutPath): where the tool really goes.
     toolpath::Toolpath toolpath;
     std::shared_ptr<const sim::ToolShape> tool;
     sim::Stock stockAfter; ///< In-process stock after this operation (shares unchanged tiles).

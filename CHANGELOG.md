@@ -16,6 +16,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Every release has a `SHA256SUMS` file** (#384) with the hash of each download, to check a file
   against
 
+### Simulation
+
+- **A 2D contour with compensation In control (G41/G42) simulates as the machine cuts it.** It always
+  showed a gouge as deep as the tool's radius, even with a correct program. The simulation now
+  offsets the path by the radius of the tool as you entered it, from G41/G42 to G40, so a lead-in
+  that would gouge on the machine still shows as a gouge. The toolpath and the G-code are the same.
+  Rest machining after such a contour, and a later setup's stock, start from the correct stock, so
+  their toolpaths can change
+
 ### Setup sheets
 
 - **The setup sheet is easier to read at the machine and has less on it** (#455). Each setup starts

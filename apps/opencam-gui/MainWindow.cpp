@@ -2356,8 +2356,14 @@ void MainWindow::showFixtureHit(const Uuid& operationId, int index) {
         static_cast<std::size_t>(index) >= it->second.path->fixtureHits.size()) {
         return;
     }
-    // The simulation plays the toolpath with its canned cycles expanded: the hit's move there.
-    const toolpath::Toolpath played = toolpath::expandCycles(*it->second.path);
+    // The simulation plays the toolpath with its canned cycles expanded and as the control
+    // compensates it: the hit's move there.
+    toolpath::Toolpath played = toolpath::expandCycles(*it->second.path);
+    const document::Operation* op = doc_->project().findOperation(operationId);
+    if (const tooling::Tool* tool =
+            op->toolId ? doc_->project().tools.findTool(*op->toolId) : nullptr) {
+        played = document::millCutPath(played, *tool);
+    }
     const std::size_t move = played.fixtureHits[static_cast<std::size_t>(index)].firstMove;
     simDock_->show();
     simDock_->raise();

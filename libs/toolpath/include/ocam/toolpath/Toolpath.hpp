@@ -401,6 +401,9 @@ Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep = {}
 Toolpath expandOtherCycles(const Toolpath& path, const std::function<bool(const DrillCycle&)>& keep,
                            std::vector<std::size_t>* firstOf = nullptr);
 
+/// Fixture hits moved with their moves, `firstOf` as expandCycles gives it.
+void remapHits(std::vector<FixtureHit>& hits, const std::vector<std::size_t>& firstOf);
+
 /// The move of `path` that move `expanded` of expandCycles(path) comes from, given its `firstOf`.
 std::size_t moveBeforeExpansion(const std::vector<std::size_t>& firstOf, std::size_t expanded);
 
