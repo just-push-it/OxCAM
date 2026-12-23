@@ -39,8 +39,8 @@ before its shank or holder would touch the part is left out without a warning, a
 are machined. When no hole is left, generation refuses, for example *Avoid / trim left nothing
 to cut: the shank would touch the part*.
 
-OxCAM orders the holes to keep the travel short. Between holes at different heights
-it goes up to the clearance height; between holes at the same height it stays at the R plane.
+OxCAM orders the holes to keep the travel short. From one hole to the next the tool goes up to
+the Retract height, or to the hole's R plane where that is higher.
 
 ## Heights for holes
 
@@ -48,10 +48,10 @@ Hole operations have their own rows on the Heights tab:
 
 | Height | What it is | Default | Measured from |
 |---|---|---|---|
-| **Clearance** | Safe height between groups of holes at different heights, and to and from the operation. | Retract height + 5.08 mm | As on [Operations](../operations.md#heights) |
-| **Retract** | The height the tool rapids to between cuts. | Top of stock + 5.08 mm | As on [Operations](../operations.md#heights) |
-| **Feed (R plane)** | Where the cycles start feeding and where pecks retract to: the R plane. | Each hole's top + 2 mm (Bore: Top height + 2 mm) | **Each hole's top**, **Retract height**, **Top height**, **Top of stock**, **Top of part**, **WCS zero** |
-| **Top** | Bore only: the top of the holes. | Selected geometry (the highest of the selected holes) + 0 | **Selected geometry**, **Top of stock**, **Top of part**, **WCS zero** |
+| **Clearance** | Safe height to and from the operation. | Retract height + 5.08 mm | As on [Operations](../operations.md#heights) |
+| **Retract** | The height the tool goes up to between holes. | Top of stock + 5.08 mm | As on [Operations](../operations.md#heights) |
+| **Feed (R plane)** | Where the cycles start feeding and where pecks retract to: the R plane. | Top height + 2 mm | **Top height**, **Each hole's top**, **Retract height**, **Top of stock**, **Top of part**, **WCS zero** |
+| **Top** | The top of the holes. | Each hole's top + 0 (Bore: Selected geometry + 0) | **Each hole's top** (not for Bore), **Selected geometry** (the highest of the selected holes), **Top of stock**, **Top of part**, **WCS zero** |
 | **Bottom** | How deep the tool goes. | Each hole's bottom + 0 | **Each hole's top**, **Each hole's bottom**, **Bottom of part**, **Bottom of stock**, **Top of part**, **WCS zero** |
 
 **Each hole's top** and **Each hole's bottom** measure from every hole on its own, so holes at
@@ -61,6 +61,9 @@ top: such a hole starts at its own top.
 A Feed (R plane) above the Retract height is lowered to the Retract height, with a warning. The
 Retract height is above the stock, so a Bore still never rapids into a step it has not cut, only
 with less than 2 mm to spare.
+
+**Include hole segments**, off by default: the hole's top is the top of the highest radius on the
+same axis above it. The Top and Feed heights follow it; the bottom stays where it was.
 
 **Breakthrough** is extra depth past the bottom of through holes. It shows, and applies, only
 while the Bottom is measured from **Each hole's bottom**, at it or below it: a blind hole, or a
@@ -82,7 +85,7 @@ feed into the hole, feed per revolution × spindle speed. Change either.
 
 | Cycle | What the tool does |
 |---|---|
-| **Automatic** (default) | A tap taps, a reamer or boring bar bores (feed out), any other tool drills. A drill pecks with full retracts in a hole deeper than 3 × its diameter. With a **Dwell** set it drills with the dwell instead, and does not peck, however deep the hole. |
+| **Automatic** (default) | A tap taps, a reamer or boring bar bores (feed out), any other tool drills. A drill pecks with full retracts in a hole deeper than 3 × its diameter, from the hole's top with any segments included. With a **Dwell** set it drills with the dwell instead, and does not peck, however deep the hole. |
 | **Drill (rapid out)** | Feeds to the bottom, rapids out. |
 | **Drill with dwell (rapid out)** | Feeds to the bottom, pauses for the **Dwell**, rapids out. Spot faces and flat bottoms. |
 | **Chip break (partial retract)** | Pecks, backing off a little after each to break the chip. |
@@ -175,7 +178,7 @@ For a tool that circles the far edge instead, use
 | **Dwell** | 0 s | Pause at the top of the cut, for a clean spot face. |
 
 **Shift**, **Shift direction**, **Spindle orientation** and **Dwell** are on the **Cutting** tab,
-under the coolant; the rest are on the **Settings** tab. The Heights tab has the Clearance, Retract and **Feed (R plane)**; the depth comes from the hole
+under the coolant; the rest are on the **Settings** tab. The Heights tab has the Clearance, Retract, **Feed (R plane)** and Top; the depth comes from the hole
 and the parameters above. A hole that is not a through hole, or one the bar's head is not
 larger than, is skipped with a warning. OxCAM checks the bar's passage through each hole, shifted,
 and refuses the toolpath with the shift that would fit when it hits the wall.

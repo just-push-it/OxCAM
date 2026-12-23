@@ -1200,6 +1200,10 @@ std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Set
         throw userError(noHolesSelected(bosses));
     }
     std::vector<strategies::HoleTarget> targets;
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    const bool segmented =
+        !bosses && info && info->find(strategies::kIncludeHoleSegmentsKey) &&
+        strategies::ParamReader(*info, op.parameters).flag(strategies::kIncludeHoleSegmentsKey);
     const Project& project = doc.project();
     std::vector<Uuid> modelIds;
     for (const auto& ref : op.geometry) {
@@ -1216,6 +1220,8 @@ std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Set
         const Transform3 toWcs = modelToWcs(*entry, setup);
         // Tool axis (WCS +Z) expressed in model coordinates.
         const Vec3 axisInModel = toWcs.linear().transpose() * Vec3::UnitZ();
+        const std::vector<cad::RoundSegment> segments =
+            segmented ? cad::roundSegments(model, axisInModel) : std::vector<cad::RoundSegment>{};
         std::set<int> selectedFaces;
         for (const auto& ref : op.geometry) {
             // Faces only: an edge's index is no face's (#406).
@@ -1229,7 +1235,8 @@ std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Set
              selectedHolesAlongToolAxis(model, axisInModel, selectedFaces, bosses)) {
             const Vec3 entryWcs = toWcs * hole.entry;
             targets.push_back({entryWcs.head<2>(), entryWcs.z(), hole.depth,
-                               hole.bottom == cad::HoleBottom::Through, hole.diameter});
+                               hole.bottom == cad::HoleBottom::Through, hole.diameter,
+                               cad::segmentsAbove(segments, hole, axisInModel)});
         }
     }
     if (targets.empty()) {
@@ -5508,7 +5515,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
             std::vector<std::string> warnings;
             for (const strategies::HoleTarget& h :
                  selectedHoles(doc, frame, op, warnings, bosses)) {
-                out.holes.push_back({h.position, h.topZ, h.topZ - h.depth, h.diameter});
+                out.holes.push_back(
+                    {h.position, h.top(), h.topZ - h.depth, h.diameter, h.segments});
             }
         } catch (const Error&) {
         }
@@ -5568,6 +5576,7 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
 
     OperationHeightValues out;
     const OperationHeights h = effectiveHeights(op);
+    std::optional<double> highestHole; // the highest top of a hole operation's holes
     auto value = [&](const HeightSetting& s, bool top, const char* name) -> double {
         double base = 0.0;
         switch (s.from) {
@@ -5596,7 +5605,8 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
             base = out.retract;
             break;
         case HeightRef::TopHeight:
-            base = out.top.value_or(stock.top);
+            // Each hole's own: the highest of them (a lathe's spindle: the stock's top).
+            base = out.top.value_or(highestHole ? *highestHole + h.top.offset : stock.top);
             break;
         case HeightRef::Picked: {
             const ModelEntry* entry = s.shape ? project.findModel(s.shape->modelId) : nullptr;
@@ -5667,19 +5677,24 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
         }
     }
     if (usesHoleTop(op.type)) {
-        refUsable(h.top, {R::Geometry, R::StockTop, R::PartTop, R::Origin, R::Picked}, "top");
-        if (h.top.from != R::Geometry) {
+        refUsable(h.top, {R::HoleTop, R::Geometry, R::StockTop, R::PartTop, R::Origin, R::Picked},
+                  "top");
+        const bool perHole = h.top.from == R::HoleTop;
+        if (!perHole && h.top.from != R::Geometry) {
             out.top = value(h.top, true, "top");
-        } else if (!op.geometry.empty()) {
+        } else if (!op.geometry.empty() && (!perHole || h.retract.from == R::TopHeight)) {
             // The highest of the selected holes' tops (#473). Holes that cannot be found are
             // generation's to report.
             try {
+                const bool bosses =
+                    op.type == "threadmill" && strategies::threadMillParams(op.parameters).external;
                 std::vector<std::string> ignored;
-                for (const strategies::HoleTarget& hole : selectedHoles(doc, setup, op, ignored)) {
-                    out.top = std::max(out.top.value_or(hole.topZ), hole.topZ);
+                for (const strategies::HoleTarget& hole :
+                     selectedHoles(doc, setup, op, ignored, bosses)) {
+                    highestHole = std::max(highestHole.value_or(hole.top()), hole.top());
                 }
-                if (out.top) {
-                    *out.top += h.top.offset;
+                if (highestHole && !perHole) {
+                    out.top = *highestHole + h.top.offset;
                 }
             } catch (const Error&) {
             }
@@ -5709,13 +5724,12 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
                         out.clearance, out.retract));
         out.clearance = out.retract;
     }
-    // Measured from a Top height that has no single value (a lathe's spindle boring the hole
-    // on its axis, nothing selected): above that hole's own top.
+    // Measured from a Top height that has no single value (each hole's top, or a lathe's spindle
+    // boring the hole on its axis, nothing selected): above each hole's own top.
     if (h.feed.from == R::HoleTop) {
         out.holeFeed = h.feed.offset;
     } else if (h.feed.from == R::TopHeight && usesHoleTop(op.type) && !out.top) {
         out.holeFeed = h.top.offset + h.feed.offset; // the Top's offset counts too
-
     } else {
         out.feed = value(h.feed, true, "feed");
         if (*out.feed > out.retract) {

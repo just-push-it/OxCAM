@@ -1060,6 +1060,9 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             if ((def.key == "live_axes" || def.key == "live_c") && !liveTool) {
                 continue; // a mill's tool always turns, and it has its axes; a static tool none
             }
+            if (def.key == strategies::kIncludeHoleSegmentsKey && onLathe && !liveTool) {
+                continue; // the spindle drills on its axis: no hole is picked
+            }
             // A breakthrough goes past through holes' bottoms only while the Bottom height is
             // measured from them (document::applyHoleBottom).
             if (def.key == "breakthrough" && document::usesHoleBottom(op.type) &&

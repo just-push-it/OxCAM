@@ -716,3 +716,101 @@ TEST_CASE("a chamfer loop cut around a keep-out: one on its start, however small
         }
     }
 }
+
+TEST_CASE("every hole operation goes from hole to hole at the retract height",
+          "[strategies][drill][tap][bore][threadmill][holetravel]") {
+    // Three holes in pocket floors 10 mm below the part's top: their R planes are down in the
+    // pockets, below the ribs between them.
+    const std::vector<HoleTarget> holes{{{10, 10}, -10.0, 12.0, false, 8.5},
+                                        {{40, 10}, -10.0, 12.0, false, 8.5},
+                                        {{70, 10}, -10.0, 12.0, false, 8.5}};
+    const std::vector<double> atRetract(
+        2, Harness(tooling::makeDrill(1, 8.5, degToRad(118.0), 60.0, 100.0)).heights.retract);
+    SECTION("drilling, each cycle") {
+        using toolpath::CycleType;
+        Harness h(tooling::makeDrill(1, 8.5, degToRad(118.0), 60.0, 100.0));
+        for (const CycleType type : {CycleType::Drill, CycleType::Dwell, CycleType::Peck,
+                                     CycleType::ChipBreak, CycleType::Bore, CycleType::FineBore}) {
+            CAPTURE(toolpath::toString(type));
+            DrillParams p;
+            p.cycle = type;
+            p.peckDepth = 4.0;
+            p.shift = 0.5;
+            CHECK(heightsBetweenHoles(drill(holes, p, h.context()), holes) == atRetract);
+        }
+        // Pecks still go back to the R plane only, 2 mm above the hole.
+        DrillParams p;
+        p.cycle = CycleType::Peck;
+        p.peckDepth = 4.0;
+        const auto tp = drill({holes[0]}, p, h.context());
+        std::size_t atRPlane = 0;
+        for (const auto& m : toolpath::expandCycles(tp).moves) {
+            atRPlane += m.kind == MoveKind::Rapid && std::abs(m.end.z() + 8.0) < 1e-9 ? 1 : 0;
+        }
+        CHECK(atRPlane > 3);
+    }
+    SECTION("tapping") {
+        auto t = tooling::makeDefaultTool(tooling::ToolType::Tap, 1, 10.0);
+        t.mill.threadPitch = 1.5;
+        Harness h(t);
+        for (const bool peck : {false, true}) {
+            CAPTURE(peck);
+            TapParams p;
+            p.peck = peck;
+            p.peckDepth = 5.0;
+            CHECK(heightsBetweenHoles(tap(holes, p, h.context()), holes) == atRetract);
+        }
+    }
+    SECTION("reamer, boring bar and helical bore") {
+        for (const tooling::Tool& t :
+             {tooling::makeDefaultTool(tooling::ToolType::Reamer, 1, 8.5),
+              tooling::makeDefaultTool(tooling::ToolType::BoringBar, 1, 8.5),
+              tooling::makeFlatEndMill(1, 6, 20, 50)}) {
+            CAPTURE(tooling::toString(t.type));
+            Harness h(t);
+            CHECK(heightsBetweenHoles(bore(holes, BoreParams{}, h.context()), holes) == atRetract);
+        }
+    }
+    SECTION("thread milling, in one pass and in two") {
+        auto t = tooling::makeDefaultTool(tooling::ToolType::ThreadMill, 1, 6.0);
+        t.mill.threadPitch = 1.5;
+        Harness h(t);
+        for (const bool external : {false, true}) {
+            for (const int passes : {1, 2}) {
+                CAPTURE(external, passes);
+                ThreadMillParams p;
+                p.external = external;
+                p.pitch = 1.5;
+                p.radialPasses = passes;
+                const auto tp = threadMill(holes, p, h.context());
+                CHECK(heightsBetweenHoles(tp, holes) == atRetract);
+                // Between the passes of one hole the tool stays at its R plane.
+                CHECK(std::count_if(tp.moves.begin(), tp.moves.end(), [&](const auto& m) {
+                          return std::abs(m.end.z() - h.heights.retract) < 1e-9 &&
+                                 m.kind == MoveKind::Rapid;
+                      }) == 4); // up and over, twice
+            }
+        }
+    }
+    SECTION("at the R plane where that is higher, and between holes at different heights") {
+        Harness h(tooling::makeDrill(1, 8.5, degToRad(118.0), 60.0, 100.0));
+        h.heights = Heights{15.0, -4.0, 1.0};
+        CHECK(heightsBetweenHoles(drill(holes, DrillParams{}, h.context()), holes) ==
+              std::vector<double>(2, -4.0));
+        auto mixed = holes;
+        mixed[1].topZ = -5.0; // its R plane: Z-3
+        CHECK(heightsBetweenHoles(drill(mixed, DrillParams{}, h.context()), mixed) ==
+              std::vector<double>{-3.0, -3.0});
+    }
+    SECTION("a hole's segments raise its R plane, not its cut") {
+        Harness h(tooling::makeDrill(1, 8.5, degToRad(118.0), 60.0, 100.0));
+        auto deep = holes;
+        deep.resize(1);
+        const auto alone = drill(deep, DrillParams{}, h.context());
+        deep[0].segments = 6.0;
+        const auto tp = drill(deep, DrillParams{}, h.context());
+        REQUIRE(tp.cycles.size() == 1);
+        CHECK_THAT(tp.cycles[0].retractZ, WithinAbs(-2.0, 1e-9));
+        CHECK_THAT(tp.cycles[0].bottomZ, WithinAbs(alone.cycles.at(0).bottomZ, 1e-9));
+    }
+}

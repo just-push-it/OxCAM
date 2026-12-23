@@ -727,7 +727,7 @@ void WorkholdingSetupDialog::placeSoftBore(const std::function<void(document::So
     document::SoftBore b = s->workholding->softBore ? *s->workholding->softBore
                                                     : softDraft_.value_or(document::SoftBore{});
     apply(b);
-    // What the project file needs of a bore (project.v4.schema.json, soft_bore): a depth, a
+    // What the project file needs of a bore (project.v5.schema.json, soft_bore): a depth, a
     // clamping diameter and, when typed, a diameter, each more than 0.
     const bool complete =
         b.clampDiameter > 0.0 && b.depth > 0.0 && (!b.diameter || *b.diameter > 0.0);

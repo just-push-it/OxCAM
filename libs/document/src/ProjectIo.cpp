@@ -27,7 +27,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV4;
+extern const std::string_view projectSchemaV5;
 }
 
 namespace ocam::document {
@@ -1032,7 +1032,7 @@ Setup setupFrom(const Json& j) {
     }
     for (const Json& op : j.value("operations", Json::array())) {
         Operation read = operationFrom(op);
-        if (usesHoleTop(read.type) && read.heights.feed.isDefault()) {
+        if (read.type == "bore" && read.heights.feed.isDefault()) {
             // A Bore saved before it had a Top height (#473) and no Feed of its own: it keeps
             // feeding from above each hole's top, as it did when it was saved.
             read.heights.feed = {HeightRef::HoleTop, defaultHeights(read).feed.offset,
@@ -1230,6 +1230,42 @@ void migrateHoleDepths(Json& doc) {
             op.at("heights")["bottom"] = depth > 0.0
                                              ? Json{{"from", "hole_top"}, {"offset", -depth}}
                                              : Json{{"from", "hole_bottom"}, {"offset", 0.0}};
+        }
+    }
+}
+
+// Version 4 to 5: hole operations have a Top height (DL-0135), as only boring had. Each height of
+// the others keeps the value it had: the Top they stored and never used goes, for the default, each
+// hole's own, and a height from the Top height, which quietly meant the stock's top, says so.
+void migrateHoleTops(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object() || !op.contains("type") || !op.at("type").is_string() ||
+                !op.contains("heights") || !op.at("heights").is_object()) {
+                continue;
+            }
+            const std::string type = op.at("type").get<std::string>();
+            if (!isHoleOperation(type) || type == "bore") {
+                continue;
+            }
+            Json& heights = op.at("heights");
+            heights.erase("top");
+            if (op.contains("formulas") && op.at("formulas").is_object()) {
+                op.at("formulas").erase("heights.top");
+            }
+            for (const char* key : {"feed", "retract"}) {
+                if (heights.contains(key) && heights.at(key).is_object() &&
+                    heights.at(key).value("from", Json()) == Json("top")) {
+                    heights.at(key)["from"] = "stock_top";
+                }
+            }
         }
     }
 }
@@ -1565,6 +1601,9 @@ const FormatSpec& projectFormat() {
         // makes 0.4.0 refuse it as made by a newer OxCAM instead.
         s.migrations[3] = [](Json&) {
         };
+        s.migrations[4] = [](Json& doc) {
+            migrateHoleTops(doc);
+        };
         return s;
     }();
     return spec;
@@ -1572,12 +1611,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV4, "project.v4.schema.json"));
+        parseJson(embedded::projectSchemaV5, "project.v5.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV4, "project.v4.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV5, "project.v5.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));

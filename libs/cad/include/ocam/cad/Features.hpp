@@ -48,6 +48,22 @@ std::vector<Hole> findHoles(const Model& model, const Vec3& axis = Vec3::UnitZ()
 std::optional<Hole> partialHole(const Model& model, int face, const Vec3& axis = Vec3::UnitZ(),
                                 const Tolerance& tol = {1e-6, 1e-6});
 
+/// Round faces about one axis, seen from it (a hole's wall, a countersink, a slot's end).
+struct RoundSegment {
+    Vec3 center;    ///< On the axis, in the plane through the origin across it.
+    double top = 0; ///< The highest position along the axis [mm].
+};
+
+/// The faces turned towards an axis parallel to `axis` that they are round about: cylinders, cones
+/// and tori, however little of the way round they go. One per face.
+std::vector<RoundSegment> roundSegments(const Model& model, const Vec3& axis = Vec3::UnitZ(),
+                                        const Tolerance& tol = {1e-6, 1e-6});
+
+/// How far the highest of `segments` about the axis of `hole` is above its entry, along `axis`:
+/// 0 when none is.
+double segmentsAbove(const std::vector<RoundSegment>& segments, const Hole& hole,
+                     const Vec3& axis = Vec3::UnitZ(), const Tolerance& tol = {1e-6, 1e-6});
+
 /// A cylindrical boss or stud: a convex cylinder, the outside of which a tool can go around.
 struct Boss {
     Vec3 entry;             ///< Axis point at the free end [mm].

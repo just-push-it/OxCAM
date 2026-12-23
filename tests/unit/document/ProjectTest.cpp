@@ -759,7 +759,7 @@ TEST_CASE("invalid project documents are rejected", "[document][io]") {
 
     Json future = good;
     future["version"] = kProjectVersion + 1;
-    CHECK(future.at("version") == 5);
+    CHECK(future.at("version") == 6);
     CHECK(codeOf(future) == ErrorCode::Unsupported);
 
     // A build that reads up to version 3 (0.4.0) refuses a file of this one as newer, before
@@ -770,10 +770,11 @@ TEST_CASE("invalid project documents are rejected", "[document][io]") {
     Json saved = good;
     try {
         (void)v3.upgrade(saved, "project.json");
-        FAIL("a version 4 file was read as version 3");
+        FAIL("a file of this version was read as version 3");
     } catch (const Error& e) {
         CHECK(e.code() == ErrorCode::Unsupported);
-        CHECK_THAT(e.what(), ContainsSubstring("version 4 is newer than this build supports"));
+        CHECK_THAT(e.what(), ContainsSubstring(fmt::format(
+                                 "version {} is newer than this build supports", kProjectVersion)));
     }
 }
 
@@ -1695,7 +1696,7 @@ TEST_CASE("version 1 hole depths open as the operations' Bottom heights",
     CHECK(toJson(projectFromJson(saved, "saved")) == saved);
 }
 
-TEST_CASE("version 3 projects open unchanged as version 4", "[document][io][legacy][formula]") {
+TEST_CASE("version 3 projects open unchanged", "[document][io][legacy][formula]") {
     // Saved by main as version 3 after 0.4.0, with fields 0.4.0 does not know: project
     // variables (one a formula), a setup formula and an operation formula
     // (tests/fixtures/project-v3; never regenerate it).
@@ -1723,7 +1724,7 @@ TEST_CASE("version 3 projects open unchanged as version 4", "[document][io][lega
     // library's: version 7, whose presets have a link feed, 0 for one saved without (#331).
     Json saved = toJson(p);
     CHECK(saved.at("version") == kProjectVersion);
-    CHECK(kProjectVersion == 4);
+    CHECK(kProjectVersion == 5);
     saved["version"] = 3;
     Json& tools = saved.at("tools");
     CHECK(tools.at("version") == 7);
@@ -1734,6 +1735,10 @@ TEST_CASE("version 3 projects open unchanged as version 4", "[document][io][lega
             preset.erase("link_feed");
         }
     }
+    // Its drilling has a Top height now, each hole's; the one it stored was never used.
+    Json& heights = saved.at("setups").at(0).at("operations").at(0).at("heights");
+    CHECK_FALSE(heights.contains("top"));
+    heights["top"] = v3.at("setups").at(0).at("operations").at(0).at("heights").at("top");
     CHECK(saved == v3);
 }
 
