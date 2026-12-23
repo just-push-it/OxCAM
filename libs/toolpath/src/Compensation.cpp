@@ -221,7 +221,10 @@ Toolpath compensatedInPlan(const Toolpath& path, double radius) {
         bool roll = false;
         bool step = false;
         if (std::abs(turn) < kSmoothCorner) {
-            end = corner + (offA + offB) / (1.0 + dot);
+            // An arc's end stays on its offset circle: across to the next piece's start, unless
+            // they are one point but for rounding.
+            step = after && (piece.arc || after->arc) && (offB - offA).norm() > 1e-3;
+            end = step ? end : Vec2(corner + (offA + offB) / (1.0 + dot));
         } else if (side * cross > 0.0 && kPi - std::abs(turn) > kSmoothCorner) {
             // Inside corner: as far as both walls let it.
             const auto at = crossing(piece, corner + offA, *after, corner + offB, corner);

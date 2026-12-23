@@ -288,3 +288,40 @@ TEST_CASE("control compensation keeps fixture hits on their moves", "[toolpath][
     REQUIRE(c.fixtureHits.size() == 1);
     CHECK(near(c.moves.at(c.fixtureHits.front().firstMove).end, 45, 0));
 }
+
+TEST_CASE("control compensation keeps an arc's radius where it is not quite tangent",
+          "[toolpath][compensation]") {
+    // An arc hardly larger than the tool, which leaves the centre an arc of 1 um.
+    const double r = kR + 1e-3;
+    for (const double angle : {0.009, -0.009}) {
+        for (const bool arcFirst : {true, false}) {
+            INFO(angle << (arcFirst ? " into a line" : " out of a line"));
+            const Vec2 aslant(-std::cos(angle), -std::sin(angle));
+            Toolpath t = startAt(r, -20, Compensation::Left);
+            if (arcFirst) {
+                lines(t, {{r, -10}, {r, 0}});
+                arc(t, {0, r}, {0, 0}, false);
+                lines(t, {Vec2(0, r) + 10.0 * aslant});
+            } else {
+                const Vec2 along(-aslant.y(), -aslant.x());
+                const Vec2 start = Vec2(r, 0) - 10.0 * along;
+                lines(t, {start - Vec2(0, 5), start, {r, 0}});
+                arc(t, {0, r}, {0, 0}, false);
+                lines(t, {{-10, r}});
+            }
+            up(t);
+            const Toolpath c = compensatedByControl(t, kR);
+            Vec3 at = c.start;
+            int arcs = 0;
+            for (const Move& m : c.moves) {
+                if (m.isArc()) {
+                    ++arcs;
+                    CHECK((m.end - m.center).head<2>().norm() ==
+                          Approx((at - m.center).head<2>().norm()).margin(1e-6));
+                }
+                at = m.end;
+            }
+            CHECK(arcs > 0);
+        }
+    }
+}
