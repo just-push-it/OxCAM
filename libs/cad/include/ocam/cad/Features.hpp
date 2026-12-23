@@ -18,7 +18,7 @@ namespace ocam::cad {
 
 enum class HoleBottom {
     Through, ///< Open at both ends.
-    Flat,    ///< Closed by a planar face perpendicular to the axis.
+    Flat,    ///< A planar face perpendicular to the axis lies under it, or under part of it.
     Cone,    ///< Closed by a coaxial cone (drill point).
 };
 

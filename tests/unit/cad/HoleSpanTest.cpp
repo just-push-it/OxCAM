@@ -125,3 +125,43 @@ TEST_CASE("a picked corner is a blind hole to the floor around it", "[cad][featu
     REQUIRE(outside > 0);
     CHECK_FALSE(cad::partialHole(model, outside));
 }
+
+TEST_CASE("a floor under any part of a hole's bottom makes it blind", "[cad][features][holes]") {
+    using namespace hole_ends;
+    const cad::Model model = load("hole_ends.step");
+    const auto at = [&](double x) {
+        for (const cad::Hole& h : cad::findHoles(model)) {
+            if (std::abs(h.entry.x() - x) < 1e-6 && std::abs(h.diameter - kDiameter) < 1e-6) {
+                CHECK(h.direction.z() < -0.999); // entered from the top, all of them
+                return h;
+            }
+        }
+        FAIL("no hole at " << x);
+        return cad::Hole{};
+    };
+    // A slot's floor runs on past the end's circle; with a window in it, some of it is left.
+    CHECK(at(kSlotX0).bottom == cad::HoleBottom::Flat);
+    CHECK_THAT(at(kSlotX0).depth, WithinAbs(kHeight - kSlotFloor, 1e-6));
+    CHECK(at(kSlotX1).bottom == cad::HoleBottom::Flat);
+    CHECK(at(kHalfX).bottom == cad::HoleBottom::Flat);
+    CHECK_THAT(at(kHalfX).depth, WithinAbs(kHeight - kHalfFloor, 1e-6));
+    // Through, also into a slot in the underside, and past a step.
+    CHECK(at(kThroughX).bottom == cad::HoleBottom::Through);
+    CHECK(at(kUnderX).bottom == cad::HoleBottom::Through);
+    CHECK_THAT(at(kUnderX).depth, WithinAbs(kHeight - kUnderTop, 1e-6));
+    CHECK(at(kLedgeX).bottom == cad::HoleBottom::Through);
+    // Not flat across the axis: a drill's point closes the hole, a slope does not.
+    CHECK(at(kPointX).bottom == cad::HoleBottom::Cone);
+    CHECK(at(kSlopeX).bottom == cad::HoleBottom::Through);
+}
+
+TEST_CASE("a wider slot above a slot has a floor", "[cad][features][holes]") {
+    using namespace hole_segments;
+    const cad::Model model = load("hole_segments.step");
+    for (const cad::Hole& h : cad::findHoles(model)) {
+        CAPTURE(h.diameter, h.entry.x());
+        const bool blind =
+            std::abs(h.diameter - kWideWidth) < 1e-6 || std::abs(h.entry.x() - kBlindX) < 1e-6;
+        CHECK((h.bottom == cad::HoleBottom::Flat) == blind);
+    }
+}

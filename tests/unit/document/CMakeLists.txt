@@ -23,6 +23,7 @@ ocam_add_test(document
         FormulaScopesTest.cpp
         ProjectVariablesTest.cpp
         GenerateTest.cpp
+        HoleEndsTest.cpp
         HoleSegmentsTest.cpp
         HoleSelectionTest.cpp
         InputKeysTest.cpp

@@ -1135,7 +1135,10 @@ TEST_CASE("drilling: ordering, cycles and depths", "[strategies][drill]") {
                                   {{10, 0}, 0.0, 10.0, true},
                                   {{30, 0}, 0.0, 40.0, false},
                                   {{30, 30}, 5.0, 6.0, false}};
-    const auto tp = drill(holes, DrillParams{}, h.context());
+    DrillParams through;
+    through.depthMode = DepthMode::FullDiameter;
+    through.breakthrough = 1.0;
+    const auto tp = drill(holes, through, h.context());
     const double tip = 4.0 / std::tan(degToRad(59.0));
 
     std::vector<Vec2> visited;
@@ -1170,8 +1173,7 @@ TEST_CASE("drilling: ordering, cycles and depths", "[strategies][drill]") {
     }));
     checkGolden("drill_mixed", tp);
 
-    DrillParams tipMode;
-    tipMode.depthMode = DepthMode::Tip;
+    DrillParams tipMode; // the default depth: the tip at the hole's bottom
     tipMode.cycle = toolpath::CycleType::ChipBreak;
     const auto tp2 = drill({holes[0]}, tipMode, h.context());
     CHECK_THAT(tp2.cycles.at(0).bottomZ, WithinAbs(-10.0, 1e-9));

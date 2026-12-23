@@ -256,8 +256,8 @@ struct DrillParams {
     double retractClearance = 2.0; ///< R plane above each hole top [mm].
     /// An absolute R plane (the operation's feed height) instead; never below a hole's top.
     std::optional<double> rPlaneZ;
-    DepthMode depthMode = DepthMode::FullDiameter;
-    double breakthrough = 1.0; ///< Extra depth for through holes [mm].
+    DepthMode depthMode = DepthMode::Tip;
+    double breakthrough = 0.0; ///< Extra depth for through holes [mm].
 };
 
 toolpath::Toolpath drill(const std::vector<HoleTarget>& holes, const DrillParams& params,
@@ -406,7 +406,7 @@ struct BoreParams {
     double stockToLeave = 0.0; ///< Radial [mm].
     double retractClearance = 2.0;
     std::optional<double> rPlaneZ; ///< See DrillParams.
-    double breakthrough = 0.5;     ///< Extra depth for through holes [mm].
+    double breakthrough = 0.0;     ///< Extra depth for through holes [mm].
     CutDirection direction = CutDirection::Climb;
 };
 

@@ -21,6 +21,7 @@
 #include <ocam/machine/Model.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 
+#include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
@@ -614,6 +615,46 @@ TopoDS_Shape holeSegments() {
         BRepPrimAPI_MakeCone(sink, kSinkHole / 2, kSinkHole / 2 + kSinkDepth, kSinkDepth).Shape());
 }
 
+TopoDS_Shape holeEnds() {
+    using namespace hole_ends;
+    const double r = kDiameter / 2;
+    const double over = kHeight + kOvershoot;
+    TopoDS_Shape s = box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kHeight));
+    const auto hole = [&](double x, double diameter, double z) {
+        s = cut(s, zCylinder(x, kY, diameter, z, over));
+    };
+    const auto away = [&](const Vec3& a, const Vec3& b) {
+        s = cut(s, box(a, b));
+    };
+    hole(kSlotX0, kDiameter, kSlotFloor);
+    hole(kSlotX1, kDiameter, kSlotFloor);
+    away(Vec3(kSlotX0, kY - r, kSlotFloor), Vec3(kSlotX1, kY + r, over));
+    hole(kSlotX1, kWindow, -kOvershoot);
+    hole(kThroughX, kDiameter, -kOvershoot);
+    // Its bottom opens into a slot across the underside.
+    hole(kUnderX, kDiameter, -kOvershoot);
+    away(Vec3(kUnderX - 6, -kOvershoot, -kOvershoot),
+         Vec3(kUnderX + 6, kWidth + kOvershoot, kUnderTop));
+    // Its bottom at kHalfFloor: on the right a floor, on the left the underside cut up to there.
+    hole(kHalfX, kDiameter, kHalfFloor);
+    away(Vec3(kHalfX - 8, -kOvershoot, -kOvershoot), Vec3(kHalfX, kWidth + kOvershoot, kHalfFloor));
+    hole(kLedgeX, kDiameter, -kOvershoot);
+    away(Vec3(kLedgeX, -kOvershoot, kLedgeZ), Vec3(kLedgeX + 10, kWidth + kOvershoot, over));
+    // A cylinder cut off by a plane at 45 degrees.
+    gp_Trsf tilt;
+    tilt.SetRotation(gp_Ax1(gp_Pnt(kSlopeX, kY, 10), gp_Dir(0, 1, 0)), std::numbers::pi / 4);
+    const TopoDS_Shape above =
+        BRepBuilderAPI_Transform(
+            box(Vec3(kSlopeX - 30, kY - 30, 10), Vec3(kSlopeX + 30, kY + 30, 60)), tilt, true)
+            .Shape();
+    s = cut(s, BRepAlgoAPI_Common(zCylinder(kSlopeX, kY, kDiameter, 0, over), above).Shape());
+    // A drill's point.
+    hole(kPointX, kDiameter, kPointZ);
+    return cut(
+        s, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(kPointX, kY, kPointZ), gp_Dir(0, 0, -1)), r, 0.0, 2.4)
+               .Shape());
+}
+
 // Rounds the edges of `shape` parallel to Z.
 TopoDS_Shape roundVerticalEdges(const TopoDS_Shape& shape, double radius) {
     BRepFilletAPI_MakeFillet fillet(shape);
@@ -988,6 +1029,7 @@ int main(int argc, char** argv) {
         write(postsPocket(), "posts_pocket.step");
         write(slotPlate(), "slot_plate.step");
         write(holeSegments(), "hole_segments.step");
+        write(holeEnds(), "hole_ends.step");
         write(recessBoss(), "recess_boss.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");
