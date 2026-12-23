@@ -306,7 +306,7 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // half the tolerance, instead of from the outline: the same loops within the tolerance, and 3D
 // flat on a ragged flat no longer takes minutes (#491)
 // 76: rest machining after a 2D contour compensated in the control starts from the stock the
-// control leaves, not one with the wall cut away by the tool's radius (DL-0134)
+// control leaves, not one with the wall cut away by the tool's radius (#528, DL-0134)
 inline constexpr int kToolpathRevision = 76;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
