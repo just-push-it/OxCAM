@@ -27,7 +27,9 @@ The order, with a lead line:
 
 - **Vertical arcs** have In computer's sizes and default, half the tool's diameter. Beyond the lead
   line In control's offset is off, so there the arcs are checked with the tool's own centre area;
-  the lines and lead arcs are checked as before.
+  the lines and lead arcs are checked as before. With G41/G42 a vertical arc is checked every
+  `sqrt(8 r tol)`, so that a large one cannot pass over a thin island. In computer still checks it at
+  12 points, whatever its size (#545).
 - **Without a lead line** (Lead line length 0, or a lead left out because it would gouge) there is no
   straight move between a vertical arc and the cut, so the vertical arcs are left out, with a
   warning, and G40 goes with the retract as it did.
@@ -83,7 +85,8 @@ The order, with a lead line:
   stock.
 - **`StrategiesTest`**, also: a rib and a slot's far wall beside the lead-out line keep G40 on the retract,
   and the simulated tool clears them; In control's default and refused lead radius; a thin pin the
-  tool hits only on the way along the line.
+  tool hits only on the way along the line. A 60 mm vertical lead stays clear of a 0.2 mm pin anywhere
+  under it.
 - **`ProjectTest`:** a version 5 project's contours open with the leads they were cut with, In control's
   lead radius included.
 

@@ -1994,6 +1994,61 @@ TEST_CASE("contour: G40 stays on the retract where only the way between would go
     }
 }
 
+TEST_CASE("contour: a large vertical lead does not pass over a thin pin (DL-0142)",
+          "[strategies][contour][compensation][leads]") {
+    // Whole loops, and loops cut in stretches around a keep-out. Beyond the lead line the
+    // programmed point is the tool's centre, whatever the compensation.
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const geom2d::Polyline wall = rect(0, 0, 300, 300).outer;
+    ContourParams p;
+    p.side = ContourSide::Inside;
+    p.start = Vec2(150.0, 0.0);
+    p.leadLength = 6.0;
+    p.verticalLeadIn = 60.0;
+    p.verticalLeadOut = 60.0;
+    // The plan of each move of the vertical leads: seen from above, they are straight.
+    const auto verticals = [&](const geom2d::Regions& shape) {
+        std::vector<std::pair<Vec2, Vec2>> out;
+        const auto tp = contour(shape, 0.0, -70.0, p, h.context());
+        Vec3 at = tp.start;
+        for (const auto& m : tp.moves) {
+            if ((m.feedClass == FeedClass::LeadIn || m.feedClass == FeedClass::LeadOut) &&
+                std::abs(m.end.z() - at.z()) > 1e-9) {
+                out.emplace_back(at.head<2>(), m.end.head<2>());
+            }
+            at = m.end;
+        }
+        return out;
+    };
+    for (const auto mode :
+         {CompensationMode::Control, CompensationMode::Wear, CompensationMode::InverseWear}) {
+        p.compensation = mode;
+        for (const bool stretches : {false, true}) {
+            INFO(static_cast<int>(mode) << " " << stretches);
+            p.keepOut = {};
+            if (stretches) {
+                p.keepOut = {{[](double) {
+                    return geom2d::Regions{rect(200, -1, 204, 1)};
+                }}};
+            }
+            const auto open = verticals({{wall, {}}});
+            REQUIRE_FALSE(open.empty());
+            const Vec2 in = open.front().second; // where the first one meets its lead line
+            double nearest = 1e9;
+            for (double y = 8.0; y < 50.0; y += 0.5) {
+                const Vec2 pin = in + Vec2(1.5, y);
+                for (const auto& [a, b] :
+                     verticals({{wall, {geom2d::Polyline::circle(pin, 0.2)}}})) {
+                    for (int k = 0; k <= 200; ++k) {
+                        nearest = std::min(nearest, (a + (b - a) * (k / 200.0) - pin).norm());
+                    }
+                }
+            }
+            CHECK(nearest > 3.2 - 0.05);
+        }
+    }
+}
+
 TEST_CASE("contour: In control's Lead radius is the one that is used (DL-0142)",
           "[strategies][contour][compensation][leads][params]") {
     Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));

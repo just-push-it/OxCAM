@@ -398,9 +398,9 @@ struct RunLeads {
     }
 };
 
-/// How far apart a lead line without an arc is checked, so that nothing it crosses is missed: what
-/// the tool's centre keeps out of is nowhere sharper than the tool's radius `r`, so a stretch this
-/// long cuts at most `tol` into it.
+/// How far apart a lead line without an arc, and with G41/G42 a vertical arc, is checked, so that
+/// nothing it crosses is missed: what the tool's centre keeps out of is nowhere sharper than the
+/// tool's radius `r`, so a stretch this long cuts at most `tol` into it.
 double wholeLineStep(double r, double tol) {
     return std::sqrt(8.0 * r * tol);
 }
@@ -419,8 +419,8 @@ struct LeadsLost {
 /// reported lost only where `gouge` (when set, else `clear`) refuses it. `centreClear`, when set,
 /// is where the tool's centre may be before G41/G42 comes on and after it goes off: the vertical
 /// arcs keep to it, and the compensation goes off along the lead-out line only where the tool keeps
-/// to it on the way (else on the retract, without a vertical arc). A lead line without an arc is
-/// checked every `lineStep`.
+/// to it on the way (else on the retract, without a vertical arc). A lead line without an arc,
+/// and with G41/G42 a vertical arc, is checked every `lineStep`.
 LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const RunLeads& want,
                  const std::function<Vec2(const Vec2&)>& air, const detail::LeadClear& clear,
                  const detail::LeadClear& gouge, const detail::LeadClear& centreClear,
@@ -475,8 +475,10 @@ LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const
             v.vertical = rv;
             const std::vector<LeadPiece> pieces = lead ? leadInPieces(at, v) : leadOutPieces(at, v);
             const LeadPiece& arc = lead ? pieces.front() : pieces.back();
-            return leadFits(pieces, lead, above(ok, at.side), kOneStep) &&
-                   (!centreClear || leadFits({arc}, lead, centreClear, kOneStep));
+            const LeadClear okAbove = above(ok, at.side);
+            return leadFits(pieces, lead, okAbove, kOneStep) &&
+                   (!want.verticalNeedsLine || leadFits({arc}, lead, okAbove, lineStep)) &&
+                   (!centreClear || leadFits({arc}, lead, centreClear, lineStep));
         });
     };
     in.vertical = fitVertical(clear, true);
@@ -859,7 +861,8 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                         lead ? detail::leadInPieces(at, form) : detail::leadOutPieces(at, form);
                     const detail::LeadPiece& arc = lead ? pieces.front() : pieces.back();
                     return detail::leadFits(pieces, lead, clearAbove, kOneStep) &&
-                           (!centreClear || detail::leadFits({arc}, lead, centreClear, kOneStep));
+                           (!compensated || detail::leadFits({arc}, lead, clearAbove, lineStep)) &&
+                           (!centreClear || detail::leadFits({arc}, lead, centreClear, lineStep));
                 });
             };
             in.vertical = fitVertical(in, wantedIn, true);
