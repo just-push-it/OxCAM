@@ -180,7 +180,7 @@ export default class extends FanucMill {
     holes = plate.query("model.holes", setup="Op 1")["holes"]
     six = next(h["id"] for h in holes if abs(h["diameter"] - 6.0) < 1e-6)
     op = plate.edit("operation.add", setup="Op 1", type="drill", name="Drill 6",
-                    geometry={"same_size_as": six})
+                    geometry={"same_size_as": six}, parameters={"cycle": "peck"})
     check(len(op["geometry"]) == 6 and op["tool"]["name"] == "6 mm drill",
           "operation.add picks the holes of the size and the drill")
     # Coolant (DL-0116): the machine's options, and the operation's own.
