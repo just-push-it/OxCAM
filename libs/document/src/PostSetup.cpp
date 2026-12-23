@@ -517,17 +517,27 @@ Json postOptionsFor(const Project& project, const Setup& setup, const machine::M
             }
         }
     }
+    // The machine's and the setup's, without those for an option the post no longer has (an older
+    // version of it had one): the post would be refused for a value nobody can see to change.
+    const auto use = [&](const Json& values, std::string_view whose) {
+        for (const auto& [id, value] : values.items()) {
+            if (std::ranges::find(post.options(), id, &post::PostOption::id) !=
+                post.options().end()) {
+                program[id] = value;
+            } else if (problems) {
+                problems->push_back(fmt::format("{}: {}: the post has no option '{}': its value "
+                                                "is not used",
+                                                whose, post.name(), id));
+            }
+        }
+    };
     Setup plain = setup;
     plain.post.reset();
     if (machine.postOptions.is_object() && !machine.postOptions.empty() && postsWith(plain)) {
-        for (const auto& [id, value] : machine.postOptions.items()) {
-            program[id] = value;
-        }
+        use(machine.postOptions, machine.name);
     }
     if (options.contains("program") && options.at("program").is_object()) {
-        for (const auto& [id, value] : options.at("program").items()) {
-            program[id] = value;
-        }
+        use(options.at("program"), setup.name);
     }
     options["program"] = std::move(program);
     return options;

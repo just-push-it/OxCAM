@@ -520,6 +520,7 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
     std::vector<int> macroLines; // read past, said once at the end (#488)
     while (std::getline(stream, rawLine)) {
         ++lineNo;
+        result.rotary.resize(path.moves.size(), rotary); // the last block's moves
         std::string line = stripComments(rawLine);
         line.erase(std::remove(line.begin(), line.end(), '\r'), line.end());
         const auto first = line.find_first_not_of(" \t");
@@ -1007,6 +1008,7 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
         path.moves.push_back(m);
         pos = target;
     }
+    result.rotary.resize(path.moves.size(), rotary);
     if (!macroLines.empty()) {
         constexpr std::size_t kListed = 10;
         std::string lines;
@@ -1024,11 +1026,78 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
     return result;
 }
 
+namespace {
+
+/// X, Y, Z [mm] and A, B, C [rad]: where a machine's axes stand.
+using Axes = Eigen::Matrix<double, 6, 1>;
+
+Axes axesAt(const Vec3& position, const machine::IndexAngles& rotary) {
+    Axes axes;
+    axes << position, rotary.a, rotary.b, rotary.c;
+    return axes;
+}
+
+/// How many of a toolpath's rapids from `first` on are together the program's one straight move
+/// from `from` to `to` (DL-0139): each ends on its line in the machine's axes, further along it
+/// than the one before, and the last where it ends. 0 when they are not. The toolpath has the tool
+/// axis of each move: the rotary axes there are followed from one to the next.
+std::size_t rapidsOnLine(const std::vector<Move>& moves, std::size_t first,
+                         const machine::Machine& machine, const Axes& from, const Axes& to,
+                         double tol) {
+    constexpr double kAngleTolerance = 1e-4; // [rad] as tool axes are compared
+    Axes tolerance;
+    tolerance << tol, tol, tol, kAngleTolerance, kAngleTolerance, kAngleTolerance;
+    const Axes line = to - from;
+    Eigen::Index lead = 0;
+    if (line.cwiseAbs().cwiseQuotient(tolerance).maxCoeff(&lead) <= 1.0) {
+        return 0; // it goes nowhere
+    }
+    machine::IndexAngles rotary{from[3], from[4], from[5]};
+    double along = 0.0; // of the line's length
+    for (std::size_t k = first; k < moves.size() && moves[k].kind == MoveKind::Rapid; ++k) {
+        const std::vector<machine::IndexAngles> solutions =
+            machine::axisSolutions(machine, moves[k].axis, &rotary);
+        if (solutions.empty()) {
+            return 0;
+        }
+        const auto turn = [&](const machine::IndexAngles& a) {
+            return std::abs(a.a - rotary.a) + std::abs(a.b - rotary.b) + std::abs(a.c - rotary.c);
+        };
+        rotary = *std::ranges::min_element(solutions, {}, turn);
+        const Axes at = axesAt(moves[k].end, rotary);
+        if (((at - to).cwiseAbs().array() <= tolerance.array()).all()) {
+            return k - first + 1;
+        }
+        const double t = (at[lead] - from[lead]) / line[lead];
+        const double slack = tolerance[lead] / std::abs(line[lead]);
+        if (t < along - slack || t > 1.0 + slack ||
+            ((at - from - t * line).cwiseAbs().array() > tolerance.array()).any()) {
+            return 0;
+        }
+        along = std::max(along, t);
+    }
+    return 0;
+}
+
+} // namespace
+
 std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>& expected,
-                                           const toolpath::Toolpath& plottedIn, double tol,
+                                           const toolpath::Toolpath& plotted, double tol,
                                            double* maxDeviation, bool compareFeeds,
                                            double chordTolerance) {
-    const toolpath::Toolpath plotted = toolpath::expandCycles(plottedIn);
+    BackplotResult result;
+    result.path = plotted;
+    return compareBackplot(expected, result, nullptr, tol, maxDeviation, compareFeeds,
+                           chordTolerance);
+}
+
+std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>& expected,
+                                           const BackplotResult& plottedIn,
+                                           const machine::Machine* machine, double tol,
+                                           double* maxDeviation, bool compareFeeds,
+                                           double chordTolerance) {
+    std::vector<std::size_t> plottedFirstOf;
+    const toolpath::Toolpath plotted = toolpath::expandCycles(plottedIn.path, {}, &plottedFirstOf);
     double maxDev = 0.0;
     std::size_t pi = 0;
     Vec3 ppos = plotted.start;
@@ -1112,6 +1181,26 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
             if (em.kind == MoveKind::Dwell && em.function != toolpath::MachineFunction::None &&
                 em.dwell <= 0.0) {
                 continue;
+            }
+            // Several rapids the post wrote as one straight move of the machine's axes.
+            if (machine && multiAxis && em.kind == MoveKind::Rapid && pi > 0 &&
+                pi < plotted.moves.size() && plotted.moves[pi].kind != MoveKind::Dwell &&
+                ((plotted.moves[pi].end - em.end).norm() > tol ||
+                 !sameAxis(plotted.moves[pi].axis, em.axis))) {
+                const auto rotaryAt = [&](std::size_t move) {
+                    return plottedIn.rotary.at(toolpath::moveBeforeExpansion(plottedFirstOf, move));
+                };
+                const std::size_t joined =
+                    rapidsOnLine(e.moves, mi, *machine, axesAt(ppos, rotaryAt(pi - 1)),
+                                 axesAt(plotted.moves[pi].end, rotaryAt(pi)), tol);
+                if (joined > 0) {
+                    mi += joined - 1;
+                    maxDev = std::max(maxDev, (plotted.moves[pi].end - e.moves[mi].end).norm());
+                    advance();
+                    epos = e.moves[mi].end;
+                    eaxis = e.moves[mi].axis;
+                    continue;
+                }
             }
             // Moves near the tolerance may be kept on one side and not the other: rounded to the
             // program's resolution, a toolpath move just over it is just under it, or the other

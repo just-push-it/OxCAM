@@ -258,9 +258,6 @@ TEST_CASE("Haas-style post: simultaneous 4- and 5-axis without tool centre point
             ++blocks;
         }
         CHECK(blocks >= 120);
-        // Positioning moves of the toolpath take the time set: 1 s, F60.
-        CHECK_THAT(gcode, ContainsSubstring(" F60."));
-
         BackplotOptions bo = readingOf(haas);
         bo.machine = &m;
         const BackplotResult plotted = backplot(gcode, bo);
@@ -268,6 +265,182 @@ TEST_CASE("Haas-style post: simultaneous 4- and 5-axis without tool centre point
         double dev = 0.0;
         CHECK(compareBackplot({solved.path}, plotted.path, 2e-3, &dev).value_or("") == "");
         CHECK(dev < 2e-3);
+    }
+}
+
+namespace {
+
+/// `path` solved on `m` without tool centre point control and posted with the Haas-style post.
+struct HaasPosted {
+    toolpath::Toolpath path; ///< In the machine's axes.
+    std::string gcode;
+    std::vector<std::string> lines; ///< From the G93 on, to the brakes.
+};
+
+HaasPosted haasPosted(const machine::Machine& m, const toolpath::Toolpath& path,
+                      const Json& options = Json::object()) {
+    const PostScript& haas = builtinPost("haas-classic-mill");
+    machine::SolveOptions opt;
+    opt.tcp = false;
+    const machine::SolveResult solved = machine::solve(m, path, Transform3::Identity(), opt);
+    REQUIRE(solved.ok());
+    PostJob job{"wound", solved.path, "ball 6", 1, std::nullopt, "", solved.rotary};
+    NcProgram program = lower({job}, "wound", 1000, lowerOptionsFor(haas.manifest()));
+    program.machine = ncMachine(m);
+    CancelToken cancel;
+    HaasPosted posted{solved.path, haas.run(program, haas.optionValues(options), cancel).text, {}};
+    std::istringstream lines(posted.gcode.substr(posted.gcode.find("G93")));
+    for (std::string line; std::getline(lines, line) && line != "M10";) {
+        posted.lines.push_back(line);
+    }
+    return posted;
+}
+
+/// The program's F [1/min] on `line`.
+double feedOf(const std::string& line) {
+    return std::stod(line.substr(line.find('F') + 1));
+}
+
+/// How the program differs from the toolpath, "" when it does not.
+std::string difference(const HaasPosted& posted, const machine::Machine& m) {
+    BackplotOptions bo = readingOf(builtinPost("haas-classic-mill"));
+    bo.machine = &m;
+    const BackplotResult plotted = backplot(posted.gcode, bo);
+    return compareBackplot({posted.path}, plotted, &m, defaultVerifyTolerance(plotted))
+        .value_or("");
+}
+
+/// The wound groove, then back over the part to its start for the next pass: the lift ends 30
+/// from the axis, `pieces` rapids turn the part back one and a half turns, and it comes down.
+toolpath::Toolpath returningGroove(int pieces) {
+    toolpath::Toolpath tp = wrappedGroove();
+    for (int k = pieces - 1; k >= 0; --k) {
+        const double t = static_cast<double>(k) / pieces;
+        const double angle = 3.0 * kPi * t;
+        const Vec3 u(0, std::sin(angle), std::cos(angle));
+        tp.moves.push_back(move(toolpath::MoveKind::Rapid, Vec3(30.0 * t, 0, 0) + 30.0 * u, u, 0));
+    }
+    tp.moves.push_back(move(toolpath::MoveKind::Rapid, Vec3(0, 0, 25), Vec3::UnitZ(), 0));
+    return tp;
+}
+
+} // namespace
+
+TEST_CASE("Haas-style post: a return in many pieces on one line is one move",
+          "[post][multiaxis][haas]") {
+    const machine::Machine& m = machine::genericMill4A();
+    const HaasPosted posted = haasPosted(m, returningGroove(270));
+    INFO(posted.gcode);
+    // The lift, the way back and the way down, each on its own, in that order.
+    REQUIRE(posted.lines.size() > 3);
+    const auto last = posted.lines.end();
+    CHECK((last - 3)->starts_with("Z30. F"));
+    CHECK((last - 2)->starts_with("X0. A0. F"));
+    CHECK((last - 1)->starts_with("Z25. F"));
+    // The cut before them is as it was.
+    CHECK((last - 4)->starts_with("X30. A540. F"));
+    // F: the feed over the length of the tip's path, the lift's 12 mm...
+    CHECK_THAT(feedOf(*(last - 3)), Catch::Matchers::WithinAbs(12700.0 / 12.0, 1e-3));
+    CHECK(difference(posted, m) == "");
+
+    // The feed is the user's, in mm/min in an inch program too.
+    const HaasPosted slow =
+        haasPosted(m, returningGroove(270), {{"positioningFeed", 1200}, {"units", "inch"}});
+    CHECK_THAT(feedOf(*(slow.lines.end() - 3)), Catch::Matchers::WithinAbs(100.0, 1e-3));
+    // ... and of the way back a helix 30 mm long, one and a half turns at 30 mm.
+    const double helix = std::hypot(30.0, 3.0 * kPi * 30.0);
+    CHECK_THAT(feedOf(*(slow.lines.end() - 2)), Catch::Matchers::WithinRel(1200.0 / helix, 1e-3));
+    CHECK(difference(slow, m) == "");
+}
+
+TEST_CASE("verify: rapids joined into one move are on its line", "[post][multiaxis][haas]") {
+    const machine::Machine& m = machine::genericMill4A();
+    HaasPosted posted = haasPosted(m, returningGroove(270));
+    REQUIRE(difference(posted, m) == "");
+    auto& moves = posted.path.moves;
+    const std::size_t middle = moves.size() - 100;
+    REQUIRE(moves[middle].kind == toolpath::MoveKind::Rapid);
+    // One of them away from it: in a linear axis, then with the part turned otherwise.
+    const toolpath::Move was = moves[middle];
+    moves[middle].end.z() += 0.01;
+    CHECK(difference(posted, m) != "");
+    moves[middle] = was;
+    moves[middle].axis = moves[middle - 1].axis;
+    CHECK(difference(posted, m) != "");
+    moves[middle] = was;
+    // A cut is never one of them.
+    moves[middle].kind = toolpath::MoveKind::Linear;
+    moves[middle].feedRate = 10.0;
+    CHECK(difference(posted, m) != "");
+}
+
+TEST_CASE("verify: a joined move that cuts a corner is refused", "[post][multiaxis][haas]") {
+    const machine::Machine& m = machine::genericMill4A();
+    const HaasPosted posted = haasPosted(m, returningGroove(270));
+    REQUIRE(difference(posted, m) == "");
+    REQUIRE(posted.lines.size() > 3);
+    // The lift, the way back and the way down.
+    const std::string& up = *(posted.lines.end() - 3);
+    const std::string& back = *(posted.lines.end() - 2);
+    const std::string& down = *(posted.lines.end() - 1);
+    const std::string three = up + "\n" + back + "\n" + down + "\n";
+    const auto at = posted.gcode.find(three);
+    REQUIRE(at != std::string::npos);
+    // The same program with other moves in their place.
+    const auto with = [&](const std::string& moves) {
+        HaasPosted changed = posted;
+        changed.gcode.replace(at, three.size(), moves);
+        return difference(changed, m);
+    };
+    CHECK(with(three) == "");
+    CHECK(with("X0. A0. Z30. F100.\n" + down + "\n") != "");     // the lift and the way back
+    CHECK(with(up + "\nX0. A0. Z25. F100.\n") != "");            // the way back and the way down
+    CHECK(with("X0. A0. Z25. F100.\n") != "");                   // all three
+    CHECK(with(up + "\nX0. A360. F100.\n" + down + "\n") != ""); // a turn short
+}
+
+TEST_CASE("Haas-style post: positioning moves on a 5-axis trunnion", "[post][multiaxis][haas]") {
+    const machine::Machine& m = machine::genericMill5TableAC();
+    const auto at = [](double polar, double azimuth) {
+        return Vec3(std::sin(polar) * std::cos(azimuth), std::sin(polar) * std::sin(azimuth),
+                    std::cos(polar));
+    };
+    const double polar = degToRad(40.0);
+    toolpath::Toolpath tp;
+    tp.toolNumber = 5;
+    tp.spindleSpeed = 200.0;
+    tp.start = 60.0 * at(polar, 0);
+    tp.moves.push_back(move(toolpath::MoveKind::Linear, 50.0 * at(polar, 0), at(polar, 0), 5.0));
+    tp.moves.push_back(move(toolpath::MoveKind::Rapid, 60.0 * at(polar, 0), at(polar, 0), 0));
+
+    SECTION("a turn of the platter alone is one move, timed by the tip's circle") {
+        for (int k = 1; k <= 90; ++k) {
+            const Vec3 u = at(polar, degToRad(k));
+            tp.moves.push_back(move(toolpath::MoveKind::Rapid, 60.0 * u, u, 0));
+        }
+        const HaasPosted posted = haasPosted(m, tp, {{"positioningFeed", 1000}});
+        INFO(posted.gcode);
+        const std::string& turn = posted.lines.back();
+        CHECK(turn.starts_with("C"));
+        const double arc = 60.0 * std::sin(polar) * kPi / 2.0;
+        CHECK_THAT(feedOf(turn), Catch::Matchers::WithinRel(1000.0 / arc, 1e-3));
+        CHECK(difference(posted, m) == "");
+    }
+    SECTION("moves that are not on one line in the machine's axes stay as they are") {
+        // Straight over the part while the table tilts and turns.
+        const Vec3 from = 60.0 * at(polar, 0);
+        const Vec3 to = 60.0 * at(degToRad(70.0), degToRad(50.0));
+        for (int k = 1; k <= 20; ++k) {
+            const double t = k / 20.0;
+            const Vec3 p = (1.0 - t) * from + t * to;
+            tp.moves.push_back(move(toolpath::MoveKind::Rapid, p, p.normalized(), 0));
+        }
+        const HaasPosted posted = haasPosted(m, tp);
+        INFO(posted.gcode);
+        CHECK(std::ranges::count_if(posted.lines, [](const std::string& line) {
+                  return line.find('C') != std::string::npos;
+              }) == 20);
+        CHECK(difference(posted, m) == "");
     }
 }
 
