@@ -770,10 +770,11 @@ TEST_CASE("invalid project documents are rejected", "[document][io]") {
     Json saved = good;
     try {
         (void)v3.upgrade(saved, "project.json");
-        FAIL("a version 8 file was read as version 3");
+        FAIL("a file of this version was read as version 3");
     } catch (const Error& e) {
         CHECK(e.code() == ErrorCode::Unsupported);
-        CHECK_THAT(e.what(), ContainsSubstring("version 8 is newer than this build supports"));
+        CHECK_THAT(e.what(), ContainsSubstring(fmt::format(
+                                 "version {} is newer than this build supports", kProjectVersion)));
     }
 }
 
@@ -1734,6 +1735,10 @@ TEST_CASE("version 3 projects open unchanged", "[document][io][legacy][formula]"
             preset.erase("link_feed");
         }
     }
+    // Its drilling has a Top height now, each hole's; the one it stored was never used.
+    Json& heights = saved.at("setups").at(0).at("operations").at(0).at("heights");
+    CHECK_FALSE(heights.contains("top"));
+    heights["top"] = v3.at("setups").at(0).at("operations").at(0).at("heights").at("top");
     CHECK(saved == v3);
 }
 

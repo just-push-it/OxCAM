@@ -53,7 +53,9 @@ struct OperationHeightValues {
     std::optional<double> feed;
     /// Hole operations: the feed height (R plane) above each hole's top [mm].
     std::optional<double> holeFeed;
-    std::optional<double> top; ///< Unset where the operation type uses no top height.
+    /// Unset where the operation type uses no top height, or takes each hole's
+    /// (HeightRef::HoleTop).
+    std::optional<double> top;
     /// Unset where the operation type uses no bottom height, and for hole operations whose
     /// Bottom height is measured from each hole (holeBottomFrom).
     std::optional<double> bottom;
@@ -149,6 +151,7 @@ struct HeightsArea {
         double top = 0.0;      ///< Its top (where it opens).
         double bottom = 0.0;   ///< As deep as it goes.
         double diameter = 0.0; ///< 0: unknown.
+        double segments = 0.0; ///< How far `top` is above the picked hole's own top.
     };
     /// Hole operations: the holes (bosses for an outside thread mill) they machine.
     std::vector<Hole> holes;
@@ -309,10 +312,13 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // down to the axis, or out through the part (#531)
 // 76: rest machining after a 2D contour compensated in the control starts from the stock the
 // control leaves, not one with the wall cut away by the tool's radius (#528, DL-0136)
-// 77 and 78 are #539 and #541
-// 79: 3D parallel finishing ends its passes at vertical walls, where it cut down them and into
+// 77: every hole operation goes up to the retract height between two holes, where it stayed at the
+// R plane between holes at the same height and went through a rib between two pockets, and went up
+// to the clearance height between holes at different heights (#530)
+// 78 and 79 are #539 and #541
+// 80: 3D parallel finishing ends its passes at vertical walls, where it cut down them and into
 // them; not with a conical tool (#542)
-inline constexpr int kToolpathRevision = 79;
+inline constexpr int kToolpathRevision = 80;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

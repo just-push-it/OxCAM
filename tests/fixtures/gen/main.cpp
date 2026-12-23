@@ -592,6 +592,28 @@ TopoDS_Shape slotPlate() {
         s, zCylinder(kSlotHole[0], kSlotHole[1], kHoleDiameter, -kOvershoot, kFloor + kOvershoot));
 }
 
+TopoDS_Shape holeSegments() {
+    using namespace hole_segments;
+    const double over = kHeight + kOvershoot;
+    TopoDS_Shape s = box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kHeight));
+    const auto slot = [&](double x0, double y0, double x1, double y1, double width, double z) {
+        const double r = width / 2;
+        s = cut(s, zCylinder(x0, y0, width, z, over));
+        s = cut(s, zCylinder(x1, y1, width, z, over));
+        s = cut(s, x0 == x1 ? box(Vec3(x0 - r, y0, z), Vec3(x0 + r, y1, over))
+                            : box(Vec3(x0, y0 - r, z), Vec3(x1, y0 + r, over)));
+    };
+    slot(kSlotX0, kSlotY, kSlotX1, kSlotY, kSlotWidth, -kOvershoot);
+    slot(kSlotX0, kSlotY, kSlotX1, kSlotY, kWideWidth, kHeight - kWideDepth);
+    slot(kBlindX, kBlindY0, kBlindX, kBlindY1, kSlotWidth, kHeight - kBlindDepth);
+    s = cut(s, zCylinder(kPlainX, kPlainY, kPlainHole, -kOvershoot, over));
+    s = cut(s, zCylinder(kSinkX, kSinkY, kSinkHole, -kOvershoot, over));
+    const gp_Ax2 sink(gp_Pnt(kSinkX, kSinkY, kHeight - kSinkDepth), gp_Dir(0, 0, 1));
+    return cut(
+        s,
+        BRepPrimAPI_MakeCone(sink, kSinkHole / 2, kSinkHole / 2 + kSinkDepth, kSinkDepth).Shape());
+}
+
 // Rounds the edges of `shape` parallel to Z.
 TopoDS_Shape roundVerticalEdges(const TopoDS_Shape& shape, double radius) {
     BRepFilletAPI_MakeFillet fillet(shape);
@@ -965,6 +987,7 @@ int main(int argc, char** argv) {
         write(notchBlock(), "notch_block.step");
         write(postsPocket(), "posts_pocket.step");
         write(slotPlate(), "slot_plate.step");
+        write(holeSegments(), "hole_segments.step");
         write(recessBoss(), "recess_boss.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");

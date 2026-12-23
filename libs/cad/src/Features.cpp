@@ -334,6 +334,56 @@ std::optional<Hole> partialHole(const Model& model, int faceIndex, const Vec3& a
     return std::nullopt;
 }
 
+std::vector<RoundSegment> roundSegments(const Model& model, const Vec3& axisIn,
+                                        const Tolerance& tol) {
+    const Vec3 axis = axisIn.normalized();
+    const double cosTol = std::cos(tol.angular);
+    ShapeIndexMap faces;
+    TopExp::MapShapes(model.impl().shape, TopAbs_FACE, faces);
+    std::vector<RoundSegment> out;
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        const TopoDS_Face& face = TopoDS::Face(faces(i));
+        const BRepAdaptor_Surface surf(face, true);
+        gp_Ax1 about;
+        if (surf.GetType() == GeomAbs_Cylinder) {
+            about = surf.Cylinder().Axis();
+        } else if (surf.GetType() == GeomAbs_Cone) {
+            about = surf.Cone().Axis();
+        } else if (surf.GetType() == GeomAbs_Torus) {
+            about = surf.Torus().Axis();
+        } else {
+            continue;
+        }
+        const auto pn = midPointAndNormal(face, surf);
+        if (!pn || std::abs(toVec(about.Direction()).dot(axis)) < cosTol) {
+            continue;
+        }
+        const Vec3 loc = toVec(about.Location());
+        const Vec3 center = loc - loc.dot(axis) * axis;
+        const Vec3 radial = pn->first - pn->first.dot(axis) * axis - center;
+        if (pn->second.dot(radial) >= 0.0) {
+            continue; // an outside: a boss's, a turned part's
+        }
+        out.push_back({center, axialExtent(face, surf, center, axis).hi});
+    }
+    return out;
+}
+
+double segmentsAbove(const std::vector<RoundSegment>& segments, const Hole& hole,
+                     const Vec3& axisIn, const Tolerance& tol) {
+    const Vec3 axis = axisIn.normalized();
+    const double lin = std::max(tol.linear, 1e-5);
+    const double entry = hole.entry.dot(axis);
+    const Vec3 center = hole.entry - entry * axis;
+    double above = 0.0;
+    for (const RoundSegment& s : segments) {
+        if ((s.center - center).norm() <= lin && s.top - entry > above + lin) {
+            above = s.top - entry;
+        }
+    }
+    return above;
+}
+
 std::vector<Boss> findBosses(const Model& model, const Vec3& axisIn, const Tolerance& tol) {
     const Vec3 axis = axisIn.normalized();
     const double cosTol = std::cos(tol.angular);

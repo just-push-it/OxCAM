@@ -437,7 +437,11 @@ std::vector<StrategyInfo> buildStrategies() {
           when(verticalLeadOut(), "compensation", {"computer"}),
           choice("direction", "Direction", kDirections, "climb", kDirection),
           choice("compensation", "Compensation",
-                 {{"computer", "In computer"}, {"control", "In control (G41/G42)"}}, "computer",
+                 {{"computer", "In computer"},
+                  {"wear", "Wear"},
+                  {"inverse_wear", "Inverse wear"},
+                  {"control", "In control (G41/G42)"}},
+                 "computer",
                  "In computer: the program is the tool centre path. In control: the program "
                  "follows the wall with G41/G42, so wear can be adjusted on the machine"),
           flag("tabs", "Holding tabs", false,
@@ -1480,6 +1484,17 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
             on(ParamPlace::Heights,
                length(std::string(kEntryClearanceKey), "Entry gap", 1.0, 0.0, 1000.0, help)));
     }
+    for (const std::string_view id :
+         {"drill", "tap", "threadmill", "bore", "backbore", "backbore_interpolated"}) {
+        ParamDef segments =
+            on(ParamPlace::Heights, flag(kIncludeHoleSegmentsKey, "Include hole segments", false,
+                                         "The hole's top is the top of the highest "
+                                         "radius on the same axis above it"));
+        // Around a boss there is no hole.
+        find(id).params.push_back(id == "threadmill"
+                                      ? when(std::move(segments), "side", {"internal"})
+                                      : std::move(segments));
+    }
     // Collision detection on every milling operation (DL-0114); turning keeps clear of the chuck
     // as it always has.
     for (StrategyInfo& s : all) {
@@ -1923,8 +1938,11 @@ ContourParams contourParams(const Json& values, const tooling::Tool& /*tool*/,
     }
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
-    p.compensation = r.choice("compensation") == "control" ? CompensationMode::Control
-                                                           : CompensationMode::Computer;
+    const std::string compensation = r.choice("compensation");
+    p.compensation = compensation == "control"        ? CompensationMode::Control
+                     : compensation == "wear"         ? CompensationMode::Wear
+                     : compensation == "inverse_wear" ? CompensationMode::InverseWear
+                                                      : CompensationMode::Computer;
     p.tabs.enabled = r.flag("tabs");
     if (p.tabs.enabled) {
         if (r.choice("tab_placement") == "spacing") {

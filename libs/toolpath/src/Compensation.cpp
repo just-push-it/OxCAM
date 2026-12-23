@@ -277,9 +277,10 @@ Toolpath compensatedByControl(const Toolpath& path, double radius) {
     if (path.compensation == Compensation::None || path.isTurning() || path.moves.empty()) {
         return path;
     }
-    if (radius <= 0.0) {
+    if (radius <= 0.0 || path.wearOnly) {
         Toolpath out = path;
         out.compensation = Compensation::None;
+        out.wearOnly = false;
         return out;
     }
     // The compensated plane is the one across the tool (3+2 operations tilt it).

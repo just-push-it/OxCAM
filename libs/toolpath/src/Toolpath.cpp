@@ -897,6 +897,9 @@ Json toJson(const Toolpath& path, double resolution) {
              {"moves", std::move(moves)},
              {"cycles", std::move(cycles)},
              {"warnings", path.warnings}};
+    if (path.wearOnly) {
+        doc["wear_only"] = true;
+    }
     if (path.toolId) {
         doc["tool"] = path.toolId->toString();
     }
@@ -987,6 +990,7 @@ Toolpath toolpathFromJson(const Json& doc) {
         p.compensation = comp == "left"    ? Compensation::Left
                          : comp == "right" ? Compensation::Right
                                            : Compensation::None;
+        p.wearOnly = doc.value("wear_only", false);
         p.start = vec3From(doc.at("start"));
         for (const Json& j : doc.at("moves")) {
             Move m;

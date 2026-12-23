@@ -113,7 +113,8 @@ struct NcInstr {
     int workOffset = 1;
     toolpath::DrillCycle cycle;
     toolpath::Compensation side = toolpath::Compensation::None;
-    double dwell = 0.0; ///< [s]
+    bool wearOnly = false; ///< CompensationOn: the path is the tool centre, D its wear.
+    double dwell = 0.0;    ///< [s]
     std::string text;
     Vec3 rotary = Vec3::Zero(); ///< Index: A, B, C [rad]
     double pitch = 0.0;         ///< Linear: thread lead per revolution (G32) [mm]

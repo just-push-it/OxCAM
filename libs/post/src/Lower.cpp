@@ -618,6 +618,7 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
                 if (compensated && !compActive && movesXY) {
                     NcInstr on = instr(NcOp::CompensationOn);
                     on.side = path.compensation;
+                    on.wearOnly = path.wearOnly;
                     on.tool = path.toolNumber;
                     program.instrs.push_back(on);
                     compActive = true;

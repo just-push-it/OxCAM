@@ -237,7 +237,8 @@ struct ProbeCycle {
 };
 
 /// Cutter compensation requested from the control (G41/G42). With None the path is the tool
-/// centre; otherwise it is the nominal contour and the control offsets it by the tool radius.
+/// centre; otherwise it is the nominal contour and the control offsets it by the tool radius, or
+/// with Toolpath::wearOnly the tool centre again and the control offsets it by the wear.
 enum class Compensation { None, Left, Right };
 
 /// How a live tool on a lathe goes around what it cuts (DL-0066). None: it goes to holes, C
@@ -317,6 +318,7 @@ struct Toolpath {
         false; ///< Counter-clockwise (M04): a left-hand tap. The speed stays as it is.
     tooling::CoolantSet coolant = tooling::Coolant::Flood;
     Compensation compensation = Compensation::None;
+    bool wearOnly = false;     ///< Compensated: the path is the tool centre, D its wear (DL-0137).
     Vec3 start = Vec3::Zero(); ///< Tool position before the first move (at clearance height).
     std::vector<Move> moves;
     std::vector<DrillCycle> cycles;
@@ -345,6 +347,8 @@ struct Toolpath {
 
     bool isEmpty() const noexcept { return moves.empty(); }
     bool isTurning() const noexcept { return tipQuadrant != 0; }
+    /// Compensated along the wall: the tool centre is its radius off the path.
+    bool followsWall() const noexcept { return compensation != Compensation::None && !wearOnly; }
     /// A spindle probe's toolpath: it has probing cycles.
     bool isProbing() const noexcept { return !probes.empty(); }
     /// A fixture hit touches or cuts into the fixtures, workholding or (the holder or shank) the

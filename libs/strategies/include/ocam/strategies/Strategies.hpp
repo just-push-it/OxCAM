@@ -96,7 +96,13 @@ struct FinishLeads {
     std::optional<double> horizontalOut; ///< Arc turning off the end of a pass at its height.
     std::optional<double> verticalOut;   ///< Arc rising off it, before the retract.
 };
-enum class CompensationMode { Computer, Control };
+/// Who keeps the tool its radius off the wall (DL-0137).
+enum class CompensationMode {
+    Computer,    ///< The program is the tool's centre, without G41/G42.
+    Wear,        ///< The same, with G41/G42 on the tool's side: the offset page holds its wear.
+    InverseWear, ///< The same, on the other side: wear entered with the opposite sign.
+    Control,     ///< The program is the wall: the offset page holds the tool.
+};
 
 enum class TabShape {
     Square,  ///< Straight up at one end, across at the top, straight down at the other.
@@ -141,7 +147,7 @@ struct ContourParams {
     double leadLength = 0.0; ///< Straight approach before the lead arc [mm].
     /// Vertical arcs before the lead-in, down on to it from above, and after the lead-out, up
     /// off it (DL-0094) [mm], 0 = straight down or up; unset: kVerticalLeadShare D. None with
-    /// compensation in control, which must start on a straight move in the plane.
+    /// G41/G42, which must start on a straight move in the plane.
     std::optional<double> verticalLeadIn;
     std::optional<double> verticalLeadOut;
     CutDirection direction = CutDirection::Climb;
@@ -227,7 +233,17 @@ struct HoleTarget {
     double depth = 0.0;    ///< How deep the operation goes below topZ (the Bottom height).
     bool through = false;  ///< Breakthrough applies: a through hole, to its bottom.
     double diameter = 0.0; ///< Hole diameter (0 = unknown); used by boring and thread milling.
+    /// How far the round faces on the hole's axis go up above topZ (kIncludeHoleSegmentsKey) [mm]:
+    /// the cut below topZ is the same, but the tool comes to the hole from above them.
+    double segments = 0.0;
+
+    /// The hole's top with its segments: what its R plane is measured from.
+    double top() const { return topZ + segments; }
 };
+
+/// The parameter of every hole operation that counts the round faces on a hole's axis above it as
+/// part of it (HoleTarget::segments, DL-0135).
+inline constexpr const char* kIncludeHoleSegmentsKey = "include_hole_segments";
 
 enum class DepthMode { Tip, FullDiameter };
 

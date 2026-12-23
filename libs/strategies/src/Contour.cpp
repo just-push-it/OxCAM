@@ -322,6 +322,17 @@ std::optional<std::vector<Polyline>> runsAround(const Polyline& path, const geom
     return out;
 }
 
+/// The control's compensation on `tp` for a tool on the left of its travel, or on its right.
+void compensate(toolpath::Toolpath& tp, CompensationMode mode, bool toolOnLeft) {
+    using toolpath::Compensation;
+    if (mode == CompensationMode::Computer) {
+        return;
+    }
+    const bool left = toolOnLeft != (mode == CompensationMode::InverseWear);
+    tp.compensation = left ? Compensation::Left : Compensation::Right;
+    tp.wearOnly = mode != CompensationMode::Control;
+}
+
 /// The lead sizes a pass's runs are fitted from [mm].
 struct RunLeads {
     double radius = 0.0;    ///< Wanted horizontal arc.
@@ -480,6 +491,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
     const bool outside = p.side == ContourSide::Outside;
     const bool climb = p.direction == CutDirection::Climb;
     const bool inControl = p.compensation == CompensationMode::Control;
+    const bool compensated = p.compensation != CompensationMode::Computer;
     const double sign = outside ? 1.0 : -1.0;
 
     struct Loop {
@@ -510,12 +522,12 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
         }
     }
     const double leadRadius = p.leadRadius.value_or(kContourLeadShare * d);
-    // Vertical leads (DL-0094): none with compensation in control, which starts on a straight
-    // move in the plane.
+    // Vertical leads (DL-0094): none with G41/G42, which starts and ends on a straight move in
+    // the plane.
     const double verticalIn =
-        inControl ? 0.0 : std::max(0.0, p.verticalLeadIn.value_or(kVerticalLeadShare * d));
+        compensated ? 0.0 : std::max(0.0, p.verticalLeadIn.value_or(kVerticalLeadShare * d));
     const double verticalOut =
-        inControl ? 0.0 : std::max(0.0, p.verticalLeadOut.value_or(kVerticalLeadShare * d));
+        compensated ? 0.0 : std::max(0.0, p.verticalLeadOut.value_or(kVerticalLeadShare * d));
     bool warnTabsEverywhere = false;
     if (p.tabs.enabled) {
         // Holding tabs (DL-0080): placed along the final pass's loops, and at the same places on
@@ -624,10 +636,8 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
     const Vec2 startXY =
         loops.empty() ? shape.front().bounds().center() : loops.front().path.vertices().front().p;
     toolpath::Toolpath tp = beginToolpath(ctx, "contour2d", startXY);
-    if (inControl) {
-        // Material on the right of travel (climb) means the tool is to the left: G41.
-        tp.compensation = climb ? toolpath::Compensation::Left : toolpath::Compensation::Right;
-    }
+    // Material on the right of travel (climb) means the tool is to the left: G41.
+    compensate(tp, p.compensation, climb);
     if (loops.empty()) {
         tp.warnings.push_back("the tool does not fit along this contour");
         return tp;
@@ -781,6 +791,7 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
     }
     const double tol = ctx.chordTolerance;
     const bool inControl = p.compensation == CompensationMode::Control;
+    const bool compensated = p.compensation != CompensationMode::Computer;
     const bool forward = runsForward(open, p.direction);
     // The tool's side seen along its travel: where the air is, for the leads.
     const bool toolOnLeft = open.left == forward;
@@ -815,9 +826,7 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
     const Vec2 startXY =
         passes.empty() ? open.path.vertices().front().p : passes.front().path.vertices().front().p;
     toolpath::Toolpath tp = beginToolpath(ctx, "contour2d", startXY);
-    if (inControl) {
-        tp.compensation = toolOnLeft ? toolpath::Compensation::Left : toolpath::Compensation::Right;
-    }
+    compensate(tp, p.compensation, toolOnLeft);
     if (p.tabs.enabled) {
         tp.warnings.push_back("holding tabs are for closed outlines: none on an open contour");
     }
@@ -830,9 +839,9 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
     const double retract = std::max(ctx.heights.retract, topZ + ctx.heights.feedClearance);
     const double leadRadius = p.leadRadius.value_or(kContourLeadShare * d);
     const double verticalIn =
-        inControl ? 0.0 : std::max(0.0, p.verticalLeadIn.value_or(kVerticalLeadShare * d));
+        compensated ? 0.0 : std::max(0.0, p.verticalLeadIn.value_or(kVerticalLeadShare * d));
     const double verticalOut =
-        inControl ? 0.0 : std::max(0.0, p.verticalLeadOut.value_or(kVerticalLeadShare * d));
+        compensated ? 0.0 : std::max(0.0, p.verticalLeadOut.value_or(kVerticalLeadShare * d));
     // The air side across a direction of travel.
     const auto airSide = [&](const Vec2& t) {
         const Vec2 left(-t.y(), t.x());

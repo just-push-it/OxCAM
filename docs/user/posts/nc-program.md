@@ -98,7 +98,7 @@ Each instruction has `op`. Its handler is the camelCase form of that name.
 | `raw` | `text` | Version 10: the user's own G-code, one block per line, to write exactly as it is. Only a [G-code insert](#g-code-inserts) makes one. |
 | `cycle` | `x`, `y`, `z`, `cycle` | One hole of a canned cycle the post takes. |
 | `cycle_cancel` (`cycleCancel`) | | After a run of holes. |
-| `compensation_on` (`compensationOn`) | `side` (`"left"`/`"right"`), `tool` | Cutter compensation starts on the next linear move (which moves in XY). |
+| `compensation_on` (`compensationOn`) | `side` (`"left"`/`"right"`), `tool`; `wear_only: true` when the path is the tool's centre and the offset is only its wear | Cutter compensation starts on the next linear move (which moves in XY). |
 | `compensation_off` (`compensationOff`) | | It ends, before the next rapid. |
 | `index` | `axes`, `a`, `b`, `c` | Turn the rotary axes (3+2 index, or the start of a multi-axis toolpath). |
 | `home_z` (`homeZ`) | | Retract Z to the machine reference before the table turns without a tool change. |

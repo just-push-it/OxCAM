@@ -15,6 +15,17 @@ the GitHub release takes its notes from it, so every release needs its section b
   took 7 h 41 min takes 27 min. Vertical walls keep the material roughing left on them, for a contour or a
   steep and shallow operation. Conical tools cut as before. Opening a project from an earlier version
   names its parallel operations; they change when you regenerate them
+- **Hole operations go up to the Retract height between holes** (#530): Drilling, Tapping, Bore,
+  Thread milling and both kinds of back boring. Between holes at the same height the tool used to stay
+  2 mm above the holes, so holes in two pocket floors were joined by rapids through the rib between
+  them. Between holes at different heights it went up to the Clearance height; it now goes to Retract
+  there too. Saved projects do the same once their toolpaths are regenerated; their heights and depths
+  stay as saved
+- **Hole operations have a Top height, and Include hole segments** (#530), on the Heights tab. The
+  Feed (R plane) is measured from the Top height, which is each hole's top (Bore: the highest hole's,
+  as before). With Include hole segments on, a hole's top is the top of the highest radius on the same
+  axis above it, so a drill no longer rapids down into a counterbore that is not cut yet. Heights saved
+  by earlier versions keep their values
 - **Lathe roughing with Past back end above 0 no longer cuts through the part** (#531). It makes the
   passes it makes at 0, longer by the amount you set. Outside roughing carried on down to centre
   through a part with a bore, and inside roughing took passes down the outside of the part. Projects
@@ -38,6 +49,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   so a lead-in that would gouge on the machine still shows as a gouge. The toolpath and the G-code
   are the same. Rest machining after such a contour, and a later setup's stock, start from the
   correct stock, so their toolpaths can change
+
+### 2D contour
+
+- **Compensation has two more choices: Wear and Inverse wear** (#529). Both post the same tool
+  centre path as In computer with G41/G42 on it, so D on the control holds only the tool's wear and
+  you can bring a wall to size at the machine. Inverse wear swaps G41 and G42, for shops that enter
+  wear with the opposite sign. Like In control, they need a Lead line length and have no vertical
+  leads. In computer is still the default and existing projects keep their setting. Posting warns
+  when one tool number is used with two choices that need different offsets at the control
 
 ### Setup sheets
 
