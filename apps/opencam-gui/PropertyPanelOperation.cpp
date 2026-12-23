@@ -1083,6 +1083,12 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                     o.formulas.erase(key);
                 });
             };
+            // A default that follows another setting (In control's lead radius).
+            Json fromSettings;
+            if (!current && def.toolDefaultWith && selectedTool) {
+                fromSettings = def.valueFromTool(*selectedTool, op.parameters);
+                current = &fromSettings;
+            }
             // 3D roughing's Largest engagement and Load limit are one setting (#440): the width
             // is stored, and both show what is cut (the preset's radial depth while it is not
             // set). Typing either stores the width.

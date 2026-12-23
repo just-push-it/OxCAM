@@ -48,10 +48,23 @@ The order, with a lead line:
   Centroid posts put a pending G40 on the next block, so they did not change. MASSO's looked for the
   code after the line, and now takes it before it.
 - **Saved projects.** Format 9 sets both vertical radii to 0 on a contour saved with one of the three
-  choices, so it keeps its path. A radius it held was hidden and not used. G40 moves to the lead-out
-  line in saved projects too.
+  choices, so it gets no vertical arcs. A radius it held was hidden and not used. G40 moves to the
+  lead-out line in saved projects too, and Wear and Inverse wear with Lead radius 0 gain the line.
 
-In control still uses a lead arc of at least 1.1 times the tool's radius.
+- **G40 where the line has no room.** Along the lead-out line In control's tool goes from its radius
+  behind the line's start to the line's end. That sweep is checked with the tool's own centre area
+  every `sqrt(8 r tol)`. Where it would cut the part (an island, another wall), the line keeps the
+  compensation (`ofArc`), G40 goes with the retract as it did, and there is no vertical arc, with one
+  warning. A MASSO turns the compensation off along a line only, so its post refuses the contour.
+- **In control's Lead radius.** The tool follows the inside of the lead arc, so the arc has to be
+  larger than the tool's radius. The path always had at least 1.1 times it, whatever the field said.
+  That is now the default (`ParamDef::toolDefaultWith`, which sees the other parameters), and a smaller
+  one is refused. Before format 9, a smaller one opens as the radius that was cut; its formula `f`
+  becomes `max(f, 0.55 * #tool_diameter)`.
+- **One arc.** Wear's walls are fitted from an offset's chords and can be a hair off square
+  (0.0006 degrees), which left a vertical arc out of the XZ or YZ plane by 0.0001 mm and posted as
+  about 28 lines. With G41/G42 the arc runs along the axis where that moves it by at most a micron.
+  In computer keeps the lines.
 
 ## Sources
 
@@ -72,14 +85,17 @@ In control still uses a lead arc of at least 1.1 times the tool's radius.
 - **`ControlCompensationTest`:** the four mill posts have G41, G42 and G40 on an X/Y line in G17,
   with smoothing on and off; the three choices simulate without a gouge and leave In computer's
   stock.
-- **`ProjectTest`:** a version 5 project's contours open with the leads they were cut with.
+- **`StrategiesTest`**, also: a rib and a slot's far wall beside the lead-out line keep G40 on the retract,
+  and the simulated tool clears them; In control's default and refused lead radius; one vertical arc.
+- **`ProjectTest`:** a version 5 project's contours open with the leads they were cut with, In control's
+  lead radius and its formula included.
 
 ## Known limitations
 
 - **Lead lines beyond an arc** are still checked at four points, as in the computer: a long one can cross
   a narrow island between them.
-- **In control beside another wall.** The lead line is checked as the wall's program, without the
-  tool's radius beside it. On the way in the tool's centre starts on the programmed point, and on the
-  way out it now ends there, so within a radius of that point the tool can reach an island or an
-  opposite wall. The way in did so before; the way out was a radius to the side, towards the cut's
-  end. The simulation shows the gouge; generation gives no warning.
+- **In control's way in beside another wall.** The lead line in is checked as the wall's program, without
+  the tool's radius beside it. The tool's centre starts on the programmed point, so within a radius of
+  it the tool can cut an island or an opposite wall. So can a way out that keeps the compensation, in a
+  narrow slot. Both are as before; the simulation shows the gouge.
+- **Formulas that read `#lead_radius`** of an In control contour that has none set get the new default.

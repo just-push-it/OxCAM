@@ -45,6 +45,11 @@ struct LeadShape {
     /// the tool goes straight down, on to it (lead-in); off it to where the tool goes straight
     /// up (lead-out).
     double vertical = 0.0;
+    /// The vertical arc runs exactly along X or Y where it is within a micron of it, so that it is
+    /// output as one arc in the XZ or YZ plane (a cut fitted from chords is a hair off square).
+    bool squareVertical = false;
+    /// Lead-out: In control's compensation stays on along the line (DL-0142).
+    bool keepsCompensation = false;
 };
 
 /// A piece of a lead: a line, or an arc of `sweep` [rad] about `axis` (right-handed) through

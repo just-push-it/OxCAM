@@ -47,6 +47,22 @@ void saveFixture(document::Document& doc, const std::filesystem::path& file) {
             }
         }
     });
+    // Drills and bores that do not say how deep: through the hole, as these parts are made.
+    ::ocam::test::edit(doc).modify("Hole depths", [](document::Project& p) {
+        for (document::Setup& s : p.setups) {
+            for (document::Operation& op : s.operations) {
+                if (op.type != "drill" && op.type != "bore") {
+                    continue;
+                }
+                if (!op.parameters.contains("breakthrough")) {
+                    op.parameters["breakthrough"] = op.type == "drill" ? 1.0 : 0.5;
+                }
+                if (op.type == "drill" && !op.parameters.contains("depth_mode")) {
+                    op.parameters["depth_mode"] = "full_diameter";
+                }
+            }
+        }
+    });
     // Turning at a constant rpm: the Spindle speed earlier versions turned at (the cutting
     // speed on the stock's diameter), so the fixtures cut as they did.
     CancelToken cancel;

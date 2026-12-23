@@ -1270,6 +1270,46 @@ void migrateHoleTops(Json& doc) {
     }
 }
 
+// Version 5 to 6: a drilling operation went to the drill's full diameter and 1 mm past through
+// holes, and a bore 0.5 mm, unless it said otherwise (DL-0140). One that did not say so now does.
+void migrateHoleBreakthrough(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object()) {
+                continue;
+            }
+            const bool drill = op.value("type", Json()) == Json("drill");
+            if (!drill && op.value("type", Json()) != Json("bore")) {
+                continue;
+            }
+            Json& parameters = op["parameters"];
+            if (parameters.is_null()) {
+                parameters = Json::object();
+            }
+            if (!parameters.is_object()) {
+                continue; // refused by the schema
+            }
+            // A null is not set either (strategies::ParamReader::isSet).
+            const auto was = [&parameters](const char* key, const Json& value) {
+                if (parameters.value(key, Json()).is_null()) {
+                    parameters[key] = value;
+                }
+            };
+            was("breakthrough", drill ? 1.0 : 0.5);
+            if (drill) {
+                was("depth_mode", "full_diameter");
+            }
+        }
+    }
+}
+
 // Version 8 to 9: a 2D contour compensated at the control has vertical lead arcs too (DL-0142). It
 // had none, whatever its hidden fields held, and keeps none: its radii become 0.
 void migrateCompensatedLeads(Json& doc) {
@@ -1355,6 +1395,32 @@ void adoptToolLengths(Project& p) {
             convert("peck_ratio", "peck_depth", diameter);
             convert("pitch_ratio", "plunge_spacing", diameter);
             convert("step_ratio", "plunge_step", width);
+        }
+    }
+}
+
+// Before version 9, a 2D contour with In control led in and out on an arc of at least
+// kControlLeadShare of the tool's diameter, whatever its Lead radius said, and a smaller one is
+// refused now (DL-0142): it becomes the one that was cut. A formula keeps to it with any tool.
+void adoptControlLeadRadius(Project& p) {
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+            if (op.type != "contour2d" || !tool || !op.parameters.is_object() ||
+                op.parameters.value("compensation", Json()) != Json("control")) {
+                continue;
+            }
+            const auto radius = op.parameters.find("lead_radius");
+            const double least = strategies::kControlLeadShare * tool->mill.diameter;
+            if (radius == op.parameters.end() || !radius->is_number() ||
+                radius->get<double>() >= least) {
+                continue;
+            }
+            *radius = least;
+            if (const auto f = op.formulas.find("lead_radius"); f != op.formulas.end()) {
+                f->second = fmt::format("max({}, {:g} * #tool_diameter)", f->second,
+                                        strategies::kControlLeadShare);
+            }
         }
     }
 }
@@ -1635,8 +1701,11 @@ const FormatSpec& projectFormat() {
         s.migrations[4] = [](Json& doc) {
             migrateHoleTops(doc);
         };
-        // Versions 6 to 8 are other changes' for 0.6.0; until they are in, nothing to do.
-        for (const int version : {5, 6, 7}) {
+        s.migrations[5] = [](Json& doc) {
+            migrateHoleBreakthrough(doc);
+        };
+        // Versions 7 and 8 are other changes' for 0.6.0; until they are in, nothing to do.
+        for (const int version : {6, 7}) {
             s.migrations[version] = [](Json&) {
             };
         }
@@ -1923,6 +1992,9 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         beforeLinkFeed =
             version == tools.end() || (version->is_number() && version->get<double>() < 7.0);
     }
+    const bool beforeControlLeads = doc.is_object() && doc.contains("version") &&
+                                    doc.at("version").is_number() &&
+                                    doc.at("version").get<double>() < 9.0;
     projectFormat().upgrade(doc, sourceName);
     projectSchema().validate(doc, sourceName);
     try {
@@ -2025,6 +2097,9 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         adoptLoadLimits(p); // after the older roughing types become 3D roughing
         adoptExplicitFeeds(p, doc);
         adoptToolLengths(p);
+        if (beforeControlLeads) {
+            adoptControlLeadRadius(p);
+        }
         adoptOutlineSides(p);
         adoptBackBoreMethods(p);
         adoptLiveTool(p, notes);

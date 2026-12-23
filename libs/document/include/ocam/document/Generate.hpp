@@ -315,9 +315,12 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 77: every hole operation goes up to the retract height between two holes, where it stayed at the
 // R plane between holes at the same height and went through a rib between two pockets, and went up
 // to the clearance height between holes at different heights (#530)
+// 78: a slot's end over the slot's floor is a blind hole: no breakthrough goes into the floor
+// there. New drilling and boring operations stop at each hole's bottom, the drill by its point
+// (#539)
 // 81: a 2D contour compensated at the control has the vertical lead arcs and keeps its lead line
 // with Lead radius 0 (Wear, Inverse wear), and the control takes In control's offset off along the
-// lead-out line, which the next operations' stock shows (#538, DL-0142)
+// lead-out line where the tool has room, which the next operations' stock shows (#538, DL-0142)
 inline constexpr int kToolpathRevision = 81;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its

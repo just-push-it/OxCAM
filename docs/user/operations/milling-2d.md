@@ -94,7 +94,7 @@ of the part, Bottom to the selected faces or edges.
 | **Radial passes** | 1 | Side-by-side passes that step in to the final wall. |
 | **Pass spacing** | 0.5 | Shown with more than one pass. |
 | **Spring pass** | Off | Repeats the final pass at full depth, for what deflection left. |
-| **Lead radius** | 0.5 × D | Arcs on to and off the wall. 0: straight on. |
+| **Lead radius** | 0.5 × D | Arcs on to and off the wall. 0: straight on. With **In control**: 0.55 × D, and no smaller. |
 | **Lead line length** | 0 | Straight approach before the lead arc. |
 | **Vertical lead-in radius** | 0.5 × D | Arc in the vertical plane down on to the cut, or on to the lead line. |
 | **Vertical lead-out radius** | 0.5 × D | Arc that lifts the tool off the end of the cut, or of the lead line. |
@@ -153,10 +153,20 @@ With a Lead line length of 0 there is no straight line to turn the compensation 
   without a lead arc.
 
 With a **Lead radius** of 0, **Wear** and **Inverse wear** run the line square on to the wall and off
-it. **In control** uses a lead arc of at least 1.1 × the tool's radius.
+it. **In control** needs a lead arc larger than the tool's radius: the field starts at 1.1 × the radius,
+and a smaller value is refused with a message.
+
+With **In control** the offset comes off along the lead-out line, so the tool moves sideways by its radius
+there. Where that would cut an island or another wall, G40 stays on the retract, there is no vertical
+lead-out arc, and the operation warns "compensation goes off on the retract, with no vertical lead-out,
+where the lead-out line would gouge the part". The MASSO post refuses such a contour, because a MASSO
+needs a straight line to turn the compensation off along: use a shorter Lead line length or another
+start point.
 
 A contour saved with one of these three choices before OxCAM 0.6 opens with both vertical radii at 0,
-so its path stays the same.
+so it gets no vertical arcs. G40 moves to its lead-out line, and with **Wear** or **Inverse wear** and
+Lead radius 0 it gets the Lead line length you set once you regenerate the toolpath. A Lead radius
+that **In control** made larger without saying so opens as the one it used.
 
 One D holds one value. Contours that need different values in it, such as **Wear** and **In control**,
 need the tool under separate tool numbers. Posting warns when they share one, and still writes the
@@ -257,7 +267,7 @@ Drilling's boring cycles do ([Holes](holes.md)). Select the holes on the Geometr
 |---|---|---|
 | **Helix pitch** | 1 | End mills: depth per turn. |
 | **Stock to leave** | 0 | Left on the bore wall for a finish pass. |
-| **Breakthrough** | 0.5 | On the Heights tab. Extra depth past the bottom of through holes, while the Bottom is measured from each hole's bottom. |
+| **Breakthrough** | 0 | On the Heights tab. Extra depth past the bottom of through holes, while the Bottom is measured from each hole's bottom. |
 | **Direction** | Climb | Climb goes counter-clockwise in a hole. |
 
 The helix starts the **Entry gap** (1 mm, on the Heights tab) above each hole's top. A hole no

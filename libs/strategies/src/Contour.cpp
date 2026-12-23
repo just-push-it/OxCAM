@@ -11,6 +11,8 @@
 #include <ocam/geom2d/Clip.hpp>
 #include <ocam/geom2d/PathOps.hpp>
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -322,6 +324,41 @@ std::optional<std::vector<Polyline>> runsAround(const Polyline& path, const geom
     return out;
 }
 
+/// The lead arc of a contour with a tool of `diameter` [mm]: the user's, else the default. In
+/// control one that is too small is refused; one a rounding below, as the field shows it, is not.
+double contourLeadRadius(const ContourParams& p, double diameter) {
+    if (p.compensation != CompensationMode::Control) {
+        return p.leadRadius.value_or(kContourLeadShare * diameter);
+    }
+    const double least = kControlLeadShare * diameter;
+    const double radius = p.leadRadius.value_or(least);
+    if (radius < least - 2e-3) {
+        throw Error(
+            ErrorCode::InvalidArgument,
+            fmt::format("the Lead radius is {:g} mm, less than the {:g} mm In control needs "
+                        "with this tool: set it to {:g} mm or more",
+                        radius, least, least));
+    }
+    return radius;
+}
+
+/// Whether In control's offset can come off along the lead-out line of `s`: the tool's centre goes
+/// from its radius `r` behind the line's start to the line's end, and keeps `centreClear` all the
+/// way, checked every `step`.
+bool offsetComesOffClear(const detail::LeadEnd& e, const detail::LeadShape& s, double r,
+                         const detail::LeadClear& centreClear, double step) {
+    detail::LeadPiece sweep;
+    for (const detail::LeadPiece& piece : detail::leadOutPieces(e, {s.arc, s.line, 0.0})) {
+        sweep.from = piece.from - r * Vec3(e.tangent.x(), e.tangent.y(), 0.0);
+        sweep.to = piece.to;
+    }
+    return detail::leadFits({sweep}, false, centreClear, step);
+}
+
+const char* const kKeepsCompensation =
+    "compensation goes off on the retract, with no vertical lead-out, where the lead-out line "
+    "would gouge the part";
+
 /// The control's compensation on `tp` for a tool on the left of its travel, or on its right.
 void compensate(toolpath::Toolpath& tp, CompensationMode mode, bool toolOnLeft) {
     using toolpath::Compensation;
@@ -346,7 +383,8 @@ void warnVerticalNeedsLine(toolpath::Toolpath& tp, const ContourParams& p, doubl
 struct RunLeads {
     double radius = 0.0;    ///< Wanted horizontal arc.
     double minRadius = 0.0; ///< Smallest arc that may be used.
-    double line = 0.0;      ///< Straight approach beyond the arc.
+    double toolRadius = 0.0;
+    double line = 0.0; ///< Straight approach beyond the arc.
     double verticalIn = 0.0;
     double verticalOut = 0.0;
     /// With no arc wanted the line stays, square on to the cut: G41/G42 needs it (DL-0142).
@@ -373,6 +411,7 @@ double wholeLineStep(double r, double tol) {
 struct LeadsLost {
     bool lead = false;
     bool vertical = false;
+    bool offOnRetract = false; ///< The compensation stays on along the lead-out line.
 };
 
 /// Cuts an open run `path` of a pass at `z` as every open pass is cut: by rapid down over its
@@ -381,7 +420,9 @@ struct LeadsLost {
 /// (halving) where `clear` holds; `air` is the air side across a direction of travel. A lead is
 /// reported lost only where `gouge` (when set, else `clear`) refuses it. `centreClear`, when set,
 /// is where the tool's centre may be before G41/G42 comes on and after it goes off: the vertical
-/// arcs keep to it. A lead line without an arc is checked every `lineStep`.
+/// arcs keep to it, and the compensation goes off along the lead-out line only where the tool keeps
+/// to it on the way (else on the retract, without a vertical arc). A lead line without an arc is
+/// checked every `lineStep`.
 LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const RunLeads& want,
                  const std::function<Vec2(const Vec2&)>& air, const detail::LeadClear& clear,
                  const detail::LeadClear& gouge, const detail::LeadClear& centreClear,
@@ -413,7 +454,7 @@ LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const
     LeadsLost lost;
     lost.lead = alone ? !line && (!gouge || !lineFits(gouge))
                       : rl <= 0.0 && want.radius > 1e-6 && (!gouge || fitArc(gouge) <= 0.0);
-    LeadShape in{rl, line ? want.line : 0.0, 0.0};
+    LeadShape in{rl, line ? want.line : 0.0, 0.0, want.verticalNeedsLine};
     LeadShape out = in;
     // Straight on, the vertical arcs run along the path's own line: each point is tested a
     // little towards the air.
@@ -422,9 +463,13 @@ LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const
             return ok(Vec3(q.x() + 4.0 * tol * n.x(), q.y() + 4.0 * tol * n.y(), q.z()));
         });
     };
+    out.keepsCompensation =
+        centreClear && out.line > 0.0 &&
+        !offsetComesOffClear(atOut, out, want.toolRadius, centreClear, lineStep);
+    lost.offOnRetract = out.keepsCompensation;
     const bool arcs = !want.verticalNeedsLine || in.line > 0.0;
     const double wantedIn = arcs ? want.verticalIn : 0.0;
-    const double wantedOut = arcs ? want.verticalOut : 0.0;
+    const double wantedOut = arcs && !out.keepsCompensation ? want.verticalOut : 0.0;
     const auto fitVertical = [&](const LeadClear& ok, bool lead) {
         const LeadEnd& at = lead ? atIn : atOut;
         return fitLead(lead ? wantedIn : wantedOut, 1e-6, [&](double rv) {
@@ -560,7 +605,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                              inControl ? centreArea : Regions{}, !outside, false, pass, extra});
         }
     }
-    const double leadRadius = p.leadRadius.value_or(kContourLeadShare * d);
+    const double leadRadius = contourLeadRadius(p, d);
     // Vertical leads (DL-0094). G41/G42 starts and ends on a straight move in the plane: without a
     // lead line there is none between them and the cut, and they are left out (DL-0142).
     const bool noLine = compensated && p.leadLength <= 0.0;
@@ -577,7 +622,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
         // Straight on (no lead arc), the vertical leads run along the loop itself either side
         // of its start.
         const double seamMargin =
-            std::max(0.0, leadRadius) +
+            std::max(0.0, p.leadRadius.value_or(kContourLeadShare * d)) +
             (leadRadius > 1e-6 || compensated ? 0.0 : std::max(verticalIn, verticalOut)) + tol;
         for (std::size_t i = finalStart; i < loops.size(); ++i) {
             const LoopMeasure m = measure(loops[i].path);
@@ -688,6 +733,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
     const double retract = std::max(ctx.heights.retract, topZ + ctx.heights.feedClearance);
     bool warnedLead = false;
     bool warnedVertical = false;
+    bool warnedOffset = false;
     // The tabs stand on the contour's lowest level; the levels below their top go over them.
     const double floorZ = levels.back();
     const double tabTop = floorZ + p.tabs.height;
@@ -699,13 +745,10 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
         tp.warnings.push_back("the tabs reach the contour's top: nothing is cut where they are");
     }
 
-    const RunLeads runLeads{std::max(leadRadius, inControl ? 1.1 * r : 0.0),
-                            inControl ? 1.1 * r : 1e-6,
-                            p.leadLength,
-                            verticalIn,
-                            verticalOut,
-                            wearOnly,
-                            compensated};
+    // Compensated arcs need a radius larger than the tool radius on the control.
+    const double minLead = inControl ? std::min(kControlLeadShare * d, leadRadius) : 1e-6;
+    const RunLeads runLeads{leadRadius, minLead,     r,        p.leadLength,
+                            verticalIn, verticalOut, wearOnly, compensated};
     const double lineStep = wholeLineStep(r, tol);
     // The air side across a direction of travel: on the right for climb, on the left for
     // conventional (the material on the other).
@@ -758,6 +801,10 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                             "vertical lead-in/out removed where it would gouge the part");
                         warnedVertical = true;
                     }
+                    if (lost.offOnRetract && !warnedOffset) {
+                        tp.warnings.push_back(kKeepsCompensation);
+                        warnedOffset = true;
+                    }
                 }
                 continue;
             }
@@ -774,36 +821,39 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                 return anyContains(loop.centreArea, q.head<2>(), tol) == loop.allowedInside;
             };
             constexpr double kOneStep = std::numeric_limits<double>::infinity();
-            // Compensated arcs need a radius larger than the tool radius on the control.
-            const double minLead = inControl ? 1.1 * r : 1e-6;
-            const double wantedLead = std::max(leadRadius, inControl ? minLead : 0.0);
-            const double rl = detail::fitLead(wantedLead, minLead, [&](double rh) {
+            const double rl = detail::fitLead(leadRadius, minLead, [&](double rh) {
                 const detail::LeadShape h{rh, p.leadLength, 0.0};
                 return detail::leadFits(detail::leadInPieces(at, h), true, clear, kOneStep) &&
                        detail::leadFits(detail::leadOutPieces(at, h), false, clear, kOneStep);
             });
             // Without an arc, G41/G42 still needs the line: square on to the cut (DL-0142).
-            const bool alone = wearOnly && wantedLead <= 1e-6 && p.leadLength > 0.0;
+            const bool alone = wearOnly && leadRadius <= 1e-6 && p.leadLength > 0.0;
             const detail::LeadShape straight{0.0, p.leadLength, 0.0};
             const bool line = alone ? detail::leadFits(detail::leadInPieces(at, straight), true,
                                                        clear, lineStep) &&
                                           detail::leadFits(detail::leadOutPieces(at, straight),
                                                            false, clear, lineStep)
                                     : rl > 0.0;
-            if ((alone ? !line : rl <= 0.0 && wantedLead > 1e-6) && !warnedLead) {
+            if ((alone ? !line : rl <= 0.0 && leadRadius > 1e-6) && !warnedLead) {
                 tp.warnings.push_back("lead-in/out removed where it would gouge the part");
                 warnedLead = true;
             }
-            detail::LeadShape in{rl, line ? p.leadLength : 0.0, 0.0};
+            detail::LeadShape in{rl, line ? p.leadLength : 0.0, 0.0, compensated};
             detail::LeadShape out = in;
             // Straight on, the vertical arcs run along the path's own line, on the allowed
             // area's edge: each point is tested a little towards the air.
             const detail::LeadClear clearAbove = [&](const Vec3& q) {
                 return clear(Vec3(q.x() + 4.0 * tol * n.x(), q.y() + 4.0 * tol * n.y(), q.z()));
             };
+            out.keepsCompensation = centreClear && out.line > 0.0 &&
+                                    !offsetComesOffClear(at, out, r, centreClear, lineStep);
+            if (out.keepsCompensation && !warnedOffset) {
+                tp.warnings.push_back(kKeepsCompensation);
+                warnedOffset = true;
+            }
             const bool arcs = !compensated || in.line > 0.0;
             const double wantedIn = arcs ? verticalIn : 0.0;
-            const double wantedOut = arcs ? verticalOut : 0.0;
+            const double wantedOut = arcs && !out.keepsCompensation ? verticalOut : 0.0;
             const auto fitVertical = [&](detail::LeadShape form, double wanted, bool lead) {
                 return detail::fitLead(wanted, 1e-6, [&](double rv) {
                     form.vertical = rv;
@@ -818,7 +868,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
             out.vertical = fitVertical(out, wantedOut, false);
             // Lost with the line too, where that would gouge.
             if (((verticalIn > 1e-6 && in.vertical <= 0.0) ||
-                 (verticalOut > 1e-6 && out.vertical <= 0.0)) &&
+                 (verticalOut > 1e-6 && out.vertical <= 0.0 && !out.keepsCompensation)) &&
                 !warnedVertical) {
                 tp.warnings.push_back("vertical lead-in/out removed where it would gouge the part");
                 warnedVertical = true;
@@ -906,7 +956,7 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
 
     toolpath::PathBuilder b(tp);
     const double retract = std::max(ctx.heights.retract, topZ + ctx.heights.feedClearance);
-    const double leadRadius = p.leadRadius.value_or(kContourLeadShare * d);
+    const double leadRadius = contourLeadRadius(p, d);
     const bool noLine = compensated && p.leadLength <= 0.0; // as in contour()
     const double verticalIn =
         noLine ? 0.0 : std::max(0.0, p.verticalLeadIn.value_or(kVerticalLeadShare * d));
@@ -918,15 +968,14 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
         return toolOnLeft ? left : Vec2(-left);
     };
     const geom2d::ClipOptions clip{tol};
-    const RunLeads want{std::max(leadRadius, inControl ? 1.1 * r : 0.0),
-                        inControl ? 1.1 * r : 1e-6,
-                        p.leadLength,
-                        verticalIn,
-                        verticalOut,
-                        wearOnly,
-                        compensated};
+    // Compensated arcs need a radius larger than the tool radius on the control.
+    const RunLeads want{leadRadius, inControl ? std::min(kControlLeadShare * d, leadRadius) : 1e-6,
+                        r,          p.leadLength,
+                        verticalIn, verticalOut,
+                        wearOnly,   compensated};
     bool warnedLead = false;
     bool warnedVertical = false;
+    bool warnedOffset = false;
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
         const double z = levels[li];
@@ -974,6 +1023,10 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
                     tp.warnings.push_back(
                         "vertical lead-in/out removed where it would gouge the part");
                     warnedVertical = true;
+                }
+                if (lost.offOnRetract && !warnedOffset) {
+                    tp.warnings.push_back(kKeepsCompensation);
+                    warnedOffset = true;
                 }
             }
         }

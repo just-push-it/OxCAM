@@ -8,6 +8,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **A new Drilling operation stops at the hole's bottom** (#539): the drill's point ends there, in blind
+  and through holes. It used to go to the full diameter, and 1 mm further in a through hole. A new Bore
+  stops at the bottom too, where it went 0.5 mm past. Set **Breakthrough**, and **Depth** to Full
+  diameter, to go further. Projects saved by earlier versions keep their depths, with the old values now
+  shown in those fields. A script that adds one of these operations and sets neither gets the new depths
+- **The end of a slot that does not go through counts as a blind hole** (#539): Breakthrough no longer
+  goes into the slot's floor. This changes saved projects too, once their toolpaths are regenerated
 - **Hole operations go up to the Retract height between holes** (#530): Drilling, Tapping, Bore,
   Thread milling and both kinds of back boring. Between holes at the same height the tool used to stay
   2 mm above the holes, so holes in two pocket floors were joined by rapids through the rib between
@@ -33,6 +40,12 @@ the GitHub release takes its notes from it, so every release needs its section b
     - New contours come down and go up on the same vertical arcs as In computer, half the tool's
       diameter by default. Saved contours keep none: their Vertical lead-in and lead-out radius
       show 0
+    - With In control, G40 stays on the retract where taking the offset off along the lead-out line
+      would cut an island or another wall, with a warning. The MASSO post refuses such a contour:
+      it used to put G40 on that line all the same
+    - With In control, Lead radius shows the radius that is used: 0.55 × the tool's diameter by
+      default. It always was at least that, whatever the field said. A smaller value is refused,
+      and saved projects open with the radius they were cut with
     - With Lead radius 0, Wear and Inverse wear keep the Lead line length you set, saved projects
       too, once their toolpaths are regenerated. It was left out
     - Rest machining after an In control contour can change a little: the simulated tool now moves

@@ -19,6 +19,8 @@ public:
 
     void rapid(const Vec3& target);
     void feed(const Vec3& target, FeedClass feedClass, double feedRate);
+    /// The last move, a lead-out line, keeps the compensation on (Move::ofArc).
+    void keepCompensation();
     void arc(const Vec3& target, const Vec2& center, bool clockwise, FeedClass feedClass,
              double feedRate);
     void dwell(double seconds);

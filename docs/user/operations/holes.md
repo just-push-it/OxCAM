@@ -67,8 +67,9 @@ same axis above it. The Top and Feed heights follow it; the bottom stays where i
 
 **Breakthrough** is extra depth past the bottom of through holes. It shows, and applies, only
 while the Bottom is measured from **Each hole's bottom**, at it or below it: a blind hole, or a
-Bottom from another reference, goes to the Bottom height only. A Bottom above a hole's top is
-refused.
+Bottom from another reference, goes to the Bottom height only. A hole is blind when a flat floor lies
+at its bottom under any part of its circle, so the end of a slot that does not go through is blind.
+A Bottom above a hole's top is refused.
 
 A tap and a thread mill stop at a hole's bottom, with a warning, when the Bottom height is
 below it.
@@ -115,8 +116,8 @@ On the Heights tab:
 
 | Parameter | Default | What it does |
 |---|---|---|
-| **Depth** | Full diameter | Which point of the drill reaches the Bottom height. **Full diameter**: the full drill diameter, so the point goes deeper by its length. **Tip**: the point. |
-| **Breakthrough** | 1 | Extra depth past the bottom of through holes. |
+| **Depth** | Tip | Which point of the drill reaches the Bottom height. **Tip**: the point. **Full diameter**: the full drill diameter, so the point goes deeper by its length. |
+| **Breakthrough** | 0 | Extra depth past the bottom of through holes. |
 
 A hole deeper than the tool's flute length gives a warning, once for the operation. A tap
 without a thread pitch is refused: *tapping needs the tap's thread pitch*.
@@ -128,8 +129,8 @@ without a thread pitch is refused: *tapping needs the tap's thread pitch*.
     hole.
 
 For a 6.8 mm hole 25 mm deep in 6061 with a carbide drill: **Automatic** pecks it (25 > 3 ×
-6.8 = 20.4), **Depth** at Full diameter so the hole is 6.8 mm all the way down, 1 mm breakthrough if it
-goes through. In steel with a long drill, **Chip break** with a 3 mm peck and a 15 mm
+6.8 = 20.4). Set **Depth** to Full diameter so the hole is 6.8 mm all the way down, and a 1 mm
+**Breakthrough** if it goes through. In steel with a long drill, **Chip break** with a 3 mm peck and a 15 mm
 cumulative depth clears the chips every few pecks.
 
 Spot a hole with a 90° spot drill and **Depth** at **Tip**, Bottom at **Each hole's top** with a

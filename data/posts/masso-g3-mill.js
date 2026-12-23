@@ -443,7 +443,8 @@ export default class MassoMill extends FanucMill {
       error("MASSO's G32 threading is for lathes: a thread on the mill is posted as moves");
     }
     this.inPlane(i);
-    this.lastCompensated = "a cutting move";
+    this.lastCompensated = i.feed_class === "lead_out" ? "a line under compensation"
+                                                       : "a cutting move";
     super.linear(this.afterCompensation(i));
     this.rotaryFrom(i);
   }

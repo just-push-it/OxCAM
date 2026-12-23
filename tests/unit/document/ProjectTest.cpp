@@ -1679,10 +1679,12 @@ TEST_CASE("version 1 hole depths open as the operations' Bottom heights",
     // N below each hole's top; the Bottom height the panel had written (unused) is replaced.
     CHECK(bottomOf(0) == HeightSetting{HeightRef::HoleTop, -6.0, std::nullopt});
     CHECK(ops[0].heights.feed == HeightSetting{HeightRef::HoleTop, 3.0, std::nullopt});
-    CHECK(ops[0].parameters == Json{{"depth_mode", "tip"}});
+    // (With the depths a drilling operation had then, DL-0140.)
+    CHECK(ops[0].parameters == Json{{"depth_mode", "tip"}, {"breakthrough", 1.0}});
     // 0, or none: as deep as each hole goes.
     CHECK(bottomOf(1) == HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
-    CHECK(ops[1].parameters == Json::object());
+    CHECK(ops[1].parameters == Json{{"breakthrough", 1.0}, {"depth_mode", "full_diameter"}});
+    CHECK(ops[4].parameters == Json{{"helix_pitch", 0.8}, {"breakthrough", 0.5}});
     CHECK(bottomOf(2) == HeightSetting{HeightRef::HoleTop, -12.0, std::nullopt});
     CHECK(ops[2].parameters == Json{{"breakthrough", 0.5}});
     CHECK(bottomOf(3) == HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
@@ -1739,6 +1741,12 @@ TEST_CASE("version 3 projects open unchanged", "[document][io][legacy][formula]"
     Json& heights = saved.at("setups").at(0).at("operations").at(0).at("heights");
     CHECK_FALSE(heights.contains("top"));
     heights["top"] = v3.at("setups").at(0).at("operations").at(0).at("heights").at("top");
+    // And the depth it had without saying so (DL-0140).
+    Json& parameters = saved.at("setups").at(0).at("operations").at(0).at("parameters");
+    CHECK(parameters.at("breakthrough") == 1.0);
+    CHECK(parameters.at("depth_mode") == "full_diameter");
+    parameters.erase("breakthrough");
+    parameters.erase("depth_mode");
     CHECK(saved == v3);
 }
 
@@ -1884,4 +1892,47 @@ TEST_CASE("a version 5 project's compensated contours keep no vertical leads (DL
     CHECK_FALSE(of("In computer").parameters.contains("vertical_lead_in"));
     CHECK(of("In computer, set").parameters.at("vertical_lead_in") == 2.0);
     CHECK(of("In computer, set").parameters.at("vertical_lead_out") == 1.0);
+}
+
+TEST_CASE("a version 5 project's In control lead radius is the one that was cut (DL-0142)",
+          "[document][io][legacy][compensation]") {
+    const auto file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v5/compensated_leads.json";
+    const Json v5 = parseJson(readFileBytes(file), "compensated_leads.json");
+    const auto opened = [&](Json doc, const char* mode, const Json& radius,
+                            const std::string& formula = {}) {
+        for (Json& op : doc.at("setups").at(0).at("operations")) {
+            if (op.at("name") == "In control") {
+                op.at("parameters")["compensation"] = mode;
+                op.at("parameters")["lead_radius"] = radius;
+                if (!formula.empty()) {
+                    op["formulas"] = Json{{"lead_radius", formula}};
+                }
+            }
+        }
+        const Project p = projectFromJson(doc, "compensated_leads.json");
+        for (const Operation& op : p.setups.front().operations) {
+            if (op.name == "In control") {
+                return std::pair(op, p.tools.findTool(*op.toolId)->mill.diameter);
+            }
+        }
+        FAIL("no operation");
+        return std::pair(Operation{}, 0.0);
+    };
+    const auto radius = [](const auto& o) {
+        return o.first.parameters.at("lead_radius").template get<double>() / o.second;
+    };
+    const auto small = opened(v5, "control", 0.5);
+    CHECK_THAT(radius(small), Catch::Matchers::WithinAbs(0.55, 1e-12));
+    CHECK_THAT(radius(opened(v5, "control", 0.0)), Catch::Matchers::WithinAbs(0.55, 1e-12));
+    CHECK(opened(v5, "control", 50.0).first.parameters.at("lead_radius") == 50.0);
+    CHECK(opened(v5, "wear", 0.5).first.parameters.at("lead_radius") == 0.5);
+    CHECK(opened(v5, "computer", 0.5).first.parameters.at("lead_radius") == 0.5);
+    // A formula goes on, with the least of any tool.
+    const auto formula = opened(v5, "control", 0.5, "1 / 2");
+    CHECK_THAT(radius(formula), Catch::Matchers::WithinAbs(0.55, 1e-12));
+    CHECK(formula.first.formulas.at("lead_radius") == "max(1 / 2, 0.55 * #tool_diameter)");
+    // What this version saves stays as typed: generation refuses it.
+    Json saved = toJson(projectFromJson(v5, "compensated_leads.json"));
+    CHECK(opened(saved, "control", 0.5).first.parameters.at("lead_radius") == 0.5);
 }

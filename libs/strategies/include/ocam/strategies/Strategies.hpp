@@ -76,7 +76,10 @@ inline constexpr double kMinHelixRadiusShare = 0.3; ///< 3D roughing's smallest 
 /// 3D roughing's largest smallest path radius, of r (#332): above it a trace cannot spiral out of
 /// the helix into a closed area.
 inline constexpr double kMaxPathRadiusShare = 0.5;
-inline constexpr double kContourLeadShare = 0.5;  ///< Contour lead arc radius, of D.
+inline constexpr double kContourLeadShare = 0.5; ///< Contour lead arc radius, of D.
+/// In control: the default and smallest contour lead arc radius, of D. The tool follows its inside,
+/// so it is larger than the tool's radius.
+inline constexpr double kControlLeadShare = 0.55;
 inline constexpr double kChamferLeadShare = 0.25; ///< Chamfer lead arc radius, of D.
 inline constexpr double kThreadLeadShare = 0.5;   ///< External thread milling lead arc, of D.
 inline constexpr double kPeckShare = 1.0;         ///< Peck depth, of D.
@@ -142,7 +145,8 @@ struct ContourParams {
     bool springPass = false;
     /// Start each loop at its point nearest to this (WCS XY) instead of the automatic one.
     std::optional<Vec2> start;
-    /// Lead-in/out arc radius [mm], 0 = straight on; unset: kContourLeadShare D.
+    /// Lead-in/out arc radius [mm], 0 = straight on; unset: kContourLeadShare D. In control:
+    /// at least kControlLeadShare D, which is also what unset gives; smaller is refused.
     std::optional<double> leadRadius;
     double leadLength = 0.0; ///< Straight approach before the lead arc [mm].
     /// Vertical arcs before the lead-in, down on to it from above, and after the lead-out, up
@@ -262,8 +266,8 @@ struct DrillParams {
     double retractClearance = 2.0; ///< R plane above each hole top [mm].
     /// An absolute R plane (the operation's feed height) instead; never below a hole's top.
     std::optional<double> rPlaneZ;
-    DepthMode depthMode = DepthMode::FullDiameter;
-    double breakthrough = 1.0; ///< Extra depth for through holes [mm].
+    DepthMode depthMode = DepthMode::Tip;
+    double breakthrough = 0.0; ///< Extra depth for through holes [mm].
 };
 
 toolpath::Toolpath drill(const std::vector<HoleTarget>& holes, const DrillParams& params,
@@ -412,7 +416,7 @@ struct BoreParams {
     double stockToLeave = 0.0; ///< Radial [mm].
     double retractClearance = 2.0;
     std::optional<double> rPlaneZ; ///< See DrillParams.
-    double breakthrough = 0.5;     ///< Extra depth for through holes [mm].
+    double breakthrough = 0.0;     ///< Extra depth for through holes [mm].
     CutDirection direction = CutDirection::Climb;
 };
 
