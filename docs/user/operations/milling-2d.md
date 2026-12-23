@@ -94,7 +94,7 @@ of the part, Bottom to the selected faces or edges.
 | **Radial passes** | 1 | Side-by-side passes that step in to the final wall. |
 | **Pass spacing** | 0.5 | Shown with more than one pass. |
 | **Spring pass** | Off | Repeats the final pass at full depth, for what deflection left. |
-| **Lead radius** | 0.5 × D | Arcs on to and off the wall. 0: straight on. With **In control**: 0.55 × D, and no smaller. |
+| **Lead radius** | 0.5 × D | Arcs on to and off the wall. 0: straight on. With **In control**: 0.55 × D, and always more than the tool's radius. |
 | **Lead line length** | 0 | Straight approach before the lead arc. |
 | **Vertical lead-in radius** | 0.5 × D | Arc in the vertical plane down on to the cut, or on to the lead line. |
 | **Vertical lead-out radius** | 0.5 × D | Arc that lifts the tool off the end of the cut, or of the lead line. |
@@ -154,7 +154,7 @@ With a Lead line length of 0 there is no straight line to turn the compensation 
 
 With a **Lead radius** of 0, **Wear** and **Inverse wear** run the line square on to the wall and off
 it. **In control** needs a lead arc larger than the tool's radius: the field starts at 1.1 × the radius,
-and a smaller value is refused with a message.
+and a value that is not larger than the radius is refused with a message.
 
 With **In control** the offset comes off along the lead-out line, so the tool moves sideways by its radius
 there. Where that would cut an island or another wall, G40 stays on the retract, there is no vertical
@@ -163,10 +163,10 @@ where the lead-out line would gouge the part". The MASSO post refuses such a con
 needs a straight line to turn the compensation off along: use a shorter Lead line length or another
 start point.
 
-A contour saved with one of these three choices before OxCAM 0.6 opens with both vertical radii at 0,
-so it gets no vertical arcs. G40 moves to its lead-out line, and with **Wear** or **Inverse wear** and
-Lead radius 0 it gets the Lead line length you set once you regenerate the toolpath. A Lead radius
-that **In control** made larger without saying so opens as the one it used.
+A contour saved with one of these three choices before OxCAM 0.6 gets no vertical arcs: both radii open
+at 0. G40 moves to its lead-out line. With **Wear** or **Inverse wear** and Lead radius 0, it also gets
+its lead line once you regenerate the toolpath. A Lead radius that **In control** made larger without
+saying so opens as the one it used. A formula there stays as you wrote it.
 
 One D holds one value. Contours that need different values in it, such as **Wear** and **In control**,
 need the tool under separate tool numbers. Posting warns when they share one, and still writes the

@@ -77,8 +77,8 @@ inline constexpr double kMinHelixRadiusShare = 0.3; ///< 3D roughing's smallest 
 /// the helix into a closed area.
 inline constexpr double kMaxPathRadiusShare = 0.5;
 inline constexpr double kContourLeadShare = 0.5; ///< Contour lead arc radius, of D.
-/// In control: the default and smallest contour lead arc radius, of D. The tool follows its inside,
-/// so it is larger than the tool's radius.
+/// In control: the default contour lead arc radius, of D. The tool follows its inside, so it has to
+/// be larger than the tool's radius.
 inline constexpr double kControlLeadShare = 0.55;
 inline constexpr double kChamferLeadShare = 0.25; ///< Chamfer lead arc radius, of D.
 inline constexpr double kThreadLeadShare = 0.5;   ///< External thread milling lead arc, of D.
@@ -146,7 +146,7 @@ struct ContourParams {
     /// Start each loop at its point nearest to this (WCS XY) instead of the automatic one.
     std::optional<Vec2> start;
     /// Lead-in/out arc radius [mm], 0 = straight on; unset: kContourLeadShare D. In control:
-    /// at least kControlLeadShare D, which is also what unset gives; smaller is refused.
+    /// kControlLeadShare D; one no larger than the tool's radius is refused.
     std::optional<double> leadRadius;
     double leadLength = 0.0; ///< Straight approach before the lead arc [mm].
     /// Vertical arcs before the lead-in, down on to it from above, and after the lead-out, up

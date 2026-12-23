@@ -1400,14 +1400,15 @@ void adoptToolLengths(Project& p) {
 }
 
 // Before version 9, a 2D contour with In control led in and out on an arc of at least
-// kControlLeadShare of the tool's diameter, whatever its Lead radius said, and a smaller one is
-// refused now (DL-0142): it becomes the one that was cut. A formula keeps to it with any tool.
+// kControlLeadShare of the tool's diameter, whatever its Lead radius said (DL-0142): a smaller one
+// becomes the one that was cut. A formula is the user's and stays.
 void adoptControlLeadRadius(Project& p) {
     for (Setup& s : p.setups) {
         for (Operation& op : s.operations) {
             const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
             if (op.type != "contour2d" || !tool || !op.parameters.is_object() ||
-                op.parameters.value("compensation", Json()) != Json("control")) {
+                op.parameters.value("compensation", Json()) != Json("control") ||
+                op.formulas.contains("lead_radius")) {
                 continue;
             }
             const auto radius = op.parameters.find("lead_radius");
@@ -1417,10 +1418,6 @@ void adoptControlLeadRadius(Project& p) {
                 continue;
             }
             *radius = least;
-            if (const auto f = op.formulas.find("lead_radius"); f != op.formulas.end()) {
-                f->second = fmt::format("max({}, {:g} * #tool_diameter)", f->second,
-                                        strategies::kControlLeadShare);
-            }
         }
     }
 }

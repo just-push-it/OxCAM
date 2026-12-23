@@ -58,13 +58,9 @@ The order, with a lead line:
   warning. A MASSO turns the compensation off along a line only, so its post refuses the contour.
 - **In control's Lead radius.** The tool follows the inside of the lead arc, so the arc has to be
   larger than the tool's radius. The path always had at least 1.1 times it, whatever the field said.
-  That is now the default (`ParamDef::toolDefaultWith`, which sees the other parameters), and a smaller
-  one is refused. Before format 9, a smaller one opens as the radius that was cut; its formula `f`
-  becomes `max(f, 0.55 * #tool_diameter)`.
-- **One arc.** Wear's walls are fitted from an offset's chords and can be a hair off square
-  (0.0006 degrees), which left a vertical arc out of the XZ or YZ plane by 0.0001 mm and posted as
-  about 28 lines. With G41/G42 the arc runs along the axis where that moves it by at most a micron.
-  In computer keeps the lines.
+  That is now the default (`ParamDef::toolDefaultWith`, which sees the other parameters). Any radius
+  larger than the tool's is used as set, and one that is not is refused. Before format 9, one below
+  1.1 times the tool's radius opens as the radius that was cut. A formula stays as written.
 
 ## Sources
 
@@ -86,9 +82,10 @@ The order, with a lead line:
   with smoothing on and off; the three choices simulate without a gouge and leave In computer's
   stock.
 - **`StrategiesTest`**, also: a rib and a slot's far wall beside the lead-out line keep G40 on the retract,
-  and the simulated tool clears them; In control's default and refused lead radius; one vertical arc.
+  and the simulated tool clears them; In control's default and refused lead radius; a thin pin the
+  tool hits only on the way along the line.
 - **`ProjectTest`:** a version 5 project's contours open with the leads they were cut with, In control's
-  lead radius and its formula included.
+  lead radius included.
 
 ## Known limitations
 
@@ -99,3 +96,5 @@ The order, with a lead line:
   it the tool can cut an island or an opposite wall. So can a way out that keeps the compensation, in a
   narrow slot. Both are as before; the simulation shows the gouge.
 - **Formulas that read `#lead_radius`** of an In control contour that has none set get the new default.
+- **A saved formula for In control's lead radius** cuts as written now: refused at the tool's radius or
+  less, and a smaller arc than before between that and 1.1 times it.

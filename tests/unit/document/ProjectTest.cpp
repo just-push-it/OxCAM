@@ -1928,10 +1928,10 @@ TEST_CASE("a version 5 project's In control lead radius is the one that was cut 
     CHECK(opened(v5, "control", 50.0).first.parameters.at("lead_radius") == 50.0);
     CHECK(opened(v5, "wear", 0.5).first.parameters.at("lead_radius") == 0.5);
     CHECK(opened(v5, "computer", 0.5).first.parameters.at("lead_radius") == 0.5);
-    // A formula goes on, with the least of any tool.
+    // A formula stays as written: generation refuses it where it gives too little.
     const auto formula = opened(v5, "control", 0.5, "1 / 2");
-    CHECK_THAT(radius(formula), Catch::Matchers::WithinAbs(0.55, 1e-12));
-    CHECK(formula.first.formulas.at("lead_radius") == "max(1 / 2, 0.55 * #tool_diameter)");
+    CHECK(formula.first.parameters.at("lead_radius") == 0.5);
+    CHECK(formula.first.formulas.at("lead_radius") == "1 / 2");
     // What this version saves stays as typed: generation refuses it.
     Json saved = toJson(projectFromJson(v5, "compensated_leads.json"));
     CHECK(opened(saved, "control", 0.5).first.parameters.at("lead_radius") == 0.5);

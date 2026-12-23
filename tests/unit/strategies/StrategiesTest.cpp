@@ -6,7 +6,6 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/geom2d/PathOps.hpp>
 #include <ocam/toolpath/Compensation.hpp>
-#include <ocam/toolpath/Smoothing.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -1935,6 +1934,49 @@ TEST_CASE("contour: G40 stays on the retract where the lead-out line would gouge
     CHECK(std::count(back.warnings.begin(), back.warnings.end(), warning) == 1);
 }
 
+TEST_CASE("contour: G40 stays on the retract where only the way between would gouge (DL-0142)",
+          "[strategies][contour][compensation][leads]") {
+    // A thin pin the tool misses at both ends of the lead-out line, and hits on the way as the
+    // offset comes off: whole loops, and loops cut in stretches around a keep-out.
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const geom2d::Polyline wall = rect(0, 0, 80, 24).outer;
+    ContourParams p;
+    p.side = ContourSide::Inside;
+    p.compensation = CompensationMode::Control;
+    p.start = Vec2(40.0, 0.0);
+    p.leadRadius = 3.3;
+    p.leadLength = 6.0;
+    for (const bool stretches : {false, true}) {
+        INFO(stretches);
+        if (stretches) {
+            p.keepOut = {{[](double) {
+                return geom2d::Regions{rect(69, -1, 71, 1)};
+            }}};
+        }
+        // The lead-out line that ends at `end`, or the first one.
+        const auto lineOut = [&](const geom2d::Regions& shape, std::optional<Vec2> end) {
+            const auto tp = contour(shape, 0.0, -4.0, p, h.context());
+            for (const auto& m : tp.moves) {
+                if (m.kind == MoveKind::Linear && m.feedClass == FeedClass::LeadOut &&
+                    (!end || (m.end.head<2>() - *end).norm() < 0.01)) {
+                    return m;
+                }
+            }
+            FAIL("no lead-out line");
+            return tp.moves.front();
+        };
+        const auto open = lineOut({{wall, {}}}, std::nullopt);
+        CHECK_FALSE(open.ofArc);
+        const Vec2 end = open.end.head<2>();
+        CHECK_THAT(end.y(), WithinAbs(9.3, 1e-6));
+        const auto withPin = [&](const Vec2& at) {
+            return geom2d::Regions{{wall, {geom2d::Polyline::circle(at, 0.2)}}};
+        };
+        CHECK(lineOut(withPin(end + Vec2(1.3, -3.0)), end).ofArc);
+        CHECK_FALSE(lineOut(withPin(end + Vec2(5.0, -3.0)), end).ofArc);
+    }
+}
+
 TEST_CASE("contour: In control's Lead radius is the one that is used (DL-0142)",
           "[strategies][contour][compensation][leads][params]") {
     Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
@@ -1969,36 +2011,16 @@ TEST_CASE("contour: In control's Lead radius is the one that is used (DL-0142)",
         };
         CHECK_THAT(radiusOf(cut(std::nullopt)), WithinAbs(3.3, 1e-9));
         CHECK_THAT(radiusOf(cut(5.0)), WithinAbs(5.0, 1e-9));
-        for (const double small : {0.0, 2.0, 3.0, 3.29}) {
+        CHECK_THAT(radiusOf(cut(3.1)), WithinAbs(3.1, 1e-9));
+        for (const double small : {0.0, 2.0, 3.0}) {
             CHECK_THROWS_WITH(cut(small),
-                              fmt::format("the Lead radius is {:g} mm, less than the 3.3 mm In "
-                                          "control needs with this tool: set it to 3.3 mm or more",
+                              fmt::format("the Lead radius is {:g} mm: with In control it must be "
+                                          "larger than the tool's radius, 3 mm",
                                           small));
         }
         p.compensation = CompensationMode::Wear;
         CHECK_THAT(radiusOf(cut(2.0)), WithinAbs(2.0, 1e-9));
         p.compensation = CompensationMode::Control;
-    }
-}
-
-TEST_CASE("contour: with G41/G42 a vertical lead square to the axes is one arc (DL-0142)",
-          "[strategies][contour][compensation][leads]") {
-    // Rounded corners, so the fitted walls of the tool's centre path are a hair off square.
-    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
-    const geom2d::Regions shape{rect(0, 0, 84, 54)};
-    ContourParams p;
-    p.leadLength = 6.0;
-    p.direction = CutDirection::Conventional;
-    for (const CompensationMode mode :
-         {CompensationMode::Wear, CompensationMode::InverseWear, CompensationMode::Control}) {
-        p.compensation = mode;
-        auto tp = contour(shape, 0.0, -4.0, p, h.context());
-        toolpath::fitArcs(tp, 0.005);
-        int vertical = 0;
-        for (const auto& m : tp.moves) {
-            vertical += m.isArc() && m.plane != toolpath::ArcPlane::XY ? 1 : 0;
-        }
-        CHECK(vertical == 2);
     }
 }
 

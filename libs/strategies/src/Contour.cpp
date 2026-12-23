@@ -325,19 +325,17 @@ std::optional<std::vector<Polyline>> runsAround(const Polyline& path, const geom
 }
 
 /// The lead arc of a contour with a tool of `diameter` [mm]: the user's, else the default. In
-/// control one that is too small is refused; one a rounding below, as the field shows it, is not.
+/// control the tool follows its inside, so one no larger than the tool's radius is refused.
 double contourLeadRadius(const ContourParams& p, double diameter) {
     if (p.compensation != CompensationMode::Control) {
         return p.leadRadius.value_or(kContourLeadShare * diameter);
     }
-    const double least = kControlLeadShare * diameter;
-    const double radius = p.leadRadius.value_or(least);
-    if (radius < least - 2e-3) {
-        throw Error(
-            ErrorCode::InvalidArgument,
-            fmt::format("the Lead radius is {:g} mm, less than the {:g} mm In control needs "
-                        "with this tool: set it to {:g} mm or more",
-                        radius, least, least));
+    const double radius = p.leadRadius.value_or(kControlLeadShare * diameter);
+    if (radius <= 0.5 * diameter + 1e-9) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("the Lead radius is {:g} mm: with In control it must be larger "
+                                "than the tool's radius, {:g} mm",
+                                radius, 0.5 * diameter));
     }
     return radius;
 }
@@ -454,7 +452,7 @@ LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const
     LeadsLost lost;
     lost.lead = alone ? !line && (!gouge || !lineFits(gouge))
                       : rl <= 0.0 && want.radius > 1e-6 && (!gouge || fitArc(gouge) <= 0.0);
-    LeadShape in{rl, line ? want.line : 0.0, 0.0, want.verticalNeedsLine};
+    LeadShape in{rl, line ? want.line : 0.0, 0.0};
     LeadShape out = in;
     // Straight on, the vertical arcs run along the path's own line: each point is tested a
     // little towards the air.
@@ -838,7 +836,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                 tp.warnings.push_back("lead-in/out removed where it would gouge the part");
                 warnedLead = true;
             }
-            detail::LeadShape in{rl, line ? p.leadLength : 0.0, 0.0, compensated};
+            detail::LeadShape in{rl, line ? p.leadLength : 0.0, 0.0};
             detail::LeadShape out = in;
             // Straight on, the vertical arcs run along the path's own line, on the allowed
             // area's edge: each point is tested a little towards the air.

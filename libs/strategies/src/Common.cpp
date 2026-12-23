@@ -227,7 +227,7 @@ ParamDef verticalLeadOut() {
         length("vertical_lead_out", "Vertical lead-out radius", 0.0, 0.0, 1000.0, kVerticalLeadOut),
         [](const tooling::Tool& t) { return kVerticalLeadShare * toolDiameter(t); });
 }
-/// A 2D contour's lead arc: with In control, the smallest one it can use.
+/// A 2D contour's lead arc: with In control, larger than the tool's radius.
 ParamDef contourLeadRadius() {
     ParamDef d =
         fromTool(length("lead_radius", "Lead radius", 0.0, 0.0, 1000.0, kLeadRadius),

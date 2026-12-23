@@ -44,8 +44,9 @@ the GitHub release takes its notes from it, so every release needs its section b
       would cut an island or another wall, with a warning. The MASSO post refuses such a contour:
       it used to put G40 on that line all the same
     - With In control, Lead radius shows the radius that is used: 0.55 × the tool's diameter by
-      default. It always was at least that, whatever the field said. A smaller value is refused,
-      and saved projects open with the radius they were cut with
+      default. It always was at least that, whatever the field said. Any radius larger than the
+      tool's is now used as set, and one that is not is refused. Saved projects open with the
+      radius they were cut with, except where it is a formula: that stays as written
     - With Lead radius 0, Wear and Inverse wear keep the Lead line length you set, saved projects
       too, once their toolpaths are regenerated. It was left out
     - Rest machining after an In control contour can change a little: the simulated tool now moves
