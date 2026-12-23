@@ -340,6 +340,8 @@ struct RunLeads {
     double line = 0.0;      ///< Straight approach beyond the arc.
     double verticalIn = 0.0;
     double verticalOut = 0.0;
+    /// With no arc wanted the line stays, straight on to the cut: G41/G42 needs it (DL-0137).
+    bool lineAlone = false;
 
     /// How far from where it meets the cut a lead reaches in plan: back along the cut by the
     /// arc, out to the air by the arc, the line and the vertical arc.
@@ -379,9 +381,17 @@ LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const
         });
     };
     const double rl = fitArc(clear);
+    const bool alone = want.lineAlone && want.radius <= 1e-6 && want.line > 0.0;
+    const auto lineFits = [&](const LeadClear& ok) {
+        const LeadShape h{0.0, want.line, 0.0};
+        return leadFits(leadInPieces(atIn, h), true, ok, kOneStep) &&
+               leadFits(leadOutPieces(atOut, h), false, ok, kOneStep);
+    };
+    const bool line = alone ? lineFits(clear) : rl > 0.0;
     LeadsLost lost;
-    lost.lead = rl <= 0.0 && want.radius > 1e-6 && (!gouge || fitArc(gouge) <= 0.0);
-    LeadShape in{rl, rl > 0.0 ? want.line : 0.0, 0.0};
+    lost.lead = alone ? !line && (!gouge || !lineFits(gouge))
+                      : rl <= 0.0 && want.radius > 1e-6 && (!gouge || fitArc(gouge) <= 0.0);
+    LeadShape in{rl, line ? want.line : 0.0, 0.0};
     LeadShape out = in;
     // Straight on, the vertical arcs run along the path's own line: each point is tested a
     // little towards the air.
@@ -492,6 +502,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
     const bool climb = p.direction == CutDirection::Climb;
     const bool inControl = p.compensation == CompensationMode::Control;
     const bool compensated = p.compensation != CompensationMode::Computer;
+    const bool wearOnly = compensated && !inControl;
     const double sign = outside ? 1.0 : -1.0;
 
     struct Loop {
@@ -659,7 +670,11 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
     }
 
     const RunLeads runLeads{std::max(leadRadius, inControl ? 1.1 * r : 0.0),
-                            inControl ? 1.1 * r : 1e-6, p.leadLength, verticalIn, verticalOut};
+                            inControl ? 1.1 * r : 1e-6,
+                            p.leadLength,
+                            verticalIn,
+                            verticalOut,
+                            wearOnly};
     // The air side across a direction of travel: on the right for climb, on the left for
     // conventional (the material on the other).
     const auto airSide = [climb](const Vec2& t) {
@@ -729,11 +744,19 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                 return detail::leadFits(detail::leadInPieces(at, h), true, clear, kOneStep) &&
                        detail::leadFits(detail::leadOutPieces(at, h), false, clear, kOneStep);
             });
-            if (rl <= 0.0 && wantedLead > 1e-6 && !warnedLead) {
+            // Without an arc, G41/G42 still needs the line: straight on to the cut (DL-0137).
+            const bool alone = wearOnly && wantedLead <= 1e-6 && p.leadLength > 0.0;
+            const detail::LeadShape straight{0.0, p.leadLength, 0.0};
+            const bool line = alone ? detail::leadFits(detail::leadInPieces(at, straight), true,
+                                                       clear, kOneStep) &&
+                                          detail::leadFits(detail::leadOutPieces(at, straight),
+                                                           false, clear, kOneStep)
+                                    : rl > 0.0;
+            if ((alone ? !line : rl <= 0.0 && wantedLead > 1e-6) && !warnedLead) {
                 tp.warnings.push_back("lead-in/out removed where it would gouge the part");
                 warnedLead = true;
             }
-            detail::LeadShape in{rl, rl > 0.0 ? p.leadLength : 0.0, 0.0};
+            detail::LeadShape in{rl, line ? p.leadLength : 0.0, 0.0};
             detail::LeadShape out = in;
             // Straight on, the vertical arcs run along the path's own line, on the allowed
             // area's edge: each point is tested a little towards the air.
@@ -792,6 +815,7 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
     const double tol = ctx.chordTolerance;
     const bool inControl = p.compensation == CompensationMode::Control;
     const bool compensated = p.compensation != CompensationMode::Computer;
+    const bool wearOnly = compensated && !inControl;
     const bool forward = runsForward(open, p.direction);
     // The tool's side seen along its travel: where the air is, for the leads.
     const bool toolOnLeft = open.left == forward;
@@ -848,8 +872,12 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
         return toolOnLeft ? left : Vec2(-left);
     };
     const geom2d::ClipOptions clip{tol};
-    const RunLeads want{std::max(leadRadius, inControl ? 1.1 * r : 0.0), inControl ? 1.1 * r : 1e-6,
-                        p.leadLength, verticalIn, verticalOut};
+    const RunLeads want{std::max(leadRadius, inControl ? 1.1 * r : 0.0),
+                        inControl ? 1.1 * r : 1e-6,
+                        p.leadLength,
+                        verticalIn,
+                        verticalOut,
+                        wearOnly};
     bool warnedLead = false;
     bool warnedVertical = false;
     for (std::size_t li = 0; li < levels.size(); ++li) {

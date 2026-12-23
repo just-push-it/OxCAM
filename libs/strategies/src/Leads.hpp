@@ -40,7 +40,7 @@ struct LeadShape {
     /// Quarter arc turning towards `side` in the plane of the cut's direction and the side:
     /// horizontal, at the cut's height, unless the cut slopes there.
     double arc = 0.0;
-    double line = 0.0; ///< Straight line along `side` beyond the arc (with an arc only).
+    double line = 0.0; ///< Straight line along `side` beyond the arc; without one, from the cut.
     /// Arc in the vertical plane of the lead's direction where it meets the rest: from where
     /// the tool goes straight down, on to it (lead-in); off it to where the tool goes straight
     /// up (lead-out).
