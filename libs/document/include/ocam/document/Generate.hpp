@@ -308,10 +308,12 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 74: the loops of 2D pocket, 3D flat and rotary flats are shrunk from the first loop, thinned to
 // half the tolerance, instead of from the outline: the same loops within the tolerance, and 3D
 // flat on a ragged flat no longer takes minutes (#491)
-// 75: every hole operation goes up to the retract height between two holes, where it stayed at the
+// 75: lathe roughing with Past back end above 0 makes the passes it makes at 0, longer; it went on
+// down to the axis, or out through the part (#531)
+// 76: every hole operation goes up to the retract height between two holes, where it stayed at the
 // R plane between holes at the same height and went through a rib between two pockets, and went up
 // to the clearance height between holes at different heights (#530)
-inline constexpr int kToolpathRevision = 75;
+inline constexpr int kToolpathRevision = 76;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

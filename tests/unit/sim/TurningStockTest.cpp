@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Turning against the stock that is there: exits clear of it (#385), what roughing cannot reach
-// (#393), and grooving from just off it (#394).
+// (#393), grooving from just off it (#394), and passes that run past the part's back end (#531).
 
 #include <ocam/geom2d/Clip.hpp>
 #include <ocam/sim/Lathe.hpp>
@@ -293,5 +293,93 @@ TEST_CASE("grooving plunges from just off the stock earlier operations left (#39
         }
         LatheStock stock(bored);
         CHECK(cut(stock, b.tool, tp).empty());
+    }
+}
+
+TEST_CASE("roughing past the back end makes the same passes longer (#531)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    using tooling::TurningSide;
+    constexpr double kPast = 4.0;
+    constexpr double kBack = -40.0;
+    // Bushes from Ø65 bar that goes on to Z-60: Ø60 with a Ø32 bore, plain or chamfered 1.5 at its
+    // back end, or stepped down to Ø50 at the front; and a cup bored to Z-30.
+    const Regions plain = rect(kBack, 0, 16, 30);
+    const Regions chamfered{
+        {Polyline::fromPoints({Vec2(kBack, 17.5), Vec2(kBack + 1.5, 16), Vec2(0, 16), Vec2(0, 30),
+                               Vec2(kBack + 1.5, 30), Vec2(kBack, 28.5)},
+                              true),
+         {}}};
+    const Regions stepped = geom2d::unite(rect(-15, 0, 16, 25), rect(kBack, -15, 16, 30));
+    const Regions cup = geom2d::subtract(rect(kBack, 0, 0, 30), rect(-30, 1, 0, 16));
+    const Regions bar = rect(-60, 0, 0, 32.5);
+    const Regions drilled = geom2d::subtract(bar, rect(-50, 1, 0, 13));
+    const Regions drilledCup = geom2d::subtract(bar, rect(-30, 1, 0, 13));
+
+    struct Case {
+        const char* name;
+        const Regions& part;
+        const Regions& stock;
+        TurningSide side;
+    };
+    const std::vector<Case> cases{
+        {"plain, outside, before drilling", plain, bar, TurningSide::Outside},
+        {"plain, outside, drilled", plain, drilled, TurningSide::Outside},
+        {"plain, inside", plain, drilled, TurningSide::Inside},
+        {"chamfered, outside", chamfered, bar, TurningSide::Outside},
+        {"chamfered, inside", chamfered, drilled, TurningSide::Inside},
+        {"stepped, outside", stepped, bar, TurningSide::Outside},
+        {"cup, outside", cup, bar, TurningSide::Outside},
+        {"cup, inside", cup, drilledCup, TurningSide::Inside},
+    };
+    Bench b{plainInsert(0.8)};
+    for (const Case& c : cases) {
+        for (const double leave : {0.0, 0.3}) {
+            for (const bool profilePass : {false, true}) {
+                for (const bool across : {false, true}) {
+                    if (across && profilePass) {
+                        continue; // its rapid to the profile pass is not what this test is about
+                    }
+                    INFO(c.name << ", stock to leave " << leave << ", profile pass " << profilePass
+                                << ", across " << across);
+                    TurnRoughParams rough;
+                    rough.side = c.side;
+                    rough.stockToLeave = leave;
+                    rough.profilePass = profilePass;
+                    rough.across = across;
+                    const auto atEnd = turnRough({c.part, c.stock}, rough, b.context());
+                    rough.backLimit = kPast;
+                    const auto past = turnRough({c.part, c.stock}, rough, b.context());
+
+                    LatheStock stock(c.stock);
+                    CHECK(cut(stock, b.tool, past).empty());
+                    CHECK(geom2d::totalArea(geom2d::subtract(c.part, stock.profile(), {1e-4})) <
+                          1e-2);
+                    CHECK(past.warnings == atEnd.warnings);
+                    // A cup's bore ends at its floor; every other cut goes the 4 mm further.
+                    const bool blind = &c.part == &cup && c.side == TurningSide::Inside;
+                    if (blind) {
+                        CHECK(past.moves.size() == atEnd.moves.size());
+                    }
+                    double deepest = 0.0;
+                    for (const toolpath::Move& m : past.moves) {
+                        deepest = std::min(deepest, m.end.z());
+                    }
+                    CHECK((blind ? deepest > -30.0 - 1e-6 : deepest < kBack - kPast + 1e-6));
+                    if (across || profilePass) {
+                        continue;
+                    }
+                    // Along Z: the same moves; those that ended at the back end, 4 mm further on.
+                    REQUIRE(past.moves.size() == atEnd.moves.size());
+                    for (std::size_t i = 0; i < past.moves.size(); ++i) {
+                        const Vec3 was = atEnd.moves[i].end;
+                        const bool longer = !blind && was.z() < kBack + rough.retract + 1e-6;
+                        CHECK(
+                            (past.moves[i].end - (was - Vec3(0, 0, longer ? kPast : 0.0))).norm() <
+                            1e-6);
+                    }
+                }
+            }
+        }
     }
 }
