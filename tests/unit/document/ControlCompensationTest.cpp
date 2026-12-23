@@ -9,7 +9,9 @@
 
 #include <ocam/cad/Features.hpp>
 #include <ocam/document/Generate.hpp>
+#include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Simulate.hpp>
+#include <ocam/post/Engine.hpp>
 #include <ocam/sim/Compare.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -17,6 +19,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <regex>
 #include <string>
 
 using namespace ocam;
@@ -187,4 +190,159 @@ TEST_CASE("the next setup's stock is the one the control's compensation leaves",
     b.set("compensation", "control");
     CHECK(simulateSetup(b.doc, second, options, b.cancel, b.progress).initialStock.volume() ==
           Approx(computer).epsilon(0.002));
+}
+
+TEST_CASE("wear compensation simulates as the computer's, with no wear",
+          "[document][simulate][compensation]") {
+    Block b;
+    b.set("lead_length", 4.0);
+    b.set("vertical_lead_in", 0.0);
+    b.set("vertical_lead_out", 0.0);
+    const SetupSimulation computer = b.simulate();
+    CHECK_FALSE(computer.comparison->hasGouges());
+    for (const char* mode : {"wear", "inverse_wear"}) {
+        INFO(mode);
+        b.set("compensation", mode);
+        const SetupSimulation wear = b.simulate();
+        for (const std::size_t op : {2u, 3u}) {
+            CHECK(wear.operations[op].toolpath.moves == computer.operations[op].toolpath.moves);
+        }
+        CHECK(wear.finalStock().volume() == computer.finalStock().volume());
+        CHECK_FALSE(wear.comparison->hasGouges());
+    }
+}
+
+TEST_CASE("every mill post writes each compensation choice's G41/G42, D and G40",
+          "[document][post][builtin][compensation]") {
+    Block b;
+    b.set("lead_length", 4.0);
+    b.set("vertical_lead_in", 0.0);
+    b.set("vertical_lead_out", 0.0);
+    // Only the contours: the pocket's wall (inside) and the outside, one level each.
+    ::ocam::test::edit(b.doc).modify("contours only", [&](Project& p) {
+        p.findSetup(b.setupId)->operations[0].enabled = false;
+        p.findSetup(b.setupId)->operations[1].enabled = false;
+        p.findOperation(b.outside)->parameters["multiple_step_downs"] = false;
+    });
+    const machine::Machine& machine =
+        machineFor(b.doc.project(), *b.doc.project().findSetup(b.setupId));
+    const std::regex on(R"((G4[12])( D1| D01)?\b)");
+    // The compensation's words, and the time of posting.
+    const std::regex words(R"(G4[012]( D\d+)? ?|\d{4}-\d\d-\d\dT[\d:]+Z)");
+    for (const char* id :
+         {"haas-classic-mill", "fanuc-generic-mill", "centroid-cnc12-mill", "masso-g3-mill"}) {
+        const bool masso = std::string(id) == "masso-g3-mill";
+        const post::PostScript& script = post::builtinPost(id);
+        const auto posted = [&](const char* mode) {
+            b.set("compensation", mode);
+            const Json options = masso ? Json{{"cutterCompensation", true}} : Json::object();
+            const PostOutput out = postSetup(b.doc, b.setupId, machine, script, b.cancel,
+                                             b.progress, Json{{"program", options}});
+            CAPTURE(out.gcode);
+            REQUIRE(out.ok());
+            return out.gcode;
+        };
+        for (const bool climb : {true, false}) {
+            INFO(id << (climb ? ", climb" : ", conventional"));
+            b.set("direction", climb ? "climb" : "conventional");
+            const std::string computer = posted("computer");
+            CHECK_FALSE(std::regex_search(computer, std::regex("G4[12]")));
+            for (const char* mode : {"wear", "inverse_wear", "control"}) {
+                INFO(mode);
+                const std::string code = posted(mode);
+                const bool left = climb != (std::string(mode) == "inverse_wear");
+                std::size_t count = 0;
+                for (std::sregex_iterator it(code.begin(), code.end(), on), end; it != end; ++it) {
+                    ++count;
+                    CHECK((*it)[1].str() == (left ? "G41" : "G42"));
+                    // MASSO takes no D: its tool table's diameter.
+                    CHECK((*it)[2].matched == !masso);
+                    const std::size_t at = static_cast<std::size_t>(it->position());
+                    CHECK(code.find("G40", at) != std::string::npos);
+                    CHECK(code.find("G40", at) <
+                          code.find("G4" + std::string(left ? "1" : "2"), at + 3));
+                }
+                CHECK(count == 2); // the pocket's wall and the outside
+                if (std::string(mode) != "control" && !masso) {
+                    // The same program but for the compensation's words.
+                    const auto plain = [&](const std::string& text) {
+                        return std::regex_replace(text, words, "");
+                    };
+                    CHECK(plain(code) == plain(computer));
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("posting warns when one tool number is used with two compensation choices",
+          "[document][post][compensation]") {
+    Block b;
+    b.set("lead_length", 4.0);
+    const machine::Machine& machine =
+        machineFor(b.doc.project(), *b.doc.project().findSetup(b.setupId));
+    const auto choose = [&](const Uuid& id, const char* mode) {
+        ::ocam::test::edit(b.doc).modify(
+            "mode", [&](Project& p) { p.findOperation(id)->parameters["compensation"] = mode; });
+    };
+    const auto post = [&] {
+        PostOutput out = postSetup(b.doc, b.setupId, machine,
+                                   post::builtinPost("haas-classic-mill"), b.cancel, b.progress);
+        REQUIRE(out.ok());
+        return out;
+    };
+    const auto clash = [&](const char* wall, const char* outside) -> std::string {
+        choose(b.wall, wall);
+        choose(b.outside, outside);
+        const PostOutput out = post();
+        std::string found;
+        for (const std::string& w : out.warnings) {
+            found += w.starts_with("T1: ") ? w : "";
+        }
+        return found;
+    };
+    CHECK(clash("wear", "control") ==
+          "T1: Wear and In control (G41/G42) need different offsets at the control");
+    CHECK(clash("control", "inverse_wear") ==
+          "T1: Inverse wear and In control (G41/G42) need different offsets at the control");
+    CHECK(clash("inverse_wear", "wear") ==
+          "T1: Wear and Inverse wear need different offsets at the control");
+    for (const char* mode : {"computer", "wear", "inverse_wear", "control"}) {
+        INFO(mode);
+        CHECK(clash(mode, mode).empty());
+        CHECK(clash("computer", mode).empty());
+    }
+    // Under a tool number each there is nothing to say, and the moves are the same.
+    choose(b.outside, "control");
+    choose(b.wall, "wear");
+    ::ocam::test::edit(b.doc).modify("second number", [&](Project& p) {
+        tooling::Tool second = p.tools.tools.front();
+        second.id = Uuid::generate();
+        second.number = 2;
+        p.tools.tools.push_back(second);
+        p.findOperation(b.outside)->toolId = second.id;
+    });
+    for (const std::string& w : post().warnings) {
+        CHECK(w.find("different offsets") == std::string::npos);
+    }
+}
+
+TEST_CASE("wear compensation follows the computer's path with no lead arc too",
+          "[document][compensation]") {
+    Block b;
+    b.set("lead_length", 6.0);
+    b.set("lead_radius", 0.0);
+    b.set("vertical_lead_in", 0.0);
+    b.set("vertical_lead_out", 0.0);
+    const auto moves = [&](const Uuid& id, const char* mode) {
+        b.set("compensation", mode);
+        return generateToolpath(b.doc, *b.doc.project().findSetup(b.setupId),
+                                *b.doc.project().findOperation(id), b.cancel, b.progress)
+            .moves;
+    };
+    for (const Uuid& id : {b.wall, b.outside}) {
+        const auto computer = moves(id, "computer");
+        CHECK(moves(id, "wear") == computer);
+        CHECK(moves(id, "inverse_wear") == computer);
+    }
 }

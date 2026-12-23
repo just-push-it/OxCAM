@@ -15,7 +15,8 @@ more depths and radial passes, with smooth entry and exit.
 ### Paths
 
 - **Path area:** the shape offset by ±(R + stock to leave + pass offset). With *compensation in
-  control*, the offset leaves out R and the toolpath carries a G41/G42 hint.
+  control*, the offset leaves out R and the toolpath carries a G41/G42 hint. The wear choices
+  (DL-0137) keep R and carry the hint too.
 - **Loops:** outside contours use the outer loops of the area; inside contours use every loop.
 - **Arcs:** loops are arc-fitted (DL-0010).
 - **Direction:** climb milling with M03 needs the material on the right of travel. Region
