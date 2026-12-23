@@ -362,9 +362,10 @@ namespace {
 
 /// What a tool on `side` cannot reach past `part`: outside, all below the part's outer envelope
 /// (a bore's material is not an outside tool's); inside, all above its inner envelope. Between
-/// lo and hi along Z, down to `rMin` or up to `rMax`.
-Regions beyondEnvelope(const Regions& part, TurningSide side, double zBack, double zFront,
-                       double rMin, double rMax) {
+/// zBack and zFront along Z, down to `rMin` or up to `rMax`. Behind the part's back end `partBack`
+/// the envelope goes on as it is there: passes that run past the end stay on their side.
+Regions beyondEnvelope(const Regions& part, TurningSide side, double zBack, double partBack,
+                       double zFront, double rMin, double rMax) {
     constexpr double eps = 1e-7;
     const LoopSet loops = loopsOf(part);
     const bool od = side == TurningSide::Outside;
@@ -374,9 +375,12 @@ Regions beyondEnvelope(const Regions& part, TurningSide side, double zBack, doub
         return std::isfinite(v) ? v : base;
     };
     std::vector<Vec2> points{{zFront, base}};
-    for (const double z : breakpoints(loops, zBack, zFront)) {
+    for (const double z : breakpoints(loops, std::max(zBack, partBack), zFront)) {
         points.emplace_back(z, envelope(z + eps));
         points.emplace_back(z, envelope(z - eps));
+    }
+    if (zBack < partBack) {
+        points.back() = Vec2(zBack, envelope(partBack + eps));
     }
     points.emplace_back(zBack, base);
     geom2d::Polyline outline = geom2d::Polyline::fromPoints(points, true);
@@ -661,11 +665,12 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     // left to facing.
     const Regions window{
         {geom2d::Polyline::rectangle(Vec2(zBack, -1.0), Vec2(rangeFront, sb.max.y() + 1.0)), {}}};
-    const Regions material = geom2d::intersect(
-        geom2d::subtract(
-            geom2d::subtract(g.stock, partOffset, clip),
-            beyondEnvelope(partOffset, p.side, zBack, pb.max.x(), -1.0, sb.max.y() + 1.0), clip),
-        window, clip);
+    const Regions material =
+        geom2d::intersect(geom2d::subtract(geom2d::subtract(g.stock, partOffset, clip),
+                                           beyondEnvelope(partOffset, p.side, zBack, pb.min.x(),
+                                                          pb.max.x(), -1.0, sb.max.y() + 1.0),
+                                           clip),
+                          window, clip);
     if (material.empty()) {
         tp.warnings.push_back("no stock to remove outside the allowance");
         return tp;

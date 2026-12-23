@@ -6,6 +6,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Toolpath Changes
+
+- **Lathe roughing with Past back end above 0 no longer cuts through the part** (#531). It makes the
+  passes it makes at 0, longer by the amount you set. Outside roughing carried on down to centre
+  through a part with a bore, and inside roughing took passes down the outside of the part. Projects
+  with Past back end at 0 cut as before
+
 ### Installing
 
 - **OxCAM for Windows has an installer** (#384). It puts OxCAM in Program Files and the Start menu,
