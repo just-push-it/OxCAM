@@ -78,6 +78,8 @@ In control still uses a lead arc of at least 1.1 times the tool's radius.
 
 - **Lead lines beyond an arc** are still checked at four points, as in the computer: a long one can cross
   a narrow island between them.
-- **G40 in a tight pocket.** In control's tool centre moves sideways by its radius along the lead-out
-  line, to the programmed end of it. The line is checked as the wall's program, so near another wall
-  this can gouge. The simulation shows it.
+- **In control beside another wall.** The lead line is checked as the wall's program, without the
+  tool's radius beside it. On the way in the tool's centre starts on the programmed point, and on the
+  way out it now ends there, so within a radius of that point the tool can reach an island or an
+  opposite wall. The way in did so before; the way out was a radius to the side, towards the cut's
+  end. The simulation shows the gouge; generation gives no warning.
