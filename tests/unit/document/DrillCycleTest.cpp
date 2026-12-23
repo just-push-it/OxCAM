@@ -169,6 +169,13 @@ TEST_CASE("another tool of the same type leaves the cycle chosen", "[document][d
     // A cycle given with the tool is the one asked for.
     f.set({{"tool", "tap"}, {"parameters", {{"cycle", "chip_break"}}}});
     CHECK(f.cycle() == "chip_break");
+    // However it is given: here as a patch of the stored form, with the tool beside it or in it.
+    f.set({{"tool", "drill"}, {"fields", {{"parameters", {{"cycle", "peck"}}}}}});
+    CHECK(f.cycle() == "peck");
+    const std::string tap = f.doc.project().tools.tools[2].id.toString();
+    f.set({{"fields",
+            {{"tool", tap}, {"preset", nullptr}, {"parameters", {{"cycle", "chip_break"}}}}}});
+    CHECK(f.cycle() == "chip_break");
     // A copy is as its original.
     cmd::run(f.doc, "operation.duplicate", {{"operation", f.op().id.toString()}});
     CHECK(f.cycle() == "chip_break");
