@@ -1951,6 +1951,13 @@ TEST_CASE("contour: G40 stays on the retract where the lead-out line would gouge
     CHECK(std::count(back.warnings.begin(), back.warnings.end(), warning) == 1);
 }
 
+/// `wall` with a round pin standing in it: a region's hole runs clockwise.
+geom2d::Regions withPinIn(const geom2d::Polyline& wall, const Vec2& at, double radius) {
+    geom2d::Polyline pin = geom2d::Polyline::circle(at, radius);
+    pin.reverse();
+    return {{wall, {pin}}};
+}
+
 TEST_CASE("contour: G40 stays on the retract where only the way between would gouge (DL-0142)",
           "[strategies][contour][compensation][leads]") {
     // A thin pin the tool misses at both ends of the lead-out line, and hits on the way as the
@@ -1987,7 +1994,7 @@ TEST_CASE("contour: G40 stays on the retract where only the way between would go
         const Vec2 end = open.end.head<2>();
         CHECK_THAT(end.y(), WithinAbs(9.3, 1e-6));
         const auto withPin = [&](const Vec2& at) {
-            return geom2d::Regions{{wall, {geom2d::Polyline::circle(at, 0.2)}}};
+            return withPinIn(wall, at, 0.2);
         };
         CHECK(lineOut(withPin(end + Vec2(1.3, -3.0)), end).ofArc);
         CHECK_FALSE(lineOut(withPin(end + Vec2(5.0, -3.0)), end).ofArc);
@@ -2033,12 +2040,15 @@ TEST_CASE("contour: a large vertical lead does not pass over a thin pin (DL-0142
             }
             const auto open = verticals({{wall, {}}});
             REQUIRE_FALSE(open.empty());
-            const Vec2 in = open.front().second; // where the first one meets its lead line
+            // Where the lead-in's arc meets its lead line: its end nearest the wall.
+            const Vec2 in =
+                std::min_element(open.begin(), open.end(), [](const auto& a, const auto& b) {
+                    return a.second.y() < b.second.y();
+                })->second;
             double nearest = 1e9;
             for (double y = 8.0; y < 50.0; y += 0.5) {
                 const Vec2 pin = in + Vec2(1.5, y);
-                for (const auto& [a, b] :
-                     verticals({{wall, {geom2d::Polyline::circle(pin, 0.2)}}})) {
+                for (const auto& [a, b] : verticals(withPinIn(wall, pin, 0.2))) {
                     for (int k = 0; k <= 200; ++k) {
                         nearest = std::min(nearest, (a + (b - a) * (k / 200.0) - pin).norm());
                     }
