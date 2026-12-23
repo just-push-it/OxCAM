@@ -1296,8 +1296,9 @@ void migrateHoleBreakthrough(Json& doc) {
             if (!parameters.is_object()) {
                 continue; // refused by the schema
             }
+            // A null is not set either (strategies::ParamReader::isSet).
             const auto was = [&parameters](const char* key, const Json& value) {
-                if (!parameters.contains(key)) {
+                if (parameters.value(key, Json()).is_null()) {
                     parameters[key] = value;
                 }
             };

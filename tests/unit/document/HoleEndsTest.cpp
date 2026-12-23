@@ -127,7 +127,11 @@ TEST_CASE("operations saved with the earlier depths keep them, in their fields",
           {"drill", Json{{"depth_mode", "tip"}, {"breakthrough", 0.0}}},
           {"bore", Json::object()},
           {"bore", Json{{"breakthrough", 2.0}}},
-          {"tap", Json::object()}}) {
+          {"tap", Json::object()},
+          // A null is not set.
+          {"drill", Json{{"depth_mode", nullptr}, {"breakthrough", nullptr}}},
+          {"drill", Json{{"depth_mode", "tip"}, {"breakthrough", nullptr}}},
+          {"bore", Json{{"breakthrough", nullptr}}}}) {
         Operation op;
         op.type = type;
         op.name = type;
@@ -150,5 +154,8 @@ TEST_CASE("operations saved with the earlier depths keep them, in their fields",
         CHECK(ops[2].parameters == Json{{"breakthrough", 0.5}});
         CHECK(ops[3].parameters == Json{{"breakthrough", 2.0}});
         CHECK(ops[4].parameters == Json::object());
+        CHECK(ops[5].parameters == Json{{"breakthrough", 1.0}, {"depth_mode", "full_diameter"}});
+        CHECK(ops[6].parameters == Json{{"breakthrough", 1.0}, {"depth_mode", "tip"}});
+        CHECK(ops[7].parameters == Json{{"breakthrough", 0.5}});
     }
 }
