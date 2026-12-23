@@ -155,6 +155,23 @@ TEST_CASE("a floor under any part of a hole's bottom makes it blind", "[cad][fea
     CHECK(at(kSlopeX).bottom == cad::HoleBottom::Through);
 }
 
+TEST_CASE("a hole in a plate that lies on another one ends on it", "[cad][features][holes]") {
+    using namespace stacked_plates;
+    const cad::Model model = load("stacked_plates.step");
+    int upper = 0;
+    for (const cad::Hole& h : cad::findHoles(model)) {
+        CAPTURE(h.entry.x(), h.entry.z(), h.depth);
+        if (std::abs(h.entry.x() - kUpperX) < 1e-6) {
+            ++upper;
+            CHECK(h.bottom == cad::HoleBottom::Flat);
+            CHECK_THAT(h.depth, WithinAbs(kHeight - kLower, 1e-6));
+        } else {
+            CHECK(h.bottom == cad::HoleBottom::Through); // on through the lower plate
+        }
+    }
+    CHECK(upper == 1);
+}
+
 TEST_CASE("a wider slot above a slot has a floor", "[cad][features][holes]") {
     using namespace hole_segments;
     const cad::Model model = load("hole_segments.step");

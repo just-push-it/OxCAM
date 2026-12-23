@@ -1679,7 +1679,7 @@ TEST_CASE("version 1 hole depths open as the operations' Bottom heights",
     // N below each hole's top; the Bottom height the panel had written (unused) is replaced.
     CHECK(bottomOf(0) == HeightSetting{HeightRef::HoleTop, -6.0, std::nullopt});
     CHECK(ops[0].heights.feed == HeightSetting{HeightRef::HoleTop, 3.0, std::nullopt});
-    // (With the depths a drilling operation had then, DL-0136.)
+    // (With the depths a drilling operation had then, DL-0140.)
     CHECK(ops[0].parameters == Json{{"depth_mode", "tip"}, {"breakthrough", 1.0}});
     // 0, or none: as deep as each hole goes.
     CHECK(bottomOf(1) == HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
@@ -1741,7 +1741,7 @@ TEST_CASE("version 3 projects open unchanged", "[document][io][legacy][formula]"
     Json& heights = saved.at("setups").at(0).at("operations").at(0).at("heights");
     CHECK_FALSE(heights.contains("top"));
     heights["top"] = v3.at("setups").at(0).at("operations").at(0).at("heights").at("top");
-    // And the depth it had without saying so (DL-0136).
+    // And the depth it had without saying so (DL-0140).
     Json& parameters = saved.at("setups").at(0).at("operations").at(0).at("parameters");
     CHECK(parameters.at("breakthrough") == 1.0);
     CHECK(parameters.at("depth_mode") == "full_diameter");

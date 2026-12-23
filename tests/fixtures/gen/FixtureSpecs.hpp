@@ -96,7 +96,7 @@ inline constexpr double kPlainX = 90, kPlainY = 10, kPlainHole = 8;
 inline constexpr double kBlindX = 85, kBlindY0 = 30, kBlindY1 = 45, kBlindDepth = 9; // kSlotWidth
 } // namespace hole_segments
 
-/// hole_ends.step: a plate with hole ends that are hard to call blind or through (DL-0136), all of
+/// hole_ends.step: a plate with hole ends that are hard to call blind or through (DL-0140), all of
 /// kDiameter, at kY.
 namespace hole_ends {
 inline constexpr double kLength = 220, kWidth = 40, kHeight = 20, kDiameter = 8, kY = 20;
@@ -109,6 +109,13 @@ inline constexpr double kLedgeX = 140, kLedgeZ = 12;   // through, half of it do
 inline constexpr double kSlopeX = 170;                 // blind, a sloped floor (45 degrees)
 inline constexpr double kPointX = 200, kPointZ = 10;   // blind, a drill's point below kPointZ
 } // namespace hole_ends
+
+/// stacked_plates.step: a plate lying on another, two bodies: a hole through the upper one only and
+/// one through both.
+namespace stacked_plates {
+inline constexpr double kLength = 80, kWidth = 40, kLower = 10, kHeight = 22, kDiameter = 8;
+inline constexpr double kUpperX = 20, kBothX = 60, kY = 20;
+} // namespace stacked_plates
 
 /// recess_boss.step: a block with a pocket and two round recesses going down from its floor, a
 /// boss in the middle of each: one stands to the block's top, one ends below the pocket's floor.

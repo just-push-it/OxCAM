@@ -655,6 +655,15 @@ TopoDS_Shape holeEnds() {
                .Shape());
 }
 
+TopoDS_Shape stackedPlates() {
+    using namespace stacked_plates;
+    const TopoDS_Shape both = zCylinder(kBothX, kY, kDiameter, -kOvershoot, kHeight + kOvershoot);
+    const TopoDS_Shape upper = zCylinder(kUpperX, kY, kDiameter, 0, kHeight + kOvershoot);
+    return compound(
+        {cut(box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kLower)), both),
+         cut(cut(box(Vec3(0, 0, kLower), Vec3(kLength, kWidth, kHeight)), both), upper)});
+}
+
 // Rounds the edges of `shape` parallel to Z.
 TopoDS_Shape roundVerticalEdges(const TopoDS_Shape& shape, double radius) {
     BRepFilletAPI_MakeFillet fillet(shape);
@@ -1030,6 +1039,7 @@ int main(int argc, char** argv) {
         write(slotPlate(), "slot_plate.step");
         write(holeSegments(), "hole_segments.step");
         write(holeEnds(), "hole_ends.step");
+        write(stackedPlates(), "stacked_plates.step");
         write(recessBoss(), "recess_boss.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");

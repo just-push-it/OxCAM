@@ -291,7 +291,7 @@ std::vector<Hole> findHoles(const Model& model, const Vec3& axisIn, const Tolera
     for (const auto& g : groups) {
         Closure low = closureAt(faces, axis, cosTol, lin, g, g.lo, false);
         const Closure high = closureAt(faces, axis, cosTol, lin, g, g.hi, true);
-        // Open above, it is entered from there: any floor below it is its bottom (DL-0136).
+        // Open above, it is entered from there: any floor below it is its bottom (DL-0140).
         if (low.kind == HoleBottom::Through && high.kind == HoleBottom::Through) {
             low = closureAt(faces, axis, cosTol, lin, g, g.lo, false, true);
         }

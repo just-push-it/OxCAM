@@ -1271,7 +1271,7 @@ void migrateHoleTops(Json& doc) {
 }
 
 // Version 5 to 6: a drilling operation went to the drill's full diameter and 1 mm past through
-// holes, and a bore 0.5 mm, unless it said otherwise (DL-0136). One that did not say so now does.
+// holes, and a bore 0.5 mm, unless it said otherwise (DL-0140). One that did not say so now does.
 void migrateHoleBreakthrough(Json& doc) {
     if (!doc.contains("setups") || !doc.at("setups").is_array()) {
         return;

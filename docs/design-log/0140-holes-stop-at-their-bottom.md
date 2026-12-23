@@ -1,4 +1,4 @@
-# DL-0136: Hole operations stop at the hole's bottom
+# DL-0140: Hole operations stop at the hole's bottom
 
 - **Status:** implemented
 - **Module:** libs/strategies (defaults), libs/cad (Features), libs/document (reading earlier files)
@@ -35,6 +35,8 @@ and can be changed: Breakthrough 1 and Full diameter for Drilling, Breakthrough 
 
 - `HoleSpanTest`: `hole_ends.step` has a blind slot, a through hole, a hole opening into a slot in the
   underside, one half on a floor, one half down from a step, a sloped floor and a drill's point.
+  `stacked_plates.step` has a plate lying on another, two bodies: a hole through the upper one only
+  is blind, and one through both is through.
 - `HoleEndsTest`: how deep each operation goes with the defaults and with a Breakthrough, and files of
   earlier versions.
 

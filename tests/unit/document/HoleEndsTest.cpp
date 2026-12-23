@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// How deep hole operations go (DL-0136): to the hole's bottom by default, past it only as asked and
+// How deep hole operations go (DL-0140): to the hole's bottom by default, past it only as asked and
 // never into a floor, and as before in the projects of earlier versions.
 
 #include "DocumentProbe.hpp"
