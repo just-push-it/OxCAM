@@ -96,7 +96,7 @@ struct FinishLeads {
     std::optional<double> horizontalOut; ///< Arc turning off the end of a pass at its height.
     std::optional<double> verticalOut;   ///< Arc rising off it, before the retract.
 };
-/// Who keeps the tool its radius off the wall (DL-0135).
+/// Who keeps the tool its radius off the wall (DL-0137).
 enum class CompensationMode {
     Computer,    ///< The program is the tool's centre, without G41/G42.
     Wear,        ///< The same, with G41/G42 on the tool's side: the offset page holds its wear.

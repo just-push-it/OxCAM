@@ -1,4 +1,4 @@
-# DL-0135: Wear compensation on 2D contours
+# DL-0137: Wear compensation on 2D contours
 
 - **Status:** implemented
 - **Module:** libs/strategies (`contour`, `openContour`), libs/toolpath (`Toolpath::wearOnly`),
@@ -31,7 +31,7 @@ its wear in D.
 - **The lead line** is the user's (Lead line length). Without one the compensation cannot start before
   the wall, and `lower` warns as it does for In control.
 - **`Toolpath::wearOnly`** says that a compensated path is the tool's centre. The collision checks
-  then add no radius, the simulation runs the path as it is (a wear of zero, DL-0134), and the post
+  then add no radius, the simulation runs the path as it is (a wear of zero, DL-0136), and the post
   gets `wear_only` on `compensation_on`.
 - **Posts.** Haas, Fanuc and Centroid write G41/G42 with D and G40 for either kind. MASSO has no D and
   offsets by its tool table's diameter, which in these modes holds only the wear, so its post does not

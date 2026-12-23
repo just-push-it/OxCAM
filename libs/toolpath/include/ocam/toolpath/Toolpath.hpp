@@ -318,7 +318,7 @@ struct Toolpath {
         false; ///< Counter-clockwise (M04): a left-hand tap. The speed stays as it is.
     tooling::CoolantSet coolant = tooling::Coolant::Flood;
     Compensation compensation = Compensation::None;
-    bool wearOnly = false;     ///< Compensated: the path is the tool centre, D its wear (DL-0135).
+    bool wearOnly = false;     ///< Compensated: the path is the tool centre, D its wear (DL-0137).
     Vec3 start = Vec3::Zero(); ///< Tool position before the first move (at clearance height).
     std::vector<Move> moves;
     std::vector<DrillCycle> cycles;

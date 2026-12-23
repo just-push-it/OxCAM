@@ -1696,7 +1696,7 @@ TEST_CASE("pocket and contour: each level's entry starts the entry clearance abo
     }
 }
 
-TEST_CASE("contour: wear compensation is the path in the computer with G41/G42 on it (DL-0135)",
+TEST_CASE("contour: wear compensation is the path in the computer with G41/G42 on it (DL-0137)",
           "[strategies][contour][compensation]") {
     using toolpath::Compensation;
     Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
