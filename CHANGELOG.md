@@ -27,11 +27,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### 2D contour
 
-- **Compensation has two more choices: Wear and Inverse wear.** Both post the same tool centre path
-  as In computer with G41/G42 on it, so D on the control holds only the tool's wear and you can bring
-  a wall to size at the machine. Inverse wear swaps G41 and G42, for shops that enter wear with the
-  opposite sign. Like In control, they need a Lead line length and have no vertical leads. In computer
-  is still the default and existing projects keep their setting
+- **Compensation has two more choices: Wear and Inverse wear** (#529). Both post the same tool
+  centre path as In computer with G41/G42 on it, so D on the control holds only the tool's wear and
+  you can bring a wall to size at the machine. Inverse wear swaps G41 and G42, for shops that enter
+  wear with the opposite sign. Like In control, they need a Lead line length and have no vertical
+  leads. In computer is still the default and existing projects keep their setting
 
 ### Setup sheets
 
