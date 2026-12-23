@@ -41,7 +41,7 @@
 //     cannot see: fine boring is posted as moves, the spindle oriented by M19 at its angle.
 //   - Simultaneous 4/5-axis motion needs G93, with F (1/min) in every block; rapid moves are not
 //     allowed in it, and a feed move makes the axes arrive together [OM p. 124]: every move of a
-//     simultaneous toolpath is a G93 G1 move, its positioning moves taking the time the user set.
+//     simultaneous toolpath is a G93 G1 move, its positioning moves at the feed the user set.
 //   - Brakes: M10/M11 (4th axis) and M12/M13 (5th axis) engage/release. The brakes should be on
 //     for other cutting; M11/M13 just before G93 avoid a pause each block: released before a
 //     simultaneous toolpath and engaged after it, when the option is on.
@@ -106,8 +106,8 @@ export const options = [
   { id: "repeatRigidTap",
     label: "Setting 133 (Repeat Rigid Tap) is on: peck tap by repeating G84/G74 a peck deeper",
     type: "bool", default: false },
-  { id: "positioningTime", label: "Positioning moves of simultaneous toolpaths take (s)",
-    type: "number", default: 1, min: 0.05, max: 600 },
+  { id: "positioningFeed", label: "Positioning feed of simultaneous toolpaths (mm/min)",
+    type: "number", default: 12700, min: 1, max: 100000, limit: "max_feed" },
   // Not on the hole operations: canned cycles have no contour to smooth.
   { id: "smoothness", label: "Smoothness (G187)", type: "choice", default: "control default",
     choices: ["control default", "rough", "medium", "finish"], scope: "operation", holes: false },
@@ -130,6 +130,73 @@ const COMMENT_LENGTH = 78; // inside the parentheses: 80 characters in all
 const COOLANT_ON = { flood: "M08", air: "M83", through_tool: "M88", air_through_spindle: "M73" };
 const COOLANT_OFF = { flood: "M09", mist: "M09", air: "M84", through_tool: "M89",
                       air_through_spindle: "M74" };
+const DEGREE = Math.PI / 180;
+// The largest number an F word takes [OL p. 35].
+const LARGEST_F = { mm: 83800, in: 8380 };
+
+/// The part's point under the tool: machine position `p` ([x, y, z], from the table's centre, where
+/// the rotary axes cross) with the table turned back by `turned` ({ A, B, C }, degrees). The table
+/// carries C on A or B, right-handed (machine::tableRotation).
+function onPart(p, turned) {
+  let [x, y, z] = p;
+  const turn = (u, v, degrees) => {
+    const c = Math.cos(degrees * DEGREE);
+    const s = Math.sin(degrees * DEGREE);
+    return [c * u + s * v, c * v - s * u];
+  };
+  if (turned.A) [y, z] = turn(y, z, turned.A);
+  if (turned.B) [z, x] = turn(z, x, turned.B);
+  if (turned.C) [x, y] = turn(x, y, turned.C);
+  return [x, y, z];
+}
+
+/// A run of positioning moves on one straight line in the machine's axes (DL-0139). Every point
+/// taken is within its axis's tolerance of the line from the run's start to its last point, and the
+/// points go one way along it: one block to the last one goes through them all.
+class StraightRun {
+  /// `from`: the axes at the start; `tolerances`: one for each.
+  constructor(from, tolerances) {
+    this.from = from;
+    this.tolerances = tolerances;
+    this.lead = -1; // the axis the line is followed along: the one that moves most
+    this.along = 0; // how far the lead axis has gone
+    this.slopes = null; // of each axis against the lead one: [least, most] the points so far allow
+  }
+
+  /// Takes the next point into the run; false (and the run as it was) when it is off the line.
+  take(point) {
+    const moved = point.map((v, k) => v - this.from[k]);
+    let lead = this.lead;
+    if (lead < 0) {
+      const steps = moved.map((d, k) => Math.abs(d) / this.tolerances[k]);
+      const most = Math.max(...steps);
+      if (most <= 1) {
+        return true; // it has not left the start
+      }
+      lead = steps.indexOf(most);
+    }
+    const along = moved[lead];
+    if (along * this.along < 0 || Math.abs(along) < Math.abs(this.along) || along === 0) {
+      return false; // it turns back
+    }
+    const slopes = moved.map((d, k) => {
+      const [least, most] = this.slopes ? this.slopes[k] : [-Infinity, Infinity];
+      const slope = d / along;
+      if (slope < least || slope > most) {
+        return null; // the line to this point misses one before it
+      }
+      const slack = this.tolerances[k] / Math.abs(along);
+      return [Math.max(least, slope - slack), Math.min(most, slope + slack)];
+    });
+    if (slopes.includes(null)) {
+      return false;
+    }
+    this.lead = lead;
+    this.along = along;
+    this.slopes = slopes;
+    return true;
+  }
+}
 
 export default class HaasClassicMill extends FanucMill {
   constructor(context) {
@@ -188,6 +255,16 @@ export default class HaasClassicMill extends FanucMill {
     this.lengthCancelled = false; // G28 or G53 G49 cancelled G43
     this.simultaneous = false;
     this.brakesReleased = []; // the engage codes of the brakes released
+    this.turned = { A: 0, B: 0, C: 0 }; // [deg] where the rotary axes are
+    this.straight = null; // the StraightRun of the positioning moves not written yet
+    this.slowedBy = new Set(); // the axes whose max rate slowed a positioning move
+    // The positioning feed [mm/min], no more than the machine's max feed. A default above that is
+    // not the user's number, so only another value is said to be set back.
+    const maxFeed = program.machine?.max_feed > 0 ? program.machine.max_feed : Infinity;
+    this.positioningFeed = Math.min(this.opt("positioningFeed"), maxFeed);
+    this.feedSetBack = this.opt("positioningFeed") > maxFeed + 0.001 &&
+                       this.opt("positioningFeed") !== DEFAULTS.positioningFeed;
+    this.positioned = false; // a positioning move was written
     this.smoothing = this.smoothingOf(null);
     if (program.project || program.setup) {
       this.note([program.project, program.setup].filter((s) => s).join(" - "));
@@ -202,6 +279,17 @@ export default class HaasClassicMill extends FanucMill {
     this.engageBrakes();
     this.coolant({ coolant: "off" });
     super.programEnd(program);
+    if (this.feedSetBack && this.positioned) {
+      const feed = Math.round(this.positioningFeed * 1000) / 1000;
+      warning(`Positioning feed set back to the machine's max feed, ${feed} mm/min`);
+    }
+    if (this.slowedBy.size > 0) {
+      const rate = (a) => "XYZ".includes(a) ? `${Math.round(this.maxRate(a) * 10) / 10} mm/min`
+                                            : `${Math.round(this.maxRate(a) / 6) / 10} deg/s`;
+      const rates = [...this.slowedBy].map(
+        (a, k) => `${a}'s ${k === 0 ? "max rate, " : ""}${rate(a)}`);
+      warning(`Returns are slowed to ${rates.join(" and ")}`);
+    }
   }
 
   /// The program number in five digits; names cut to fit a comment.
@@ -363,8 +451,17 @@ export default class HaasClassicMill extends FanucMill {
 
   rapid(i) {
     if (this.simultaneous && i.axes) {
-      // A move of a simultaneous toolpath: a G93 feed move of the positioning time.
+      // A move of a simultaneous toolpath: a G93 feed move at the positioning feed. Moves that go
+      // on along one straight line in the machine's axes are one block, to the end of the last.
       this.releaseBrakes(i);
+      this.straight ??= this.newRun();
+      this.straight.take(this.axesAt(i));
+      const next = this.program.peek();
+      if (next?.op === "rapid" && next.axes === i.axes && this.straight.take(this.axesAt(next))) {
+        return;
+      }
+      this.straight = null;
+      const seconds = this.positioningTime(i);
       if (this.plane !== "XY") this.selectPlane();
       const moves = [];
       this.axes(i, false, moves);
@@ -375,7 +472,10 @@ export default class HaasClassicMill extends FanucMill {
       }
       words.push(this.feedMode({ inverse_time: 1 }), this.motionWord("G1"), ...moves);
       this.lastFeed = null;
-      words.push("F" + this.formats.inverseTime.format(60 / this.opt("positioningTime")));
+      // Not rounded up: the move takes its time, or longer.
+      const f = Math.floor(Math.min(60 / seconds, LARGEST_F[this.units]) * 1000 + 0.001) / 1000;
+      words.push("F" + this.formats.inverseTime.format(Math.max(f, 0.001)));
+      this.positioned = true;
       out.block(...words);
       return;
     }
@@ -392,6 +492,72 @@ export default class HaasClassicMill extends FanucMill {
       return;
     }
     super.rapid(i);
+  }
+
+  rotary(i, force, words) {
+    super.rotary(i, force, words);
+    for (const letter of i.axes ?? "") {
+      this.turned[letter] = i[letter.toLowerCase()];
+    }
+  }
+
+  /// The machine's axes at the end of a positioning move: [x, y, z, a, b, c]; an axis the move does
+  /// not name stays where it is.
+  axesAt(i) {
+    const at = this.position;
+    const angle = (letter) => i.axes.includes(letter) ? i[letter.toLowerCase()]
+                                                      : this.turned[letter];
+    return [i.x ?? at.x, i.y ?? at.y, i.z ?? at.z, angle("A"), angle("B"), angle("C")];
+  }
+
+  /// A run from where the machine stands. The points between its ends may be off the line by what
+  /// the program rounds its words by: half its last decimal.
+  newRun() {
+    const linear = 0.5 * 10 ** -this.decimals.linear * (this.inch ? 25.4 : 1);
+    const rotary = 0.5 * 10 ** -this.decimals.rotary;
+    const { x, y, z } = this.position;
+    const { A, B, C } = this.turned;
+    return new StraightRun([x, y, z, A, B, C], [linear, linear, linear, rotary, rotary, rotary]);
+  }
+
+  /// The max rate of an axis of the machine [mm/min or deg/min]; Infinity when it has none.
+  maxRate(letter) {
+    const axis = this.program.machine?.axes?.find((a) => a.name === letter);
+    return axis?.max_rate > 0 ? axis.max_rate : Infinity;
+  }
+
+  /// How long a positioning move takes [s], the longest of: the tool tip's path over the part, as
+  /// cutting moves are timed, at the positioning feed; each linear axis at the machine's max feed;
+  /// each axis, linear or rotary, at its max rate. The control stops at a G1 move an axis is too slow
+  /// for.
+  positioningTime(i) {
+    const from = [this.position.x, this.position.y, this.position.z,
+                  this.turned.A, this.turned.B, this.turned.C];
+    const to = this.axesAt(i);
+    // The tip's path over the part is a curve where the table turns: its length in steps of 1 degree.
+    const turn = Math.max(...[3, 4, 5].map((k) => Math.abs(to[k] - from[k])));
+    const steps = Math.max(1, Math.ceil(turn));
+    let length = 0;
+    let last = null;
+    for (let k = 0; k <= steps; ++k) {
+      const at = from.map((v, n) => v + (to[n] - v) * k / steps);
+      const tip = onPart(at.slice(0, 3), { A: at[3], B: at[4], C: at[5] });
+      if (last) length += Math.hypot(tip[0] - last[0], tip[1] - last[1], tip[2] - last[2]);
+      last = tip;
+    }
+    const maxFeed = this.program.machine?.max_feed > 0 ? this.program.machine.max_feed : Infinity;
+    const travel = Math.max(...[0, 1, 2].map((k) => Math.abs(to[k] - from[k])));
+    let minutes = Math.max(length / this.positioningFeed, travel / maxFeed);
+    let slowest = null;
+    ["X", "Y", "Z", "A", "B", "C"].forEach((letter, k) => {
+      const moving = Math.abs(to[k] - from[k]) / this.maxRate(letter);
+      if (moving > minutes * (1 + 1e-9)) {
+        minutes = moving;
+        slowest = letter;
+      }
+    });
+    if (slowest) this.slowedBy.add(slowest);
+    return minutes * 60;
   }
 
   linear(i) {

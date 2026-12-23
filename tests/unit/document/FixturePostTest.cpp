@@ -112,7 +112,7 @@ std::set<std::string> comparePosts(const Document& doc, const char* file,
         reading.machine = &machine;
         const post::BackplotResult plotted = post::backplot(out.gcode, reading);
         // End points and arc centres within one and a half units of the last decimal.
-        CHECK(post::compareBackplot(out.toolpaths, plotted.path,
+        CHECK(post::compareBackplot(out.toolpaths, plotted, &machine,
                                     post::defaultVerifyTolerance(plotted), nullptr, !lathe)
                   .value_or("") == "");
         posts.insert(script.manifest().id);
@@ -426,6 +426,23 @@ TEST_CASE("your defaults for a post's options, under the machine's and the setup
     CHECK_FALSE(program.contains("noSuchOption"));
     CHECK_FALSE(program.contains("smoothness"));
     CHECK_FALSE(program.contains("homeYAtEnd")); // the post's own default
+    // A setup and a machine with a value for an option the post had before (DL-0139) still post:
+    // it is left out, and said.
+    Setup older = setup;
+    older.postOptions["program"]["positioningTime"] = 1;
+    machine::Machine olderMachine = machine;
+    olderMachine.postOptions["positioningTime"] = 2;
+    std::vector<std::string> problems;
+    const Json kept =
+        postOptionsFor(doc.project(), older, olderMachine, haas, Json::object(), &problems)
+            .at("program");
+    CHECK_FALSE(kept.contains("positioningTime"));
+    CHECK(kept.at("optionalStop") == false);
+    CHECK(kept.at("units") == "inch");
+    REQUIRE(problems.size() == 2);
+    CHECK(problems[0].starts_with("My Haas: "));
+    CHECK(problems[1].starts_with(setup.name + ": "));
+    CHECK(problems[1].find("has no option 'positioningTime'") != std::string::npos);
     // Another post takes none of the setup's or the machine's values, and yours only by its id.
     const post::PostScript fanuc = post::builtinPost("fanuc-generic-mill");
     CHECK(
@@ -501,7 +518,7 @@ MassoPosted massoPost(const char* file, const char* postId,
         post::BackplotOptions options = *out.backplot;
         options.machine = &machine;
         const post::BackplotResult plotted = post::backplot(out.gcode, options);
-        CHECK(post::compareBackplot(out.toolpaths, plotted.path,
+        CHECK(post::compareBackplot(out.toolpaths, plotted, &machine,
                                     post::defaultVerifyTolerance(plotted), nullptr, !lathe)
                   .value_or("") == "");
         result.programs += out.gcode;

@@ -253,6 +253,9 @@ TEST_CASE("invalid option definitions are refused when the post loads") {
     CHECK_THAT(
         withOptions(R"([{ id: "a", label: "A", type: "bool", default: true, holes: false }])"),
         ContainsSubstring("only operation options have 'holes'"));
+    CHECK_THAT(
+        withOptions(R"([{ id: "a", label: "A", type: "bool", default: true, limit: "max_feed" }])"),
+        ContainsSubstring("only number options of the program have a 'limit'"));
 }
 
 TEST_CASE("invalid manifests and exports are refused when the post loads") {
