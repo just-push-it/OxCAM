@@ -52,11 +52,6 @@ std::vector<Vec3> feedPoints(const toolpath::Toolpath& tp, double tol = 0.002);
 /// highest start per level.
 std::map<double, double> highestEntryStarts(const toolpath::Toolpath& tp);
 
-/// The heights at which the tool passes from beside one of `holes` to beside the next (the lower
-/// end of each such move, cycles expanded), in order.
-std::vector<double> heightsBetweenHoles(const toolpath::Toolpath& tp,
-                                        const std::vector<HoleTarget>& holes);
-
 /// Compares against tests/golden/<name>.json; with OCAM_UPDATE_GOLDEN=1 rewrites the file.
 void checkGolden(const std::string& name, const toolpath::Toolpath& tp);
 
