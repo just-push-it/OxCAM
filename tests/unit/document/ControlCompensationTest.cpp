@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Milling with the control's cutter compensation, simulated as the control cuts it (DL-0134).
+// Milling with the control's cutter compensation, simulated as the control cuts it (DL-0136).
 
 #include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"

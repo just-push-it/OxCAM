@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Where the control's cutter compensation (G41/G42) takes the tool. See
-// docs/design-log/0134-simulating-cutter-compensation.md.
+// docs/design-log/0136-simulating-cutter-compensation.md.
 
 #pragma once
 

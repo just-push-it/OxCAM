@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The path the control makes of a program with G41/G42 (DL-0134).
+// The path the control makes of a program with G41/G42 (DL-0136).
 
 #include <ocam/toolpath/Compensation.hpp>
 

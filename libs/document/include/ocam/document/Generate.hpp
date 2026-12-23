@@ -306,7 +306,7 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // half the tolerance, instead of from the outline: the same loops within the tolerance, and 3D
 // flat on a ragged flat no longer takes minutes (#491)
 // 76: rest machining after a 2D contour compensated in the control starts from the stock the
-// control leaves, not one with the wall cut away by the tool's radius (#528, DL-0134)
+// control leaves, not one with the wall cut away by the tool's radius (#528, DL-0136)
 inline constexpr int kToolpathRevision = 76;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
@@ -549,7 +549,7 @@ toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const O
 
 /// What a milling operation's tool really does: its toolpath, or with the control's cutter
 /// compensation (whose program is the wall) the path the control makes of it with the radius of
-/// the tool as entered on its offset page (toolpath::compensatedByControl, DL-0134).
+/// the tool as entered on its offset page (toolpath::compensatedByControl, DL-0136).
 toolpath::Toolpath millCutPath(const toolpath::Toolpath& path, const tooling::Tool& tool);
 
 /// A lathe toolpath as the simulation sweeps it: cycles as plain moves, and a tap's moves with its
