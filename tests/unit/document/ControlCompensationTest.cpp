@@ -202,6 +202,7 @@ TEST_CASE("a tilted contour compensated in the control simulates the same after 
     ::ocam::test::edit(b.doc).modify("tilt", [&](Project& p) {
         p.models.front().placement = {Vec3::Zero(), Vec3::UnitX(), -Vec3::UnitY()};
         Setup& s = *p.findSetup(b.setupId);
+        s.machine = "generic-4axis-vmc";
         std::erase_if(s.operations, [&](const Operation& op) { return op.id != b.wall; });
         last = b.add(p, "contour2d", {b.faceAt(kHeight - kPocketDepth)}, Json::object(), 0.0);
         for (Operation& op : s.operations) {
@@ -213,6 +214,7 @@ TEST_CASE("a tilted contour compensated in the control simulates the same after 
         options.resolution = 0.2;
         options.lastOperation = b.wall;
         SetupSimulation sim = simulateSetup(doc, b.setupId, options, b.cancel, b.progress);
+        INFO(sim.operations.front().error);
         REQUIRE(sim.operations.front().error.empty());
         const Setup& setup = *doc.project().findSetup(b.setupId);
         const Operation& wall = *doc.project().findOperation(b.wall);
