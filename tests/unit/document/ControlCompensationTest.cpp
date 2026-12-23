@@ -20,6 +20,7 @@
 #include <cmath>
 #include <filesystem>
 #include <regex>
+#include <sstream>
 #include <string>
 
 using namespace ocam;
@@ -342,7 +343,107 @@ TEST_CASE("wear compensation follows the computer's path with no lead arc too",
     };
     for (const Uuid& id : {b.wall, b.outside}) {
         const auto computer = moves(id, "computer");
-        CHECK(moves(id, "wear") == computer);
-        CHECK(moves(id, "inverse_wear") == computer);
+        // The lead line apart, which the control needs (DL-0142).
+        const auto cuts = [](const std::vector<toolpath::Move>& all) {
+            std::vector<Vec3> ends;
+            for (const toolpath::Move& m : all) {
+                if (m.feedClass == toolpath::FeedClass::Cut) {
+                    ends.push_back(m.end);
+                }
+            }
+            return ends;
+        };
+        const auto wear = moves(id, "wear");
+        CHECK(cuts(wear) == cuts(computer));
+        CHECK(moves(id, "inverse_wear") == wear);
+    }
+}
+
+TEST_CASE("every mill post puts G41/G42 and G40 on the straight lead lines",
+          "[document][post][builtin][compensation]") {
+    Block b;
+    b.set("lead_length", 6.0);
+    ::ocam::test::edit(b.doc).modify("contours only", [&](Project& p) {
+        p.findSetup(b.setupId)->operations[0].enabled = false;
+        p.findSetup(b.setupId)->operations[1].enabled = false;
+    });
+    const machine::Machine& machine =
+        machineFor(b.doc.project(), *b.doc.project().findSetup(b.setupId));
+    for (const char* id :
+         {"haas-classic-mill", "fanuc-generic-mill", "centroid-cnc12-mill", "masso-g3-mill"}) {
+        const bool masso = std::string(id) == "masso-g3-mill";
+        for (const char* mode : {"wear", "inverse_wear", "control"}) {
+            for (const bool smoothing : {true, false}) {
+                for (const double vertical : {3.0, 0.0}) {
+                    INFO(id << " " << mode << (smoothing ? "" : ", no smoothing") << ", "
+                            << vertical);
+                    b.set("compensation", mode);
+                    b.set("smoothing", smoothing);
+                    b.set("vertical_lead_in", vertical);
+                    b.set("vertical_lead_out", vertical);
+                    const Json options =
+                        masso ? Json{{"cutterCompensation", true}} : Json::object();
+                    const PostOutput out =
+                        postSetup(b.doc, b.setupId, machine, post::builtinPost(id), b.cancel,
+                                  b.progress, Json{{"program", options}});
+                    CAPTURE(out.gcode, out.warnings);
+                    REQUIRE(out.ok());
+                    // The arcs in the vertical plane come before G17 and G41, and after G40.
+                    int plane = 17;
+                    bool on = false;
+                    int ons = 0;
+                    std::istringstream lines(out.gcode);
+                    for (std::string line; std::getline(lines, line);) {
+                        INFO(line);
+                        if (line.find("G40 G") != std::string::npos || line.starts_with("G17 G2") ||
+                            line.starts_with("G00 G17")) {
+                            continue; // the safe start
+                        }
+                        for (const int p : {17, 18, 19}) {
+                            if (line.find("G" + std::to_string(p)) != std::string::npos) {
+                                plane = p;
+                            }
+                        }
+                        const bool start = line.find("G41") != std::string::npos ||
+                                           line.find("G42") != std::string::npos;
+                        const bool stop = ons > 0 && line.find("G40") != std::string::npos;
+                        const std::regex arc(R"(G0?[23](?!\d))");
+                        if (start || stop) {
+                            CHECK(plane == 17);
+                            CHECK(line.find_first_of("XY") != std::string::npos);
+                            CHECK(line.find('Z') == std::string::npos);
+                            CHECK_FALSE(std::regex_search(line, arc));
+                            CHECK(on == stop);
+                            on = start;
+                            ons += start ? 1 : 0;
+                        } else if (on) {
+                            CHECK(line.find('Z') == std::string::npos);
+                            CHECK(plane == 17);
+                        }
+                    }
+                    CHECK_FALSE(on);
+                    CHECK(ons >= 2);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("vertical leads with G41/G42 simulate without a gouge", "[document][simulate]"
+                                                                  "[compensation]") {
+    Block b;
+    b.set("lead_length", 6.0);
+    const SetupSimulation computer = b.simulate();
+    CHECK_FALSE(computer.comparison->hasGouges());
+    for (const char* mode : {"wear", "inverse_wear", "control"}) {
+        for (const bool smoothing : {true, false}) {
+            INFO(mode << (smoothing ? "" : ", no smoothing"));
+            b.set("compensation", mode);
+            b.set("smoothing", smoothing);
+            const SetupSimulation sim = b.simulate();
+            CHECK_FALSE(sim.comparison->hasGouges());
+            CHECK(sim.finalStock().volume() ==
+                  Approx(computer.finalStock().volume()).epsilon(0.001));
+        }
     }
 }

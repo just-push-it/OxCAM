@@ -370,9 +370,9 @@ struct LeadsLost {
 /// lead-in to `approach(vertical)` (given the lead-in's vertical arc), in by the lead-in, along
 /// the run at the cut feed, out by the lead-out and up to `retract`. Each lead is as large as fits
 /// (halving) where `clear` holds; `air` is the air side across a direction of travel. A lead is
-/// reported lost only where `gouge` (when set, else `clear`) refuses it. `centreClear`, when set, is
-/// where the tool's centre may be before G41/G42 comes on and after it goes off: the vertical arcs
-/// keep to it. A lead line without an arc is checked every `lineStep`.
+/// reported lost only where `gouge` (when set, else `clear`) refuses it. `centreClear`, when set,
+/// is where the tool's centre may be before G41/G42 comes on and after it goes off: the vertical
+/// arcs keep to it. A lead line without an arc is checked every `lineStep`.
 LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const RunLeads& want,
                  const std::function<Vec2(const Vec2&)>& air, const detail::LeadClear& clear,
                  const detail::LeadClear& gouge, const detail::LeadClear& centreClear,
@@ -421,8 +421,7 @@ LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const
         return fitLead(lead ? wantedIn : wantedOut, 1e-6, [&](double rv) {
             LeadShape v = lead ? in : out;
             v.vertical = rv;
-            const std::vector<LeadPiece> pieces =
-                lead ? leadInPieces(at, v) : leadOutPieces(at, v);
+            const std::vector<LeadPiece> pieces = lead ? leadInPieces(at, v) : leadOutPieces(at, v);
             const LeadPiece& arc = lead ? pieces.front() : pieces.back();
             return leadFits(pieces, lead, above(ok, at.side), kOneStep) &&
                    (!centreClear || leadFits({arc}, lead, centreClear, kOneStep));
@@ -567,11 +566,9 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
         const double halfSpan = 0.5 * p.tabs.width + r;
         // Straight on (no lead arc), the vertical leads run along the loop itself either side
         // of its start.
-        const double seamMargin = std::max(0.0, leadRadius) +
-                                  (leadRadius > 1e-6 || compensated
-                                       ? 0.0
-                                       : std::max(verticalIn, verticalOut)) +
-                                  tol;
+        const double seamMargin =
+            std::max(0.0, leadRadius) +
+            (leadRadius > 1e-6 || compensated ? 0.0 : std::max(verticalIn, verticalOut)) + tol;
         for (std::size_t i = finalStart; i < loops.size(); ++i) {
             const LoopMeasure m = measure(loops[i].path);
             for (const double s : tabCentres(loops[i].path, p.tabs, halfSpan, seamMargin)) {
@@ -720,11 +717,10 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                 continue; // all of it is tab here
             }
             // Beyond the lead lines the control's compensation is off: the tool's own area counts.
-            const detail::LeadClear centreClear =
-                inControl ? detail::LeadClear([&](const Vec3& q) {
-                    return anyContains(loop.toolArea, q.head<2>(), tol) == loop.allowedInside;
-                })
-                          : detail::LeadClear{};
+            const detail::LeadClear centreClear = inControl ? detail::LeadClear([&](const Vec3& q) {
+                return anyContains(loop.toolArea, q.head<2>(), tol) == loop.allowedInside;
+            })
+                                                            : detail::LeadClear{};
             // Where collision detection keeps the tool out, the loop is cut in the stretches
             // around it, each in and out by its own leads as an open pass is (#232).
             if (const auto runs = runsAround(loop.path, keep, room, tol)) {
@@ -739,8 +735,9 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                            ctx.heights.entry();
                 };
                 for (const Polyline& run : *runs) {
-                    const LeadsLost lost = cutRun(b, run, z, runLeads, airSide, clear, gouge, centreClear,
-                                                  approach, lineStep, retract, ctx.feeds, tol);
+                    const LeadsLost lost =
+                        cutRun(b, run, z, runLeads, airSide, clear, gouge, centreClear, approach,
+                               lineStep, retract, ctx.feeds, tol);
                     if (lost.lead && !warnedLead) {
                         tp.warnings.push_back("lead-in/out removed where it would gouge the part");
                         warnedLead = true;
@@ -796,11 +793,11 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
             const bool arcs = !compensated || in.line > 0.0;
             const double wantedIn = arcs ? verticalIn : 0.0;
             const double wantedOut = arcs ? verticalOut : 0.0;
-            const auto fitVertical = [&](detail::LeadShape shape, double wanted, bool lead) {
+            const auto fitVertical = [&](detail::LeadShape form, double wanted, bool lead) {
                 return detail::fitLead(wanted, 1e-6, [&](double rv) {
-                    shape.vertical = rv;
+                    form.vertical = rv;
                     const std::vector<detail::LeadPiece> pieces =
-                        lead ? detail::leadInPieces(at, shape) : detail::leadOutPieces(at, shape);
+                        lead ? detail::leadInPieces(at, form) : detail::leadOutPieces(at, form);
                     const detail::LeadPiece& arc = lead ? pieces.front() : pieces.back();
                     return detail::leadFits(pieces, lead, clearAbove, kOneStep) &&
                            (!centreClear || detail::leadFits({arc}, lead, centreClear, kOneStep));
@@ -938,14 +935,13 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
                 return geom2d::closestPoint(contourPath, q.head<2>()).distance >=
                        pass.distance - 2.0 * tol;
             };
-            // With compensation in control the pass is on the contour, and the tool's centre goes by
-            // itself where the compensation is off.
-            const detail::LeadClear centreClear =
-                inControl ? detail::LeadClear([&](const Vec3& q) {
-                    return geom2d::closestPoint(contourPath, q.head<2>()).distance >=
-                           pass.distance + r - 2.0 * tol;
-                })
-                          : detail::LeadClear{};
+            // With compensation in control the pass is on the contour, and the tool's centre goes
+            // by itself where the compensation is off.
+            const detail::LeadClear centreClear = inControl ? detail::LeadClear([&](const Vec3& q) {
+                return geom2d::closestPoint(contourPath, q.head<2>()).distance >=
+                       pass.distance + r - 2.0 * tol;
+            })
+                                                            : detail::LeadClear{};
             // Where collision detection keeps the tool out, the pass is cut in the stretches
             // around it, each in and out by its own leads (#232).
             const auto runs = runsAround(pass.path, keep, room, tol);

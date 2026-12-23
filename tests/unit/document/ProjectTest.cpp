@@ -1724,7 +1724,7 @@ TEST_CASE("version 3 projects open unchanged", "[document][io][legacy][formula]"
     // library's: version 7, whose presets have a link feed, 0 for one saved without (#331).
     Json saved = toJson(p);
     CHECK(saved.at("version") == kProjectVersion);
-    CHECK(kProjectVersion == 5);
+    CHECK(kProjectVersion == 6);
     saved["version"] = 3;
     Json& tools = saved.at("tools");
     CHECK(tools.at("version") == 7);

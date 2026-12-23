@@ -613,8 +613,8 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
                 rot = next;
             };
             // A feed move to `target` with this move's feed (also the lines an arc becomes):
-            // cutter compensation starts on the first one that moves in XY. On a mill that is after a
-            // vertical lead-in arc, and it goes off along the lead-out line (DL-0142); a lathe's
+            // cutter compensation starts on the first one that moves in XY. On a mill that is after
+            // a vertical lead-in arc, and it goes off along the lead-out line (DL-0142); a lathe's
             // leads move in X and Z, and keep it until the rapid.
             auto linear = [&](const Vec3& target, bool rotary) {
                 const bool movesXY = (target.head<2>() - pos.head<2>()).norm() > 1e-9;
