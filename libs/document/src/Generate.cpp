@@ -43,6 +43,7 @@
 #include <ocam/strategies/Turning.hpp>
 #include <ocam/tooling/Profile.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
+#include <ocam/toolpath/Compensation.hpp>
 #include <ocam/toolpath/Smoothing.hpp>
 
 #include <fmt/format.h>
@@ -4958,6 +4959,10 @@ toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const O
     Operation asCut = op;
     asCut.parameters["compensation"] = "computer";
     return generateToolpath(doc, setup, asCut, cancel, progress);
+}
+
+toolpath::Toolpath millCutPath(const toolpath::Toolpath& path, const tooling::Tool& tool) {
+    return toolpath::compensatedByControl(path, tool.mill.diameter / 2.0);
 }
 
 toolpath::Toolpath generateToolpath(const Document& doc, const Setup& setup, const Operation& op,

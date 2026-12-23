@@ -144,6 +144,7 @@
           },
           "min": { "type": "number" },
           "max": { "type": "number" },
+          "limit": { "enum": ["max_feed"] },
           "holes": { "type": "boolean" }
         },
         "additionalProperties": false

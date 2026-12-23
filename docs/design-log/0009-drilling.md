@@ -37,7 +37,7 @@ explicit moves, which simulation needs.
 - Peck depth: the operation's peck depth, a length (the tool diameter while not set).
 - Tap feed: pitch × spindle speed.
 
-**Travel between holes.** At the retract height (DL-0135). Until toolpath revision 76 holes at
+**Travel between holes.** At the retract height (DL-0135). Until toolpath revision 77 holes at
 different top heights were reached at the clearance height, and holes at the same height at the R
 plane.
 

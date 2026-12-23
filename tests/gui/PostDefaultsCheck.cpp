@@ -10,8 +10,11 @@
 #include "probes/Probes.hpp"
 
 #include <ocam/foundation/Json.hpp>
+#include <ocam/post/Engine.hpp>
 #include <ocam/post/PostFolder.hpp>
 
+#include <QDoubleSpinBox>
+#include <QLabel>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
@@ -128,6 +131,49 @@ int checkPostDefaults(MainWindow& window, const QString& directory) {
                  QStringLiteral("and the old id keeps them"));
 
     dialog.close();
+
+    // A feed the machine's max feed limits (DL-0139): the post's default, a saved value and one
+    // typed are no more than it, and the last two are said to be set back.
+    PostOptionsForm form;
+    const post::PostScript& haas = post::builtinPost("haas-classic-mill");
+    const auto feed = [&] {
+        return form.values().value("positioningFeed", 0.0);
+    };
+    const auto said = [&] {
+        const auto* line = form.findChild<QLabel*>(QStringLiteral("postOptionSetBack"));
+        return line && !line->isHidden();
+    };
+    const auto field = [&]() -> QDoubleSpinBox* {
+        for (auto* spin : form.findChildren<QDoubleSpinBox*>()) {
+            if (spin->maximum() == 100000.0) {
+                return spin;
+            }
+        }
+        return nullptr;
+    };
+    form.show(&haas, {}, 10000.0);
+    check.expect(feed() == 10000.0 && !said(),
+                 QStringLiteral("the positioning feed starts at the max feed, unsaid"));
+    check.expect(field() != nullptr, QStringLiteral("its field"));
+    if (field()) {
+        field()->setValue(9000.0);
+        emit field() -> editingFinished();
+        check.expect(feed() == 9000.0 && !said(), QStringLiteral("a lower one is taken"));
+        field()->setValue(20000.0);
+        check.expect(field()->value() == 10000.0 && said(),
+                     QStringLiteral("a higher one is set back as it is typed, and said"));
+        emit field() -> editingFinished();
+        emit field() -> editingFinished(); // leaving the field
+        check.expect(feed() == 10000.0 && said(), QStringLiteral("and stays said"));
+        field()->setValue(500.0);
+        check.expect(!said(), QStringLiteral("until another is typed"));
+    }
+    const PostOptionsForm::Layer saved20000{
+        QStringLiteral("saved"), {}, Json{{"positioningFeed", 20000}}};
+    form.show(&haas, {saved20000}, 10000.0);
+    check.expect(feed() == 10000.0 && said(), QStringLiteral("a saved one is set back and said"));
+    form.show(&haas, {saved20000});
+    check.expect(feed() == 20000.0 && !said(), QStringLiteral("without a machine it stays"));
     return check.finish();
 }
 
