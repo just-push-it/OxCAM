@@ -14,6 +14,7 @@ ocam_add_test(document
         CornerHolesTest.cpp
         DocumentTest.cpp
         EditsTest.cpp
+        ControlCompensationTest.cpp
         ItemCommandsTest.cpp
         FixturePostTest.cpp
         FloorFacingTest.cpp

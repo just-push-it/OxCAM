@@ -97,6 +97,9 @@ struct Move {
     bool measure = false; ///< Probe: a measuring move, else a protected positioning move.
     /// Dwell: what the machine does before the dwell's seconds (DL-0091).
     MachineFunction function = MachineFunction::None;
+    /// Linear: a piece of an arc that transformed() broke up, in a path with compensation. The
+    /// program still has the arc, so compensation cannot start here.
+    bool ofArc = false;
 
     bool isArc() const noexcept { return kind == MoveKind::ArcCW || kind == MoveKind::ArcCCW; }
     bool operator==(const Move&) const = default;
@@ -400,6 +403,9 @@ Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep = {}
 /// As expandCycles, keeping the cycles for which `keep` is true.
 Toolpath expandOtherCycles(const Toolpath& path, const std::function<bool(const DrillCycle&)>& keep,
                            std::vector<std::size_t>* firstOf = nullptr);
+
+/// Fixture hits moved with their moves, `firstOf` as expandCycles gives it.
+void remapHits(std::vector<FixtureHit>& hits, const std::vector<std::size_t>& firstOf);
 
 /// The move of `path` that move `expanded` of expandCycles(path) comes from, given its `firstOf`.
 std::size_t moveBeforeExpansion(const std::vector<std::size_t>& firstOf, std::size_t expanded);
