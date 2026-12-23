@@ -144,6 +144,12 @@ straight move off the wall for it, and posting warns "cutter compensation must s
 move; add a lead-in line". For **In control** make it longer than the tool's radius. The vertical
 leads are left out with these three choices: the control cannot start compensation on them.
 
+With **Wear** and **Inverse wear** set a **Lead radius** too: with 0 there is no lead at all, line
+included, and the compensation comes on along the wall.
+
+One D holds one value. Contours that need different values in it, such as **Wear** and **In control**,
+need the tool under separate tool numbers.
+
 A MASSO control takes no D and uses the diameter in its tool table: with **Wear** that diameter has
 to hold only the wear, not the tool.
 
