@@ -23,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace ocam;
@@ -380,4 +381,31 @@ TEST_CASE("the machine's rapid rate counts for the strategies that plan travel b
     CHECK(keyOf("parallel3d") != parallel);
     CHECK(keyOf("zlevel_rough") != rough);
     CHECK(keyOf("facing") == facing);
+
+    // Rest machining works on the stock those operations left, in its setup or an earlier one.
+    Uuid later;
+    test::edit(f.doc).modify("rest in the second setup", [&](Project& p) {
+        Operation op = *p.findOperation(f.rest);
+        op.id = Uuid::generate();
+        later = op.id;
+        p.findSetup(f.second)->operations.push_back(op);
+    });
+    for (const char* type : {"parallel3d", "zlevel_rough", "facing"}) {
+        CAPTURE(type);
+        const bool byTravel = std::string_view(type) != "facing";
+        keyOf(type);
+        const auto keys = [&] {
+            const Setup& second = f.setup(f.second);
+            return std::vector<std::string>{
+                toolpathInputKey(f.doc, f.setup(f.first), *f.doc.project().findOperation(f.rest)),
+                toolpathInputKey(f.doc, second, *f.doc.project().findOperation(later)),
+                toolpathInputKey(f.doc, second, second.operations.front())};
+        };
+        const auto was = keys();
+        test::edit(f.doc).modify("rapid", [](Project& p) { p.machines.back().rapidRate *= 2.0; });
+        const auto now = keys();
+        CHECK((now[0] != was[0]) == byTravel);
+        CHECK((now[1] != was[1]) == byTravel);
+        CHECK(now[2] == was[2]); // a facing takes no account of what was cut before
+    }
 }

@@ -6184,11 +6184,6 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             h.update(fmt::format("name {}={}|", name, bound));
         }
     }
-    // The machine's rapid rate, for the strategies that plan their travel with it (DL-0093);
-    // no other toolpath depends on it, so no other key changes with it.
-    if (plansTravelOnTime(op)) {
-        h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));
-    }
     // The machine's own chuck, where generation keeps clear of it (#327): its size, its grip and
     // the setup's offset along the spindle place it. Of this setup and of the setups whose cuts
     // make its stock.
@@ -6228,6 +6223,22 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         const machine::Machine* m = findMachineFor(p, turned);
         h.update(fmt::format("spindle {} {:.6f}|", in.id.toString(),
                              m ? highestSpindleRpm(*m, turned) : 0.0));
+    }
+    // The rapid rates of the machines whose operations plan their travel with it (DL-0093): this
+    // one, and those that cut the stock it works on, in this setup or an earlier one. No other
+    // toolpath depends on it, so no other key changes with it.
+    for (const Setup& in : subset.setups) {
+        if (in.id != setup.id && !rest && !lathe) {
+            continue;
+        }
+        const bool cutBefore = lathe && in.id == setup.id &&
+                               std::any_of(setup.operations.begin(), ownEnd, plansTravelOnTime);
+        if (!cutBefore && std::ranges::none_of(in.operations, plansTravelOnTime)) {
+            continue;
+        }
+        const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
+        const machine::Machine* m = findMachineFor(p, own ? *own : in);
+        h.update(fmt::format("rapid {} {:.6f}|", in.id.toString(), m ? m->rapidRate : 0.0));
     }
     // The coolants of the machines the earlier operations run on: a toolpath kept from before is
     // refused once its machine lacks its coolant (checkCoolant), and its cut is then left out of
