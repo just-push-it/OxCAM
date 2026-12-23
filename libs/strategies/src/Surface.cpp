@@ -475,9 +475,19 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
             if (!(sameArea && near) && !rounded.quickEnough(b.position(), across, s)) {
                 across.clear();
             }
+            // Beside a wall it leaves the straight line checked above.
+            across = simplify(across, tol);
+            Vec2 at = b.position().head<2>();
+            for (const Vec3& q : across) {
+                if (!linkContained(at, q.head<2>())) {
+                    across.clear();
+                    break;
+                }
+                at = q.head<2>();
+            }
         }
         if (!across.empty()) {
-            for (const Vec3& q : simplify(across, tol)) {
+            for (const Vec3& q : across) {
                 b.feed(q, FeedClass::Cut, ctx.feeds.cut);
             }
         } else if (!first && p.zigzag && near && !endAtWalls) {

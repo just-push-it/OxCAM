@@ -611,6 +611,45 @@ TEST_CASE("parallel passes end where only the side of the tool would touch (#542
             CHECK_FALSE((q.x() > 6.1 && q.x() < 11.9));
         }
     }
+    SECTION("a link round a wall stays inside the machining boundary") {
+        // A round boss: from one line's end to the next the tool follows it, off the straight way.
+        geom3d::Mesh boss;
+        boss.vertices = {{-20, -20, 0}, {20, -20, 0}, {20, 20, 0}, {-20, 20, 0}, {0, 0, 10}};
+        boss.triangles = {{0, 1, 2}, {0, 2, 3}};
+        constexpr std::uint32_t kSides = 180;
+        for (std::uint32_t i = 0; i < kSides; ++i) {
+            const double a = 2.0 * kPi * i / kSides;
+            boss.vertices.emplace_back(5.0 * std::cos(a), 5.0 * std::sin(a), 0.0);
+            boss.vertices.emplace_back(5.0 * std::cos(a), 5.0 * std::sin(a), 10.0);
+            const std::uint32_t at = 5 + 2 * i, next = 5 + 2 * ((i + 1) % kSides);
+            boss.triangles.push_back({at, next, next + 1});
+            boss.triangles.push_back({at, next + 1, at + 1});
+            boss.triangles.push_back({4, at + 1, next + 1});
+        }
+        Harness h(tooling::makeBallEndMill(1, 6.0, 20.0, 50.0));
+        p.stepover = 3.0;
+        // Lines at Y 1.5, 4.5, 7.5 and 10.5. Halfway from the second to the third the straight way
+        // is at X 4.7, and the boss lets the tool no nearer than X 5.3.
+        geom2d::Region area{geom2d::Polyline::rectangle(Vec2(-13, 1.5), Vec2(13, 10.5)), {}};
+        const auto inHoles = [&](const toolpath::Toolpath& tp) {
+            const std::vector<Vec3> cut = sampledCuts(tp);
+            return std::count_if(cut.begin(), cut.end(), [](const Vec3& q) {
+                return q.z() < 5.0 && q.y() > 5.92 && q.y() < 6.08 && std::abs(q.x()) > 5.12 &&
+                       std::abs(q.x()) < 5.58;
+            });
+        };
+        p.boundary = p.machiningBoundary = {area};
+        CHECK(inHoles(parallelFinish(boss, 0.0, p, h.context())) > 0);
+        for (const double x : {-5.6, 5.1}) {
+            auto hole = geom2d::Polyline::rectangle(Vec2(x, 5.9), Vec2(x + 0.5, 6.1));
+            hole.reverse();
+            area.holes.push_back(hole);
+        }
+        p.boundary = p.machiningBoundary = {area};
+        const auto tp = parallelFinish(boss, 0.0, p, h.context());
+        CHECK(inHoles(tp) == 0);
+        CHECK(gouges(sampledCuts(tp), boss, 3.0, 3.0) == 0);
+    }
     SECTION("one way, each line is cut in the same direction") {
         Harness h(tooling::makeBallEndMill(1, 6.0, 20.0, 50.0));
         p.zigzag = false;

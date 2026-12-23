@@ -3280,8 +3280,6 @@ std::function<double(const Vec3&)> lowestTip(const Document& doc, const Setup& o
     if (strategies::collisionMode(op.type, op.parameters) != strategies::CollisionMode::Avoid) {
         return nullptr;
     }
-    // More than the trim keeps: the path is thinned and its arcs are fitted after this.
-    constexpr double kMore = 0.02;
     const Project& project = doc.project();
     const tooling::Holder* holder =
         tool.holderId ? project.tools.findHolder(*tool.holderId) : nullptr;
@@ -3290,15 +3288,15 @@ std::function<double(const Vec3&)> lowestTip(const Document& doc, const Setup& o
     if (setup.modelId && project.findModel(*setup.modelId)) {
         fields.push_back(std::make_shared<const strategies::ObstacleField>(
             partMeshInWcs(doc, setup, 0.005), tool, holder,
-            reader.number(strategies::kHolderClearanceKey) + kMore,
+            reader.number(strategies::kHolderClearanceKey),
             reader.flag(strategies::kCheckShankKey) ? strategies::ToolReach::AboveFlutes
                                                     : strategies::ToolReach::AboveCutter,
-            strategies::kShankTouch + kMore));
+            strategies::kShankTouch));
     }
     if (keepsClearOfChuck(doc, owner)) {
         fields.push_back(std::make_shared<const strategies::ObstacleField>(
             fixtureMeshInWcs(doc, owner, operationFrame(op)), tool, holder,
-            setup.fixtureClearance + kMore));
+            setup.fixtureClearance));
     }
     std::erase_if(fields, [](const auto& field) { return field->isEmpty(); });
     return [fields](const Vec3& tip) {
@@ -4141,6 +4139,11 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                     pp.lowest = lowestTip(doc, owner, setup, op, *tool);
                 }
                 tp = strategies::parallelFinish(part, pb.min.z(), pp, cutCtx);
+                if (pp.lowest && !strategies::cutsMaterial(tp)) {
+                    // All of it is in the way: left to Avoid / trim, which refuses and names what.
+                    pp.lowest = nullptr;
+                    tp = strategies::parallelFinish(part, pb.min.z(), pp, cutCtx);
+                }
             }
         } else if (op.type == "flat3d") {
             strategies::FlatFinishParams fp =

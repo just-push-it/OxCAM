@@ -36,12 +36,13 @@ angle to set.
 - **Foot of a wall.** The floor is finished up to where the tool fits. There the side of the cutter
   meets what roughing left on the wall, one stepover wide, at whatever height is left.
 - **Shank and holder.** With Avoid / trim, a pass also ends once where they hold the tool off the
-  surface (`ParallelParams::lowest`), 0.02 mm before the trim would cut it: the path is thinned and
-  its arcs are fitted in between. The trim still runs, and its 0.05 mm is unchanged.
+  surface (`ParallelParams::lowest`), at the same clearances as the trim, which still runs after. When
+  that leaves nothing, the passes are made without it and the trim refuses, naming what is in the way.
 - **Order.** The areas between walls are cut one by one, the nearest first.
 - **Links.** Between two passes, and between two stretches of a line, the tool stays down along the
   surface when that takes no more than twice as long as going up, over and down. Beside a wall the
-  link keeps the height of its two ends and follows the wall in plan, never up or down it.
+  link keeps the height of its two ends and follows the wall in plan, never up or down it. A link that
+  would leave the machining boundary on the way is a retract instead.
 - **Beside a wall along the lines.** A line exactly at the tool's radius from a wall would be on its
   top and at its foot by turns, so the lines sit 0.14 µm further in.
 
@@ -71,5 +72,9 @@ which files are from before, and opening one names its parallel operations once.
 
 ## Known limitations
 
+- With a machining boundary wider than the part, the passes end where the tool leaves the part, a tool
+  radius past a vertical side. They used to go on at the height of the part's bottom, to the boundary.
+- Avoid / trim keeps the shank off the finished part. It does not see material an earlier operation
+  left on a wall, so the shank can rub that.
 - The skin roughing left on a vertical wall stays, for a contour or steep and shallow finishing.
 - A pass that stays down slides over what is finished already.
