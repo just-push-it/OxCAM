@@ -305,6 +305,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 74: the loops of 2D pocket, 3D flat and rotary flats are shrunk from the first loop, thinned to
 // half the tolerance, instead of from the outline: the same loops within the tolerance, and 3D
 // flat on a ragged flat no longer takes minutes (#491)
+// 75: lathe roughing with Past back end above 0 makes the passes it makes at 0, longer; it went on
+// down to the axis, or out through the part (#531)
 // 76: rest machining after a 2D contour compensated in the control starts from the stock the
 // control leaves, not one with the wall cut away by the tool's radius (#528, DL-0136)
 inline constexpr int kToolpathRevision = 76;

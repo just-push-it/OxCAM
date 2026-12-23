@@ -787,6 +787,9 @@ Json toJson(const Toolpath& path, double resolution) {
             if (m.pitch > 0.0) {
                 j["pitch"] = num(m.pitch);
             }
+            if (m.ofArc) {
+                j["of_arc"] = true;
+            }
             break;
         case MoveKind::ArcCW:
         case MoveKind::ArcCCW:
@@ -997,6 +1000,7 @@ Toolpath toolpathFromJson(const Json& doc) {
                 m.feedClass = FeedClass::Rapid;
             } else if (k == "L") {
                 m.kind = MoveKind::Linear;
+                m.ofArc = j.value("of_arc", false);
             } else if (k == "CW" || k == "CCW") {
                 m.kind = k == "CW" ? MoveKind::ArcCW : MoveKind::ArcCCW;
                 m.center = vec3From(j.at("c"));
