@@ -58,7 +58,6 @@ toolpath::Toolpath drill(const std::vector<HoleTarget>& holes, const DrillParams
 
     toolpath::PathBuilder b(tp);
     bool warnedFlute = false;
-    double previousTop = holes[order.front()].topZ;
     for (std::size_t idx : order) {
         ctx.cancel.throwIfCancelled();
         const HoleTarget& h = holes[idx];
@@ -107,16 +106,13 @@ toolpath::Toolpath drill(const std::vector<HoleTarget>& holes, const DrillParams
             tp.warnings.push_back("a hole is deeper than the tool's flute length");
             warnedFlute = true;
         }
-        // Holes at different heights: travel between them at clearance height.
-        if (std::abs(h.topZ - previousTop) > 1e-9) {
-            b.retractTo(ctx.heights.clearance);
-        }
-        b.retractTo(c.retractZ);
+        // From hole to hole at the clearance height (DL-0009): the R plane may be below the part's
+        // top (a counterbore, a pocket's floor).
+        b.retractTo(std::max(ctx.heights.clearance, c.retractZ));
         if ((b.position().head<2>() - h.position).norm() > 1e-9) {
             b.rapid(Vec3(h.position.x(), h.position.y(), b.position().z()));
         }
         b.cycle(h.position, c);
-        previousTop = h.topZ;
         ctx.progress.report(0.5, "Drilling");
     }
     b.retractTo(ctx.heights.clearance);

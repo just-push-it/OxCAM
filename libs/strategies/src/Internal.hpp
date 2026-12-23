@@ -14,6 +14,7 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -56,6 +57,19 @@ inline double requireMillingTool(const tooling::Tool& tool) {
                     fmt::format("tool T{} has no diameter", tool.number));
     }
     return tool.mill.diameter / 2.0;
+}
+
+/// From one hole of an operation to the next: up to the clearance height, across to `xy` and down
+/// to the hole's R plane, which may be below the part's top (DL-0009).
+inline void approachHole(toolpath::PathBuilder& b, const Context& ctx, const Vec2& xy,
+                         double rPlane) {
+    b.retractTo(std::max(ctx.heights.clearance, rPlane));
+    if ((b.position().head<2>() - xy).norm() > 1e-9) {
+        b.rapid(Vec3(xy.x(), xy.y(), b.position().z()));
+    }
+    if (b.position().z() > rPlane + 1e-9) {
+        b.rapid(Vec3(xy.x(), xy.y(), rPlane));
+    }
 }
 
 inline Vec2 rotate(const Vec2& p, double angle) {

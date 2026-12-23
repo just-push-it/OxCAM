@@ -84,6 +84,9 @@ from each hole's top (`HeightRef::HoleTop`). A feed height measured from anythin
 R plane over all the holes, as before. An earlier version's `retract_clearance` parameter
 becomes the default offset.
 
+The clearance height is where the tool travels from each hole of an operation to the next (DL-0009),
+whatever their tops. It is used as set: a lower one, down to the retract height, shortens the travel.
+
 ## Correctness and tests
 
 `GenerateTest` "operation heights and per-operation cutting values" checks:

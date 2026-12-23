@@ -1019,3 +1019,71 @@ TEST_CASE("every built-in mill post writes a tap's F as S times the pitch (#396)
         }
     }
 }
+
+TEST_CASE("every built-in mill post goes from hole to hole at the clearance height",
+          "[post][cycles][clearance]") {
+    using toolpath::CycleType;
+    // Three holes in pocket floors 10 mm below the part's top: R plane Z-8, clearance Z15.
+    const std::vector<strategies::HoleTarget> holes{{{10, 10}, -10.0, 12.0, false, 8.5},
+                                                    {{40, 10}, -10.0, 12.0, false, 8.5},
+                                                    {{40, 35}, -10.0, 12.0, false, 8.5}};
+    CancelToken cancel;
+    NullProgress progress;
+    strategies::Feeds feeds;
+    feeds.cut = feeds.plunge = feeds.lead = 10.0;
+    feeds.spindle = 20.0;
+    const strategies::Heights heights{15.0, 5.0, 1.0};
+    std::vector<const PostScript*> posts{&exampleVmc()};
+    for (const std::string& id : builtinPostIds()) {
+        if (id.find("mill") != std::string::npos) {
+            posts.push_back(&builtinPost(id));
+        }
+    }
+    REQUIRE(posts.size() >= 6);
+    for (const PostScript* post : posts) {
+        for (const CycleType type : {CycleType::Drill, CycleType::Dwell, CycleType::Peck,
+                                     CycleType::ChipBreak, CycleType::Bore, CycleType::BoreDwell,
+                                     CycleType::BoreStop, CycleType::FineBore, CycleType::Tap}) {
+            CAPTURE(post->manifest().id, toolpath::toString(type));
+            const auto& cycles = post->manifest().cycles;
+            if (type == CycleType::Tap &&
+                std::ranges::find(cycles, std::string("tap")) == cycles.end()) {
+                continue; // refused: tapping has no moves of its own
+            }
+            if (type == CycleType::FineBore && (post->manifest().id == "centroid-cnc12-mill" ||
+                                                post->manifest().id == "masso-g3-mill")) {
+                continue; // refused: these controls have no code for the spindle's angle
+            }
+            tooling::Tool tool = tooling::makeDrill(1, 8.5, degToRad(118.0), 60.0, 100.0);
+            if (type == CycleType::Tap) {
+                tool = tooling::makeDefaultTool(tooling::ToolType::Tap, 1, 10.0);
+                tool.mill.threadPitch = 1.5;
+            }
+            strategies::DrillParams p;
+            p.cycle = type;
+            p.peckDepth = 4.0;
+            p.dwell = 0.2;
+            p.shift = 0.5;
+            PostJob job;
+            job.name = "Holes";
+            job.path = strategies::drill(holes, p, {tool, feeds, heights, 0.002, cancel, progress});
+            const std::string gcode = postJobs({job}, *post, "holes", 1000);
+            INFO(gcode);
+            const toolpath::Toolpath read = post::backplot(gcode, readingOf(*post)).path;
+            CHECK(compareBackplot({job.path}, read, 2e-3).value_or("") == "");
+            // Read back as the control runs it: no sideways move longer than the bar's shift
+            // below the clearance height.
+            Vec3 at = read.start;
+            int across = 0;
+            for (const toolpath::Move& m : toolpath::expandCycles(read).moves) {
+                if ((m.end - at).head<2>().norm() > 5.0 && at.x() > 5.0) {
+                    CHECK_THAT(at.z(), WithinAbs(15.0, 1e-3));
+                    CHECK_THAT(m.end.z(), WithinAbs(15.0, 1e-3));
+                    ++across;
+                }
+                at = m.end;
+            }
+            CHECK(across == 2);
+        }
+    }
+}

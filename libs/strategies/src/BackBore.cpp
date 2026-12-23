@@ -98,22 +98,6 @@ std::string at(const HoleTarget& h) {
     return fmt::format("({:.3f}, {:.3f})", h.position.x(), h.position.y());
 }
 
-/// Moves to above `xy` at the R plane of a hole (Holes.cpp does the same for its operations).
-void approachHole(toolpath::PathBuilder& b, const Context& ctx, const Vec2& xy, double rPlane,
-                  double& previousTop, double top) {
-    if (std::abs(top - previousTop) > 1e-9) {
-        b.retractTo(ctx.heights.clearance);
-    }
-    b.retractTo(rPlane);
-    if ((b.position().head<2>() - xy).norm() > 1e-9) {
-        b.rapid(Vec3(xy.x(), xy.y(), b.position().z()));
-    }
-    if (b.position().z() > rPlane + 1e-9) {
-        b.rapid(Vec3(xy.x(), xy.y(), rPlane));
-    }
-    previousTop = top;
-}
-
 /// The tool turning on the hole's axis with its tip from zLo up to zHi: at every height of the
 /// hole above `freeTop` it must stay within the hole's radius (a neck long enough).
 void checkReach(const Profile& tool, const tooling::Tool& t, const HoleTarget& h, double orbit,
@@ -261,7 +245,6 @@ toolpath::Toolpath backBore(const std::vector<HoleTarget>& holes, const BackBore
     }
     toolpath::PathBuilder b(tp);
     const bool clockwise = p.direction == CutDirection::Conventional;
-    double previousTop = holes[order.front()].topZ;
     for (std::size_t idx : order) {
         ctx.cancel.throwIfCancelled();
         const HoleTarget& h = holes[idx];
@@ -325,7 +308,7 @@ toolpath::Toolpath backBore(const std::vector<HoleTarget>& holes, const BackBore
             checkPassage(profile, tool, h, p.shift, neck, hNeck, tipTop, rPlane,
                          [&](double z) { return std::max(rh, profile.at(z - tipTop)); });
             checkReach(profile, tool, h, 0.0, bottomZ, tipTop, tipTop + hClear);
-            approachHole(b, ctx, c, rPlane, previousTop, h.topZ);
+            detail::approachHole(b, ctx, c, rPlane);
             toolpath::DrillCycle cy;
             cy.type = toolpath::CycleType::BackBore;
             cy.topZ = tipTop;
@@ -348,7 +331,7 @@ toolpath::Toolpath backBore(const std::vector<HoleTarget>& holes, const BackBore
                                     tool.number, 2.0 * rMax, at(h), h.diameter));
         }
         const double startZ = zFar - p.clearanceBelow - hNeck;
-        approachHole(b, ctx, c, rPlane, previousTop, h.topZ);
+        detail::approachHole(b, ctx, c, rPlane);
         if (chamfer) {
             const double v = p.chamferWidth / std::tan(p.chamferAngle);
             const auto h0 = chamferHeight(profile, hMax, hNeck - v, p.chamferWidth, v);

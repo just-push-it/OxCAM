@@ -26,23 +26,6 @@ std::vector<std::size_t> holeOrder(const std::vector<HoleTarget>& holes) {
     return geom2d::orderPoints(points, Vec2::Zero());
 }
 
-/// Moves to above `xy` at the R plane of a hole, travelling at clearance height between holes
-/// at different heights.
-void approachHole(toolpath::PathBuilder& b, const Context& ctx, const Vec2& xy, double rPlane,
-                  double& previousTop, double top) {
-    if (std::abs(top - previousTop) > 1e-9) {
-        b.retractTo(ctx.heights.clearance);
-    }
-    b.retractTo(rPlane);
-    if ((b.position().head<2>() - xy).norm() > 1e-9) {
-        b.rapid(Vec3(xy.x(), xy.y(), b.position().z()));
-    }
-    if (b.position().z() > rPlane + 1e-9) {
-        b.rapid(Vec3(xy.x(), xy.y(), rPlane));
-    }
-    previousTop = top;
-}
-
 } // namespace
 
 toolpath::Toolpath tap(const std::vector<HoleTarget>& holes, const TapParams& p,
@@ -152,7 +135,6 @@ toolpath::Toolpath threadMill(const std::vector<HoleTarget>& holes, const Thread
         return tp;
     }
     toolpath::PathBuilder b(tp);
-    double previousTop = holes[order.front()].topZ;
     for (std::size_t idx : order) {
         ctx.cancel.throwIfCancelled();
         const HoleTarget& h = holes[idx];
@@ -209,6 +191,7 @@ toolpath::Toolpath threadMill(const std::vector<HoleTarget>& holes, const Thread
         const Vec2 c = h.position;
         const double rPlane =
             p.rPlaneZ ? std::max(*p.rPlaneZ, h.topZ) : h.topZ + p.retractClearance;
+        bool firstPass = true;
         for (const double rh : g.passRadii) {
             const Vec2 start = c + Vec2(rh, 0.0); // on the helix, at angle 0
             Vec2 leadCentre, entry, exit;
@@ -227,7 +210,12 @@ toolpath::Toolpath threadMill(const std::vector<HoleTarget>& holes, const Thread
                 entry = c;
                 exit = c;
             }
-            approachHole(b, ctx, entry, rPlane, previousTop, h.topZ);
+            if (firstPass) {
+                detail::approachHole(b, ctx, entry, rPlane);
+                firstPass = false;
+            } else { // the hole's next pass: from the R plane, where the last one ended
+                b.rapid(Vec3(entry.x(), entry.y(), rPlane));
+            }
             b.feed(Vec3(entry.x(), entry.y(), zStart), FeedClass::Plunge, ctx.feeds.plunge);
             b.arc(Vec3(start.x(), start.y(), zStart), leadCentre, leadCw, FeedClass::LeadIn,
                   ctx.feeds.lead);
@@ -275,7 +263,6 @@ toolpath::Toolpath bore(const std::vector<HoleTarget>& holes, const BoreParams& 
     }
     toolpath::PathBuilder b(tp);
     const bool clockwise = p.direction == CutDirection::Conventional; // climb: CCW inside a hole
-    double previousTop = holes[order.front()].topZ;
     bool warnedFlute = false;
     bool warnedEntry = false;
     for (std::size_t idx : order) {
@@ -297,7 +284,7 @@ toolpath::Toolpath bore(const std::vector<HoleTarget>& holes, const BoreParams& 
         const Vec2 start = c + Vec2(rh, 0.0);
         const double rPlane =
             p.rPlaneZ ? std::max(*p.rPlaneZ, h.topZ) : h.topZ + p.retractClearance;
-        approachHole(b, ctx, start, rPlane, previousTop, h.topZ);
+        detail::approachHole(b, ctx, start, rPlane);
         // The helix starts the entry clearance above the hole's top, at most at the R plane
         // (or the fixed feed clearance where the R plane is lower than that).
         double helixTop = h.topZ + ctx.heights.entry();

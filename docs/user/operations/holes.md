@@ -39,8 +39,10 @@ before its shank or holder would touch the part is left out without a warning, a
 are machined. When no hole is left, generation refuses, for example *Avoid / trim left nothing
 to cut: the shank would touch the part*.
 
-OxCAM orders the holes to keep the travel short. Between holes at different heights
-it goes up to the clearance height; between holes at the same height it stays at the R plane.
+OxCAM orders the holes to keep the travel short. After each hole the tool goes up to the
+**Clearance** height, across to the next hole and down to its R plane. Inside a hole, pecks go back
+to the R plane only. On a plate with many holes and nothing standing up between them, a lower
+Clearance height saves time.
 
 ## Heights for holes
 
@@ -48,7 +50,7 @@ Hole operations have their own rows on the Heights tab:
 
 | Height | What it is | Default | Measured from |
 |---|---|---|---|
-| **Clearance** | Safe height between groups of holes at different heights, and to and from the operation. | Retract height + 5.08 mm | As on [Operations](../operations.md#heights) |
+| **Clearance** | The height the tool goes up to from each hole to the next, and to and from the operation. | Retract height + 5.08 mm | As on [Operations](../operations.md#heights) |
 | **Retract** | The height the tool rapids to between cuts. | Top of stock + 5.08 mm | As on [Operations](../operations.md#heights) |
 | **Feed (R plane)** | Where the cycles start feeding and where pecks retract to: the R plane. | Each hole's top + 2 mm (Bore: Top height + 2 mm) | **Each hole's top**, **Retract height**, **Top height**, **Top of stock**, **Top of part**, **WCS zero** |
 | **Top** | Bore only: the top of the holes. | Selected geometry (the highest of the selected holes) + 0 | **Selected geometry**, **Top of stock**, **Top of part**, **WCS zero** |

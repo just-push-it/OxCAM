@@ -37,7 +37,17 @@ explicit moves, which simulation needs.
 - Peck depth: the operation's peck depth, a length (the tool diameter while not set).
 - Tap feed: pitch × spindle speed.
 
-**Travel between holes.** Holes at different top heights are reached at the clearance height.
+**Travel between holes.** From every hole to the next the tool goes up to the clearance height,
+across, and down to the next hole's R plane. The same holds for the other hole operations: tapping,
+reaming and boring bars, helical boring, thread milling and back boring (DL-0014, DL-0083), and
+for indexed holes and a lathe's live tools, along the tool's axis. Until toolpath revision 75 only
+holes with different tops were reached at the clearance height. Between holes with the same top the
+tool stayed at the R plane, 2 mm above that top, which for holes in two pocket floors is below the
+rib between them. The pecks of a hole, and the radial passes of one thread, stay at the R plane.
+
+In the program each hole is its own G99 cycle, cancelled (G80) and followed by a rapid up to
+the clearance height. G98 is not used: which level it returns to depends on where the control
+stood when the cycle started, and a post of the user's own that writes G99 gets the same moves.
 
 **Expansion (G99 semantics).**
 

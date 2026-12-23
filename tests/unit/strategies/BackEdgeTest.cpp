@@ -528,3 +528,29 @@ TEST_CASE("3D edge breaking follows the edge and skips what it cannot reach",
         CHECK_THAT(info->find("lead_length")->toolDefault(h.tool), WithinAbs(2.0, 1e-12));
     }
 }
+
+TEST_CASE("back boring goes from hole to hole at the clearance height",
+          "[strategies][backbore][clearance]") {
+    // Two through holes in a floor 10 mm below the plate's top.
+    std::vector<HoleTarget> holes{throughHole(), throughHole()};
+    holes[0].topZ = holes[1].topZ = -10.0;
+    holes[1].position = {60.0, 20.0};
+    SECTION("oriented bar") {
+        Harness h(backBar());
+        BackBoreParams p;
+        p.depth = 3.0;
+        p.shift = 2.0;
+        const auto tp = backBore(holes, p, h.context());
+        REQUIRE(tp.cycles.size() == 1); // both holes'
+        CHECK(heightsBetweenHoles(tp, holes) == std::vector<double>{h.heights.clearance});
+    }
+    SECTION("interpolated") {
+        Harness h(lollipop());
+        BackBoreParams p;
+        p.method = BackBoreMethod::Interpolated;
+        p.feature = BackFeature::Chamfer;
+        p.chamferWidth = 0.5;
+        const auto tp = backBore(holes, p, h.context());
+        CHECK(heightsBetweenHoles(tp, holes) == std::vector<double>{h.heights.clearance});
+    }
+}
