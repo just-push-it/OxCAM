@@ -385,11 +385,21 @@ TEST_CASE("Haas-style post: returns are no faster than the machine's axes",
     CHECK_THAT(feedOf(*(free.lines.end() - 2)), Catch::Matchers::WithinRel(10000.0 / helix, 1e-3));
     CHECK(free.warnings.empty());
 
+    // A linear axis has a max rate too: X's 30 mm at 600 mm/min take longer than all the rest.
+    m.axes.at(0).maxRate = 10.0;
+    REQUIRE(m.axes.at(0).name == "X");
+    const HaasPosted slowX = haasPosted(m, returningGroove(270));
+    CHECK_THAT(feedOf(*(slowX.lines.end() - 2)), Catch::Matchers::WithinAbs(20.0, 1e-3));
+    CHECK(slowX.warnings ==
+          std::vector<std::string>{"Returns are slowed to X's max rate, 600 mm/min"});
+    CHECK(feedOf(*(slowX.lines.end() - 3)) == feedOf(*(free.lines.end() - 3))); // the lift: Z only
+
     // The cuts are the same whatever the limits.
     const auto cuts = [](const HaasPosted& p) {
         return std::vector<std::string>(p.lines.begin(), p.lines.end() - 3);
     };
     CHECK(cuts(free) == cuts(posted));
+    CHECK(cuts(slowX) == cuts(posted));
 }
 
 TEST_CASE("verify: rapids joined into one move are on its line", "[post][multiaxis][haas]") {
@@ -436,6 +446,22 @@ TEST_CASE("verify: a joined move that cuts a corner is refused", "[post][multiax
     CHECK(with(up + "\nX0. A0. Z25. F100.\n") != "");            // the way back and the way down
     CHECK(with("X0. A0. Z25. F100.\n") != "");                   // all three
     CHECK(with(up + "\nX0. A360. F100.\n" + down + "\n") != ""); // a turn short
+}
+
+TEST_CASE("verify: an arc in place of joined rapids is refused", "[post][multiaxis][haas]") {
+    const machine::Machine& m = machine::genericMill4A();
+    toolpath::Toolpath tp = wrappedGroove();
+    const Vec3 u = tp.moves.back().axis;
+    for (const double x : {30.0, 35.0, 40.0}) { // the lift, then along X without a turn
+        tp.moves.push_back(move(toolpath::MoveKind::Rapid, Vec3(x, 0, 0) + 30.0 * u, u, 0));
+    }
+    HaasPosted posted = haasPosted(m, tp);
+    REQUIRE(difference(posted, m) == "");
+    const std::string along = posted.lines.back();
+    REQUIRE(along.starts_with("X40. F"));
+    // The same ends, but round a half circle.
+    posted.gcode.replace(posted.gcode.find(along), along.size(), "G94 G2 X40. Y0. I5. J0. F100.");
+    CHECK(difference(posted, m) != "");
 }
 
 TEST_CASE("Haas-style post: positioning moves on a 5-axis trunnion", "[post][multiaxis][haas]") {

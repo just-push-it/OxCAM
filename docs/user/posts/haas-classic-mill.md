@@ -112,7 +112,7 @@ The post writes these moves as G93 G1 blocks, never G0, so that all the axes arr
   that arc.
 - **No faster than the machine.** The control stops with an alarm at a G1 move an axis is too slow
   for. A positioning move therefore takes at least as long as X, Y and Z need at the machine's
-  **Max feed** and A, B and C at their **Max rate** (machine library). When a max rate slows the
+  **Max feed**, and every axis at its **Max rate** where it has one (machine library). When a max rate slows the
   returns, the posting window says so: "Returns are slowed to A's max rate, 300 deg/s". Cutting moves
   keep the operation's feeds.
 - `positioningFeed` is at most the machine's max feed. The field sets a higher value back to it.

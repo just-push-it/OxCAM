@@ -55,8 +55,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   one move at a feed you set, and the same groove takes 98 seconds. The tool follows the same path.
   The post's option **Positioning feed of simultaneous toolpaths (mm/min)**, 12700 (500 in/min) by
   default, takes the place of the time for each move. A time you had saved is not used. Returns are
-  no faster than the machine: the field goes up to its max feed, and the posting window says when a
-  rotary axis's max rate slows them
+  no faster than the machine: the field goes up to its max feed, and the posting window says when
+  an axis's max rate slows them
 
 ### Documentation
 

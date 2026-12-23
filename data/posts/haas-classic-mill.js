@@ -257,7 +257,7 @@ export default class HaasClassicMill extends FanucMill {
     this.brakesReleased = []; // the engage codes of the brakes released
     this.turned = { A: 0, B: 0, C: 0 }; // [deg] where the rotary axes are
     this.straight = null; // the StraightRun of the positioning moves not written yet
-    this.slowedBy = new Set(); // the rotary axes whose max rate slowed a positioning move
+    this.slowedBy = new Set(); // the axes whose max rate slowed a positioning move
     // The positioning feed [mm/min], no more than the machine's max feed. A default above that is
     // not the user's number, so only another value is said to be set back.
     const maxFeed = program.machine?.max_feed > 0 ? program.machine.max_feed : Infinity;
@@ -284,8 +284,10 @@ export default class HaasClassicMill extends FanucMill {
       warning(`Positioning feed set back to the machine's max feed, ${feed} mm/min`);
     }
     if (this.slowedBy.size > 0) {
+      const rate = (a) => "XYZ".includes(a) ? `${Math.round(this.maxRate(a) * 10) / 10} mm/min`
+                                            : `${Math.round(this.maxRate(a) / 6) / 10} deg/s`;
       const rates = [...this.slowedBy].map(
-        (a, k) => `${a}'s ${k === 0 ? "max rate, " : ""}${Math.round(this.maxRate(a) / 6) / 10} deg/s`);
+        (a, k) => `${a}'s ${k === 0 ? "max rate, " : ""}${rate(a)}`);
       warning(`Returns are slowed to ${rates.join(" and ")}`);
     }
   }
@@ -518,7 +520,7 @@ export default class HaasClassicMill extends FanucMill {
     return new StraightRun([x, y, z, A, B, C], [linear, linear, linear, rotary, rotary, rotary]);
   }
 
-  /// The max rate of a rotary axis of the machine [deg/min]; Infinity when it has none.
+  /// The max rate of an axis of the machine [mm/min or deg/min]; Infinity when it has none.
   maxRate(letter) {
     const axis = this.program.machine?.axes?.find((a) => a.name === letter);
     return axis?.max_rate > 0 ? axis.max_rate : Infinity;
@@ -526,7 +528,8 @@ export default class HaasClassicMill extends FanucMill {
 
   /// How long a positioning move takes [s], the longest of: the tool tip's path over the part, as
   /// cutting moves are timed, at the positioning feed; each linear axis at the machine's max feed;
-  /// each rotary axis at its max rate. The control stops at a G1 move an axis is too slow for.
+  /// each axis, linear or rotary, at its max rate. The control stops at a G1 move an axis is too slow
+  /// for.
   positioningTime(i) {
     const from = [this.position.x, this.position.y, this.position.z,
                   this.turned.A, this.turned.B, this.turned.C];
@@ -546,10 +549,10 @@ export default class HaasClassicMill extends FanucMill {
     const travel = Math.max(...[0, 1, 2].map((k) => Math.abs(to[k] - from[k])));
     let minutes = Math.max(length / this.positioningFeed, travel / maxFeed);
     let slowest = null;
-    ["A", "B", "C"].forEach((letter, k) => {
-      const turning = Math.abs(to[3 + k] - from[3 + k]) / this.maxRate(letter);
-      if (turning > minutes * (1 + 1e-9)) {
-        minutes = turning;
+    ["X", "Y", "Z", "A", "B", "C"].forEach((letter, k) => {
+      const moving = Math.abs(to[k] - from[k]) / this.maxRate(letter);
+      if (moving > minutes * (1 + 1e-9)) {
+        minutes = moving;
         slowest = letter;
       }
     });

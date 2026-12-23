@@ -1184,7 +1184,9 @@ std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>
             }
             // Several rapids the post wrote as one straight move of the machine's axes.
             if (machine && multiAxis && em.kind == MoveKind::Rapid && pi > 0 &&
-                pi < plotted.moves.size() && plotted.moves[pi].kind != MoveKind::Dwell &&
+                pi < plotted.moves.size() &&
+                (plotted.moves[pi].kind == MoveKind::Rapid ||
+                 plotted.moves[pi].kind == MoveKind::Linear) &&
                 ((plotted.moves[pi].end - em.end).norm() > tol ||
                  !sameAxis(plotted.moves[pi].axis, em.axis))) {
                 const auto rotaryAt = [&](std::size_t move) {
