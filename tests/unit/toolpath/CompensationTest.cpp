@@ -4,7 +4,6 @@
 // The path the control makes of a program with G41/G42 (DL-0134).
 
 #include <ocam/toolpath/Compensation.hpp>
-#include <ocam/toolpath/PathBuilder.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -24,26 +23,41 @@ namespace {
 constexpr double kR = 5.0;
 constexpr double kZ = -3.0;
 
+void add(Toolpath& t, MoveKind kind, const Vec3& end, const Vec2& centre = Vec2::Zero()) {
+    Move m;
+    m.kind = kind;
+    m.feedClass = kind == MoveKind::Rapid ? FeedClass::Rapid : FeedClass::Cut;
+    m.end = end;
+    m.feedRate = kind == MoveKind::Rapid ? 0.0 : 2.0;
+    if (m.isArc()) {
+        m.center = Vec3(centre.x(), centre.y(), end.z());
+    }
+    t.moves.push_back(m);
+}
+
+/// A program that has gone down at (x, y).
 Toolpath startAt(double x, double y, Compensation side) {
     Toolpath t;
     t.strategy = "contour2d";
     t.compensation = side;
     t.start = Vec3(x, y, 10.0);
-    PathBuilder b(t);
-    b.feed(Vec3(x, y, kZ), FeedClass::Plunge, 1.0);
+    add(t, MoveKind::Linear, Vec3(x, y, kZ));
     return t;
 }
 
 void lines(Toolpath& t, std::initializer_list<Vec2> points) {
-    PathBuilder b(t);
     for (const Vec2& p : points) {
-        b.feed(Vec3(p.x(), p.y(), kZ), FeedClass::Cut, 2.0);
+        add(t, MoveKind::Linear, Vec3(p.x(), p.y(), kZ));
     }
 }
 
+void arc(Toolpath& t, const Vec2& end, const Vec2& centre, bool clockwise) {
+    add(t, clockwise ? MoveKind::ArcCW : MoveKind::ArcCCW, Vec3(end.x(), end.y(), kZ), centre);
+}
+
 void up(Toolpath& t) {
-    PathBuilder b(t);
-    b.retractTo(10.0);
+    const Vec3 at = t.moves.back().end;
+    add(t, MoveKind::Rapid, Vec3(at.x(), at.y(), 10.0));
 }
 
 /// Points along the feed moves in plan, from move `from` on.
@@ -101,9 +115,8 @@ TEST_CASE("control compensation: outside a square, G41 and G42", "[toolpath][com
         INFO((climb ? "G41" : "G42"));
         Toolpath t = startAt(20, -12, climb ? Compensation::Left : Compensation::Right);
         lines(t, {{20, -6}}); // on, square to the wall
-        PathBuilder b(t);
         const double dir = climb ? -1.0 : 1.0;
-        b.arc(Vec3(20 + 6 * dir, 0, kZ), Vec2(20 + 6 * dir, -6), !climb, FeedClass::LeadIn, 1.0);
+        arc(t, {20 + 6 * dir, 0}, {20 + 6 * dir, -6}, !climb);
         if (climb) {
             lines(t, {{0, 0}, {0, 40}, {40, 40}, {40, 0}, {14, 0}});
         } else {
@@ -148,8 +161,7 @@ TEST_CASE("control compensation: walls with arcs", "[toolpath][compensation]") {
     SECTION("into a tangent fillet and out of it") {
         Toolpath t = startAt(20, 14, Compensation::Left);
         lines(t, {{20, 0}, {32, 0}});
-        PathBuilder b(t);
-        b.arc(Vec3(40, 8, kZ), Vec2(32, 8), false, FeedClass::Cut, 2.0);
+        arc(t, {40, 8}, {32, 8}, false);
         lines(t, {{40, 30}});
         up(t);
         const Toolpath c = compensatedByControl(t, kR);
@@ -163,13 +175,12 @@ TEST_CASE("control compensation: walls with arcs", "[toolpath][compensation]") {
         // Along y = 0 into a bulge whose wall turns up at an angle, away from its tangent.
         Toolpath t = startAt(-20, 14, Compensation::Left);
         lines(t, {{-20, 0}, {0, 0}});
-        PathBuilder b(t);
-        b.arc(Vec3(30, 30, kZ), Vec2(0, 30), false, FeedClass::Cut, 2.0);
+        arc(t, {30, 30}, {0, 30}, false);
         const Toolpath smooth = compensatedByControl(t, kR);
         CHECK(near(smooth.moves.at(2).end, 0, 5));
         Toolpath u = startAt(-20, 14, Compensation::Left);
         lines(u, {{-20, 0}, {18, 0}});
-        PathBuilder(u).arc(Vec3(30, 24, kZ), Vec2(0, 24), false, FeedClass::Cut, 2.0);
+        arc(u, {30, 24}, {0, 24}, false);
         const Toolpath c = compensatedByControl(u, kR);
         const Vec2 corner = c.moves.at(2).end.head<2>();
         CHECK(corner.y() == Approx(5.0));
@@ -179,7 +190,7 @@ TEST_CASE("control compensation: walls with arcs", "[toolpath][compensation]") {
     SECTION("round a hole and back to its start") {
         Toolpath t = startAt(0, 0, Compensation::Left);
         lines(t, {{20, 0}});
-        PathBuilder(t).arc(Vec3(20, 0, kZ), Vec2(0, 0), false, FeedClass::Cut, 2.0);
+        arc(t, {20, 0}, {0, 0}, false);
         lines(t, {{0, 0}});
         up(t);
         const Toolpath c = compensatedByControl(t, kR);
@@ -198,7 +209,7 @@ TEST_CASE("control compensation: walls with arcs", "[toolpath][compensation]") {
     SECTION("an arc tighter than the tool cuts into its wall") {
         Toolpath t = startAt(20, 14, Compensation::Left);
         lines(t, {{20, 0}, {38, 0}});
-        PathBuilder(t).arc(Vec3(40, 2, kZ), Vec2(38, 2), false, FeedClass::Cut, 2.0);
+        arc(t, {40, 2}, {38, 2}, false);
         lines(t, {{40, 30}});
         up(t);
         double least = 1e9;
@@ -214,10 +225,10 @@ TEST_CASE("control compensation comes on and goes off where the program has it",
     // No lead line: the lead-in arc runs as programmed, the centre on to the wall, and G41
     // comes on along the wall (#3 of the bug hunt).
     Toolpath t = startAt(14, 6, Compensation::Left);
-    PathBuilder(t).arc(Vec3(20, 0, kZ), Vec2(20, 6), false, FeedClass::LeadIn, 1.0);
+    arc(t, {20, 0}, {20, 6}, false);
     lines(t, {{40, 0}, {40, 40}, {0, 40}});
     up(t);
-    PathBuilder(t).rapid(Vec3(14, 6, 10.0));
+    add(t, MoveKind::Rapid, Vec3(14, 6, 10.0));
     const Toolpath c = compensatedByControl(t, kR);
     CHECK(c.moves.at(1) == t.moves.at(1));
     // Square to the next wall by the end of the first line.
