@@ -274,6 +274,7 @@ namespace {
 struct HaasPosted {
     toolpath::Toolpath path; ///< In the machine's axes.
     std::string gcode;
+    std::vector<std::string> warnings;
     std::vector<std::string> lines; ///< From the G93 on, to the brakes.
 };
 
@@ -288,7 +289,8 @@ HaasPosted haasPosted(const machine::Machine& m, const toolpath::Toolpath& path,
     NcProgram program = lower({job}, "wound", 1000, lowerOptionsFor(haas.manifest()));
     program.machine = ncMachine(m);
     CancelToken cancel;
-    HaasPosted posted{solved.path, haas.run(program, haas.optionValues(options), cancel).text, {}};
+    PostResult result = haas.run(program, haas.optionValues(options), cancel);
+    HaasPosted posted{solved.path, std::move(result.text), std::move(result.warnings), {}};
     std::istringstream lines(posted.gcode.substr(posted.gcode.find("G93")));
     for (std::string line; std::getline(lines, line) && line != "M10";) {
         posted.lines.push_back(line);
@@ -339,8 +341,9 @@ TEST_CASE("Haas-style post: a return in many pieces on one line is one move",
     CHECK((last - 1)->starts_with("Z25. F"));
     // The cut before them is as it was.
     CHECK((last - 4)->starts_with("X30. A540. F"));
-    // F: the feed over the length of the tip's path, the lift's 12 mm...
-    CHECK_THAT(feedOf(*(last - 3)), Catch::Matchers::WithinAbs(12700.0 / 12.0, 1e-3));
+    // F: the feed over the length of the tip's path, the lift's 12 mm. The default feed is above
+    // this machine's max feed, 10000...
+    CHECK_THAT(feedOf(*(last - 3)), Catch::Matchers::WithinAbs(10000.0 / 12.0, 1e-3));
     CHECK(difference(posted, m) == "");
 
     // The feed is the user's, in mm/min in an inch program too.
@@ -351,6 +354,42 @@ TEST_CASE("Haas-style post: a return in many pieces on one line is one move",
     const double helix = std::hypot(30.0, 3.0 * kPi * 30.0);
     CHECK_THAT(feedOf(*(slow.lines.end() - 2)), Catch::Matchers::WithinRel(1200.0 / helix, 1e-3));
     CHECK(difference(slow, m) == "");
+}
+
+TEST_CASE("Haas-style post: returns are no faster than the machine's axes",
+          "[post][multiaxis][haas]") {
+    machine::Machine m = machine::genericMill4A();
+    const std::string slowed = "Returns are slowed to A's max rate, 300 deg/s";
+    // The way back at 10000 mm/min would turn A by 540 degrees in 1.71 s: at 300 deg/s it is 1.8.
+    const HaasPosted posted = haasPosted(m, returningGroove(270));
+    CHECK_THAT(feedOf(*(posted.lines.end() - 2)), Catch::Matchers::WithinAbs(60.0 / 1.8, 1e-3));
+    // Said once, and nothing of the feed: the default is not a number the user set.
+    CHECK(posted.warnings == std::vector<std::string>{slowed});
+
+    // Slow enough, nothing is said.
+    CHECK(haasPosted(m, returningGroove(270), {{"positioningFeed", 1200}}).warnings.empty());
+
+    // A feed above the max feed is the max feed, and that is said.
+    const HaasPosted fast = haasPosted(m, returningGroove(270), {{"positioningFeed", 20000}});
+    CHECK(fast.lines == posted.lines);
+    CHECK(fast.warnings ==
+          std::vector<std::string>{
+              "Positioning feed set back to the machine's max feed, 10000 mm/min", slowed});
+
+    // An axis without a max rate does not limit them.
+    for (machine::Axis& axis : m.axes) {
+        axis.maxRate = 0.0;
+    }
+    const HaasPosted free = haasPosted(m, returningGroove(270));
+    const double helix = std::hypot(30.0, 3.0 * kPi * 30.0);
+    CHECK_THAT(feedOf(*(free.lines.end() - 2)), Catch::Matchers::WithinRel(10000.0 / helix, 1e-3));
+    CHECK(free.warnings.empty());
+
+    // The cuts are the same whatever the limits.
+    const auto cuts = [](const HaasPosted& p) {
+        return std::vector<std::string>(p.lines.begin(), p.lines.end() - 3);
+    };
+    CHECK(cuts(free) == cuts(posted));
 }
 
 TEST_CASE("verify: rapids joined into one move are on its line", "[post][multiaxis][haas]") {

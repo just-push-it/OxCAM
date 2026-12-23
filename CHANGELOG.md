@@ -52,9 +52,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **The Haas-style mill post no longer crawls between the passes of 4- and 5-axis toolpaths**
   (#534). A return over the part was written as over a hundred short moves of one second each: a
   wrapped groove in six passes took 12 minutes, 10 of them in the air. Each straight return is now
-  one move at a feed you set, and the same groove takes 97 seconds. The tool follows the same path.
+  one move at a feed you set, and the same groove takes 98 seconds. The tool follows the same path.
   The post's option **Positioning feed of simultaneous toolpaths (mm/min)**, 12700 (500 in/min) by
-  default, takes the place of the time for each move. A time you had saved is not used
+  default, takes the place of the time for each move. A time you had saved is not used. Returns are
+  no faster than the machine: the field goes up to its max feed, and the posting window says when a
+  rotary axis's max rate slows them
 
 ### Documentation
 

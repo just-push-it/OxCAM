@@ -236,8 +236,9 @@ std::optional<NcOp> parseNcOp(std::string_view text) noexcept;
 /// coolants of DL-0116 and `coolants`, an operation's and a coolant instruction's set of them;
 /// version 10 the NC inserts of DL-0122: `stop`, `raw`, and `insert` on them and on the comments
 /// and dwells inserts make; version 11 the machine's continuous rotary axes (`continuous`, without
-/// `min` and `max`, #328). Version 1 documents are still read.
-inline constexpr int kNcProgramJsonVersion = 11;
+/// `min` and `max`, #328); version 12 the machine axes' `max_rate` (DL-0139). Version 1 documents
+/// are still read.
+inline constexpr int kNcProgramJsonVersion = 12;
 Json toJson(const NcProgram& program);
 /// Throws Error(Parse) for malformed documents.
 NcProgram ncProgramFromJson(const Json& doc);

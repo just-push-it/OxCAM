@@ -13,9 +13,11 @@
 #include <QString>
 #include <QWidget>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
+class QDoubleSpinBox;
 class QFormLayout;
 class QLabel;
 
@@ -35,8 +37,11 @@ public:
     explicit PostOptionsForm(QWidget* parent = nullptr);
 
     /// Shows the program options of `post` (none: empty), each with its value from the first
-    /// layer that has one the post takes, else the post's default.
-    void show(const post::PostScript* post, const std::vector<Layer>& layers);
+    /// layer that has one the post takes, else the post's default. An option the machine's max
+    /// feed limits is no more than `maxFeed` [mm/min], when given: a value above it is set back to
+    /// it, and a line under the field says so.
+    void show(const post::PostScript* post, const std::vector<Layer>& layers,
+              std::optional<double> maxFeed = std::nullopt);
 
     /// The values shown, every program option ({id: value}).
     const Json& values() const { return values_; }
@@ -52,9 +57,14 @@ public:
 
 signals:
     void changed();
+    /// A line came or went, so the form is of another height.
+    void heightChanged();
 
 private:
     void setSource(const std::string& id, const QString& name, const QString& tip);
+    /// Keeps `spin` at or below `maxFeed` as it is edited, with the line under it that says so;
+    /// `setBack`: it was above, and is said from the start.
+    void limitToMaxFeed(QDoubleSpinBox* spin, double maxFeed, bool setBack);
 
     QFormLayout* form_ = nullptr;
     Json values_ = Json::object();

@@ -110,16 +110,19 @@ The post writes these moves as G93 G1 blocks, never G0, so that all the axes arr
   the cutting moves. The length is that of the tool tip's path over the part, so it includes the arc
   the tip goes round when A, B or C turns. A move that only turns a rotary axis has the length of
   that arc.
+- **No faster than the machine.** The control stops with an alarm at a G1 move an axis is too slow
+  for. A positioning move therefore takes at least as long as X, Y and Z need at the machine's
+  **Max feed** and A, B and C at their **Max rate** (machine library). When a max rate slows the
+  returns, the posting window says so: "Returns are slowed to A's max rate, 300 deg/s". Cutting moves
+  keep the operation's feeds.
+- `positioningFeed` is at most the machine's max feed. The field sets a higher value back to it.
 - F is never above the largest the control takes in an F word (83800, or 8380 in an inch program).
 
 ```
 G93 Z25.08 F2089.382
-X-97.947 A-1082.014 F128.238
-Z20.002 F2500.811
+X-97.947 A-1082.014 F100.
+Z20.002 F1969.142
 ```
-
-The control stops with an alarm at a G1 move an axis is too slow for. If it does so at one of these
-moves, lower `positioningFeed`.
 
 Before version 0.6.0 the option was `positioningTime`, a time for each step. A value of it saved in
 a setup, a machine or your defaults is not used: set `positioningFeed` instead.
@@ -141,7 +144,7 @@ with `--option name=value` on the command line.
 | `fifthAxisLetter` | `C` | `B`: an A/C trunnion's rotary platter is written as B (as some Haas-style trunnions name it). The back-plot check (`--verify`) reads C, so use it without `--verify` |
 | `rotaryBrakes` | on | Release and engage the brakes around simultaneous toolpaths (off: the control releases and engages them each block, pausing) |
 | `repeatRigidTap` | off | Setting 133 (Repeat Rigid Tap) is on: peck tapping is posted as repeated G84/G74 blocks. Off: peck tapping is refused |
-| `positioningFeed` | 12700 mm/min (500 in/min) | The feed of the [positioning moves](#positioning-moves-of-simultaneous-toolpaths) of simultaneous toolpaths, in mm/min in an inch program too, from 1 to 100000 |
+| `positioningFeed` | 12700 mm/min (500 in/min), or the machine's max feed if that is lower | The feed of the [positioning moves](#positioning-moves-of-simultaneous-toolpaths) of simultaneous toolpaths, in mm/min in an inch program too, from 1 to 100000 |
 
 These two are set per operation, on the operation's page. The hole operations do not have them,
 since canned cycles have no contour to smooth:

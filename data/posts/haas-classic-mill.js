@@ -107,7 +107,7 @@ export const options = [
     label: "Setting 133 (Repeat Rigid Tap) is on: peck tap by repeating G84/G74 a peck deeper",
     type: "bool", default: false },
   { id: "positioningFeed", label: "Positioning feed of simultaneous toolpaths (mm/min)",
-    type: "number", default: 12700, min: 1, max: 100000 },
+    type: "number", default: 12700, min: 1, max: 100000, limit: "max_feed" },
   // Not on the hole operations: canned cycles have no contour to smooth.
   { id: "smoothness", label: "Smoothness (G187)", type: "choice", default: "control default",
     choices: ["control default", "rough", "medium", "finish"], scope: "operation", holes: false },
@@ -257,6 +257,14 @@ export default class HaasClassicMill extends FanucMill {
     this.brakesReleased = []; // the engage codes of the brakes released
     this.turned = { A: 0, B: 0, C: 0 }; // [deg] where the rotary axes are
     this.straight = null; // the StraightRun of the positioning moves not written yet
+    this.slowedBy = new Set(); // the rotary axes whose max rate slowed a positioning move
+    // The positioning feed [mm/min], no more than the machine's max feed. A default above that is
+    // not the user's number, so only another value is said to be set back.
+    const maxFeed = program.machine?.max_feed > 0 ? program.machine.max_feed : Infinity;
+    this.positioningFeed = Math.min(this.opt("positioningFeed"), maxFeed);
+    this.feedSetBack = this.opt("positioningFeed") > maxFeed + 0.001 &&
+                       this.opt("positioningFeed") !== DEFAULTS.positioningFeed;
+    this.positioned = false; // a positioning move was written
     this.smoothing = this.smoothingOf(null);
     if (program.project || program.setup) {
       this.note([program.project, program.setup].filter((s) => s).join(" - "));
@@ -271,6 +279,15 @@ export default class HaasClassicMill extends FanucMill {
     this.engageBrakes();
     this.coolant({ coolant: "off" });
     super.programEnd(program);
+    if (this.feedSetBack && this.positioned) {
+      const feed = Math.round(this.positioningFeed * 1000) / 1000;
+      warning(`Positioning feed set back to the machine's max feed, ${feed} mm/min`);
+    }
+    if (this.slowedBy.size > 0) {
+      const rates = [...this.slowedBy].map(
+        (a, k) => `${a}'s ${k === 0 ? "max rate, " : ""}${Math.round(this.maxRate(a) / 6) / 10} deg/s`);
+      warning(`Returns are slowed to ${rates.join(" and ")}`);
+    }
   }
 
   /// The program number in five digits; names cut to fit a comment.
@@ -453,8 +470,10 @@ export default class HaasClassicMill extends FanucMill {
       }
       words.push(this.feedMode({ inverse_time: 1 }), this.motionWord("G1"), ...moves);
       this.lastFeed = null;
-      const f = Math.min(60 / seconds, LARGEST_F[this.units]);
-      words.push("F" + this.formats.inverseTime.format(f));
+      // Not rounded up: the move takes its time, or longer.
+      const f = Math.floor(Math.min(60 / seconds, LARGEST_F[this.units]) * 1000 + 0.001) / 1000;
+      words.push("F" + this.formats.inverseTime.format(Math.max(f, 0.001)));
+      this.positioned = true;
       out.block(...words);
       return;
     }
@@ -499,8 +518,15 @@ export default class HaasClassicMill extends FanucMill {
     return new StraightRun([x, y, z, A, B, C], [linear, linear, linear, rotary, rotary, rotary]);
   }
 
-  /// How long a positioning move takes [s]: the tool tip's path over the part, as cutting moves
-  /// are timed, at the positioning feed.
+  /// The max rate of a rotary axis of the machine [deg/min]; Infinity when it has none.
+  maxRate(letter) {
+    const axis = this.program.machine?.axes?.find((a) => a.name === letter);
+    return axis?.max_rate > 0 ? axis.max_rate : Infinity;
+  }
+
+  /// How long a positioning move takes [s], the longest of: the tool tip's path over the part, as
+  /// cutting moves are timed, at the positioning feed; each linear axis at the machine's max feed;
+  /// each rotary axis at its max rate. The control stops at a G1 move an axis is too slow for.
   positioningTime(i) {
     const from = [this.position.x, this.position.y, this.position.z,
                   this.turned.A, this.turned.B, this.turned.C];
@@ -516,7 +542,19 @@ export default class HaasClassicMill extends FanucMill {
       if (last) length += Math.hypot(tip[0] - last[0], tip[1] - last[1], tip[2] - last[2]);
       last = tip;
     }
-    return length / (this.opt("positioningFeed") / 60);
+    const maxFeed = this.program.machine?.max_feed > 0 ? this.program.machine.max_feed : Infinity;
+    const travel = Math.max(...[0, 1, 2].map((k) => Math.abs(to[k] - from[k])));
+    let minutes = Math.max(length / this.positioningFeed, travel / maxFeed);
+    let slowest = null;
+    ["A", "B", "C"].forEach((letter, k) => {
+      const turning = Math.abs(to[3 + k] - from[3 + k]) / this.maxRate(letter);
+      if (turning > minutes * (1 + 1e-9)) {
+        minutes = turning;
+        slowest = letter;
+      }
+    });
+    if (slowest) this.slowedBy.add(slowest);
+    return minutes * 60;
   }
 
   linear(i) {

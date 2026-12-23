@@ -2,7 +2,8 @@
 
 - **Status:** implemented
 - **Module:** data/posts (`haas-classic-mill.js`), libs/post (`compareBackplot`,
-  `BackplotResult::rotary`), libs/document (`postOptionsFor`)
+  `BackplotResult::rotary`, `PostOption::limitedByMaxFeed`, NC program version 12),
+  libs/document (`postOptionsFor`), apps/opencam-gui (`PostOptionsForm`)
 - **Patent gate:** low (citation only)
 - **Author(s):** OxCAM contributors
 
@@ -34,6 +35,23 @@ from where the rotary axes cross, so the post turns them back by the table's rot
 A or B, `machine::tableRotation`) and adds up chords of one degree or less. A chord of one degree is
 short of its arc by 1.3e-5 of it. F is at most what an F word takes.
 
+**The machine's limits.** The control stops with an alarm at a G1 block an axis is too slow for. At
+12700 mm/min the return of the wrapped groove would turn A at 385 deg/s, where the generic 4-axis
+mill has 300. A positioning move therefore takes the longest of three times: the tip's path at the
+positioning feed, each linear axis's travel at the machine's max feed, and each rotary axis's turn at
+its max rate. F is rounded down, so that writing it does not make the move faster. The NC program had
+the machine's max feed but not the axes' rates; version 12 adds them (`max_rate`, left out when the
+machine has none). Cutting moves keep the operation's feeds (ADR-0004); OxCAM already warns about
+one above the max feed.
+
+**Saying so.** A number the user set is not replaced quietly (ADR-0013). A number option may declare
+`limit: "max_feed"`. Where the machine is known (the Post Process dialog, the machine library), the
+option's field sets a value above the max feed back to it as it is typed, with a line that says why.
+The post's default is shown no higher than the max feed either. Libraries > Posts has no machine, so
+your defaults there may be higher. The post limits what reaches it another way (the command line)
+and warns. Whether a rotary axis is too slow depends on the move, so the post finds out as it writes
+and warns once per program.
+
 **Verification.** `compareBackplot` compared the program with the toolpath move by move. Given the
 machine, it now also takes one straight move for several rapids. The rotary axes at each rapid come
 from its tool axis, followed from one to the next (`machine::axisSolutions`). Every rapid must end on
@@ -55,7 +73,8 @@ machine's value for an option the post does not have, and says so. The post woul
 
 `tests/unit/post/MultiAxisPostTest.cpp`: a return of 270 pieces is one block, with its lift and
 descent, at the F of a helix; in inches too; a turn of the platter alone has the length of the tip's
-circle; moves on no common line stay. Verification refuses a rapid off the line, a turn that
+circle; moves on no common line stay; a return takes as long as the rotary axis's max rate needs,
+which is said once, while the cuts stay the same. `gui.post_defaults` checks the field. Verification refuses a rapid off the line, a turn that
 differs, a cut among them, and joined moves that cut a corner. `FixturePostTest.cpp` verifies the
 simultaneous fixtures, and that an old option value is left out.
 
@@ -63,3 +82,5 @@ simultaneous fixtures, and that an old option value is left out.
 
 - The Fanuc-style, Centroid and MASSO posts still write each short rapid as a block.
 - OxCAM's displayed time takes these moves at the machine's rapid rate, not at the positioning feed.
+- The time comes from the exact positions, and the program writes them rounded to its last decimal, so a
+  short move may ask an axis for a speed a few thousandths of a percent above its limit.
