@@ -429,6 +429,45 @@ TEST_CASE("every mill post puts G41/G42 and G40 on the straight lead lines",
     }
 }
 
+TEST_CASE("G40 goes with the retract where the lead-out line has no room for it",
+          "[document][post][builtin][compensation]") {
+    // Across the pocket, the lead line ends 1.5 mm from the far wall: nearer than the tool's
+    // radius.
+    Block b;
+    b.set("compensation", "control");
+    b.set("lead_length", kPocketWidth - 3.3 - 1.5);
+    ::ocam::test::edit(b.doc).modify("the pocket's wall only", [&](Project& p) {
+        for (Operation& op : p.findSetup(b.setupId)->operations) {
+            op.enabled = op.id == b.wall;
+        }
+    });
+    const machine::Machine& machine =
+        machineFor(b.doc.project(), *b.doc.project().findSetup(b.setupId));
+    const auto post = [&](const char* id, const Json& options) {
+        return postSetup(b.doc, b.setupId, machine, post::builtinPost(id), b.cancel, b.progress,
+                         Json{{"program", options}});
+    };
+    for (const char* id : {"haas-classic-mill", "fanuc-generic-mill", "centroid-cnc12-mill"}) {
+        const PostOutput out = post(id, Json::object());
+        CAPTURE(id, out.gcode, out.warnings);
+        REQUIRE(out.ok());
+        const std::size_t on = std::min(out.gcode.find("G41"), out.gcode.find("G42"));
+        REQUIRE(on != std::string::npos);
+        const std::size_t off = out.gcode.find("G40", on);
+        REQUIRE(off != std::string::npos);
+        const std::size_t start = out.gcode.rfind('\n', off) + 1;
+        const std::string line = out.gcode.substr(start, out.gcode.find('\n', off) - start);
+        CHECK(line.find_first_of("XY") == std::string::npos);
+        CHECK(line.find('Z') != std::string::npos);
+    }
+    // A MASSO has only the line to take it off along.
+    const PostOutput masso = post("masso-g3-mill", Json{{"cutterCompensation", true}});
+    CAPTURE(masso.gcode, masso.errors);
+    CHECK_FALSE(masso.ok());
+    REQUIRE_FALSE(masso.errors.empty());
+    CHECK(masso.errors.front().find("that would cut the part here") != std::string::npos);
+}
+
 TEST_CASE("vertical leads with G41/G42 simulate without a gouge", "[document][simulate]"
                                                                   "[compensation]") {
     Block b;

@@ -267,6 +267,7 @@ export default class MassoMill extends FanucMill {
     this.compensating = false; // G41/G42 on
     this.wearOnly = false; // it offsets by the wear alone: the path is the tool's centre
     this.lastCompensated = null; // the last move under G41/G42, for the refusal
+    this.keptOnLeadOut = false; // that move was the lead-out line
     this.cutterRadius = 0; // [mm] the operation's tool
     this.rotaryAt = null; // [A, B, C] of the last move that gave them
     this.operationName = null;
@@ -443,8 +444,8 @@ export default class MassoMill extends FanucMill {
       error("MASSO's G32 threading is for lathes: a thread on the mill is posted as moves");
     }
     this.inPlane(i);
-    this.lastCompensated = i.feed_class === "lead_out" ? "a line under compensation"
-                                                       : "a cutting move";
+    this.lastCompensated = "a cutting move";
+    this.keptOnLeadOut = i.feed_class === "lead_out";
     super.linear(this.afterCompensation(i));
     this.rotaryFrom(i);
   }
@@ -481,6 +482,7 @@ export default class MassoMill extends FanucMill {
     }
     this.inPlane(i);
     this.lastCompensated = "an arc";
+    this.keptOnLeadOut = false;
     super.arc(i);
     this.rotaryFrom(i);
   }
@@ -527,7 +529,15 @@ export default class MassoMill extends FanucMill {
   /// that line's block, with X and Y both.
   compensationOff(i) {
     const next = this.program.peek();
-    if (next?.op !== "linear") this.noLeadOut(this.lastCompensated); // no lead-out line
+    if (next?.op !== "linear") {
+      if (this.keptOnLeadOut) {
+        // The lead-out line was cut under compensation: there is no room for it to come off.
+        error(`${this.operationName ?? "an operation"}: MASSO cancels cutter compensation (G40) ` +
+              "along the lead-out line, and that would cut the part here: choose another start " +
+              "point, or compute the compensation in OxCAM");
+      }
+      this.noLeadOut(this.lastCompensated); // no lead-out line
+    }
     const length = this.writtenLength(next);
     if (!(length > this.toUnit(this.offsetRadius()))) {
       this.noLeadOut(`a line of ${this.formats.linear.format(length)} ${this.units}`);
