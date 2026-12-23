@@ -19,10 +19,11 @@ retract of a drilling cycle. An operation in a pattern folder is simulated at ev
 its copies are listed with their instance: "Drill (instance 3)".
 
 A 2D contour with **Compensation** set to **In control (G41/G42)** is simulated as the control cuts
-it, with the diameter entered for the tool in D. Compensation starts and ends where the program has
-G41/G42 and G40, so a lead-in that would gouge on the machine gouges here too. In an inside corner
-with steps shorter than the tool's radius, the simulation can show a gouge where a control that
-looks further ahead cuts none or stops with an alarm.
+it when D holds the diameter entered for the tool in OxCAM. With another value in D the machine cuts
+elsewhere than the simulation shows. Compensation starts and ends where the program has G41/G42 and
+G40, so a lead-in that would gouge on the machine gouges here too. In an inside corner with steps
+shorter than the tool's radius, the simulation can show a gouge where a control that looks further
+ahead cuts none or stops with an alarm.
 
 While the simulation panel is open the program is locked: the status bar says
 "Simulation: the program is locked; close the simulation to edit it", and the property pages and
