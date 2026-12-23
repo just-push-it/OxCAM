@@ -1695,3 +1695,64 @@ TEST_CASE("pocket and contour: each level's entry starts the entry clearance abo
         }
     }
 }
+
+TEST_CASE("contour: wear compensation is the path in the computer with G41/G42 on it (DL-0135)",
+          "[strategies][contour][compensation]") {
+    using toolpath::Compensation;
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const geom2d::Regions shape{rect(0, 0, 60, 45)};
+    const OpenContour onLeft{geom2d::Polyline::fromPoints({{0, 0}, {40, 0}, {40, 30}}, false), true,
+                             false};
+    OpenContour onRight = onLeft;
+    onRight.left = false;
+    ContourParams p;
+    p.leadLength = 4.0;
+    p.passes = 2;
+    p.stepDown = 2.0;
+    p.tabs.enabled = true;
+    p.tabs.count = 2;
+    p.tabs.width = 3.0;
+    p.tabs.height = 1.0;
+    const auto cut = [&](int which, CompensationMode mode) {
+        ContourParams q = p;
+        q.compensation = mode;
+        q.side = which == 0 ? ContourSide::Outside : ContourSide::Inside;
+        if (mode == CompensationMode::Computer) {
+            // The control starts and ends compensation on a straight move in the plane.
+            q.verticalLeadIn = 0.0;
+            q.verticalLeadOut = 0.0;
+        }
+        return which < 2 ? contour(shape, 0.0, -4.0, q, h.context())
+                         : openContour(which == 2 ? onLeft : onRight, 0.0, -4.0, q, h.context());
+    };
+    for (const CutDirection direction : {CutDirection::Climb, CutDirection::Conventional}) {
+        p.direction = direction;
+        // Climb has the material on the right of travel, whatever is cut.
+        const bool climb = direction == CutDirection::Climb;
+        for (int which = 0; which < 4; ++which) {
+            INFO((climb ? "climb " : "conventional ") << which);
+            const auto computer = cut(which, CompensationMode::Computer);
+            const auto wear = cut(which, CompensationMode::Wear);
+            const auto inverse = cut(which, CompensationMode::InverseWear);
+            REQUIRE_FALSE(computer.moves.empty());
+            CHECK(wear.moves == computer.moves);
+            CHECK(inverse.moves == computer.moves);
+            CHECK(wear.warnings == computer.warnings);
+            CHECK(computer.compensation == Compensation::None);
+            CHECK_FALSE(computer.wearOnly);
+            CHECK(wear.compensation == (climb ? Compensation::Left : Compensation::Right));
+            CHECK(inverse.compensation == (climb ? Compensation::Right : Compensation::Left));
+            CHECK(wear.wearOnly);
+            CHECK(inverse.wearOnly);
+            const auto control = cut(which, CompensationMode::Control);
+            CHECK(control.compensation == wear.compensation);
+            CHECK_FALSE(control.wearOnly);
+            CHECK(toolpath::toolpathFromJson(toolpath::toJson(wear, 0.0)) == wear);
+        }
+    }
+    const StrategyInfo& info = *findStrategy("contour2d");
+    for (const char* mode : {"wear", "inverse_wear"}) {
+        CHECK_FALSE(info.applies(*info.find("vertical_lead_in"), Json{{"compensation", mode}}));
+        CHECK_FALSE(info.applies(*info.find("vertical_lead_out"), Json{{"compensation", mode}}));
+    }
+}

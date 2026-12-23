@@ -97,6 +97,8 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Compensation"),
     QT_TRANSLATE_NOOP("Strategies", "In computer: the program is the tool centre path. In control: the program follows the wall with G41/G42, so wear can be adjusted on the machine"),
     QT_TRANSLATE_NOOP("Strategies", "In computer"),
+    QT_TRANSLATE_NOOP("Strategies", "Wear"),
+    QT_TRANSLATE_NOOP("Strategies", "Inverse wear"),
     QT_TRANSLATE_NOOP("Strategies", "In control (G41/G42)"),
     QT_TRANSLATE_NOOP("Strategies", "Holding tabs"),
     QT_TRANSLATE_NOOP("Strategies", "Bridges left uncut along each closed outline, so the part stays attached to the stock. The tool goes over them on the passes below their top, at the cut feed"),

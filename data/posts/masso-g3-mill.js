@@ -265,6 +265,7 @@ export default class MassoMill extends FanucMill {
     this.forceXY = false; // the first move after G40 states X and Y [G: G40]
     this.cycleSignature = null;
     this.compensating = false; // G41/G42 on
+    this.wearOnly = false; // it offsets by the wear alone: the path is the tool's centre
     this.leadOutWritten = false; // G40 written with the lead-out, before compensation_off
     this.cutterRadius = 0; // [mm] the operation's tool
     this.rotaryAt = null; // [A, B, C] of the last move that gave them
@@ -459,7 +460,7 @@ export default class MassoMill extends FanucMill {
       this.noLeadOut("a cutting move");
     }
     const length = this.writtenLength(i);
-    if (!(length > this.toUnit(this.cutterRadius))) {
+    if (!(length > this.toUnit(this.offsetRadius()))) {
       this.noLeadOut(`a line of ${this.formats.linear.format(length)} ${this.units}`);
     }
     super.compensationOff(i);
@@ -476,11 +477,19 @@ export default class MassoMill extends FanucMill {
                       written(i.y ?? this.position.y) - written(this.position.y));
   }
 
+  /// What the tool table's diameter offsets the path by [mm]: the cutter's radius, or nothing
+  /// known here when it holds only the wear.
+  offsetRadius() {
+    return this.wearOnly ? 0 : this.cutterRadius;
+  }
+
   noLeadOut(what) {
+    const longer = this.wearOnly ? "" : " longer than the cutter's radius";
+    const radius = this.wearOnly ? ""
+                                 : ` (${this.length(this.cutterRadius)} ${this.units})`;
     error(`${this.operationName ?? "an operation"}: MASSO cancels cutter compensation (G40) and ` +
-          "then needs a straight lead-out in X and Y longer than the cutter's radius " +
-          `(${this.length(this.cutterRadius)} ${this.units}), and the compensated cut ends with ` +
-          `${what}: set the operation's "Lead line length" longer than the cutter's radius, or ` +
+          `then needs a straight lead-out in X and Y${longer}${radius}, and the compensated cut ` +
+          `ends with ${what}: set the operation's "Lead line length"${longer}, or ` +
           "compute the compensation in OxCAM");
   }
 
@@ -506,8 +515,9 @@ export default class MassoMill extends FanucMill {
             "MASSO's Advanced portfolio: turn on the post's \"cutter compensation\" option if " +
             "the control has it, or compute the compensation in OxCAM");
     }
+    this.wearOnly = i.wear_only === true;
     // The lead-out must be longer than the cutter's radius: no diameter, no check.
-    if (!(Number.isFinite(this.cutterRadius) && this.cutterRadius > 0)) {
+    if (!this.wearOnly && !(Number.isFinite(this.cutterRadius) && this.cutterRadius > 0)) {
       error(`${this.operationName ?? "an operation"}: cutter compensation in the control (G41/G42) ` +
             "needs the cutter's diameter, to check the lead-out against MASSO's, and the tool has " +
             "none: set the tool's diameter, or compute the compensation in OxCAM");
@@ -516,14 +526,16 @@ export default class MassoMill extends FanucMill {
     // radius [G: G41, lead-in/lead-out]: G41/G42 goes in the next move's block.
     const next = this.program.peek();
     const lead = next?.op === "linear" ? this.writtenLength(next) : null;
-    if (lead === null || !(lead > this.toUnit(this.cutterRadius))) {
+    if (lead === null || !(lead > this.toUnit(this.offsetRadius()))) {
       const what = lead === null ? "an arc" : `a line of ${this.formats.linear.format(lead)} ` +
                                               this.units;
+      const longer = this.wearOnly ? "" : " longer than the cutter's radius";
+      const radius = this.wearOnly ? ""
+                                   : ` (${this.length(this.cutterRadius)} ${this.units})`;
       error(`${this.operationName ?? "an operation"}: MASSO turns cutter compensation on (G41/G42) ` +
-            "along a straight lead-in in X and Y longer than the cutter's radius " +
-            `(${this.length(this.cutterRadius)} ${this.units}), and the compensated cut starts ` +
-            `with ${what}: set the operation's "Lead line length" longer than the cutter's ` +
-            "radius, or compute the compensation in OxCAM");
+            `along a straight lead-in in X and Y${longer}${radius}, and the compensated cut starts ` +
+            `with ${what}: set the operation's "Lead line length"${longer}, or compute the ` +
+            "compensation in OxCAM");
     }
     super.compensationOn(i);
     this.compensating = true;

@@ -96,7 +96,13 @@ struct FinishLeads {
     std::optional<double> horizontalOut; ///< Arc turning off the end of a pass at its height.
     std::optional<double> verticalOut;   ///< Arc rising off it, before the retract.
 };
-enum class CompensationMode { Computer, Control };
+/// Who keeps the tool its radius off the wall (DL-0135).
+enum class CompensationMode {
+    Computer,    ///< The program is the tool's centre, without G41/G42.
+    Wear,        ///< The same, with G41/G42 on the tool's side: the offset page holds its wear.
+    InverseWear, ///< The same, on the other side: wear entered with the opposite sign.
+    Control,     ///< The program is the wall: the offset page holds the tool.
+};
 
 enum class TabShape {
     Square,  ///< Straight up at one end, across at the top, straight down at the other.
@@ -141,7 +147,7 @@ struct ContourParams {
     double leadLength = 0.0; ///< Straight approach before the lead arc [mm].
     /// Vertical arcs before the lead-in, down on to it from above, and after the lead-out, up
     /// off it (DL-0094) [mm], 0 = straight down or up; unset: kVerticalLeadShare D. None with
-    /// compensation in control, which must start on a straight move in the plane.
+    /// G41/G42, which must start on a straight move in the plane.
     std::optional<double> verticalLeadIn;
     std::optional<double> verticalLeadOut;
     CutDirection direction = CutDirection::Climb;

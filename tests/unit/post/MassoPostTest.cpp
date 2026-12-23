@@ -443,6 +443,21 @@ TEST_CASE("MASSO mill: cutter compensation only on a control that has it",
     CHECK(text.find("G40", text.find("G41")) == text.find("G40 X-5 Y0"));
 }
 
+TEST_CASE("MASSO mill: with only the wear in the tool table the lead lines can be short",
+          "[post][builtin][masso]") {
+    const Json on = {{"cutterCompensation", true}};
+    PostJob wear = compensatedSquare(2.0);
+    wear.path.wearOnly = true;
+    CHECK_THAT(postMill({wear}, on), ContainsSubstring("\nX0\nY0\nG40 X-2 Y0\nG0 Z5\n"));
+    // The tool's diameter is not what the table holds.
+    wear.tool->diameter = 0.0;
+    CHECK_NOTHROW(postMill({wear}, on));
+    // It still goes off on a line.
+    PostJob none = compensatedSquare(0.0);
+    none.path.wearOnly = true;
+    CHECK_THROWS_WITH(postMill({none}, on), ContainsSubstring("ends with a cutting move"));
+}
+
 TEST_CASE("MASSO mill: what cutter compensation cannot do", "[post][builtin][masso]") {
     using toolpath::MoveKind;
     const Json on = {{"cutterCompensation", true}};
