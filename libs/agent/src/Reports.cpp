@@ -648,8 +648,8 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
         // Unless given, as fine as the program's last decimal allows (#399).
         const double tolerance = args.tolerance.value_or(post::defaultVerifyTolerance(plotted));
         // Lathe feeds per revolution at constant surface speed have no rpm to compare against.
-        const auto diff = post::compareBackplot(out.toolpaths, plotted.path, tolerance, &deviation,
-                                                !lathe, script.manifest().tolerance);
+        const auto diff = post::compareBackplot(out.toolpaths, plotted, &machine, tolerance,
+                                                &deviation, !lathe, script.manifest().tolerance);
         if (diff) {
             logError("verification failed: {}", *diff);
             r.exitCode = kExitProblems;

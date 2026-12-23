@@ -406,6 +406,7 @@ std::vector<PostOption> optionsFromJson(const Json& j, const std::string& name) 
             option.max = o.at("max").get<double>();
         }
         option.holeOperations = o.value("holes", true);
+        option.limitedByMaxFeed = o.contains("limit"); // "max_feed", the only one
         auto invalid = [&](const std::string& why) {
             return Error(ErrorCode::Parse,
                          fmt::format("{}: option '{}': {}", name, option.id, why));
@@ -421,6 +422,10 @@ std::vector<PostOption> optionsFromJson(const Json& j, const std::string& name) 
         }
         if (option.type != PostOption::Type::Number && (option.min || option.max)) {
             throw invalid("only number options have 'min' and 'max'");
+        }
+        if (option.limitedByMaxFeed && (option.type != PostOption::Type::Number ||
+                                        option.scope != PostOption::Scope::Program)) {
+            throw invalid("only number options of the program have a 'limit'");
         }
         if (option.min && option.max && *option.min > *option.max) {
             throw invalid("'min' is larger than 'max'");

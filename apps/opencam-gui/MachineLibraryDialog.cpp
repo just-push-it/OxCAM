@@ -869,12 +869,14 @@ void MachineLibraryDialog::configurePostOptions() {
     const PostOptionsForm::Layer userLayer{tr("your default"),
                                            tr("Your saved default for this post"),
                                            PostLibrary::userDefaults(post->manifest().id)};
-    form->show(&*post, {machineLayer, userLayer});
+    const double maxFeed = maxFeed_->mm(); // the machine's as it is on the page
+    form->show(&*post, {machineLayer, userLayer}, maxFeed);
     layout->addWidget(form);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     auto* reset = buttons->addButton(tr("Use defaults"), QDialogButtonBox::ResetRole);
     reset->setToolTip(tr("Drop the machine's values: your defaults, else the post's"));
-    connect(reset, &QPushButton::clicked, &dialog, [&] { form->show(&*post, {userLayer}); });
+    connect(reset, &QPushButton::clicked, &dialog,
+            [&] { form->show(&*post, {userLayer}, maxFeed); });
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(buttons);
