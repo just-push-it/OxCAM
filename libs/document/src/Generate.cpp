@@ -2078,12 +2078,12 @@ Operation newOperation(const Project& project, std::string_view type, std::strin
     const tooling::Tool* kept =
         previous && previous->toolId ? project.tools.findTool(*previous->toolId) : nullptr;
     if (kept && toolSuitsType(type, kept->type)) {
-        assignTool(op, *kept);
+        assignTool(op, project.tools, *kept);
         if (previous->presetId && kept->findPreset(*previous->presetId)) {
             op.presetId = previous->presetId;
         }
     } else if (const tooling::Tool* tool = defaultToolFor(project, type)) {
-        assignTool(op, *tool);
+        assignTool(op, project.tools, *tool);
     }
     for (const auto& [key, value] : parameters.items()) {
         op.parameters[key] = value;
@@ -2093,7 +2093,22 @@ Operation newOperation(const Project& project, std::string_view type, std::strin
     return op;
 }
 
-void assignTool(Operation& op, const tooling::Tool& tool) {
+void setCycleForTool(Operation& op, const tooling::Tool* before, const tooling::Tool& tool) {
+    using tooling::ToolType;
+    if (op.type != "drill" || (before && before->type == tool.type)) {
+        return;
+    }
+    if (tool.type == ToolType::Tap) {
+        op.parameters["cycle"] = "tap";
+    } else if (tool.type == ToolType::Reamer || tool.type == ToolType::BoringBar) {
+        op.parameters["cycle"] = "bore";
+    } else {
+        op.parameters["cycle"] = "drill";
+    }
+}
+
+void assignTool(Operation& op, const tooling::ToolLibrary& tools, const tooling::Tool& tool) {
+    setCycleForTool(op, op.toolId ? tools.findTool(*op.toolId) : nullptr, tool);
     op.toolId = tool.id;
     op.presetId.reset();
     if (!tool.presets.empty()) {
@@ -5206,8 +5221,7 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
             // A tap cuts its thread into the hole's wall: out to the tap's diameter, as deep as
             // it goes, but no deeper than a blind hole's floor.
             if (op.type == "drill") {
-                const std::optional<toolpath::CycleType> cycle =
-                    strategies::drillParams(op.parameters).cycle;
+                const toolpath::CycleType cycle = strategies::drillParams(op.parameters).cycle;
                 if (cycle != toolpath::CycleType::Tap && cycle != toolpath::CycleType::TapPeck) {
                     return {};
                 }
@@ -5834,6 +5848,55 @@ std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, Cance
         }
     }
     return out;
+}
+
+std::optional<EarlierDrillCycle> earlierDrillCycle(const Document& doc, const Setup& owner,
+                                                   const Operation& op, CancelToken& cancel) {
+    if (op.type != "drill" || !op.parameters.is_object() ||
+        op.parameters.value("cycle", Json()) != Json(kEarlierAutomaticCycle)) {
+        return std::nullopt;
+    }
+    using tooling::ToolType;
+    const tooling::Tool* tool = op.toolId ? doc.project().tools.findTool(*op.toolId) : nullptr;
+    if (!tool) {
+        return EarlierDrillCycle{};
+    }
+    if (tool->type == ToolType::Tap) {
+        return EarlierDrillCycle{"tap"};
+    }
+    if (tool->type == ToolType::Reamer || tool->type == ToolType::BoringBar) {
+        return EarlierDrillCycle{"bore"};
+    }
+    const Json dwell = op.parameters.value("dwell", Json());
+    if (dwell.is_number() && dwell.get<double>() > 0.0) {
+        return EarlierDrillCycle{"dwell"};
+    }
+    try {
+        const Setup setup = operationSetup(owner, op);
+        const OperationHeightValues hv = heightsIn(doc, setup, op);
+        const machine::Machine* m = findMachineFor(doc.project(), setup);
+        std::vector<strategies::HoleTarget> holes;
+        if (m && m->isLathe() && !liveDrive(op, tool)) {
+            LatheHole lathe(doc, owner, op, *tool, cancel);
+            holes = {latheHoleTarget(lathe, hv)};
+        } else {
+            std::vector<std::string> warnings;
+            holes = selectedHoles(doc, setup, op, warnings, false);
+            applyHoleBottom(holes, hv, false, warnings);
+        }
+        std::size_t drilled = 0;
+        std::size_t pecked = 0;
+        for (const strategies::HoleTarget& h : holes) {
+            if (h.depth > 0.0) {
+                ++(h.depth + h.segments > 3.0 * tool->mill.diameter ? pecked : drilled);
+            }
+        }
+        return EarlierDrillCycle{pecked > 0 ? "peck" : "drill", pecked > 0 ? drilled : 0};
+    } catch (const OperationCancelled&) {
+        throw;
+    } catch (const Error&) {
+        return EarlierDrillCycle{}; // not generated before either: nothing it cut
+    }
 }
 
 double constantRpmDiameter(const Document& doc, const Setup& setup, const Operation& op,

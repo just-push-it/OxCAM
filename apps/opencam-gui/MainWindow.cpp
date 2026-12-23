@@ -2251,11 +2251,15 @@ void MainWindow::openProject(const QString& path) {
                 for (const std::string& n : notes) {
                     lines << QString::fromStdString(n);
                 }
-                // The note on parallel finishing says on its own what changed.
-                const bool alone = notes.size() == 1 && notes.front() == doc_->parallelNote();
+                // The notes on drilling cycles and on parallel finishing say on their own what
+                // changed.
+                const bool alone =
+                    std::all_of(notes.begin(), notes.end(), [&](const std::string& n) {
+                        return n == doc_->drillCycleNote() || n == doc_->parallelNote();
+                    });
                 auto* box =
                     new QMessageBox(QMessageBox::Warning, tr("Check these operations"),
-                                    alone ? lines.front()
+                                    alone ? lines.join(QStringLiteral("\n\n"))
                                           : tr("Opening %1 changed what these operations cut:")
                                                 .arg(QFileInfo(path).fileName()),
                                     QMessageBox::Ok, this);
@@ -2923,7 +2927,7 @@ void MainWindow::openToolLibraryWindow(bool project,
                                           continue;
                                       }
                                       // The tool's first preset until another is chosen.
-                                      document::assignTool(*op, *t);
+                                      document::assignTool(*op, p.tools, *t);
                                       chosen = QString::fromStdString(t->name);
                                       // The preset highlighted in the library, when it is this
                                       // tool's and the project's tool has it (#181). A project that

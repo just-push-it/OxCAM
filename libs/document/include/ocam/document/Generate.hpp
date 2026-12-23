@@ -318,7 +318,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 78: a slot's end over the slot's floor is a blind hole: no breakthrough goes into the floor
 // there. New drilling and boring operations stop at each hole's bottom, the drill by its point
 // (#539)
-// 79 is #541
+// 79: Drilling uses the cycle set in it: Automatic, which chose one by the tool, the Dwell and each
+// hole's depth, is gone, and an operation saved with it pecks all its holes if it pecked any (#541)
 // 80: 3D parallel finishing ends its passes at vertical walls, where it cut down them and into
 // them; not with a conical tool (#542)
 inline constexpr int kToolpathRevision = 80;
@@ -347,6 +348,21 @@ struct EarlierSpindleSpeed {
 /// without what that needs (a preset with a cutting speed, the setup's lathe geometry) is left
 /// out: its Spindle speed stays 0, and generating it is refused, naming the field.
 std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, CancelToken& cancel);
+
+/// What a drilling operation of an earlier version has for "cycle" from reading its project until
+/// Document::open: it was Automatic, stored or by default. No operation of an open document has it.
+inline constexpr const char* kEarlierAutomaticCycle = "auto";
+
+/// The cycle an earlier version's Automatic chose for a drilling operation (DL-0141).
+struct EarlierDrillCycle {
+    std::string cycle = "drill"; ///< The "cycle" parameter's value.
+    std::size_t nowPecked = 0; ///< Holes that were drilled without pecks, among others that pecked.
+};
+
+/// That cycle, from the operation's tool, its Dwell and its holes' depths; none for an operation
+/// that was not Automatic. One whose holes cannot be told, which was refused anyway, drills.
+std::optional<EarlierDrillCycle> earlierDrillCycle(const Document& doc, const Setup& owner,
+                                                   const Operation& op, CancelToken& cancel);
 
 /// The diameter a turning operation at a constant rpm (Constant surface speed off, or threading)
 /// shows its cutting speed at, next to its Spindle speed (#291): a thread's major diameter
@@ -516,8 +532,13 @@ std::optional<std::string> holderWarning(const Project& project, const Setup& se
 /// liveDrive with the operation's tool in `project`.
 bool liveDrive(const Project& project, const Operation& op);
 /// `op` takes `tool`, with its first cutting preset (none without one). A new operation and a
-/// change of tool both go through here.
-void assignTool(Operation& op, const tooling::Tool& tool);
+/// change of tool both go through here. `tools`: the project's, with the one `op` had
+/// (setCycleForTool).
+void assignTool(Operation& op, const tooling::ToolLibrary& tools, const tooling::Tool& tool);
+/// A drilling operation's Cycle as `tool` is picked for it: a tap taps, a reamer or a boring bar
+/// bores, any other drills. It stays as it is when the tool it had, `before` (null: none), is of
+/// the same type. Only picking a tool does this; generating never does (DL-0141).
+void setCycleForTool(Operation& op, const tooling::Tool* before, const tooling::Tool& tool);
 
 /// The tool a new operation of `type` starts with: the first of the project's tools that suits
 /// the type, else the first of the right kind (turning or milling, probe or not), else none.

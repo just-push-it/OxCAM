@@ -100,6 +100,9 @@ public:
     /// What opening the file changed that the user should check (projectFromJson's notes):
     /// shown once, when it is opened. Empty for a document not read from a file.
     const std::vector<std::string>& openNotes() const noexcept { return openNotes_; }
+    /// The one of them that lists the drilling operations whose Automatic cycle became Peck for
+    /// all their holes (DL-0141); empty without one. It needs no introduction.
+    const std::string& drillCycleNote() const noexcept { return drillCycleNote_; }
     /// The one of them that lists the 3D parallel finishing of a file from before it stopped at
     /// vertical walls (DL-0138); empty without any. It needs no introduction.
     const std::string& parallelNote() const noexcept { return parallelNote_; }
@@ -306,6 +309,7 @@ private:
     std::size_t cleanIndex_ = 0;
     std::optional<std::filesystem::path> path_;
     std::vector<std::string> openNotes_;
+    std::string drillCycleNote_;
     std::string parallelNote_;
     /// The file at path_ as this document last read or wrote it.
     struct FileStamp {

@@ -879,7 +879,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             if (document::Operation* o = pr.findOperation(opId)) {
                 // The tool's first preset until another is chosen.
                 if (const tooling::Tool* t = tid ? pr.tools.findTool(*tid) : nullptr) {
-                    document::assignTool(*o, *t);
+                    document::assignTool(*o, pr.tools, *t);
                 } else {
                     o->toolId = tid;
                     o->presetId.reset();

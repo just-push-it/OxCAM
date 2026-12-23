@@ -1310,6 +1310,33 @@ void migrateHoleBreakthrough(Json& doc) {
     }
 }
 
+// Version 6 to 7: "cycle" has Drill as its default (DL-0141). A drilling operation without one was
+// Automatic; Document::open, which has the models, gives it the cycle that chose.
+void migrateDrillCycles(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object() || op.value("type", Json()) != Json("drill")) {
+                continue;
+            }
+            Json& parameters = op["parameters"];
+            if (parameters.is_null()) {
+                parameters = Json::object();
+            }
+            // A null is not set either (strategies::ParamReader::isSet).
+            if (parameters.is_object() && parameters.value("cycle", Json()).is_null()) {
+                parameters["cycle"] = kEarlierAutomaticCycle;
+            }
+        }
+    }
+}
+
 // Version 1 to 2: box, cylinder and tube stock was moved from centred by a "shift" along the WCS
 // axes (Base X, Y and Z). It is placed by a "position" per axis now: from the centre by the same
 // offsets, so it stays where it was.
@@ -1647,8 +1674,8 @@ const FormatSpec& projectFormat() {
         s.migrations[5] = [](Json& doc) {
             migrateHoleBreakthrough(doc);
         };
-        // Version 7 is #541.
-        s.migrations[6] = [](Json&) {
+        s.migrations[6] = [](Json& doc) {
+            migrateDrillCycles(doc);
         };
         // Version 8: 3D parallel finishing stops at vertical walls (DL-0138). Nothing in the file
         // changes: Document::open tells by the version which files to say it of.

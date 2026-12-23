@@ -262,6 +262,34 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
             op->name, setup->name, e.diameter, e.atLimit ? ", at most its Spindle limit" : "",
             e.rpm));
     }
+    // Files of earlier versions: a drilling operation whose cycle was Automatic gets the cycle that
+    // chose, in its field (DL-0141). One after the other: a lathe's hole starts at the stock the
+    // operations before it left.
+    std::vector<Uuid> drilling;
+    for (const Setup& s : doc.project_.setups) {
+        for (const Operation& op : s.operations) {
+            drilling.push_back(op.id);
+        }
+    }
+    std::string changed; // the names of those whose cuts change
+    for (const Uuid& id : drilling) {
+        Setup* setup = nullptr;
+        Operation* op = doc.project_.findOperation(id, &setup);
+        const auto earlier = earlierDrillCycle(doc, *setup, *op, cancel);
+        if (!earlier) {
+            continue;
+        }
+        op->parameters["cycle"] = earlier->cycle;
+        if (earlier->nowPecked > 0) {
+            changed += (changed.empty() ? "" : ", ") + op->name;
+        }
+    }
+    if (!changed.empty()) {
+        doc.drillCycleNote_ = "Automatic drilling cycles have been removed. These drilling "
+                              "toolpaths have had their settings changed: " +
+                              changed;
+        doc.openNotes_.push_back(doc.drillCycleNote_);
+    }
     // Files of earlier versions: their 3D parallel finishing ran down vertical walls (DL-0138).
     if (const std::string names = beforeWallStops ? endingAtWalls(doc.project_) : std::string();
         !names.empty()) {
