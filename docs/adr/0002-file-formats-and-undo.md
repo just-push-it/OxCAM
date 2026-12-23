@@ -104,3 +104,7 @@ changes, when nothing else does) and a frozen sample of the previous version in 
 
 The project format went from 3 to 4 this way for 0.5.0 (issue #344): variables, formulas, NC
 inserts and the jaw face offset had been added to version 3 after 0.4.0.
+
+Project format 8 (0.6.0) changes nothing in the file. It tells which projects are from before 3D
+parallel finishing stopped at vertical walls (DL-0138), so that opening one can name its parallel
+operations.

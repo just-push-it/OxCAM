@@ -470,6 +470,161 @@ TEST_CASE("parallel finishing stays on the surface", "[strategies][surface]") {
     CHECK_THAT(ys[1] - ys[0], WithinAbs(expected, 1e-6));
 }
 
+namespace {
+
+// Seen from the front: a vertical outside wall, the top at Z10 to X20, a vertical wall with a sharp
+// foot down to a floor at Z3, a wall with 1 degree of draft up from X40 to the top again, and a
+// vertical outside wall at X60. 12 mm long in Y.
+constexpr double kDraftTop = 40.0 + 7.0 * 0.0174550649;
+geom3d::Mesh wallsPart() {
+    const std::vector<Vec2> profile{{0, 0},  {0, 10},         {20, 10}, {20, 3},
+                                    {40, 3}, {kDraftTop, 10}, {60, 10}, {60, 0}};
+    geom3d::Mesh m;
+    for (const Vec2& q : profile) {
+        m.vertices.emplace_back(q.x(), 0.0, q.y());
+        m.vertices.emplace_back(q.x(), 12.0, q.y());
+    }
+    for (std::uint32_t i = 0; i + 1 < profile.size(); ++i) {
+        m.triangles.push_back({2 * i, 2 * i + 2, 2 * i + 3});
+        m.triangles.push_back({2 * i, 2 * i + 3, 2 * i + 1});
+    }
+    return m;
+}
+
+/// The cutting moves, sampled.
+std::vector<Vec3> sampledCuts(const toolpath::Toolpath& tp) {
+    std::vector<Vec3> out;
+    Vec3 from = tp.start;
+    for (const auto& m : tp.moves) {
+        if (m.kind == MoveKind::Linear && m.feedClass == FeedClass::Cut) {
+            const int n = std::max(1, static_cast<int>(std::ceil((m.end - from).norm() / 0.02)));
+            for (int s = 0; s <= n; ++s) {
+                out.push_back(from + (m.end - from) * (static_cast<double>(s) / n));
+            }
+        }
+        from = m.end;
+    }
+    return out;
+}
+
+/// The points where a torus cutter goes more than 0.01 mm into `part`, whichever way it faces:
+/// where the cutter that much smaller all round cuts into it.
+int gouges(const std::vector<Vec3>& points, const geom3d::Mesh& part, double radius,
+           double corner) {
+    const double in = 0.01;
+    const DropCutter dc(part, Cutter::torus(radius - in, std::max(corner - in, 0.0)));
+    return static_cast<int>(std::count_if(points.begin(), points.end(), [&](const Vec3& q) {
+        return dc.drop(q.head<2>(), -20.0) > q.z() + in + 1e-6;
+    }));
+}
+
+int entries(const toolpath::Toolpath& tp) {
+    int count = 0;
+    for (const auto& m : tp.moves) {
+        count += m.feedClass == FeedClass::Plunge ? 1 : 0;
+    }
+    return count;
+}
+
+} // namespace
+
+TEST_CASE("parallel passes end where only the side of the tool would touch (#542)",
+          "[strategies][surface][parallel]") {
+    const geom3d::Mesh part = wallsPart();
+    ParallelParams p;
+    p.stepover = 1.0;
+    p.endAtWalls = true;
+    p.leads.verticalIn = p.leads.verticalOut = 0.0;
+    struct Case {
+        tooling::Tool tool;
+        double corner; ///< How far down the tip goes beside an edge, rolling over it.
+    };
+    for (const Case& c : {Case{tooling::makeBallEndMill(1, 6.0, 20.0, 50.0), 3.0},
+                          Case{tooling::makeBullNoseEndMill(1, 6.0, 1.0, 20.0, 50.0), 1.0},
+                          Case{tooling::makeFlatEndMill(1, 6.0, 20.0, 50.0), 0.0}}) {
+        INFO("corner radius " << c.corner);
+        Harness h(c.tool);
+        const auto tp = parallelFinish(part, 0.0, p, h.context());
+        const std::vector<Vec3> cut = sampledCuts(tp);
+        // It follows the walls: nothing is cut into them.
+        CHECK(gouges(cut, part, 3.0, c.corner) == 0);
+        double atWall = 100.0; // the lowest beside the vertical wall, above its floor
+        double nearestFoot = 100.0;
+        double leftmost = 100.0;
+        for (const Vec3& q : cut) {
+            if (q.x() < 25.0 && q.z() > 3.05) {
+                atWall = std::min(atWall, q.z());
+            }
+            if (q.x() < 30.0 && q.z() < 3.01) {
+                nearestFoot = std::min(nearestFoot, q.x());
+            }
+            leftmost = std::min(leftmost, q.x());
+        }
+        CHECK_THAT(atWall, WithinAbs(10.0 - c.corner, 0.1)); // over the edge, no further
+        CHECK_THAT(nearestFoot, WithinAbs(23.0, 0.01));      // the floor right up to where it fits
+        CHECK(leftmost >= -3.01);
+        // The wall with draft is part of the pass: one area left of the vertical wall, one right.
+        CHECK(entries(tp) == 2);
+
+        // As it was, for steep and shallow and multi-axis finishing: down the wall in one chord.
+        ParallelParams whole = p;
+        whole.endAtWalls = false;
+        CHECK(gouges(sampledCuts(parallelFinish(part, 0.0, whole, h.context())), part, 3.0,
+                     c.corner) > 0);
+    }
+
+    SECTION("the shank or the holder in the way ends a pass once") {
+        Harness h(tooling::makeBallEndMill(1, 6.0, 20.0, 50.0));
+        p.lowest = [](const Vec3& tip) {
+            return tip.x() > 20.0 && tip.x() < 28.0 ? 5.0
+                                                    : -std::numeric_limits<double>::infinity();
+        };
+        const auto tp = parallelFinish(part, 0.0, p, h.context());
+        for (const Vec3& q : sampledCuts(tp)) {
+            CHECK_FALSE((q.x() > 20.1 && q.x() < 27.9 && q.z() < 4.99));
+        }
+        CHECK(entries(tp) <= 2); // not once for each of the 13 lines
+    }
+    SECTION("a conical tool cuts as before") {
+        Harness h(tooling::makeChamferMill(1, 6.0, 0.2, kPi / 2.0, 50.0));
+        CHECK_FALSE(endsPassesAtWalls(h.tool));
+        const auto now = parallelFinish(part, 0.0, p, h.context());
+        p.endAtWalls = false;
+        const auto before = parallelFinish(part, 0.0, p, h.context());
+        REQUIRE(now.moves.size() == before.moves.size());
+        for (std::size_t i = 0; i < now.moves.size(); ++i) {
+            CHECK(now.moves[i].end == before.moves[i].end);
+        }
+    }
+    SECTION("a pass goes on over the surface between two rest areas") {
+        Harness h(tooling::makeBallEndMill(1, 6.0, 20.0, 50.0));
+        p.boundary = {{geom2d::Polyline::rectangle(Vec2(2, 2), Vec2(6, 10)), {}},
+                      {geom2d::Polyline::rectangle(Vec2(12, 2), Vec2(16, 10)), {}}};
+        const auto tp = parallelFinish(part, 0.0, p, h.context());
+        const std::vector<Vec3> cut = sampledCuts(tp);
+        CHECK(std::any_of(cut.begin(), cut.end(),
+                          [](const Vec3& q) { return q.x() > 8.0 && q.x() < 10.0; }));
+        CHECK(entries(tp) == 1);
+        // Never where the machining boundary keeps it out.
+        p.machiningBoundary = p.boundary;
+        for (const Vec3& q : sampledCuts(parallelFinish(part, 0.0, p, h.context()))) {
+            CHECK_FALSE((q.x() > 6.1 && q.x() < 11.9));
+        }
+    }
+    SECTION("one way, each line is cut in the same direction") {
+        Harness h(tooling::makeBallEndMill(1, 6.0, 20.0, 50.0));
+        p.zigzag = false;
+        const auto tp = parallelFinish(part, 0.0, p, h.context());
+        Vec3 from = tp.start;
+        for (const auto& m : tp.moves) {
+            if (m.feedClass == FeedClass::Cut) {
+                CHECK(m.end.x() >= from.x() - 1e-9);
+            }
+            from = m.end;
+        }
+    }
+}
+
 TEST_CASE("Z-level roughing keeps the stock allowance", "[strategies][surface]") {
     const auto boss =
         heightMesh([](double x, double y) { return x * x + y * y <= 100.0 ? 10.0 : 0.0; }, -15, 15,

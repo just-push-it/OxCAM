@@ -309,7 +309,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // down to the axis, or out through the part (#531)
 // 76: rest machining after a 2D contour compensated in the control starts from the stock the
 // control leaves, not one with the wall cut away by the tool's radius (#528, DL-0136)
-inline constexpr int kToolpathRevision = 76;
+// 77 and 78 are #539 and #541
+// 79: 3D parallel finishing ends its passes at vertical walls, where it cut down them and into
+// them; not with a conical tool (#542)
+inline constexpr int kToolpathRevision = 79;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

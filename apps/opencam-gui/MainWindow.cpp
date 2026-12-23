@@ -2251,12 +2251,18 @@ void MainWindow::openProject(const QString& path) {
                 for (const std::string& n : notes) {
                     lines << QString::fromStdString(n);
                 }
-                auto* box = new QMessageBox(QMessageBox::Warning, tr("Check these operations"),
-                                            tr("Opening %1 changed what these operations cut:")
+                // The note on parallel finishing says on its own what changed.
+                const bool alone = notes.size() == 1 && notes.front() == doc_->parallelNote();
+                auto* box =
+                    new QMessageBox(QMessageBox::Warning, tr("Check these operations"),
+                                    alone ? lines.front()
+                                          : tr("Opening %1 changed what these operations cut:")
                                                 .arg(QFileInfo(path).fileName()),
-                                            QMessageBox::Ok, this);
+                                    QMessageBox::Ok, this);
                 box->setObjectName(QStringLiteral("openNotes"));
-                box->setInformativeText(lines.join(QStringLiteral("\n\n")));
+                if (!alone) {
+                    box->setInformativeText(lines.join(QStringLiteral("\n\n")));
+                }
                 box->setAttribute(Qt::WA_DeleteOnClose);
                 box->open();
             }

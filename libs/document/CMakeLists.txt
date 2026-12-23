@@ -61,7 +61,7 @@ ocam_add_library(document
         miniz::miniz
         TBB::tbb)
 
-ocam_embed_text(ocam_document projectSchemaV4 ${PROJECT_SOURCE_DIR}/schemas/project.v4.schema.json)
+ocam_embed_text(ocam_document projectSchemaV8 ${PROJECT_SOURCE_DIR}/schemas/project.v8.schema.json)
 ocam_embed_text(ocam_document fittingSchemaV3 ${PROJECT_SOURCE_DIR}/schemas/fitting.v3.schema.json)
 ocam_embed_text(ocam_document workholdingSchemaV5
     ${PROJECT_SOURCE_DIR}/schemas/workholding.v5.schema.json)

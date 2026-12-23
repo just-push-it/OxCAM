@@ -3264,6 +3264,47 @@ std::vector<strategies::KeepOut> levelKeepOuts(const Document& doc, const Setup&
     return out;
 }
 
+/// Parallel finishing (DL-0138): the lowest tip height near a tip position that Avoid / trim
+/// leaves alone, so that a pass ends once where the shank, the holder or the workholding is in the
+/// way instead of being trimmed there again and again; null without Avoid / trim.
+std::function<double(const Vec3&)> lowestTip(const Document& doc, const Setup& owner,
+                                             const Setup& setup, const Operation& op,
+                                             const tooling::Tool& tool) {
+    if (strategies::collisionMode(op.type, op.parameters) != strategies::CollisionMode::Avoid) {
+        return nullptr;
+    }
+    // More than the trim keeps: the path is thinned and its arcs are fitted after this.
+    constexpr double kMore = 0.02;
+    const Project& project = doc.project();
+    const tooling::Holder* holder =
+        tool.holderId ? project.tools.findHolder(*tool.holderId) : nullptr;
+    const strategies::ParamReader reader(*strategies::findStrategy(op.type), op.parameters);
+    std::vector<std::shared_ptr<const strategies::ObstacleField>> fields;
+    if (setup.modelId && project.findModel(*setup.modelId)) {
+        fields.push_back(std::make_shared<const strategies::ObstacleField>(
+            partMeshInWcs(doc, setup, 0.005), tool, holder,
+            reader.number(strategies::kHolderClearanceKey) + kMore,
+            reader.flag(strategies::kCheckShankKey) ? strategies::ToolReach::AboveFlutes
+                                                    : strategies::ToolReach::AboveCutter,
+            strategies::kShankTouch + kMore));
+    }
+    if (keepsClearOfChuck(doc, owner)) {
+        fields.push_back(std::make_shared<const strategies::ObstacleField>(
+            fixtureMeshInWcs(doc, owner, operationFrame(op)), tool, holder,
+            setup.fixtureClearance + kMore));
+    }
+    std::erase_if(fields, [](const auto& field) { return field->isEmpty(); });
+    return [fields](const Vec3& tip) {
+        double z = -std::numeric_limits<double>::infinity();
+        for (const auto& field : fields) {
+            if (tip.z() < field->ceiling()) {
+                z = std::max(z, field->safeHeight(tip.head<2>()));
+            }
+        }
+        return z;
+    };
+}
+
 /// How avoidObstacles enters a trimmed cut again: by the operation's entry (its Entry, else a
 /// ramp at the cutting preset's ramp angle), from its feed height (#174). A chamfer by a plunge:
 /// it cuts a corner off an edge in the open, which a ramp would cross the part to reach (#232).
@@ -4089,6 +4130,10 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 tp.warnings.push_back(emptyBoundaryWarning(limit, rest));
             } else {
                 entryTop = pb.max.z();
+                pp.endAtWalls = true;
+                if (strategies::endsPassesAtWalls(*tool)) {
+                    pp.lowest = lowestTip(doc, owner, setup, op, *tool);
+                }
                 tp = strategies::parallelFinish(part, pb.min.z(), pp, cutCtx);
             }
         } else if (op.type == "flat3d") {

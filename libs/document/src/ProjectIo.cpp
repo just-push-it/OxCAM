@@ -27,7 +27,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV4;
+extern const std::string_view projectSchemaV8;
 }
 
 namespace ocam::document {
@@ -1565,6 +1565,15 @@ const FormatSpec& projectFormat() {
         // makes 0.4.0 refuse it as made by a newer OxCAM instead.
         s.migrations[3] = [](Json&) {
         };
+        // Versions 5 to 7 are #530, #539 and #541.
+        for (const int version : {4, 5, 6}) {
+            s.migrations[version] = [](Json&) {
+            };
+        }
+        // Version 8: 3D parallel finishing stops at vertical walls (DL-0138). Nothing in the file
+        // changes: Document::open tells by the version which files to say it of.
+        s.migrations[7] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -1572,12 +1581,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV4, "project.v4.schema.json"));
+        parseJson(embedded::projectSchemaV8, "project.v8.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV4, "project.v4.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV8, "project.v8.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));

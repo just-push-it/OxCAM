@@ -8,6 +8,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **3D parallel finishing no longer runs down vertical walls or cuts into them** (#542). It went
+  up to 0.13 mm into a vertical wall on the way down. A pass now stops where only the side of the tool
+  would touch, and starts again on the other side. Walls with draft are still cut, straight down and
+  up. With Rest machining the passes no longer break off on a wall and ramp back in: a pass that
+  took 7 h 41 min takes 27 min. Vertical walls keep the material roughing left on them, for a contour or a
+  steep and shallow operation. Conical tools cut as before. Opening a project from an earlier version
+  names its parallel operations; they change when you regenerate them
 - **Lathe roughing with Past back end above 0 no longer cuts through the part** (#531). It makes the
   passes it makes at 0, longer by the amount you set. Outside roughing carried on down to centre
   through a part with a bore, and inside roughing took passes down the outside of the part. Projects

@@ -133,7 +133,18 @@ struct ParallelParams {
     geom2d::Regions contactBoundary;
     /// On to the passes where they start from above and off them before a retract (DL-0094).
     FinishLeads leads;
+    /// A pass goes on while the rounded end of the tool touches the part and ends where only its
+    /// straight side would, at a vertical wall (DL-0138); the areas are cut one by one. Off,
+    /// and for conical tools: the lines run down walls and off the part.
+    bool endAtWalls = false;
+    /// With endAtWalls: the lowest tip height the shank, the holder and the workholding allow
+    /// near a tip position (-infinity: any). A pass ends where that is above the surface.
+    std::function<double(const Vec3&)> lowest;
 };
+
+/// Whether ParallelParams::endAtWalls has an effect with `tool`: it has a straight side to stop
+/// at. A cone rests on its sloping side everywhere, so its passes go on as they were.
+bool endsPassesAtWalls(const tooling::Tool& tool);
 
 /// Raster finishing: parallel lines whose points are dropped onto the part.
 toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ,
