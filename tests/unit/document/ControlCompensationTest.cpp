@@ -395,8 +395,8 @@ TEST_CASE("every mill post puts G41/G42 and G40 on the straight lead lines",
                     std::istringstream lines(out.gcode);
                     for (std::string line; std::getline(lines, line);) {
                         INFO(line);
-                        if (line.find("G40 G") != std::string::npos || line.starts_with("G17 G2") ||
-                            line.starts_with("G00 G17")) {
+                        if (line.find("G49") != std::string::npos ||
+                            line.find("G80") != std::string::npos) {
                             continue; // the safe start
                         }
                         for (const int p : {17, 18, 19}) {
