@@ -37,6 +37,10 @@ its wear in D.
   offsets by its tool table's diameter, which in these modes holds only the wear, so its post does not
   ask for lead lines longer than the cutter's radius; it still needs a line on and a line off.
 
+- **One tool number, two choices.** One D (or MASSO tool table diameter) cannot hold both what Wear
+  and what In control needs, nor Wear's and Inverse wear's. `lowerSetup` warns, naming the tool and the
+  choices; the program is the same.
+
 ## Sources
 
 - P. Smid, *CNC Programming Handbook*, Industrial Press: cutter radius offset from the tool's centre

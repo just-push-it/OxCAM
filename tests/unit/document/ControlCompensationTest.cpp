@@ -274,3 +274,75 @@ TEST_CASE("every mill post writes each compensation choice's G41/G42, D and G40"
         }
     }
 }
+
+TEST_CASE("posting warns when one tool number is used with two compensation choices",
+          "[document][post][compensation]") {
+    Block b;
+    b.set("lead_length", 4.0);
+    const machine::Machine& machine =
+        machineFor(b.doc.project(), *b.doc.project().findSetup(b.setupId));
+    const auto choose = [&](const Uuid& id, const char* mode) {
+        ::ocam::test::edit(b.doc).modify(
+            "mode", [&](Project& p) { p.findOperation(id)->parameters["compensation"] = mode; });
+    };
+    const auto post = [&] {
+        PostOutput out = postSetup(b.doc, b.setupId, machine,
+                                   post::builtinPost("haas-classic-mill"), b.cancel, b.progress);
+        REQUIRE(out.ok());
+        return out;
+    };
+    const auto clash = [&](const char* wall, const char* outside) -> std::string {
+        choose(b.wall, wall);
+        choose(b.outside, outside);
+        const PostOutput out = post();
+        std::string found;
+        for (const std::string& w : out.warnings) {
+            found += w.starts_with("T1: ") ? w : "";
+        }
+        return found;
+    };
+    CHECK(clash("wear", "control") ==
+          "T1: Wear and In control (G41/G42) need different offsets at the control");
+    CHECK(clash("control", "inverse_wear") ==
+          "T1: Inverse wear and In control (G41/G42) need different offsets at the control");
+    CHECK(clash("inverse_wear", "wear") ==
+          "T1: Wear and Inverse wear need different offsets at the control");
+    for (const char* mode : {"computer", "wear", "inverse_wear", "control"}) {
+        INFO(mode);
+        CHECK(clash(mode, mode).empty());
+        CHECK(clash("computer", mode).empty());
+    }
+    // Under a tool number each there is nothing to say, and the moves are the same.
+    choose(b.outside, "control");
+    choose(b.wall, "wear");
+    ::ocam::test::edit(b.doc).modify("second number", [&](Project& p) {
+        tooling::Tool second = p.tools.tools.front();
+        second.id = Uuid::generate();
+        second.number = 2;
+        p.tools.tools.push_back(second);
+        p.findOperation(b.outside)->toolId = second.id;
+    });
+    for (const std::string& w : post().warnings) {
+        CHECK(w.find("different offsets") == std::string::npos);
+    }
+}
+
+TEST_CASE("wear compensation follows the computer's path with no lead arc too",
+          "[document][compensation]") {
+    Block b;
+    b.set("lead_length", 6.0);
+    b.set("lead_radius", 0.0);
+    b.set("vertical_lead_in", 0.0);
+    b.set("vertical_lead_out", 0.0);
+    const auto moves = [&](const Uuid& id, const char* mode) {
+        b.set("compensation", mode);
+        return generateToolpath(b.doc, *b.doc.project().findSetup(b.setupId),
+                                *b.doc.project().findOperation(id), b.cancel, b.progress)
+            .moves;
+    };
+    for (const Uuid& id : {b.wall, b.outside}) {
+        const auto computer = moves(id, "computer");
+        CHECK(moves(id, "wear") == computer);
+        CHECK(moves(id, "inverse_wear") == computer);
+    }
+}

@@ -139,16 +139,19 @@ inside and outside each get the side that keeps the tool off the wall.
     it, as an empty D with **In control** does.
 
 **Wear**, **Inverse wear** and **In control** need a **Lead line length**. The control turns the
-compensation on along that line, before the lead arc, and off after the lead-out. With 0 there is no
-straight move off the wall for it, and posting warns "cutter compensation must start on a straight
-move; add a lead-in line". For **In control** make it longer than the tool's radius. The vertical
-leads are left out with these three choices: the control cannot start compensation on them.
+compensation on along that line, before the lead arc, and off after the lead-out. With 0 it comes on
+along the first straight move of the cut, on the wall itself. Posting warns "cutter compensation must
+start on a straight move; add a lead-in line" when an arc, such as the lead arc, comes before that
+move; it does not when the cut starts on a straight wall without a lead arc. For **In control** make
+the line longer than the tool's radius. The vertical leads are left out with these three choices: the
+control cannot start compensation on them.
 
 With **Wear** and **Inverse wear** set a **Lead radius** too: with 0 there is no lead at all, line
 included, and the compensation comes on along the wall.
 
 One D holds one value. Contours that need different values in it, such as **Wear** and **In control**,
-need the tool under separate tool numbers.
+need the tool under separate tool numbers. Posting warns when they share one, and still writes the
+program.
 
 A MASSO control takes no D and uses the diameter in its tool table: with **Wear** that diameter has
 to hold only the wear, not the tool.
