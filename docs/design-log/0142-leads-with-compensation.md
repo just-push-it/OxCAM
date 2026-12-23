@@ -43,6 +43,7 @@ The order, with a lead line:
   together with the vertical arc beside it. With smoothing off, the lead-out arc's chords carry
   `ofArc`, so G40 waits for the line.
 - **The simulation** takes In control's offset off along the lead-out line (DL-0136).
+  Rest machining and later setups start from that stock, so their paths can change.
 - **Posts.** `compensation_off` comes before the lead-out line in the NC program. The Haas, Fanuc and
   Centroid posts put a pending G40 on the next block, so they did not change. MASSO's looked for the
   code after the line, and now takes it before it.

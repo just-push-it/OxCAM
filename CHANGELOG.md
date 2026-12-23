@@ -35,6 +35,8 @@ the GitHub release takes its notes from it, so every release needs its section b
       show 0
     - With Lead radius 0, Wear and Inverse wear keep the Lead line length you set, saved projects
       too, once their toolpaths are regenerated. It was left out
+    - Rest machining after an In control contour can change a little: the simulated tool now moves
+      back by its radius along the lead-out line, as on the machine, so the stock left there differs
 
 ### Installing
 
