@@ -70,7 +70,7 @@ Arcs not in the XY plane go out as lines within the chord tolerance. The smoothi
 makes the ones in the XZ and YZ planes arcs again (G18/G19). A wall along X or Y can be fitted a hair
 off square (0.0006° was seen), which left its vertical arcs out of those planes by 0.0001 mm and output
 as about 28 lines (#547). So where *d* along X or Y itself moves the arc by less than 0.001 mm, it runs
-along that axis. *p* stays, and so does every other move. Contour's horizontal leads come out
+along that axis. *p* stays, and so does the cut. Contour's horizontal leads come out
 exactly as before.
 
 **Entry.** `enterByLead` rapids across at the retract height to above the lead's first point,
