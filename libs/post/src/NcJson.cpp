@@ -475,6 +475,9 @@ void instructionFields(const NcInstr& i, FieldSink& sink) {
     case NcOp::CompensationOn:
         sink.text("side", i.side == toolpath::Compensation::Left ? "left" : "right");
         sink.integer("tool", i.tool);
+        if (i.wearOnly) {
+            sink.boolean("wear_only", true);
+        }
         break;
     case NcOp::Index:
         rotary(i.text);
@@ -795,6 +798,7 @@ NcProgram ncProgramFromJson(const Json& doc) {
                 i.side = j.at("side").get<std::string>() == "left" ? toolpath::Compensation::Left
                                                                    : toolpath::Compensation::Right;
                 i.tool = j.value("tool", 0);
+                i.wearOnly = j.value("wear_only", false);
                 break;
             case NcOp::Index:
                 i.text = j.value("axes", std::string("AC"));

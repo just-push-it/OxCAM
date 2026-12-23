@@ -96,10 +96,10 @@ of the part, Bottom to the selected faces or edges.
 | **Spring pass** | Off | Repeats the final pass at full depth, for what deflection left. |
 | **Lead radius** | 0.5 × D | Arcs on to and off the wall. 0: straight on. |
 | **Lead line length** | 0 | Straight approach before the lead arc. |
-| **Vertical lead-in radius** | 0.5 × D | Arc in the vertical plane down on to the cut. Shown with compensation in computer. |
-| **Vertical lead-out radius** | 0.5 × D | Arc that lifts the tool off the end of the cut. Shown with compensation in computer. |
+| **Vertical lead-in radius** | 0.5 × D | Arc in the vertical plane down on to the cut. Shown with **In computer**. |
+| **Vertical lead-out radius** | 0.5 × D | Arc that lifts the tool off the end of the cut. Shown with **In computer**. |
 | **Direction** | Climb | Climb or conventional. |
-| **Compensation** | In computer | **In computer**: the program is the tool centre path. **In control (G41/G42)**: the program follows the wall and the control offsets it, so you adjust wear at the machine. |
+| **Compensation** | In computer | Who keeps the tool its radius off the wall, and whether you can adjust for wear at the machine: **In computer**, **Wear**, **Inverse wear** or **In control (G41/G42)**. See [below](#cutter-compensation). |
 | **Holding tabs** | Off | Bridges left uncut along each closed outline, so the part stays attached to the stock. The tool goes over them at the cut feed. The tab rows below show with it on. |
 | **Tab placement** | By count | **By count** puts the same number of tabs on every outline. **By spacing** shares each outline's length out evenly. |
 | **Tabs per outline** | 4 | With placement by count. Spread evenly, moved off corners and short segments where they can be. |
@@ -121,8 +121,43 @@ Tabs go on closed outlines only: an open contour gets none, with a warning. Tabs
 the contour's top leave nothing cut where they are, and tabs that cover a whole outline leave it
 uncut below their top: a warning says so in both cases.
 
-With **In control (G41/G42)**, the setup's post writes the compensation; set the tool's wear
-in the control's offset page before the first cut.
+### Cutter compensation
+
+| Choice | The program | What goes in D on the control |
+|---|---|---|
+| **In computer** | The tool's centre, without G41/G42. | Nothing: the program does not use it. |
+| **Wear** | The tool's centre, with G41 or G42. | Only the wear: 0 for a tool that cuts to size, negative for one that is undersize (it moves closer to the wall). |
+| **Inverse wear** | The same as **Wear**, with G41 and G42 swapped. | Only the wear, with the opposite sign: positive for an undersize tool. |
+| **In control (G41/G42)** | The wall itself, with G41 or G42. | The tool: its radius or diameter, whichever your control takes, with its wear. |
+
+The setup's post writes G41 or G42 with the tool's D, and G40 at the end. Climb and conventional,
+inside and outside each get the side that keeps the tool off the wall.
+
+!!! warning
+    Set D to suit the choice before the first cut. The tool's whole size in D with **Wear**
+    leaves the wall uncut by the tool's radius, and with **Inverse wear** it cuts into the wall by
+    it, as an empty D with **In control** does.
+
+**Wear**, **Inverse wear** and **In control** need a **Lead line length**. The control turns the
+compensation on along that line, before the lead arc, and off after the lead-out. With 0 it comes on
+along the first straight move of the cut, on the wall itself. Posting warns "cutter compensation must
+start on a straight move; add a lead-in line" when an arc, such as the lead arc, comes before that
+move; it does not when the cut starts on a straight wall without a lead arc. For **In control** make
+the line longer than the tool's radius. The vertical leads are left out with these three choices: the
+control cannot start compensation on them.
+
+With **Wear** and **Inverse wear** set a **Lead radius** too: with 0 there is no lead at all, line
+included, and the compensation comes on along the wall.
+
+One D holds one value. Contours that need different values in it, such as **Wear** and **In control**,
+need the tool under separate tool numbers. Posting warns when they share one, and still writes the
+program.
+
+A MASSO control takes no D and uses the diameter in its tool table: with **Wear** that diameter has
+to hold only the wear, not the tool.
+
+[The simulation](../simulation.md) cuts **Wear** and **Inverse wear** with no wear, and
+**In control** with the diameter entered for the tool.
 
 ## Chamfer
 

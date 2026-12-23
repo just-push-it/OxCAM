@@ -3321,9 +3321,8 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     // The neck, and a shank no wider than the cutting part, must not rub the part.
     const bool checkShank = params.flag(strategies::kCheckShankKey);
     const Transform3 frame = operationFrame(op);
-    // With cutter compensation the path is the contour: the tool centre is a radius off.
-    const double offset =
-        tp.compensation != toolpath::Compensation::None ? tool.mill.diameter / 2.0 : 0.0;
+    // Compensated along the wall, the tool centre is a radius off the path.
+    const double offset = tp.followsWall() ? tool.mill.diameter / 2.0 : 0.0;
     const bool flagged = toolpath::isMultiAxis(tp) || isWrapped(op.type);
     const sim::ToolShape shape = sim::ToolShape::fromTool(tool, holder);
 
@@ -4812,8 +4811,7 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
     const strategies::ParamReader params(*strategies::findStrategy(op.type), op.parameters);
     const double holderClearance = params.number(strategies::kHolderClearanceKey);
     const bool checkShank = params.flag(strategies::kCheckShankKey);
-    const double offset =
-        inFrame.compensation != toolpath::Compensation::None ? tool->mill.diameter / 2.0 : 0.0;
+    const double offset = inFrame.followsWall() ? tool->mill.diameter / 2.0 : 0.0;
     const sim::ToolShape shape = sim::ToolShape::fromTool(*tool, holder);
     std::vector<sim::FixtureBody> fixtures;
     if (keepsClearOfChuck(doc, setup)) {

@@ -43,6 +43,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   are the same. Rest machining after such a contour, and a later setup's stock, start from the
   correct stock, so their toolpaths can change
 
+### 2D contour
+
+- **Compensation has two more choices: Wear and Inverse wear** (#529). Both post the same tool
+  centre path as In computer with G41/G42 on it, so D on the control holds only the tool's wear and
+  you can bring a wall to size at the machine. Inverse wear swaps G41 and G42, for shops that enter
+  wear with the opposite sign. Like In control, they need a Lead line length and have no vertical
+  leads. In computer is still the default and existing projects keep their setting. Posting warns
+  when one tool number is used with two choices that need different offsets at the control
+
 ### Setup sheets
 
 - **The setup sheet is easier to read at the machine and has less on it** (#455). Each setup starts

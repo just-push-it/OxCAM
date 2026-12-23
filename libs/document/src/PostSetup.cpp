@@ -18,6 +18,7 @@
 #include <ocam/machine/Kinematics.hpp>
 #include <ocam/machine/Model.hpp>
 #include <ocam/post/PostFolder.hpp>
+#include <ocam/strategies/Strategies.hpp>
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -29,6 +30,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -701,6 +703,7 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
     }
     const Setup* const programSetup = setup;
     std::vector<post::PostJob> jobs;
+    std::map<int, std::set<std::string>> compensations; // the choices that each mill needs D for
     // Where the last toolpath left the tool, for a dwell insert's place (the program's origin
     // before the first one). The verification finds a dwell insert as the program's next dwell,
     // wherever the tool is (post::compareBackplot), so raw code before it does not matter.
@@ -896,6 +899,11 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                 if (tool) {
                     job.tool = ncTool(*tool, holder);
                 }
+                if (tp.compensation != toolpath::Compensation::None && !tp.isTurning()) {
+                    const auto& info = *strategies::findStrategy(op.type);
+                    compensations[tp.toolNumber].insert(
+                        strategies::ParamReader(info, op.parameters).choice("compensation"));
+                }
                 jobs.push_back(std::move(job));
                 lastEnd = solved.path.start;
                 for (const toolpath::Move& m : solved.path.moves) {
@@ -918,6 +926,20 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
     if (!out.errors.empty()) {
         out.toolpaths.clear();
         return out;
+    }
+    // One D (or tool table diameter) cannot hold what two of the choices need (DL-0137).
+    for (const auto& [number, used] : compensations) {
+        std::vector<std::string> labels;
+        for (const auto& [value, label] :
+             strategies::findStrategy("contour2d")->find("compensation")->choices) {
+            if (used.contains(value)) {
+                labels.push_back(label);
+            }
+        }
+        if (labels.size() > 1) {
+            out.warnings.push_back(fmt::format("T{}: {} need different offsets at the control",
+                                               number, fmt::join(labels, " and ")));
+        }
     }
     // Each phase at a fraction above the last one's: progress notifications must always rise.
     progress.report(0.98, "Lowering the program");
