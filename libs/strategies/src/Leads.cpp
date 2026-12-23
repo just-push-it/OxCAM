@@ -119,15 +119,13 @@ std::vector<LeadPiece> leadInPieces(const LeadEnd& e, const LeadShape& s) {
         at = arc.from;
         dir = -e.side;
         slope = 0.0;
-    }
-    if (s.line > 0.0) {
-        LeadPiece line;
-        line.from = at + s.line * flat(e.side);
-        line.to = at;
-        pieces.push_back(line);
-        at = line.from;
-        dir = -e.side;
-        slope = 0.0;
+        if (s.line > 0.0) {
+            LeadPiece line;
+            line.from = at + s.line * flat(e.side);
+            line.to = at;
+            pieces.push_back(line);
+            at = line.from;
+        }
     }
     if (s.vertical > 0.0) {
         pieces.push_back(verticalDown(at, dir, s.vertical, slope));
@@ -147,15 +145,13 @@ std::vector<LeadPiece> leadOutPieces(const LeadEnd& e, const LeadShape& s) {
         at = arc.to;
         dir = e.side;
         slope = 0.0;
-    }
-    if (s.line > 0.0) {
-        LeadPiece line;
-        line.from = at;
-        line.to = at + s.line * flat(e.side);
-        pieces.push_back(line);
-        at = line.to;
-        dir = e.side;
-        slope = 0.0;
+        if (s.line > 0.0) {
+            LeadPiece line;
+            line.from = at;
+            line.to = at + s.line * flat(e.side);
+            pieces.push_back(line);
+            at = line.to;
+        }
     }
     if (s.vertical > 0.0) {
         pieces.push_back(verticalUp(at, dir, s.vertical, slope));

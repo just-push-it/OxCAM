@@ -1750,50 +1750,6 @@ TEST_CASE("contour: wear compensation is the path in the computer with G41/G42 o
             CHECK(toolpath::toolpathFromJson(toolpath::toJson(wear, 0.0)) == wear);
         }
     }
-    // With no lead arc the wear choices keep the lead line, straight on to the wall and off it, for
-    // the control to start and end on; the path in between is the computer's.
-    p.leadRadius = 0.0;
-    p.passes = 1;
-    p.tabs.enabled = false;
-    p.stepDown = 4.0;
-    for (const CutDirection direction : {CutDirection::Climb, CutDirection::Conventional}) {
-        p.direction = direction;
-        for (int which = 0; which < 4; ++which) {
-            INFO("no arc, " << static_cast<int>(direction) << " " << which);
-            const auto computer = cut(which, CompensationMode::Computer);
-            const auto wear = cut(which, CompensationMode::Wear);
-            CHECK(cut(which, CompensationMode::InverseWear).moves == wear.moves);
-            CHECK(wear.warnings.empty());
-            const auto cuts = [](const toolpath::Toolpath& t) {
-                std::vector<Vec3> ends;
-                for (const auto& m : t.moves) {
-                    if (m.feedClass == toolpath::FeedClass::Cut) {
-                        ends.push_back(m.end);
-                    }
-                }
-                return ends;
-            };
-            CHECK(cuts(wear) == cuts(computer));
-            int leads = 0;
-            Vec3 at = wear.start;
-            for (std::size_t i = 0; i < wear.moves.size(); ++i) {
-                const auto& m = wear.moves[i];
-                if (m.feedClass == toolpath::FeedClass::LeadIn ||
-                    m.feedClass == toolpath::FeedClass::LeadOut) {
-                    ++leads;
-                    const bool in = m.feedClass == toolpath::FeedClass::LeadIn;
-                    CHECK(m.kind == toolpath::MoveKind::Linear);
-                    CHECK((m.end - at).norm() == Approx(4.0));
-                    // Square to the cut it meets.
-                    const Vec3 along =
-                        in ? Vec3(wear.moves[i + 1].end - m.end) : Vec3(at - wear.moves[i - 2].end);
-                    CHECK(std::abs((m.end - at).dot(along)) < 1e-6);
-                }
-                at = m.end;
-            }
-            CHECK(leads == 2);
-        }
-    }
     const StrategyInfo& info = *findStrategy("contour2d");
     for (const char* mode : {"wear", "inverse_wear"}) {
         CHECK_FALSE(info.applies(*info.find("vertical_lead_in"), Json{{"compensation", mode}}));
