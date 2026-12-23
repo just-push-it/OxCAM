@@ -401,6 +401,7 @@ set_tests_properties(gui.boundary_rough_none gui.boundary_rough_silhouette gui.b
 add_test(NAME gui.hole_drill_tabs
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 0
+            --set-choice cycle=peck
             --expect-params cycle@cutting,peck_depth@cutting,dwell@cutting,heightFrom_bottom@heights,depth_mode@heights,breakthrough@heights
             --expect-no-params hole_depth,smoothing
             --expect-tabs cutting,geometry,orientation,heights)

@@ -283,7 +283,7 @@ TEST_CASE("a hole operation is live as its tool is", "[document][project][live]"
     REQUIRE_FALSE(still.live);
 
     // Taking a tool gives its first preset, and nothing of the operation's own (DL-0097).
-    assignTool(drill, live);
+    assignTool(drill, p.tools, live);
     CHECK(drill.toolId == live.id);
     CHECK(drill.presetId == live.presets.front().id);
     CHECK_FALSE(drill.parameters.contains("live_tool"));
@@ -759,7 +759,7 @@ TEST_CASE("invalid project documents are rejected", "[document][io]") {
 
     Json future = good;
     future["version"] = kProjectVersion + 1;
-    CHECK(future.at("version") == 7);
+    CHECK(future.at("version") == 8);
     CHECK(codeOf(future) == ErrorCode::Unsupported);
 
     // A build that reads up to version 3 (0.4.0) refuses a file of this one as newer, before
@@ -1679,11 +1679,15 @@ TEST_CASE("version 1 hole depths open as the operations' Bottom heights",
     // N below each hole's top; the Bottom height the panel had written (unused) is replaced.
     CHECK(bottomOf(0) == HeightSetting{HeightRef::HoleTop, -6.0, std::nullopt});
     CHECK(ops[0].heights.feed == HeightSetting{HeightRef::HoleTop, 3.0, std::nullopt});
-    // (With the depths a drilling operation had then, DL-0140.)
-    CHECK(ops[0].parameters == Json{{"depth_mode", "tip"}, {"breakthrough", 1.0}});
+    // (With the depths a drilling operation had then, DL-0140, and its automatic cycle, which
+    // Document::open resolves, DL-0141.)
+    CHECK(ops[0].parameters ==
+          Json{{"depth_mode", "tip"}, {"breakthrough", 1.0}, {"cycle", kEarlierAutomaticCycle}});
     // 0, or none: as deep as each hole goes.
     CHECK(bottomOf(1) == HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
-    CHECK(ops[1].parameters == Json{{"breakthrough", 1.0}, {"depth_mode", "full_diameter"}});
+    CHECK(ops[1].parameters == Json{{"breakthrough", 1.0},
+                                    {"cycle", kEarlierAutomaticCycle},
+                                    {"depth_mode", "full_diameter"}});
     CHECK(ops[4].parameters == Json{{"helix_pitch", 0.8}, {"breakthrough", 0.5}});
     CHECK(bottomOf(2) == HeightSetting{HeightRef::HoleTop, -12.0, std::nullopt});
     CHECK(ops[2].parameters == Json{{"breakthrough", 0.5}});
@@ -1726,7 +1730,7 @@ TEST_CASE("version 3 projects open unchanged", "[document][io][legacy][formula]"
     // library's: version 7, whose presets have a link feed, 0 for one saved without (#331).
     Json saved = toJson(p);
     CHECK(saved.at("version") == kProjectVersion);
-    CHECK(kProjectVersion == 6);
+    CHECK(kProjectVersion == 7);
     saved["version"] = 3;
     Json& tools = saved.at("tools");
     CHECK(tools.at("version") == 7);
@@ -1741,10 +1745,12 @@ TEST_CASE("version 3 projects open unchanged", "[document][io][legacy][formula]"
     Json& heights = saved.at("setups").at(0).at("operations").at(0).at("heights");
     CHECK_FALSE(heights.contains("top"));
     heights["top"] = v3.at("setups").at(0).at("operations").at(0).at("heights").at("top");
-    // And the depth it had without saying so (DL-0140).
+    // And the depth and the automatic cycle it had without saying so (DL-0140, DL-0141).
     Json& parameters = saved.at("setups").at(0).at("operations").at(0).at("parameters");
     CHECK(parameters.at("breakthrough") == 1.0);
     CHECK(parameters.at("depth_mode") == "full_diameter");
+    CHECK(parameters.at("cycle") == kEarlierAutomaticCycle);
+    parameters.erase("cycle");
     parameters.erase("breakthrough");
     parameters.erase("depth_mode");
     CHECK(saved == v3);

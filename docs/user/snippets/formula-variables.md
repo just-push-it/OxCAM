@@ -100,7 +100,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#min_peck` | Minimum peck depth | Cutting | mm or in | The shallowest peck: the reduction stops here; while not set, a quarter of the tool diameter |
 | `#cumulative_depth` | Cumulative peck depth | Cutting | mm or in | Once the pecks since the last full retract add up to this, the tool goes back up to the R plane to clear the chips; 0 = never |
 | `#chip_break_retract` | Chip break retract | Cutting | mm or in | How far the tool backs off after each peck to break the chip. Where the post cannot write it, a distance other than 0.5 mm (the control's own setting, as taken) is posted as moves |
-| `#dwell` | Dwell | Cutting | s | Pause at the bottom of the hole (clean flat bottoms, spot faces). Automatic: with a dwell, a drill drills with dwell |
+| `#dwell` | Dwell | Cutting | s | Pause at the bottom of the hole (clean flat bottoms, spot faces) |
 | `#shift` | Shift | Cutting | mm or in | How far the tool moves off the wall, away from its cutting edge, before it comes out of the hole |
 | `#orient_angle` | Spindle orientation | Cutting | ° | The angle the spindle stops at (M19) before the bar shifts: where its cutting edge points against the shift direction |
 | `#breakthrough` | Breakthrough | Heights | mm or in | Extra depth past the bottom of through holes, while the Bottom height is measured from each hole's bottom, at it or below it. Blind holes and other Bottom heights go to the Bottom height only |

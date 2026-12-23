@@ -99,7 +99,7 @@ endif()
 
 # Session 2: open it, operate, post.
 call(1 open "{\"path\":\"${project}\"}" open)
-call(2 edit "{\"command\":\"operation.add\",\"args\":{\"setup\":\"Op 1\",\"type\":\"drill\",\"name\":\"Drill 6\",\"parameters\":{\"peck_depth\":3},\"geometry\":{\"same_size_as\":\"${hole}\"}}}" add)
+call(2 edit "{\"command\":\"operation.add\",\"args\":{\"setup\":\"Op 1\",\"type\":\"drill\",\"name\":\"Drill 6\",\"parameters\":{\"cycle\":\"peck\",\"peck_depth\":3},\"geometry\":{\"same_size_as\":\"${hole}\"}}}" add)
 call(3 edit "{\"command\":\"operation.geometry\",\"args\":{\"operation\":\"Drill 6\",\"add\":[\"${ref}@000000:f1\"]}}" stale)
 call(4 edit [=[{"command":"operation.set","args":{"operation":"Drill 6","parameters":{"peck_depth":-1}}}]=] bad)
 call(5 edit [=[{"command":"project.get"}]=] notedit)

@@ -113,3 +113,6 @@ Project format 6 (0.6.0) has other defaults for the depth of Drilling and Bore (
 leaves out a parameter at its default, so opening an older file writes the old default in. It is a
 second version for one release: projects saved by a build with format 5 would otherwise be read with the
 new defaults, and be drilled less deep.
+
+Project format 7 (0.6.0) has Drill as the default of Drilling's cycle, where a missing one meant
+Automatic (DL-0141). It has a version of its own for the same reason as format 6.

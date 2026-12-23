@@ -70,7 +70,7 @@ if(NOT hole MATCHES "^${ref}@${revision}:h[0-9]+$")
     message(FATAL_ERROR "no 6 mm hole id among the holes:\n${out}")
 endif()
 cli(0 out edit "${project}" operation.add
-    "{\"setup\": \"Op 1\", \"type\": \"drill\", \"name\": \"Drill 6\", \"geometry\": {\"same_size_as\": \"${hole}\"}}")
+    "{\"setup\": \"Op 1\", \"type\": \"drill\", \"parameters\": {\"cycle\": \"peck\"}, \"name\": \"Drill 6\", \"geometry\": {\"same_size_as\": \"${hole}\"}}")
 expect("${out}" "result/tool/name" "6 mm drill")
 expect("${out}" "result/preset/name" "Default")
 string(JSON picked LENGTH "${out}" result geometry)
