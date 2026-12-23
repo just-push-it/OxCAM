@@ -44,8 +44,8 @@ out. The hole's top is the top of the highest of them that is above it (`HoleTar
 
 What is cut below the picked hole's own top does not change: the bottom, a bottom measured from each
 hole's top, and the length of a thread all count from the picked hole. Two things follow the new top.
-The Automatic cycle counts a drill's depth from it, so a hole may start to peck, and the helix of a
-bore starts above it.
+The Automatic cycle counts a drill's depth from it, so a hole may start to peck (until DL-0141, which
+removed Automatic), and the helix of a bore starts above it.
 
 An outside thread goes round a boss and a lathe's spindle drills on its own axis with nothing picked:
 neither has the setting.

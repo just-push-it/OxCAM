@@ -498,8 +498,7 @@ std::vector<StrategyInfo> buildStrategies() {
          "Drilling",
          {on(ParamPlace::Cutting,
              choice("cycle", "Cycle",
-                    {{"auto", "Automatic"},
-                     {"drill", "Drill (rapid out)"},
+                    {{"drill", "Drill (rapid out)"},
                      {"dwell", "Drill with dwell (rapid out)"},
                      {"chip_break", "Chip break (partial retract)"},
                      {"peck", "Peck (full retract)"},
@@ -509,11 +508,8 @@ std::vector<StrategyInfo> buildStrategies() {
                      {"bore_dwell", "Boring (dwell + feed out)"},
                      {"bore_stop", "Boring (stop + rapid out)"},
                      {"fine_bore", "Fine boring (stop + shift before retract)"}},
-                    "auto",
-                    "The cycle. Automatic: a tap taps, a reamer or boring bar bores and other "
-                    "tools drill, pecking with full retracts in holes deeper than 3 × the tool "
-                    "diameter; with a Dwell set, a drill drills with the dwell and does not peck. "
-                    "Chip break: after each peck the tool backs off a little to break "
+                    "drill",
+                    "The cycle. Chip break: after each peck the tool backs off a little to break "
                     "the chip. Peck: after each peck it goes back up to the R plane to clear the "
                     "chips. Peck tap: the tap goes in a peck depth at a time from the R plane, "
                     "reversing out to it after each; the setup's post must take peck tapping. "
@@ -525,12 +521,12 @@ std::vector<StrategyInfo> buildStrategies() {
                                   "Depth of each peck, the first one with a reduction; while not "
                                   "set, the tool diameter"),
                            [](const tooling::Tool& t) { return kPeckShare * toolDiameter(t); }),
-                  "cycle", {"auto", "peck", "chip_break", "tap_peck"})),
+                  "cycle", {"peck", "chip_break", "tap_peck"})),
           on(ParamPlace::Cutting,
              when(length("peck_reduction", "Peck depth reduction", 0.0, 0.0, 1000.0,
                          "Each peck this much shallower than the one before, down to the minimum "
                          "peck depth; 0 = every peck the peck depth"),
-                  "cycle", {"auto", "peck", "chip_break"})),
+                  "cycle", {"peck", "chip_break"})),
           on(ParamPlace::Cutting,
              whenAbove(
                  fromTool(length("min_peck", "Minimum peck depth", 0.0, 0.01, 1000.0,
@@ -558,9 +554,8 @@ std::vector<StrategyInfo> buildStrategies() {
                    60.0,
                    {},
                    {},
-                   "Pause at the bottom of the hole (clean flat bottoms, spot faces). "
-                   "Automatic: with a dwell, a drill drills with dwell"},
-                  "cycle", {"auto", "dwell", "peck", "chip_break", "bore_dwell", "fine_bore"})),
+                   "Pause at the bottom of the hole (clean flat bottoms, spot faces)"},
+                  "cycle", {"dwell", "peck", "chip_break", "bore_dwell", "fine_bore"})),
           on(ParamPlace::Cutting,
              when(length("shift", "Shift", 0.1, 0.001, 10.0,
                          "How far the tool moves off the wall, away from its cutting edge, "
@@ -1971,10 +1966,7 @@ ContourParams contourParams(const Json& values, const tooling::Tool& /*tool*/,
 DrillParams drillParams(const Json& values) {
     const ParamReader r(*findStrategy("drill"), values);
     DrillParams p;
-    const std::string cycle = r.choice("cycle");
-    if (cycle != "auto") {
-        p.cycle = toolpath::parseCycleType(cycle);
-    }
+    p.cycle = toolpath::parseCycleType(r.choice("cycle")).value_or(p.cycle);
     if (r.isSet("peck_depth")) {
         p.peckDepth = r.number("peck_depth");
     }

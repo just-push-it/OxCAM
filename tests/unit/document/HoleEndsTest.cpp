@@ -149,13 +149,19 @@ TEST_CASE("operations saved with the earlier depths keep them, in their fields",
         CAPTURE(version);
         saved["version"] = version;
         const auto ops = projectFromJson(saved).setups[0].operations;
-        CHECK(ops[0].parameters == Json{{"breakthrough", 1.0}, {"depth_mode", "full_diameter"}});
-        CHECK(ops[1].parameters == Json{{"breakthrough", 0.0}, {"depth_mode", "tip"}});
+        CHECK(ops[0].parameters == Json{{"breakthrough", 1.0},
+                                        {"cycle", kEarlierAutomaticCycle}, // DL-0141
+                                        {"depth_mode", "full_diameter"}});
+        CHECK(ops[1].parameters == Json{{"breakthrough", 0.0},
+                                        {"cycle", kEarlierAutomaticCycle},
+                                        {"depth_mode", "tip"}});
         CHECK(ops[2].parameters == Json{{"breakthrough", 0.5}});
         CHECK(ops[3].parameters == Json{{"breakthrough", 2.0}});
         CHECK(ops[4].parameters == Json::object());
-        CHECK(ops[5].parameters == Json{{"breakthrough", 1.0}, {"depth_mode", "full_diameter"}});
-        CHECK(ops[6].parameters == Json{{"breakthrough", 1.0}, {"depth_mode", "tip"}});
+        CHECK(ops[5].parameters == ops[0].parameters);
+        CHECK(ops[6].parameters == Json{{"breakthrough", 1.0},
+                                        {"cycle", kEarlierAutomaticCycle},
+                                        {"depth_mode", "tip"}});
         CHECK(ops[7].parameters == Json{{"breakthrough", 0.5}});
     }
 }

@@ -114,6 +114,9 @@ leaves out a parameter at its default, so opening an older file writes the old d
 second version for one release: projects saved by a build with format 5 would otherwise be read with the
 new defaults, and be drilled less deep.
 
+Project format 7 (0.6.0) has Drill as the default of Drilling's cycle, where a missing one meant
+Automatic (DL-0141). It has a version of its own for the same reason as format 6.
+
 Project format 9 (0.6.0) gives a 2D contour compensated at the control vertical lead arcs
 (DL-0142). Before it had none, whatever its hidden radii held; opening an older file sets them
 to 0.

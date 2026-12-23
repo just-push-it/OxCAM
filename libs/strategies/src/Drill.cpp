@@ -38,16 +38,6 @@ toolpath::Toolpath drill(const std::vector<HoleTarget>& holes, const DrillParams
         ctx.tool.mill.tipAngle > 0.0 && ctx.tool.mill.tipAngle < kPi;
     const double tipLength = pointed ? r / std::tan(ctx.tool.mill.tipAngle / 2.0) : 0.0;
 
-    toolpath::CycleType defaultType = toolpath::CycleType::Drill;
-    if (type == ToolType::Tap) {
-        defaultType =
-            ctx.tool.mill.leftHand ? toolpath::CycleType::TapLeft : toolpath::CycleType::Tap;
-    } else if (type == ToolType::Reamer || type == ToolType::BoringBar) {
-        defaultType = toolpath::CycleType::Bore;
-    } else if (p.dwell > 0.0) {
-        defaultType = toolpath::CycleType::Dwell;
-    }
-
     double feed = ctx.feeds.cut;
     if (type == ToolType::Tap) {
         if (ctx.tool.mill.threadPitch <= 0.0) {
@@ -75,10 +65,7 @@ toolpath::Toolpath drill(const std::vector<HoleTarget>& holes, const DrillParams
         c.feedRate = feed;
         c.dwell = p.dwell;
         c.pitch = type == ToolType::Tap ? ctx.tool.mill.threadPitch : 0.0;
-        c.type = p.cycle.value_or(h.depth + h.segments > 3.0 * d &&
-                                          defaultType == toolpath::CycleType::Drill
-                                      ? toolpath::CycleType::Peck
-                                      : defaultType);
+        c.type = p.cycle;
         if (type == ToolType::Tap && ctx.tool.mill.leftHand) {
             if (c.type == toolpath::CycleType::Tap) {
                 c.type = toolpath::CycleType::TapLeft;

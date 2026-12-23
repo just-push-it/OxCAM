@@ -8,6 +8,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Drilling's Cycle is the one you see: Automatic is gone** (#541). A new operation drills, at any depth,
+  until you choose **Peck** or another cycle. Picking a tool of another type sets the Cycle: Tap for a
+  tap, Bore / ream for a reamer or a boring bar, Drill for the rest. Projects saved with Automatic get
+  the cycle it was using, now shown in the field. Where it pecked only the deeper holes of an operation,
+  all of them are now pecked, and "Check these operations" lists them when you open the project. A script
+  that relied on Automatic to peck has to set `cycle` to `peck`
 - **A new Drilling operation stops at the hole's bottom** (#539): the drill's point ends there, in blind
   and through holes. It used to go to the full diameter, and 1 mm further in a through hole. A new Bore
   stops at the bottom too, where it went 0.5 mm past. Set **Breakthrough**, and **Depth** to Full

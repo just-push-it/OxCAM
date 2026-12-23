@@ -1141,7 +1141,22 @@ TEST_CASE("drilling: ordering, cycles and depths", "[strategies][drill]") {
     DrillParams through;
     through.depthMode = DepthMode::FullDiameter;
     through.breakthrough = 1.0;
-    const auto tp = drill(holes, through, h.context());
+    auto tp = drill(holes, through, h.context());
+    // Every hole gets the cycle asked for, a drill unless told otherwise, also deeper than 3 D.
+    CHECK(std::all_of(tp.cycles.begin(), tp.cycles.end(), [](const toolpath::DrillCycle& c) {
+        return c.type == toolpath::CycleType::Drill;
+    }));
+    // The golden toolpath, which the posts' tests use, has a pecked hole among the drilled.
+    DrillParams pecking = through;
+    pecking.cycle = toolpath::CycleType::Peck;
+    const auto pecked = drill(holes, pecking, h.context());
+    REQUIRE(pecked.cycles.size() == tp.cycles.size());
+    for (std::size_t k = 0; k < tp.cycles.size(); ++k) {
+        CHECK(pecked.cycles[k].type == toolpath::CycleType::Peck);
+        if (tp.cycles[k].bottomZ < -40.0) {
+            tp.cycles[k] = pecked.cycles[k];
+        }
+    }
     const double tip = 4.0 / std::tan(degToRad(59.0));
 
     std::vector<Vec2> visited;
@@ -1164,8 +1179,8 @@ TEST_CASE("drilling: ordering, cycles and depths", "[strategies][drill]") {
     };
     CHECK_THAT(cycleAt({50, 0}).bottomZ, WithinAbs(-10.0 - tip, 1e-9));
     CHECK_THAT(cycleAt({10, 0}).bottomZ,
-               WithinAbs(-10.0 - tip - 1.0, 1e-9));            // through: breakthrough
-    CHECK(cycleAt({30, 0}).type == toolpath::CycleType::Peck); // deeper than 3 D
+               WithinAbs(-10.0 - tip - 1.0, 1e-9)); // through: breakthrough
+    CHECK(cycleAt({30, 0}).type == toolpath::CycleType::Peck);
     CHECK_THAT(cycleAt({30, 0}).peck, WithinAbs(8.0, 1e-12));
     CHECK(cycleAt({50, 0}).type == toolpath::CycleType::Drill);
     CHECK_THAT(cycleAt({30, 30}).retractZ, WithinAbs(7.0, 1e-12));
@@ -1183,7 +1198,9 @@ TEST_CASE("drilling: ordering, cycles and depths", "[strategies][drill]") {
     CHECK(tp2.cycles.at(0).type == toolpath::CycleType::ChipBreak);
 
     Harness tap(tooling::makeDefaultTool(tooling::ToolType::Tap, 2, 10.0)); // pitch 1.5
-    const auto tapped = drill({holes[0]}, DrillParams{}, tap.context());
+    DrillParams tapping;
+    tapping.cycle = toolpath::CycleType::Tap;
+    const auto tapped = drill({holes[0]}, tapping, tap.context());
     CHECK(tapped.cycles.at(0).type == toolpath::CycleType::Tap);
     CHECK_THAT(tapped.cycles.at(0).feedRate, WithinRel(1.5 * tap.feeds.spindle, 1e-12));
 
@@ -1206,7 +1223,7 @@ TEST_CASE("drilling: each cycle's options, read only where they apply", "[strate
     CHECK_FALSE(applies("cumulative_depth", Json{{"cycle", "peck"}}));
     CHECK(applies("chip_break_retract", Json{{"cycle", "chip_break"}}));
     CHECK_FALSE(applies("chip_break_retract", Json{{"cycle", "peck"}}));
-    for (const char* cycle : {"auto", "dwell", "peck", "chip_break"}) {
+    for (const char* cycle : {"dwell", "peck", "chip_break"}) {
         CHECK(applies("dwell", Json{{"cycle", cycle}}));
     }
     for (const char* cycle : {"drill", "tap", "bore"}) {

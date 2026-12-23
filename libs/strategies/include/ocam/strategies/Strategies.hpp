@@ -252,11 +252,11 @@ inline constexpr const char* kIncludeHoleSegmentsKey = "include_hole_segments";
 enum class DepthMode { Tip, FullDiameter };
 
 struct DrillParams {
-    std::optional<toolpath::CycleType> cycle; ///< nullopt = choose from tool type and depth.
-    std::optional<double> peckDepth;          ///< [mm]; unset: kPeckShare D.
-    double peckReduction = 0.0;               ///< [mm] each peck shallower than the last
-    std::optional<double> minPeck;            ///< [mm] with a reduction; unset: kMinPeckShare D.
-    double cumulativeDepth = 0.0;             ///< [mm] chip break: full retract after (0 never)
+    toolpath::CycleType cycle = toolpath::CycleType::Drill;
+    std::optional<double> peckDepth; ///< [mm]; unset: kPeckShare D.
+    double peckReduction = 0.0;      ///< [mm] each peck shallower than the last
+    std::optional<double> minPeck;   ///< [mm] with a reduction; unset: kMinPeckShare D.
+    double cumulativeDepth = 0.0;    ///< [mm] chip break: full retract after (0 never)
     /// [mm] chip break: back off after each peck (drillParams reads the operation's).
     double chipBreakRetract = toolpath::kControlChipBreakRetract;
     double dwell = 0.0;            ///< [s]

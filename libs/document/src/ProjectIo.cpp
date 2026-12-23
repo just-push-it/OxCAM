@@ -1310,6 +1310,33 @@ void migrateHoleBreakthrough(Json& doc) {
     }
 }
 
+// Version 6 to 7: "cycle" has Drill as its default (DL-0141). A drilling operation without one was
+// Automatic; Document::open, which has the models, gives it the cycle that chose.
+void migrateDrillCycles(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object() || op.value("type", Json()) != Json("drill")) {
+                continue;
+            }
+            Json& parameters = op["parameters"];
+            if (parameters.is_null()) {
+                parameters = Json::object();
+            }
+            // A null is not set either (strategies::ParamReader::isSet).
+            if (parameters.is_object() && parameters.value("cycle", Json()).is_null()) {
+                parameters["cycle"] = kEarlierAutomaticCycle;
+            }
+        }
+    }
+}
+
 // Version 8 to 9: a 2D contour compensated at the control has vertical lead arcs too (DL-0142). It
 // had none, whatever its hidden fields held, and keeps none: its radii become 0.
 void migrateCompensatedLeads(Json& doc) {
@@ -1701,11 +1728,12 @@ const FormatSpec& projectFormat() {
         s.migrations[5] = [](Json& doc) {
             migrateHoleBreakthrough(doc);
         };
-        // Versions 7 and 8 are other changes' for 0.6.0; until they are in, nothing to do.
-        for (const int version : {6, 7}) {
-            s.migrations[version] = [](Json&) {
-            };
-        }
+        s.migrations[6] = [](Json& doc) {
+            migrateDrillCycles(doc);
+        };
+        // Version 8 is another change's for 0.6.0; until it is in, nothing to do.
+        s.migrations[7] = [](Json&) {
+        };
         s.migrations[8] = [](Json& doc) {
             migrateCompensatedLeads(doc);
         };

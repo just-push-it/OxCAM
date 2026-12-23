@@ -231,8 +231,8 @@ TEST_CASE("a through bore is drilled through", "[document][lathe][holes]") {
     REQUIRE(tp.cycles.size() == 1);
     // Full diameter through the back, plus the breakthrough.
     CHECK(tp.cycles[0].bottomZ == Approx(-kLength - tip - 1.0).margin(1e-3));
-    // Deeper than 3 D: pecked, automatically, as in milling.
-    CHECK(tp.cycles[0].type == toolpath::CycleType::Peck);
+    // Deeper than 3 D, and still the cycle set: a drill's by default.
+    CHECK(tp.cycles[0].type == toolpath::CycleType::Drill);
     // The point at the back by default.
     LatheFixture g("bushing.step", kLength, {drill(2, kBoreDiameter)}, 3.0);
     CHECK(g.generate(g.add("drill", 0)).cycles.at(0).bottomZ == Approx(-kLength).margin(1e-3));
