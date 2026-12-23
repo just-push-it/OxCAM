@@ -190,7 +190,7 @@ Toolpath compensatedInPlan(const Toolpath& path, double radius) {
         }
         const std::optional<Piece> after = next(i, m.end);
         if (!on) {
-            if (m.isArc()) { // compensation cannot start on an arc: it runs as programmed
+            if (m.isArc() || m.ofArc) { // it cannot start on an arc: that runs as programmed
                 if (shift.norm() > kStill) {
                     shift = Vec2::Zero();
                     lineTo(m, programmed);

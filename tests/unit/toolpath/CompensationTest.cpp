@@ -255,6 +255,27 @@ TEST_CASE("control compensation across a tilted tool", "[toolpath][compensation]
     }
 }
 
+TEST_CASE("control compensation across a tilted tool does not start on a lead-in arc",
+          "[toolpath][compensation]") {
+    // No lead line: the program has the arc, but the tilted path has it in short lines.
+    Toolpath flat = startAt(14, -6, Compensation::Left);
+    arc(flat, {20, 0}, {20, -6}, true);
+    lines(flat, {{40, 0}, {40, 40}});
+    up(flat);
+    Transform3 tilt = Transform3::Identity();
+    tilt.linear() = Eigen::AngleAxisd(0.7, Vec3(1, 0.2, 0).normalized()).toRotationMatrix();
+    const Toolpath c =
+        transformed(compensatedByControl(transformed(flat, tilt), kR), Transform3(tilt.inverse()));
+    // Every move up to the arc's end is as programmed, and compensation is on one line later.
+    const auto atArcEnd =
+        std::ranges::find_if(c.moves, [](const Move& m) { return near(m.end, 20, 0); });
+    REQUIRE(atArcEnd != c.moves.end());
+    for (auto m = c.moves.begin() + 1; m <= atArcEnd; ++m) {
+        CHECK((m->end.head<2>() - Vec2(20, -6)).norm() == Approx(6.0).margin(1e-6));
+    }
+    CHECK(near((atArcEnd + 1)->end, 40 - kR, 0));
+}
+
 TEST_CASE("control compensation keeps fixture hits on their moves", "[toolpath][compensation]") {
     Toolpath t = startAt(-10, 20, Compensation::Left);
     lines(t, {{0, 20}, {0, 40}, {40, 40}, {40, 0}});

@@ -656,6 +656,7 @@ Toolpath transformed(const Toolpath& path, const Transform3& t, double chordTole
                 Move line = m;
                 line.kind = MoveKind::Linear;
                 line.plane = ArcPlane::XY;
+                line.ofArc = path.compensation != Compensation::None;
                 line.end = t * pts[k];
                 line.center = Vec3::Zero();
                 line.axis =

@@ -97,6 +97,9 @@ struct Move {
     bool measure = false; ///< Probe: a measuring move, else a protected positioning move.
     /// Dwell: what the machine does before the dwell's seconds (DL-0091).
     MachineFunction function = MachineFunction::None;
+    /// Linear: a piece of an arc that transformed() broke up, in a path with compensation. The
+    /// program still has the arc, so compensation cannot start here. Not saved.
+    bool ofArc = false;
 
     bool isArc() const noexcept { return kind == MoveKind::ArcCW || kind == MoveKind::ArcCCW; }
     bool operator==(const Move&) const = default;

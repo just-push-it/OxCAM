@@ -36,7 +36,9 @@ lead that would gouge on the machine has to gouge here too.
   A control may stop with an alarm instead.
 - **Off.** G40 goes with the retract, which only moves in Z: the tool goes straight up from the offset
   wall and the offset comes off with the next move across.
-- **Tilted operations** are compensated in the plane across their tool axis.
+- **Tilted operations** are compensated in the plane across their tool axis. In the WCS their arcs
+  are short lines, but a mill's program still has the arcs: those lines are marked (`Move::ofArc`),
+  so compensation does not start part way round a lead-in arc.
 
 ## Sources
 
