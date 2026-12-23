@@ -6,6 +6,8 @@
 #include "ModelImpl.hpp"
 
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepGProp.hxx>
 #include <BRepLProp_SLProps.hxx>
 #include <BRepTools.hxx>
@@ -194,15 +196,20 @@ std::vector<CylinderGroup> cylinderGroups(const ShapeIndexMap& faces, const Vec3
     return groups;
 }
 
+// How far a floor has to reach into a hole's circle to be under it [mm]: one that only touches the
+// circle, within a STEP file's rounding, is beside it.
+constexpr double kFloorOverlap = 1e-3;
+
 struct Closure {
     HoleBottom kind = HoleBottom::Through;
     double tipAngle = 0;
 };
 
 /// What closes a group of cylinders at one end (`endT` along `axis`): a coaxial cone ending in a
-/// point (a drill point), a planar face across it inside its circle, or nothing (Through).
+/// point (a drill point), a planar face across it inside its circle, or nothing (Through). With
+/// `anyFloor`, a planar face across it under any part of its circle, however far it runs on.
 Closure closureAt(const ShapeIndexMap& faces, const Vec3& axis, double cosTol, double lin,
-                  const CylinderGroup& g, double endT, bool atHighEnd) {
+                  const CylinderGroup& g, double endT, bool atHighEnd, bool anyFloor = false) {
     auto projectLine = [&](const Vec3& p) {
         return Vec3(p - p.dot(axis) * axis);
     };
@@ -251,6 +258,16 @@ Closure closureAt(const ShapeIndexMap& faces, const Vec3& axis, double cosTol, d
             if (maxR <= g.radius * std::sqrt(2.0) + lin) {
                 return {HoleBottom::Flat, 0.0};
             }
+            // A floor that runs on past the circle (a slot's, from its end) closes it too.
+            if (anyFloor) {
+                const Vec3 middle = g.center + endT * axis;
+                BRepExtrema_DistShapeShape apart(
+                    BRepBuilderAPI_MakeVertex(gp_Pnt(middle.x(), middle.y(), middle.z())).Vertex(),
+                    face);
+                if (apart.IsDone() && apart.Value() < g.radius - kFloorOverlap) {
+                    return {HoleBottom::Flat, 0.0};
+                }
+            }
         }
     }
     return {};
@@ -272,8 +289,12 @@ std::vector<Hole> findHoles(const Model& model, const Vec3& axisIn, const Tolera
     // 2. For each group, look for a bottom closing either end.
     std::vector<Hole> holes;
     for (const auto& g : groups) {
-        const Closure low = closureAt(faces, axis, cosTol, lin, g, g.lo, false);
+        Closure low = closureAt(faces, axis, cosTol, lin, g, g.lo, false);
         const Closure high = closureAt(faces, axis, cosTol, lin, g, g.hi, true);
+        // Open above, it is entered from there: any floor below it is its bottom (DL-0140).
+        if (low.kind == HoleBottom::Through && high.kind == HoleBottom::Through) {
+            low = closureAt(faces, axis, cosTol, lin, g, g.lo, false, true);
+        }
         if (low.kind != HoleBottom::Through && high.kind != HoleBottom::Through) {
             continue; // closed at both ends: an internal void, not a machinable hole
         }

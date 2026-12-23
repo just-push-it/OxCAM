@@ -15,6 +15,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   took 7 h 41 min takes 27 min. Vertical walls keep the material roughing left on them, for a contour or a
   steep and shallow operation. Conical tools cut as before. Opening a project from an earlier version
   names its parallel operations; they change when you regenerate them
+- **A new Drilling operation stops at the hole's bottom** (#539): the drill's point ends there, in blind
+  and through holes. It used to go to the full diameter, and 1 mm further in a through hole. A new Bore
+  stops at the bottom too, where it went 0.5 mm past. Set **Breakthrough**, and **Depth** to Full
+  diameter, to go further. Projects saved by earlier versions keep their depths, with the old values now
+  shown in those fields. A script that adds one of these operations and sets neither gets the new depths
+- **The end of a slot that does not go through counts as a blind hole** (#539): Breakthrough no longer
+  goes into the slot's floor. This changes saved projects too, once their toolpaths are regenerated
 - **Hole operations go up to the Retract height between holes** (#530): Drilling, Tapping, Bore,
   Thread milling and both kinds of back boring. Between holes at the same height the tool used to stay
   2 mm above the holes, so holes in two pocket floors were joined by rapids through the rib between

@@ -133,7 +133,7 @@ TEST_CASE("a picked pocket corner is drilled to the pocket's floor",
     CHECK(sameSizeHoles(f.doc, f.setup(), corner, false, false).empty());
     CHECK(cmd::query(f.doc, "model.holes", Json{{"setup", f.setup().name}}).at("holes").empty());
     // Picked, it is a blind hole at its axis to the floor, drilled as Depth says: Full diameter
-    // (the default) puts the point below the floor by its length, Tip puts it on the floor. No
+    // puts the point below the floor by its length, Tip (the default) puts it on the floor. No
     // breakthrough: it is not a through hole.
     const double floor = kHeight - kPocketDepth - origin.z();
     for (const auto& [mode, bottom] :
@@ -149,9 +149,9 @@ TEST_CASE("a picked pocket corner is drilled to the pocket's floor",
         CHECK((at[0] - axis).norm() < 1e-6);
         CHECK_FALSE(warns(tp, kNotAHole));
     }
-    // The default Depth is Full diameter.
+    // The default Depth is Tip.
     REQUIRE(f.drill({corner}).cycles.size() == 1);
-    CHECK_THAT(f.drill({corner}).cycles[0].bottomZ, WithinAbs(floor - kTipLength, 1e-6));
+    CHECK_THAT(f.drill({corner}).cycles[0].bottomZ, WithinAbs(floor, 1e-6));
 
     SECTION("tapped and bored to the floor: they have no Depth mode, the Bottom height is it") {
         tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 2, 10.0);
@@ -229,8 +229,8 @@ TEST_CASE("holes of a pocket's corner size: the corners are left out",
     }
     CHECK(twoFaces == 1);
 
-    // The blind hole and a corner picked together, at the default Depth (Full diameter): each
-    // to its own bottom plus the drill's point, the corner's bottom the pocket's floor.
+    // The blind hole and a corner picked together, at the default Depth (Tip): each to its
+    // own bottom, the corner's bottom the pocket's floor.
     const Vec2 axis(kPocketX + kCornerRadius, kPocketY + kCornerRadius);
     const ShapeRef corner = f.cylinderAt(axis.x(), axis.y(), kCornerRadius);
     const toolpath::Toolpath tp = f.drill({blind, corner});
@@ -242,11 +242,10 @@ TEST_CASE("holes of a pocket's corner size: the corners are left out",
         const toolpath::DrillCycle& c = tp.cycles[i];
         CHECK_THAT(c.topZ, WithinAbs(kHeight - origin.z(), 1e-6));
         if ((at[i] - axis).norm() < 1e-6) {
-            CHECK_THAT(c.bottomZ,
-                       WithinAbs(kHeight - kPocketDepth - origin.z() - kTipLength, 1e-6));
+            CHECK_THAT(c.bottomZ, WithinAbs(kHeight - kPocketDepth - origin.z(), 1e-6));
         } else {
             CHECK((at[i] - Vec2(kBlind[0], kBlind[1])).norm() < 1e-6);
-            CHECK_THAT(c.bottomZ, WithinAbs(kHeight - kBlindDepth - origin.z() - kTipLength, 1e-6));
+            CHECK_THAT(c.bottomZ, WithinAbs(kHeight - kBlindDepth - origin.z(), 1e-6));
         }
     }
 }

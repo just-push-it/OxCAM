@@ -248,7 +248,7 @@ Drilling's boring cycles do ([Holes](holes.md)). Select the holes on the Geometr
 |---|---|---|
 | **Helix pitch** | 1 | End mills: depth per turn. |
 | **Stock to leave** | 0 | Left on the bore wall for a finish pass. |
-| **Breakthrough** | 0.5 | On the Heights tab. Extra depth past the bottom of through holes, while the Bottom is measured from each hole's bottom. |
+| **Breakthrough** | 0 | On the Heights tab. Extra depth past the bottom of through holes, while the Bottom is measured from each hole's bottom. |
 | **Direction** | Climb | Climb goes counter-clockwise in a hole. |
 
 The helix starts the **Entry gap** (1 mm, on the Heights tab) above each hole's top. A hole no

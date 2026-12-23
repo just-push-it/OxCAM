@@ -315,7 +315,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 77: every hole operation goes up to the retract height between two holes, where it stayed at the
 // R plane between holes at the same height and went through a rib between two pockets, and went up
 // to the clearance height between holes at different heights (#530)
-// 78 and 79 are #539 and #541
+// 78: a slot's end over the slot's floor is a blind hole: no breakthrough goes into the floor
+// there. New drilling and boring operations stop at each hole's bottom, the drill by its point
+// (#539)
+// 79 is #541
 // 80: 3D parallel finishing ends its passes at vertical walls, where it cut down them and into
 // them; not with a conical tool (#542)
 inline constexpr int kToolpathRevision = 80;

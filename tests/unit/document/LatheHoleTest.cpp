@@ -49,6 +49,11 @@ namespace {
 
 /// A lathe setup on a fixture along +Z, its origin at the part's front, with a bar 1 mm over the
 /// radius and the front and `tools` in the project.
+/// A drill's depth that opens a through hole to its full diameter at the back too.
+Json clearThrough() {
+    return {{"depth_mode", "full_diameter"}, {"breakthrough", 1.0}};
+}
+
 struct LatheFixture {
     LatheFixture(const char* file, double front, std::vector<tooling::Tool> tools,
                  double back = 0.0) {
@@ -182,7 +187,7 @@ TEST_CASE("a drill on a lathe goes as deep as the part lets it", "[document][lat
     SECTION("a set depth is from the part's front, in the chosen depth mode") {
         LatheFixture f("bored.step", kLength, {drill(2, 16.0)});
         const double tip = tipLength(f.doc.project().tools.tools[0]);
-        const Uuid full = f.addDeep("drill", 0, 10.0);
+        const Uuid full = f.addDeep("drill", 0, 10.0, Json{{"depth_mode", "full_diameter"}});
         CHECK(f.bottom(full) == Approx(-10.0 - tip));
         ::ocam::test::edit(f.doc).modify(
             "tip", [&](Project& p) { p.findOperation(full)->parameters["depth_mode"] = "tip"; });
@@ -222,12 +227,15 @@ TEST_CASE("a through bore is drilled through", "[document][lathe][holes]") {
     using namespace fixtures::bushing;
     LatheFixture f("bushing.step", kLength, {drill(2, kBoreDiameter)}, 3.0);
     const double tip = tipLength(f.doc.project().tools.tools[0]);
-    const toolpath::Toolpath tp = f.generate(f.add("drill", 0));
+    const toolpath::Toolpath tp = f.generate(f.add("drill", 0, clearThrough()));
     REQUIRE(tp.cycles.size() == 1);
-    // Full diameter (the default) through the back, plus the breakthrough.
+    // Full diameter through the back, plus the breakthrough.
     CHECK(tp.cycles[0].bottomZ == Approx(-kLength - tip - 1.0).margin(1e-3));
     // Deeper than 3 D: pecked, automatically, as in milling.
     CHECK(tp.cycles[0].type == toolpath::CycleType::Peck);
+    // The point at the back by default.
+    LatheFixture g("bushing.step", kLength, {drill(2, kBoreDiameter)}, 3.0);
+    CHECK(g.generate(g.add("drill", 0)).cycles.at(0).bottomZ == Approx(-kLength).margin(1e-3));
 }
 
 TEST_CASE("a part with nothing on the axis needs a depth", "[document][lathe][holes]") {
@@ -385,7 +393,7 @@ TEST_CASE("tapping and reaming need a hole first", "[document][lathe][holes]") {
         CHECK_THROWS_WITH(f.generate(f.add("tap", 1)), ContainsSubstring("drill the hole first"));
     }
     SECTION("after the drill they run, to the depth asked for") {
-        f.add("drill", 0);
+        f.add("drill", 0, clearThrough());
         const toolpath::Toolpath thread = f.generate(f.addDeep("tap", 1, 15.0));
         REQUIRE(thread.cycles.size() == 1);
         CHECK(thread.cycles[0].type == toolpath::CycleType::Tap);
@@ -458,8 +466,7 @@ TEST_CASE("tapping and reaming need a hole first", "[document][lathe][holes]") {
         CHECK_THAT(out.gcode, ContainsSubstring("M04"));
     }
     SECTION("a post without a tap cycle refuses to tap") {
-        const Uuid id = f.add("drill", 0);
-        (void)id;
+        f.add("drill", 0, clearThrough());
         post::PostJob job;
         job.path = f.generate(f.add("tap", 1));
         post::LowerOptions options;
@@ -472,7 +479,7 @@ TEST_CASE("tapping and reaming need a hole first", "[document][lathe][holes]") {
         CHECK_NOTHROW(post::lower({job}, "O1", 1, options));
     }
     SECTION("the simulation cuts the drill's bore, and a tap removes nothing") {
-        f.add("drill", 0);
+        f.add("drill", 0, clearThrough());
         f.add("tap", 1);
         SimulationOptions options;
         const SetupSimulation sim = simulateSetup(f.doc, f.setupId, options, f.cancel, f.progress);
@@ -601,7 +608,7 @@ TEST_CASE("a solid boring bar", "[document][lathe][solid]") {
     bar.solid->headLength = 50.0;
     bar.solid->maxOverhang = 60.0;
     LatheFixture f("bushing.step", kLength, {drill(2, 7.0), bar}, 3.0);
-    f.add("drill", 0);
+    f.add("drill", 0, clearThrough());
     const auto rough = [&](double ap = 0.2) {
         return f.add("turn_rough", 1, Json{{"side", "inside"}}, document::testing::stepDown(ap));
     };
