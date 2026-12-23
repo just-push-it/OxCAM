@@ -575,11 +575,11 @@ std::vector<StrategyInfo> buildStrategies() {
                   "cycle", {"fine_bore"})),
           on(ParamPlace::Heights,
              choice("depth_mode", "Depth", {{"full_diameter", "Full diameter"}, {"tip", "Tip"}},
-                    "full_diameter",
+                    "tip",
                     "Which point of the drill reaches the Bottom height. Full diameter: the full "
                     "drill diameter (the point goes deeper). Tip: the point")),
           on(ParamPlace::Heights,
-             length("breakthrough", "Breakthrough", 1.0, 0.0, 50.0, kBreakthrough))}});
+             length("breakthrough", "Breakthrough", 0.0, 0.0, 50.0, kBreakthrough))}});
     all.push_back(
         {"chamfer2d",
          "Chamfer",
@@ -714,7 +714,7 @@ std::vector<StrategyInfo> buildStrategies() {
           length("stock_to_leave", "Stock to leave", 0.0, 0.0, 10.0,
                  "Material left on the bore wall for a finishing pass"),
           on(ParamPlace::Heights,
-             length("breakthrough", "Breakthrough", 0.5, 0.0, 50.0, kBreakthrough)),
+             length("breakthrough", "Breakthrough", 0.0, 0.0, 50.0, kBreakthrough)),
           choice("direction", "Direction", kDirections, "climb", kDirection)}});
     for (StrategyInfo& s : detail::backBoreStrategies()) { // DL-0083
         all.push_back(std::move(s));

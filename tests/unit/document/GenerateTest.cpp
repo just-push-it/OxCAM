@@ -246,7 +246,7 @@ TEST_CASE("generate drilling from recognized holes", "[document][generate]") {
     CHECK_THAT(cycleMove->end.x(), WithinAbs(kThroughX + 1, 1e-6));
     CHECK_THAT(cycleMove->end.y(), WithinAbs(kThroughY + 1, 1e-6));
     CHECK_THAT(tp.cycles[0].topZ, WithinAbs(-1.0, 1e-6));
-    CHECK(tp.cycles[0].bottomZ < -1.0 - kThickness - 1.0); // breakthrough plus tip
+    CHECK_THAT(tp.cycles[0].bottomZ, WithinAbs(-1.0 - kThickness, 1e-6)); // the hole's bottom
 
     // Selecting the drill-point hole's wall drills that hole instead, whatever its size.
     const cad::Model& model = *f.doc.model(f.modelId);
@@ -283,7 +283,8 @@ TEST_CASE("generate drilling from recognized holes", "[document][generate]") {
         return m.kind == toolpath::MoveKind::Cycle;
     }));
     CHECK(std::any_of(moves.begin(), moves.end(), [&](const toolpath::Move& m) {
-        return m.kind == toolpath::MoveKind::Linear && m.end.z() < -1.0 - kThickness;
+        return m.kind == toolpath::MoveKind::Linear &&
+               std::abs(m.end.z() + 1.0 + kThickness) < 1e-6;
     }));
 }
 
@@ -322,13 +323,13 @@ TEST_CASE("hole operations go down to a Bottom height per hole", "[document][gen
     const double topD = -1.0 - kCboreDepth;
     const Uuid id =
         f.addOperation("drill", {holeWall(f, kThroughDiameter), holeWall(f, kCboreHoleDiameter)},
-                       Json{{"depth_mode", "tip"}});
+                       Json{{"depth_mode", "tip"}, {"breakthrough", 1.0}});
     auto withBottom = [&](HeightSetting bottom) {
         ::ocam::test::edit(f.doc).modify(
             "bottom", [&](Project& p) { p.findOperation(id)->heights.bottom = std::move(bottom); });
         return f.generate(id);
     };
-    // By default each hole as deep as it goes, through holes 1 mm past (the breakthrough).
+    // By default each hole as deep as it goes, through holes past it by the breakthrough.
     const toolpath::Toolpath deep = f.generate(id);
     REQUIRE(deep.cycles.size() == 2);
     CHECK_THAT(cycleAt(deep, topA).bottomZ, WithinAbs(-1.0 - kThickness - 1.0, 1e-6));

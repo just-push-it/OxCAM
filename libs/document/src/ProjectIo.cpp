@@ -27,7 +27,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV5;
+extern const std::string_view projectSchemaV6;
 }
 
 namespace ocam::document {
@@ -1270,6 +1270,46 @@ void migrateHoleTops(Json& doc) {
     }
 }
 
+// Version 5 to 6: a drilling operation went to the drill's full diameter and 1 mm past through
+// holes, and a bore 0.5 mm, unless it said otherwise (DL-0140). One that did not say so now does.
+void migrateHoleBreakthrough(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object()) {
+                continue;
+            }
+            const bool drill = op.value("type", Json()) == Json("drill");
+            if (!drill && op.value("type", Json()) != Json("bore")) {
+                continue;
+            }
+            Json& parameters = op["parameters"];
+            if (parameters.is_null()) {
+                parameters = Json::object();
+            }
+            if (!parameters.is_object()) {
+                continue; // refused by the schema
+            }
+            // A null is not set either (strategies::ParamReader::isSet).
+            const auto was = [&parameters](const char* key, const Json& value) {
+                if (parameters.value(key, Json()).is_null()) {
+                    parameters[key] = value;
+                }
+            };
+            was("breakthrough", drill ? 1.0 : 0.5);
+            if (drill) {
+                was("depth_mode", "full_diameter");
+            }
+        }
+    }
+}
+
 // Version 1 to 2: box, cylinder and tube stock was moved from centred by a "shift" along the WCS
 // axes (Base X, Y and Z). It is placed by a "position" per axis now: from the centre by the same
 // offsets, so it stays where it was.
@@ -1604,6 +1644,9 @@ const FormatSpec& projectFormat() {
         s.migrations[4] = [](Json& doc) {
             migrateHoleTops(doc);
         };
+        s.migrations[5] = [](Json& doc) {
+            migrateHoleBreakthrough(doc);
+        };
         return s;
     }();
     return spec;
@@ -1611,12 +1654,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV5, "project.v5.schema.json"));
+        parseJson(embedded::projectSchemaV6, "project.v6.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV5, "project.v5.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV6, "project.v6.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));
