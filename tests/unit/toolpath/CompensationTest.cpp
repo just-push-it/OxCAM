@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <string>
 #include <vector>
 
 using namespace ocam;
@@ -324,4 +325,19 @@ TEST_CASE("control compensation keeps an arc's radius where it is not quite tang
             CHECK(arcs > 0);
         }
     }
+}
+
+TEST_CASE("a tilted program's lead-in arc is saved as one", "[toolpath][compensation]") {
+    Toolpath t = startAt(0, 0, Compensation::Left);
+    arc(t, {10, 10}, {0, 10}, false);
+    lines(t, {{10, 30}});
+    up(t);
+    CHECK(dumpJson(toJson(t, 0.0)).find("of_arc") == std::string::npos);
+    Transform3 tilt = Transform3::Identity();
+    tilt.linear() = Eigen::AngleAxisd(0.5, Vec3::UnitX()).toRotationMatrix();
+    const Toolpath tilted = transformed(t, tilt);
+    REQUIRE(tilted.moves[1].ofArc);
+    const Toolpath back = toolpathFromJson(parseJson(dumpJson(toJson(tilted, 0.0)), "tp"));
+    CHECK(back == tilted);
+    CHECK(compensatedByControl(back, kR) == compensatedByControl(tilted, kR));
 }
