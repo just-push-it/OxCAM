@@ -6,6 +6,19 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Toolpath Changes
+
+- **Hole operations go up to the Retract height between holes** (#530): Drilling, Tapping, Bore,
+  Thread milling and both kinds of back boring. Between holes at the same height the tool used to stay
+  2 mm above the holes, so holes in two pocket floors were joined by rapids through the rib between
+  them. Between holes at different heights it went up to the Clearance height; it now goes to Retract
+  there too
+- **Hole operations have a Top height, and Include hole segments** (#530), on the Heights tab. The
+  Feed (R plane) is measured from the Top height, which is each hole's top (Bore: the highest hole's,
+  as before). With Include hole segments on, a hole's top is the top of the highest radius on the same
+  axis above it, so a drill no longer rapids down into a counterbore that is not cut yet. Heights saved
+  by earlier versions keep their values
+
 ### Installing
 
 - **OxCAM for Windows has an installer** (#384). It puts OxCAM in Program Files and the Start menu,

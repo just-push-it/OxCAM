@@ -280,7 +280,7 @@ neck. Select the holes on the Geometry tab; a hole that is not a through hole is
 
 The tool goes down the hole's axis to below the far side, moves out on to the edge, circles it,
 and comes back to the axis before it comes out. The Heights tab has the Clearance, Retract and
-**Feed (R plane)** heights; the depth comes from each hole and the parameters above.
+**Feed (R plane)** and Top heights; the depth comes from each hole and the parameters above.
 
 OxCAM checks that the tool's neck fits the hole all the way through, and refuses the toolpath
 with the tool and the sizes when it does not. For the back-boring bar's own cycle, with the

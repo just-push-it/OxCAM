@@ -143,9 +143,11 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
          &document::OperationHeights::clearance,
          {R::Retract, R::StockTop, R::PartTop, R::Origin},
          tr("Safe height for rapid moves between regions and to and from the operation")},
-        {tr("Retract"),
-         &document::OperationHeights::retract,
-         {R::StockTop, R::PartTop, R::Clearance, R::TopHeight, R::Origin},
+        {tr("Retract"), &document::OperationHeights::retract,
+         topBottom || document::usesHoleTop(type)
+             ? std::vector<HeightRef>{R::StockTop, R::PartTop, R::Clearance, R::TopHeight,
+                                      R::Origin}
+             : std::vector<HeightRef>{R::StockTop, R::PartTop, R::Clearance, R::Origin},
          strategies::isProbingStrategy(type)
              ? tr("Height the probe rapids to above each touch; below it, it moves only by "
                   "protected moves")
@@ -154,20 +156,19 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
     if (strategies::isProbingStrategy(type)) {
         // A probe has no feed height: it goes down from the retract height by protected moves.
     } else if (holes) {
-        rows.push_back({tr("Feed (R plane)"), &document::OperationHeights::feed,
-                        document::usesHoleTop(type)
-                            ? std::vector<HeightRef>{R::TopHeight, R::HoleTop, R::Retract,
-                                                     R::StockTop, R::PartTop, R::Origin}
-                            : std::vector<HeightRef>{R::HoleTop, R::Retract, R::TopHeight,
-                                                     R::StockTop, R::PartTop, R::Origin},
+        rows.push_back({tr("Feed (R plane)"),
+                        &document::OperationHeights::feed,
+                        {R::TopHeight, R::HoleTop, R::Retract, R::StockTop, R::PartTop, R::Origin},
                         tr("Where the hole cycles start feeding and retract to between pecks "
                            "(the R plane): above each hole's own top, or one height for all")});
     } else {
-        rows.push_back({tr("Feed"),
-                        &document::OperationHeights::feed,
-                        {R::Retract, R::TopHeight, R::StockTop, R::PartTop, R::Origin},
-                        tr("Where the rapid down into the operation's top ends and feeding "
-                           "starts; lower levels start just above the level before")});
+        rows.push_back(
+            {tr("Feed"), &document::OperationHeights::feed,
+             topBottom ? std::vector<HeightRef>{R::Retract, R::TopHeight, R::StockTop, R::PartTop,
+                                                R::Origin}
+                       : std::vector<HeightRef>{R::Retract, R::StockTop, R::PartTop, R::Origin},
+             tr("Where the rapid down into the operation's top ends and feeding "
+                "starts; lower levels start just above the level before")});
     }
     if (topBottom) {
         rows.push_back({tr("Top"),
@@ -179,15 +180,20 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
              &document::OperationHeights::bottom,
              {R::PartBottom, R::Geometry, R::StockBottom, R::TopHeight, R::PartTop, R::Origin},
              tr("Final depth of the operation")});
-    } else if (document::usesHoleBottom(type)) {
-        if (document::usesHoleTop(type)) {
-            rows.push_back({tr("Top"),
-                            &document::OperationHeights::top,
-                            {R::Geometry, R::StockTop, R::PartTop, R::Origin},
-                            tr("Top of the holes: the highest of the selected holes, or one "
-                               "height you set. A Feed height measured from it is above every "
-                               "step of the holes")});
-        }
+    } else if (type == "bore") {
+        rows.push_back({tr("Top"),
+                        &document::OperationHeights::top,
+                        {R::Geometry, R::StockTop, R::PartTop, R::Origin},
+                        tr("Top of the holes: the highest of the selected holes, or one height "
+                           "you set. A Feed height measured from it is above every step of the "
+                           "holes")});
+    } else if (document::usesHoleTop(type)) {
+        rows.push_back({tr("Top"),
+                        &document::OperationHeights::top,
+                        {R::HoleTop, R::Geometry, R::StockTop, R::PartTop, R::Origin},
+                        tr("Top of the holes: each hole's own, or one height for all")});
+    }
+    if (document::usesHoleBottom(type)) {
         rows.push_back(
             {tr("Bottom"),
              &document::OperationHeights::bottom,
@@ -893,7 +899,10 @@ void PropertyPanel::buildHeightPlanes(const document::Operation& op, const Setup
             QStringLiteral("top"), tr("Hole top %1").arg(value(where.holes.front().top)),
             [](const Hole& h) { return h.top; }, kTop);
     } else if (document::isHoleOperation(op.type)) {
-        marks(QStringLiteral("top"), tr("Hole top"), [](const Hole& h) { return h.top; }, kTop);
+        const double offset = document::effectiveHeights(op).top.offset;
+        marks(
+            QStringLiteral("top"), tr("Hole top"),
+            [offset](const Hole& h) { return h.top + offset; }, kTop);
     }
     if (hv.bottom && atHoles) {
         const double bottom = *hv.bottom;
@@ -918,7 +927,7 @@ void PropertyPanel::buildHeightPlanes(const document::Operation& op, const Setup
                      : tr("Bottom %1 from each hole's bottom"))
                 .arg(formatLength(offset, unit_, false)),
             [&stopAt, fromTop, offset](const Hole& h) {
-                return stopAt(h, (fromTop ? h.top : h.bottom) + offset);
+                return stopAt(h, (fromTop ? h.top - h.segments : h.bottom) + offset);
             },
             kBottom);
     }

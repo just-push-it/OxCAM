@@ -93,6 +93,24 @@ std::vector<Vec3> feedPoints(const toolpath::Toolpath& tp, double tol) {
     return pts;
 }
 
+std::vector<double> heightsBetweenHoles(const toolpath::Toolpath& tp,
+                                        const std::vector<HoleTarget>& holes) {
+    const auto nearest = [&](const Vec3& p) {
+        return std::min_element(holes.begin(), holes.end(), [&](const auto& a, const auto& b) {
+            return (a.position - p.head<2>()).norm() < (b.position - p.head<2>()).norm();
+        });
+    };
+    std::vector<double> out;
+    Vec3 at = tp.start;
+    for (const toolpath::Move& m : toolpath::expandCycles(tp).moves) {
+        if (nearest(at) != nearest(m.end)) {
+            out.push_back(std::min(at.z(), m.end.z()));
+        }
+        at = m.end;
+    }
+    return out;
+}
+
 void checkGolden(const std::string& name, const toolpath::Toolpath& tp) {
     const auto path = std::filesystem::path(OCAM_GOLDEN_DIR) / (name + ".json");
     const char* update = std::getenv("OCAM_UPDATE_GOLDEN");

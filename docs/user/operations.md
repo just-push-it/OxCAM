@@ -180,7 +180,7 @@ Every row also offers **Picked face / edge**. **Selected geometry** is the floor
 the Geometry tab, and is offered only on operations that select geometry.
 
 Not every operation has a Top and a Bottom: a chamfer's depth comes from its width and the
-tool's angle, a trace goes as deep as its **Depth**. Hole operations have a **Feed (R plane)** and a Bottom measured from each
+tool's angle, a trace goes as deep as its **Depth**. Hole operations have a **Feed (R plane)**, a Top and a Bottom measured from each
 hole: see [Holes](operations/holes.md#heights-for-holes).
 
 A problem with the heights shows in red under the rows.

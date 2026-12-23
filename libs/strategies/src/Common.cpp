@@ -1480,6 +1480,17 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
             on(ParamPlace::Heights,
                length(std::string(kEntryClearanceKey), "Entry gap", 1.0, 0.0, 1000.0, help)));
     }
+    for (const std::string_view id :
+         {"drill", "tap", "threadmill", "bore", "backbore", "backbore_interpolated"}) {
+        ParamDef segments =
+            on(ParamPlace::Heights, flag(kIncludeHoleSegmentsKey, "Include hole segments", false,
+                                         "The hole's top is the top of the highest "
+                                         "radius on the same axis above it"));
+        // Around a boss there is no hole.
+        find(id).params.push_back(id == "threadmill"
+                                      ? when(std::move(segments), "side", {"internal"})
+                                      : std::move(segments));
+    }
     // Collision detection on every milling operation (DL-0114); turning keeps clear of the chuck
     // as it always has.
     for (StrategyInfo& s : all) {

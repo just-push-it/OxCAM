@@ -104,3 +104,7 @@ changes, when nothing else does) and a frozen sample of the previous version in 
 
 The project format went from 3 to 4 this way for 0.5.0 (issue #344): variables, formulas, NC
 inserts and the jaw face offset had been added to version 3 after 0.4.0.
+
+Project format 5 (0.6.0) gives every hole operation a Top height (DL-0135). In version 4 a height
+"from the top" meant the stock's top on them, so the same row has another meaning; opening a version 4
+file rewrites it.
