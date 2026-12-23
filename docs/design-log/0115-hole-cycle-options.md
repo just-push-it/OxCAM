@@ -23,12 +23,12 @@ offers Rigid tap and Peck tap. The stored ids (`drill`, `dwell`, `chip_break`, `
 
 | Option | Cycles | Default |
 |---|---|---|
-| Peck depth | Automatic, Peck, Chip break | the tool diameter (as before) |
-| Peck depth reduction | Automatic, Peck, Chip break | 0: every peck the peck depth |
+| Peck depth | Peck, Chip break | the tool diameter (as before) |
+| Peck depth reduction | Peck, Chip break | 0: every peck the peck depth |
 | Minimum peck depth | with a reduction | a quarter of the tool diameter; never above the peck depth |
 | Cumulative peck depth | Chip break | 0: never |
 | Chip break retract | Chip break | 0.5 mm (the old constant) |
-| Dwell | Automatic, Drill with dwell, Peck, Chip break | 0 |
+| Dwell | Drill with dwell, Peck, Chip break | 0 |
 
 A hidden option does not change the toolpath: Drilling reads it only where it applies.
 
