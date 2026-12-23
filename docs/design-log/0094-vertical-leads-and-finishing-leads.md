@@ -67,7 +67,10 @@ cut there (3D passes). A lead is up to three pieces, each left out at size 0:
   mirrors it, sweeping π/2 − β up from a cut that rises (β > 0).
 
 Arcs not in the XY plane go out as lines within the chord tolerance. The smoothing (DL-0032)
-makes the ones in the XZ and YZ planes arcs again (G18/G19). Contour's horizontal leads come out
+makes the ones in the XZ and YZ planes arcs again (G18/G19). A wall along X or Y can be fitted a hair
+off square (0.0006° was seen), which left its vertical arcs out of those planes by 0.0001 mm and output
+as about 28 lines (#547). So where *d* along X or Y itself moves the arc by less than 0.001 mm, it runs
+along that axis. *p* stays, and so does every other move. Contour's horizontal leads come out
 exactly as before.
 
 **Entry.** `enterByLead` rapids across at the retract height to above the lead's first point,
@@ -163,6 +166,8 @@ are this project's own, in the same spirit.
   at the lead feed, each a vertical arc of the lead radius meeting the horizontal arc level and
   ending vertical; no point is inside the part. 0 turns each off; compensation in control has
   none; straight on with tabs, the leads run along the loop and the tabs stay uncut.
+- "contour: a vertical lead within a micron of square is one arc": a block turned by up to 0.0003
+  radians has one arc in and one out; from 0.0004 on its 3 mm leads follow the wall, as lines.
 - "contour: a vertical lead that does not fit is shrunk, else removed with a warning": inside a
   pocket, straight on, 2 mm from a corner the lead-in is halved to fit; 0.2 mm from it, it is
   removed with the warning and the tool plunges at the start, while the lead-out ahead keeps its

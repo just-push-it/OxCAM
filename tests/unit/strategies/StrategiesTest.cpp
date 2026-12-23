@@ -5,6 +5,7 @@
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/geom2d/PathOps.hpp>
+#include <ocam/toolpath/Smoothing.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -1534,6 +1535,47 @@ TEST_CASE("contour: vertical leads", "[strategies][contour][leads]") {
         for (const LeadRun& run : leadRuns(tp)) {
             CHECK_THAT(std::abs(run.to().z() - run.from().z()), WithinAbs(5.0, 1e-9));
         }
+    }
+}
+
+TEST_CASE("contour: a vertical lead within a micron of square is one arc (DL-0094)",
+          "[strategies][contour][leads]") {
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    ContourParams p;
+    p.leadLength = 6.0;
+    // The block turned by `angle`: its vertical leads of 3 mm end 3 mm * angle off square.
+    const auto turned = [&](double angle) {
+        const Vec2 x(std::cos(angle), std::sin(angle));
+        const Vec2 y(-x.y(), x.x());
+        std::vector<Vec2> corners;
+        for (const Vec2& c : {Vec2(0, 0), Vec2(60, 0), Vec2(60, 45), Vec2(0, 45)}) {
+            corners.push_back(c.x() * x + c.y() * y);
+        }
+        return contour({{geom2d::Polyline::fromPoints(corners, true), {}}}, 0.0, -4.0, p,
+                       h.context());
+    };
+    const auto verticalArcs = [](toolpath::Toolpath tp) {
+        toolpath::fitArcs(tp, 0.005);
+        return std::count_if(tp.moves.begin(), tp.moves.end(), [](const auto& m) {
+            return m.isArc() && m.plane != toolpath::ArcPlane::XY;
+        });
+    };
+    for (const double angle : {0.0, 1e-5, -1e-4, 3e-4}) {
+        INFO(angle);
+        CHECK(verticalArcs(turned(angle)) == 2);
+    }
+    // Further off, the arc keeps the wall's direction.
+    for (const double angle : {4e-4, -1e-3, 0.5}) {
+        INFO(angle);
+        const auto tp = turned(angle);
+        CHECK(verticalArcs(tp) == 0);
+        const Vec2 out(std::sin(angle), -std::cos(angle));
+        const auto cut = std::find_if(tp.moves.begin(), tp.moves.end(), [](const auto& m) {
+            return m.kind == MoveKind::Linear && m.feedClass == FeedClass::LeadIn;
+        });
+        REQUIRE(cut != tp.moves.end());
+        const Vec2 way = std::prev(cut)->end.head<2>() - cut->end.head<2>();
+        CHECK_THAT(way.normalized().dot(out), WithinAbs(1.0, 1e-9));
     }
 }
 

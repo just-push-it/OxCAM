@@ -36,6 +36,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   passes it makes at 0, longer by the amount you set. Outside roughing carried on down to centre
   through a part with a bore, and inside roughing took passes down the outside of the part. Projects
   with Past back end at 0 cut as before
+- **Vertical leads along X or Y are one G2 or G3** (#547), where a wall a hair off square had them written
+  as about 28 short lines. The tool moves less than 0.001 mm differently. Operations on walls at an angle
+  keep the short lines. Saved projects change once their toolpaths are regenerated
 
 ### Installing
 

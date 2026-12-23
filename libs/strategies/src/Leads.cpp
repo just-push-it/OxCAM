@@ -21,8 +21,20 @@ namespace {
 
 using toolpath::FeedClass;
 
+/// How far [mm] a vertical lead arc may move to lie in the G18 or G19 plane (DL-0094).
+constexpr double kSquareLead = 1e-3;
+
 Vec3 flat(const Vec2& v) {
     return {v.x(), v.y(), 0.0};
+}
+
+/// The plan direction a vertical arc of `radius` runs in, for a lead along `d`: along X or Y itself
+/// where that moves no point of the arc by kSquareLead or more, so that it lies in the G18 or G19
+/// plane and is output as one arc. (A cut fitted from chords is a hair off square.)
+Vec2 verticalDirection(const Vec2& d, double radius) {
+    const Vec2 axis = std::abs(d.x()) > std::abs(d.y()) ? Vec2(std::copysign(1.0, d.x()), 0.0)
+                                                        : Vec2(0.0, std::copysign(1.0, d.y()));
+    return radius * (d - axis).norm() < kSquareLead ? axis : d;
 }
 
 /// The vertical arc that ends at `p`, travelling along plan direction `d` and descending there
@@ -128,7 +140,7 @@ std::vector<LeadPiece> leadInPieces(const LeadEnd& e, const LeadShape& s) {
         }
     }
     if (s.vertical > 0.0) {
-        pieces.push_back(verticalDown(at, dir, s.vertical, slope));
+        pieces.push_back(verticalDown(at, verticalDirection(dir, s.vertical), s.vertical, slope));
     }
     std::reverse(pieces.begin(), pieces.end());
     return pieces;
@@ -154,7 +166,7 @@ std::vector<LeadPiece> leadOutPieces(const LeadEnd& e, const LeadShape& s) {
         }
     }
     if (s.vertical > 0.0) {
-        pieces.push_back(verticalUp(at, dir, s.vertical, slope));
+        pieces.push_back(verticalUp(at, verticalDirection(dir, s.vertical), s.vertical, slope));
     }
     return pieces;
 }

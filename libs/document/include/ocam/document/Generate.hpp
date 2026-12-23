@@ -320,7 +320,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // (#539)
 // 79: Drilling uses the cycle set in it: Automatic, which chose one by the tool, the Dwell and each
 // hole's depth, is gone, and an operation saved with it pecks all its holes if it pecked any (#541)
-inline constexpr int kToolpathRevision = 79;
+// 82: a vertical lead arc within a micron of the G18 or G19 plane lies in it, so it is output as
+// one arc instead of short lines (DL-0094)
+inline constexpr int kToolpathRevision = 82;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
