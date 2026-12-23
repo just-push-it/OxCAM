@@ -30,6 +30,8 @@ angle to set.
   0.1 µm wide. What still falls more steeply than 0.1
   degree from vertical, by more than 0.06 mm, is a wall, and the pass ends there. So it does where
   the tool touches nothing.
+- **Negative stock to leave.** Where the surface less the allowance is below the part's lowest point,
+  the tip is held at that point and the pass goes on, as it did.
 - **Draft.** Any other wall is part of the pass, straight down and up, at the cutting feed.
 - **Tools.** A bull nose rolls over by its corner radius. A flat end mill has none and stops at the
   edge. A cone rests on its sloping side everywhere, so it cuts as it did (`endsPassesAtWalls`).
@@ -66,7 +68,8 @@ which files are from before, and opening one names its parallel operations once.
 - **Strategy tests:** a part with a vertical wall and one with 1 degree of draft, with a ball, a bull
   nose and a flat end mill. Nothing is cut below the drop-cutter surface, the tip goes no further
   down the wall than its corner radius, the floor is cut up to a tool radius from the wall, and the
-  wall with draft is cut without a lift. A chamfer mill's toolpath does not change.
+  wall with draft is cut without a lift. A chamfer mill's toolpath does not change. A flat at the
+  part's lowest point is cut to its edge with a negative stock to leave too.
 - **Document tests:** a plate with vertical holes and sides is not cut below the rounded edge, with
   Shank / neck on and off; a version 4 project names its parallel operations once.
 

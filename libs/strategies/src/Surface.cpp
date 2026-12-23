@@ -173,7 +173,10 @@ private:
 
     double surface(const Vec2& xy) const {
         // From below the part's lowest point, so that a surface at that height still counts.
-        return dc_.drop(xy, floorZ_ - 1.0 - p_.stockToLeave) + p_.stockToLeave;
+        const double under = std::max(0.0, -p_.stockToLeave);
+        const double z = dc_.drop(xy, floorZ_ - 1.0 - under - p_.stockToLeave) + p_.stockToLeave;
+        // Cutting below the surface (a negative allowance) stops at the part's lowest point.
+        return under > 0.0 && z > floorZ_ - under - 1e-6 ? std::max(z, floorZ_) : z;
     }
 
     Vec3 at(const Vec2& xy) const { return {xy.x(), xy.y(), height(xy)}; }

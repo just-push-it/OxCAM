@@ -528,6 +528,54 @@ int entries(const toolpath::Toolpath& tp) {
 
 } // namespace
 
+TEST_CASE("parallel passes cut what is near the part's lowest point, whatever is left (#542)",
+          "[strategies][surface][parallel]") {
+    // A vertical outside wall, the top at Z5 to X15, 45 degrees down to a floor 0.1 mm over the
+    // lowest point, and from X32 a floor at it, up to X50. The boundary is 6 mm wider all round.
+    const std::vector<Vec2> profile{{0, 0},    {0, 5},  {15, 5}, {19.9, 0.1},
+                                    {30, 0.1}, {32, 0}, {50, 0}};
+    geom3d::Mesh part;
+    for (const Vec2& q : profile) {
+        part.vertices.emplace_back(q.x(), 0.0, q.y());
+        part.vertices.emplace_back(q.x(), 12.0, q.y());
+    }
+    for (std::uint32_t i = 0; i + 1 < profile.size(); ++i) {
+        part.triangles.push_back({2 * i, 2 * i + 2, 2 * i + 3});
+        part.triangles.push_back({2 * i, 2 * i + 3, 2 * i + 1});
+    }
+    ParallelParams p;
+    p.stepover = 1.0;
+    p.endAtWalls = true;
+    p.leads.verticalIn = p.leads.verticalOut = 0.0;
+    p.boundary = {{geom2d::Polyline::rectangle(Vec2(-6, -6), Vec2(56, 18)), {}}};
+    for (const double leave : {-1.0, -0.2, 0.0, 0.2}) {
+        CAPTURE(leave);
+        p.stockToLeave = leave;
+        Harness h(tooling::makeBallEndMill(1, 6.0, 20.0, 50.0));
+        const std::vector<Vec3> cut = sampledCuts(parallelFinish(part, 0.0, p, h.context()));
+        for (const double x : {25.0, 35.0, 45.0, 49.5}) {
+            CAPTURE(x);
+            const double floor = x < 30.0 ? 0.1 : 0.0;
+            int there = 0;
+            for (const Vec3& q : cut) {
+                if (std::abs(q.x() - x) < 0.02 && q.y() > 0.0 && q.y() < 12.0) {
+                    ++there;
+                    CHECK_THAT(q.z(), WithinAbs(std::max(floor + leave, 0.0), 0.005));
+                }
+            }
+            CHECK(there >= 12); // every line
+        }
+        for (const Vec3& q : cut) {
+            CHECK(q.z() >= -1e-6);
+            // Off the part it goes no further than the tool touches it.
+            CHECK((q.x() > -3.0 - leave - 0.01 && q.x() < 50.0 + 3.0 + leave));
+            if (leave <= 0.0) {
+                CHECK(q.x() < 50.01);
+            }
+        }
+    }
+}
+
 TEST_CASE("parallel passes end where only the side of the tool would touch (#542)",
           "[strategies][surface][parallel]") {
     const geom3d::Mesh part = wallsPart();
