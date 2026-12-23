@@ -1853,3 +1853,35 @@ TEST_CASE("interpolated back boring opens as its own operation (#185)",
     CHECK(n.parameters == plain.parameters);
     CHECK(isHoleOperation("backbore_interpolated"));
 }
+
+TEST_CASE("a version 5 project's compensated contours keep no vertical leads (DL-0142)",
+          "[document][io][legacy][compensation]") {
+    // As version 5 has it (tests/fixtures/project-v5; never regenerate it).
+    const auto file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v5/compensated_leads.json";
+    const Json v5 = parseJson(readFileBytes(file), "compensated_leads.json");
+    REQUIRE(v5.at("version") == 5);
+    const Project p = projectFromJson(v5, "compensated_leads.json");
+    const auto of = [&](const std::string& name) -> const Operation& {
+        for (const Operation& op : p.setups.front().operations) {
+            if (op.name == name) {
+                return op;
+            }
+        }
+        FAIL("no operation " << name);
+        return p.setups.front().operations.front();
+    };
+    for (const char* name : {"Wear", "Inverse wear, held", "In control"}) {
+        CAPTURE(name);
+        CHECK(of(name).parameters.at("vertical_lead_in") == 0.0);
+        CHECK(of(name).parameters.at("vertical_lead_out") == 0.0);
+        CHECK(of(name).parameters.at("lead_length") == 6.0);
+    }
+    // A formula would set the radius again.
+    CHECK(of("Inverse wear, held").formulas ==
+          std::map<std::string, std::string>{{"lead_length", "2 * 3"}});
+    // In computer had them already.
+    CHECK_FALSE(of("In computer").parameters.contains("vertical_lead_in"));
+    CHECK(of("In computer, set").parameters.at("vertical_lead_in") == 2.0);
+    CHECK(of("In computer, set").parameters.at("vertical_lead_out") == 1.0);
+}

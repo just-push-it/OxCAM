@@ -1492,9 +1492,8 @@ TEST_CASE("contour: vertical leads", "[strategies][contour][leads]") {
             CHECK_THAT(run.to().z() - run.from().z(), WithinAbs(0.0, 1e-9));
         }
     }
-    SECTION("none with compensation in control: it starts on a straight move in the plane") {
+    SECTION("none with compensation in control and no lead line to start it on") {
         p.compensation = CompensationMode::Control;
-        p.leadLength = 5.0;
         const auto inControl = contour(part, 0.0, -10.0, p, h.context());
         for (const LeadRun& run : leadRuns(inControl)) {
             CHECK_THAT(run.to().z() - run.from().z(), WithinAbs(0.0, 1e-9));

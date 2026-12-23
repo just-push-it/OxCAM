@@ -24,6 +24,18 @@ the GitHub release takes its notes from it, so every release needs its section b
   through a part with a bore, and inside roughing took passes down the outside of the part. Projects
   with Past back end at 0 cut as before
 
+- **2D contours with G41/G42 turn the compensation off on the way out, and have the vertical lead
+  arcs** (#538): Wear, Inverse wear and In control, with a Lead line length.
+    - G40 is now on the straight lead-out line, in saved projects too. It used to go with the
+      retract, and the control takes a G40 there in its own way: a Haas shifts the tool sideways with
+      the next X or Y move, a Fanuc can do it during the retract. A MASSO post you customized
+      yourself has to take `compensation_off` before the lead-out line
+    - New contours come down and go up on the same vertical arcs as In computer, half the tool's
+      diameter by default. Saved contours keep none: their Vertical lead-in and lead-out radius
+      show 0
+    - With Lead radius 0, Wear and Inverse wear keep the Lead line length you set, saved projects
+      too, once their toolpaths are regenerated. It was left out
+
 ### Installing
 
 - **OxCAM for Windows has an installer** (#384). It puts OxCAM in Program Files and the Start menu,
@@ -48,8 +60,7 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Compensation has two more choices: Wear and Inverse wear** (#529). Both post the same tool
   centre path as In computer with G41/G42 on it, so D on the control holds only the tool's wear and
   you can bring a wall to size at the machine. Inverse wear swaps G41 and G42, for shops that enter
-  wear with the opposite sign. Like In control, they need a Lead line length and have no vertical
-  leads. In computer is still the default and existing projects keep their setting. Posting warns
+  wear with the opposite sign. Like In control, they need a Lead line length. In computer is still the default and existing projects keep their setting. Posting warns
   when one tool number is used with two choices that need different offsets at the control
 
 ### Setup sheets

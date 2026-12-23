@@ -108,3 +108,7 @@ inserts and the jaw face offset had been added to version 3 after 0.4.0.
 Project format 5 (0.6.0) gives every hole operation a Top height (DL-0135). In version 4 a height
 "from the top" meant the stock's top on them, so the same row has another meaning; opening a version 4
 file rewrites it.
+
+Project format 6 (0.6.0) gives a 2D contour compensated at the control vertical lead arcs
+(DL-0142). In version 5 it had none, whatever its hidden radii held; opening a version 5 file sets them
+to 0.
