@@ -89,6 +89,10 @@ struct PostOption {
     std::vector<std::string> choices; ///< Choice options.
     std::optional<double> min;        ///< Number options.
     std::optional<double> max;
+    /// Number options of the program: a feed [mm/min] that the machine's max feed limits
+    /// (`limit: "max_feed"`, DL-0139). Where the machine is known, its editor sets a value above
+    /// that back to it.
+    bool limitedByMaxFeed = false;
     /// Operation options: whether the hole operations (drilling, tapping, boring, thread and
     /// back boring) have it too (`holes: false` in the post: not, like a smoothing level that
     /// canned cycles do not use). Where they have not, they are not offered it and the post

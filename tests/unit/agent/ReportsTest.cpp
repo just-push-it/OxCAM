@@ -129,7 +129,7 @@ TEST_CASE("defaults the post refuses are said, naming the file and the option (#
     std::filesystem::remove_all(library);
     post::writePostDefaults(library, "haas-classic-mill",
                             {{"units", "furlongs"},
-                             {"positioningTime", 0},
+                             {"positioningFeed", 0},
                              {"noSuchOption", 1},
                              {"lineNumbers", true}});
     agent::PostArgs args;
@@ -152,7 +152,7 @@ TEST_CASE("defaults the post refuses are said, naming the file and the option (#
             said, [&](const std::string& w) { return w.find(part) != std::string::npos; });
     };
     CHECK(has("option 'units' must be one of: mm, inch: the post's own value is used"));
-    CHECK(has("option 'positioningTime' must be at least 0.05: the post's own value is used"));
+    CHECK(has("option 'positioningFeed' must be at least 1: the post's own value is used"));
     CHECK(has("the post has no option 'noSuchOption': the post's own value is used"));
     std::filesystem::remove_all(library);
 }

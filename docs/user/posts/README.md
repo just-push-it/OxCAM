@@ -13,7 +13,7 @@ choosing, managing and writing posts:
 | [writing-posts.md](writing-posts.md) | A post module: manifest, options, handlers, sandbox, errors; a walk-through |
 | [output-library.md](output-library.md) | `oxcam:post`: number formats, words, blocks, comments, line numbers, buffers |
 | [fanuc-base.md](fanuc-base.md) | `oxcam:fanuc`: the generic Fanuc-style base posts and their settings |
-| [nc-program.md](nc-program.md) | The NC program (version 11): what a post receives, field by field |
+| [nc-program.md](nc-program.md) | The NC program (version 12): what a post receives, field by field |
 | [haas-classic-mill.md](haas-classic-mill.md) | The built-in post for Haas-style mill controls |
 | [centroid-cnc12.md](centroid-cnc12.md) | The built-in posts for Centroid CNC12 mills and lathes |
 | [masso-g3.md](masso-g3.md) | The built-in posts for MASSO G3 mills and lathes |
