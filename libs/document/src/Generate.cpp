@@ -1480,9 +1480,10 @@ AxialLimitValues limitsIn(const Document& doc, const Setup& setup, const Operati
 }
 
 /// Whether the operation's strategy weighs lifts against ways at depth on time, with the
-/// machine's rapid rate: 3D roughing's constant-engagement clearing (DL-0093).
+/// machine's rapid rate: 3D roughing's constant-engagement clearing (DL-0093), and parallel
+/// finishing's links (DL-0138).
 bool plansTravelOnTime(const Operation& op) {
-    return op.type == "zlevel_rough";
+    return op.type == "zlevel_rough" || op.type == "parallel3d";
 }
 
 /// The operation's strategy declares that it uses the in-process stock before it (rest
@@ -6183,7 +6184,7 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             h.update(fmt::format("name {}={}|", name, bound));
         }
     }
-    // The machine's rapid rate, for the one clearing that plans its travel with it (DL-0093);
+    // The machine's rapid rate, for the strategies that plan their travel with it (DL-0093);
     // no other toolpath depends on it, so no other key changes with it.
     if (plansTravelOnTime(op)) {
         h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));

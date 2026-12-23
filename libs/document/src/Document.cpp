@@ -144,7 +144,8 @@ struct Document::MeshPoints {
 
 namespace {
 
-/// The names of the 3D parallel finishing operations whose passes end at vertical walls.
+/// The names of the 3D parallel finishing operations whose passes end at vertical walls, or their
+/// type where they have none.
 std::string endingAtWalls(const Project& project) {
     std::string names;
     for (const Setup& setup : project.setups) {
@@ -152,7 +153,8 @@ std::string endingAtWalls(const Project& project) {
             const tooling::Tool* tool =
                 op.type == "parallel3d" && op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
             if (tool && strategies::endsPassesAtWalls(*tool)) {
-                names += (names.empty() ? "" : ", ") + op.name;
+                names += names.empty() ? "" : ", ";
+                names += op.name.empty() ? "3D parallel" : op.name;
             }
         }
     }

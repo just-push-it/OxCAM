@@ -1156,6 +1156,20 @@ TEST_CASE("a project from before parallel finishing stopped at walls says so onc
     CHECK(again.openNotes().empty());
     CHECK(again.parallelNote().empty());
     std::filesystem::remove(saved);
+
+    // An operation without a name is listed by its type.
+    ArchiveContents archive = readArchive(readFileBytes(file), "parallel.ocam");
+    Json json = Json::parse(archive.projectJson);
+    for (Json& op : json.at("setups").at(0).at("operations")) {
+        if (op.at("type") == "parallel3d") {
+            op.erase("name");
+        }
+    }
+    archive.projectJson = json.dump();
+    writeFileAtomic(saved, writeArchive(archive));
+    CHECK_THAT(Document::open(saved).parallelNote(),
+               Catch::Matchers::EndsWith("regenerate them: 3D parallel, 3D parallel"));
+    std::filesystem::remove(saved);
 }
 
 TEST_CASE("3D operations on the dome fixture", "[document][generate][3d]") {

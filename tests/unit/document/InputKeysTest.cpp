@@ -357,3 +357,27 @@ TEST_CASE("the machine's coolants change the keys of what works on the stock ear
     CHECK(toolpathInputKey(doc, doc.project().setups.front(),
                            doc.project().setups.front().operations[1]) != before);
 }
+
+TEST_CASE("the machine's rapid rate counts for the strategies that plan travel by it (#542)",
+          "[document][keys][parallel]") {
+    TwoSetups f;
+    machine::Machine mill = machine::genericMill3();
+    mill.id = "the-machine";
+    test::edit(f.doc).modify("machine", [&](Project& p) {
+        p.machines.push_back(mill);
+        for (Setup& s : p.setups) {
+            s.machine = mill.id;
+        }
+    });
+    const auto keyOf = [&](const char* type) {
+        test::edit(f.doc).modify("type", [&](Project& p) { p.findOperation(f.face)->type = type; });
+        return toolpathInputKey(f.doc, f.setup(f.first), *f.doc.project().findOperation(f.face));
+    };
+    const std::string parallel = keyOf("parallel3d");
+    const std::string rough = keyOf("zlevel_rough");
+    const std::string facing = keyOf("facing");
+    test::edit(f.doc).modify("rapid", [](Project& p) { p.machines.back().rapidRate *= 2.0; });
+    CHECK(keyOf("parallel3d") != parallel);
+    CHECK(keyOf("zlevel_rough") != rough);
+    CHECK(keyOf("facing") == facing);
+}
