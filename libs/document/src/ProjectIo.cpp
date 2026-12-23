@@ -27,7 +27,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV5;
+extern const std::string_view projectSchemaV6;
 }
 
 namespace ocam::document {
@@ -1270,6 +1270,37 @@ void migrateHoleTops(Json& doc) {
     }
 }
 
+// Version 5 to 6: a 2D contour compensated at the control has vertical lead arcs too (DL-0142). It
+// had none, whatever its hidden fields held, and keeps none: its radii become 0.
+void migrateCompensatedLeads(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object() || op.value("type", Json()) != Json("contour2d") ||
+                !op.contains("parameters") || !op.at("parameters").is_object()) {
+                continue;
+            }
+            Json& params = op.at("parameters");
+            const Json mode = params.value("compensation", Json("computer"));
+            if (!mode.is_string() || mode == Json("computer")) {
+                continue;
+            }
+            for (const char* key : {"vertical_lead_in", "vertical_lead_out"}) {
+                params[key] = 0.0;
+                if (op.contains("formulas") && op.at("formulas").is_object()) {
+                    op.at("formulas").erase(key);
+                }
+            }
+        }
+    }
+}
+
 // Version 1 to 2: box, cylinder and tube stock was moved from centred by a "shift" along the WCS
 // axes (Base X, Y and Z). It is placed by a "position" per axis now: from the centre by the same
 // offsets, so it stays where it was.
@@ -1604,6 +1635,9 @@ const FormatSpec& projectFormat() {
         s.migrations[4] = [](Json& doc) {
             migrateHoleTops(doc);
         };
+        s.migrations[5] = [](Json& doc) {
+            migrateCompensatedLeads(doc);
+        };
         return s;
     }();
     return spec;
@@ -1611,12 +1645,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV5, "project.v5.schema.json"));
+        parseJson(embedded::projectSchemaV6, "project.v6.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV5, "project.v5.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV6, "project.v6.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));

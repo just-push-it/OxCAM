@@ -190,7 +190,8 @@ Toolpath compensatedInPlan(const Toolpath& path, double radius) {
         }
         const std::optional<Piece> after = next(i, m.end);
         if (!on) {
-            if (m.isArc() || m.ofArc) { // it cannot start on an arc: that runs as programmed
+            // It cannot start on an arc, and is off again after the lead-out line: as programmed.
+            if (m.isArc() || m.ofArc || !compensationStarts(programmed, m.end, m.feedClass)) {
                 if (shift.norm() > kStill) {
                     shift = Vec2::Zero();
                     lineTo(m, programmed);
@@ -203,6 +204,16 @@ Toolpath compensatedInPlan(const Toolpath& path, double radius) {
                 shift = side * radius * leftOf(dir);
                 lineTo(m, shifted(m.end));
             }
+            programmed = m.end;
+            continue;
+        }
+
+        if (m.kind == MoveKind::Linear && !m.ofArc &&
+            compensationEnds(programmed, m.end, m.feedClass)) {
+            // G40 on the lead-out line: the offset comes off along it.
+            on = false;
+            shift = Vec2::Zero();
+            lineTo(m, m.end);
             programmed = m.end;
             continue;
         }
@@ -272,6 +283,17 @@ Toolpath compensatedInPlan(const Toolpath& path, double radius) {
 }
 
 } // namespace
+
+bool compensationStarts(const Vec3& from, const Vec3& to, FeedClass feedClass) {
+    const bool level = std::abs(to.z() - from.z()) <= kStill;
+    return (to - from).head<2>().norm() > kStill && feedClass != FeedClass::LeadOut &&
+           (level || feedClass != FeedClass::LeadIn);
+}
+
+bool compensationEnds(const Vec3& from, const Vec3& to, FeedClass feedClass) {
+    return (to - from).head<2>().norm() > kStill && feedClass == FeedClass::LeadOut &&
+           std::abs(to.z() - from.z()) <= kStill;
+}
 
 Toolpath compensatedByControl(const Toolpath& path, double radius) {
     if (path.compensation == Compensation::None || path.isTurning() || path.moves.empty()) {
