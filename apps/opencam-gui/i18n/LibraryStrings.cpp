@@ -162,6 +162,8 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Tip"),
     QT_TRANSLATE_NOOP("Strategies", "Breakthrough"),
     QT_TRANSLATE_NOOP("Strategies", "Extra depth past the bottom of through holes, while the Bottom height is measured from each hole's bottom, at it or below it. Blind holes and other Bottom heights go to the Bottom height only"),
+    QT_TRANSLATE_NOOP("Strategies", "Include hole segments"),
+    QT_TRANSLATE_NOOP("Strategies", "The hole's top is the top of the highest radius on the same axis above it"),
     QT_TRANSLATE_NOOP("Strategies", "Chamfer"),
     QT_TRANSLATE_NOOP("Strategies", "Breaks the selected edges with a chamfer or engraving tool running along the outline at the chamfer's width."),
     QT_TRANSLATE_NOOP("Strategies", "Width"),

@@ -1163,9 +1163,9 @@ TEST_CASE("drilling: ordering, cycles and depths", "[strategies][drill]") {
     CHECK_THAT(cycleAt({30, 0}).peck, WithinAbs(8.0, 1e-12));
     CHECK(cycleAt({50, 0}).type == toolpath::CycleType::Drill);
     CHECK_THAT(cycleAt({30, 30}).retractZ, WithinAbs(7.0, 1e-12));
-    // The hole with a different top is reached at clearance height.
+    // From hole to hole at the retract height.
     CHECK(std::any_of(tp.moves.begin(), tp.moves.end(), [&](const toolpath::Move& m) {
-        return m.kind == MoveKind::Rapid && m.end.z() == h.heights.clearance &&
+        return m.kind == MoveKind::Rapid && m.end.z() == h.heights.retract &&
                m.end.head<2>() != Vec2(30, 30);
     }));
     checkGolden("drill_mixed", tp);

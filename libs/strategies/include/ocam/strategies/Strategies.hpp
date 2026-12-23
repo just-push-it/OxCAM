@@ -233,7 +233,17 @@ struct HoleTarget {
     double depth = 0.0;    ///< How deep the operation goes below topZ (the Bottom height).
     bool through = false;  ///< Breakthrough applies: a through hole, to its bottom.
     double diameter = 0.0; ///< Hole diameter (0 = unknown); used by boring and thread milling.
+    /// How far the round faces on the hole's axis go up above topZ (kIncludeHoleSegmentsKey) [mm]:
+    /// the cut below topZ is the same, but the tool comes to the hole from above them.
+    double segments = 0.0;
+
+    /// The hole's top with its segments: what its R plane is measured from.
+    double top() const { return topZ + segments; }
 };
+
+/// The parameter of every hole operation that counts the round faces on a hole's axis above it as
+/// part of it (HoleTarget::segments, DL-0135).
+inline constexpr const char* kIncludeHoleSegmentsKey = "include_hole_segments";
 
 enum class DepthMode { Tip, FullDiameter };
 

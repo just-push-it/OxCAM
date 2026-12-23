@@ -1278,7 +1278,8 @@ TEST_CASE("operation heights and per-operation cutting values", "[document][gene
         CHECK(defaultHeights(other).top.from == HeightRef::StockTop);
         CHECK(defaultHeights(other).bottom.from == HeightRef::PartTop);
         other.type = "drill";
-        CHECK(defaultHeights(other).feed == HeightSetting{HeightRef::HoleTop, 2.0, std::nullopt});
+        CHECK(defaultHeights(other).feed == HeightSetting{HeightRef::TopHeight, 2.0, std::nullopt});
+        CHECK(defaultHeights(other).top == HeightSetting{HeightRef::HoleTop, 0.0, std::nullopt});
         // Each hole as deep as it goes.
         for (const char* type : {"drill", "tap", "bore", "threadmill"}) {
             other.type = type;
@@ -1287,7 +1288,7 @@ TEST_CASE("operation heights and per-operation cutting values", "[document][gene
         }
         other.type = "drill";
         other.parameters = Json{{"retract_clearance", 3.0}}; // earlier versions' R plane
-        CHECK(defaultHeights(other).feed == HeightSetting{HeightRef::HoleTop, 3.0, std::nullopt});
+        CHECK(defaultHeights(other).feed == HeightSetting{HeightRef::TopHeight, 3.0, std::nullopt});
     }
 
     SECTION("the feed height applies where the tool comes down into the top") {
