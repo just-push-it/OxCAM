@@ -145,7 +145,8 @@ the line longer than the tool's radius.
 
 With a Lead line length of 0 there is no straight line to turn the compensation on or off along:
 
-- The vertical lead arcs are left out, and G40 goes with the retract.
+- The vertical lead arcs are left out, with the warning "vertical leads need a Lead line length",
+  and G40 goes with the retract.
 - The compensation comes on along the first straight move of the cut, on the wall itself.
 - Posting warns "cutter compensation must start on a straight move; add a lead-in line" when an arc,
   such as the lead arc, comes before that move. It does not when the cut starts on a straight wall

@@ -29,8 +29,8 @@ The order, with a lead line:
   line In control's offset is off, so there the arcs are checked with the tool's own centre area;
   the lines and lead arcs are checked as before.
 - **Without a lead line** (Lead line length 0, or a lead left out because it would gouge) there is no
-  straight move between a vertical arc and the cut, so the vertical arcs are left out, and G40 goes
-  with the retract as it did.
+  straight move between a vertical arc and the cut, so the vertical arcs are left out, with a
+  warning, and G40 goes with the retract as it did.
 - **Lead radius 0** with Wear or Inverse wear keeps the line, square on to the cut and off it. In
   computer has no line there, as before. What the tool's centre keeps out of is an offset by the tool's radius `r`,
   nowhere sharper than that, so a stretch `c` of the line enters it by at most `c² / 8r`. Points
@@ -47,7 +47,7 @@ The order, with a lead line:
 - **Posts.** `compensation_off` comes before the lead-out line in the NC program. The Haas, Fanuc and
   Centroid posts put a pending G40 on the next block, so they did not change. MASSO's looked for the
   code after the line, and now takes it before it.
-- **Saved projects.** Format 6 sets both vertical radii to 0 on a contour saved with one of the three
+- **Saved projects.** Format 9 sets both vertical radii to 0 on a contour saved with one of the three
   choices, so it keeps its path. A radius it held was hidden and not used. G40 moves to the lead-out
   line in saved projects too.
 

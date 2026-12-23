@@ -27,7 +27,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV6;
+extern const std::string_view projectSchemaV9;
 }
 
 namespace ocam::document {
@@ -1270,7 +1270,7 @@ void migrateHoleTops(Json& doc) {
     }
 }
 
-// Version 5 to 6: a 2D contour compensated at the control has vertical lead arcs too (DL-0142). It
+// Version 8 to 9: a 2D contour compensated at the control has vertical lead arcs too (DL-0142). It
 // had none, whatever its hidden fields held, and keeps none: its radii become 0.
 void migrateCompensatedLeads(Json& doc) {
     if (!doc.contains("setups") || !doc.at("setups").is_array()) {
@@ -1635,7 +1635,12 @@ const FormatSpec& projectFormat() {
         s.migrations[4] = [](Json& doc) {
             migrateHoleTops(doc);
         };
-        s.migrations[5] = [](Json& doc) {
+        // Versions 6 to 8 are other changes' for 0.6.0; until they are in, nothing to do.
+        for (const int version : {5, 6, 7}) {
+            s.migrations[version] = [](Json&) {
+            };
+        }
+        s.migrations[8] = [](Json& doc) {
             migrateCompensatedLeads(doc);
         };
         return s;
@@ -1645,12 +1650,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV6, "project.v6.schema.json"));
+        parseJson(embedded::projectSchemaV9, "project.v9.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV6, "project.v6.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV9, "project.v9.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));

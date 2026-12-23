@@ -1813,6 +1813,12 @@ TEST_CASE("contour: vertical leads are beyond the lead line with G41/G42 (DL-014
             const auto none = cut();
             CHECK(leadHeight(none, FeedClass::LeadIn) == 0.0);
             CHECK(leadHeight(none, FeedClass::LeadOut) == 0.0);
+            CHECK(none.warnings ==
+                  std::vector<std::string>{"vertical leads need a Lead line length"});
+            p.verticalLeadIn = 0.0;
+            p.verticalLeadOut = 0.0;
+            CHECK(cut().warnings.empty()); // none asked for
+            p.verticalLeadOut.reset();
             // 0 is none.
             p.leadLength = 5.0;
             p.verticalLeadIn = 0.0;
@@ -1916,6 +1922,7 @@ TEST_CASE("contour: a lead line without an arc is checked along all of it",
     pocket.front().holes.push_back(pin);
     const auto blocked = contour(pocket, 0.0, -4.0, p, h.context());
     CHECK(wallLines(blocked) == 0);
-    REQUIRE_FALSE(blocked.warnings.empty());
-    CHECK(blocked.warnings.front() == "lead-in/out removed where it would gouge the part");
+    CHECK(blocked.warnings ==
+          std::vector<std::string>{"lead-in/out removed where it would gouge the part",
+                                   "vertical lead-in/out removed where it would gouge the part"});
 }

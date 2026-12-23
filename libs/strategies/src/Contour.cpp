@@ -333,6 +333,15 @@ void compensate(toolpath::Toolpath& tp, CompensationMode mode, bool toolOnLeft) 
     tp.wearOnly = mode != CompensationMode::Control;
 }
 
+/// Says so when the vertical arcs asked for are left out for want of a lead line (DL-0142).
+void warnVerticalNeedsLine(toolpath::Toolpath& tp, const ContourParams& p, double diameter) {
+    const double unset = kVerticalLeadShare * diameter;
+    if (p.compensation != CompensationMode::Computer && p.leadLength <= 0.0 &&
+        std::max(p.verticalLeadIn.value_or(unset), p.verticalLeadOut.value_or(unset)) > 1e-6) {
+        tp.warnings.push_back("vertical leads need a Lead line length");
+    }
+}
+
 /// The lead sizes a pass's runs are fitted from [mm].
 struct RunLeads {
     double radius = 0.0;    ///< Wanted horizontal arc.
@@ -430,6 +439,7 @@ LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const
     in.vertical = fitVertical(clear, true);
     out.vertical = fitVertical(clear, false);
     lost.vertical =
+        (!arcs && lost.lead && std::max(want.verticalIn, want.verticalOut) > 1e-6) ||
         (wantedIn > 1e-6 && in.vertical <= 0.0 && (!gouge || fitVertical(gouge, true) <= 0.0)) ||
         (wantedOut > 1e-6 && out.vertical <= 0.0 && (!gouge || fitVertical(gouge, false) <= 0.0));
     enterByLead(b, atIn, in, retract, approach(in.vertical), feeds, tol);
@@ -672,6 +682,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
         tp.warnings.push_back("the tool does not fit along this contour");
         return tp;
     }
+    warnVerticalNeedsLine(tp, p, d);
 
     toolpath::PathBuilder b(tp);
     const double retract = std::max(ctx.heights.retract, topZ + ctx.heights.feedClearance);
@@ -805,8 +816,9 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
             };
             in.vertical = fitVertical(in, wantedIn, true);
             out.vertical = fitVertical(out, wantedOut, false);
-            if (((wantedIn > 1e-6 && in.vertical <= 0.0) ||
-                 (wantedOut > 1e-6 && out.vertical <= 0.0)) &&
+            // Lost with the line too, where that would gouge.
+            if (((verticalIn > 1e-6 && in.vertical <= 0.0) ||
+                 (verticalOut > 1e-6 && out.vertical <= 0.0)) &&
                 !warnedVertical) {
                 tp.warnings.push_back("vertical lead-in/out removed where it would gouge the part");
                 warnedVertical = true;
@@ -890,6 +902,7 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
         tp.warnings.push_back("the tool does not fit along this contour");
         return tp;
     }
+    warnVerticalNeedsLine(tp, p, d);
 
     toolpath::PathBuilder b(tp);
     const double retract = std::max(ctx.heights.retract, topZ + ctx.heights.feedClearance);

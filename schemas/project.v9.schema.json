@@ -1,13 +1,13 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://oxcam.invalid/schemas/project.v6.schema.json",
+  "$id": "https://oxcam.invalid/schemas/project.v9.schema.json",
   "title": "OxCAM project (project.json inside a .ocam archive), version 3",
   "description": "All lengths in millimetres, in the project frame. 'tools' is an embedded oxcam.toollib document, each of 'machines' an oxcam.machine document and each of 'workholdings' an oxcam.workholding document (its bodies' STEP files are embedded like the models), validated by their own schemas. Each of 'posts' is a JavaScript post processor the setups use (a copy of a user's post file); a setup's 'post' chooses a built-in post or one of them by id, and 'post_options' holds the values of its options for the program and per operation (DL-0039).",
   "type": "object",
   "required": ["format", "version", "units", "id", "name", "models", "tools", "setups"],
   "properties": {
     "format": { "const": "oxcam.project" },
-    "version": { "const": 6 },
+    "version": { "const": 9 },
     "units": { "const": "mm" },
     "id": { "$ref": "#/definitions/uuid" },
     "name": { "type": "string" },

@@ -759,7 +759,7 @@ TEST_CASE("invalid project documents are rejected", "[document][io]") {
 
     Json future = good;
     future["version"] = kProjectVersion + 1;
-    CHECK(future.at("version") == 7);
+    CHECK(future.at("version") == 10);
     CHECK(codeOf(future) == ErrorCode::Unsupported);
 
     // A build that reads up to version 3 (0.4.0) refuses a file of this one as newer, before
@@ -1724,7 +1724,7 @@ TEST_CASE("version 3 projects open unchanged", "[document][io][legacy][formula]"
     // library's: version 7, whose presets have a link feed, 0 for one saved without (#331).
     Json saved = toJson(p);
     CHECK(saved.at("version") == kProjectVersion);
-    CHECK(kProjectVersion == 6);
+    CHECK(kProjectVersion == 9);
     saved["version"] = 3;
     Json& tools = saved.at("tools");
     CHECK(tools.at("version") == 7);
