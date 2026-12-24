@@ -1061,18 +1061,57 @@ void WorkholdingLibraryDialogProbe::newFromParts(const std::string& name,
                                                  std::vector<document::SolidPart> parts) {
     WorkholdingLibraryDialog::Item item;
     item.package.workholding.name = name;
-    d_.items_.push_back(std::move(item));
-    {
-        const QSignalBlocker block(d_.list_);
-        d_.list_->addItem(QString::fromStdString(name));
-    }
-    d_.dirty_ = false;
-    const int last = static_cast<int>(d_.items_.size()) - 1;
-    d_.list_->setCurrentRow(last);
-    if (d_.currentRow_ != last) {
-        d_.onCurrentRowChanged(last);
-    }
+    d_.newFromPackage(std::move(item.package));
     d_.addParts(std::move(parts));
+}
+
+namespace {
+
+QString listRowText(const QTreeWidgetItem* item) {
+    const QTreeWidgetItem* parent = item->parent();
+    return parent ? listRowText(parent) + QStringLiteral(" > ") + item->text(0) : item->text(0);
+}
+
+} // namespace
+
+QStringList WorkholdingLibraryDialogProbe::listRows() const {
+    QStringList rows;
+    for (QTreeWidgetItemIterator it(d_.list_); *it; ++it) {
+        rows << listRowText(*it);
+    }
+    return rows;
+}
+
+QString WorkholdingLibraryDialogProbe::selectedRow() const {
+    const QList<QTreeWidgetItem*> selected = d_.list_->selectedItems();
+    return selected.size() == 1 && selected.front() == d_.list_->currentItem()
+               ? listRowText(selected.front())
+               : QString();
+}
+
+bool WorkholdingLibraryDialogProbe::clickRow(const QString& row) {
+    for (QTreeWidgetItemIterator it(d_.list_); *it; ++it) {
+        if (listRowText(*it) != row) {
+            continue;
+        }
+        d_.list_->scrollToItem(*it);
+        QWidget* viewport = d_.list_->viewport();
+        const QPointF at = QRectF(d_.list_->visualItemRect(*it)).center();
+        const QPointF global = viewport->mapToGlobal(at);
+        QMouseEvent press(QEvent::MouseButtonPress, at, global, Qt::LeftButton, Qt::LeftButton,
+                          Qt::NoModifier);
+        QApplication::sendEvent(viewport, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, at, global, Qt::LeftButton, Qt::NoButton,
+                            Qt::NoModifier);
+        QApplication::sendEvent(viewport, &release);
+        return true;
+    }
+    return false;
+}
+
+void WorkholdingLibraryDialogProbe::rename(const QString& name) {
+    d_.name_->setText(name);
+    emit d_.name_->textEdited(name);
 }
 
 void WorkholdingLibraryDialogProbe::setTrialStock(const std::optional<Vec3>& size) {
