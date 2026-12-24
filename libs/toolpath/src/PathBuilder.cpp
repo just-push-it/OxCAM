@@ -43,6 +43,12 @@ void PathBuilder::feed(const Vec3& target, FeedClass feedClass, double feedRate)
     push(m);
 }
 
+void PathBuilder::keepCompensation() {
+    if (!path_.moves.empty()) {
+        path_.moves.back().ofArc = true;
+    }
+}
+
 void PathBuilder::thread(const Vec3& target, double pitch, double feedRate) {
     Move m;
     m.kind = MoveKind::Linear;

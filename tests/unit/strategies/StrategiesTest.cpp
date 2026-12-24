@@ -5,10 +5,13 @@
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/geom2d/PathOps.hpp>
+#include <ocam/toolpath/Compensation.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
 #include <algorithm>
 #include <cmath>
@@ -1511,9 +1514,8 @@ TEST_CASE("contour: vertical leads", "[strategies][contour][leads]") {
             CHECK_THAT(run.to().z() - run.from().z(), WithinAbs(0.0, 1e-9));
         }
     }
-    SECTION("none with compensation in control: it starts on a straight move in the plane") {
+    SECTION("none with compensation in control and no lead line to start it on") {
         p.compensation = CompensationMode::Control;
-        p.leadLength = 5.0;
         const auto inControl = contour(part, 0.0, -10.0, p, h.context());
         for (const LeadRun& run : leadRuns(inControl)) {
             CHECK_THAT(run.to().z() - run.from().z(), WithinAbs(0.0, 1e-9));
@@ -1561,7 +1563,9 @@ TEST_CASE("contour: a vertical lead that does not fit is shrunk, else removed wi
     SECTION("2 from the corner: halved until it fits") {
         p.start = Vec2(7.0, 5.0);
         const auto tp = contour(pocket, 0.0, -5.0, p, h.context());
-        CHECK(tp.warnings.empty());
+        CHECK(tp.warnings ==
+              std::vector<std::string>{
+                  "vertical lead-in/out made smaller where it would gouge the part"});
         const double in = rise(tp, FeedClass::LeadIn);
         CHECK(in > 0.0);
         CHECK(in <= 2.0 + 1e-9);
@@ -1617,11 +1621,11 @@ TEST_CASE("lead parameters: lengths from the tool, 0 turns a lead off",
         INFO(id);
         CHECK(findStrategy(id)->find("vertical_lead_in") == nullptr);
     }
-    // In control, the vertical leads do not show: none are made.
+    // They show with every Compensation choice (DL-0142).
     const StrategyInfo& contour2d = *findStrategy("contour2d");
     const ParamDef& vin = *contour2d.find("vertical_lead_in");
     CHECK(contour2d.applies(vin, Json::object()));
-    CHECK_FALSE(contour2d.applies(vin, Json{{"compensation", "control"}}));
+    CHECK(contour2d.applies(vin, Json{{"compensation", "control"}}));
 
     // Unset, they stay unset (the strategies size them from their tool); set, as set.
     tooling::CuttingPreset preset;
@@ -1736,11 +1740,6 @@ TEST_CASE("contour: wear compensation is the path in the computer with G41/G42 o
         ContourParams q = p;
         q.compensation = mode;
         q.side = which == 0 ? ContourSide::Outside : ContourSide::Inside;
-        if (mode == CompensationMode::Computer) {
-            // The control starts and ends compensation on a straight move in the plane.
-            q.verticalLeadIn = 0.0;
-            q.verticalLeadOut = 0.0;
-        }
         return which < 2 ? contour(shape, 0.0, -4.0, q, h.context())
                          : openContour(which == 2 ? onLeft : onRight, 0.0, -4.0, q, h.context());
     };
@@ -1771,7 +1770,475 @@ TEST_CASE("contour: wear compensation is the path in the computer with G41/G42 o
     }
     const StrategyInfo& info = *findStrategy("contour2d");
     for (const char* mode : {"wear", "inverse_wear"}) {
-        CHECK_FALSE(info.applies(*info.find("vertical_lead_in"), Json{{"compensation", mode}}));
-        CHECK_FALSE(info.applies(*info.find("vertical_lead_out"), Json{{"compensation", mode}}));
+        CHECK(info.applies(*info.find("vertical_lead_in"), Json{{"compensation", mode}}));
+        CHECK(info.applies(*info.find("vertical_lead_out"), Json{{"compensation", mode}}));
     }
+}
+
+namespace {
+
+/// The straight, level lead moves of a toolpath: where each starts and ends.
+std::vector<std::pair<Vec3, Vec3>> leadLines(const toolpath::Toolpath& tp) {
+    std::vector<std::pair<Vec3, Vec3>> lines;
+    Vec3 at = tp.start;
+    for (const auto& m : tp.moves) {
+        if (m.kind == MoveKind::Linear &&
+            (m.feedClass == FeedClass::LeadIn || m.feedClass == FeedClass::LeadOut) &&
+            std::abs(m.end.z() - at.z()) < 1e-9) {
+            lines.emplace_back(at, m.end);
+        }
+        at = m.end;
+    }
+    return lines;
+}
+
+/// How far a toolpath's lead moves of a class rise or fall in all.
+double leadHeight(const toolpath::Toolpath& tp, FeedClass fc) {
+    double height = 0.0;
+    Vec3 at = tp.start;
+    for (const auto& m : tp.moves) {
+        height += m.feedClass == fc ? std::abs(m.end.z() - at.z()) : 0.0;
+        at = m.end;
+    }
+    return height;
+}
+
+} // namespace
+
+TEST_CASE("contour: vertical leads are beyond the lead line with G41/G42 (DL-0142)",
+          "[strategies][contour][compensation][leads]") {
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const geom2d::Regions shape{rect(0, 0, 60, 45)};
+    const OpenContour line{geom2d::Polyline::fromPoints({{0, 0}, {40, 0}}, false), true, false};
+    ContourParams p;
+    for (const CompensationMode mode :
+         {CompensationMode::Wear, CompensationMode::InverseWear, CompensationMode::Control}) {
+        p.compensation = mode;
+        for (const bool open : {false, true}) {
+            INFO(static_cast<int>(mode) << (open ? " open" : " closed"));
+            const auto cut = [&] {
+                return open ? openContour(line, 0.0, -4.0, p, h.context())
+                            : contour(shape, 0.0, -4.0, p, h.context());
+            };
+            // By default half the tool's diameter, as in the computer.
+            p.leadLength = 5.0;
+            const auto tp = cut();
+            CHECK(tp.warnings.empty());
+            CHECK_THAT(leadHeight(tp, FeedClass::LeadIn), WithinAbs(3.0, 1e-9));
+            CHECK_THAT(leadHeight(tp, FeedClass::LeadOut), WithinAbs(3.0, 1e-9));
+            const auto lines = leadLines(tp);
+            REQUIRE(lines.size() == 2);
+            for (const auto& [from, to] : lines) {
+                CHECK_THAT((to - from).norm(), WithinAbs(5.0, 1e-9));
+                CHECK_THAT(from.z(), WithinAbs(-4.0, 1e-9));
+            }
+            // Without a line there is nowhere to turn it on and off between them and the cut.
+            p.leadLength = 0.0;
+            const auto none = cut();
+            CHECK(leadHeight(none, FeedClass::LeadIn) == 0.0);
+            CHECK(leadHeight(none, FeedClass::LeadOut) == 0.0);
+            CHECK(none.warnings ==
+                  std::vector<std::string>{"vertical leads need a Lead line length"});
+            p.verticalLeadIn = 0.0;
+            p.verticalLeadOut = 0.0;
+            CHECK(cut().warnings.empty()); // none asked for
+            p.verticalLeadOut.reset();
+            // 0 is none.
+            p.leadLength = 5.0;
+            p.verticalLeadIn = 0.0;
+            CHECK(leadHeight(cut(), FeedClass::LeadIn) == 0.0);
+            CHECK_THAT(leadHeight(cut(), FeedClass::LeadOut), WithinAbs(3.0, 1e-9));
+            p.verticalLeadIn.reset();
+        }
+    }
+}
+
+TEST_CASE("contour: vertical leads in control keep the tool itself off the walls",
+          "[strategies][contour][compensation][leads]") {
+    // A slot 24 wide: the lead arc (3.3) and the line (8) reach 11.3 across it, and the tool's
+    // centre has to stay 3 from the far wall: room for 9.7 beyond, not for 12.
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const geom2d::Regions slot{rect(0, 0, 80, 24)};
+    ContourParams p;
+    p.side = ContourSide::Inside;
+    p.compensation = CompensationMode::Control;
+    p.start = Vec2(40.0, 0.0);
+    p.leadLength = 8.0;
+    p.verticalLeadIn = 12.0;
+    p.verticalLeadOut = 9.0;
+    const auto tp = contour(slot, 0.0, -14.0, p, h.context());
+    CHECK(tp.warnings == std::vector<std::string>{
+                             "vertical lead-in/out made smaller where it would gouge the part"});
+    CHECK_THAT(leadHeight(tp, FeedClass::LeadIn), WithinAbs(6.0, 1e-9)); // halved
+    CHECK_THAT(leadHeight(tp, FeedClass::LeadOut), WithinAbs(9.0, 1e-9));
+}
+
+TEST_CASE("contour: G40 stays on the retract where the lead-out line would gouge (DL-0142)",
+          "[strategies][contour][compensation][leads]") {
+    // A pocket with a 2 mm rib beside the end of the lead-out line: a radius to the side the tool
+    // passes it, and at the programmed end of the line it does not.
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    ContourParams p;
+    p.side = ContourSide::Inside;
+    p.compensation = CompensationMode::Control;
+    p.start = Vec2(40.0, 0.0);
+    p.leadLength = 6.0;
+    const std::string warning = "compensation goes off on the retract, with no vertical lead-out, "
+                                "where the lead-out line would gouge the part";
+    const auto leadOutLine = [](const toolpath::Toolpath& tp) {
+        for (const auto& m : tp.moves) {
+            if (m.kind == MoveKind::Linear && m.feedClass == FeedClass::LeadOut) {
+                return m;
+            }
+        }
+        FAIL("no lead-out line");
+        return tp.moves.front();
+    };
+    for (const CutDirection direction : {CutDirection::Climb, CutDirection::Conventional}) {
+        p.direction = direction;
+        const double way = direction == CutDirection::Climb ? 1.0 : -1.0;
+        const auto pocket = [&](double beside) {
+            const double x = 40.0 + way * (3.3 + beside);
+            return geom2d::Regions{{geom2d::Polyline::fromPoints({{0, 0},
+                                                                  {80, 0},
+                                                                  {80, 60},
+                                                                  {x + 1.0, 60},
+                                                                  {x + 1.0, 8.3},
+                                                                  {x - 1.0, 8.3},
+                                                                  {x - 1.0, 60},
+                                                                  {0, 60}},
+                                                                 true),
+                                    {}}};
+        };
+        INFO(way);
+        const auto near = contour(pocket(3.0), 0.0, -4.0, p, h.context());
+        CHECK(near.warnings == std::vector<std::string>{warning});
+        CHECK(leadOutLine(near).ofArc);
+        CHECK(leadHeight(near, FeedClass::LeadOut) == 0.0);
+        CHECK_THAT(leadHeight(near, FeedClass::LeadIn), WithinAbs(3.0, 1e-9));
+        CHECK(toolpath::toolpathFromJson(toolpath::toJson(near, 0.0)) == near);
+        // The simulated tool keeps its radius off the walls all the way out.
+        const auto cut = toolpath::compensatedByControl(near, 3.0);
+        const geom2d::Polyline wall = pocket(3.0).front().outer;
+        Vec3 at = cut.start;
+        for (const auto& m : cut.moves) {
+            if (m.feedClass == FeedClass::LeadOut && m.kind == MoveKind::Linear) {
+                for (double u = 0.0; u <= 1.0; u += 0.05) {
+                    const Vec3 q = at + u * (m.end - at);
+                    CHECK(geom2d::closestPoint(wall, q.head<2>()).distance > 3.0 - 5e-3);
+                }
+            }
+            at = m.end;
+        }
+        // Clear of it, the compensation goes off along the line.
+        const auto clear = contour(pocket(6.0), 0.0, -4.0, p, h.context());
+        CHECK(clear.warnings.empty());
+        CHECK_FALSE(leadOutLine(clear).ofArc);
+        CHECK_THAT(leadHeight(clear, FeedClass::LeadOut), WithinAbs(3.0, 1e-9));
+        // The wear choices run the tool's centre: nothing comes off.
+        ContourParams wear = p;
+        wear.compensation = CompensationMode::Wear;
+        for (const auto& m : contour(pocket(3.0), 0.0, -4.0, wear, h.context()).moves) {
+            CHECK_FALSE(m.ofArc);
+        }
+    }
+    // Towards the far wall of a slot, as well.
+    const geom2d::Regions slot{rect(0, 0, 80, 12)};
+    const auto narrow = contour(slot, 0.0, -4.0, p, h.context());
+    CHECK(std::count(narrow.warnings.begin(), narrow.warnings.end(), warning) == 1);
+    // And the end of an open contour that comes back beside it: a U whose legs are 11 apart.
+    p.direction = CutDirection::Climb;
+    const OpenContour u{geom2d::Polyline::fromPoints({{0, 11}, {60, 11}, {60, 0}, {-20, 0}}, false),
+                        false, false};
+    const auto back = openContour(u, 0.0, -4.0, p, h.context());
+    CHECK(std::count(back.warnings.begin(), back.warnings.end(), warning) == 1);
+}
+
+/// `wall` with a round pin standing in it: a region's hole runs clockwise.
+geom2d::Regions withPinIn(const geom2d::Polyline& wall, const Vec2& at, double radius) {
+    geom2d::Polyline pin = geom2d::Polyline::circle(at, radius);
+    pin.reverse();
+    return {{wall, {pin}}};
+}
+
+TEST_CASE("contour: G40 stays on the retract where only the way between would gouge (DL-0142)",
+          "[strategies][contour][compensation][leads]") {
+    // A thin pin the tool misses at both ends of the lead-out line, and hits on the way as the
+    // offset comes off: whole loops, and loops cut in stretches around a keep-out.
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const geom2d::Polyline wall = rect(0, 0, 80, 24).outer;
+    ContourParams p;
+    p.side = ContourSide::Inside;
+    p.compensation = CompensationMode::Control;
+    p.start = Vec2(40.0, 0.0);
+    p.leadRadius = 3.3;
+    p.leadLength = 6.0;
+    for (const bool stretches : {false, true}) {
+        INFO(stretches);
+        if (stretches) {
+            p.keepOut = {{[](double) {
+                return geom2d::Regions{rect(69, -1, 71, 1)};
+            }}};
+        }
+        // The lead-out line that ends at `end`, or the first one.
+        const auto lineOut = [&](const geom2d::Regions& shape, std::optional<Vec2> end) {
+            const auto tp = contour(shape, 0.0, -4.0, p, h.context());
+            for (const auto& m : tp.moves) {
+                if (m.kind == MoveKind::Linear && m.feedClass == FeedClass::LeadOut &&
+                    (!end || (m.end.head<2>() - *end).norm() < 0.01)) {
+                    return m;
+                }
+            }
+            FAIL("no lead-out line");
+            return tp.moves.front();
+        };
+        const auto open = lineOut({{wall, {}}}, std::nullopt);
+        CHECK_FALSE(open.ofArc);
+        const Vec2 end = open.end.head<2>();
+        CHECK_THAT(end.y(), WithinAbs(9.3, 1e-6));
+        const auto withPin = [&](const Vec2& at) {
+            return withPinIn(wall, at, 0.2);
+        };
+        CHECK(lineOut(withPin(end + Vec2(1.3, -3.0)), end).ofArc);
+        CHECK_FALSE(lineOut(withPin(end + Vec2(5.0, -3.0)), end).ofArc);
+    }
+}
+
+TEST_CASE("contour: a large vertical lead does not pass over a thin pin (DL-0142)",
+          "[strategies][contour][compensation][leads]") {
+    // Whole loops, and loops cut in stretches around a keep-out. Beyond the lead line the
+    // programmed point is the tool's centre, whatever the compensation.
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const geom2d::Polyline wall = rect(0, 0, 300, 300).outer;
+    ContourParams p;
+    p.side = ContourSide::Inside;
+    p.start = Vec2(150.0, 0.0);
+    p.leadLength = 6.0;
+    p.verticalLeadIn = 60.0;
+    p.verticalLeadOut = 60.0;
+    // The plan of each move of the vertical leads: seen from above, they are straight.
+    const auto verticals = [&](const geom2d::Regions& shape) {
+        std::vector<std::pair<Vec2, Vec2>> out;
+        const auto tp = contour(shape, 0.0, -70.0, p, h.context());
+        Vec3 at = tp.start;
+        for (const auto& m : tp.moves) {
+            if ((m.feedClass == FeedClass::LeadIn || m.feedClass == FeedClass::LeadOut) &&
+                std::abs(m.end.z() - at.z()) > 1e-9) {
+                out.emplace_back(at.head<2>(), m.end.head<2>());
+            }
+            at = m.end;
+        }
+        return out;
+    };
+    for (const auto mode :
+         {CompensationMode::Control, CompensationMode::Wear, CompensationMode::InverseWear}) {
+        p.compensation = mode;
+        for (const bool stretches : {false, true}) {
+            INFO(static_cast<int>(mode) << " " << stretches);
+            p.keepOut = {};
+            if (stretches) {
+                p.keepOut = {{[](double) {
+                    return geom2d::Regions{rect(200, -1, 204, 1)};
+                }}};
+            }
+            const auto open = verticals({{wall, {}}});
+            REQUIRE_FALSE(open.empty());
+            // Where the lead-in's arc meets its lead line: its end nearest the wall.
+            const Vec2 in =
+                std::min_element(open.begin(), open.end(), [](const auto& a, const auto& b) {
+                    return a.second.y() < b.second.y();
+                })->second;
+            double nearest = 1e9;
+            for (double y = 8.0; y < 50.0; y += 0.5) {
+                const Vec2 pin = in + Vec2(1.5, y);
+                for (const auto& [a, b] : verticals(withPinIn(wall, pin, 0.2))) {
+                    for (int k = 0; k <= 200; ++k) {
+                        nearest = std::min(nearest, (a + (b - a) * (k / 200.0) - pin).norm());
+                    }
+                }
+            }
+            CHECK(nearest > 3.2 - 0.05);
+        }
+    }
+}
+
+TEST_CASE("contour: a lead made smaller where it would gouge the part warns, once (DL-0142)",
+          "[strategies][contour][compensation][leads]") {
+    // Whole loops, and loops cut in stretches around a keep-out, in a pocket 60 wide: a lead that
+    // reaches past the far wall is halved. Three levels, so that each warning could come thrice.
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const geom2d::Regions pocket{rect(0, 0, 200, 60)};
+    const std::string lead = "lead-in/out made smaller where it would gouge the part";
+    const std::string vertical = "vertical lead-in/out made smaller where it would gouge the part";
+    using Warnings = std::vector<std::string>;
+    ContourParams p;
+    p.side = ContourSide::Inside;
+    p.start = Vec2(100.0, 0.0);
+    p.leadLength = 6.0;
+    p.stepDown = 4.0;
+    for (const auto mode : {CompensationMode::Computer, CompensationMode::Control,
+                            CompensationMode::Wear, CompensationMode::InverseWear}) {
+        p.compensation = mode;
+        for (const bool stretches : {false, true}) {
+            INFO(static_cast<int>(mode) << " " << stretches);
+            p.keepOut = {};
+            if (stretches) {
+                p.keepOut = {{[](double) {
+                    return geom2d::Regions{rect(150, -1, 154, 1)};
+                }}};
+            }
+            const auto warnings = [&](double radius, double rise) {
+                ContourParams q = p;
+                q.leadRadius = radius;
+                q.verticalLeadIn = rise;
+                q.verticalLeadOut = rise;
+                return contour(pocket, 0.0, -12.0, q, h.context()).warnings;
+            };
+            CHECK(warnings(4.0, 3.0).empty());
+            CHECK(warnings(4.0, 60.0) == Warnings{vertical});
+            CHECK(warnings(60.0, 3.0) == Warnings{lead});
+            CHECK(warnings(60.0, 60.0) == Warnings{lead, vertical});
+        }
+    }
+    // A chamfer's leads are made smaller too, and it says nothing.
+    p = {};
+    p.side = ContourSide::Inside;
+    p.start = Vec2(100.0, 0.0);
+    p.leadRadius = 60.0;
+    p.warnSmallerLeads = false;
+    CHECK(contour(pocket, 0.0, -4.0, p, h.context()).warnings.empty());
+    // An open contour's, whose large lead-in would cross its own other leg.
+    const OpenContour u{
+        geom2d::Polyline::fromPoints({{20, 0}, {40, 0}, {40, 30}, {-40, 30}}, false), true, false};
+    p = {};
+    p.leadRadius = 4.0;
+    CHECK(openContour(u, 0.0, -4.0, p, h.context()).warnings.empty());
+    p.leadRadius = 28.0;
+    CHECK(openContour(u, 0.0, -4.0, p, h.context()).warnings == Warnings{lead});
+}
+
+TEST_CASE("contour: In control's Lead radius is the one that is used (DL-0142)",
+          "[strategies][contour][compensation][leads][params]") {
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const geom2d::Regions shape{rect(0, 0, 60, 45)};
+    const OpenContour line{geom2d::Polyline::fromPoints({{0, 0}, {40, 0}}, false), true, false};
+    const auto radiusOf = [](const toolpath::Toolpath& tp) {
+        Vec3 at = tp.start;
+        for (const auto& m : tp.moves) {
+            if (m.isArc() && m.feedClass == FeedClass::LeadIn) {
+                return (at - m.center).head<2>().norm();
+            }
+            at = m.end;
+        }
+        return 0.0;
+    };
+    const ParamDef* def = findStrategy("contour2d")->find("lead_radius");
+    CHECK_THAT(def->valueFromTool(h.tool, Json{{"compensation", "control"}}),
+               WithinAbs(3.3, 1e-12));
+    for (const char* mode : {"computer", "wear", "inverse_wear"}) {
+        CHECK_THAT(def->valueFromTool(h.tool, Json{{"compensation", mode}}), WithinAbs(3.0, 1e-12));
+    }
+    CHECK_THAT(def->valueFromTool(h.tool, Json::object()), WithinAbs(3.0, 1e-12));
+    ContourParams p;
+    p.compensation = CompensationMode::Control;
+    p.leadLength = 6.0;
+    for (const bool open : {false, true}) {
+        const auto cut = [&](std::optional<double> radius) {
+            ContourParams q = p;
+            q.leadRadius = radius;
+            return open ? openContour(line, 0.0, -4.0, q, h.context())
+                        : contour(shape, 0.0, -4.0, q, h.context());
+        };
+        CHECK_THAT(radiusOf(cut(std::nullopt)), WithinAbs(3.3, 1e-9));
+        CHECK_THAT(radiusOf(cut(5.0)), WithinAbs(5.0, 1e-9));
+        CHECK_THAT(radiusOf(cut(3.1)), WithinAbs(3.1, 1e-9));
+        for (const double small : {0.0, 2.0, 3.0}) {
+            CHECK_THROWS_WITH(cut(small),
+                              fmt::format("the Lead radius is {:g} mm: with In control it must be "
+                                          "larger than the tool's radius, 3 mm",
+                                          small));
+        }
+        p.compensation = CompensationMode::Wear;
+        CHECK_THAT(radiusOf(cut(2.0)), WithinAbs(2.0, 1e-9));
+        p.compensation = CompensationMode::Control;
+    }
+}
+
+TEST_CASE("contour: with Lead radius 0 the wear choices keep the lead line (DL-0142)",
+          "[strategies][contour][compensation][leads]") {
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const geom2d::Regions shape{rect(0, 0, 60, 45)};
+    const OpenContour onLeft{geom2d::Polyline::fromPoints({{0, 0}, {40, 0}, {40, 30}}, false), true,
+                             false};
+    OpenContour onRight = onLeft;
+    onRight.left = false;
+    ContourParams p;
+    p.leadRadius = 0.0;
+    p.leadLength = 4.0;
+    p.verticalLeadIn = 0.0;
+    p.verticalLeadOut = 0.0;
+    const auto cut = [&](int which, CompensationMode mode) {
+        ContourParams q = p;
+        q.compensation = mode;
+        q.side = which == 0 ? ContourSide::Outside : ContourSide::Inside;
+        return which < 2 ? contour(shape, 0.0, -4.0, q, h.context())
+                         : openContour(which == 2 ? onLeft : onRight, 0.0, -4.0, q, h.context());
+    };
+    for (const CutDirection direction : {CutDirection::Climb, CutDirection::Conventional}) {
+        p.direction = direction;
+        for (int which = 0; which < 4; ++which) {
+            INFO(static_cast<int>(direction) << " " << which);
+            const auto computer = cut(which, CompensationMode::Computer);
+            const auto wear = cut(which, CompensationMode::Wear);
+            CHECK(cut(which, CompensationMode::InverseWear).moves == wear.moves);
+            CHECK(wear.warnings.empty());
+            // In computer has no lead at all, and the cut is the same.
+            CHECK(leadLines(computer).empty());
+            CHECK(endsOf(wear, FeedClass::Cut) == endsOf(computer, FeedClass::Cut));
+            const auto lines = leadLines(wear);
+            REQUIRE(lines.size() == 2);
+            const Vec3 start = lines[0].second;
+            const Vec3 end = lines[1].first;
+            const auto ends = endsOf(wear, FeedClass::Cut);
+            CHECK((end - ends.back()).norm() < 1e-9);
+            for (const auto& [from, to] : lines) {
+                CHECK_THAT((to - from).norm(), WithinAbs(4.0, 1e-9));
+            }
+            // Square on to the wall.
+            CHECK(std::abs((lines[0].second - lines[0].first).dot(ends.front() - start)) < 1e-6);
+        }
+    }
+}
+
+TEST_CASE("contour: a lead line without an arc is checked along all of it",
+          "[strategies][contour][compensation][leads]") {
+    // A pocket with a 1 mm pin in the way of a 40 mm line from its wall. The tool's centre keeps 3
+    // mm from the pin, from y 24.5 to 31.5 at x 50: between the line's ends and quarters (3, 13,
+    // 23, 33 and 43), which are all clear.
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    geom2d::Regions pocket{rect(0, 0, 100, 100)};
+    ContourParams p;
+    p.side = ContourSide::Inside;
+    p.compensation = CompensationMode::Wear;
+    p.leadRadius = 0.0;
+    p.leadLength = 40.0;
+    p.start = Vec2(50.0, 3.0);
+    const auto wallLines = [&](const toolpath::Toolpath& tp) {
+        int n = 0;
+        for (const auto& [from, to] : leadLines(tp)) {
+            n += std::abs(from.x() - 50.0) < 1e-6 && std::abs(to.x() - 50.0) < 1e-6 ? 1 : 0;
+        }
+        return n;
+    };
+    const auto clear = contour(pocket, 0.0, -4.0, p, h.context());
+    CHECK(clear.warnings.empty());
+    CHECK(wallLines(clear) == 2);
+    geom2d::Polyline pin = geom2d::Polyline::rectangle({49.5, 27.5}, {50.5, 28.5});
+    pin.reverse();
+    pocket.front().holes.push_back(pin);
+    const auto blocked = contour(pocket, 0.0, -4.0, p, h.context());
+    CHECK(wallLines(blocked) == 0);
+    CHECK(blocked.warnings ==
+          std::vector<std::string>{"lead-in/out removed where it would gouge the part",
+                                   "vertical lead-in/out removed where it would gouge the part"});
 }

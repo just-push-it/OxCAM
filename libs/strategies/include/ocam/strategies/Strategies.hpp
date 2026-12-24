@@ -76,7 +76,10 @@ inline constexpr double kMinHelixRadiusShare = 0.3; ///< 3D roughing's smallest 
 /// 3D roughing's largest smallest path radius, of r (#332): above it a trace cannot spiral out of
 /// the helix into a closed area.
 inline constexpr double kMaxPathRadiusShare = 0.5;
-inline constexpr double kContourLeadShare = 0.5;  ///< Contour lead arc radius, of D.
+inline constexpr double kContourLeadShare = 0.5; ///< Contour lead arc radius, of D.
+/// In control: the default contour lead arc radius, of D. The tool follows its inside, so it has to
+/// be larger than the tool's radius.
+inline constexpr double kControlLeadShare = 0.55;
 inline constexpr double kChamferLeadShare = 0.25; ///< Chamfer lead arc radius, of D.
 inline constexpr double kThreadLeadShare = 0.5;   ///< External thread milling lead arc, of D.
 inline constexpr double kPeckShare = 1.0;         ///< Peck depth, of D.
@@ -142,7 +145,8 @@ struct ContourParams {
     bool springPass = false;
     /// Start each loop at its point nearest to this (WCS XY) instead of the automatic one.
     std::optional<Vec2> start;
-    /// Lead-in/out arc radius [mm], 0 = straight on; unset: kContourLeadShare D.
+    /// Lead-in/out arc radius [mm], 0 = straight on; unset: kContourLeadShare D. In control:
+    /// kControlLeadShare D; one no larger than the tool's radius is refused.
     std::optional<double> leadRadius;
     double leadLength = 0.0; ///< Straight approach before the lead arc [mm].
     /// Vertical arcs before the lead-in, down on to it from above, and after the lead-out, up
@@ -157,6 +161,8 @@ struct ContourParams {
     /// the stretches around it, each entered and left by its own leads, the links at the retract
     /// height (#232); its holding tabs are not kept there. Chamfers set it, 2D contours do not.
     std::vector<KeepOut> keepOut;
+    /// Warn of leads made smaller where the size set would gouge the part. Chamfers do not.
+    bool warnSmallerLeads = true;
 };
 
 /// Profiles the boundary of `shape` (outside: around it; inside: within it, including islands).

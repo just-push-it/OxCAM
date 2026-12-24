@@ -349,7 +349,7 @@ std::optional<double> parameterValue(const Context& c, const Operation& op,
         stored = def.kind == strategies::ParamKind::Angle ? radToDeg(*fromPreset) : *fromPreset;
     } else if (def.toolDefault && c.tool) {
         try {
-            stored = def.toolDefault(*c.tool);
+            stored = def.valueFromTool(*c.tool, op.parameters);
         } catch (const Error&) {
             // a tool without that size: the plain default, as the editor shows it
         }

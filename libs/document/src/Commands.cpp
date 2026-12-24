@@ -317,7 +317,7 @@ void addEdits(std::vector<Entry>& r) {
             "How far toolpaths keep from fixtures [mm]."),
         arg("stock", ArgType::Object, false,
             "The stock, merged into the setup's (the project file's stock object, schemas/"
-            "project.v8.schema.json): e.g. {\"shape\": \"box\", \"size\": \"offset_from_part\", "
+            "project.v9.schema.json): e.g. {\"shape\": \"box\", \"size\": \"offset_from_part\", "
             "\"offset_side\": 2, \"offset_top\": 1}."),
         arg("formulas", ArgType::Object, false,
             "Formulas of the setup's numeric fields (DL-0126), {key: formula}, merged in (null "

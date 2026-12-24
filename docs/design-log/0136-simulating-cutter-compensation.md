@@ -34,8 +34,9 @@ lead that would gouge on the machine has to gouge here too.
 - **Inside corners** stop where the two offset walls, run on past their ends, cross.
 - **An arc tighter than the tool** has no offset, and the centre passes to its other side: it gouges.
   A control may stop with an alarm instead.
-- **Off.** G40 goes with the retract, which only moves in Z: the tool goes straight up from the offset
-  wall and the offset comes off with the next move across.
+- **Off.** G40 is on the lead-out line, and the offset comes off along it (DL-0142). Without one it goes
+  with the retract, which only moves in Z: the tool goes straight up from the offset wall and the offset
+  comes off with the next move across.
 - **Tilted operations** are compensated in the plane across their tool axis. In the WCS their arcs
   are short lines, but a mill's program still has the arcs: those lines are marked (`Move::ofArc`),
   so compensation does not start part way round a lead-in arc.
@@ -62,7 +63,5 @@ lead that would gouge on the machine has to gouge here too.
 - **Look-ahead:** corners look at the next move only. Walls with steps shorter than the tool's radius
   in an inside corner can gouge here where a control that looks further ahead would not, or would stop
   with an alarm.
-- **MASSO** writes G40 on the lead-out line instead of the retract, so its tool ends that line up to
-  a radius to the side of where the simulation shows it, off the wall either way.
 - **The checks at generation** (Avoid / trim, Fail) still run on the program with the radius added to
   their clearance (DL-0114).

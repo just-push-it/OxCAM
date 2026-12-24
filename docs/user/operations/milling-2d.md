@@ -94,10 +94,10 @@ of the part, Bottom to the selected faces or edges.
 | **Radial passes** | 1 | Side-by-side passes that step in to the final wall. |
 | **Pass spacing** | 0.5 | Shown with more than one pass. |
 | **Spring pass** | Off | Repeats the final pass at full depth, for what deflection left. |
-| **Lead radius** | 0.5 × D | Arcs on to and off the wall. 0: straight on. |
+| **Lead radius** | 0.5 × D | Arcs on to and off the wall. 0: straight on. With **In control**: 0.55 × D, and always more than the tool's radius. |
 | **Lead line length** | 0 | Straight approach before the lead arc. |
-| **Vertical lead-in radius** | 0.5 × D | Arc in the vertical plane down on to the cut. Shown with **In computer**. |
-| **Vertical lead-out radius** | 0.5 × D | Arc that lifts the tool off the end of the cut. Shown with **In computer**. |
+| **Vertical lead-in radius** | 0.5 × D | Arc in the vertical plane down on to the cut, or on to the lead line. |
+| **Vertical lead-out radius** | 0.5 × D | Arc that lifts the tool off the end of the cut, or of the lead line. |
 | **Direction** | Climb | Climb or conventional. |
 | **Compensation** | In computer | Who keeps the tool its radius off the wall, and whether you can adjust for wear at the machine: **In computer**, **Wear**, **Inverse wear** or **In control (G41/G42)**. See [below](#cutter-compensation). |
 | **Holding tabs** | Off | Bridges left uncut along each closed outline, so the part stays attached to the stock. The tool goes over them at the cut feed. The tab rows below show with it on. |
@@ -117,6 +117,9 @@ Finishing a wall after the pocket above: one pass, 0 stock to leave, ap the full
 part** with a -0.5 mm offset to cut through, and four 5 mm × 1.5 mm tabs; break them off and
 deburr by hand.
 
+A lead arc that would gouge the part is halved until it fits, or left out if none does. A warning says
+so in both cases.
+
 Tabs go on closed outlines only: an open contour gets none, with a warning. Tabs as high as
 the contour's top leave nothing cut where they are, and tabs that cover a whole outline leave it
 uncut below their top: a warning says so in both cases.
@@ -130,7 +133,7 @@ uncut below their top: a warning says so in both cases.
 | **Inverse wear** | The same as **Wear**, with G41 and G42 swapped. | Only the wear, with the opposite sign: positive for an undersize tool. |
 | **In control (G41/G42)** | The wall itself, with G41 or G42. | The tool: its radius or diameter, whichever your control takes, with its wear. |
 
-The setup's post writes G41 or G42 with the tool's D, and G40 at the end. Climb and conventional,
+The setup's post writes G41 or G42 with the tool's D, and G40 on the way out. Climb and conventional,
 inside and outside each get the side that keeps the tool off the wall.
 
 !!! warning
@@ -138,16 +141,35 @@ inside and outside each get the side that keeps the tool off the wall.
     leaves the wall uncut by the tool's radius, and with **Inverse wear** it cuts into the wall by
     it, as an empty D with **In control** does.
 
-**Wear**, **Inverse wear** and **In control** need a **Lead line length**. The control turns the
-compensation on along that line, before the lead arc, and off after the lead-out. With 0 it comes on
-along the first straight move of the cut, on the wall itself. Posting warns "cutter compensation must
-start on a straight move; add a lead-in line" when an arc, such as the lead arc, comes before that
-move; it does not when the cut starts on a straight wall without a lead arc. For **In control** make
-the line longer than the tool's radius. The vertical leads are left out with these three choices: the
-control cannot start compensation on them.
+**Wear**, **Inverse wear** and **In control** need a **Lead line length**. The tool comes down the
+vertical lead-in arc, and G41 or G42 comes on along the straight line after it, before the lead arc. G40
+is on the straight line out, before the tool goes up the vertical lead-out arc. For **In control** make
+the line longer than the tool's radius.
 
-With **Wear** and **Inverse wear** set a **Lead radius** too: with 0 there is no lead at all, line
-included, and the compensation comes on along the wall.
+With a Lead line length of 0 there is no straight line to turn the compensation on or off along:
+
+- The vertical lead arcs are left out, with the warning "vertical leads need a Lead line length",
+  and G40 goes with the retract.
+- The compensation comes on along the first straight move of the cut, on the wall itself.
+- Posting warns "cutter compensation must start on a straight move; add a lead-in line" when an arc,
+  such as the lead arc, comes before that move. It does not when the cut starts on a straight wall
+  without a lead arc.
+
+With a **Lead radius** of 0, **Wear** and **Inverse wear** run the line square on to the wall and off
+it. **In control** needs a lead arc larger than the tool's radius: the field starts at 1.1 × the radius,
+and a value that is not larger than the radius is refused with a message.
+
+With **In control** the offset comes off along the lead-out line, so the tool moves sideways by its radius
+there. Where that would cut an island or another wall, G40 stays on the retract, there is no vertical
+lead-out arc, and the operation warns "compensation goes off on the retract, with no vertical lead-out,
+where the lead-out line would gouge the part". The MASSO post refuses such a contour, because a MASSO
+needs a straight line to turn the compensation off along: use a shorter Lead line length or another
+start point.
+
+A contour saved with one of these three choices before OxCAM 0.6 gets no vertical arcs: both radii open
+at 0. G40 moves to its lead-out line. With **Wear** or **Inverse wear** and Lead radius 0, it also gets
+its lead line once you regenerate the toolpath. A Lead radius that **In control** made larger without
+saying so opens as the one it used. A formula there stays as you wrote it.
 
 One D holds one value. Contours that need different values in it, such as **Wear** and **In control**,
 need the tool under separate tool numbers. Posting warns when they share one, and still writes the

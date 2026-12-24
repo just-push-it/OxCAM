@@ -43,6 +43,28 @@ the GitHub release takes its notes from it, so every release needs its section b
   passes it makes at 0, longer by the amount you set. Outside roughing carried on down to centre
   through a part with a bore, and inside roughing took passes down the outside of the part. Projects
   with Past back end at 0 cut as before
+- **2D contours with G41/G42 turn the compensation off on the way out, and have the vertical lead
+  arcs** (#538): Wear, Inverse wear and In control, with a Lead line length.
+    - G40 is now on the straight lead-out line, in saved projects too. It used to go with the
+      retract, and the control takes a G40 there in its own way: a Haas shifts the tool sideways with
+      the next X or Y move, a Fanuc can do it during the retract. A MASSO post you customized
+      yourself has to take `compensation_off` before the lead-out line
+    - New contours come down and go up on the same vertical arcs as In computer, half the tool's
+      diameter by default. Saved contours keep none: their Vertical lead-in and lead-out radius
+      show 0
+    - With In control, G40 stays on the retract where taking the offset off along the lead-out line
+      would cut an island or another wall, with a warning. The MASSO post refuses such a contour:
+      it used to put G40 on that line all the same
+    - With In control, Lead radius shows the radius that is used: 0.55 × the tool's diameter by
+      default. It always was at least that, whatever the field said. Any radius larger than the
+      tool's is now used as set, and one that is not is refused. Saved projects open with the
+      radius they were cut with, except where it is a formula: that stays as written
+    - With Lead radius 0, Wear and Inverse wear keep the Lead line length you set, saved projects
+      too, once their toolpaths are regenerated. It was left out
+    - Rest machining after an In control contour can change a little: the simulated tool now moves
+      back by its radius along the lead-out line, as on the machine, so the stock left there differs
+- **A 2D contour warns when it makes a lead smaller** (#538) than you set, because it would gouge the
+  part. It used to do so silently. The toolpath does not change
 
 ### Installing
 
@@ -68,8 +90,7 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Compensation has two more choices: Wear and Inverse wear** (#529). Both post the same tool
   centre path as In computer with G41/G42 on it, so D on the control holds only the tool's wear and
   you can bring a wall to size at the machine. Inverse wear swaps G41 and G42, for shops that enter
-  wear with the opposite sign. Like In control, they need a Lead line length and have no vertical
-  leads. In computer is still the default and existing projects keep their setting. Posting warns
+  wear with the opposite sign. Like In control, they need a Lead line length. In computer is still the default and existing projects keep their setting. Posting warns
   when one tool number is used with two choices that need different offsets at the control
 
 ### Setup sheets

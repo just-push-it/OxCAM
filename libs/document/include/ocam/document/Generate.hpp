@@ -322,7 +322,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // hole's depth, is gone, and an operation saved with it pecks all its holes if it pecked any (#541)
 // 80: 3D parallel finishing ends its passes at vertical walls, where it cut down them and into
 // them; not with a conical tool (#542)
-inline constexpr int kToolpathRevision = 80;
+// 81: a 2D contour compensated at the control has the vertical lead arcs and keeps its lead line
+// with Lead radius 0 (Wear, Inverse wear), and the control takes In control's offset off along the
+// lead-out line where the tool has room, which the next operations' stock shows (#538, DL-0142)
+inline constexpr int kToolpathRevision = 81;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
