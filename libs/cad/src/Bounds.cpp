@@ -35,6 +35,8 @@ constexpr double kDeflection = 0.01;
 /// Faces whose points end this far inside the part's furthest point are not what gives its size:
 /// well past the deflection, which the mesher keeps only about.
 constexpr double kReach = 10.0 * kDeflection;
+/// No point of a face is further out than this past the furthest of its mesh's points.
+constexpr double kPast = 3.0 * kDeflection;
 /// Turned axes kept per model.
 constexpr std::size_t kMaxTurned = 256;
 
@@ -191,11 +193,15 @@ double insideReach(const MeasuredFace& f, const BRepAdaptor_Surface& surface,
         }
         used.push_back(from);
         Vec2 at = f.uv[i];
-        if (!climb(surface, direction, at)) {
+        const bool level = climb(surface, direction, at);
+        const double reach = direction.dot(vec(surface.Value(at.x(), at.y()).XYZ()));
+        if (inside(at)) {
+            out = std::max(out, level ? reach : top + kDeflection);
+        } else if (!level && reach <= top + kPast) {
             out = std::max(out, top + kDeflection);
-        } else if (inside(at)) {
-            out = std::max(out, direction.dot(vec(surface.Value(at.x(), at.y()).XYZ())));
         }
+        // Else off the face, and higher than it goes where not level: over its edge and up the rest
+        // of its surface, which can rise without end. The face's furthest point is on that edge.
     }
     return out;
 }
@@ -229,9 +235,8 @@ geom3d::Aabb3 faceBounds(const MeasuredFace& f, const geom3d::Aabb3& points, con
     // the mesh allows something was measured that is not the face. Then it is taken to reach the
     // deflection past them.
     const auto checked = [](double measured, double point) {
-        return measured > point - 1e-6 && measured < point + 3.0 * kDeflection
-                   ? std::max(measured, point)
-                   : point + kDeflection;
+        return measured > point - 1e-6 && measured < point + kPast ? std::max(measured, point)
+                                                                   : point + kDeflection;
     };
     for (int k = 0; k < 3; ++k) {
         out.max[k] = checked(out.max[k], points.max[k]);
