@@ -75,6 +75,8 @@ in the project's unit: inches in an inch project.
 operations, turning tools for turning, probes for probing. **Select from library…** opens the
 tool library; the tool you choose there is copied into the project and the operation uses it.
 **(none)** leaves the operation without a tool, and it generates no toolpath until you choose one.
+The pencil button beside the list, **Edit Tool**, opens the tool library window on the project's
+tools with this tool and the operation's preset selected, to change either.
 See [Tool library](tool-library.md).
 
 **Cutting preset** is the tool's cutting data for a material or a process. Choosing a tool picks

@@ -1123,6 +1123,16 @@ void ToolLibraryDialog::fillRow(int row) {
     }
 }
 
+void ToolLibraryDialog::selectPreset(const Uuid& id) {
+    const tooling::Tool* t = currentTool();
+    for (std::size_t i = 0; t && i < t->presets.size(); ++i) {
+        if (t->presets[i].id == id) {
+            presets_->setCurrentRow(static_cast<int>(i)); // the rows are the presets' order
+            return;
+        }
+    }
+}
+
 int ToolLibraryDialog::rowOfTool(int index) const {
     const auto it = std::find(rows_.begin(), rows_.end(), index);
     return it == rows_.end() ? -1 : static_cast<int>(it - rows_.begin());
@@ -2045,10 +2055,19 @@ bool ToolLibraryDialog::showTool(const Uuid& id) {
     current_ = index;
     applyFilter(true); // its row shows also when the filters would hide it
     selectTool(index);
-    if (QTableWidgetItem* cell = table_->item(rowOfTool(index), 0)) {
-        table_->scrollToItem(cell);
+    scrollToCurrentTool();
+    if (!isVisible()) {
+        // The list has its size once the window is shown.
+        QMetaObject::invokeMethod(this, &ToolLibraryDialog::scrollToCurrentTool,
+                                  Qt::QueuedConnection);
     }
     return true;
+}
+
+void ToolLibraryDialog::scrollToCurrentTool() {
+    if (const QTableWidgetItem* cell = table_->item(rowOfTool(current_), 0)) {
+        table_->scrollToItem(cell);
+    }
 }
 
 void ToolLibraryDialog::openFile() {

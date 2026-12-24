@@ -99,6 +99,8 @@ public:
     /// The id of the preset highlighted in the current tool's Cutting presets list; none when
     /// no preset is highlighted.
     std::optional<Uuid> selectedPreset() const;
+    /// Highlights the current tool's preset with this id; without one, nothing changes.
+    void selectPreset(const Uuid& id);
 
     /// Shows the editor as a part of another window (the tool libraries window): no window
     /// frame, no Open, Import or OK/Cancel/Close buttons, and Escape goes to the window. With
@@ -211,6 +213,8 @@ private:
     int rowOfTool(int index) const;
     /// Makes tool `index` (in `lib_.tools`) the current one and selects its row; -1 for none.
     void selectTool(int index);
+    /// Scrolls the tool list to the current tool.
+    void scrollToCurrentTool();
     void loadEditor();
     void commitEditor();
     void loadPresets();

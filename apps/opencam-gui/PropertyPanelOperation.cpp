@@ -50,6 +50,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QTabWidget>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <functional>
@@ -92,14 +93,18 @@ private:
     QLabel* below_;
 };
 
-/// `combo` as a row's field with its current entry in full under it while it is cut short.
-QWidget* withFullName(QComboBox* combo) {
+/// `combo` as a row's field, with `button` to its right, and its current entry in full under it
+/// while it is cut short.
+QWidget* withFullName(QComboBox* combo, QToolButton* button) {
     auto* holder = new QWidget;
     holder->setProperty("rowInput", QVariant::fromValue<QWidget*>(combo)); // see compactPage
     auto* layout = new QVBoxLayout(holder);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(2);
-    layout->addWidget(combo);
+    auto* line = fieldRow();
+    line->addWidget(combo, 1);
+    line->addWidget(button);
+    layout->addLayout(line);
     QLabel* below = mutedCaption(QString());
     below->setObjectName(combo->objectName() + QStringLiteral("FullName"));
     below->setTextFormat(Qt::PlainText);
@@ -894,7 +899,23 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     if (toolless) {
         tool->deleteLater();
     } else {
-        cutting->addRow(tr("Tool"), withFullName(tool));
+        auto* editTool = new QToolButton;
+        editTool->setObjectName(QStringLiteral("operationToolEdit"));
+        editTool->setText(QStringLiteral("✎")); // a pencil
+        editTool->setAutoRaise(true);
+        QFont pencil = editTool->font();
+        if (pencil.pointSizeF() > 0) {
+            pencil.setPointSizeF(pencil.pointSizeF() * 1.4);
+        }
+        editTool->setFont(pencil);
+        editTool->setToolTip(tr("Edit Tool"));
+        editTool->setAccessibleName(tr("Edit Tool"));
+        editTool->setEnabled(op.toolId && p.tools.findTool(*op.toolId));
+        // Queued: the window's edits draw this page again, the button with it.
+        connect(
+            editTool, &QToolButton::clicked, this, [this, id] { emit editToolRequested(id); },
+            Qt::QueuedConnection);
+        cutting->addRow(tr("Tool"), withFullName(tool, editTool));
     }
 
     auto* preset = new QComboBox;

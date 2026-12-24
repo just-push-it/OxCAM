@@ -60,6 +60,8 @@ public:
 
     /// Shows the project's tools.
     void selectProject();
+    /// Selects a tool of the library shown, and its cutting preset `preset` when it has it.
+    void selectTool(const Uuid& tool, const std::optional<Uuid>& preset);
     /// Shows a library file (the default library when none is given or it is not listed).
     void selectLibrary(const std::optional<std::filesystem::path>& file = std::nullopt);
 
