@@ -11,6 +11,7 @@ ocam_add_test(strategies
         EngagementClearingTest.cpp
         HoleOpsTest.cpp
         MultiAxisTest.cpp
+        PocketFloorsTest.cpp
         PocketPropertyTest.cpp
         RotaryContourTest.cpp
         RotaryGrooveTest.cpp

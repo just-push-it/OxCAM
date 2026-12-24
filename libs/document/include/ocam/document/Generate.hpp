@@ -329,6 +329,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // one arc instead of short lines (DL-0094)
 // 83: a 2D contour's In control lead lines are shortened, or refused, where the whole tool would
 // cut the part, and In computer checks its vertical lead arcs all along (#545, DL-0142)
+// 84: a 2D pocket takes floors at different heights and cuts each to its own, which it refused; its
+// toolpaths on floors at one height are the same (#510)
 // 85: turning's heights, limits and Stock are the operation's own; grooving starts from the whole
 // stock again unless its Stock is the remaining stock; roughing across Z no longer rapids through
 // the part's shoulders (#449)

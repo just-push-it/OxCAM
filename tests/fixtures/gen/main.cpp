@@ -733,6 +733,58 @@ TopoDS_Shape recessBoss() {
     return fuse(s, zCylinder(kLow[0], kLow[1], kBossDiameter, kRecessFloor - 1.0, kLowTop));
 }
 
+// The space over a pocket's floor: the vertical edges with x from `xMin` on rounded, then the
+// edges round the floor by `foot`.
+TopoDS_Shape pocketSpace(const stepped_pockets::Box& b, double xMin, double corner, double foot) {
+    const double top = stepped_pockets::kTop + kOvershoot;
+    const auto rounded = [](const TopoDS_Shape& shape, double radius, const auto& pick) {
+        BRepFilletAPI_MakeFillet fillet(shape);
+        for (TopExp_Explorer ex(shape, TopAbs_EDGE); ex.More(); ex.Next()) {
+            const TopoDS_Edge& edge = TopoDS::Edge(ex.Current());
+            TopExp_Explorer vx(edge, TopAbs_VERTEX);
+            const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(vx.Current()));
+            vx.Next();
+            const gp_Pnt q = BRep_Tool::Pnt(TopoDS::Vertex(vx.Current()));
+            if (pick(p, q)) {
+                fillet.Add(radius, edge);
+            }
+        }
+        return fillet.Shape();
+    };
+    TopoDS_Shape s = rounded(box(Vec3(b.x0, b.y0, b.floor), Vec3(b.x1, b.y1, top)), corner,
+                             [&](const gp_Pnt& p, const gp_Pnt& q) {
+                                 return std::abs(p.X() - q.X()) < 1e-9 &&
+                                        std::abs(p.Y() - q.Y()) < 1e-9 && p.X() > xMin - 1e-9;
+                             });
+    if (foot > 0.0) {
+        s = rounded(s, foot, [&](const gp_Pnt& p, const gp_Pnt& q) {
+            return std::abs(p.Z() - b.floor) < 1e-9 && std::abs(q.Z() - b.floor) < 1e-9;
+        });
+    }
+    return s;
+}
+
+TopoDS_Shape steppedPockets() {
+    using namespace stepped_pockets;
+    TopoDS_Shape s = box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kTop));
+    s = cut(s, pocketSpace(kIsland, kIsland.x0, kCornerRadius, 0.0));
+    s = fuse(s, zCylinder(kPost[0], kPost[1], kPostDiameter, kIsland.floor - 1.0, kTop));
+    // The shallow part up to the step in the deep one's middle, less its own far corners.
+    Box shallow = kShallow;
+    s = cut(s, box(Vec3(shallow.x0 + kCornerRadius, shallow.y0, shallow.floor),
+                   Vec3(shallow.x1, shallow.y1, kTop + kOvershoot)));
+    shallow.x1 = shallow.x0 + 3.0 * kCornerRadius;
+    s = cut(s, pocketSpace(shallow, shallow.x0, kCornerRadius, 0.0));
+    s = cut(s, pocketSpace(kDeep, kDeep.x1, kCornerRadius, kFootRadius));
+    s = cut(s, pocketSpace(kOuter, kOuter.x0, kCornerRadius, 0.0));
+    s = cut(s, pocketSpace(kInner, kInner.x0, kCornerRadius, 0.0));
+    s = cut(s, zCylinder(kRound[0], kRound[1], kRoundDiameter, kRoundFloor, kTop + kOvershoot));
+    s = cut(s, box(Vec3(kOpen.x0, kOpen.y0 - kOvershoot, kOpen.floor),
+                   Vec3(kOpen.x1, kOpen.y1, kTop + kOvershoot)));
+    return cut(
+        s, box(Vec3(kSlot.x0, kSlot.y0, kSlot.floor), Vec3(kSlot.x1, kSlot.y1, kTop + kOvershoot)));
+}
+
 TopoDS_Shape bossPlate() {
     using namespace boss_plate;
     TopoDS_Shape s = BRepPrimAPI_MakeBox(kSize, kSize, kThickness).Shape();
@@ -1041,6 +1093,7 @@ int main(int argc, char** argv) {
         write(holeEnds(), "hole_ends.step");
         write(stackedPlates(), "stacked_plates.step");
         write(recessBoss(), "recess_boss.step");
+        write(steppedPockets(), "stepped_pockets.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");
         write(boredPart(), "bored.step");
@@ -1716,6 +1769,30 @@ int main(int argc, char** argv) {
                            {"offset_passes", 8},
                            {"scallop_height", 0.01}});
                 p.tools.tools = {rougher, big, small};
+            });
+
+        // Pockets of several depths in one 2D pocket (#510).
+        finishing(
+            "stepped_pockets.step", "stepped pockets", "stepped_pockets_project.ocam",
+            [&](document::Project& p, const Uuid& setupId) {
+                using namespace stepped_pockets;
+                const tooling::Tool mill = withPreset(tooling::makeFlatEndMill(1, 8.0, 25.0, 70.0));
+                p.tools.tools = {mill};
+                addOp(p, setupId, "Pockets", "pocket2d", mill, Json{{"multiple_step_downs", true}},
+                      stepDown(4.0));
+                const Uuid modelId = p.models.front().id;
+                const cad::Model part =
+                    cad::Model::importStep(out / "stepped_pockets.step", cancel, progress);
+                for (const double floor : {kIsland.floor, kShallow.floor, kDeep.floor, kOuter.floor,
+                                           kInner.floor, kRoundFloor, kOpen.floor}) {
+                    for (const auto& f : cad::findPlanarFaces(part)) {
+                        if (std::abs(f.height - floor) < 1e-6) {
+                            p.findSetup(setupId)->operations.back().geometry.push_back(
+                                {modelId, cad::SubShapeType::Face, f.face,
+                                 cad::signatureOf(part, cad::SubShapeType::Face, f.face)});
+                        }
+                    }
+                }
             });
 
         const Uuid boredModel =
