@@ -7,6 +7,8 @@
 // annotations. One that could not be read costs a colour, never the file (#555). Private to
 // libs/cad.
 
+#include <ocam/foundation/Cancel.hpp>
+
 #include <Standard_Handle.hxx>
 #include <unordered_set>
 
@@ -24,7 +26,8 @@ bool onlyPresentation(const occ::handle<Standard_Transient>& entity);
 /// It follows some links without checking them, and an entity in `unread` (it could not be read, or
 /// only in part) has them empty: each such link gets a harmless value or loses its colour. The
 /// colours that could be read stay. `graph` is the model's, with its references as they were read.
+/// Throws OperationCancelled.
 void repairStyles(const occ::handle<StepData_StepModel>& model, const Interface_Graph& graph,
-                  const std::unordered_set<const Standard_Transient*>& unread);
+                  const std::unordered_set<const Standard_Transient*>& unread, CancelToken& cancel);
 
 } // namespace ocam::cad

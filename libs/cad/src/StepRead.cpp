@@ -274,8 +274,7 @@ void refuseDamagedModel(const occ::handle<StepData_StepModel>& model,
             }
         }
     }
-    cancel.throwIfCancelled();
-    repairStyles(model, graph, unread);
+    repairStyles(model, graph, unread, cancel);
 }
 
 // Reads STEP data as STEPControl_Reader::ReadFile and ReadStream do, but checks the model before

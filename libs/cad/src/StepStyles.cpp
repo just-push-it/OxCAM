@@ -48,6 +48,9 @@ namespace {
 
 using Unread = std::unordered_set<const Standard_Transient*>;
 
+// How many entities are looked at between two looks at the cancel token.
+constexpr int kCancelEvery = 1024;
+
 // A colour STEPConstruct_Styles::DecodeColor can decode. It throws on a negative component and
 // crashes on a named colour without a name; one that was not read has components never set.
 bool usable(const occ::handle<StepVisual_Colour>& colour, const Unread& unread) {
@@ -71,9 +74,12 @@ bool usable(const occ::handle<StepVisual_Colour>& colour, const Unread& unread) 
 
 // Cuts a chain of styles, each overriding the next, that comes back to one of its own: the reader
 // follows it until the stack overflows.
-void cutOverridingLoops(const occ::handle<StepData_StepModel>& model) {
+void cutOverridingLoops(const occ::handle<StepData_StepModel>& model, CancelToken& cancel) {
     Unread done;
     for (int i = 1; i <= model->NbEntities(); ++i) {
+        if (i % kCancelEvery == 0) {
+            cancel.throwIfCancelled();
+        }
         std::unordered_set<const Standard_Transient*> path;
         auto style = occ::down_cast<StepVisual_OverRidingStyledItem>(model->Value(i));
         while (!style.IsNull() && !done.contains(style.get())) {
@@ -118,7 +124,8 @@ void dropContext(const occ::handle<Standard_Transient>& entity) {
 // overflows. A valid file may have one (a style whose context is the representation that holds the
 // style). An entity that could not be read refers to what the file says, not to what was read of
 // it, so its own links cannot be cut: the entity's references are hidden from the graph instead.
-void cutReferenceLoops(const occ::handle<StepData_StepModel>& model, const Interface_Graph& graph) {
+void cutReferenceLoops(const occ::handle<StepData_StepModel>& model, const Interface_Graph& graph,
+                       CancelToken& cancel) {
     enum : std::uint8_t { Unseen, OnPath, Done };
     std::vector<std::uint8_t> state(static_cast<std::size_t>(model->NbEntities()) + 1, Unseen);
     const auto stateOf = [&](int num) -> std::uint8_t& {
@@ -140,7 +147,15 @@ void cutReferenceLoops(const occ::handle<StepData_StepModel>& model, const Inter
         return shared;
     };
     std::vector<std::pair<int, std::vector<int>>> path; // entity, the ones it refers to left
+    int steps = 0;
+    const auto step = [&] {
+        if (++steps % kCancelEvery == 0) {
+            steps = 0;
+            cancel.throwIfCancelled();
+        }
+    };
     for (int root = 1; root <= model->NbEntities(); ++root) {
+        step();
         if (!onlyPresentation(model->Value(root))) {
             continue;
         }
@@ -148,6 +163,7 @@ void cutReferenceLoops(const occ::handle<StepData_StepModel>& model, const Inter
             stateOf(root) = OnPath;
             path.emplace_back(root, refersTo(root));
             while (!path.empty()) {
+                step();
                 if (path.back().second.empty()) {
                     stateOf(path.back().first) = Done;
                     path.pop_back();
@@ -214,10 +230,13 @@ bool onlyPresentation(const occ::handle<Standard_Transient>& entity) {
 }
 
 void repairStyles(const occ::handle<StepData_StepModel>& model, const Interface_Graph& graph,
-                  const Unread& unread) {
-    cutReferenceLoops(model, graph);
-    cutOverridingLoops(model);
+                  const Unread& unread, CancelToken& cancel) {
+    cutReferenceLoops(model, graph, cancel);
+    cutOverridingLoops(model, cancel);
     for (int i = 1; i <= model->NbEntities(); ++i) {
+        if (i % kCancelEvery == 0) {
+            cancel.throwIfCancelled();
+        }
         const occ::handle<Standard_Transient>& entity = model->Value(i);
         if (const auto fill = occ::down_cast<StepVisual_FillAreaStyleColour>(entity);
             !fill.IsNull()) {
