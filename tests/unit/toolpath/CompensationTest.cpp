@@ -4,6 +4,7 @@
 // The path the control makes of a program with G41/G42 (DL-0136).
 
 #include <ocam/toolpath/Compensation.hpp>
+#include <ocam/toolpath/Smoothing.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -340,4 +342,67 @@ TEST_CASE("a tilted program's lead-in arc is saved as one", "[toolpath][compensa
     const Toolpath back = toolpathFromJson(parseJson(dumpJson(toJson(tilted, 0.0)), "tp"));
     CHECK(back == tilted);
     CHECK(compensatedByControl(back, kR) == compensatedByControl(tilted, kR));
+}
+
+TEST_CASE(
+    "control compensation comes on after a vertical lead-in and goes off along the lead-out line",
+    "[toolpath][compensation]") {
+    // Down a vertical arc (as chords) on to the line, round a square's corner, out on a line and
+    // up.
+    Toolpath t;
+    t.strategy = "contour2d";
+    t.compensation = Compensation::Left;
+    t.start = Vec3(-23, 0, kZ + 3);
+    const auto lead = [&](const Vec3& end, FeedClass feedClass) {
+        add(t, MoveKind::Linear, end);
+        t.moves.back().feedClass = feedClass;
+    };
+    lead({-22, 0, kZ + 1}, FeedClass::LeadIn);
+    lead({-20, 0, kZ}, FeedClass::LeadIn);
+    lead({-10, 0, kZ}, FeedClass::LeadIn); // G41
+    lines(t, {{40, 0}, {40, 40}});
+    lead({40, 60, kZ}, FeedClass::LeadOut); // G40
+    lead({40, 62, kZ + 1}, FeedClass::LeadOut);
+    lead({40, 63, kZ + 3}, FeedClass::LeadOut);
+    const Toolpath c = compensatedByControl(t, kR);
+    REQUIRE(c.moves.size() >= 8);
+    CHECK(c.moves[0].end == t.moves[0].end);
+    CHECK(c.moves[1].end == t.moves[1].end);
+    CHECK(near(c.moves[2].end, -10, kR));
+    // Still off the wall at its end; the offset comes off along the line.
+    const std::size_t n = c.moves.size();
+    CHECK(near(c.moves[n - 4].end, 40 - kR, 40));
+    CHECK(c.moves[n - 3].end == Vec3(40, 60, kZ));
+    CHECK(c.moves[n - 2].end == t.moves[6].end);
+    CHECK(c.moves[n - 1].end == t.moves[7].end);
+
+    // The lead-out arc's chords, smoothing off, do not end it.
+    Toolpath u = startAt(-20, 0, Compensation::Left);
+    lines(u, {{0, 0}, {40, 0}});
+    arc(u, {50, 10}, {40, 10}, false);
+    u.moves.back().feedClass = FeedClass::LeadOut;
+    add(u, MoveKind::Linear, {50, 30, kZ});
+    u.moves.back().feedClass = FeedClass::LeadOut;
+    linearizeArcs(u, 0.01);
+    const Toolpath d = compensatedByControl(u, kR);
+    CHECK((d.moves[d.moves.size() - 2].end.head<2>() - Vec2(50 - kR, 10)).norm() < 0.2);
+    CHECK(d.moves.back().end == Vec3(50, 30, kZ));
+}
+
+TEST_CASE("smoothing keeps the lead lines of a compensated contour", "[toolpath][smoothing]") {
+    Toolpath t;
+    t.compensation = Compensation::Left;
+    t.start = Vec3(-23, 0, kZ + 3);
+    for (int k = 1; k <= 30; ++k) {
+        const double a = 0.5 * std::numbers::pi * k / 30;
+        add(t, MoveKind::Linear, Vec3(-20 - 3 * std::cos(a), 0, kZ + 3 - 3 * std::sin(a)));
+        t.moves.back().feedClass = FeedClass::LeadIn;
+    }
+    t.moves.back().end = Vec3(-20, 0, kZ);
+    add(t, MoveKind::Linear, Vec3(-10, 0, kZ));
+    t.moves.back().feedClass = FeedClass::LeadIn;
+    fitArcs(t, 0.05);
+    REQUIRE(t.moves.size() >= 2);
+    CHECK(t.moves[t.moves.size() - 2].end == Vec3(-20, 0, kZ));
+    CHECK(t.moves.back().end == Vec3(-10, 0, kZ));
 }

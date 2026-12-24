@@ -98,7 +98,8 @@ struct Move {
     /// Dwell: what the machine does before the dwell's seconds (DL-0091).
     MachineFunction function = MachineFunction::None;
     /// Linear: a piece of an arc that transformed() broke up, in a path with compensation. The
-    /// program still has the arc, so compensation cannot start here.
+    /// program still has the arc, so compensation cannot start here. Also a lead-out line along
+    /// which In control's compensation stays on, to go off with the retract (DL-0142).
     bool ofArc = false;
 
     bool isArc() const noexcept { return kind == MoveKind::ArcCW || kind == MoveKind::ArcCCW; }

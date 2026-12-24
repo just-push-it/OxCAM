@@ -26,8 +26,7 @@ its wear in D.
 
 - **The path** of the wear choices is In computer's: the same offset, passes, levels, tabs and lead
   arcs, checked against the same tool centre area.
-- **Vertical leads** are left out, as with In control: G41/G42 starts and ends on a straight move in
-  the plane.
+- **Vertical leads** and G40's place: DL-0142.
 - **The lead line** is the user's (Lead line length). Without one the compensation cannot start before
   the wall, and `lower` warns as it does for In control.
 - **`Toolpath::wearOnly`** says that a compensated path is the tool's centre. The collision checks
@@ -53,8 +52,3 @@ its wear in D.
 - **`ControlCompensationTest`:** the posts for Haas, Fanuc, Centroid and MASSO; the wear choices
   simulate as In computer; collision clearances have no radius added.
 - **`MassoPostTest`:** a short lead line is taken with wear only, an arc is still refused.
-
-## Known limitations
-
-- **Vertical leads** could be kept outside the compensated stretch (down, G41 along the line, the
-  cut, G40 along the line, up). That needs `lower` to choose the moves that carry G41 and G40.

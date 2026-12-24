@@ -414,7 +414,9 @@ void checkStrategy(const std::string& type) {
                         warnings += "\n  " + w;
                     }
                     INFO("warnings:" << warnings);
-                    CHECK(farthest >= allowed(containment, offset) - 0.1);
+                    // Parallel passes end where the ball leaves the block's edge (DL-0138).
+                    const double most = allowed(containment, offset);
+                    CHECK(farthest >= (type == "parallel3d" ? std::min(most, kR) : most) - 0.1);
                 }
             }
         }

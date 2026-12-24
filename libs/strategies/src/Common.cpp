@@ -227,6 +227,18 @@ ParamDef verticalLeadOut() {
         length("vertical_lead_out", "Vertical lead-out radius", 0.0, 0.0, 1000.0, kVerticalLeadOut),
         [](const tooling::Tool& t) { return kVerticalLeadShare * toolDiameter(t); });
 }
+/// A 2D contour's lead arc: with In control, larger than the tool's radius.
+ParamDef contourLeadRadius() {
+    ParamDef d =
+        fromTool(length("lead_radius", "Lead radius", 0.0, 0.0, 1000.0, kLeadRadius),
+                 [](const tooling::Tool& t) { return kContourLeadShare * toolDiameter(t); });
+    d.toolDefaultWith = [](const tooling::Tool& t, const Json& parameters) {
+        const bool control =
+            parameters.is_object() && parameters.value("compensation", Json()) == Json("control");
+        return (control ? kControlLeadShare : kContourLeadShare) * toolDiameter(t);
+    };
+    return d;
+}
 
 /// A 3D finishing operation's leads (DL-0094): a horizontal lead-in on constant-Z loops
 /// (`horizontalIn`), a vertical lead-in, a horizontal and a vertical lead-out.
@@ -429,12 +441,11 @@ std::vector<StrategyInfo> buildStrategies() {
            {},
            {},
            "Repeat the final pass at full depth to clean up what tool deflection left"},
-          fromTool(length("lead_radius", "Lead radius", 0.0, 0.0, 1000.0, kLeadRadius),
-                   [](const tooling::Tool& t) { return kContourLeadShare * toolDiameter(t); }),
+          contourLeadRadius(),
           length("lead_length", "Lead line length", 0.0, 0.0, 100.0,
                  "Straight approach before the lead arc"),
-          when(verticalLeadIn(), "compensation", {"computer"}),
-          when(verticalLeadOut(), "compensation", {"computer"}),
+          verticalLeadIn(),
+          verticalLeadOut(),
           choice("direction", "Direction", kDirections, "climb", kDirection),
           choice("compensation", "Compensation",
                  {{"computer", "In computer"},

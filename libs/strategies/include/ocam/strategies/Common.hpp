@@ -152,6 +152,13 @@ struct ParamDef {
     std::function<double(const tooling::Tool&)> toolMax;
     /// Where the interface shows it (ParamPlace).
     ParamPlace place = ParamPlace::Settings;
+    /// `toolDefault` where the operation's other parameters change it; empty = toolDefault.
+    std::function<double(const tooling::Tool&, const Json& parameters)> toolDefaultWith;
+
+    /// The value from the tool while not set, with the operation's `parameters`. Needs toolDefault.
+    double valueFromTool(const tooling::Tool& tool, const Json& parameters) const {
+        return toolDefaultWith ? toolDefaultWith(tool, parameters) : toolDefault(tool);
+    }
 };
 
 /// What an operation's selected geometry is for (the interface offers a geometry selection only

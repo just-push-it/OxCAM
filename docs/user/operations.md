@@ -229,7 +229,8 @@ Contours and chamfers lead on to the wall and off it on arcs: the **Lead radius*
 the cut, and a **Vertical lead-in radius** and **Vertical lead-out radius** that sweep the tool
 down on to the start of the cut and lift it off the end, so it leaves no mark. While you leave
 them unset they follow the tool's size. 0 makes the move straight. A lead that would gouge the
-part is taken out, with a warning.
+part is made smaller, or taken out where that is not enough. A warning says when one is taken
+out, and in a 2D contour also when one is made smaller.
 
 ### Smoothing
 

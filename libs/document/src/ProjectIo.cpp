@@ -27,7 +27,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV7;
+extern const std::string_view projectSchemaV9;
 }
 
 namespace ocam::document {
@@ -1337,6 +1337,37 @@ void migrateDrillCycles(Json& doc) {
     }
 }
 
+// Version 8 to 9: a 2D contour compensated at the control has vertical lead arcs too (DL-0142). It
+// had none, whatever its hidden fields held, and keeps none: its radii become 0.
+void migrateCompensatedLeads(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object() || op.value("type", Json()) != Json("contour2d") ||
+                !op.contains("parameters") || !op.at("parameters").is_object()) {
+                continue;
+            }
+            Json& params = op.at("parameters");
+            const Json mode = params.value("compensation", Json("computer"));
+            if (!mode.is_string() || mode == Json("computer")) {
+                continue;
+            }
+            for (const char* key : {"vertical_lead_in", "vertical_lead_out"}) {
+                params[key] = 0.0;
+                if (op.contains("formulas") && op.at("formulas").is_object()) {
+                    op.at("formulas").erase(key);
+                }
+            }
+        }
+    }
+}
+
 // Version 1 to 2: box, cylinder and tube stock was moved from centred by a "shift" along the WCS
 // axes (Base X, Y and Z). It is placed by a "position" per axis now: from the centre by the same
 // offsets, so it stays where it was.
@@ -1391,6 +1422,29 @@ void adoptToolLengths(Project& p) {
             convert("peck_ratio", "peck_depth", diameter);
             convert("pitch_ratio", "plunge_spacing", diameter);
             convert("step_ratio", "plunge_step", width);
+        }
+    }
+}
+
+// Before version 9, a 2D contour with In control led in and out on an arc of at least
+// kControlLeadShare of the tool's diameter, whatever its Lead radius said (DL-0142): a smaller one
+// becomes the one that was cut. A formula is the user's and stays.
+void adoptControlLeadRadius(Project& p) {
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+            if (op.type != "contour2d" || !tool || !op.parameters.is_object() ||
+                op.parameters.value("compensation", Json()) != Json("control") ||
+                op.formulas.contains("lead_radius")) {
+                continue;
+            }
+            const auto radius = op.parameters.find("lead_radius");
+            const double least = strategies::kControlLeadShare * tool->mill.diameter;
+            if (radius == op.parameters.end() || !radius->is_number() ||
+                radius->get<double>() >= least) {
+                continue;
+            }
+            *radius = least;
         }
     }
 }
@@ -1677,6 +1731,13 @@ const FormatSpec& projectFormat() {
         s.migrations[6] = [](Json& doc) {
             migrateDrillCycles(doc);
         };
+        // Version 8: 3D parallel finishing stops at vertical walls (DL-0138). Nothing in the file
+        // changes: Document::open tells by the version which files to say it of.
+        s.migrations[7] = [](Json&) {
+        };
+        s.migrations[8] = [](Json& doc) {
+            migrateCompensatedLeads(doc);
+        };
         return s;
     }();
     return spec;
@@ -1684,12 +1745,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV7, "project.v7.schema.json"));
+        parseJson(embedded::projectSchemaV9, "project.v9.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV7, "project.v7.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV9, "project.v9.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));
@@ -1957,6 +2018,9 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         beforeLinkFeed =
             version == tools.end() || (version->is_number() && version->get<double>() < 7.0);
     }
+    const bool beforeControlLeads = doc.is_object() && doc.contains("version") &&
+                                    doc.at("version").is_number() &&
+                                    doc.at("version").get<double>() < 9.0;
     projectFormat().upgrade(doc, sourceName);
     projectSchema().validate(doc, sourceName);
     try {
@@ -2059,6 +2123,9 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         adoptLoadLimits(p); // after the older roughing types become 3D roughing
         adoptExplicitFeeds(p, doc);
         adoptToolLengths(p);
+        if (beforeControlLeads) {
+            adoptControlLeadRadius(p);
+        }
         adoptOutlineSides(p);
         adoptBackBoreMethods(p);
         adoptLiveTool(p, notes);

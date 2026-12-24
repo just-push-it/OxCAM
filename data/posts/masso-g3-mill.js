@@ -266,7 +266,8 @@ export default class MassoMill extends FanucMill {
     this.cycleSignature = null;
     this.compensating = false; // G41/G42 on
     this.wearOnly = false; // it offsets by the wear alone: the path is the tool's centre
-    this.leadOutWritten = false; // G40 written with the lead-out, before compensation_off
+    this.lastCompensated = null; // the last move under G41/G42, for the refusal
+    this.keptOnLeadOut = false; // that move was the lead-out line
     this.cutterRadius = 0; // [mm] the operation's tool
     this.rotaryAt = null; // [A, B, C] of the last move that gave them
     this.operationName = null;
@@ -395,7 +396,6 @@ export default class MassoMill extends FanucMill {
     this.spindleStopped = false;
     this.cycleSignature = null;
     this.compensating = false;
-    this.leadOutWritten = false;
     this.forceXY = false;
     this.rotaryAt = null;
   }
@@ -444,29 +444,10 @@ export default class MassoMill extends FanucMill {
       error("MASSO's G32 threading is for lathes: a thread on the mill is posted as moves");
     }
     this.inPlane(i);
-    if (this.compensating && this.program.peek()?.op === "compensation_off") {
-      this.leadOut(i);
-    }
+    this.lastCompensated = "a cutting move";
+    this.keptOnLeadOut = i.feed_class === "lead_out";
     super.linear(this.afterCompensation(i));
     this.rotaryFrom(i);
-  }
-
-  /// The last compensated line, before compensation ends, is the lead-out: MASSO cancels
-  /// compensation, then moves out on a straight line in X and Y longer than the cutter's radius
-  /// [G: G41, lead-in/lead-out; after G40]. G40 goes in this line's block, with X and Y both.
-  leadOut(i) {
-    // Not the last cut: G40 would cut it uncompensated.
-    if (i.feed_class !== "lead_out") {
-      this.noLeadOut("a cutting move");
-    }
-    const length = this.writtenLength(i);
-    if (!(length > this.toUnit(this.offsetRadius()))) {
-      this.noLeadOut(`a line of ${this.formats.linear.format(length)} ${this.units}`);
-    }
-    super.compensationOff(i);
-    this.compensating = false;
-    this.leadOutWritten = true;
-    this.forceXY = true; // afterCompensation states X and Y
   }
 
   /// The XY length of a line from where the tool is, in the output unit, between the coordinates
@@ -500,6 +481,8 @@ export default class MassoMill extends FanucMill {
             "the compensation in OxCAM for this operation");
     }
     this.inPlane(i);
+    this.lastCompensated = "an arc";
+    this.keptOnLeadOut = false;
     super.arc(i);
     this.rotaryFrom(i);
   }
@@ -541,12 +524,27 @@ export default class MassoMill extends FanucMill {
     this.compensating = true;
   }
 
+  /// Compensation ends on the lead-out line: MASSO cancels it, then moves out on a straight line in
+  /// X and Y longer than the cutter's radius [G: G41, lead-in/lead-out; after G40]. G40 goes in
+  /// that line's block, with X and Y both.
   compensationOff(i) {
-    if (this.leadOutWritten) {
-      this.leadOutWritten = false; // G40 went with the lead-out
-      return;
+    const next = this.program.peek();
+    if (next?.op !== "linear") {
+      if (this.keptOnLeadOut) {
+        // The lead-out line was cut under compensation: there is no room for it to come off.
+        error(`${this.operationName ?? "an operation"}: MASSO cancels cutter compensation (G40) ` +
+              "along the lead-out line, and that would cut the part here: choose another start " +
+              "point, or compute the compensation in OxCAM");
+      }
+      this.noLeadOut(this.lastCompensated); // no lead-out line
     }
-    this.noLeadOut("an arc"); // a line would have been the lead-out
+    const length = this.writtenLength(next);
+    if (!(length > this.toUnit(this.offsetRadius()))) {
+      this.noLeadOut(`a line of ${this.formats.linear.format(length)} ${this.units}`);
+    }
+    super.compensationOff(i);
+    this.compensating = false;
+    this.forceXY = true; // afterCompensation states X and Y
   }
 
   cycle(i) {

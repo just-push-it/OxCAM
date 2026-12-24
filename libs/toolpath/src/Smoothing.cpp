@@ -5,6 +5,8 @@
 
 #include "ocam/toolpath/Smoothing.hpp"
 
+#include "ocam/toolpath/Compensation.hpp"
+
 #include <ocam/geom2d/PathOps.hpp>
 #include <ocam/geom2d/Polyline.hpp>
 
@@ -74,9 +76,17 @@ SmoothingResult fitArcs(Toolpath& path, double tolerance) {
     out.reserve(path.moves.size());
     Vec3 pos = path.start;
     const std::size_t n = path.moves.size();
+    // A mill's compensation comes on along the lead line and goes off along the one out: each stays
+    // a move of its own, not run together with the vertical arc beside it (DL-0142).
+    const bool compensated = path.compensation != Compensation::None && !path.isTurning();
+    const auto leadLine = [&](const Vec3& from, const Move& m) {
+        return compensated && ((m.feedClass == FeedClass::LeadIn &&
+                                compensationStarts(from, m.end, m.feedClass)) ||
+                               compensationEnds(from, m.end, m.feedClass));
+    };
     for (std::size_t i = 0; i < n;) {
         const Move& first = path.moves[i];
-        if (!eligible(first)) {
+        if (!eligible(first) || leadLine(pos, first)) {
             out.push_back(first);
             if (first.kind != MoveKind::Dwell) {
                 pos = first.end;
@@ -87,7 +97,8 @@ SmoothingResult fitArcs(Toolpath& path, double tolerance) {
         // The run: consecutive straight moves alike, from the current position.
         std::vector<Vec3> pts{pos};
         std::size_t j = i;
-        while (j < n && eligible(path.moves[j]) && sameRun(path.moves[j], first)) {
+        while (j < n && eligible(path.moves[j]) && sameRun(path.moves[j], first) &&
+               !leadLine(pts.back(), path.moves[j])) {
             pts.push_back(path.moves[j].end);
             ++j;
         }
@@ -137,6 +148,9 @@ std::size_t linearizeArcs(Toolpath& path, double chordTolerance) {
                 line.plane = ArcPlane::XY;
                 line.center = Vec3::Zero();
                 line.end = pts[k];
+                // The compensation goes off along the lead-out line, not on the arc before it.
+                line.ofArc = path.compensation != Compensation::None && !path.isTurning() &&
+                             m.feedClass == FeedClass::LeadOut;
                 out.push_back(line);
             }
             ++replaced;
