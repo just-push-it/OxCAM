@@ -101,6 +101,22 @@ TEST_CASE("version 4 workholding templates open", "[document][io][legacy]") {
     CHECK_FALSE(written.at("holdings").at(0).contains("centre"));
 }
 
+TEST_CASE("version 5 workholding templates open", "[document][io][legacy]") {
+    // The test vise as version 5 has it, before version 6 added a bed and parallels (#557); never
+    // regenerate it.
+    const auto dir = std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/workholding-v5";
+    const WorkholdingTemplate vise = loadWorkholdingFile(dir / "vise.ocamhold").workholding;
+    CHECK(vise.validate().empty());
+    REQUIRE(vise.holdings.size() == 1);
+    CHECK(vise.holdings.front().gripDepth == 5.0);
+    CHECK(vise.holdings.front().bed.empty());
+    CHECK(vise.parallels == Parallels{});
+    const Json written = toJson(vise);
+    CHECK(written.at("version") == kWorkholdingVersion);
+    CHECK_FALSE(written.contains("parallels"));
+    CHECK_FALSE(written.at("holdings").at(0).contains("bed"));
+}
+
 TEST_CASE("an OpenCAM tool library and machine load", "[document][io][legacy]") {
     const auto library = tooling::loadToolLibrary(frozen("sample-metric.ocamtools"));
     CHECK_FALSE(library.tools.empty());

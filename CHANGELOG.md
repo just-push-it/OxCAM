@@ -117,6 +117,18 @@ the GitHub release takes its notes from it, so every release needs its section b
   window on **This project** with that tool and the operation's cutting preset selected. Your changes
   go into the project's copy of the tool, and the library it came from stays as it is
 
+### Workholding
+
+- **Parallels in a vise** (#557). In the Workholding Library, give a vise its **Bed**, a **Parallel
+  increment**, the thicknesses you have and their length. Its setups then choose the parallels'
+  height and thickness, or **None** for stock on the bed, and the grip depth follows. The two
+  parallels are drawn under the stock, one against each jaw, and collision checks include them, so
+  a drill that would go through the stock into one is caught. The increment is 0 by default, which
+  leaves a vise as it was. A setup already using the vise keeps its grip depth until you choose
+  parallels in it. Scripts set `parallel_height` and `parallel_thickness` with `setup.workholding`,
+  and the setup sheet shows both next to the grip depth. Projects and workholdings saved by this
+  version do not open in earlier ones
+
 ### Setup sheets
 
 - **The setup sheet is easier to read at the machine and has less on it** (#455). Each setup starts

@@ -9,6 +9,7 @@
 #include "ocam/document/Simulate.hpp"
 
 #include <ocam/cad/Datum.hpp>
+#include <ocam/cad/Primitives.hpp>
 #include <ocam/cad/Revolve.hpp>
 #include <ocam/cad/Tessellation.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -34,7 +35,7 @@
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view workholdingSchemaV5;
+extern const std::string_view workholdingSchemaV6;
 }
 
 namespace ocam::document {
@@ -365,7 +366,7 @@ std::vector<PosedPart> posedParts(const WorkholdingTemplate& w, const Transform3
             move.translation() = m->direction.normalized() * (t == travel.end() ? 0.0 : t->second);
         }
         out.push_back({p.id, p.name, p.sha256, p.member, p.colour, p.collides, p.shown,
-                       toWcs * move, std::nullopt});
+                       toWcs * move, std::nullopt, std::nullopt});
     }
     return out;
 }
@@ -690,6 +691,10 @@ const FormatSpec& workholdingFormat() {
         // has neither, and holds the tenon's middle between its flanks as before.
         s.migrations[4] = [](Json&) {
         };
+        // Version 6 adds a vise's bed and parallels (DL-0144): one of version 5 has neither, and
+        // its setups go on typing their grip depth.
+        s.migrations[5] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -697,7 +702,7 @@ const FormatSpec& workholdingFormat() {
 
 const SchemaValidator& workholdingSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::workholdingSchemaV5, "workholding.v5.schema.json"));
+        parseJson(embedded::workholdingSchemaV6, "workholding.v6.schema.json"));
     return validator;
 }
 
@@ -740,6 +745,9 @@ Json toJson(const WorkholdingTemplate& w) {
             j["face_a"] = h.faceA;
             j["face_b"] = h.faceB;
             j["grip_depth"] = h.gripDepth;
+            if (!h.bed.empty()) {
+                j["bed"] = h.bed;
+            }
             break;
         case HoldingKind::Dovetail:
             j["face_a"] = h.faceA;
@@ -796,6 +804,11 @@ Json toJson(const WorkholdingTemplate& w) {
              {"up", vec(w.up)}};
     if (!w.mount.empty()) {
         doc["mount"] = w.mount;
+    }
+    if (w.parallels != Parallels{}) {
+        doc["parallels"] = Json{{"increment", w.parallels.increment},
+                                {"thicknesses", w.parallels.thicknesses},
+                                {"length", w.parallels.length}};
     }
     if (w.type) {
         doc["type"] = std::string(toString(*w.type));
@@ -862,6 +875,12 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
         for (const Json& j : doc.value("datums", Json::array())) {
             w.datums.push_back(datumFrom(j));
         }
+        if (doc.contains("parallels")) {
+            const Json& j = doc.at("parallels");
+            w.parallels.increment = j.at("increment").get<double>();
+            w.parallels.thicknesses = j.value("thicknesses", w.parallels.thicknesses);
+            w.parallels.length = j.value("length", w.parallels.length);
+        }
         for (const Json& j : doc.at("holdings")) {
             StockHolding h;
             h.name = j.at("name").get<std::string>();
@@ -887,6 +906,7 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
                 h.fixedFlank = fixed == "a" ? FixedFlank::FlankA : FixedFlank::FlankB;
             }
             h.centre = j.value("centre", "");
+            h.bed = j.value("bed", "");
             if (j.contains("anchor")) {
                 for (int k = 0; k < 3; ++k) {
                     h.anchor[static_cast<std::size_t>(k)] = j.at("anchor").at(k).get<int>();
@@ -2114,6 +2134,181 @@ std::optional<Vec3> snappedWcsAxis(const Vec3& direction) {
     return modelAxis(s.axis);
 }
 
+// -- Parallels in a vise (DL-0144) --------------------------------------------------------------
+
+namespace {
+
+/// How far a height or thickness may be off a parallel's for rounding [mm].
+constexpr double kParallelTolerance = 1e-3;
+
+std::string parallelText(double mm, LengthUnit unit) {
+    return fmt::format("{:.{}f} {}", fromMm(mm, unit), unit == LengthUnit::Inch ? 4 : 3,
+                       unit == LengthUnit::Inch ? "in" : "mm");
+}
+
+/// The two parallels chosen, each flat against a jaw on the bed, middle on the first jaw's face;
+/// `axes` the jaws' closing direction and up. Placed in the template's coordinates.
+std::vector<PosedPart> standingParallels(const WorkholdingTemplate& w, const StockHolding& h,
+                                         const SetupWorkholding& placement, const Frame& axes,
+                                         const std::map<std::string, double>& travel) {
+    const double height = placement.parallelHeight.value_or(0.0);
+    const double thickness = placement.parallelThickness;
+    if (h.bed.empty() || !(height > 0.0) || !(thickness > 0.0) || !(w.parallels.length > 0.0)) {
+        return {};
+    }
+    const Transform3 toTemplate = axes.toParent();
+    const Vec3 a = toTemplate.inverse() * datumAt(w, h.faceA, travel).point;
+    const Vec3 b = toTemplate.inverse() * datumAt(w, h.faceB, travel).point;
+    const double bed = (toTemplate.inverse() * datumAt(w, h.bed, travel).point).z();
+    // The same two in every setup: they are of no file and in no template.
+    static const Uuid ids[] = {*Uuid::parse("7a0f5c1e-55b1-4c0e-9d6a-0c9a55700001"),
+                               *Uuid::parse("7a0f5c1e-55b1-4c0e-9d6a-0c9a55700002")};
+    std::vector<PosedPart> out;
+    for (const double x : {a.x(), b.x() - thickness}) {
+        PosedPart p;
+        p.id = ids[out.size()];
+        p.name = fmt::format("Parallel {}", out.size() + 1);
+        p.colour = 0xB9BEC6;
+        p.box = Vec3(thickness, w.parallels.length, height);
+        p.toWcs = toTemplate;
+        p.toWcs.translate(Vec3(x, a.y() - 0.5 * w.parallels.length, bed));
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
+} // namespace
+
+const StockHolding* holdingUsed(const WorkholdingTemplate& w, const SetupWorkholding& placement) {
+    return !placement.holding.empty() ? w.findHolding(placement.holding)
+           : w.holdings.empty()       ? nullptr
+                                      : &w.holdings.front();
+}
+
+bool takesParallels(const WorkholdingTemplate& w, const StockHolding& h) {
+    return h.kind == HoldingKind::Jaws && w.parallels.increment > 0.0 && !h.bed.empty();
+}
+
+double bedDepth(const WorkholdingTemplate& w, const StockHolding& h) {
+    const std::map<std::string, double> travel = memberTravels(w, {});
+    return (datumAt(w, h.seat, travel).point - datumAt(w, h.bed, travel).point)
+        .dot(w.up.normalized());
+}
+
+std::vector<double> parallelHeights(const WorkholdingTemplate& w, const StockHolding& h) {
+    std::vector<double> out;
+    if (!takesParallels(w, h)) {
+        return out;
+    }
+    const double depth = bedDepth(w, h);
+    for (int k = 1; k * w.parallels.increment < depth - kParallelTolerance; ++k) {
+        out.push_back(k * w.parallels.increment);
+    }
+    return out;
+}
+
+double gripDepthInUse(const WorkholdingTemplate& w, const StockHolding& h,
+                      const SetupWorkholding& placement) {
+    if (placement.parallelHeight && takesParallels(w, h)) {
+        return bedDepth(w, h) - *placement.parallelHeight;
+    }
+    return placement.gripDepth.value_or(h.gripDepth);
+}
+
+std::string parallelHeightProblem(const WorkholdingTemplate& w, const StockHolding& h,
+                                  const SetupWorkholding& placement, LengthUnit unit) {
+    if (!placement.parallelHeight) {
+        return {};
+    }
+    const double height = *placement.parallelHeight;
+    if (!takesParallels(w, h)) {
+        return height > 0.0
+                   ? fmt::format("'{}' takes no parallels, and the setup has some {} high: set its "
+                                 "grip depth",
+                                 w.name, parallelText(height, unit))
+                   : fmt::format("'{}' takes no parallels, and the setup has the stock on its bed: "
+                                 "set its grip depth",
+                                 w.name);
+    }
+    if (!(height > 0.0)) {
+        return {};
+    }
+    const std::vector<double> heights = parallelHeights(w, h);
+    if (heights.empty()) {
+        return fmt::format("no parallels fit under the jaw tops of '{}'", w.name);
+    }
+    if (height > heights.back() + kParallelTolerance) {
+        return fmt::format("parallels {} high are too tall for '{}': the tallest are {}",
+                           parallelText(height, unit), w.name, parallelText(heights.back(), unit));
+    }
+    const auto above = std::find_if(heights.begin(), heights.end(),
+                                    [&](double v) { return v >= height - kParallelTolerance; });
+    if (std::abs(*above - height) <= kParallelTolerance) {
+        return {};
+    }
+    const std::string next = parallelText(*above, unit);
+    return fmt::format("'{}' has no parallels {} high: the nearest {}", w.name,
+                       parallelText(height, unit),
+                       above == heights.begin()
+                           ? fmt::format("are {}", next)
+                           : fmt::format("are {} and {}", parallelText(*(above - 1), unit), next));
+}
+
+std::string parallelThicknessProblem(const WorkholdingTemplate& w, const StockHolding& h,
+                                     const SetupWorkholding& placement, LengthUnit unit) {
+    if (!takesParallels(w, h) || !(placement.parallelHeight.value_or(0.0) > 0.0)) {
+        return {};
+    }
+    std::string known;
+    for (const double t : w.parallels.thicknesses) {
+        if (std::abs(t - placement.parallelThickness) <= kParallelTolerance) {
+            return {};
+        }
+        known += (known.empty() ? "" : ", ") + parallelText(t, unit);
+    }
+    return placement.parallelThickness > 0.0
+               ? fmt::format("'{}' has no parallels {} thick: it has {}", w.name,
+                             parallelText(placement.parallelThickness, unit), known)
+               : fmt::format("choose the parallels' thickness: '{}' has {}", w.name, known);
+}
+
+void startParallels(const Project& project, const SetupWorkholding* before,
+                    SetupWorkholding& placement) {
+    const WorkholdingTemplate* w = project.findWorkholding(placement.templateId);
+    const StockHolding* h = w ? holdingUsed(*w, placement) : nullptr;
+    const bool takes = h && takesParallels(*w, *h);
+    if (before && before->templateId == placement.templateId) {
+        const StockHolding* was = w ? holdingUsed(*w, *before) : nullptr;
+        if (was == h || (was && takesParallels(*w, *was) == takes)) {
+            return;
+        }
+    }
+    if (placement.parallelHeight) {
+        placement.gripDepth.reset(); // worked out from the other's bed
+    }
+    placement.parallelHeight = takes ? std::optional<double>(0.0) : std::nullopt;
+    placement.parallelThickness = 0.0;
+}
+
+void settleParallels(Project& project) {
+    for (Setup& s : project.setups) {
+        if (!s.workholding || !s.workholding->parallelHeight) {
+            continue;
+        }
+        const WorkholdingTemplate* w = project.findWorkholding(s.workholding->templateId);
+        const StockHolding* h = w ? holdingUsed(*w, *s.workholding) : nullptr;
+        if (!h || !takesParallels(*w, *h)) {
+            continue; // the vise changed: its grip depth stays as it was (parallelHeightProblem)
+        }
+        try {
+            s.workholding->gripDepth = std::max(0.0, gripDepthInUse(*w, *h, *s.workholding));
+            s.formulas.erase("workholding_grip_depth");
+        } catch (const Error&) {
+            // The vise's datums are broken: placing it says so.
+        }
+    }
+}
+
 namespace {
 
 /// poseWorkholding with the workholding's up along WCS Z: the stock's bounds and everything
@@ -2171,6 +2366,7 @@ WorkholdingPose poseUpright(const WorkholdingTemplate& w, const SetupWorkholding
     Vec3 zT = up;
     Vec3 anchorT = Vec3::Zero();
     Vec3 anchorW = Vec3::Zero();
+    std::vector<PosedPart> parallels; // placed in the template's coordinates
 
     // Typed travel (a seat's members, a collet's): kept in range by the setup page.
     auto checkRanges = [&](const std::string& what) {
@@ -2229,10 +2425,11 @@ WorkholdingPose poseUpright(const WorkholdingTemplate& w, const SetupWorkholding
         }
         const Vec3 bT = up.cross(aT);
         const Vec3 pa = datumAt(w, holding->faceA, travel).point;
-        const double grip = placement.gripDepth.value_or(holding->gripDepth);
+        const double grip = gripDepthInUse(w, *holding, placement);
         const double top = datumAt(w, holding->seat, travel).point.dot(up);
         anchorT = pa.dot(aT) * aT + (pa.dot(bT) + placement.shift) * bT + (top - grip) * up;
         anchorW = a0 * aW + 0.5 * (b0 + b1) * bW + z0 * Vec3::UnitZ();
+        parallels = standingParallels(w, *holding, placement, Frame{Vec3::Zero(), aT, up}, travel);
         break;
     }
     case HoldingKind::Dovetail: {
@@ -2563,6 +2760,10 @@ WorkholdingPose poseUpright(const WorkholdingTemplate& w, const SetupWorkholding
     out.parts = posedParts(w, out.templateToWcs, travel);
     for (PosedPart& part : out.parts) {
         part.outOfReach = stopped.contains(part.member);
+    }
+    for (PosedPart& parallel : parallels) {
+        parallel.toWcs = out.templateToWcs * parallel.toWcs;
+        out.parts.push_back(std::move(parallel));
     }
     out.mount = out.templateToWcs *
                 (w.mount.empty() ? Vec3(Vec3::Zero()) : datumAt(w, w.mount, travel).point);
@@ -2899,6 +3100,20 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
         }
         pose.mount = stockInWcs * pose.mount;
     }
+    if (held && held->kind == HoldingKind::Jaws && pose.refusal.empty()) {
+        const LengthUnit unit = doc.project().displayUnit;
+        const double thickness = sw.parallelThickness;
+        pose.refusal = parallelHeightProblem(*w, *held, sw, unit);
+        if (pose.refusal.empty()) {
+            pose.refusal = parallelThicknessProblem(*w, *held, sw, unit);
+        }
+        if (pose.refusal.empty() && takesParallels(*w, *held) &&
+            sw.parallelHeight.value_or(0.0) > 0.0 && 2.0 * thickness > pose.opening + kTol) {
+            pose.refusal =
+                fmt::format("two parallels {} thick do not fit between jaws {} apart",
+                            parallelText(thickness, unit), parallelText(pose.opening, unit));
+        }
+    }
     return pose;
 }
 
@@ -2911,7 +3126,7 @@ std::shared_ptr<const geom3d::Mesh> partMesh(const Document& doc, const PosedPar
     }
     // Fine enough that a round face's chords stay within the clearance stockInTheWay allows.
     const cad::TessellationOptions fine{0.01, 0.1};
-    if (part.cut) {
+    if (part.cut || part.box) {
         return std::make_shared<const geom3d::Mesh>(cad::tessellate(*model, fine));
     }
     static std::mutex lock;
@@ -3418,6 +3633,19 @@ bool jawSetFits(const WorkholdingTemplate& chuck, const WorkholdingTemplate& jaw
 }
 
 const cad::Model* posedPartModel(const Document& doc, const PosedPart& part) {
+    if (part.box) {
+        // Made once per size.
+        static std::mutex boxLock;
+        static std::map<std::string, std::unique_ptr<const cad::Model>> boxes;
+        const std::string size =
+            fmt::format("{:.9g},{:.9g},{:.9g}", part.box->x(), part.box->y(), part.box->z());
+        const std::lock_guard<std::mutex> guard(boxLock);
+        auto& model = boxes[size];
+        if (!model) {
+            model = std::make_unique<const cad::Model>(cad::boxSolid(Vec3::Zero(), *part.box));
+        }
+        return model.get();
+    }
     const cad::Model* model = doc.modelData(part.sha256);
     if (!model || !part.cut) {
         return model;
@@ -3481,6 +3709,7 @@ void useWorkholdingTemplate(Project& project, const WorkholdingTemplate& w, cons
         placement.jawSet = w.id; // on the setup's chuck (DL-0069)
     } else {
         placement.templateId = w.id;
+        startParallels(project, s.workholding ? &*s.workholding : nullptr, placement);
     }
     s.workholding = placement;
     removeUnusedWorkholdings(project);

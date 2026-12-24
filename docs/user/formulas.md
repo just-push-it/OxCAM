@@ -18,7 +18,8 @@ it.
 - **A setup's fields:** the stock's sizes, offsets and position, the WCS origin's offsets, the
   fixture clearance, the lathe's tailstock and steady rest, the turret's stickouts and tips, and
   a pattern folder's counts, spacings, angle and centre. In the workholding dialog, the jaw
-  opening, shift, stop offset, grip depth, the soft jaws' bore and a member's travel take one.
+  opening, shift, stop offset, grip depth (not in a
+  vise with parallels), the soft jaws' bore and a member's travel take one.
   In Place on machine, the offsets and rotations do. [Setup variables](#setup-variables) lists
   the fields a setup can have by their names.
 - **A model's position and rotation**, on the model's page. [Model fields](#model-fields) lists

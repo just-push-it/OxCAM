@@ -216,6 +216,12 @@ Report projectInfo(const document::Document& doc) {
                 const auto pose = document::setupWorkholdingPose(doc, s);
                 say("    workholding: {}, jaws {:.3f} mm apart\n", w ? w->name : "?",
                     pose ? pose->opening : 0.0);
+                if (s.workholding->parallelHeight.value_or(0.0) > 0.0) {
+                    say("      on parallels {:.3f} mm high, {:.3f} mm thick; grip depth {:.3f} "
+                        "mm\n",
+                        *s.workholding->parallelHeight, s.workholding->parallelThickness,
+                        s.workholding->gripDepth.value_or(0.0));
+                }
             } catch (const Error& e) {
                 say("    workholding: {} cannot be placed: {}\n", w ? w->name : "?", e.what());
             }

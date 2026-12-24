@@ -723,6 +723,25 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
             }
         }
     }
+    if (parallels.increment < 0.0 || parallels.length < 0.0) {
+        issues.emplace_back("the parallels' sizes must not be negative");
+    } else if (parallels.increment > 0.0) {
+        if (std::none_of(holdings.begin(), holdings.end(), [](const StockHolding& h) {
+                return h.kind == HoldingKind::Jaws && !h.bed.empty();
+            })) {
+            issues.emplace_back("parallels need the bed they stand on: choose it");
+        }
+        if (parallels.thicknesses.empty()) {
+            issues.emplace_back("parallels need at least one thickness");
+        }
+        if (!(parallels.length > 0.0)) {
+            issues.emplace_back("parallels need their length");
+        }
+    }
+    if (std::any_of(parallels.thicknesses.begin(), parallels.thicknesses.end(),
+                    [](double t) { return !(t > 0.0); })) {
+        issues.emplace_back("a parallel's thickness must be more than 0");
+    }
     names.clear();
     for (const StockHolding& h : holdings) {
         const std::string label = "holding '" + h.name + "'";
@@ -743,6 +762,19 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
             need(h.seat, "the jaw tops");
             if (h.gripDepth < 0.0) {
                 issues.push_back(label + ": the grip depth must not be negative");
+            }
+            if (!h.bed.empty()) {
+                if (!findDatum(h.bed)) {
+                    issues.push_back(label + ": no datum '" + h.bed + "'");
+                } else if (parallels.increment > 0.0) {
+                    try {
+                        if (!(bedDepth(*this, h) > 0.0)) {
+                            issues.push_back(label + ": the bed must be below the jaw tops");
+                        }
+                    } catch (const Error&) {
+                        // Its datums are not all there: said above.
+                    }
+                }
             }
             break;
         case HoldingKind::Dovetail:
