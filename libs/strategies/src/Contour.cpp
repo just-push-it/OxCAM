@@ -358,7 +358,6 @@ struct ControlLeads {
     double arc = 0.0; ///< 0: none fits, and the cut is clear without them.
     double lineIn = 0.0;
     double lineOut = 0.0;
-    bool keepsCompensation = false; ///< Along the lead-out line, for want of room for G40 there.
 };
 
 /// Fits In control's lead lines, `wanted` long, to the whole tool of radius `r`. On the way in its
@@ -440,8 +439,6 @@ ControlLeads fitControlLeads(const Polyline& path, const detail::LeadEnd& atIn,
                     fmt::format("the lead-{} line would gouge the part, even {:g} mm long: {}",
                                 out.lineIn <= 0.0 ? "in" : "out", least, otherwise));
     }
-    out.keepsCompensation =
-        !offsetComesOffClear(atOut, {out.arc, out.lineOut, 0.0}, r, centreClear, step);
     return out;
 }
 
