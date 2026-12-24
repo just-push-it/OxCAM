@@ -195,9 +195,12 @@ public:
 
     /// Bounds of a model in the project frame (placement applied), or nullopt.
     std::optional<geom3d::Aabb3> modelBounds(const Uuid& modelId) const;
-    /// Bounds of a model in the coordinates of `axes` (see ModelBoundsFn): exact when the
-    /// model's own axes line up with them, otherwise those of its rotated bounding box.
+    /// Bounds of a model in the coordinates of `axes` (see ModelBoundsFn), measured on the model
+    /// itself (cad::Model::bounds); along those of the axes that are the model's own, its box's.
     std::optional<geom3d::Aabb3> modelBounds(const Uuid& modelId, const Mat3& axes) const;
+    /// Bounds in the coordinates of `axes` of the model's own box: larger than a model turned from
+    /// them. Fixtures are measured by it, and projects from before 0.6 were (EarlierBox).
+    std::optional<geom3d::Aabb3> modelBoxBounds(const Uuid& modelId, const Mat3& axes) const;
     /// The largest distance of a model (placement applied) from the line through `point` along
     /// the unit `direction` (project frame), measured on its mesh (see ModelRadiusFn), or
     /// nullopt when the model is not loaded.
@@ -284,9 +287,17 @@ private:
     void setProject(Project project);
     /// Records the step from `before` to the current project (no-op when they are equal).
     void record(const std::string& label, Project before);
-    /// Moves the WCS origins kept at a reference (Setup::originFrom) there, in `next`: those whose
-    /// inputs changed from the current project (#205). Any other keeps its origin exactly.
+    /// Works the stocks out again (keepWorkedOutStocks) and moves the WCS origins kept at a
+    /// reference (Setup::originFrom) there, in `next`: those whose inputs changed from the current
+    /// project (#205). Any other keeps its origin exactly.
     void keepWcsOrigins(Project& next);
+    /// Works a setup's stock out (WorkedOutStock) on the current project. `earlier`: measured as
+    /// versions before 0.6 did, by the turned boxes of its models (#554).
+    std::optional<WorkedOutStock> workedOut(const Setup& setup, bool earlier) const;
+    /// Works the stocks of `next` out again whose settings, axes or part changed from the current
+    /// project, with those that take theirs from such a setup; any other keeps the current one.
+    /// Says of each setup of `next` whether it was worked out again.
+    std::vector<bool> keepWorkedOutStocks(Project& next);
     /// Evaluates the formulas of `next` (applyFormulas), its models measured as it places them;
     /// true when a setup's value changed.
     bool applyFormulasTo(Project& next, std::vector<ProjectFormulaProblem>* problems = nullptr);

@@ -12,6 +12,8 @@
 
 #include <ocam/tooling/ToolLibrary.hpp>
 
+#include <string>
+
 namespace ocam::document {
 
 /// Clears, in tools copied for a cache key, what the keys leave out: names, comments, where a
@@ -25,7 +27,10 @@ void leaveOutOfKey(tooling::ToolLibrary& tools);
 /// (#316), and in its tools what
 /// leaveOutOfKey(ToolLibrary&) does. Everything else stays, the workholding, fittings and
 /// machines whole: their part names are how members and datums are found, and their colours are
-/// drawn in the simulation.
+/// drawn in the simulation. A setup's worked-out stock stays where its settings do not say it.
 void leaveOutOfKey(Project& subset);
+
+/// The text a cache key hashes of (part of) a project, leaveOutOfKey done.
+std::string keyText(const Project& subset);
 
 } // namespace ocam::document

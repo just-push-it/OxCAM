@@ -9,11 +9,30 @@
 #include <Message_ProgressScope.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
+#include <array>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 namespace ocam::cad {
+
+/// A face of a meshed copy of a model, with its mesh's points and where they are on its surface.
+struct MeasuredFace {
+    TopoDS_Face face;
+    std::vector<Vec3> points;
+    std::vector<Vec2> uv;
+};
+
+/// Model::bounds() along the axes it was asked for, kept: a model's shape never changes, and
+/// large models take long to measure.
+struct TurnedBounds {
+    std::mutex mutex;
+    std::vector<MeasuredFace> faces;                       ///< Once it was meshed.
+    std::map<std::array<double, 9>, geom3d::Aabb3> byAxes; ///< By the axes' numbers.
+};
 
 struct Model::Impl {
     TopoDS_Shape shape;
@@ -24,6 +43,7 @@ struct Model::Impl {
         ModelInfo info;
     };
     std::shared_ptr<InfoCache> info = std::make_shared<InfoCache>();
+    std::shared_ptr<TurnedBounds> turned = std::make_shared<TurnedBounds>();
 };
 
 using ShapeIndexMap = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;

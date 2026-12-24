@@ -10,7 +10,7 @@ set(fixtures block_pocket block_pocket_inch fillet_pocket hole_plate hole_levels
     vise_fixed_jaw vise_moving_jaw vise_assembly selfcentring_assembly selfcentring_extras
     selfcentring_yup_assembly
     dovetail_assembly dovetail_pins_assembly
-    plate_assembly chuck_assembly collet_assembly wedge_hole barrel_cam)
+    plate_assembly chuck_assembly collet_assembly wedge_hole barrel_cam angled_plate bumpy_cap)
 list(TRANSFORM fixtures PREPEND ${OCAM_FIXTURE_DIR}/)
 list(TRANSFORM fixtures APPEND .step)
 list(APPEND fixtures ${OCAM_FIXTURE_DIR}/sample_project.ocam ${OCAM_FIXTURE_DIR}/problems_project.ocam ${OCAM_FIXTURE_DIR}/trace_project.ocam ${OCAM_FIXTURE_DIR}/holders_project.ocam ${OCAM_FIXTURE_DIR}/live_project.ocam ${OCAM_FIXTURE_DIR}/flange_project.ocam ${OCAM_FIXTURE_DIR}/millturn_project.ocam ${OCAM_FIXTURE_DIR}/wrapped_project.ocam ${OCAM_FIXTURE_DIR}/dome_project.ocam ${OCAM_FIXTURE_DIR}/shaft_project.ocam ${OCAM_FIXTURE_DIR}/bored_project.ocam ${OCAM_FIXTURE_DIR}/flip_project.ocam ${OCAM_FIXTURE_DIR}/threads_project.ocam ${OCAM_FIXTURE_DIR}/grooved_project.ocam ${OCAM_FIXTURE_DIR}/ranges_project.ocam ${OCAM_FIXTURE_DIR}/backturn_project.ocam ${OCAM_FIXTURE_DIR}/nose_project.ocam ${OCAM_FIXTURE_DIR}/centres_project.ocam ${OCAM_FIXTURE_DIR}/fixture_project.ocam
@@ -29,7 +29,8 @@ list(APPEND fixtures ${OCAM_FIXTURE_DIR}/sample_project.ocam ${OCAM_FIXTURE_DIR}
     ${OCAM_FIXTURE_DIR}/dome_steep_shallow_project.ocam ${OCAM_FIXTURE_DIR}/fillet_pocket_project.ocam
     ${OCAM_FIXTURE_DIR}/boss_thread_project.ocam ${OCAM_FIXTURE_DIR}/holes_project.ocam
     ${OCAM_FIXTURE_DIR}/swarf_project.ocam ${OCAM_FIXTURE_DIR}/dovetail_project.ocam
-    ${OCAM_FIXTURE_DIR}/barrel_cam_project.ocam ${OCAM_FIXTURE_DIR}/stepped_pockets_project.ocam)
+    ${OCAM_FIXTURE_DIR}/barrel_cam_project.ocam ${OCAM_FIXTURE_DIR}/stepped_pockets_project.ocam
+    ${OCAM_FIXTURE_DIR}/angled_plate_project.ocam)
 
 add_custom_command(
     OUTPUT ${fixtures}

@@ -29,8 +29,9 @@ in an inner scope hides the same name of an outer one.
 
 A tool's presets live in libraries outside any project, so they keep their own scope.
 
-**Part variables.** Lengths in the project's display unit, from the model's bounding box
-(`Document::modelBounds`, the box stock sized from the part uses):
+**Part variables.** Lengths in the project's display unit, from the model's box along the axes
+asked for (`Document::modelBounds`, which stock sized from the part uses too; in a project from before
+0.6, the box its stock was sized on, DL-0143):
 
 - `#part_size_x`, `#part_size_y`, `#part_size_z`: the box's sizes.
 - `#part_min_x` … `#part_min_z`, `#part_max_x` … `#part_max_z`: its sides.

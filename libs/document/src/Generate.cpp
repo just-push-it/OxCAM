@@ -6388,7 +6388,7 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // Names, comments and folders change nothing generated (#239); a pattern folder's pattern
     // is hashed above.
     leaveOutOfKey(subset);
-    h.update(dumpJson(toJson(subset)));
+    h.update(keyText(subset));
     return Sha256::toHex(h.finish());
 }
 

@@ -21,6 +21,7 @@
 #include <ocam/foundation/Math.hpp>
 #include <ocam/foundation/Units.hpp>
 #include <ocam/foundation/Uuid.hpp>
+#include <ocam/geom3d/Bounds.hpp>
 #include <ocam/machine/Machine.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
 
@@ -209,6 +210,91 @@ struct Stock {
     std::optional<Uuid> model;
 
     bool operator==(const Stock&) const = default;
+};
+
+/// Box stock prepared for the setup's dovetail holding (Stock::prepared, DL-0113): the box with
+/// the holding's tenon and locating slots on the side the workholding is on. `tenon` and `size`
+/// are what dovetailBlank (Workholding.hpp) takes.
+struct PreparedStock {
+    /// The holding's tenon as the setup has it (a typed tenon width), its slots where the pins
+    /// are in this stock: the holding's positions less the setup's shift along the dovetail.
+    DovetailTenon tenon;
+    /// The blank's axes in the project frame (orthonormal columns): X across the dovetail from
+    /// flank A to flank B, Y along it, Z the workholding's up.
+    Mat3 frame = Mat3::Identity();
+    Vec3 origin = Vec3::Zero(); ///< The middle of the tenon's bottom, project frame.
+    Vec3 size = Vec3::Zero();   ///< The stock's box across, along and up [mm].
+    /// Why the blank cannot be made (no dovetail holding, a tenon wider than the stock, a slot
+    /// off its length): the stock then has no solid. Empty: it can.
+    std::string problem;
+
+    /// From the blank's coordinates to the project frame.
+    Transform3 toProject() const;
+    bool operator==(const PreparedStock&) const = default;
+};
+
+/// Initial stock as concrete geometry: a box, a cylinder (with a bore: a tube) or a hexagonal
+/// bar in the project frame, or a model of the project (its exact geometry is the model's B-rep
+/// where its placement puts it).
+struct StockShape {
+    enum class Kind { Box, Cylinder, Hex, Model } kind = Kind::Box;
+    /// Model: the model (Project::models) that is the stock. `box` holds its project-frame
+    /// bounds (axes identity).
+    std::optional<Uuid> model;
+    /// Box stock, in the coordinates of `axes`: a project point p has box coordinates
+    /// axes^T p.
+    geom3d::Aabb3 box;
+    /// Box: its edge directions (orthonormal columns) in the project frame. Identity for boxes
+    /// given in project coordinates; the setup's WCS axes for stock offset from the model.
+    Mat3 axes = Mat3::Identity();
+    Vec3 base = Vec3::Zero();  ///< Cylinder, hex: centre of the bottom face.
+    Vec3 axis = Vec3::UnitZ(); ///< Cylinder, hex: unit axis.
+    /// Hex: the unit normal of one of its flats, across the axis (the flats are 60° apart).
+    Vec3 flatNormal = Vec3::UnitY();
+    double diameter = 0.0;      ///< Cylinder: the diameter. Hex: the size across flats.
+    double length = 0.0;        ///< Cylinder, hex: along the axis.
+    double innerDiameter = 0.0; ///< Cylinder: the bore's diameter (a tube); 0 = solid.
+    /// Box: prepared for the setup's dovetail holding. The box is the stock's extent (what it
+    /// was before the tenon was cut); the solid is dovetailBlank of this, where it puts it.
+    std::optional<PreparedStock> prepared;
+
+    /// Cylinder: the radius. Hex: the radius of its corners (across corners / 2), the circle
+    /// that holds it.
+    double outerRadius() const;
+    /// Hex: the six corners of its bottom face, then the six of its top face, in the project
+    /// frame, counter-clockwise about the axis.
+    std::array<Vec3, 12> hexCorners() const;
+    /// Project-frame bounds.
+    geom3d::Aabb3 bounds() const;
+    /// Box: rotation from box coordinates to the project frame.
+    Transform3 boxToProject() const;
+    /// Box: the eight corners in the project frame.
+    std::array<Vec3, 8> corners() const;
+    bool operator==(const StockShape&) const = default;
+};
+
+/// The box of one of a setup's models (its part, its stock model) along `axes` as versions before
+/// 0.6 measured it when the model is turned from them: round the model's own box, larger than the
+/// model (#554).
+struct EarlierBox {
+    Uuid model;
+    Mat3 axes = Mat3::Identity(); ///< Orthonormal columns in the project frame.
+    geom3d::Aabb3 box;            ///< In the coordinates of `axes`.
+
+    bool operator==(const EarlierBox&) const = default;
+};
+
+/// A setup's stock as its settings and its part gave it (DL-0143). Document works it out when an
+/// edit changes what it is worked out from, and at no other time.
+struct WorkedOutStock {
+    /// The stock, without StockShape::prepared (the workholding's, always as it now is). Unset:
+    /// none of its own (stock from an earlier setup).
+    std::optional<StockShape> shape;
+    /// Only while the stock is still the one of a project from before 0.6: the boxes it, the WCS
+    /// origin and the setup's formulas were measured on.
+    std::vector<EarlierBox> earlier;
+
+    bool operator==(const WorkedOutStock&) const = default;
 };
 
 /// The side of a selected outline a contour or chamfer runs on.
@@ -1182,6 +1268,8 @@ struct Setup {
     std::optional<WcsOrigin> originFrom;
     int workOffset = 1; ///< 1 = G54 ... 6 = G59; higher values are extended offsets.
     Stock stock;
+    /// `stock` worked out. Unset: not yet (a project not made through a Document), or it cannot be.
+    std::optional<WorkedOutStock> workedOut;
     /// The stock's axes (DL-0103). Unset: the WCS axes, as before them (lathes, whose stock lies
     /// on the spindle axis, the WCS Z; projects not made through a Document). Document keeps a
     /// mill setup's set (keepStockAxes, Wcs.hpp).

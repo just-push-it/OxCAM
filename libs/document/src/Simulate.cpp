@@ -1334,7 +1334,7 @@ std::string keyBase(const Document& doc, const Setup& setup, const SimulationOpt
     subset.fittings = p.fittings;
     leaveOutOfKey(subset); // names, comments and folders (#239)
     std::string text = fmt::format("opencam {} simulation|", kVersionString);
-    text += dumpJson(toJson(subset));
+    text += keyText(subset);
     // Stock from an earlier setup: that setup's simulation (and so on up the chain).
     const std::vector<const Setup*> sources = stockSources(p, setup);
     if (!sources.empty()) {

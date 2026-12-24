@@ -30,6 +30,7 @@ using namespace ocam::document;
 namespace {
 
 const char* const kProjects[] = {
+    "angled_plate_project.ocam",
     "backturn_project.ocam",
     "boss_thread_project.ocam",
     "bored_project.ocam",

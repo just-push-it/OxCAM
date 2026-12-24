@@ -84,6 +84,18 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **With In computer, a large vertical lead no longer cuts a thin island under it** (#545). It is made
   smaller until it is clear, or left out, with the usual warning
 
+### Stock
+
+- **Stock sized from a part drawn at an angle fits the part** (#554). With **Stock axes** picked along
+  the part, a part 90 × 26 mm lying at 32 degrees to its origin was measured as 100 × 93 mm, and its
+  stock came out that much too big. The part itself is now measured along the stock's axes. Fixed-size stock
+  placed on the part, a WCS origin on the part's or the stock's box, the `#part_size_x`, `#part_min_x`
+  and `#part_max_x` variables (and Y and Z), and **Offset from** on a model's page are right as well
+- **A project keeps its stock until you change it** (#554). The size and place of each setup's stock are saved
+  in the project. They are worked out again, with a WCS origin on the stock's or the part's box, when you
+  change a stock setting, the stock axes or the part's placement. Projects from earlier versions open with the
+  stock they had, and get the right size when you change one of those
+
 ### Installing
 
 - **OxCAM for Windows has an installer** (#384). It puts OxCAM in Program Files and the Start menu,

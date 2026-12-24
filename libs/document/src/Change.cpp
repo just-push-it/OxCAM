@@ -36,6 +36,7 @@ namespace {
 Json setupFields(const Setup& s) {
     Json j = setupToJson(s);
     j.erase("operations");
+    j.erase("worked_out_stock"); // the document's own
     return j;
 }
 
@@ -498,6 +499,7 @@ void applyChange(Document& doc, const std::string& label,
                 }
             }
             for (Setup& s : expected.setups) {
+                s.workedOut = doc.project().findSetup(s.id)->workedOut; // DL-0143
                 if (s.originFrom) {
                     s.wcs.origin = doc.project().findSetup(s.id)->wcs.origin;
                 }
