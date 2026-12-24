@@ -327,7 +327,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // lead-out line where the tool has room, which the next operations' stock shows (#538, DL-0142)
 // 82: a vertical lead arc within a micron of the G18 or G19 plane lies in it, so it is output as
 // one arc instead of short lines (DL-0094)
-inline constexpr int kToolpathRevision = 82;
+// 83: a 2D contour's In control lead lines are shortened, or refused, where the whole tool would
+// cut the part, and In computer checks its vertical lead arcs all along (#545, DL-0142)
+inline constexpr int kToolpathRevision = 83;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

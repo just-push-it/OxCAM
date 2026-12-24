@@ -28,8 +28,8 @@ The order, with a lead line:
 - **Vertical arcs** have In computer's sizes and default, half the tool's diameter. Beyond the lead
   line In control's offset is off, so there the arcs are checked with the tool's own centre area;
   the lines and lead arcs are checked as before. With G41/G42 a vertical arc is checked every
-  `sqrt(8 r tol)`, so that a large one cannot pass over a thin island. In computer still checks it at
-  12 points, whatever its size (#545).
+  `sqrt(8 r tol)`, so that a large one cannot pass over a thin island. In computer checks it as
+  closely, against the part without the stock a pass leaves on it (#545).
 - **A lead made smaller** than set, because it would gouge the part, is said so once per operation, with
   every Compensation choice. Chamfers share the code and still do it silently.
 - **Without a lead line** (Lead line length 0, or a lead left out because it would gouge) there is no
@@ -60,6 +60,17 @@ The order, with a lead line:
   every `sqrt(8 r tol)`. Where it would cut the part (an island, another wall), the line keeps the
   compensation (`ofArc`), G40 goes with the retract as it did, and there is no vertical arc, with one
   warning. A MASSO turns the compensation off along a line only, so its post refuses the contour.
+- **The whole tool along In control's lead lines** (#545). The tool's centre starts on the programmed
+  line and ends its radius beside the line's end. That sweep is checked every `sqrt(8 r tol)` against
+  where the centre cuts the part itself: the shape offset by the tool's radius, whatever stock a pass
+  leaves. The lead-out line is clear when G40 can come off along it, or when the tool clears the part
+  beside it with the compensation on. Each line that is not clear is halved until it is, down to 1.1
+  times the tool's radius (a MASSO refuses a line of the radius itself), with a warning that gives its
+  length. A line set shorter than that is used as set or refused. When the shortest one cuts the part,
+  generation refuses. The lead arc keeps the size it has with the whole line. Where the programmed line
+  itself had no room, the leads were left out and the tool went down on the wall. Now they are fitted
+  with shorter lines, or refused, unless the cut is clear without them (an open contour's extension).
+- **Chamfers** share the code and keep their own checks (`ContourParams::checkWholeLeads`).
 - **In control's Lead radius.** The tool follows the inside of the lead arc, so the arc has to be
   larger than the tool's radius. The path always had at least 1.1 times it, whatever the field said.
   That is now the default (`ParamDef::toolDefaultWith`, which sees the other parameters). Any radius
@@ -88,7 +99,8 @@ The order, with a lead line:
 - **`StrategiesTest`**, also: a rib and a slot's far wall beside the lead-out line keep G40 on the retract,
   and the simulated tool clears them; In control's default and refused lead radius; a thin pin the
   tool hits only on the way along the line. A 60 mm vertical lead stays clear of a 0.2 mm pin anywhere
-  under it.
+  under it, in In computer too. Slots of several widths, whole and in stretches, and an open contour:
+  lines as set, halved, at their shortest and refused, with the simulated tool's distance to the walls.
 - **`ProjectTest`:** a version 5 project's contours open with the leads they were cut with, In control's
   lead radius included.
 
@@ -96,10 +108,9 @@ The order, with a lead line:
 
 - **Lead lines beyond an arc** are still checked at four points, as in the computer: a long one can cross
   a narrow island between them.
-- **In control's way in beside another wall.** The lead line in is checked as the wall's program, without
-  the tool's radius beside it. The tool's centre starts on the programmed point, so within a radius of
-  it the tool can cut an island or an opposite wall. So can a way out that keeps the compensation, in a
-  narrow slot. Both are as before; the simulation shows the gouge.
+- **In control's lead arc** is checked as the wall's program, without the tool's radius beside it. Its
+  ends are clear, so only a large one could cut something small between them.
+- **In control without a lead line** still cuts the wall where the compensation comes on along it.
 - **Formulas that read `#lead_radius`** of an In control contour that has none set get the new default.
 - **A saved formula for In control's lead radius** cuts as written now: refused at the tool's radius or
   less, and a smaller arc than before between that and 1.1 times it.

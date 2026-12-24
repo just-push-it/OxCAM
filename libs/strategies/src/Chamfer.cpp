@@ -60,6 +60,7 @@ ContourParams chamferContour(const ChamferParams& p, const ChamferGeometry& g, d
     cp.direction = p.direction;
     cp.keepOut = p.keepOut;
     cp.warnSmallerLeads = false;
+    cp.checkWholeLeads = false;
     return cp;
 }
 
