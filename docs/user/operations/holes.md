@@ -39,8 +39,8 @@ before its shank or holder would touch the part is left out without a warning, a
 are machined. When no hole is left, generation refuses, for example *Avoid / trim left nothing
 to cut: the shank would touch the part*.
 
-OxCAM orders the holes to keep the travel short. Between holes at different heights
-it goes up to the clearance height; between holes at the same height it stays at the R plane.
+OxCAM orders the holes to keep the travel short. From one hole to the next the tool goes up to
+the Retract height, or to the hole's R plane where that is higher.
 
 ## Heights for holes
 
@@ -48,10 +48,10 @@ Hole operations have their own rows on the Heights tab:
 
 | Height | What it is | Default | Measured from |
 |---|---|---|---|
-| **Clearance** | Safe height between groups of holes at different heights, and to and from the operation. | Retract height + 5.08 mm | As on [Operations](../operations.md#heights) |
-| **Retract** | The height the tool rapids to between cuts. | Top of stock + 5.08 mm | As on [Operations](../operations.md#heights) |
-| **Feed (R plane)** | Where the cycles start feeding and where pecks retract to: the R plane. | Each hole's top + 2 mm (Bore: Top height + 2 mm) | **Each hole's top**, **Retract height**, **Top height**, **Top of stock**, **Top of part**, **WCS zero** |
-| **Top** | Bore only: the top of the holes. | Selected geometry (the highest of the selected holes) + 0 | **Selected geometry**, **Top of stock**, **Top of part**, **WCS zero** |
+| **Clearance** | Safe height to and from the operation. | Retract height + 5.08 mm | As on [Operations](../operations.md#heights) |
+| **Retract** | The height the tool goes up to between holes. | Top of stock + 5.08 mm | As on [Operations](../operations.md#heights) |
+| **Feed (R plane)** | Where the cycles start feeding and where pecks retract to: the R plane. | Top height + 2 mm | **Top height**, **Each hole's top**, **Retract height**, **Top of stock**, **Top of part**, **WCS zero** |
+| **Top** | The top of the holes. | Each hole's top + 0 (Bore: Selected geometry + 0) | **Each hole's top** (not for Bore), **Selected geometry** (the highest of the selected holes), **Top of stock**, **Top of part**, **WCS zero** |
 | **Bottom** | How deep the tool goes. | Each hole's bottom + 0 | **Each hole's top**, **Each hole's bottom**, **Bottom of part**, **Bottom of stock**, **Top of part**, **WCS zero** |
 
 **Each hole's top** and **Each hole's bottom** measure from every hole on its own, so holes at
@@ -62,10 +62,14 @@ A Feed (R plane) above the Retract height is lowered to the Retract height, with
 Retract height is above the stock, so a Bore still never rapids into a step it has not cut, only
 with less than 2 mm to spare.
 
+**Include hole segments**, off by default: the hole's top is the top of the highest radius on the
+same axis above it. The Top and Feed heights follow it; the bottom stays where it was.
+
 **Breakthrough** is extra depth past the bottom of through holes. It shows, and applies, only
 while the Bottom is measured from **Each hole's bottom**, at it or below it: a blind hole, or a
-Bottom from another reference, goes to the Bottom height only. A Bottom above a hole's top is
-refused.
+Bottom from another reference, goes to the Bottom height only. A hole is blind when a flat floor lies
+at its bottom under any part of its circle, so the end of a slot that does not go through is blind.
+A Bottom above a hole's top is refused.
 
 A tap and a thread mill stop at a hole's bottom, with a warning, when the Bottom height is
 below it.
@@ -74,16 +78,17 @@ Back boring has no Bottom row: its depth comes from each hole and the operation'
 
 ## Drilling
 
-Drills the selected holes with a canned cycle. The **Automatic** cycle picks the cycle from the
-tool.
+Drills the selected holes with a canned cycle, the one in **Cycle**. Picking a tool sets it when the
+operation had no tool, or one of another type: **Tap** for a tap, **Bore / ream** for a reamer or a
+boring bar, **Drill** for any other. Change it to any other cycle afterwards; picking another tool of
+the same type leaves it as it is.
 
 On the Cutting tab, a drilling tool shows **Feed per revolution** and **Plunge feed rate**: the
 feed into the hole, feed per revolution × spindle speed. Change either.
 
 | Cycle | What the tool does |
 |---|---|
-| **Automatic** (default) | A tap taps, a reamer or boring bar bores (feed out), any other tool drills. A drill pecks with full retracts in a hole deeper than 3 × its diameter. With a **Dwell** set it drills with the dwell instead, and does not peck, however deep the hole. |
-| **Drill (rapid out)** | Feeds to the bottom, rapids out. |
+| **Drill (rapid out)** (default) | Feeds to the bottom, rapids out. |
 | **Drill with dwell (rapid out)** | Feeds to the bottom, pauses for the **Dwell**, rapids out. Spot faces and flat bottoms. |
 | **Chip break (partial retract)** | Pecks, backing off a little after each to break the chip. |
 | **Peck (full retract)** | Pecks, going back up to the R plane after each to clear the chips. |
@@ -98,12 +103,12 @@ The cycle's settings show only with the cycles that use them:
 
 | Parameter | Default | What it does |
 |---|---|---|
-| **Peck depth** | 1 × tool diameter | Depth of each peck. Automatic, peck, chip break and peck tap. |
-| **Peck depth reduction** | 0 | Automatic, peck and chip break: each peck this much shallower than the one before, down to the minimum. 0: every peck the peck depth. |
+| **Peck depth** | 1 × tool diameter | Depth of each peck. Peck, chip break and peck tap. |
+| **Peck depth reduction** | 0 | Peck and chip break: each peck this much shallower than the one before, down to the minimum. 0: every peck the peck depth. |
 | **Minimum peck depth** | 0.25 × tool diameter | The shallowest peck. Shown with a reduction. |
 | **Cumulative peck depth** | 0 | Chip break: once the pecks since the last full retract add up to this, the drill goes back to the R plane to clear the chips. 0: never. |
 | **Chip break retract** | 0.5 | Chip break: how far the drill backs off after each peck. |
-| **Dwell** | 0 s | Pause at the bottom of the hole, up to 60 s. Automatic, drill with dwell, peck, chip break, boring with dwell and fine boring. |
+| **Dwell** | 0 s | Pause at the bottom of the hole, up to 60 s. Drill with dwell, peck, chip break, boring with dwell and fine boring. |
 | **Shift** | 0.1 | Fine boring: how far the bar moves off the wall before it comes out. |
 | **Shift direction** | -X | Fine boring: away from the bar's cutting edge. |
 | **Spindle orientation** | 0° | Fine boring: the angle the spindle stops at (M19), the cutting edge pointing against the shift. |
@@ -112,8 +117,8 @@ On the Heights tab:
 
 | Parameter | Default | What it does |
 |---|---|---|
-| **Depth** | Full diameter | Which point of the drill reaches the Bottom height. **Full diameter**: the full drill diameter, so the point goes deeper by its length. **Tip**: the point. |
-| **Breakthrough** | 1 | Extra depth past the bottom of through holes. |
+| **Depth** | Tip | Which point of the drill reaches the Bottom height. **Tip**: the point. **Full diameter**: the full drill diameter, so the point goes deeper by its length. |
+| **Breakthrough** | 0 | Extra depth past the bottom of through holes. |
 
 A hole deeper than the tool's flute length gives a warning, once for the operation. A tap
 without a thread pitch is refused: *tapping needs the tap's thread pitch*.
@@ -124,10 +129,9 @@ without a thread pitch is refused: *tapping needs the tap's thread pitch*.
     bore wall on the way out. Orient the spindle by hand and look at the edge before the first
     hole.
 
-For a 6.8 mm hole 25 mm deep in 6061 with a carbide drill: **Automatic** pecks it (25 > 3 ×
-6.8 = 20.4), **Depth** at Full diameter so the hole is 6.8 mm all the way down, 1 mm breakthrough if it
-goes through. In steel with a long drill, **Chip break** with a 3 mm peck and a 15 mm
-cumulative depth clears the chips every few pecks.
+For a 6.8 mm hole 25 mm deep in 6061 with a carbide drill: **Peck**. Set **Depth** to Full diameter so
+the hole is 6.8 mm all the way down, and a 1 mm **Breakthrough** if it goes through. In steel with a
+long drill, **Chip break** with a 3 mm peck and a 15 mm cumulative depth clears the chips every few pecks.
 
 Spot a hole with a 90° spot drill and **Depth** at **Tip**, Bottom at **Each hole's top** with a
 -1.5 mm offset: a 3 mm wide spot.
@@ -175,7 +179,7 @@ For a tool that circles the far edge instead, use
 | **Dwell** | 0 s | Pause at the top of the cut, for a clean spot face. |
 
 **Shift**, **Shift direction**, **Spindle orientation** and **Dwell** are on the **Cutting** tab,
-under the coolant; the rest are on the **Settings** tab. The Heights tab has the Clearance, Retract and **Feed (R plane)**; the depth comes from the hole
+under the coolant; the rest are on the **Settings** tab. The Heights tab has the Clearance, Retract, **Feed (R plane)** and Top; the depth comes from the hole
 and the parameters above. A hole that is not a through hole, or one the bar's head is not
 larger than, is skipped with a warning. OxCAM checks the bar's passage through each hole, shifted,
 and refuses the toolpath with the shift that would fit when it hits the wall.

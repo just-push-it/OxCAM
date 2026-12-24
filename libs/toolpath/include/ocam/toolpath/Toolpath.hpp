@@ -97,6 +97,10 @@ struct Move {
     bool measure = false; ///< Probe: a measuring move, else a protected positioning move.
     /// Dwell: what the machine does before the dwell's seconds (DL-0091).
     MachineFunction function = MachineFunction::None;
+    /// Linear: a piece of an arc that transformed() broke up, in a path with compensation. The
+    /// program still has the arc, so compensation cannot start here. Also a lead-out line along
+    /// which In control's compensation stays on, to go off with the retract (DL-0142).
+    bool ofArc = false;
 
     bool isArc() const noexcept { return kind == MoveKind::ArcCW || kind == MoveKind::ArcCCW; }
     bool operator==(const Move&) const = default;
@@ -234,7 +238,8 @@ struct ProbeCycle {
 };
 
 /// Cutter compensation requested from the control (G41/G42). With None the path is the tool
-/// centre; otherwise it is the nominal contour and the control offsets it by the tool radius.
+/// centre; otherwise it is the nominal contour and the control offsets it by the tool radius, or
+/// with Toolpath::wearOnly the tool centre again and the control offsets it by the wear.
 enum class Compensation { None, Left, Right };
 
 /// How a live tool on a lathe goes around what it cuts (DL-0066). None: it goes to holes, C
@@ -314,6 +319,7 @@ struct Toolpath {
         false; ///< Counter-clockwise (M04): a left-hand tap. The speed stays as it is.
     tooling::CoolantSet coolant = tooling::Coolant::Flood;
     Compensation compensation = Compensation::None;
+    bool wearOnly = false;     ///< Compensated: the path is the tool centre, D its wear (DL-0137).
     Vec3 start = Vec3::Zero(); ///< Tool position before the first move (at clearance height).
     std::vector<Move> moves;
     std::vector<DrillCycle> cycles;
@@ -342,6 +348,8 @@ struct Toolpath {
 
     bool isEmpty() const noexcept { return moves.empty(); }
     bool isTurning() const noexcept { return tipQuadrant != 0; }
+    /// Compensated along the wall: the tool centre is its radius off the path.
+    bool followsWall() const noexcept { return compensation != Compensation::None && !wearOnly; }
     /// A spindle probe's toolpath: it has probing cycles.
     bool isProbing() const noexcept { return !probes.empty(); }
     /// A fixture hit touches or cuts into the fixtures, workholding or (the holder or shank) the
@@ -400,6 +408,9 @@ Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep = {}
 /// As expandCycles, keeping the cycles for which `keep` is true.
 Toolpath expandOtherCycles(const Toolpath& path, const std::function<bool(const DrillCycle&)>& keep,
                            std::vector<std::size_t>* firstOf = nullptr);
+
+/// Fixture hits moved with their moves, `firstOf` as expandCycles gives it.
+void remapHits(std::vector<FixtureHit>& hits, const std::vector<std::size_t>& firstOf);
 
 /// The move of `path` that move `expanded` of expandCycles(path) comes from, given its `firstOf`.
 std::size_t moveBeforeExpansion(const std::vector<std::size_t>& firstOf, std::size_t expanded);

@@ -159,9 +159,10 @@ std::string projectPostId(const ProjectPost& post);
 /// `post` is the setup's post) over the machine's (Machine::postOptions, when `post` is the
 /// machine's default post) over `yourDefaults`, the user's defaults for `post`'s program options
 /// ({id: value}, post::readPostDefaults; #315), in the shape postSetup takes. Of `yourDefaults`,
-/// values the post does not take are left out; the post's own defaults fill the rest. Each one
-/// left out is said in `problems` (when given), naming `defaultsFile` and the option as the post
-/// refuses it (#486).
+/// values the post does not take are left out, and of the setup's and the machine's those for an
+/// option the post does not have (DL-0139); the post's own defaults fill the rest. Each one left
+/// out is said in `problems` (when given), naming `defaultsFile`, the setup or the machine, and the
+/// option as the post refuses it (#486).
 Json postOptionsFor(const Project& project, const Setup& setup, const machine::Machine& machine,
                     const post::PostScript& post, const Json& yourDefaults = Json::object(),
                     std::vector<std::string>* problems = nullptr,

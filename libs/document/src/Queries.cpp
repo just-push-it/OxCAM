@@ -383,12 +383,13 @@ std::string_view placeName(strategies::ParamPlace place) {
 
 /// The value a parameter takes from the tool while not set (ParamDef::toolDefault); none without
 /// one, or for a tool without that size (the editors then show the plain default too).
-std::optional<double> toolDefault(const strategies::ParamDef& d, const tooling::Tool* tool) {
+std::optional<double> toolDefault(const strategies::ParamDef& d, const tooling::Tool* tool,
+                                  const Json& parameters) {
     if (!d.toolDefault || !tool) {
         return std::nullopt;
     }
     try {
-        return d.toolDefault(*tool);
+        return d.valueFromTool(*tool, parameters);
     } catch (const Error&) {
         return std::nullopt;
     }
@@ -432,7 +433,7 @@ Json parametersJson(const Operation& op, const tooling::Tool* tool,
         } else if (d.kind == strategies::ParamKind::Boolean) {
             j["value"] = d.defaultValue != 0.0;
             j["from"] = "default";
-        } else if (const auto fromTool = toolDefault(d, tool)) {
+        } else if (const auto fromTool = toolDefault(d, tool, values)) {
             j["value"] = num(*fromTool);
             j["from"] = "tool";
         } else if (d.kind == strategies::ParamKind::Integer) {

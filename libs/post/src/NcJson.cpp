@@ -196,8 +196,12 @@ NcOperation operationFromJson(const Json& j) {
 Json machineJson(const NcMachine& m) {
     Json axes = Json::array();
     for (const machine::Axis& a : m.axes) {
-        axes.push_back(a.continuous ? Json{{"name", a.name}, {"continuous", true}}
-                                    : Json{{"name", a.name}, {"min", a.min}, {"max", a.max}});
+        Json axis = a.continuous ? Json{{"name", a.name}, {"continuous", true}}
+                                 : Json{{"name", a.name}, {"min", a.min}, {"max", a.max}};
+        if (a.maxRate > 0.0) {
+            axis["max_rate"] = a.maxRate * 60.0;
+        }
+        axes.push_back(std::move(axis));
     }
     return Json{{"id", m.id},
                 {"name", m.name},
@@ -226,6 +230,7 @@ NcMachine machineFromJson(const Json& j) {
         }
         axis.min = axis.continuous ? 0.0 : a.at("min").get<double>();
         axis.max = axis.continuous ? 0.0 : a.at("max").get<double>();
+        axis.maxRate = a.value("max_rate", 0.0) / 60.0;
         m.axes.push_back(std::move(axis));
     }
     m.rotaryAxes = j.value("rotary_axes", std::string());
@@ -470,6 +475,9 @@ void instructionFields(const NcInstr& i, FieldSink& sink) {
     case NcOp::CompensationOn:
         sink.text("side", i.side == toolpath::Compensation::Left ? "left" : "right");
         sink.integer("tool", i.tool);
+        if (i.wearOnly) {
+            sink.boolean("wear_only", true);
+        }
         break;
     case NcOp::Index:
         rotary(i.text);
@@ -790,6 +798,7 @@ NcProgram ncProgramFromJson(const Json& doc) {
                 i.side = j.at("side").get<std::string>() == "left" ? toolpath::Compensation::Left
                                                                    : toolpath::Compensation::Right;
                 i.tool = j.value("tool", 0);
+                i.wearOnly = j.value("wear_only", false);
                 break;
             case NcOp::Index:
                 i.text = j.value("axes", std::string("AC"));

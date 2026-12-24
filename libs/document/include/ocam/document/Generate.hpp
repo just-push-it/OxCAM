@@ -53,7 +53,9 @@ struct OperationHeightValues {
     std::optional<double> feed;
     /// Hole operations: the feed height (R plane) above each hole's top [mm].
     std::optional<double> holeFeed;
-    std::optional<double> top; ///< Unset where the operation type uses no top height.
+    /// Unset where the operation type uses no top height, or takes each hole's
+    /// (HeightRef::HoleTop).
+    std::optional<double> top;
     /// Unset where the operation type uses no bottom height, and for hole operations whose
     /// Bottom height is measured from each hole (holeBottomFrom).
     std::optional<double> bottom;
@@ -149,6 +151,7 @@ struct HeightsArea {
         double top = 0.0;      ///< Its top (where it opens).
         double bottom = 0.0;   ///< As deep as it goes.
         double diameter = 0.0; ///< 0: unknown.
+        double segments = 0.0; ///< How far `top` is above the picked hole's own top.
     };
     /// Hole operations: the holes (bosses for an outside thread mill) they machine.
     std::vector<Hole> holes;
@@ -305,10 +308,31 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 74: the loops of 2D pocket, 3D flat and rotary flats are shrunk from the first loop, thinned to
 // half the tolerance, instead of from the outline: the same loops within the tolerance, and 3D
 // flat on a ragged flat no longer takes minutes (#491)
-// 75: turning's heights, limits and Stock are the operation's own; grooving starts from the whole
+// 75: lathe roughing with Past back end above 0 makes the passes it makes at 0, longer; it went on
+// down to the axis, or out through the part (#531)
+// 76: rest machining after a 2D contour compensated in the control starts from the stock the
+// control leaves, not one with the wall cut away by the tool's radius (#528, DL-0136)
+// 77: every hole operation goes up to the retract height between two holes, where it stayed at the
+// R plane between holes at the same height and went through a rib between two pockets, and went up
+// to the clearance height between holes at different heights (#530)
+// 78: a slot's end over the slot's floor is a blind hole: no breakthrough goes into the floor
+// there. New drilling and boring operations stop at each hole's bottom, the drill by its point
+// (#539)
+// 79: Drilling uses the cycle set in it: Automatic, which chose one by the tool, the Dwell and each
+// hole's depth, is gone, and an operation saved with it pecks all its holes if it pecked any (#541)
+// 80: 3D parallel finishing ends its passes at vertical walls, where it cut down them and into
+// them; not with a conical tool (#542)
+// 81: a 2D contour compensated at the control has the vertical lead arcs and keeps its lead line
+// with Lead radius 0 (Wear, Inverse wear), and the control takes In control's offset off along the
+// lead-out line where the tool has room, which the next operations' stock shows (#538, DL-0142)
+// 82: a vertical lead arc within a micron of the G18 or G19 plane lies in it, so it is output as
+// one arc instead of short lines (DL-0094)
+// 83: a 2D contour's In control lead lines are shortened, or refused, where the whole tool would
+// cut the part, and In computer checks its vertical lead arcs all along (#545, DL-0142)
+// 85: turning's heights, limits and Stock are the operation's own; grooving starts from the whole
 // stock again unless its Stock is the remaining stock; roughing across Z no longer rapids through
 // the part's shoulders (#449)
-inline constexpr int kToolpathRevision = 75;
+inline constexpr int kToolpathRevision = 85;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
@@ -340,6 +364,20 @@ std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, Cance
 /// Document::open sets it, so the operation cuts what it did.
 std::optional<double> earlierZBack(const Document& doc, const Uuid& operationId,
                                    CancelToken& cancel);
+/// What a drilling operation of an earlier version has for "cycle" from reading its project until
+/// Document::open: it was Automatic, stored or by default. No operation of an open document has it.
+inline constexpr const char* kEarlierAutomaticCycle = "auto";
+
+/// The cycle an earlier version's Automatic chose for a drilling operation (DL-0141).
+struct EarlierDrillCycle {
+    std::string cycle = "drill"; ///< The "cycle" parameter's value.
+    std::size_t nowPecked = 0; ///< Holes that were drilled without pecks, among others that pecked.
+};
+
+/// That cycle, from the operation's tool, its Dwell and its holes' depths; none for an operation
+/// that was not Automatic. One whose holes cannot be told, which was refused anyway, drills.
+std::optional<EarlierDrillCycle> earlierDrillCycle(const Document& doc, const Setup& owner,
+                                                   const Operation& op, CancelToken& cancel);
 
 /// The diameter a turning operation at a constant rpm (Constant surface speed off, or threading)
 /// shows its cutting speed at, next to its Spindle speed (#291): a thread's major diameter
@@ -509,8 +547,13 @@ std::optional<std::string> holderWarning(const Project& project, const Setup& se
 /// liveDrive with the operation's tool in `project`.
 bool liveDrive(const Project& project, const Operation& op);
 /// `op` takes `tool`, with its first cutting preset (none without one). A new operation and a
-/// change of tool both go through here.
-void assignTool(Operation& op, const tooling::Tool& tool);
+/// change of tool both go through here. `tools`: the project's, with the one `op` had
+/// (setCycleForTool).
+void assignTool(Operation& op, const tooling::ToolLibrary& tools, const tooling::Tool& tool);
+/// A drilling operation's Cycle as `tool` is picked for it: a tap taps, a reamer or a boring bar
+/// bores, any other drills. It stays as it is when the tool it had, `before` (null: none), is of
+/// the same type. Only picking a tool does this; generating never does (DL-0141).
+void setCycleForTool(Operation& op, const tooling::Tool* before, const tooling::Tool& tool);
 
 /// The tool a new operation of `type` starts with: the first of the project's tools that suits
 /// the type, else the first of the right kind (turning or milling, probe or not), else none.
@@ -553,6 +596,11 @@ geom2d::Polyline latheCutter(const tooling::Tool& tool, const toolpath::Toolpath
 toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const Operation& op,
                                 const toolpath::Toolpath& path, CancelToken& cancel,
                                 ProgressSink& progress);
+
+/// What a milling operation's tool really does: its toolpath, or with the control's cutter
+/// compensation (whose program is the wall) the path the control makes of it with the radius of
+/// the tool as entered on its offset page (toolpath::compensatedByControl, DL-0136).
+toolpath::Toolpath millCutPath(const toolpath::Toolpath& path, const tooling::Tool& tool);
 
 /// A lathe toolpath as the simulation sweeps it: cycles as plain moves, and a tap's moves with its
 /// pitch (threads remove nothing, sim::simulateTurning).

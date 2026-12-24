@@ -94,8 +94,38 @@ M30
 | Tapping F | The spindle speed as S writes it (whole rpm) times the tap's pitch, with up to 4 decimals, so that F / S is the pitch (the feed-to-speed ratio is the lead): `S319` with a 1.5 mm tap is `F478.5`, not the operation's 477.94 rounded. In inches a pitch with no exact decimal is rounded to 4 decimals: `S318` with a 1.5 mm tap is `F18.7795` |
 | Peck tapping | G84 takes no peck depth: `G99 G84 X Y Z<first peck> R F`, then `X Y Z<next>` for each peck down to the bottom, every peck measured from R (G74 left-hand). The control taps a hole again only with Setting 133 (Repeat Rigid Tap) on, so peck tapping is refused unless `repeatRigidTap` is on |
 | Coolant | Flood M08/M09, air blast (auto air gun) M83/M84, through-spindle M88/M89 (before the spindle speed), air through the spindle (tool air blast) M73/M74; mist: see the options; MQL and vacuum are refused. A set goes on in its order, each coolant off with its own code (DL-0116) |
-| Simultaneous 4/5-axis | G93 inverse time, F in every block; no rapids: every move of the toolpath is a G1 move, positioning moves taking the time set. G94 before the next per-minute feed (a line, an arc, a canned cycle or a probing move) |
+| Simultaneous 4/5-axis | G93 inverse time, F in every block; no rapids: every move of the toolpath is a G1 move ([positioning moves](#positioning-moves-of-simultaneous-toolpaths)). G94 before the next per-minute feed (a line, an arc, a canned cycle or a probing move) |
 | Rotary brakes | Released (M11 4th axis, M13 5th) just before the first G93 move, engaged (M10, M12) after the toolpath |
+
+## Positioning moves of simultaneous toolpaths
+
+Between the cuts of a 4- or 5-axis toolpath the tool lifts, goes back over the part and comes down.
+The post writes these moves as G93 G1 blocks, never G0, so that all the axes arrive together.
+
+- **One block for each straight move.** OxCAM's toolpath has a move around the part as many short
+  steps. Steps on one straight line in the machine's axes (X, Y, Z and the rotary ones) are one
+  block. The lift, the move across and the descent stay blocks of their own, in that order. Steps
+  that are not on one line, as on a trunnion where both rotary axes turn, are written one by one.
+- **F from the positioning feed.** F is `positioningFeed` divided by the length of the move, as for
+  the cutting moves. The length is that of the tool tip's path over the part, so it includes the arc
+  the tip goes round when A, B or C turns. A move that only turns a rotary axis has the length of
+  that arc.
+- **No faster than the machine.** The control stops with an alarm at a G1 move an axis is too slow
+  for. A positioning move therefore takes at least as long as X, Y and Z need at the machine's
+  **Max feed**, and every axis at its **Max rate** where it has one (machine library). When a max rate slows the
+  returns, the posting window says so: "Returns are slowed to A's max rate, 300 deg/s". Cutting moves
+  keep the operation's feeds.
+- `positioningFeed` is at most the machine's max feed. The field sets a higher value back to it.
+- F is never above the largest the control takes in an F word (83800, or 8380 in an inch program).
+
+```
+G93 Z25.08 F2089.382
+X-97.947 A-1082.014 F100.
+Z20.002 F1969.142
+```
+
+Before version 0.6.0 the option was `positioningTime`, a time for each step. A value of it saved in
+a setup, a machine or your defaults is not used: set `positioningFeed` instead.
 
 ## Options
 
@@ -114,7 +144,7 @@ with `--option name=value` on the command line.
 | `fifthAxisLetter` | `C` | `B`: an A/C trunnion's rotary platter is written as B (as some Haas-style trunnions name it). The back-plot check (`--verify`) reads C, so use it without `--verify` |
 | `rotaryBrakes` | on | Release and engage the brakes around simultaneous toolpaths (off: the control releases and engages them each block, pausing) |
 | `repeatRigidTap` | off | Setting 133 (Repeat Rigid Tap) is on: peck tapping is posted as repeated G84/G74 blocks. Off: peck tapping is refused |
-| `positioningTime` | 1 s | How long each positioning move of a simultaneous toolpath takes (F = 60 / time), from 0.05 to 600 s. The control limits G93 motion to its feed limits |
+| `positioningFeed` | 12700 mm/min (500 in/min), or the machine's max feed if that is lower | The feed of the [positioning moves](#positioning-moves-of-simultaneous-toolpaths) of simultaneous toolpaths, in mm/min in an inch program too, from 1 to 100000 |
 
 These two are set per operation, on the operation's page. The hole operations do not have them,
 since canned cycles have no contour to smooth:

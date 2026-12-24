@@ -13,6 +13,8 @@ ocam_add_executable(oxcam-gui-test
         AppUpdateCheck.hpp
         CopyHoldersCheck.cpp
         CopyHoldersCheck.hpp
+        EditToolCheck.cpp
+        EditToolCheck.hpp
         Focus.cpp
         Focus.hpp
         FormulaFieldsCheck.cpp
@@ -418,6 +420,7 @@ set_tests_properties(gui.boundary_rough_none gui.boundary_rough_silhouette gui.b
 add_test(NAME gui.hole_drill_tabs
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 0
+            --set-choice cycle=peck
             --expect-params cycle@cutting,peck_depth@cutting,dwell@cutting,heightFrom_bottom@heights,depth_mode@heights,breakthrough@heights
             --expect-no-params hole_depth,smoothing
             --expect-tabs cutting,geometry,orientation,heights)
@@ -1492,6 +1495,13 @@ add_test(NAME gui.library_holder
             --library-holder-test ${PROJECT_BINARY_DIR}/library_holder)
 set_tests_properties(gui.library_holder PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "library holder check: all ok")
+# The button beside an operation's Tool list (#552): what the check does is in EditToolCheck.hpp.
+add_test(NAME gui.edit_tool
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-edit_tool
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --edit-tool-test ${PROJECT_BINARY_DIR}/edit_tool)
+set_tests_properties(gui.edit_tool PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "edit tool check: all ok")
 # Updating from the app (#384): AppUpdateCheck.cpp.
 add_test(NAME gui.app_update
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-app_update

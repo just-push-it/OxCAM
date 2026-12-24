@@ -14,6 +14,7 @@ ocam_add_test(document
         CornerHolesTest.cpp
         DocumentTest.cpp
         EditsTest.cpp
+        ControlCompensationTest.cpp
         ItemCommandsTest.cpp
         FixturePostTest.cpp
         FloorFacingTest.cpp
@@ -23,6 +24,9 @@ ocam_add_test(document
         FormulaScopesTest.cpp
         ProjectVariablesTest.cpp
         GenerateTest.cpp
+        DrillCycleTest.cpp
+        HoleEndsTest.cpp
+        HoleSegmentsTest.cpp
         HoleSelectionTest.cpp
         InputKeysTest.cpp
         InsertTest.cpp

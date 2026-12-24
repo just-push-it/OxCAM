@@ -23,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace ocam;
@@ -356,4 +357,55 @@ TEST_CASE("the machine's coolants change the keys of what works on the stock ear
     });
     CHECK(toolpathInputKey(doc, doc.project().setups.front(),
                            doc.project().setups.front().operations[1]) != before);
+}
+
+TEST_CASE("the machine's rapid rate counts for the strategies that plan travel by it (#542)",
+          "[document][keys][parallel]") {
+    TwoSetups f;
+    machine::Machine mill = machine::genericMill3();
+    mill.id = "the-machine";
+    test::edit(f.doc).modify("machine", [&](Project& p) {
+        p.machines.push_back(mill);
+        for (Setup& s : p.setups) {
+            s.machine = mill.id;
+        }
+    });
+    const auto keyOf = [&](const char* type) {
+        test::edit(f.doc).modify("type", [&](Project& p) { p.findOperation(f.face)->type = type; });
+        return toolpathInputKey(f.doc, f.setup(f.first), *f.doc.project().findOperation(f.face));
+    };
+    const std::string parallel = keyOf("parallel3d");
+    const std::string rough = keyOf("zlevel_rough");
+    const std::string facing = keyOf("facing");
+    test::edit(f.doc).modify("rapid", [](Project& p) { p.machines.back().rapidRate *= 2.0; });
+    CHECK(keyOf("parallel3d") != parallel);
+    CHECK(keyOf("zlevel_rough") != rough);
+    CHECK(keyOf("facing") == facing);
+
+    // Rest machining works on the stock those operations left, in its setup or an earlier one.
+    Uuid later;
+    test::edit(f.doc).modify("rest in the second setup", [&](Project& p) {
+        Operation op = *p.findOperation(f.rest);
+        op.id = Uuid::generate();
+        later = op.id;
+        p.findSetup(f.second)->operations.push_back(op);
+    });
+    for (const char* type : {"parallel3d", "zlevel_rough", "facing"}) {
+        CAPTURE(type);
+        const bool byTravel = std::string_view(type) != "facing";
+        keyOf(type);
+        const auto keys = [&] {
+            const Setup& second = f.setup(f.second);
+            return std::vector<std::string>{
+                toolpathInputKey(f.doc, f.setup(f.first), *f.doc.project().findOperation(f.rest)),
+                toolpathInputKey(f.doc, second, *f.doc.project().findOperation(later)),
+                toolpathInputKey(f.doc, second, second.operations.front())};
+        };
+        const auto was = keys();
+        test::edit(f.doc).modify("rapid", [](Project& p) { p.machines.back().rapidRate *= 2.0; });
+        const auto now = keys();
+        CHECK((now[0] != was[0]) == byTravel);
+        CHECK((now[1] != was[1]) == byTravel);
+        CHECK(now[2] == was[2]); // a facing takes no account of what was cut before
+    }
 }

@@ -1289,9 +1289,10 @@ void carryEarlierSetups(const Document& doc, const Setup& setup, sim::Stock& sto
                 const tooling::Holder* holder =
                     tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;
                 const auto tp = cachedToolpath(doc, *source, op, cancel, quiet);
-                sim::simulateToolpath(stock, sim::ToolShape::fromTool(*tool, holder),
-                                      toolpath::transformed(*tp, move * step.transform, chord),
-                                      options, &cancel);
+                sim::simulateToolpath(
+                    stock, sim::ToolShape::fromTool(*tool, holder),
+                    toolpath::transformed(millCutPath(*tp, *tool), move * step.transform, chord),
+                    options, &cancel);
             } catch (const OperationCancelled&) {
                 throw;
             } catch (const Error& e) {
@@ -1882,6 +1883,7 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
             if (!tool) {
                 throw Error(ErrorCode::InvalidArgument, "the operation has no tool");
             }
+            os.toolpath = millCutPath(os.toolpath, *tool);
             const tooling::Holder* holder =
                 tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;
             os.tool =
@@ -2045,8 +2047,8 @@ StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const 
             const tooling::Tool* tool = project.tools.findTool(*op.toolId);
             const tooling::Holder* holder =
                 tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;
-            sim::simulateToolpath(out.stock, sim::ToolShape::fromTool(*tool, holder), *tp, options,
-                                  &cancel);
+            sim::simulateToolpath(out.stock, sim::ToolShape::fromTool(*tool, holder),
+                                  millCutPath(*tp, *tool), options, &cancel);
         } catch (const OperationCancelled&) {
             throw;
         } catch (const Error& e) {

@@ -180,6 +180,9 @@ signals:
     /// The operation's tool picker's "Select from library…": the tool library window opens, its
     /// tool is copied into the project for the operation.
     void libraryToolRequested(const ocam::Uuid& operationId);
+    /// The button beside the operation's tool picker: the tool library window opens on the
+    /// project's tools, at the operation's tool and cutting preset.
+    void editToolRequested(const ocam::Uuid& operationId);
     /// Open the machine library. Emitted after the setup page's Machine list has returned from
     /// its signal: the library's Use for the setup rebuilds the page, the list with it.
     void manageMachinesRequested();

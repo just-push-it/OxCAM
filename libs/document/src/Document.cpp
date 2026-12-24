@@ -21,6 +21,7 @@
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Sha256.hpp>
 #include <ocam/machine/Model.hpp>
+#include <ocam/strategies/Surface.hpp>
 
 #include <fmt/format.h>
 
@@ -141,6 +142,27 @@ struct Document::MeshPoints {
     std::map<std::string, std::shared_ptr<const std::vector<Vec3>>> bySha;
 };
 
+namespace {
+
+/// The names of the 3D parallel finishing operations whose passes end at vertical walls, or their
+/// type where they have none.
+std::string endingAtWalls(const Project& project) {
+    std::string names;
+    for (const Setup& setup : project.setups) {
+        for (const Operation& op : setup.operations) {
+            const tooling::Tool* tool =
+                op.type == "parallel3d" && op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
+            if (tool && strategies::endsPassesAtWalls(*tool)) {
+                names += names.empty() ? "" : ", ";
+                names += op.name.empty() ? "3D parallel" : op.name;
+            }
+        }
+    }
+    return names;
+}
+
+} // namespace
+
 Document::Document()
     : toolpathCache_(std::make_shared<ToolpathCache>()),
       meshPoints_(std::make_shared<MeshPoints>()) {}
@@ -166,8 +188,13 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
 
     Document doc;
     std::vector<Uuid> earlierZRanges;
-    doc.project_ = projectFromJson(parseJson(archive.projectJson, name + "/project.json"),
-                                   name + "/project.json", &doc.openNotes_, &earlierZRanges);
+    Json json = parseJson(archive.projectJson, name + "/project.json");
+    // (A version that is not a number is refused just below.)
+    const bool beforeWallStops = json.is_object() && json.contains("version") &&
+                                 json.at("version").is_number() &&
+                                 json.at("version").get<double>() < 8.0;
+    doc.project_ =
+        projectFromJson(std::move(json), name + "/project.json", &doc.openNotes_, &earlierZRanges);
 
     for (machine::Machine& m : doc.project_.machines) {
         machine::attachPartFiles(
@@ -271,6 +298,42 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
         Project next = doc.project_;
         doc.settleFormulas(next, doc.project_);
         doc.project_ = std::move(next);
+    }
+    // Files of earlier versions: a drilling operation whose cycle was Automatic gets the cycle that
+    // chose, in its field (DL-0141). One after the other: a lathe's hole starts at the stock the
+    // operations before it left.
+    std::vector<Uuid> drilling;
+    for (const Setup& s : doc.project_.setups) {
+        for (const Operation& op : s.operations) {
+            drilling.push_back(op.id);
+        }
+    }
+    std::string changed; // the names of those whose cuts change
+    for (const Uuid& id : drilling) {
+        Setup* setup = nullptr;
+        Operation* op = doc.project_.findOperation(id, &setup);
+        const auto earlier = earlierDrillCycle(doc, *setup, *op, cancel);
+        if (!earlier) {
+            continue;
+        }
+        op->parameters["cycle"] = earlier->cycle;
+        if (earlier->nowPecked > 0) {
+            changed += (changed.empty() ? "" : ", ") + op->name;
+        }
+    }
+    if (!changed.empty()) {
+        doc.drillCycleNote_ = "Automatic drilling cycles have been removed. These drilling "
+                              "toolpaths have had their settings changed: " +
+                              changed;
+        doc.openNotes_.push_back(doc.drillCycleNote_);
+    }
+    // Files of earlier versions: their 3D parallel finishing ran down vertical walls (DL-0138).
+    if (const std::string names = beforeWallStops ? endingAtWalls(doc.project_) : std::string();
+        !names.empty()) {
+        doc.parallelNote_ = "3D parallel finishing now stops at vertical walls. These toolpaths "
+                            "can change when you regenerate them: " +
+                            names;
+        doc.openNotes_.push_back(doc.parallelNote_);
     }
     doc.path_ = path;
     doc.stampFile(bytes);

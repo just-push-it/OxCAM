@@ -397,9 +397,6 @@ Vec3 slerp(const Vec3& a, const Vec3& b, double t) {
     return (std::sin((1.0 - t) * angle) / s * a + std::sin(t * angle) / s * b).normalized();
 }
 
-namespace {
-
-/// Fixture hits moved with their moves, `firstOf` as expandCycles gives it.
 void remapHits(std::vector<FixtureHit>& hits, const std::vector<std::size_t>& firstOf) {
     if (firstOf.size() < 2) {
         hits.clear();
@@ -414,8 +411,6 @@ void remapHits(std::vector<FixtureHit>& hits, const std::vector<std::size_t>& fi
         h.lastMove = std::max(h.firstMove, end > 0 ? end - 1 : 0);
     }
 }
-
-} // namespace
 
 std::size_t moveBeforeExpansion(const std::vector<std::size_t>& firstOf, std::size_t expanded) {
     if (firstOf.size() < 2) {
@@ -661,6 +656,7 @@ Toolpath transformed(const Toolpath& path, const Transform3& t, double chordTole
                 Move line = m;
                 line.kind = MoveKind::Linear;
                 line.plane = ArcPlane::XY;
+                line.ofArc = path.compensation != Compensation::None;
                 line.end = t * pts[k];
                 line.center = Vec3::Zero();
                 line.axis =
@@ -791,6 +787,9 @@ Json toJson(const Toolpath& path, double resolution) {
             if (m.pitch > 0.0) {
                 j["pitch"] = num(m.pitch);
             }
+            if (m.ofArc) {
+                j["of_arc"] = true;
+            }
             break;
         case MoveKind::ArcCW:
         case MoveKind::ArcCCW:
@@ -898,6 +897,9 @@ Json toJson(const Toolpath& path, double resolution) {
              {"moves", std::move(moves)},
              {"cycles", std::move(cycles)},
              {"warnings", path.warnings}};
+    if (path.wearOnly) {
+        doc["wear_only"] = true;
+    }
     if (path.toolId) {
         doc["tool"] = path.toolId->toString();
     }
@@ -988,6 +990,7 @@ Toolpath toolpathFromJson(const Json& doc) {
         p.compensation = comp == "left"    ? Compensation::Left
                          : comp == "right" ? Compensation::Right
                                            : Compensation::None;
+        p.wearOnly = doc.value("wear_only", false);
         p.start = vec3From(doc.at("start"));
         for (const Json& j : doc.at("moves")) {
             Move m;
@@ -997,6 +1000,7 @@ Toolpath toolpathFromJson(const Json& doc) {
                 m.feedClass = FeedClass::Rapid;
             } else if (k == "L") {
                 m.kind = MoveKind::Linear;
+                m.ofArc = j.value("of_arc", false);
             } else if (k == "CW" || k == "CCW") {
                 m.kind = k == "CW" ? MoveKind::ArcCW : MoveKind::ArcCCW;
                 m.center = vec3From(j.at("c"));

@@ -50,6 +50,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QTabWidget>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <functional>
@@ -92,14 +93,18 @@ private:
     QLabel* below_;
 };
 
-/// `combo` as a row's field with its current entry in full under it while it is cut short.
-QWidget* withFullName(QComboBox* combo) {
+/// `combo` as a row's field, with `button` to its right, and its current entry in full under it
+/// while it is cut short.
+QWidget* withFullName(QComboBox* combo, QToolButton* button) {
     auto* holder = new QWidget;
     holder->setProperty("rowInput", QVariant::fromValue<QWidget*>(combo)); // see compactPage
     auto* layout = new QVBoxLayout(holder);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(2);
-    layout->addWidget(combo);
+    auto* line = fieldRow();
+    line->addWidget(combo, 1);
+    line->addWidget(button);
+    layout->addLayout(line);
     QLabel* below = mutedCaption(QString());
     below->setObjectName(combo->objectName() + QStringLiteral("FullName"));
     below->setTextFormat(Qt::PlainText);
@@ -879,7 +884,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             if (document::Operation* o = pr.findOperation(opId)) {
                 // The tool's first preset until another is chosen.
                 if (const tooling::Tool* t = tid ? pr.tools.findTool(*tid) : nullptr) {
-                    document::assignTool(*o, *t);
+                    document::assignTool(*o, pr.tools, *t);
                 } else {
                     o->toolId = tid;
                     o->presetId.reset();
@@ -894,7 +899,23 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     if (toolless) {
         tool->deleteLater();
     } else {
-        cutting->addRow(tr("Tool"), withFullName(tool));
+        auto* editTool = new QToolButton;
+        editTool->setObjectName(QStringLiteral("operationToolEdit"));
+        editTool->setText(QStringLiteral("✎")); // a pencil
+        editTool->setAutoRaise(true);
+        QFont pencil = editTool->font();
+        if (pencil.pointSizeF() > 0) {
+            pencil.setPointSizeF(pencil.pointSizeF() * 1.4);
+        }
+        editTool->setFont(pencil);
+        editTool->setToolTip(tr("Edit Tool"));
+        editTool->setAccessibleName(tr("Edit Tool"));
+        editTool->setEnabled(op.toolId && p.tools.findTool(*op.toolId));
+        // Queued: the window's edits draw this page again, the button with it.
+        connect(
+            editTool, &QToolButton::clicked, this, [this, id] { emit editToolRequested(id); },
+            Qt::QueuedConnection);
+        cutting->addRow(tr("Tool"), withFullName(tool, editTool));
     }
 
     auto* preset = new QComboBox;
@@ -1060,6 +1081,9 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             if ((def.key == "live_axes" || def.key == "live_c") && !liveTool) {
                 continue; // a mill's tool always turns, and it has its axes; a static tool none
             }
+            if (def.key == strategies::kIncludeHoleSegmentsKey && onLathe && !liveTool) {
+                continue; // the spindle drills on its axis: no hole is picked
+            }
             // A breakthrough goes past through holes' bottoms only while the Bottom height is
             // measured from them (document::applyHoleBottom).
             if (def.key == "breakthrough" && document::usesHoleBottom(op.type) &&
@@ -1080,6 +1104,12 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                     o.formulas.erase(key);
                 });
             };
+            // A default that follows another setting (In control's lead radius).
+            Json fromSettings;
+            if (!current && def.toolDefaultWith && selectedTool) {
+                fromSettings = def.valueFromTool(*selectedTool, op.parameters);
+                current = &fromSettings;
+            }
             // 3D roughing's Largest engagement and Load limit are one setting (#440): the width
             // is stored, and both show what is cut (the preset's radial depth while it is not
             // set). Typing either stores the width.

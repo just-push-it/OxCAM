@@ -1,0 +1,1161 @@
+{
+  "display_unit": "mm",
+  "format": "oxcam.project",
+  "id": "f0e4d0d1-04be-436e-b761-e7833a798b01",
+  "models": [
+    {
+      "id": "e45e626f-49c1-4e1b-96eb-da0594875c83",
+      "name": "wall",
+      "placement": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "z_axis": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "sha256": "34ed6b55e034b25db3d255b0300680c528adac455413e2a15aaf59ec3bbed1bf",
+      "source_path": "/home/alan/bughunt/main-f/parts/wall.step"
+    }
+  ],
+  "name": "Compensated leads",
+  "notes": "",
+  "setups": [
+    {
+      "clearance_height": 10.0,
+      "id": "bc6b8499-9c57-449b-b81f-3489b19aa03f",
+      "machine": "generic-3axis-vmc",
+      "model": "e45e626f-49c1-4e1b-96eb-da0594875c83",
+      "name": "OP1",
+      "operations": [
+        {
+          "comment": "",
+          "enabled": true,
+          "geometry": [
+            {
+              "index": 19,
+              "model": "e45e626f-49c1-4e1b-96eb-da0594875c83",
+              "signature": {
+                "centroid": [
+                  40.0,
+                  25.0,
+                  8.0
+                ],
+                "direction": [
+                  0.0,
+                  0.0,
+                  1.0
+                ],
+                "measure": 1269.0973355292326
+              },
+              "type": "face"
+            }
+          ],
+          "heights": {
+            "bottom": {
+              "from": "geometry",
+              "offset": 0.0
+            },
+            "clearance": {
+              "from": "retract",
+              "offset": 5.08
+            },
+            "feed": {
+              "from": "retract",
+              "offset": 0.0
+            },
+            "retract": {
+              "from": "stock_top",
+              "offset": 5.08
+            },
+            "top": {
+              "from": "part_top",
+              "offset": 0.0
+            }
+          },
+          "id": "01add639-4ce3-4c01-85b2-79f477b4c8db",
+          "name": "In computer",
+          "parameters": {
+            "lead_length": 6,
+            "multiple_step_downs": false
+          },
+          "preset": "77559935-b681-4909-ba21-5e7db33e5676",
+          "tool": "9a7f3fd9-2b8d-4d6d-acc6-ca26c192392d",
+          "type": "contour2d"
+        },
+        {
+          "comment": "",
+          "enabled": true,
+          "geometry": [
+            {
+              "index": 19,
+              "model": "e45e626f-49c1-4e1b-96eb-da0594875c83",
+              "signature": {
+                "centroid": [
+                  40.0,
+                  25.0,
+                  8.0
+                ],
+                "direction": [
+                  0.0,
+                  0.0,
+                  1.0
+                ],
+                "measure": 1269.0973355292326
+              },
+              "type": "face"
+            }
+          ],
+          "heights": {
+            "bottom": {
+              "from": "geometry",
+              "offset": 0.0
+            },
+            "clearance": {
+              "from": "retract",
+              "offset": 5.08
+            },
+            "feed": {
+              "from": "retract",
+              "offset": 0.0
+            },
+            "retract": {
+              "from": "stock_top",
+              "offset": 5.08
+            },
+            "top": {
+              "from": "part_top",
+              "offset": 0.0
+            }
+          },
+          "id": "fc253052-9a25-416c-b02f-5a95f0d0dd15",
+          "name": "In computer, set",
+          "parameters": {
+            "compensation": "computer",
+            "lead_length": 6,
+            "multiple_step_downs": false,
+            "vertical_lead_in": 2.0,
+            "vertical_lead_out": 1.0
+          },
+          "preset": "77559935-b681-4909-ba21-5e7db33e5676",
+          "tool": "9a7f3fd9-2b8d-4d6d-acc6-ca26c192392d",
+          "type": "contour2d"
+        },
+        {
+          "comment": "",
+          "enabled": true,
+          "geometry": [
+            {
+              "index": 19,
+              "model": "e45e626f-49c1-4e1b-96eb-da0594875c83",
+              "signature": {
+                "centroid": [
+                  40.0,
+                  25.0,
+                  8.0
+                ],
+                "direction": [
+                  0.0,
+                  0.0,
+                  1.0
+                ],
+                "measure": 1269.0973355292326
+              },
+              "type": "face"
+            }
+          ],
+          "heights": {
+            "bottom": {
+              "from": "geometry",
+              "offset": 0.0
+            },
+            "clearance": {
+              "from": "retract",
+              "offset": 5.08
+            },
+            "feed": {
+              "from": "retract",
+              "offset": 0.0
+            },
+            "retract": {
+              "from": "stock_top",
+              "offset": 5.08
+            },
+            "top": {
+              "from": "part_top",
+              "offset": 0.0
+            }
+          },
+          "id": "401762f6-8917-4571-98dc-13b62aac066f",
+          "name": "Wear",
+          "parameters": {
+            "compensation": "wear",
+            "lead_length": 6,
+            "multiple_step_downs": false
+          },
+          "preset": "77559935-b681-4909-ba21-5e7db33e5676",
+          "tool": "9a7f3fd9-2b8d-4d6d-acc6-ca26c192392d",
+          "type": "contour2d"
+        },
+        {
+          "comment": "",
+          "enabled": true,
+          "formulas": {
+            "lead_length": "2 * 3",
+            "vertical_lead_in": "1 + 1"
+          },
+          "geometry": [
+            {
+              "index": 19,
+              "model": "e45e626f-49c1-4e1b-96eb-da0594875c83",
+              "signature": {
+                "centroid": [
+                  40.0,
+                  25.0,
+                  8.0
+                ],
+                "direction": [
+                  0.0,
+                  0.0,
+                  1.0
+                ],
+                "measure": 1269.0973355292326
+              },
+              "type": "face"
+            }
+          ],
+          "heights": {
+            "bottom": {
+              "from": "geometry",
+              "offset": 0.0
+            },
+            "clearance": {
+              "from": "retract",
+              "offset": 5.08
+            },
+            "feed": {
+              "from": "retract",
+              "offset": 0.0
+            },
+            "retract": {
+              "from": "stock_top",
+              "offset": 5.08
+            },
+            "top": {
+              "from": "part_top",
+              "offset": 0.0
+            }
+          },
+          "id": "66cb7888-5681-465c-a3b1-0fbb9047d79d",
+          "name": "Inverse wear, held",
+          "parameters": {
+            "compensation": "inverse_wear",
+            "lead_length": 6,
+            "multiple_step_downs": false,
+            "vertical_lead_in": 2.0,
+            "vertical_lead_out": 1.0
+          },
+          "preset": "77559935-b681-4909-ba21-5e7db33e5676",
+          "tool": "9a7f3fd9-2b8d-4d6d-acc6-ca26c192392d",
+          "type": "contour2d"
+        },
+        {
+          "comment": "",
+          "enabled": true,
+          "geometry": [
+            {
+              "index": 19,
+              "model": "e45e626f-49c1-4e1b-96eb-da0594875c83",
+              "signature": {
+                "centroid": [
+                  40.0,
+                  25.0,
+                  8.0
+                ],
+                "direction": [
+                  0.0,
+                  0.0,
+                  1.0
+                ],
+                "measure": 1269.0973355292326
+              },
+              "type": "face"
+            }
+          ],
+          "heights": {
+            "bottom": {
+              "from": "geometry",
+              "offset": 0.0
+            },
+            "clearance": {
+              "from": "retract",
+              "offset": 5.08
+            },
+            "feed": {
+              "from": "retract",
+              "offset": 0.0
+            },
+            "retract": {
+              "from": "stock_top",
+              "offset": 5.08
+            },
+            "top": {
+              "from": "part_top",
+              "offset": 0.0
+            }
+          },
+          "id": "d7ad1491-9b77-4cba-9eee-3cbd52b20180",
+          "name": "In control",
+          "parameters": {
+            "compensation": "control",
+            "lead_length": 6,
+            "multiple_step_downs": false
+          },
+          "preset": "77559935-b681-4909-ba21-5e7db33e5676",
+          "tool": "9a7f3fd9-2b8d-4d6d-acc6-ca26c192392d",
+          "type": "contour2d"
+        }
+      ],
+      "orientation": {
+        "mode": "part"
+      },
+      "origin_from": {
+        "box": [
+          0,
+          0,
+          2
+        ],
+        "from": "stock_box",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "retract_height": 5.0,
+      "stock": {
+        "axis": "z",
+        "box_size": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "diameter": 0.0,
+        "inner_diameter": 0.0,
+        "length": 0.0,
+        "offset_bottom": 4.0,
+        "offset_side": 2.0,
+        "offset_top": 1.0,
+        "position": [
+          {
+            "offset": 0.0,
+            "side": "centre"
+          },
+          {
+            "offset": 0.0,
+            "side": "centre"
+          },
+          {
+            "offset": 0.0,
+            "side": "centre"
+          }
+        ],
+        "round_to": 0.0,
+        "shape": "box",
+        "size": "offset_from_part"
+      },
+      "stock_axes": {
+        "from": {
+          "mode": "part"
+        },
+        "x": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "z": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "wcs": {
+        "origin": [
+          -2.000000000000001,
+          -2.000000000000001,
+          21.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "z_axis": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "work_offset": 1
+    }
+  ],
+  "tools": {
+    "format": "oxcam.toollib",
+    "holders": [],
+    "id": "ce6ff33f-24e3-43f5-8615-4f4508ade289",
+    "name": "",
+    "tools": [
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "body_length": 40.0,
+          "corner_radius": 0.0,
+          "diameter": 50.0,
+          "flute_length": 5.0,
+          "flutes": 5,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 60.0,
+          "shank_diameter": 20.0,
+          "taper_angle_deg": 45.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 0.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "0c72df11-6ae0-4e74-ac05-5b37409665ca",
+        "material": "carbide",
+        "name": "\u00d850 face mill",
+        "number": 1,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 1.5,
+            "coolant": "flood",
+            "feed_per_tooth": 0.1,
+            "id": "5065c070-fb6c-4b37-876f-6a0b54d730ce",
+            "lead_feed": 1500.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 1500.0,
+            "material_group": "N",
+            "name": "6061 face",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 300.0,
+            "pull_feed": 0.0,
+            "radial_depth": 35.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 1500.0,
+            "surface_speed": 400.0
+          }
+        ],
+        "stickout": 0.0,
+        "type": "face_mill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 10.0,
+          "flute_length": 30.0,
+          "flutes": 3,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 60.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 0.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "7f1e2478-6cda-4b7f-9368-60fa77135622",
+        "material": "carbide",
+        "name": "\u00d810 3FL carbide",
+        "number": 2,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 10.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.05,
+            "id": "622b176c-395b-4951-b8a7-072d3b64b2d4",
+            "lead_feed": 1400.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 1400.0,
+            "material_group": "N",
+            "name": "6061 rough",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 400.0,
+            "pull_feed": 0.0,
+            "radial_depth": 2.5,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 1400.0,
+            "surface_speed": 300.0
+          }
+        ],
+        "stickout": 40.0,
+        "type": "flat_end_mill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 6.0,
+          "flute_length": 18.0,
+          "flutes": 3,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 50.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 0.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "9a7f3fd9-2b8d-4d6d-acc6-ca26c192392d",
+        "material": "carbide",
+        "name": "\u00d86 3FL carbide",
+        "number": 3,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 6.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.03,
+            "id": "77559935-b681-4909-ba21-5e7db33e5676",
+            "lead_feed": 1000.0000000000001,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 1000.0000000000001,
+            "material_group": "N",
+            "name": "6061 finish",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 300.0,
+            "pull_feed": 0.0,
+            "radial_depth": 0.3,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 1000.0000000000001,
+            "surface_speed": 220.0
+          }
+        ],
+        "stickout": 30.0,
+        "type": "flat_end_mill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 6.0,
+          "flute_length": 15.0,
+          "flutes": 2,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 50.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 0.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "e65b1ec1-6a2a-4977-8dd1-27ef3a0b74f0",
+        "material": "carbide",
+        "name": "\u00d86 ball",
+        "number": 4,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 0.5,
+            "coolant": "flood",
+            "feed_per_tooth": 0.04,
+            "id": "f12d0b63-c1bf-460a-9f36-7147ad7b6203",
+            "lead_feed": 1200.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 1200.0,
+            "material_group": "N",
+            "name": "6061 3D finish",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 300.0,
+            "pull_feed": 0.0,
+            "radial_depth": 0.5,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 1200.0,
+            "surface_speed": 220.0
+          }
+        ],
+        "stickout": 35.0,
+        "type": "ball_end_mill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 3.0,
+          "flute_length": 8.0,
+          "flutes": 2,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 50.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 0.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "4655f98e-7d68-4b13-8d0b-95d18ceb401d",
+        "material": "carbide",
+        "name": "\u00d83 ball",
+        "number": 5,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 0.3,
+            "coolant": "flood",
+            "feed_per_tooth": 0.02,
+            "id": "544314f2-4420-4f98-b169-161d7f052627",
+            "lead_feed": 800.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 800.0,
+            "material_group": "N",
+            "name": "6061 pencil",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 200.0,
+            "pull_feed": 0.0,
+            "radial_depth": 0.3,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 800.0,
+            "surface_speed": 110.0
+          }
+        ],
+        "stickout": 25.0,
+        "type": "ball_end_mill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 1.0,
+          "diameter": 12.0,
+          "flute_length": 30.0,
+          "flutes": 3,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 72.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 0.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "2a19c32b-c533-4805-87bd-8b55082c44fe",
+        "material": "carbide",
+        "name": "\u00d812 R1 bull",
+        "number": 6,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 2.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.06,
+            "id": "029a921b-1345-446e-9361-567d5c0f9bea",
+            "lead_feed": 1500.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 1500.0,
+            "material_group": "N",
+            "name": "6061 3D rough",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 400.0,
+            "pull_feed": 0.0,
+            "radial_depth": 4.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 1500.0,
+            "surface_speed": 300.0
+          }
+        ],
+        "stickout": 45.0,
+        "type": "bull_nose_end_mill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 10.0,
+          "flute_length": 10.0,
+          "flutes": 2,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 60.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 90.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "3959d52c-7d6e-49e9-b297-4f85bb0c763f",
+        "material": "carbide",
+        "name": "\u00d810 spot 90\u00b0",
+        "number": 7,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 1.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.05,
+            "id": "19a5617c-93f6-4e92-bfe0-0a199f2fc13c",
+            "lead_feed": 600.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 600.0,
+            "material_group": "N",
+            "name": "6061 spot",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 300.0,
+            "pull_feed": 0.0,
+            "radial_depth": 1.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 600.0,
+            "surface_speed": 100.0
+          }
+        ],
+        "stickout": 0.0,
+        "type": "spot_drill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 6.6,
+          "flute_length": 40.0,
+          "flutes": 2,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 69.8,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 118.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "2194710c-b02f-4e4e-942d-e8bf1fc19aac",
+        "material": "carbide",
+        "name": "\u00d86.6 drill",
+        "number": 8,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 3.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.08,
+            "id": "4254eb77-de12-48a9-816a-53638c6c0a6a",
+            "lead_feed": 600.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 600.0,
+            "material_group": "N",
+            "name": "6061 drill",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 300.0,
+            "pull_feed": 0.0,
+            "radial_depth": 3.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 600.0,
+            "surface_speed": 80.0
+          }
+        ],
+        "stickout": 0.0,
+        "type": "drill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 8.5,
+          "flute_length": 45.0,
+          "flutes": 2,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 76.5,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 118.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "d3d50cc5-ef02-473c-8801-d3fa7a1bc29b",
+        "material": "carbide",
+        "name": "\u00d88.5 drill (M10)",
+        "number": 9,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 3.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.1,
+            "id": "7996c820-aab3-4e13-bad0-5e68e7caa78d",
+            "lead_feed": 600.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 600.0,
+            "material_group": "N",
+            "name": "6061 drill",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 300.0,
+            "pull_feed": 0.0,
+            "radial_depth": 3.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 600.0,
+            "surface_speed": 80.0
+          }
+        ],
+        "stickout": 0.0,
+        "type": "drill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 10.0,
+          "flute_length": 20.0,
+          "flutes": 3,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 60.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 1.5,
+          "tip_angle_deg": 0.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "42c67f47-0693-463f-9b6a-7bab1e9c57d1",
+        "material": "carbide",
+        "name": "M10x1.5 tap",
+        "number": 10,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 1.0,
+            "coolant": "flood",
+            "feed_per_tooth": 1.5,
+            "id": "ec538ec2-b517-48a3-a1b4-91057c78b121",
+            "lead_feed": 200.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 200.0,
+            "material_group": "N",
+            "name": "6061 tap",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 100.0,
+            "pull_feed": 0.0,
+            "radial_depth": 1.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 200.0,
+            "surface_speed": 15.0
+          }
+        ],
+        "stickout": 0.0,
+        "type": "tap",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 10.0,
+          "flute_length": 5.000000000000001,
+          "flutes": 4,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 60.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 90.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "2d61f18f-4344-4007-a250-b6b68f80586c",
+        "material": "carbide",
+        "name": "\u00d810 90\u00b0 chamfer",
+        "number": 11,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 1.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.04,
+            "id": "d058823a-e374-401f-a177-3a54291bdcf3",
+            "lead_feed": 900.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 900.0,
+            "material_group": "N",
+            "name": "6061 chamfer",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 300.0,
+            "pull_feed": 0.0,
+            "radial_depth": 1.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 900.0,
+            "surface_speed": 150.0
+          }
+        ],
+        "stickout": 0.0,
+        "type": "chamfer_mill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 8.0,
+          "flute_length": 16.0,
+          "flutes": 3,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 50.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 1.5,
+          "tip_angle_deg": 0.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "9c5b021a-34c2-4c18-bb64-bec72110d644",
+        "material": "carbide",
+        "name": "\u00d88 thread mill 1.5",
+        "number": 12,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 1.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.04,
+            "id": "e40052ca-5f74-44e5-8528-6c24aa0e01be",
+            "lead_feed": 600.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 600.0,
+            "material_group": "N",
+            "name": "6061 thread",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 200.0,
+            "pull_feed": 0.0,
+            "radial_depth": 0.3,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 600.0,
+            "surface_speed": 150.0
+          }
+        ],
+        "stickout": 0.0,
+        "type": "thread_mill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 10.0,
+          "flute_length": 55.0,
+          "flutes": 2,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 90.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 118.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "2f124f3c-2d85-4c60-a01b-140387e1821f",
+        "material": "carbide",
+        "name": "\u00d810 drill",
+        "number": 13,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 3.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.1,
+            "id": "dd9fc568-53d1-45fb-a177-b0cefa809b31",
+            "lead_feed": 600.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 600.0,
+            "material_group": "N",
+            "name": "6061 drill",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 300.0,
+            "pull_feed": 0.0,
+            "radial_depth": 3.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 600.0,
+            "surface_speed": 80.0
+          }
+        ],
+        "stickout": 0.0,
+        "type": "drill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 3.0,
+          "flute_length": 9.0,
+          "flutes": 2,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 50.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 0.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "457a63ba-0998-48a0-a03e-b75748b7518a",
+        "material": "carbide",
+        "name": "\u00d83 2FL carbide",
+        "number": 14,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 3.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.02,
+            "id": "3190b619-7a96-4d39-9e11-69aa72d524f6",
+            "lead_feed": 600.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 600.0,
+            "material_group": "N",
+            "name": "6061 small",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 200.0,
+            "pull_feed": 0.0,
+            "radial_depth": 0.3,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 600.0,
+            "surface_speed": 110.0
+          }
+        ],
+        "stickout": 25.0,
+        "type": "flat_end_mill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 8.0,
+          "flute_length": 50.0,
+          "flutes": 2,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 74.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 118.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "9acf63df-885d-442e-877a-be2f7014eb33",
+        "material": "carbide",
+        "name": "\u00d88 drill",
+        "number": 15,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 3.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.1,
+            "id": "516fe68e-8d35-4475-aa63-9a504bad90c8",
+            "lead_feed": 600.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 600.0,
+            "material_group": "N",
+            "name": "6061 drill",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 300.0,
+            "pull_feed": 0.0,
+            "radial_depth": 3.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 600.0,
+            "surface_speed": 80.0
+          }
+        ],
+        "stickout": 0.0,
+        "type": "drill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 6.0,
+          "flute_length": 15.0,
+          "flutes": 2,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 50.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 0.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "5e4274ef-3b10-4488-adda-f91b3daa5a96",
+        "material": "carbide",
+        "name": "\u00d86 2FL slot",
+        "number": 16,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 1.5,
+            "coolant": "flood",
+            "feed_per_tooth": 0.025,
+            "id": "9fd8dc43-5a2a-46e3-8f87-91212031c8cd",
+            "lead_feed": 800.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 800.0,
+            "material_group": "N",
+            "name": "6061 slot",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 250.00000000000003,
+            "pull_feed": 0.0,
+            "radial_depth": 6.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 800.0,
+            "surface_speed": 220.0
+          }
+        ],
+        "stickout": 30.0,
+        "type": "flat_end_mill",
+        "vendor": ""
+      }
+    ],
+    "units": "mm",
+    "version": 7
+  },
+  "units": "mm",
+  "version": 5
+}

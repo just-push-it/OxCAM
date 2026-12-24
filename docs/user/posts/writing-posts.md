@@ -168,6 +168,7 @@ page).
 | `holes` | Operation options: `true` (default) for every operation. `false`: the hole operations (drilling, tapping, boring, thread and back boring) do not offer it, and `op.options` has its default for them (a smoothing level, which canned cycles do not use). |
 | `choices` | Choice options: the values offered. |
 | `min`, `max` | Number options: the range. |
+| `limit` | Number options of the program: `"max_feed"` for a feed in mm/min that the machine's max feed limits. The option's field sets a value above it back to it, and says so. A program posted without the field (command line) gives the post the value as it is. |
 
 Values are checked before the post runs. A wrong type, a value outside the range or an unknown
 option is an error that names it.

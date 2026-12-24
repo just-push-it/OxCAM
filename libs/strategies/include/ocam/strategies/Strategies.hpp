@@ -76,7 +76,10 @@ inline constexpr double kMinHelixRadiusShare = 0.3; ///< 3D roughing's smallest 
 /// 3D roughing's largest smallest path radius, of r (#332): above it a trace cannot spiral out of
 /// the helix into a closed area.
 inline constexpr double kMaxPathRadiusShare = 0.5;
-inline constexpr double kContourLeadShare = 0.5;  ///< Contour lead arc radius, of D.
+inline constexpr double kContourLeadShare = 0.5; ///< Contour lead arc radius, of D.
+/// In control: the default contour lead arc radius, of D. The tool follows its inside, so it has to
+/// be larger than the tool's radius.
+inline constexpr double kControlLeadShare = 0.55;
 inline constexpr double kChamferLeadShare = 0.25; ///< Chamfer lead arc radius, of D.
 inline constexpr double kThreadLeadShare = 0.5;   ///< External thread milling lead arc, of D.
 inline constexpr double kPeckShare = 1.0;         ///< Peck depth, of D.
@@ -96,7 +99,13 @@ struct FinishLeads {
     std::optional<double> horizontalOut; ///< Arc turning off the end of a pass at its height.
     std::optional<double> verticalOut;   ///< Arc rising off it, before the retract.
 };
-enum class CompensationMode { Computer, Control };
+/// Who keeps the tool its radius off the wall (DL-0137).
+enum class CompensationMode {
+    Computer,    ///< The program is the tool's centre, without G41/G42.
+    Wear,        ///< The same, with G41/G42 on the tool's side: the offset page holds its wear.
+    InverseWear, ///< The same, on the other side: wear entered with the opposite sign.
+    Control,     ///< The program is the wall: the offset page holds the tool.
+};
 
 enum class TabShape {
     Square,  ///< Straight up at one end, across at the top, straight down at the other.
@@ -136,12 +145,13 @@ struct ContourParams {
     bool springPass = false;
     /// Start each loop at its point nearest to this (WCS XY) instead of the automatic one.
     std::optional<Vec2> start;
-    /// Lead-in/out arc radius [mm], 0 = straight on; unset: kContourLeadShare D.
+    /// Lead-in/out arc radius [mm], 0 = straight on; unset: kContourLeadShare D. In control:
+    /// kControlLeadShare D; one no larger than the tool's radius is refused.
     std::optional<double> leadRadius;
     double leadLength = 0.0; ///< Straight approach before the lead arc [mm].
     /// Vertical arcs before the lead-in, down on to it from above, and after the lead-out, up
     /// off it (DL-0094) [mm], 0 = straight down or up; unset: kVerticalLeadShare D. None with
-    /// compensation in control, which must start on a straight move in the plane.
+    /// G41/G42, which must start on a straight move in the plane.
     std::optional<double> verticalLeadIn;
     std::optional<double> verticalLeadOut;
     CutDirection direction = CutDirection::Climb;
@@ -151,6 +161,11 @@ struct ContourParams {
     /// the stretches around it, each entered and left by its own leads, the links at the retract
     /// height (#232); its holding tabs are not kept there. Chamfers set it, 2D contours do not.
     std::vector<KeepOut> keepOut;
+    /// Warn of leads made smaller where the size set would gouge the part. Chamfers do not.
+    bool warnSmallerLeads = true;
+    /// Check vertical lead arcs all along, and In control's lead lines with the whole tool, which
+    /// shortens or refuses them where they would cut the part (DL-0142). Chamfers do not.
+    bool checkWholeLeads = true;
 };
 
 /// Profiles the boundary of `shape` (outside: around it; inside: within it, including islands).
@@ -227,16 +242,26 @@ struct HoleTarget {
     double depth = 0.0;    ///< How deep the operation goes below topZ (the Bottom height).
     bool through = false;  ///< Breakthrough applies: a through hole, to its bottom.
     double diameter = 0.0; ///< Hole diameter (0 = unknown); used by boring and thread milling.
+    /// How far the round faces on the hole's axis go up above topZ (kIncludeHoleSegmentsKey) [mm]:
+    /// the cut below topZ is the same, but the tool comes to the hole from above them.
+    double segments = 0.0;
+
+    /// The hole's top with its segments: what its R plane is measured from.
+    double top() const { return topZ + segments; }
 };
+
+/// The parameter of every hole operation that counts the round faces on a hole's axis above it as
+/// part of it (HoleTarget::segments, DL-0135).
+inline constexpr const char* kIncludeHoleSegmentsKey = "include_hole_segments";
 
 enum class DepthMode { Tip, FullDiameter };
 
 struct DrillParams {
-    std::optional<toolpath::CycleType> cycle; ///< nullopt = choose from tool type and depth.
-    std::optional<double> peckDepth;          ///< [mm]; unset: kPeckShare D.
-    double peckReduction = 0.0;               ///< [mm] each peck shallower than the last
-    std::optional<double> minPeck;            ///< [mm] with a reduction; unset: kMinPeckShare D.
-    double cumulativeDepth = 0.0;             ///< [mm] chip break: full retract after (0 never)
+    toolpath::CycleType cycle = toolpath::CycleType::Drill;
+    std::optional<double> peckDepth; ///< [mm]; unset: kPeckShare D.
+    double peckReduction = 0.0;      ///< [mm] each peck shallower than the last
+    std::optional<double> minPeck;   ///< [mm] with a reduction; unset: kMinPeckShare D.
+    double cumulativeDepth = 0.0;    ///< [mm] chip break: full retract after (0 never)
     /// [mm] chip break: back off after each peck (drillParams reads the operation's).
     double chipBreakRetract = toolpath::kControlChipBreakRetract;
     double dwell = 0.0;            ///< [s]
@@ -246,8 +271,8 @@ struct DrillParams {
     double retractClearance = 2.0; ///< R plane above each hole top [mm].
     /// An absolute R plane (the operation's feed height) instead; never below a hole's top.
     std::optional<double> rPlaneZ;
-    DepthMode depthMode = DepthMode::FullDiameter;
-    double breakthrough = 1.0; ///< Extra depth for through holes [mm].
+    DepthMode depthMode = DepthMode::Tip;
+    double breakthrough = 0.0; ///< Extra depth for through holes [mm].
 };
 
 toolpath::Toolpath drill(const std::vector<HoleTarget>& holes, const DrillParams& params,
@@ -396,7 +421,7 @@ struct BoreParams {
     double stockToLeave = 0.0; ///< Radial [mm].
     double retractClearance = 2.0;
     std::optional<double> rPlaneZ; ///< See DrillParams.
-    double breakthrough = 0.5;     ///< Extra depth for through holes [mm].
+    double breakthrough = 0.0;     ///< Extra depth for through holes [mm].
     CutDirection direction = CutDirection::Climb;
 };
 

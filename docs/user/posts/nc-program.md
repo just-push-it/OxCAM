@@ -1,4 +1,4 @@
-# The NC program (version 11)
+# The NC program (version 12)
 
 The NC program is what every post receives: a setup's toolpaths, solved against the machine and
 sequenced into typed instructions. It contains no G-code. In a post it is `this.program`, without
@@ -27,7 +27,7 @@ lowered by `post::lower` and `document::lowerSetup`. The JSON fields are written
 
 | Field | Content |
 |---|---|
-| `format`, `version` | `"oxcam-ncprogram"`, 11 (files of versions 1 to 10 are still read) |
+| `format`, `version` | `"oxcam-ncprogram"`, 12 (files of versions 1 to 11 are still read) |
 | `units` | `{ length: "mm", feed: "mm/min", spindle: "rev/min", time: "s", angle: "deg" }` |
 | `name`, `number` | "*project* *setup*"; 1000 + the setup's index |
 | `project`, `setup` | Names |
@@ -66,7 +66,8 @@ line). Turning tools also have `insert`: `{ shape, nose_radius, orientation }`.
 
 The machine has `id`, `name`, `kinematics` (`"mill3"`, `"mill4_a"`, `"mill5_table_ac"`, ...),
 `axes` (`[{ name, min, max }]`, mm and degrees; version 11: a rotary axis that turns without end
-is `{ name, continuous: true }`, with no limits), `rotary_axes` (`"A"`, `"AC"`, `"BC"` or `""`),
+is `{ name, continuous: true }`, with no limits; version 12: `max_rate`, its **Max rate** in the
+machine library, mm/min or degrees/min, when it has one), `rotary_axes` (`"A"`, `"AC"`, `"BC"` or `""`),
 `spindle` (`{ min, max }` rev/min), `max_feed` and `rapid` (mm/min), `tool_capacity` and
 `work_offsets`.
 
@@ -97,8 +98,8 @@ Each instruction has `op`. Its handler is the camelCase form of that name.
 | `raw` | `text` | Version 10: the user's own G-code, one block per line, to write exactly as it is. Only a [G-code insert](#g-code-inserts) makes one. |
 | `cycle` | `x`, `y`, `z`, `cycle` | One hole of a canned cycle the post takes. |
 | `cycle_cancel` (`cycleCancel`) | | After a run of holes. |
-| `compensation_on` (`compensationOn`) | `side` (`"left"`/`"right"`), `tool` | Cutter compensation starts on the next linear move (which moves in XY). |
-| `compensation_off` (`compensationOff`) | | It ends, before the next rapid. |
+| `compensation_on` (`compensationOn`) | `side` (`"left"`/`"right"`), `tool`; `wear_only: true` when the path is the tool's centre and the offset is only its wear | Cutter compensation starts on the next linear move (which moves in XY). |
+| `compensation_off` (`compensationOff`) | | It ends. On a mill it comes before the lead-out line, the next linear move, and goes off along it; without a lead-out line, and on a lathe, before the next rapid. |
 | `index` | `axes`, `a`, `b`, `c` | Turn the rotary axes (3+2 index, or the start of a multi-axis toolpath). |
 | `home_z` (`homeZ`) | | Retract Z to the machine reference before the table turns without a tool change. |
 | `tcp_off` (`tcpOff`) | | End tool centre point control. |

@@ -12,6 +12,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <fmt/format.h>
@@ -283,7 +284,7 @@ TEST_CASE("a hole operation is live as its tool is", "[document][project][live]"
     REQUIRE_FALSE(still.live);
 
     // Taking a tool gives its first preset, and nothing of the operation's own (DL-0097).
-    assignTool(drill, live);
+    assignTool(drill, p.tools, live);
     CHECK(drill.toolId == live.id);
     CHECK(drill.presetId == live.presets.front().id);
     CHECK_FALSE(drill.parameters.contains("live_tool"));
@@ -759,7 +760,7 @@ TEST_CASE("invalid project documents are rejected", "[document][io]") {
 
     Json future = good;
     future["version"] = kProjectVersion + 1;
-    CHECK(future.at("version") == 5);
+    CHECK(future.at("version") == 10);
     CHECK(codeOf(future) == ErrorCode::Unsupported);
 
     // A build that reads up to version 3 (0.4.0) refuses a file of this one as newer, before
@@ -770,10 +771,11 @@ TEST_CASE("invalid project documents are rejected", "[document][io]") {
     Json saved = good;
     try {
         (void)v3.upgrade(saved, "project.json");
-        FAIL("a version 4 file was read as version 3");
+        FAIL("a file of this version was read as version 3");
     } catch (const Error& e) {
         CHECK(e.code() == ErrorCode::Unsupported);
-        CHECK_THAT(e.what(), ContainsSubstring("version 4 is newer than this build supports"));
+        CHECK_THAT(e.what(), ContainsSubstring(fmt::format(
+                                 "version {} is newer than this build supports", kProjectVersion)));
     }
 }
 
@@ -1678,10 +1680,16 @@ TEST_CASE("version 1 hole depths open as the operations' Bottom heights",
     // N below each hole's top; the Bottom height the panel had written (unused) is replaced.
     CHECK(bottomOf(0) == HeightSetting{HeightRef::HoleTop, -6.0, std::nullopt});
     CHECK(ops[0].heights.feed == HeightSetting{HeightRef::HoleTop, 3.0, std::nullopt});
-    CHECK(ops[0].parameters == Json{{"depth_mode", "tip"}});
+    // (With the depths a drilling operation had then, DL-0140, and its automatic cycle, which
+    // Document::open resolves, DL-0141.)
+    CHECK(ops[0].parameters ==
+          Json{{"depth_mode", "tip"}, {"breakthrough", 1.0}, {"cycle", kEarlierAutomaticCycle}});
     // 0, or none: as deep as each hole goes.
     CHECK(bottomOf(1) == HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
-    CHECK(ops[1].parameters == Json::object());
+    CHECK(ops[1].parameters == Json{{"breakthrough", 1.0},
+                                    {"cycle", kEarlierAutomaticCycle},
+                                    {"depth_mode", "full_diameter"}});
+    CHECK(ops[4].parameters == Json{{"helix_pitch", 0.8}, {"breakthrough", 0.5}});
     CHECK(bottomOf(2) == HeightSetting{HeightRef::HoleTop, -12.0, std::nullopt});
     CHECK(ops[2].parameters == Json{{"breakthrough", 0.5}});
     CHECK(bottomOf(3) == HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
@@ -1695,7 +1703,7 @@ TEST_CASE("version 1 hole depths open as the operations' Bottom heights",
     CHECK(toJson(projectFromJson(saved, "saved")) == saved);
 }
 
-TEST_CASE("version 3 projects open unchanged as version 4", "[document][io][legacy][formula]") {
+TEST_CASE("version 3 projects open unchanged", "[document][io][legacy][formula]") {
     // Saved by main as version 3 after 0.4.0, with fields 0.4.0 does not know: project
     // variables (one a formula), a setup formula and an operation formula
     // (tests/fixtures/project-v3; never regenerate it).
@@ -1723,7 +1731,7 @@ TEST_CASE("version 3 projects open unchanged as version 4", "[document][io][lega
     // library's: version 7, whose presets have a link feed, 0 for one saved without (#331).
     Json saved = toJson(p);
     CHECK(saved.at("version") == kProjectVersion);
-    CHECK(kProjectVersion == 4);
+    CHECK(kProjectVersion == 9);
     saved["version"] = 3;
     Json& tools = saved.at("tools");
     CHECK(tools.at("version") == 7);
@@ -1734,6 +1742,18 @@ TEST_CASE("version 3 projects open unchanged as version 4", "[document][io][lega
             preset.erase("link_feed");
         }
     }
+    // Its drilling has a Top height now, each hole's; the one it stored was never used.
+    Json& heights = saved.at("setups").at(0).at("operations").at(0).at("heights");
+    CHECK_FALSE(heights.contains("top"));
+    heights["top"] = v3.at("setups").at(0).at("operations").at(0).at("heights").at("top");
+    // And the depth and the automatic cycle it had without saying so (DL-0140, DL-0141).
+    Json& parameters = saved.at("setups").at(0).at("operations").at(0).at("parameters");
+    CHECK(parameters.at("breakthrough") == 1.0);
+    CHECK(parameters.at("depth_mode") == "full_diameter");
+    CHECK(parameters.at("cycle") == kEarlierAutomaticCycle);
+    parameters.erase("cycle");
+    parameters.erase("breakthrough");
+    parameters.erase("depth_mode");
     CHECK(saved == v3);
 }
 
@@ -1847,4 +1867,85 @@ TEST_CASE("interpolated back boring opens as its own operation (#185)",
     CHECK(n.type == "backbore");
     CHECK(n.parameters == plain.parameters);
     CHECK(isHoleOperation("backbore_interpolated"));
+}
+
+TEST_CASE("an older project's compensated contours keep no vertical leads (DL-0142)",
+          "[document][io][legacy][compensation]") {
+    // As version 5 has it (tests/fixtures/project-v5; never regenerate it), and so do 7 and 8.
+    const int version = GENERATE(5, 7, 8);
+    CAPTURE(version);
+    const auto file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v5/compensated_leads.json";
+    Json older = parseJson(readFileBytes(file), "compensated_leads.json");
+    REQUIRE(older.at("version") == 5);
+    older["version"] = version;
+    const Project p = projectFromJson(older, "compensated_leads.json");
+    const auto of = [&](const std::string& name) -> const Operation& {
+        for (const Operation& op : p.setups.front().operations) {
+            if (op.name == name) {
+                return op;
+            }
+        }
+        FAIL("no operation " << name);
+        return p.setups.front().operations.front();
+    };
+    for (const char* name : {"Wear", "Inverse wear, held", "In control"}) {
+        CAPTURE(name);
+        CHECK(of(name).parameters.at("vertical_lead_in") == 0.0);
+        CHECK(of(name).parameters.at("vertical_lead_out") == 0.0);
+        CHECK(of(name).parameters.at("lead_length") == 6.0);
+    }
+    // A formula would set the radius again.
+    CHECK(of("Inverse wear, held").formulas ==
+          std::map<std::string, std::string>{{"lead_length", "2 * 3"}});
+    // In computer had them already.
+    CHECK_FALSE(of("In computer").parameters.contains("vertical_lead_in"));
+    CHECK(of("In computer, set").parameters.at("vertical_lead_in") == 2.0);
+    CHECK(of("In computer, set").parameters.at("vertical_lead_out") == 1.0);
+}
+
+TEST_CASE("an older project's In control lead radius is the one that was cut (DL-0142)",
+          "[document][io][legacy][compensation]") {
+    const int version = GENERATE(5, 7, 8);
+    CAPTURE(version);
+    const auto file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v5/compensated_leads.json";
+    Json older = parseJson(readFileBytes(file), "compensated_leads.json");
+    older["version"] = version;
+    const auto opened = [&](Json doc, const char* mode, const Json& radius,
+                            const std::string& formula = {}) {
+        for (Json& op : doc.at("setups").at(0).at("operations")) {
+            if (op.at("name") == "In control") {
+                op.at("parameters")["compensation"] = mode;
+                op.at("parameters")["lead_radius"] = radius;
+                if (!formula.empty()) {
+                    op["formulas"] = Json{{"lead_radius", formula}};
+                }
+            }
+        }
+        const Project p = projectFromJson(doc, "compensated_leads.json");
+        for (const Operation& op : p.setups.front().operations) {
+            if (op.name == "In control") {
+                return std::pair(op, p.tools.findTool(*op.toolId)->mill.diameter);
+            }
+        }
+        FAIL("no operation");
+        return std::pair(Operation{}, 0.0);
+    };
+    const auto radius = [](const auto& o) {
+        return o.first.parameters.at("lead_radius").template get<double>() / o.second;
+    };
+    const auto small = opened(older, "control", 0.5);
+    CHECK_THAT(radius(small), Catch::Matchers::WithinAbs(0.55, 1e-12));
+    CHECK_THAT(radius(opened(older, "control", 0.0)), Catch::Matchers::WithinAbs(0.55, 1e-12));
+    CHECK(opened(older, "control", 50.0).first.parameters.at("lead_radius") == 50.0);
+    CHECK(opened(older, "wear", 0.5).first.parameters.at("lead_radius") == 0.5);
+    CHECK(opened(older, "computer", 0.5).first.parameters.at("lead_radius") == 0.5);
+    // A formula stays as written: generation refuses it where it gives too little.
+    const auto formula = opened(older, "control", 0.5, "1 / 2");
+    CHECK(formula.first.parameters.at("lead_radius") == 0.5);
+    CHECK(formula.first.formulas.at("lead_radius") == "1 / 2");
+    // What this version saves stays as typed: generation refuses it.
+    Json saved = toJson(projectFromJson(older, "compensated_leads.json"));
+    CHECK(opened(saved, "control", 0.5).first.parameters.at("lead_radius") == 0.5);
 }

@@ -43,6 +43,7 @@
 #include <ocam/strategies/Turning.hpp>
 #include <ocam/tooling/Profile.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
+#include <ocam/toolpath/Compensation.hpp>
 #include <ocam/toolpath/Smoothing.hpp>
 
 #include <fmt/format.h>
@@ -1199,6 +1200,10 @@ std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Set
         throw userError(noHolesSelected(bosses));
     }
     std::vector<strategies::HoleTarget> targets;
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    const bool segmented =
+        !bosses && info && info->find(strategies::kIncludeHoleSegmentsKey) &&
+        strategies::ParamReader(*info, op.parameters).flag(strategies::kIncludeHoleSegmentsKey);
     const Project& project = doc.project();
     std::vector<Uuid> modelIds;
     for (const auto& ref : op.geometry) {
@@ -1215,6 +1220,8 @@ std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Set
         const Transform3 toWcs = modelToWcs(*entry, setup);
         // Tool axis (WCS +Z) expressed in model coordinates.
         const Vec3 axisInModel = toWcs.linear().transpose() * Vec3::UnitZ();
+        const std::vector<cad::RoundSegment> segments =
+            segmented ? cad::roundSegments(model, axisInModel) : std::vector<cad::RoundSegment>{};
         std::set<int> selectedFaces;
         for (const auto& ref : op.geometry) {
             // Faces only: an edge's index is no face's (#406).
@@ -1228,7 +1235,8 @@ std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Set
              selectedHolesAlongToolAxis(model, axisInModel, selectedFaces, bosses)) {
             const Vec3 entryWcs = toWcs * hole.entry;
             targets.push_back({entryWcs.head<2>(), entryWcs.z(), hole.depth,
-                               hole.bottom == cad::HoleBottom::Through, hole.diameter});
+                               hole.bottom == cad::HoleBottom::Through, hole.diameter,
+                               cad::segmentsAbove(segments, hole, axisInModel)});
         }
     }
     if (targets.empty()) {
@@ -1472,9 +1480,10 @@ AxialLimitValues limitsIn(const Document& doc, const Setup& setup, const Operati
 }
 
 /// Whether the operation's strategy weighs lifts against ways at depth on time, with the
-/// machine's rapid rate: 3D roughing's constant-engagement clearing (DL-0093).
+/// machine's rapid rate: 3D roughing's constant-engagement clearing (DL-0093), and parallel
+/// finishing's links (DL-0138).
 bool plansTravelOnTime(const Operation& op) {
-    return op.type == "zlevel_rough";
+    return op.type == "zlevel_rough" || op.type == "parallel3d";
 }
 
 /// The operation's strategy declares that it uses the in-process stock before it (rest
@@ -2070,12 +2079,12 @@ Operation newOperation(const Project& project, std::string_view type, std::strin
     const tooling::Tool* kept =
         previous && previous->toolId ? project.tools.findTool(*previous->toolId) : nullptr;
     if (kept && toolSuitsType(type, kept->type)) {
-        assignTool(op, *kept);
+        assignTool(op, project.tools, *kept);
         if (previous->presetId && kept->findPreset(*previous->presetId)) {
             op.presetId = previous->presetId;
         }
     } else if (const tooling::Tool* tool = defaultToolFor(project, type)) {
-        assignTool(op, *tool);
+        assignTool(op, project.tools, *tool);
     }
     for (const auto& [key, value] : parameters.items()) {
         op.parameters[key] = value;
@@ -2085,7 +2094,22 @@ Operation newOperation(const Project& project, std::string_view type, std::strin
     return op;
 }
 
-void assignTool(Operation& op, const tooling::Tool& tool) {
+void setCycleForTool(Operation& op, const tooling::Tool* before, const tooling::Tool& tool) {
+    using tooling::ToolType;
+    if (op.type != "drill" || (before && before->type == tool.type)) {
+        return;
+    }
+    if (tool.type == ToolType::Tap) {
+        op.parameters["cycle"] = "tap";
+    } else if (tool.type == ToolType::Reamer || tool.type == ToolType::BoringBar) {
+        op.parameters["cycle"] = "bore";
+    } else {
+        op.parameters["cycle"] = "drill";
+    }
+}
+
+void assignTool(Operation& op, const tooling::ToolLibrary& tools, const tooling::Tool& tool) {
+    setCycleForTool(op, op.toolId ? tools.findTool(*op.toolId) : nullptr, tool);
     op.toolId = tool.id;
     op.presetId.reset();
     if (!tool.presets.empty()) {
@@ -3263,6 +3287,45 @@ std::vector<strategies::KeepOut> levelKeepOuts(const Document& doc, const Setup&
     return out;
 }
 
+/// Parallel finishing (DL-0138): the lowest tip height near a tip position that Avoid / trim
+/// leaves alone, so that a pass ends once where the shank, the holder or the workholding is in the
+/// way instead of being trimmed there again and again; null without Avoid / trim.
+std::function<double(const Vec3&)> lowestTip(const Document& doc, const Setup& owner,
+                                             const Setup& setup, const Operation& op,
+                                             const tooling::Tool& tool) {
+    if (strategies::collisionMode(op.type, op.parameters) != strategies::CollisionMode::Avoid) {
+        return nullptr;
+    }
+    const Project& project = doc.project();
+    const tooling::Holder* holder =
+        tool.holderId ? project.tools.findHolder(*tool.holderId) : nullptr;
+    const strategies::ParamReader reader(*strategies::findStrategy(op.type), op.parameters);
+    std::vector<std::shared_ptr<const strategies::ObstacleField>> fields;
+    if (setup.modelId && project.findModel(*setup.modelId)) {
+        fields.push_back(std::make_shared<const strategies::ObstacleField>(
+            partMeshInWcs(doc, setup, 0.005), tool, holder,
+            reader.number(strategies::kHolderClearanceKey),
+            reader.flag(strategies::kCheckShankKey) ? strategies::ToolReach::AboveFlutes
+                                                    : strategies::ToolReach::AboveCutter,
+            strategies::kShankTouch));
+    }
+    if (keepsClearOfChuck(doc, owner)) {
+        fields.push_back(std::make_shared<const strategies::ObstacleField>(
+            fixtureMeshInWcs(doc, owner, operationFrame(op)), tool, holder,
+            setup.fixtureClearance));
+    }
+    std::erase_if(fields, [](const auto& field) { return field->isEmpty(); });
+    return [fields](const Vec3& tip) {
+        double z = -std::numeric_limits<double>::infinity();
+        for (const auto& field : fields) {
+            if (tip.z() < field->ceiling()) {
+                z = std::max(z, field->safeHeight(tip.head<2>()));
+            }
+        }
+        return z;
+    };
+}
+
 /// How avoidObstacles enters a trimmed cut again: by the operation's entry (its Entry, else a
 /// ramp at the cutting preset's ramp angle), from its feed height (#174). A chamfer by a plunge:
 /// it cuts a corner off an edge in the open, which a ramp would cross the part to reach (#232).
@@ -3313,9 +3376,8 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     // The neck, and a shank no wider than the cutting part, must not rub the part.
     const bool checkShank = params.flag(strategies::kCheckShankKey);
     const Transform3 frame = operationFrame(op);
-    // With cutter compensation the path is the contour: the tool centre is a radius off.
-    const double offset =
-        tp.compensation != toolpath::Compensation::None ? tool.mill.diameter / 2.0 : 0.0;
+    // Compensated along the wall, the tool centre is a radius off the path.
+    const double offset = tp.followsWall() ? tool.mill.diameter / 2.0 : 0.0;
     const bool flagged = toolpath::isMultiAxis(tp) || isWrapped(op.type);
     const sim::ToolShape shape = sim::ToolShape::fromTool(tool, holder);
 
@@ -4105,7 +4167,16 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 tp.warnings.push_back(emptyBoundaryWarning(limit, rest));
             } else {
                 entryTop = pb.max.z();
+                pp.endAtWalls = true;
+                if (strategies::endsPassesAtWalls(*tool)) {
+                    pp.lowest = lowestTip(doc, owner, setup, op, *tool);
+                }
                 tp = strategies::parallelFinish(part, pb.min.z(), pp, cutCtx);
+                if (pp.lowest && !strategies::cutsMaterial(tp)) {
+                    // All of it is in the way: left to Avoid / trim, which refuses and names what.
+                    pp.lowest = nullptr;
+                    tp = strategies::parallelFinish(part, pb.min.z(), pp, cutCtx);
+                }
             }
         } else if (op.type == "flat3d") {
             strategies::FlatFinishParams fp =
@@ -4821,8 +4892,7 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
     const strategies::ParamReader params(*strategies::findStrategy(op.type), op.parameters);
     const double holderClearance = params.number(strategies::kHolderClearanceKey);
     const bool checkShank = params.flag(strategies::kCheckShankKey);
-    const double offset =
-        inFrame.compensation != toolpath::Compensation::None ? tool->mill.diameter / 2.0 : 0.0;
+    const double offset = inFrame.followsWall() ? tool->mill.diameter / 2.0 : 0.0;
     const sim::ToolShape shape = sim::ToolShape::fromTool(*tool, holder);
     std::vector<sim::FixtureBody> fixtures;
     if (keepsClearOfChuck(doc, setup)) {
@@ -4968,6 +5038,10 @@ toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const O
     Operation asCut = op;
     asCut.parameters["compensation"] = "computer";
     return generateToolpath(doc, setup, asCut, cancel, progress);
+}
+
+toolpath::Toolpath millCutPath(const toolpath::Toolpath& path, const tooling::Tool& tool) {
+    return toolpath::compensatedByControl(path, tool.mill.diameter / 2.0);
 }
 
 toolpath::Toolpath generateToolpath(const Document& doc, const Setup& setup, const Operation& op,
@@ -5165,8 +5239,7 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
             // A tap cuts its thread into the hole's wall: out to the tap's diameter, as deep as
             // it goes, but no deeper than a blind hole's floor.
             if (op.type == "drill") {
-                const std::optional<toolpath::CycleType> cycle =
-                    strategies::drillParams(op.parameters).cycle;
+                const toolpath::CycleType cycle = strategies::drillParams(op.parameters).cycle;
                 if (cycle != toolpath::CycleType::Tap && cycle != toolpath::CycleType::TapPeck) {
                     return {};
                 }
@@ -5520,7 +5593,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
             std::vector<std::string> warnings;
             for (const strategies::HoleTarget& h :
                  selectedHoles(doc, frame, op, warnings, bosses)) {
-                out.holes.push_back({h.position, h.topZ, h.topZ - h.depth, h.diameter});
+                out.holes.push_back(
+                    {h.position, h.top(), h.topZ - h.depth, h.diameter, h.segments});
             }
         } catch (const Error&) {
         }
@@ -5580,6 +5654,7 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
 
     OperationHeightValues out;
     const OperationHeights h = effectiveHeights(op);
+    std::optional<double> highestHole; // the highest top of a hole operation's holes
     auto value = [&](const HeightSetting& s, bool top, const char* name) -> double {
         double base = 0.0;
         switch (s.from) {
@@ -5608,7 +5683,8 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
             base = out.retract;
             break;
         case HeightRef::TopHeight:
-            base = out.top.value_or(stock.top);
+            // Each hole's own: the highest of them (a lathe's spindle: the stock's top).
+            base = out.top.value_or(highestHole ? *highestHole + h.top.offset : stock.top);
             break;
         case HeightRef::Picked: {
             const ModelEntry* entry = s.shape ? project.findModel(s.shape->modelId) : nullptr;
@@ -5679,19 +5755,24 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
         }
     }
     if (usesHoleTop(op.type)) {
-        refUsable(h.top, {R::Geometry, R::StockTop, R::PartTop, R::Origin, R::Picked}, "top");
-        if (h.top.from != R::Geometry) {
+        refUsable(h.top, {R::HoleTop, R::Geometry, R::StockTop, R::PartTop, R::Origin, R::Picked},
+                  "top");
+        const bool perHole = h.top.from == R::HoleTop;
+        if (!perHole && h.top.from != R::Geometry) {
             out.top = value(h.top, true, "top");
-        } else if (!op.geometry.empty()) {
+        } else if (!op.geometry.empty() && (!perHole || h.retract.from == R::TopHeight)) {
             // The highest of the selected holes' tops (#473). Holes that cannot be found are
             // generation's to report.
             try {
+                const bool bosses =
+                    op.type == "threadmill" && strategies::threadMillParams(op.parameters).external;
                 std::vector<std::string> ignored;
-                for (const strategies::HoleTarget& hole : selectedHoles(doc, setup, op, ignored)) {
-                    out.top = std::max(out.top.value_or(hole.topZ), hole.topZ);
+                for (const strategies::HoleTarget& hole :
+                     selectedHoles(doc, setup, op, ignored, bosses)) {
+                    highestHole = std::max(highestHole.value_or(hole.top()), hole.top());
                 }
-                if (out.top) {
-                    *out.top += h.top.offset;
+                if (highestHole && !perHole) {
+                    out.top = *highestHole + h.top.offset;
                 }
             } catch (const Error&) {
             }
@@ -5721,13 +5802,12 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
                         out.clearance, out.retract));
         out.clearance = out.retract;
     }
-    // Measured from a Top height that has no single value (a lathe's spindle boring the hole
-    // on its axis, nothing selected): above that hole's own top.
+    // Measured from a Top height that has no single value (each hole's top, or a lathe's spindle
+    // boring the hole on its axis, nothing selected): above each hole's own top.
     if (h.feed.from == R::HoleTop) {
         out.holeFeed = h.feed.offset;
     } else if (h.feed.from == R::TopHeight && usesHoleTop(op.type) && !out.top) {
         out.holeFeed = h.top.offset + h.feed.offset; // the Top's offset counts too
-
     } else {
         out.feed = value(h.feed, true, "feed");
         if (*out.feed > out.retract) {
@@ -5809,6 +5889,55 @@ std::optional<double> earlierZBack(const Document& doc, const Uuid& operationId,
         throw;
     } catch (const Error&) {
         return std::nullopt; // generating it says why
+    }
+}
+
+std::optional<EarlierDrillCycle> earlierDrillCycle(const Document& doc, const Setup& owner,
+                                                   const Operation& op, CancelToken& cancel) {
+    if (op.type != "drill" || !op.parameters.is_object() ||
+        op.parameters.value("cycle", Json()) != Json(kEarlierAutomaticCycle)) {
+        return std::nullopt;
+    }
+    using tooling::ToolType;
+    const tooling::Tool* tool = op.toolId ? doc.project().tools.findTool(*op.toolId) : nullptr;
+    if (!tool) {
+        return EarlierDrillCycle{};
+    }
+    if (tool->type == ToolType::Tap) {
+        return EarlierDrillCycle{"tap"};
+    }
+    if (tool->type == ToolType::Reamer || tool->type == ToolType::BoringBar) {
+        return EarlierDrillCycle{"bore"};
+    }
+    const Json dwell = op.parameters.value("dwell", Json());
+    if (dwell.is_number() && dwell.get<double>() > 0.0) {
+        return EarlierDrillCycle{"dwell"};
+    }
+    try {
+        const Setup setup = operationSetup(owner, op);
+        const OperationHeightValues hv = heightsIn(doc, setup, op);
+        const machine::Machine* m = findMachineFor(doc.project(), setup);
+        std::vector<strategies::HoleTarget> holes;
+        if (m && m->isLathe() && !liveDrive(op, tool)) {
+            LatheHole lathe(doc, owner, op, *tool, cancel);
+            holes = {latheHoleTarget(lathe, hv)};
+        } else {
+            std::vector<std::string> warnings;
+            holes = selectedHoles(doc, setup, op, warnings, false);
+            applyHoleBottom(holes, hv, false, warnings);
+        }
+        std::size_t drilled = 0;
+        std::size_t pecked = 0;
+        for (const strategies::HoleTarget& h : holes) {
+            if (h.depth > 0.0) {
+                ++(h.depth + h.segments > 3.0 * tool->mill.diameter ? pecked : drilled);
+            }
+        }
+        return EarlierDrillCycle{pecked > 0 ? "peck" : "drill", pecked > 0 ? drilled : 0};
+    } catch (const OperationCancelled&) {
+        throw;
+    } catch (const Error&) {
+        return EarlierDrillCycle{}; // not generated before either: nothing it cut
     }
 }
 
@@ -6096,11 +6225,6 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             h.update(fmt::format("name {}={}|", name, bound));
         }
     }
-    // The machine's rapid rate, for the one clearing that plans its travel with it (DL-0093);
-    // no other toolpath depends on it, so no other key changes with it.
-    if (plansTravelOnTime(op)) {
-        h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));
-    }
     // The machine's own chuck, where generation keeps clear of it (#327): its size, its grip and
     // the setup's offset along the spindle place it. Of this setup and of the setups whose cuts
     // make its stock.
@@ -6140,6 +6264,22 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         const machine::Machine* m = findMachineFor(p, turned);
         h.update(fmt::format("spindle {} {:.6f}|", in.id.toString(),
                              m ? highestSpindleRpm(*m, turned) : 0.0));
+    }
+    // The rapid rates of the machines whose operations plan their travel with it (DL-0093): this
+    // one, and those that cut the stock it works on, in this setup or an earlier one. No other
+    // toolpath depends on it, so no other key changes with it.
+    for (const Setup& in : subset.setups) {
+        if (in.id != setup.id && !rest && !lathe) {
+            continue;
+        }
+        const bool cutBefore = lathe && in.id == setup.id &&
+                               std::any_of(setup.operations.begin(), ownEnd, plansTravelOnTime);
+        if (!cutBefore && std::ranges::none_of(in.operations, plansTravelOnTime)) {
+            continue;
+        }
+        const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
+        const machine::Machine* m = findMachineFor(p, own ? *own : in);
+        h.update(fmt::format("rapid {} {:.6f}|", in.id.toString(), m ? m->rapidRate : 0.0));
     }
     // The coolants of the machines the earlier operations run on: a toolpath kept from before is
     // refused once its machine lacks its coolant (checkCoolant), and its cut is then left out of

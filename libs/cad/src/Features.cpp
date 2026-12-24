@@ -6,6 +6,8 @@
 #include "ModelImpl.hpp"
 
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepGProp.hxx>
 #include <BRepLProp_SLProps.hxx>
 #include <BRepTools.hxx>
@@ -194,15 +196,20 @@ std::vector<CylinderGroup> cylinderGroups(const ShapeIndexMap& faces, const Vec3
     return groups;
 }
 
+// How far a floor has to reach into a hole's circle to be under it [mm]: one that only touches the
+// circle, within a STEP file's rounding, is beside it.
+constexpr double kFloorOverlap = 1e-3;
+
 struct Closure {
     HoleBottom kind = HoleBottom::Through;
     double tipAngle = 0;
 };
 
 /// What closes a group of cylinders at one end (`endT` along `axis`): a coaxial cone ending in a
-/// point (a drill point), a planar face across it inside its circle, or nothing (Through).
+/// point (a drill point), a planar face across it inside its circle, or nothing (Through). With
+/// `anyFloor`, a planar face across it under any part of its circle, however far it runs on.
 Closure closureAt(const ShapeIndexMap& faces, const Vec3& axis, double cosTol, double lin,
-                  const CylinderGroup& g, double endT, bool atHighEnd) {
+                  const CylinderGroup& g, double endT, bool atHighEnd, bool anyFloor = false) {
     auto projectLine = [&](const Vec3& p) {
         return Vec3(p - p.dot(axis) * axis);
     };
@@ -251,6 +258,16 @@ Closure closureAt(const ShapeIndexMap& faces, const Vec3& axis, double cosTol, d
             if (maxR <= g.radius * std::sqrt(2.0) + lin) {
                 return {HoleBottom::Flat, 0.0};
             }
+            // A floor that runs on past the circle (a slot's, from its end) closes it too.
+            if (anyFloor) {
+                const Vec3 middle = g.center + endT * axis;
+                BRepExtrema_DistShapeShape apart(
+                    BRepBuilderAPI_MakeVertex(gp_Pnt(middle.x(), middle.y(), middle.z())).Vertex(),
+                    face);
+                if (apart.IsDone() && apart.Value() < g.radius - kFloorOverlap) {
+                    return {HoleBottom::Flat, 0.0};
+                }
+            }
         }
     }
     return {};
@@ -272,8 +289,12 @@ std::vector<Hole> findHoles(const Model& model, const Vec3& axisIn, const Tolera
     // 2. For each group, look for a bottom closing either end.
     std::vector<Hole> holes;
     for (const auto& g : groups) {
-        const Closure low = closureAt(faces, axis, cosTol, lin, g, g.lo, false);
+        Closure low = closureAt(faces, axis, cosTol, lin, g, g.lo, false);
         const Closure high = closureAt(faces, axis, cosTol, lin, g, g.hi, true);
+        // Open above, it is entered from there: any floor below it is its bottom (DL-0140).
+        if (low.kind == HoleBottom::Through && high.kind == HoleBottom::Through) {
+            low = closureAt(faces, axis, cosTol, lin, g, g.lo, false, true);
+        }
         if (low.kind != HoleBottom::Through && high.kind != HoleBottom::Through) {
             continue; // closed at both ends: an internal void, not a machinable hole
         }
@@ -332,6 +353,56 @@ std::optional<Hole> partialHole(const Model& model, int faceIndex, const Vec3& a
         return h;
     }
     return std::nullopt;
+}
+
+std::vector<RoundSegment> roundSegments(const Model& model, const Vec3& axisIn,
+                                        const Tolerance& tol) {
+    const Vec3 axis = axisIn.normalized();
+    const double cosTol = std::cos(tol.angular);
+    ShapeIndexMap faces;
+    TopExp::MapShapes(model.impl().shape, TopAbs_FACE, faces);
+    std::vector<RoundSegment> out;
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        const TopoDS_Face& face = TopoDS::Face(faces(i));
+        const BRepAdaptor_Surface surf(face, true);
+        gp_Ax1 about;
+        if (surf.GetType() == GeomAbs_Cylinder) {
+            about = surf.Cylinder().Axis();
+        } else if (surf.GetType() == GeomAbs_Cone) {
+            about = surf.Cone().Axis();
+        } else if (surf.GetType() == GeomAbs_Torus) {
+            about = surf.Torus().Axis();
+        } else {
+            continue;
+        }
+        const auto pn = midPointAndNormal(face, surf);
+        if (!pn || std::abs(toVec(about.Direction()).dot(axis)) < cosTol) {
+            continue;
+        }
+        const Vec3 loc = toVec(about.Location());
+        const Vec3 center = loc - loc.dot(axis) * axis;
+        const Vec3 radial = pn->first - pn->first.dot(axis) * axis - center;
+        if (pn->second.dot(radial) >= 0.0) {
+            continue; // an outside: a boss's, a turned part's
+        }
+        out.push_back({center, axialExtent(face, surf, center, axis).hi});
+    }
+    return out;
+}
+
+double segmentsAbove(const std::vector<RoundSegment>& segments, const Hole& hole,
+                     const Vec3& axisIn, const Tolerance& tol) {
+    const Vec3 axis = axisIn.normalized();
+    const double lin = std::max(tol.linear, 1e-5);
+    const double entry = hole.entry.dot(axis);
+    const Vec3 center = hole.entry - entry * axis;
+    double above = 0.0;
+    for (const RoundSegment& s : segments) {
+        if ((s.center - center).norm() <= lin && s.top - entry > above + lin) {
+            above = s.top - entry;
+        }
+    }
+    return above;
 }
 
 std::vector<Boss> findBosses(const Model& model, const Vec3& axisIn, const Tolerance& tol) {

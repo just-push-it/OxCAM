@@ -75,6 +75,8 @@ in the project's unit: inches in an inch project.
 operations, turning tools for turning, probes for probing. **Select from library…** opens the
 tool library; the tool you choose there is copied into the project and the operation uses it.
 **(none)** leaves the operation without a tool, and it generates no toolpath until you choose one.
+The pencil button beside the list, **Edit Tool**, opens the tool library window on the project's
+tools with this tool and the operation's preset selected, to change either.
 See [Tool library](tool-library.md).
 
 **Cutting preset** is the tool's cutting data for a material or a process. Choosing a tool picks
@@ -180,7 +182,7 @@ Every row also offers **Picked face / edge**. **Selected geometry** is the floor
 the Geometry tab, and is offered only on operations that select geometry.
 
 Not every operation has a Top and a Bottom: a chamfer's depth comes from its width and the
-tool's angle, a trace goes as deep as its **Depth**. Hole operations have a **Feed (R plane)** and a Bottom measured from each
+tool's angle, a trace goes as deep as its **Depth**. Hole operations have a **Feed (R plane)**, a Top and a Bottom measured from each
 hole: see [Holes](operations/holes.md#heights-for-holes).
 
 A problem with the heights shows in red under the rows.
@@ -229,7 +231,8 @@ Contours and chamfers lead on to the wall and off it on arcs: the **Lead radius*
 the cut, and a **Vertical lead-in radius** and **Vertical lead-out radius** that sweep the tool
 down on to the start of the cut and lift it off the end, so it leaves no mark. While you leave
 them unset they follow the tool's size. 0 makes the move straight. A lead that would gouge the
-part is taken out, with a warning.
+part is made smaller, or taken out where that is not enough. A warning says when one is taken
+out, and in a 2D contour also when one is made smaller.
 
 ### Smoothing
 
