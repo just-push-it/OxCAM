@@ -61,7 +61,7 @@ bool waitUntil(const std::function<bool()>& done) {
     return done();
 }
 
-/// Calls `work` with the dialog of type `Dialog` once it is open.
+/// Calls `work` with the dialog of type `Dialog` once it is open, while `owner` lives.
 template <typename Dialog> void whenOpen(QObject& owner, const std::function<void(Dialog&)>& work) {
     auto* poll = new QTimer(&owner);
     QObject::connect(poll, &QTimer::timeout, &owner, [poll, work] {
@@ -105,7 +105,8 @@ int checkEditTool(MainWindow& window, const QString& directory) {
     using Work = std::function<void(ToolLibrariesDialog&, ToolLibraryDialog&)>;
     const auto open = [&](const Work& work) {
         bool closed = false;
-        whenOpen<ToolLibrariesDialog>(window, [&](ToolLibrariesDialog& dialog) {
+        QObject attempt; // nothing waits for the window after this returns
+        whenOpen<ToolLibrariesDialog>(attempt, [&](ToolLibrariesDialog& dialog) {
             if (auto* editor = dialog.findChild<ToolLibraryDialog*>()) {
                 work(dialog, *editor);
             }
