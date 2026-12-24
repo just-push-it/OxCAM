@@ -325,7 +325,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 81: a 2D contour compensated at the control has the vertical lead arcs and keeps its lead line
 // with Lead radius 0 (Wear, Inverse wear), and the control takes In control's offset off along the
 // lead-out line where the tool has room, which the next operations' stock shows (#538, DL-0142)
-inline constexpr int kToolpathRevision = 81;
+// 82: a vertical lead arc within a micron of the G18 or G19 plane lies in it, so it is output as
+// one arc instead of short lines (DL-0094)
+inline constexpr int kToolpathRevision = 82;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

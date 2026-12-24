@@ -65,6 +65,9 @@ the GitHub release takes its notes from it, so every release needs its section b
       back by its radius along the lead-out line, as on the machine, so the stock left there differs
 - **A 2D contour warns when it makes a lead smaller** (#538) than you set, because it would gouge the
   part. It used to do so silently. The toolpath does not change
+- **Vertical leads along X or Y are one G2 or G3** (#547), where a wall a hair off square had them written
+  as about 28 short lines. The arc itself moves less than 0.001 mm. Operations on walls at an angle
+  keep the short lines. Saved projects change once their toolpaths are regenerated
 
 ### Installing
 

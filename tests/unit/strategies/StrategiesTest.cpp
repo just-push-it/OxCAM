@@ -6,6 +6,7 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/geom2d/PathOps.hpp>
 #include <ocam/toolpath/Compensation.hpp>
+#include <ocam/toolpath/Smoothing.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -1539,6 +1540,47 @@ TEST_CASE("contour: vertical leads", "[strategies][contour][leads]") {
     }
 }
 
+TEST_CASE("contour: a vertical lead within a micron of square is one arc (DL-0094)",
+          "[strategies][contour][leads]") {
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    ContourParams p;
+    p.leadLength = 6.0;
+    // The block turned by `angle`: its vertical leads of 3 mm end 3 mm * angle off square.
+    const auto turned = [&](double angle) {
+        const Vec2 x(std::cos(angle), std::sin(angle));
+        const Vec2 y(-x.y(), x.x());
+        std::vector<Vec2> corners;
+        for (const Vec2& c : {Vec2(0, 0), Vec2(60, 0), Vec2(60, 45), Vec2(0, 45)}) {
+            corners.push_back(c.x() * x + c.y() * y);
+        }
+        return contour({{geom2d::Polyline::fromPoints(corners, true), {}}}, 0.0, -4.0, p,
+                       h.context());
+    };
+    const auto verticalArcs = [](toolpath::Toolpath tp) {
+        toolpath::fitArcs(tp, 0.005);
+        return std::count_if(tp.moves.begin(), tp.moves.end(), [](const auto& m) {
+            return m.isArc() && m.plane != toolpath::ArcPlane::XY;
+        });
+    };
+    for (const double angle : {0.0, 1e-5, -1e-4, 3e-4}) {
+        INFO(angle);
+        CHECK(verticalArcs(turned(angle)) == 2);
+    }
+    // Further off, the arc keeps the wall's direction.
+    for (const double angle : {4e-4, -1e-3, 0.5}) {
+        INFO(angle);
+        const auto tp = turned(angle);
+        CHECK(verticalArcs(tp) == 0);
+        const Vec2 out(std::sin(angle), -std::cos(angle));
+        const auto cut = std::find_if(tp.moves.begin(), tp.moves.end(), [](const auto& m) {
+            return m.kind == MoveKind::Linear && m.feedClass == FeedClass::LeadIn;
+        });
+        REQUIRE(cut != tp.moves.end());
+        const Vec2 way = std::prev(cut)->end.head<2>() - cut->end.head<2>();
+        CHECK_THAT(way.normalized().dot(out), WithinAbs(1.0, 1e-9));
+    }
+}
+
 TEST_CASE("contour: a vertical lead that does not fit is shrunk, else removed with a warning",
           "[strategies][contour][leads]") {
     // Inside a pocket 40 x 20 with a 10 mm tool: the centre runs on a rectangle from (5, 5) to
@@ -2059,6 +2101,62 @@ TEST_CASE("contour: a large vertical lead does not pass over a thin pin (DL-0142
             }
             CHECK(nearest > 3.2 - 0.05);
         }
+    }
+}
+
+TEST_CASE("contour: the vertical arc that is checked is the one that is cut (DL-0094, DL-0142)",
+          "[strategies][contour][compensation][leads]") {
+    // A pocket turned by 0.00005: a 60 mm arc is too large to lie in the G19 plane within a micron,
+    // and the 15 mm one it is halved to, for a pin beyond it, is not.
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const double turn = 5e-5;
+    const Eigen::Rotation2Dd rot(turn);
+    std::vector<Vec2> corners;
+    for (const Vec2& c : {Vec2(0, 0), Vec2(300, 0), Vec2(300, 300), Vec2(0, 300)}) {
+        corners.push_back(rot * c);
+    }
+    const geom2d::Polyline wall = geom2d::Polyline::fromPoints(corners, true);
+    ContourParams p;
+    p.side = ContourSide::Inside;
+    p.start = Vec2(150.0, 0.0);
+    p.leadLength = 6.0;
+    p.verticalLeadIn = 60.0;
+    p.verticalLeadOut = 0.0;
+    // The wall's lead-in: its vertical arc's highest and lowest points.
+    const auto leadIn = [&](const geom2d::Regions& shape, std::vector<std::string>* warnings) {
+        const auto tp = contour(shape, 0.0, -70.0, p, h.context());
+        if (warnings) {
+            *warnings = tp.warnings;
+        }
+        std::optional<std::pair<Vec3, Vec3>> arc;
+        Vec3 at = tp.start;
+        for (const auto& m : tp.moves) {
+            if (m.feedClass == FeedClass::LeadIn && std::abs(m.end.z() - at.z()) > 1e-9 &&
+                at.x() < 160.0 && at.x() > 140.0 && m.end.y() < at.y()) {
+                arc = {arc ? arc->first : at, m.end};
+            }
+            at = m.end;
+        }
+        REQUIRE(arc);
+        return *arc;
+    };
+    for (const auto mode :
+         {CompensationMode::Control, CompensationMode::Wear, CompensationMode::InverseWear}) {
+        CAPTURE(static_cast<int>(mode));
+        p.compensation = mode;
+        std::vector<std::string> warnings;
+        const auto [top, bottom] = leadIn({{wall, {}}}, &warnings);
+        CHECK(warnings.empty()); // as large as set
+        CHECK_THAT(top.z() - bottom.z(), WithinAbs(60.0, 1e-6));
+        CHECK_THAT(std::abs(top.x() - bottom.x()), WithinAbs(60.0 * turn, 1e-5)); // along the wall
+        const Vec2 pin(bottom.x() + 1.5, bottom.y() + 26.0);
+        const auto [top2, bottom2] = leadIn(withPinIn(wall, pin, 0.2), &warnings);
+        CHECK(std::find(warnings.begin(), warnings.end(),
+                        "vertical lead-in/out made smaller where it would gouge the part") !=
+              warnings.end());
+        CHECK_THAT(top2.z() - bottom2.z(), WithinAbs(15.0, 1e-6));
+        CHECK_THAT(top2.x(), WithinAbs(bottom2.x(), 1e-9)); // in the plane
+        CHECK((top2.head<2>() - pin).norm() > 3.2 - 0.05);
     }
 }
 
