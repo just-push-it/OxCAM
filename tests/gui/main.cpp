@@ -420,6 +420,9 @@
 //   --toolpath-data-expect <text>   with --toolpath-data-test: a move type that must be listed,
 //                                   or "refused" for an operation generation refuses
 //   --toolpath-data-long <png>      with --smoke-test: list a toolpath of 500000 moves
+//   --workholding-tree-test <png>  with --workholding-folder <dir> holding copies of the test chuck
+//                                 and vise: the library's list, jaw sets under the chucks they
+//                                 fit (#556) (WorkholdingTreeCheck)
 //   --workholding-editor-test <png>  with --workholding-step of a dovetail fixture with a pin:
 //                                 the workholding editor's page for a kind of workholding
 //   --wizard-dovetail-test <png>  with --workholding-step of a dovetail fixture with a pin: the
@@ -553,6 +556,7 @@
 #include "WorkholdingLibrary.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
+#include "WorkholdingTreeCheck.hpp"
 #include "WorkholdingWizard.hpp"
 #include "WrappedPickCheck.hpp"
 #include "probes/Probes.hpp"
@@ -8344,6 +8348,14 @@ int main(int argc, char** argv) {
                        "dialog to <file>."),
         QStringLiteral("file"));
     parser.addOption(workholdingJawsTest);
+    const QCommandLineOption workholdingTreeTest(
+        QStringLiteral("workholding-tree-test"),
+        QStringLiteral("With --workholding-folder <dir> holding copies of chuck.ocamhold and "
+                       "vise.ocamhold: fill it with chucks and jaw sets, check the library lists "
+                       "each set under the chucks it fits and works the same from either place, "
+                       "and save the dialog to <file>."),
+        QStringLiteral("file"));
+    parser.addOption(workholdingTreeTest);
     const QCommandLineOption wcsPickTest(
         QStringLiteral("wcs-pick-test"),
         QStringLiteral("With --smoke-test and --select-setup: set the setup's WCS origin from a "
@@ -9315,6 +9327,16 @@ int main(int argc, char** argv) {
             });
             QApplication::exec();
             return code;
+        } catch (const ocam::Error& e) {
+            std::fprintf(stderr, "%s\n", e.what());
+            return 3;
+        }
+    }
+    if (parser.isSet(workholdingTreeTest)) {
+        try {
+            return ocam::gui::checkWorkholdingTree(
+                std::filesystem::path(parser.value(workholdingFolder).toStdU16String()),
+                parser.value(workholdingTreeTest));
         } catch (const ocam::Error& e) {
             std::fprintf(stderr, "%s\n", e.what());
             return 3;

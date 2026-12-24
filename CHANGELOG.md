@@ -117,6 +117,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   window on **This project** with that tool and the operation's cutting preset selected. Your changes
   go into the project's copy of the tool, and the library it came from stays as it is
 
+### Workholding
+
+- **The Workholding Library lists jaw sets under the chuck they fit** (#556), not among the vises and
+  chucks. A set that fits two chucks is under both, and sets that fit none are at the end
+
 ### Setup sheets
 
 - **The setup sheet is easier to read at the machine and has less on it** (#455). Each setup starts

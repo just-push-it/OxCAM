@@ -31,6 +31,7 @@
 class QCheckBox;
 class QComboBox;
 class QToolButton;
+class QTreeWidget;
 class QDoubleSpinBox;
 class QFormLayout;
 class QGroupBox;
@@ -95,7 +96,17 @@ private:
 
     void buildUi();
     void reloadList(const std::optional<Uuid>& selectId = std::nullopt);
-    void onCurrentRowChanged(int row);
+    /// The tree from items_: each chuck with the jaw sets that fit it under it, and the sets that
+    /// fit no chuck after everything else.
+    void fillList();
+    /// Selects item `row` in the tree without telling anyone: a jaw set where it was last
+    /// selected when it is still there, else in its first place.
+    void showInList(int row);
+    /// A row of the tree was chosen: its item, and the chuck it is under.
+    void onListSelection();
+    /// Shows items_[row] in the editor and the tree. False when the user stays on the unsaved
+    /// changes.
+    bool selectItem(int row);
     void loadEditor(const Item& item);
     void markDirty();
     void updateIssues();
@@ -193,7 +204,8 @@ private:
     void rebuildJog();
 
     std::vector<Item> items_;
-    int currentRow_ = -1;
+    int currentRow_ = -1;       ///< The index in items_.
+    std::optional<Uuid> under_; ///< The chuck whose copy of a jaw set is selected in the tree.
     bool dirty_ = false;
     bool loading_ = false;
     std::map<std::string, std::string> files_; ///< sha256 -> STEP bytes of the edited template
@@ -206,7 +218,7 @@ private:
     Pick pick_ = Pick::None;
     bool previewFitted_ = false;
 
-    QListWidget* list_ = nullptr;
+    QTreeWidget* list_ = nullptr;
     QWidget* editor_ = nullptr;
     // The kind and its page.
     QComboBox* type_ = nullptr;

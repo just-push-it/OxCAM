@@ -279,7 +279,9 @@ warning shows on each of the setup's operations.
 ### The workholding library
 
 **Libraries > Workholding Library** lists the workholdings in your library folder (the path is
-under the list). **Workholding** in a setup's right-click menu opens it too.
+under the list). Each chuck has the jaw sets that fit it under it: a set that fits two chucks is
+under both, and it is the same set in either place. Sets that fit none of your chucks are at the
+end. **Workholding** in a setup's right-click menu opens the library too.
 
 | Button | What it does |
 |---|---|
@@ -414,7 +416,8 @@ workholding and choose it in the setup.
 A chuck can take jaw sets on its master jaws. In the workholding editor's **Jaws** box, **This
 is** says whether the workholding is **A chuck that takes jaw sets**, **A jaw set** or
 **Neither**, and **Interface** names how jaws go on. A setup offers the jaw sets whose interface
-the chuck takes; the names are compared without regard to case or spacing.
+the chuck takes, and the library lists them under it; the names are compared without regard to
+case or spacing. Changing the name and saving moves the set.
 
 A chuck that takes jaw sets has two more fields. **Jaw seat** is a datum on master jaw 1 where a
 jaw's seat goes, its direction out of the chuck. **Its own top jaws** ticks the chuck's parts
