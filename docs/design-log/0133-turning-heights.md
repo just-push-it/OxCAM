@@ -45,7 +45,9 @@ earlier operations left (`left`) and which one the operation starts from (`stock
 
 **A height inside the stock is used as set** (ADR-0013). A clearance or feed that is not the operation's
 own default, or a finishing feed less than 1 mm off the part, is compared with the stock that is really
-there (`left`). One inside it is said in a warning, with both diameters, and the rapids go there. Only
+there (`left`). One inside it is said in a warning, with both diameters, and the rapids go there. The
+operation's own default is said too where its rapids go through stock: a finish past a bar standing in
+front of the part, and the clearance along a bore that is narrower than it. Only
 the moves from one plunge of a groove to the next stay above the stock, as far as the clearance lets
 them. In a bore between diameter limits, the operation's own default clearance is narrowed where the
 way in is narrower; one the user set is not.

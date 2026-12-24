@@ -366,6 +366,17 @@ void sayInStock(const Height& h, double top, const char* name,
     }
 }
 
+/// The same of a height whoever set it, where the rapids do go through that stock.
+void sayRapidInStock(Height h, double top, const char* name,
+                     const std::function<std::string(double)>& shown, toolpath::Toolpath& tp) {
+    h.own = true;
+    sayInStock(h, top, name, shown, tp);
+}
+
+/// Defined further down.
+std::optional<double> insertMeets(const Regions& obstacles, const geom2d::Polyline& outline,
+                                  const std::vector<std::vector<Vec2>>& sweeps, double from);
+
 /// Where the first peck starts from: past the Feed's air, or at the stock standing up to `top`
 /// where there is less air than that (a Feed on the stock, or held back by the Clearance).
 double firstPeckFrom(double feedFrom, double air, double top) {
@@ -1081,9 +1092,15 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
         return p.across || takenOff.empty() ? leftOf(g)
                                             : geom2d::subtract(leftOf(g), takenOff, clip);
     };
-    sayInStock(clearance, od ? boundsOf(leftOf(g)).max.y() : -narrowest(stays()), "Clearance",
-               shownR, tp);
+    const double stands = od ? boundsOf(leftOf(g)).max.y() : -narrowest(stays());
+    sayInStock(clearance, stands, "Clearance", shownR, tp);
     const double rClear = od ? clearance.at : std::max(0.0, -clearance.at);
+    if (!od && !takenOff.empty() && (p.across || (p.profilePass && !p.limits.any())) &&
+        insertMeets(stays(), shape.outline,
+                    {{{zClear, rClear}, {boundsOf(takenOff).min.x() + kLeastGap, rClear}}},
+                    zClear)) {
+        sayRapidInStock(clearance, stands, "Clearance", shownR, tp); // crossed along the bore
+    }
     // A leading edge ahead of the nose reaches a shoulder first: the passes end where it does.
     const std::vector<Vec2> edgeLimit =
         shape.leadAngle > kPi / 2.0 + 1e-9
@@ -1362,10 +1379,10 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     // bottom of a blind one.
     const double crossed =
         p.limits.any() ? std::min(prog.back().x() + kLeastGap, prog.front().x()) : prog.front().x();
-    sayInStock(clearance,
-               od ? boundsOf(leftStock).max.y()
-                  : -lowestIn(leftLoops, crossed, std::max(leftFront, crossed + kLeastGap)),
-               "Clearance", shownR, tp);
+    const double stands =
+        od ? boundsOf(leftStock).max.y()
+           : -lowestIn(leftLoops, crossed, std::max(leftFront, crossed + kLeastGap));
+    sayInStock(clearance, stands, "Clearance", shownR, tp);
     const double rSafe = od ? clearance.at : std::max(0.0, -clearance.at);
     if (p.inControl) {
         // Towards the chuck the material is on the left of an outside pass in the lathe plane as
@@ -1435,6 +1452,26 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     }
     rFeed = std::min(rFeed, dir * rSafe);
     requireRoomForCompensation(tp, Vec2(zFeed, dir * rFeed), s);
+    const Vec2 before = fromHere ? Vec2(clearFront.at, rSafe) : Vec2(tp.start.z(), tp.start.x());
+    const auto meets = [&](const Vec2& from, const Vec2& to) {
+        return insertMeets(leftStock, shape.outline, {{from, to}}, s.x()).has_value();
+    };
+    const bool along = meets(before, Vec2(zFeed, rSafe));
+    const bool down = meets(Vec2(zFeed, rSafe), Vec2(zFeed, dir * rFeed));
+    if (fromHere && along) {
+        sayRapidInStock(clearance, stands, "Clearance", shownR, tp);
+    }
+    if (fromHere && down) {
+        feedAt.at = rFeed;
+        sayRapidInStock(feedAt,
+                        od ? highestIn(leftLoops, zFeed, zFeed + 1e-3)
+                           : -lowestIn(leftLoops, zFeed, zFeed + 1e-3),
+                        "Feed", shownR, tp);
+    }
+    if (!fromHere && (along || down)) {
+        feedAt.at = zFeed; // in front of the part: stock stands further out
+        sayRapidInStock(feedAt, leftFront, "Feed", shownAlong, tp);
+    }
     b.rapid(at(zFeed, rSafe));
     // Compensation comes on over a move across the radius too.
     b.rapid(at(zFeed, dir * rFeed));
@@ -2072,9 +2109,17 @@ toolpath::Toolpath turnThread(const TurnGeometry& g, const TurnThreadParams& p,
                    }
                    return standing(stockOf(g, ref));
                });
-    sayInStock(
-        clearance, standing(leftOf(g)), "Clearance", [](double r) { return shownDiameter(r); }, tp);
+    const auto shownR = [](double r) {
+        return shownDiameter(r);
+    };
+    sayInStock(clearance, standing(leftOf(g)), "Clearance", shownR, tp);
     const double rSafe = od ? clearance.at : std::max(0.0, -clearance.at);
+    if (!od && insertMeets(leftOf(g), tooling::turningShape(ctx.tool, p.side).outline,
+                           {{{tp.start.z(), tp.start.x()}, {zRun, rSafe}},
+                            {{zRun, rSafe}, {to + along * kLeastGap, rSafe}}},
+                           zRun)) {
+        sayRapidInStock(clearance, standing(leftOf(g)), "Clearance", shownR, tp);
+    }
     if (into == kInf) {
         // The nose path may stop short while the insert does not: its flanks widen away from the
         // nose, along the cut and on the way out of it at its end (#390).

@@ -402,6 +402,41 @@ TEST_CASE("a clearance inside the stock is used as set (#449)", "[sim][lathe][tu
     CHECK_THAT(tp.warnings.at(0), ContainsSubstring("the Clearance at Ø22.000 is inside"));
 }
 
+TEST_CASE("a default height that goes through the stock is said too (#449)",
+          "[sim][lathe][turning][heights]") {
+    Bench b{insert(tooling::ToolType::TurningInsert)};
+    const auto geometry = [](const Regions& part, const Regions& stock) {
+        TurnGeometry g{part, stock};
+        g.whole = g.left = stock;
+        g.startsFromLeft = true;
+        return g;
+    };
+    const auto says = [](const toolpath::Toolpath& tp, const std::string& what) {
+        return std::any_of(tp.warnings.begin(), tp.warnings.end(),
+                           [&](const std::string& w) { return w.find(what) != std::string::npos; });
+    };
+    const Regions tube = rect(-60, 0, 10, 30);
+    TurnFinishParams p;
+    SECTION("outside, 3 mm of the bar in front of the part") {
+        CHECK(says(turnFinish(geometry(steppedShaft(), rect(-80, 3, 0, 20)), p, b.context()),
+                   "the Feed at Z1.000 is inside the stock, which stands to Z3.000"));
+        CHECK(turnFinish(geometry(steppedShaft(), rect(-80, 0.5, 0, 20)), p, b.context())
+                  .warnings.empty());
+    }
+    SECTION("inside") {
+        p.side = TurningSide::Inside;
+        // A bore 3 mm a side narrower: fed through from in front of it.
+        CHECK(turnFinish(geometry(tube, rect(-60, 0, 7, 30)), p, b.context()).warnings.empty());
+        CHECK(says(turnFinish(geometry(tube, rect(-60, 3, 7, 30)), p, b.context()),
+                   "the Feed at Z1.000 is inside"));
+        // Along that bore to a Z front.
+        p.zRange = TurnZRange{-30.0, -40.0};
+        const Regions stepped = geom2d::unite(rect(-60, -10, 10, 30), rect(-10, 0, 7, 30));
+        CHECK(says(turnFinish(geometry(tube, stepped), p, b.context()),
+                   "the Clearance at Ø18.000 is inside the stock, which stands to Ø14.000"));
+    }
+}
+
 TEST_CASE("a finish starts feeding as close as its Clearance is set (#449)",
           "[sim][lathe][turning][heights]") {
     // 2 mm of the bar still in front of the part.
