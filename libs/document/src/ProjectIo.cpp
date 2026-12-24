@@ -1731,7 +1731,8 @@ const FormatSpec& projectFormat() {
         s.migrations[6] = [](Json& doc) {
             migrateDrillCycles(doc);
         };
-        // Version 8 is another change's for 0.6.0; until it is in, nothing to do.
+        // Version 8: 3D parallel finishing stops at vertical walls (DL-0138). Nothing in the file
+        // changes: Document::open tells by the version which files to say it of.
         s.migrations[7] = [](Json&) {
         };
         s.migrations[8] = [](Json& doc) {

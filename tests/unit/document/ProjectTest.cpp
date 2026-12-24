@@ -12,6 +12,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <fmt/format.h>
@@ -1868,14 +1869,17 @@ TEST_CASE("interpolated back boring opens as its own operation (#185)",
     CHECK(isHoleOperation("backbore_interpolated"));
 }
 
-TEST_CASE("a version 5 project's compensated contours keep no vertical leads (DL-0142)",
+TEST_CASE("an older project's compensated contours keep no vertical leads (DL-0142)",
           "[document][io][legacy][compensation]") {
-    // As version 5 has it (tests/fixtures/project-v5; never regenerate it).
+    // As version 5 has it (tests/fixtures/project-v5; never regenerate it), and so do 7 and 8.
+    const int version = GENERATE(5, 7, 8);
+    CAPTURE(version);
     const auto file =
         std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v5/compensated_leads.json";
-    const Json v5 = parseJson(readFileBytes(file), "compensated_leads.json");
-    REQUIRE(v5.at("version") == 5);
-    const Project p = projectFromJson(v5, "compensated_leads.json");
+    Json older = parseJson(readFileBytes(file), "compensated_leads.json");
+    REQUIRE(older.at("version") == 5);
+    older["version"] = version;
+    const Project p = projectFromJson(older, "compensated_leads.json");
     const auto of = [&](const std::string& name) -> const Operation& {
         for (const Operation& op : p.setups.front().operations) {
             if (op.name == name) {
@@ -1900,11 +1904,14 @@ TEST_CASE("a version 5 project's compensated contours keep no vertical leads (DL
     CHECK(of("In computer, set").parameters.at("vertical_lead_out") == 1.0);
 }
 
-TEST_CASE("a version 5 project's In control lead radius is the one that was cut (DL-0142)",
+TEST_CASE("an older project's In control lead radius is the one that was cut (DL-0142)",
           "[document][io][legacy][compensation]") {
+    const int version = GENERATE(5, 7, 8);
+    CAPTURE(version);
     const auto file =
         std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v5/compensated_leads.json";
-    const Json v5 = parseJson(readFileBytes(file), "compensated_leads.json");
+    Json older = parseJson(readFileBytes(file), "compensated_leads.json");
+    older["version"] = version;
     const auto opened = [&](Json doc, const char* mode, const Json& radius,
                             const std::string& formula = {}) {
         for (Json& op : doc.at("setups").at(0).at("operations")) {
@@ -1928,17 +1935,17 @@ TEST_CASE("a version 5 project's In control lead radius is the one that was cut 
     const auto radius = [](const auto& o) {
         return o.first.parameters.at("lead_radius").template get<double>() / o.second;
     };
-    const auto small = opened(v5, "control", 0.5);
+    const auto small = opened(older, "control", 0.5);
     CHECK_THAT(radius(small), Catch::Matchers::WithinAbs(0.55, 1e-12));
-    CHECK_THAT(radius(opened(v5, "control", 0.0)), Catch::Matchers::WithinAbs(0.55, 1e-12));
-    CHECK(opened(v5, "control", 50.0).first.parameters.at("lead_radius") == 50.0);
-    CHECK(opened(v5, "wear", 0.5).first.parameters.at("lead_radius") == 0.5);
-    CHECK(opened(v5, "computer", 0.5).first.parameters.at("lead_radius") == 0.5);
+    CHECK_THAT(radius(opened(older, "control", 0.0)), Catch::Matchers::WithinAbs(0.55, 1e-12));
+    CHECK(opened(older, "control", 50.0).first.parameters.at("lead_radius") == 50.0);
+    CHECK(opened(older, "wear", 0.5).first.parameters.at("lead_radius") == 0.5);
+    CHECK(opened(older, "computer", 0.5).first.parameters.at("lead_radius") == 0.5);
     // A formula stays as written: generation refuses it where it gives too little.
-    const auto formula = opened(v5, "control", 0.5, "1 / 2");
+    const auto formula = opened(older, "control", 0.5, "1 / 2");
     CHECK(formula.first.parameters.at("lead_radius") == 0.5);
     CHECK(formula.first.formulas.at("lead_radius") == "1 / 2");
     // What this version saves stays as typed: generation refuses it.
-    Json saved = toJson(projectFromJson(v5, "compensated_leads.json"));
+    Json saved = toJson(projectFromJson(older, "compensated_leads.json"));
     CHECK(opened(saved, "control", 0.5).first.parameters.at("lead_radius") == 0.5);
 }

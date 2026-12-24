@@ -21,6 +21,7 @@
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Sha256.hpp>
 #include <ocam/machine/Model.hpp>
+#include <ocam/strategies/Surface.hpp>
 
 #include <fmt/format.h>
 
@@ -141,6 +142,27 @@ struct Document::MeshPoints {
     std::map<std::string, std::shared_ptr<const std::vector<Vec3>>> bySha;
 };
 
+namespace {
+
+/// The names of the 3D parallel finishing operations whose passes end at vertical walls, or their
+/// type where they have none.
+std::string endingAtWalls(const Project& project) {
+    std::string names;
+    for (const Setup& setup : project.setups) {
+        for (const Operation& op : setup.operations) {
+            const tooling::Tool* tool =
+                op.type == "parallel3d" && op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
+            if (tool && strategies::endsPassesAtWalls(*tool)) {
+                names += names.empty() ? "" : ", ";
+                names += op.name.empty() ? "3D parallel" : op.name;
+            }
+        }
+    }
+    return names;
+}
+
+} // namespace
+
 Document::Document()
     : toolpathCache_(std::make_shared<ToolpathCache>()),
       meshPoints_(std::make_shared<MeshPoints>()) {}
@@ -165,8 +187,12 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
     ArchiveContents archive = readArchive(bytes, name);
 
     Document doc;
-    doc.project_ = projectFromJson(parseJson(archive.projectJson, name + "/project.json"),
-                                   name + "/project.json", &doc.openNotes_);
+    Json json = parseJson(archive.projectJson, name + "/project.json");
+    // (A version that is not a number is refused just below.)
+    const bool beforeWallStops = json.is_object() && json.contains("version") &&
+                                 json.at("version").is_number() &&
+                                 json.at("version").get<double>() < 8.0;
+    doc.project_ = projectFromJson(std::move(json), name + "/project.json", &doc.openNotes_);
 
     for (machine::Machine& m : doc.project_.machines) {
         machine::attachPartFiles(
@@ -265,6 +291,14 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
                               "toolpaths have had their settings changed: " +
                               changed;
         doc.openNotes_.push_back(doc.drillCycleNote_);
+    }
+    // Files of earlier versions: their 3D parallel finishing ran down vertical walls (DL-0138).
+    if (const std::string names = beforeWallStops ? endingAtWalls(doc.project_) : std::string();
+        !names.empty()) {
+        doc.parallelNote_ = "3D parallel finishing now stops at vertical walls. These toolpaths "
+                            "can change when you regenerate them: " +
+                            names;
+        doc.openNotes_.push_back(doc.parallelNote_);
     }
     doc.path_ = path;
     doc.stampFile(bytes);
