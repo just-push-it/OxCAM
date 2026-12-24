@@ -449,6 +449,14 @@ TEST_CASE("the stock a file holds is used as it is, and worked out when it has n
         CHECK(changed.stockShape(m.setup) == m.doc.stockShape(m.setup));
         const Document without = openedWith([](Json& setup) { setup.erase("worked_out_stock"); });
         CHECK(without.project() == m.doc.project());
+        if (kind == StockKind::Hex) {
+            CHECK_THROWS(openedWith([](Json& setup) {
+                Json& stored = setup.at("worked_out_stock");
+                stored["flat_normal"] = stored.at("axis");
+            }));
+            CHECK_THROWS(
+                openedWith([](Json& setup) { setup.at("worked_out_stock").erase("flat_normal"); }));
+        }
         std::filesystem::remove(file);
     }
 }

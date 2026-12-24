@@ -304,6 +304,13 @@ WorkedOutStock workedOutFrom(const Json& j) {
                 s.flatNormal = vecFrom(j.at("flat_normal"));
             }
             s.innerDiameter = j.value("inner_diameter", 0.0);
+            const bool hex = s.kind == StockShape::Kind::Hex;
+            if (s.axis.norm() < 1e-9 || (hex && s.axis.cross(s.flatNormal).norm() < 1e-9)) {
+                throw Error(
+                    ErrorCode::Parse,
+                    hex ? "worked_out_stock: a hex needs an axis and a flat_normal across it"
+                        : "worked_out_stock: a cylinder needs an axis");
+            }
         }
         w.shape = s;
     }

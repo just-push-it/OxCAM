@@ -228,7 +228,11 @@
         },
         {
           "required": ["shape", "base", "axis", "diameter", "length"],
-          "properties": { "shape": { "enum": ["cylinder", "hex"] } }
+          "properties": { "shape": { "enum": ["cylinder"] } }
+        },
+        {
+          "required": ["shape", "base", "axis", "diameter", "length", "flat_normal"],
+          "properties": { "shape": { "enum": ["hex"] } }
         },
         { "not": { "required": ["shape"] } }
       ],
