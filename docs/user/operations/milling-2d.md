@@ -117,6 +117,9 @@ Finishing a wall after the pocket above: one pass, 0 stock to leave, ap the full
 part** with a -0.5 mm offset to cut through, and four 5 mm × 1.5 mm tabs; break them off and
 deburr by hand.
 
+A lead arc that would gouge the part is halved until it fits, or left out if none does. A warning says
+so in both cases.
+
 Tabs go on closed outlines only: an open contour gets none, with a warning. Tabs as high as
 the contour's top leave nothing cut where they are, and tabs that cover a whole outline leave it
 uncut below their top: a warning says so in both cases.
