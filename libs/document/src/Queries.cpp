@@ -773,13 +773,13 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
                 const auto pose = setupWorkholdingPose(doc, s);
                 setup["workholding"] =
                     Json{{"name", name}, {"opening", pose ? pose->opening : 0.0}};
-                if (s.workholding->parallelHeight) {
-                    setup["workholding"]["parallel_height"] = *s.workholding->parallelHeight;
-                    setup["workholding"]["parallel_thickness"] = s.workholding->parallelThickness;
-                    setup["workholding"]["grip_depth"] = s.workholding->gripDepth.value_or(0.0);
-                }
             } catch (const Error& e) {
                 setup["workholding"] = Json{{"name", name}, {"problem", e.what()}};
+            }
+            if (s.workholding->parallelHeight) {
+                setup["workholding"]["parallel_height"] = *s.workholding->parallelHeight;
+                setup["workholding"]["parallel_thickness"] = s.workholding->parallelThickness;
+                setup["workholding"]["grip_depth"] = s.workholding->gripDepth.value_or(0.0);
             }
         }
         setups.push_back(std::move(setup));

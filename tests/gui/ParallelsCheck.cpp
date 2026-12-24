@@ -161,6 +161,17 @@ int checkParallels(MainWindow& window, const std::filesystem::path& vise,
         settle();
         save(probe.snapshot(), "library.png");
         edited = library.editedPackage();
+        type(thicknesses, QStringLiteral("1/4"));
+        probe.setType(doc::FixtureType::Seat);
+        check(!probe.issuesText().contains(QStringLiteral("'1/4'")),
+              "a thickness of another kind's is not asked about");
+        probe.setType(doc::FixtureType::Vise);
+        type(thicknesses, QStringLiteral("0.125in"));
+        auto* kind = library.findChild<QComboBox*>(QStringLiteral("workholdingType"));
+        kind->setCurrentIndex(0);
+        check(!template_().type && template_().parallels.increment > 0.0 &&
+                  template_().parallels.thicknesses.size() == 1,
+              "without a kind the parallels stay");
         probe.discard();
     }
 
@@ -232,6 +243,23 @@ int checkParallels(MainWindow& window, const std::filesystem::path& vise,
           "None: the stock on the bed, no thickness asked");
     check(choose("setupParallels", QStringLiteral("1.0000 in")) && held().parallelThickness > 19.0,
           "back to 1 in");
+    // None, and the vise loses that thickness: a height takes one it has.
+    check(choose("setupParallels", QStringLiteral("None")), "None again");
+    ::ocam::test::edit(const_cast<doc::Document&>(dialog->edited())).modify(
+        "Thicknesses", [&](doc::Project& p) {
+            p.workholdings.front().parallels.thicknesses = {3.175, 6.35};
+        });
+    settle();
+    check(choose("setupParallels", QStringLiteral("0.5000 in")) &&
+              std::abs(held().parallelThickness - 3.175) < 1e-6,
+          "a height chosen again takes a thickness the vise has");
+    ::ocam::test::edit(const_cast<doc::Document&>(dialog->edited())).modify(
+        "Thicknesses", [&](doc::Project& p) {
+            p.workholdings.front().parallels.thicknesses = {3.175, 6.35, 19.05};
+            p.findSetup(setupId)->workholding->parallelHeight = 25.4;
+            p.findSetup(setupId)->workholding->parallelThickness = 19.05;
+        });
+    settle();
     dialog->accept();
     settle();
     const auto& kept =

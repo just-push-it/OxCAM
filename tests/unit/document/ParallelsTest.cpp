@@ -146,6 +146,17 @@ TEST_CASE("a vise's parallels: JSON and validation", "[document][workholding][pa
     CHECK_THAT(problem([](auto& t) { t.parallels.length = 0.0; }), ContainsSubstring("length"));
     CHECK_THAT(problem([](auto& t) { t.datums.back().point.z() = 80.0; }),
                ContainsSubstring("below the jaw tops"));
+    CHECK_THAT(problem([](auto& t) { t.parallels.increment = 1e-9; }),
+               ContainsSubstring("increment is too small"));
+    // A bed that a member lifts against the jaw tops leaves no one grip depth.
+    REQUIRE_FALSE(w.members.empty());
+    CHECK(problem([](auto& t) { t.datums.back().member = t.members.front().name; }).empty());
+    CHECK_THAT(problem([](auto& t) {
+                   t.datums.back().member = t.members.front().name;
+                   t.members.front().direction = Vec3(0, 1, 0.1);
+               }),
+               ContainsSubstring("same height apart") &&
+                   ContainsSubstring(w.members.front().name));
     CHECK_THAT(problem([](auto& t) { t.holdings.front().bed = "Nothing"; }),
                ContainsSubstring("no datum 'Nothing'"));
     // Off: nothing is needed, and a holding with a bed goes on as it was.
@@ -255,6 +266,8 @@ TEST_CASE("setup.workholding refuses parallels the vise does not have",
     CHECK_THAT(thickness.what(), ContainsSubstring("3.175 mm, 6.350 mm, 12.700 mm"));
     // Several to choose from: it asks.
     CHECK(f.refused(Json{{"parallel_height", 12.7}}).path() == "/fields/parallel_thickness");
+    // Next to none is not none.
+    CHECK(f.refused(Json{{"parallel_height", 0.0005}}).path() == "/fields/parallel_height");
     // Rounded to a thousandth is the parallel itself.
     f.set(Json{{"parallel_height", 9.5245}, {"parallel_thickness", 3.1755}});
     CHECK(f.held().parallelHeight == 3 * kEighth);
@@ -322,6 +335,13 @@ TEST_CASE("a vise that starts to take parallels leaves its setups as they are",
     SECTION("another increment") {
         f.update([](WorkholdingTemplate& w) { w.parallels.increment = 10.0; });
         CHECK_THAT(refusal(), ContainsSubstring("25.400 mm") && ContainsSubstring("20.000 mm"));
+        const Json shown = cmd::run(f.doc, "project.get", Json::object())
+                               .at("setups")
+                               .at(0)
+                               .at("workholding");
+        CHECK_THAT(shown.at("problem").get<std::string>(), ContainsSubstring("25.400 mm"));
+        CHECK(shown.at("parallel_height") == 25.4);
+        CHECK(shown.at("parallel_thickness") == kEighth);
         CHECK(f.held().parallelHeight == 25.4);
         f.set(Json{{"shift", 1.0}}); // other fields still change
         f.set(Json{{"parallel_height", 20.0}});
@@ -338,6 +358,19 @@ TEST_CASE("a vise that starts to take parallels leaves its setups as they are",
         f.update([](WorkholdingTemplate& w) { w.parallels = {}; });
         CHECK_THAT(refusal(), ContainsSubstring("takes no parallels"));
         f.set(Json{{"grip_depth", grip}}); // typed, even as it is
+        CHECK_FALSE(f.held().parallelHeight);
+        CHECK(refusal().empty());
+    }
+    SECTION("a seat now") {
+        f.update([](WorkholdingTemplate& w) {
+            w.parallels = {};
+            w.holdings.front().kind = HoldingKind::Seat;
+        });
+        CHECK_THAT(refusal(), ContainsSubstring("takes no parallels"));
+        const Json sheet =
+            setupSheetData(f.doc, {.time = "2026-01-02T03:04:05Z"}, f.cancel, f.progress);
+        CHECK(sheet.at("setups").at(0).at("workholding").at("parallel_height").is_null());
+        f.set(Json{{"parallel_height", 0}});
         CHECK_FALSE(f.held().parallelHeight);
         CHECK(refusal().empty());
     }

@@ -217,7 +217,9 @@ Json workholdingJson(const Project& p, const Setup& s, const Shown& shown) {
         j["opening"] = shown.length(h.opening);
     }
     j["grip_depth"] = h.gripDepth ? Json(shown.length(*h.gripDepth)) : Json();
-    const bool parallels = h.parallelHeight.value_or(0.0) > 0.0;
+    const StockHolding* used = w ? holdingUsed(*w, h) : nullptr;
+    const bool parallels =
+        h.parallelHeight.value_or(0.0) > 0.0 && used && takesParallels(*w, *used);
     j["parallel_height"] = parallels ? Json(shown.length(*h.parallelHeight)) : Json();
     j["parallel_thickness"] = parallels ? Json(shown.length(h.parallelThickness)) : Json();
     if (h.jawSet) {

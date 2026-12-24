@@ -2140,6 +2140,8 @@ namespace {
 
 /// How far a height or thickness may be off a parallel's for rounding [mm].
 constexpr double kParallelTolerance = 1e-3;
+/// More heights than this are no list to choose from.
+constexpr double kMostParallels = 10000.0;
 
 std::string parallelText(double mm, LengthUnit unit) {
     return fmt::format("{:.{}f} {}", fromMm(mm, unit), unit == LengthUnit::Inch ? 4 : 3,
@@ -2195,10 +2197,36 @@ double bedDepth(const WorkholdingTemplate& w, const StockHolding& h) {
         .dot(w.up.normalized());
 }
 
+std::string bedProblem(const WorkholdingTemplate& w, const StockHolding& h) {
+    const double depth = bedDepth(w, h);
+    if (!(depth > 0.0)) {
+        return "the bed must be below the jaw tops";
+    }
+    // The grip depth is one number: it holds only where the two keep their distance.
+    const Vec3 up = w.up.normalized();
+    for (const WorkholdingMember& m : w.members) {
+        const std::map<std::string, double> travel = memberTravels(w, {{m.name, 100.0}});
+        const double moved =
+            (datumAt(w, h.seat, travel).point - datumAt(w, h.bed, travel).point).dot(up);
+        if (std::abs(moved - depth) > kParallelTolerance) {
+            return fmt::format("parallels need a bed and jaw tops that stay the same height apart, "
+                               "and member '{}' moves one of them up or down",
+                               m.name);
+        }
+    }
+    if (depth / w.parallels.increment > kMostParallels) {
+        return "the parallel increment is too small";
+    }
+    return {};
+}
+
 std::vector<double> parallelHeights(const WorkholdingTemplate& w, const StockHolding& h) {
     std::vector<double> out;
     if (!takesParallels(w, h)) {
         return out;
+    }
+    if (const std::string problem = bedProblem(w, h); !problem.empty()) {
+        throw userError(fmt::format("'{}': {}", w.name, problem));
     }
     const double depth = bedDepth(w, h);
     for (int k = 1; k * w.parallels.increment < depth - kParallelTolerance; ++k) {
@@ -2221,6 +2249,12 @@ std::string parallelHeightProblem(const WorkholdingTemplate& w, const StockHoldi
         return {};
     }
     const double height = *placement.parallelHeight;
+    if (h.kind != HoldingKind::Jaws) {
+        return height > 0.0 ? fmt::format("'{}' takes no parallels, and the setup has some {} "
+                                          "high: set Parallels to None",
+                                          w.name, parallelText(height, unit))
+                            : std::string();
+    }
     if (!takesParallels(w, h)) {
         return height > 0.0
                    ? fmt::format("'{}' takes no parallels, and the setup has some {} high: set its "
@@ -2229,6 +2263,9 @@ std::string parallelHeightProblem(const WorkholdingTemplate& w, const StockHoldi
                    : fmt::format("'{}' takes no parallels, and the setup has the stock on its bed: "
                                  "set its grip depth",
                                  w.name);
+    }
+    if (const std::string problem = bedProblem(w, h); !problem.empty()) {
+        return fmt::format("'{}': {}", w.name, problem);
     }
     if (!(height > 0.0)) {
         return {};
@@ -3100,7 +3137,7 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
         }
         pose.mount = stockInWcs * pose.mount;
     }
-    if (held && held->kind == HoldingKind::Jaws && pose.refusal.empty()) {
+    if (held && pose.refusal.empty()) {
         const LengthUnit unit = doc.project().displayUnit;
         const double thickness = sw.parallelThickness;
         pose.refusal = parallelHeightProblem(*w, *held, sw, unit);

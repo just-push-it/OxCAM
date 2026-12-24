@@ -344,7 +344,12 @@ const StockHolding* holdingUsed(const WorkholdingTemplate& workholding,
 bool takesParallels(const WorkholdingTemplate& workholding, const StockHolding& holding);
 /// How far the holding's bed is below its jaw tops [mm]. Throws when its datums are not there.
 double bedDepth(const WorkholdingTemplate& workholding, const StockHolding& holding);
+/// Why no parallels can stand on the holding's bed: it is not below the jaw tops, a member moves
+/// it up or down against them, or the increment is too small to list. Empty when they can. Throws
+/// when its datums are not there.
+std::string bedProblem(const WorkholdingTemplate& workholding, const StockHolding& holding);
 /// The heights a setup can choose, besides none: the increment's multiples below the jaw tops.
+/// Throws when bedProblem has one.
 std::vector<double> parallelHeights(const WorkholdingTemplate& workholding,
                                     const StockHolding& holding);
 /// How far the stock reaches below the jaw tops (jaws) or into them (a chuck) as set up: from the

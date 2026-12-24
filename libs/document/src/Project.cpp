@@ -768,8 +768,8 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
                     issues.push_back(label + ": no datum '" + h.bed + "'");
                 } else if (parallels.increment > 0.0) {
                     try {
-                        if (!(bedDepth(*this, h) > 0.0)) {
-                            issues.push_back(label + ": the bed must be below the jaw tops");
+                        if (const std::string problem = bedProblem(*this, h); !problem.empty()) {
+                            issues.push_back(label + ": " + problem);
                         }
                     } catch (const Error&) {
                         // Its datums are not all there: said above.

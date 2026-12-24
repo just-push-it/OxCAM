@@ -1313,10 +1313,7 @@ document::WorkholdingPackage WorkholdingLibraryDialog::editedPackage() const {
     w.mount = mount_->currentData().toString().toStdString();
     w.type = shownType();
     w.up = shownUp();
-    // A vise's (or one set up by hand); kept in the fields while the kind is another.
-    using document::FixtureType;
-    if (w.type == FixtureType::Vise || w.type == FixtureType::SelfCentringVise ||
-        w.type == FixtureType::Custom) {
+    if (takesParallelSizes()) {
         w.parallels.increment = parallelIncrement_->value();
         w.parallels.length = parallelLength_->value();
         for (const QString& entry : slotPositionEntries(parallelThicknesses_->text())) {
@@ -2859,10 +2856,17 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
     holdings_->setCellWidget(r, kFixedFlank, fixed);
 }
 
+bool WorkholdingLibraryDialog::takesParallelSizes() const {
+    using document::FixtureType;
+    const std::optional<FixtureType> type = shownType();
+    return !type || type == FixtureType::Vise || type == FixtureType::SelfCentringVise ||
+           type == FixtureType::Custom;
+}
+
 QStringList WorkholdingLibraryDialog::unreadSlotPositions() const {
     QStringList out;
     for (const QString& entry : slotPositionEntries(parallelThicknesses_->text())) {
-        if (!parallelThickness(entry)) {
+        if (takesParallelSizes() && !parallelThickness(entry)) {
             out << tr("'%1' is not a parallel's thickness").arg(entry.trimmed());
         }
     }

@@ -95,7 +95,8 @@ QTreeWidget* newList(const QStringList& headers, const char* name) {
     return list;
 }
 
-/// A grip depth typed where the vise takes no parallels any more: the setup's go with it.
+/// Where the workholding takes no parallels any more, the setup's go: a grip depth is typed, or
+/// None is chosen.
 void withoutParallels(SetupWorkholding& w) {
     w.parallelHeight.reset();
     w.parallelThickness = 0.0;
@@ -788,17 +789,26 @@ void WorkholdingSetupDialog::addParallels(QFormLayout* form, const WorkholdingTe
         height->setCurrentIndex(-1); // not chosen: set up before the vise took parallels
     }
     const double first = vise.parallels.thicknesses.empty() ? 0.0 : vise.parallels.thicknesses[0];
-    connect(height, &QComboBox::currentIndexChanged, this, [this, height, first] {
+    const bool takes = document::takesParallels(vise, holding);
+    // Its thickness is not shown while there are none: one the vise has lost meanwhile is not kept.
+    const bool kept = std::any_of(
+        vise.parallels.thicknesses.begin(), vise.parallels.thicknesses.end(),
+        [&](double t) { return std::abs(t - w.parallelThickness) <= 1e-3; });
+    connect(height, &QComboBox::currentIndexChanged, this, [this, height, first, takes, kept] {
         const double v = height->currentData().toDouble();
         place("Change parallels", [&](SetupWorkholding& h) {
-            h.parallelHeight = v;
-            if (v > 0.0 && !(h.parallelThickness > 0.0)) {
+            if (!takes) {
+                withoutParallels(h);
+                return;
+            }
+            if (v > 0.0 && !(h.parallelHeight.value_or(0.0) > 0.0) && !kept) {
                 h.parallelThickness = first;
             }
+            h.parallelHeight = v;
         });
     });
     form->addRow(tr("Parallels"), height);
-    if (w.parallelHeight.value_or(0.0) > 0.0) {
+    if (takes && w.parallelHeight.value_or(0.0) > 0.0) {
         auto* thickness = new QComboBox;
         thickness->setObjectName(QStringLiteral("setupParallelThickness"));
         fill(thickness, vise.parallels.thicknesses, w.parallelThickness);
@@ -932,7 +942,9 @@ void WorkholdingSetupDialog::fillPlacement() {
     }
     // With a jaw set on the chuck, its step's stop face sets how far the work goes in.
     const bool parallels = holding && document::takesParallels(*t, *holding);
-    if (parallels) {
+    // A holding that took them once still shows those it has, to choose None.
+    if (parallels ||
+        (holding && kind != HoldingKind::Jaws && w.parallelHeight.value_or(0.0) > 0.0)) {
         addParallels(form, *t, *holding, w);
     }
     if (kind == HoldingKind::Jaws || (chuck && !jawSetOn)) {

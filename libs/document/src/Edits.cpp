@@ -1925,8 +1925,14 @@ void checkParallels(const Project& p, const Setup& was, Setup& next, const Json&
         (!was.formulas.contains(kGripFormula) ||
          was.formulas.at(kGripFormula) != formulas.at(kGripFormula).get<std::string>());
     if (!takesParallels(*w, *h)) {
-        const bool chosen =
-            (isGiven(given, "parallel_height") && !same(now.parallelHeight, heightBefore)) ||
+        if (h->kind != HoldingKind::Jaws && isGiven(given, "parallel_height") &&
+            now.parallelHeight == 0.0) {
+            now.parallelHeight.reset(); // none: the holding was one that took them once
+            now.parallelThickness = 0.0;
+            return;
+        }
+        const bool chosen = (isGiven(given, "parallel_height") &&
+                             now.parallelHeight.value_or(kUnset) != heightBefore) ||
             (isGiven(given, "parallel_thickness") && now.parallelThickness != thicknessBefore);
         if (chosen) {
             refuse(
@@ -1960,7 +1966,7 @@ void checkParallels(const Project& p, const Setup& was, Setup& next, const Json&
         w->parallels.thicknesses.size() == 1) {
         now.parallelThickness = w->parallels.thicknesses.front();
     }
-    const bool changed = !same(now.parallelHeight, heightBefore) ||
+    const bool changed = now.parallelHeight.value_or(kUnset) != heightBefore ||
                          now.parallelThickness != thicknessBefore || !before ||
                          before->templateId != now.templateId || before->holding != now.holding;
     if (changed) {
