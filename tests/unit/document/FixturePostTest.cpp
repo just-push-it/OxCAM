@@ -51,6 +51,7 @@ const char* const kProjects[] = {
     "rotary_project.ocam",
     "sample_project.ocam",
     "shaft_project.ocam",
+    "stepped_pockets_project.ocam",
     "threads_project.ocam",
     "trace_project.ocam",
     "vise_origin_project.ocam",

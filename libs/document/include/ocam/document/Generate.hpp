@@ -329,7 +329,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // one arc instead of short lines (DL-0094)
 // 83: a 2D contour's In control lead lines are shortened, or refused, where the whole tool would
 // cut the part, and In computer checks its vertical lead arcs all along (#545, DL-0142)
-inline constexpr int kToolpathRevision = 83;
+// 84: a 2D pocket takes floors at different heights and cuts each to its own, which it refused; its
+// toolpaths on floors at one height are the same (#510)
+inline constexpr int kToolpathRevision = 84;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

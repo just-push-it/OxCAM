@@ -8,6 +8,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **One 2D pocket cuts pockets of different depths** (#510). Pick all their floors and each pocket
+  is cut to its own floor, one after another. It refused floors at different heights, so every
+  depth needed an operation of its own. A stepped pocket is cleared over its whole opening down to
+  the first step, and the deeper part goes on from there. Bottom at **Selected geometry** with an
+  offset moves every floor by it, and any other Bottom is one height for all of them. 2D pockets on
+  floors at one height cut as before
+- **A 2D pocket warns when a pocket is left uncut because the entry does not fit in it** (#510): wide
+  enough for the tool, but too small for the helix or ramp. The warning gives the floor's Z. It used to
+  be skipped silently. The toolpath does not change
 - **3D parallel finishing no longer runs down vertical walls or cuts into them** (#542). It went
   up to 0.13 mm into a vertical wall on the way down. A pass now stops where only the side of the tool
   would touch, and starts again on the other side. Walls with draft are still cut, straight down and

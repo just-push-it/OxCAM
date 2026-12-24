@@ -15,6 +15,10 @@
       "budgets": { "Face top": 5, "Pocket": 5, "Profile": 5, "Chamfer": 5, "Plunge rough": 5 }
     },
     {
+      "file": "projects/stepped_pockets.ocam",
+      "budgets": { "Pockets": 5 }
+    },
+    {
       "file": "projects/trace_2d.ocam",
       "budgets": { "Face top": 5, "Engrave corner": 5, "Beside the pocket": 5 }
     },

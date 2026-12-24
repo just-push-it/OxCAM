@@ -233,6 +233,9 @@ const cad::Model& requireModel(const Document& doc, const Uuid& modelId) {
     return *m;
 }
 
+/// Faces nearer in height than this lie at the same height [mm].
+constexpr double kSameHeight = 1e-6;
+
 /// Planar faces referenced by the operation, as one region set at one height in the WCS. For a
 /// pocket's floor (`floor`) the holes going down from it are cleared over, not kept out of.
 cad::FaceOutline selectedFaces(const Document& doc, const Setup& setup, const Operation& op,
@@ -261,7 +264,7 @@ cad::FaceOutline selectedFaces(const Document& doc, const Setup& setup, const Op
             combined = face;
             first = false;
         } else {
-            if (std::abs(face.z - combined.z) > 1e-6) {
+            if (std::abs(face.z - combined.z) > kSameHeight) {
                 throw userError("selected faces must lie at the same height");
             }
             combined.regions = geom2d::unite(combined.regions, face.regions, {tol});
@@ -323,6 +326,47 @@ geom2d::Regions planView(const geom3d::Mesh& mesh, double tol, bool upOnly) {
     const double close = std::max(10.0 * tol, 0.01);
     return geom2d::offset(geom2d::offset(geom2d::unite(pieces, {}, clip), close, clip), -close,
                           clip);
+}
+
+/// The floors a 2D pocket selects (#510), each at its own height plus `offset`, in the order they
+/// were picked. With floors at different heights, each has the sloped faces going up from it as
+/// far as the highest: what is open between two steps, above the upper one.
+std::vector<strategies::PocketFloor> selectedFloors(const Document& doc, const Setup& setup,
+                                                    const Operation& op, double offset,
+                                                    double tol) {
+    if (op.geometry.empty()) {
+        (void)selectedFaces(doc, setup, op, tol, true); // says what to select
+    }
+    std::vector<strategies::PocketFloor> floors;
+    double highest = -std::numeric_limits<double>::infinity();
+    double lowest = std::numeric_limits<double>::infinity();
+    for (const ShapeRef& ref : op.geometry) {
+        Operation one = op;
+        one.geometry = {ref};
+        const cad::FaceOutline face = selectedFaces(doc, setup, one, tol, true);
+        requireFloorFacesTool(face, op);
+        floors.push_back({face.regions, face.z + offset, {}});
+        highest = std::max(highest, face.z);
+        lowest = std::min(lowest, face.z);
+    }
+    if (highest - lowest <= kSameHeight) {
+        return floors;
+    }
+    for (std::size_t k = 0; k < floors.size(); ++k) {
+        const ShapeRef& ref = op.geometry[k];
+        const cad::Model& model = requireModel(doc, ref.modelId);
+        const Transform3 toWcs = modelToWcs(*doc.project().findModel(ref.modelId), setup);
+        const int index = *cad::matchSubShape(model, ref.type, ref.signature, ref.index);
+        for (const cad::FloorSide& side : cad::sidesFromFloor(model, index, toWcs, highest)) {
+            geom3d::Mesh mesh = cad::tessellateFaces(model, {side.face}, {tol, 0.2});
+            mesh.transform(toWcs);
+            geom2d::Regions plan = planView(mesh, tol, false);
+            if (!plan.empty()) {
+                floors[k].sides.push_back({side.top + offset, std::move(plan)});
+            }
+        }
+    }
+    return floors;
 }
 
 /// The selected faces of a 3D finishing operation, in the WCS: their triangles and the plan
@@ -3777,8 +3821,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     ProgressRange stockRange(progress, 0.0, 0.5);
     const std::optional<RestStock> restStock = restStockFor(doc, owner, op, cancel, stockRange);
     ProgressRange cutRange(progress, restStock ? 0.5 : 0.0, 1.0);
-    const Context cutCtx{ctx.tool, ctx.feeds, ctx.heights,  ctx.chordTolerance,
-                         cancel,   cutRange,  ctx.rapidRate};
+    const Context cutCtx{ctx.tool, ctx.feeds, ctx.heights,   ctx.chordTolerance,
+                         cancel,   cutRange,  ctx.rapidRate, ctx.unit};
 
     toolpath::Toolpath tp;
     if (op.type == "facing") {
@@ -3800,8 +3844,12 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                 hv.bottom.value_or(modelTop),
                                 strategies::facingParams(op.parameters, *tool, preset), ctx);
     } else if (op.type == "pocket2d") {
-        const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance, true);
-        requireFloorFacesTool(floor, op);
+        // Bottom on the selected geometry: each floor's own height and the offset. Any other
+        // Bottom is one height the user set, for every floor (ADR-0013).
+        const HeightSetting bottom = effectiveHeights(op).bottom;
+        const bool own = bottom.from == HeightRef::Geometry;
+        const std::vector<strategies::PocketFloor> floors =
+            selectedFloors(doc, setup, op, own ? bottom.offset : 0.0, ctx.chordTolerance);
         strategies::PocketParams params = strategies::pocketParams(op.parameters, *tool, preset);
         if (restStock) {
             const double minThickness = restStock->minThickness;
@@ -3812,8 +3860,21 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             params.restOpening = 0.6 * s->resolution();
         }
         params.keepOut = keepOut;
-        tp = strategies::pocket(floor.regions, hv.top.value_or(stock.top),
-                                hv.bottom.value_or(floor.z), params, cutCtx);
+        const auto [low, high] =
+            std::ranges::minmax_element(floors, {}, &strategies::PocketFloor::z);
+        const double top = hv.top.value_or(stock.top);
+        if (high->z - low->z <= kSameHeight) {
+            const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance, true);
+            tp = strategies::pocket({{floor.regions, hv.bottom.value_or(floor.z), {}}}, top, params,
+                                    cutCtx);
+        } else if (own) {
+            tp = strategies::pocket(floors, top, params, cutCtx);
+        } else {
+            tp = strategies::pocket({{strategies::pocketOpening(floors, ctx.chordTolerance),
+                                      hv.bottom.value_or(low->z),
+                                      {}}},
+                                    top, params, cutCtx);
+        }
     } else if (op.type == "plunge_rough") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance, true);
         requireFloorFacesTool(floor, op);
@@ -6296,9 +6357,10 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     }
     // The warnings of 5-axis finishing and swarf give lengths in the display unit (DL-0106), and
     // so does an entry gap's that is lowered (#263): only one the operation sets can be (the
-    // default never is), so the keys of the others stay. Fixture hits are kept in mm and said in
-    // it when shown, so no other key changes with it.
-    if (op.type == "multiaxis_finish" || op.type == "swarf5x" ||
+    // default never is), so the keys of the others stay. A 2D pocket names the floors it could
+    // not cut by their heights (DL-0132). Fixture hits are kept in mm and said in it when shown,
+    // so no other key changes with it.
+    if (op.type == "multiaxis_finish" || op.type == "swarf5x" || op.type == "pocket2d" ||
         op.parameters.contains(std::string(strategies::kEntryClearanceKey))) {
         h.update(fmt::format("unit {}|", toString(p.displayUnit)));
     }
