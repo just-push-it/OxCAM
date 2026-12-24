@@ -488,8 +488,20 @@ TEST_CASE("a hole near a jaw is checked against the parallel under it",
         return generateToolpath(f.doc, f.setup(), f.setup().operations.front(), f.cancel,
                                 f.progress);
     };
+    // On the bed, and on parallels of either height: each its own keys.
+    const auto keys = [&] {
+        return std::pair{toolpathInputKey(f.doc, f.setup(), f.setup().operations.front()),
+                         simulationInputKey(f.doc, f.setup())};
+    };
+    const auto onBed = keys();
+    f.set(Json{{"parallel_height", 12.7}, {"parallel_thickness", kEighth}});
+    const auto low = keys();
+    CHECK(low.first != onBed.first);
+    CHECK(low.second != onBed.second);
     // The hole is 7 to 15 mm from the jaw: thin parallels leave it clear, half an inch does not.
     f.set(Json{{"parallel_height", 25.4}, {"parallel_thickness", kEighth}});
+    CHECK(keys().first != low.first);
+    CHECK(keys().second != low.second);
     const std::string thin = toolpathInputKey(f.doc, f.setup(), f.setup().operations.front());
     CHECK_NOTHROW(generate());
     f.set(Json{{"parallel_thickness", 4 * kEighth}});
