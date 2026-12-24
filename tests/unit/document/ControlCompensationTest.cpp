@@ -431,11 +431,16 @@ TEST_CASE("every mill post puts G41/G42 and G40 on the straight lead lines",
 
 TEST_CASE("G40 goes with the retract where the lead-out line has no room for it",
           "[document][post][builtin][compensation]") {
-    // Across the pocket, the lead line ends 1.5 mm from the far wall: nearer than the tool's
-    // radius.
+    // The lead-out line runs 2.2 mm from the pocket's side wall: nearer than the tool's radius.
     Block b;
     b.set("compensation", "control");
-    b.set("lead_length", kPocketWidth - 3.3 - 1.5);
+    b.set("lead_length", 6.0);
+    ::ocam::test::edit(b.doc).modify("start beside the corner", [&](Project& p) {
+        ShapeRef start{b.modelId, cad::SubShapeType::Vertex, 1, {}};
+        start.signature.centroid =
+            Vec3(kPocketX + kPocketLength - 5.5, kPocketY, kHeight - kPocketDepth);
+        p.findOperation(b.wall)->startPoint = start;
+    });
     ::ocam::test::edit(b.doc).modify("the pocket's wall only", [&](Project& p) {
         for (Operation& op : p.findSetup(b.setupId)->operations) {
             op.enabled = op.id == b.wall;
@@ -466,6 +471,42 @@ TEST_CASE("G40 goes with the retract where the lead-out line has no room for it"
     CHECK_FALSE(masso.ok());
     REQUIRE_FALSE(masso.errors.empty());
     CHECK(masso.errors.front().find("that would cut the part here") != std::string::npos);
+}
+
+TEST_CASE("a lead line across a pocket is shortened, and every mill post takes it",
+          "[document][simulate][post][builtin][compensation]") {
+    // As set, the line would start and end 1.5 mm from the far wall.
+    Block b;
+    b.set("compensation", "control");
+    b.set("lead_length", kPocketWidth - 3.3 - 1.5);
+    CHECK_FALSE(b.simulate().comparison->hasGouges());
+    const auto program =
+        generateToolpath(b.doc, *b.doc.project().findSetup(b.setupId),
+                         *b.doc.project().findOperation(b.wall), b.cancel, b.progress);
+    CHECK(program.warnings ==
+          std::vector<std::string>{
+              "lead-in line shortened to 7.6 mm where it would gouge the part",
+              "lead-out line shortened to 7.6 mm where it would gouge the part"});
+    ::ocam::test::edit(b.doc).modify("the pocket's wall only", [&](Project& p) {
+        for (Operation& op : p.findSetup(b.setupId)->operations) {
+            op.enabled = op.id == b.wall;
+        }
+    });
+    const machine::Machine& machine =
+        machineFor(b.doc.project(), *b.doc.project().findSetup(b.setupId));
+    for (const char* id :
+         {"haas-classic-mill", "fanuc-generic-mill", "centroid-cnc12-mill", "masso-g3-mill"}) {
+        const bool masso = std::string(id) == "masso-g3-mill";
+        const Json options = masso ? Json{{"cutterCompensation", true}} : Json::object();
+        // Shortened, and the shortest there is; a MASSO refuses a line of the tool's radius.
+        for (const double length : {kPocketWidth - 3.3 - 1.5, 3.3, 3.0}) {
+            b.set("lead_length", length);
+            const PostOutput out = postSetup(b.doc, b.setupId, machine, post::builtinPost(id),
+                                             b.cancel, b.progress, Json{{"program", options}});
+            CAPTURE(id, length, out.gcode, out.errors);
+            CHECK(out.ok() == !(masso && length == 3.0));
+        }
+    }
 }
 
 TEST_CASE("vertical leads with G41/G42 simulate without a gouge", "[document][simulate]"

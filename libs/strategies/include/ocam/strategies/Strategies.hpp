@@ -163,6 +163,9 @@ struct ContourParams {
     std::vector<KeepOut> keepOut;
     /// Warn of leads made smaller where the size set would gouge the part. Chamfers do not.
     bool warnSmallerLeads = true;
+    /// Check vertical lead arcs all along, and In control's lead lines with the whole tool, which
+    /// shortens or refuses them where they would cut the part (DL-0142). Chamfers do not.
+    bool checkWholeLeads = true;
 };
 
 /// Profiles the boundary of `shape` (outside: around it; inside: within it, including islands).

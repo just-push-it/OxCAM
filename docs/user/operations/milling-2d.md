@@ -146,6 +146,12 @@ vertical lead-in arc, and G41 or G42 comes on along the straight line after it, 
 is on the straight line out, before the tool goes up the vertical lead-out arc. For **In control** make
 the line longer than the tool's radius.
 
+With **In control** the tool starts on the programmed line and moves over by its radius along it. Where
+that would cut an island or another wall, the line is halved until the tool is clear, but not below 1.1 ×
+the tool's radius. The operation warns "lead-in line shortened to 4 mm where it would gouge the part", or
+the same for the lead-out line. Where even the shortest line would cut the part, the operation is refused:
+choose another start point or a smaller tool.
+
 With a Lead line length of 0 there is no straight line to turn the compensation on or off along:
 
 - The vertical lead arcs are left out, with the warning "vertical leads need a Lead line length",
@@ -160,8 +166,8 @@ it. **In control** needs a lead arc larger than the tool's radius: the field sta
 and a value that is not larger than the radius is refused with a message.
 
 With **In control** the offset comes off along the lead-out line, so the tool moves sideways by its radius
-there. Where that would cut an island or another wall, G40 stays on the retract, there is no vertical
-lead-out arc, and the operation warns "compensation goes off on the retract, with no vertical lead-out,
+there. Where that would cut an island or another wall, but the line itself is clear with the compensation
+on, G40 stays on the retract, there is no vertical lead-out arc, and the operation warns "compensation goes off on the retract, with no vertical lead-out,
 where the lead-out line would gouge the part". The MASSO post refuses such a contour, because a MASSO
 needs a straight line to turn the compensation off along: use a shorter Lead line length or another
 start point.

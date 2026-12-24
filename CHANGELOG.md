@@ -68,6 +68,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Vertical leads along X or Y are one G2 or G3** (#547), where a wall a hair off square had them written
   as about 28 short lines. The arc itself moves less than 0.001 mm. Operations on walls at an angle
   keep the short lines. Saved projects change once their toolpaths are regenerated
+- **With In control, a 2D contour's way in and out no longer cut an island or the other side of a slot**
+  (#545). The Lead line length is halved until the whole tool is clear, but not below 1.1 × its radius,
+  and a warning gives the new length. Where even that would cut the part, the operation is refused:
+  choose another start point or a smaller tool. Contours that were clear do not change
+- **With In computer, a large vertical lead no longer cuts a thin island under it** (#545). It is made
+  smaller until it is clear, or left out, with the usual warning
 
 ### Installing
 
