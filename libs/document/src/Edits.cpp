@@ -1154,7 +1154,7 @@ const SchemaValidator& setupSchema() {
 /// A setup with `json` (its project.json form) merged into it, its id and operations kept.
 Setup patchedSetup(const Setup& setup, const Json& patch, std::string_view command,
                    std::string_view path) {
-    for (const char* fixed : {"id", "operations"}) {
+    for (const char* fixed : {"id", "operations", "worked_out_stock"}) {
         if (patch.contains(fixed)) {
             refuse(command, fmt::format("{}/{}", path, fixed),
                    fmt::format("{} cannot be changed here", fixed));

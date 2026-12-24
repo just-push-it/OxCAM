@@ -60,11 +60,12 @@ fixtures' box (the fixture models and the placed workholding together), chosen b
 centre, a face's centre, a round face's axis, a vertex: `pointOfShape`; on the workholding, a
 picked datum moving with its part's member: `workholdingPoint`), moved by an offset along the
 WCS axes. Boxes are measured along the WCS axes (`originBox`: the stock's corners, a cylinder's
-exact extent, the models' bounds, the workholding parts' B-rep bounds placed). `Document::modify`
-moves `wcs.origin` there after every change (`resolveWcsOrigin`), so the origin follows the
-stock, the part and the workholding. The reference does not depend on where the origin was (the
-stock and the workholding are placed in the WCS and move with it), so one pass settles it; a
-reference that cannot be found leaves the origin where it was and the setup page says why. Code
+exact extent, the part's own size along them (DL-0143), the boxes of fixture models and
+workholding parts placed). `Document::modify` moves `wcs.origin` there after every change
+(`resolveWcsOrigin`), so the origin follows the stock, the part and the workholding. The
+reference does not depend on where the origin was (the stock and the workholding are placed in
+the WCS and move with it), so one pass settles it; a reference that cannot be found leaves the
+origin where it was and the setup page says why. Code
 that sets `wcs.origin` itself clears `originFrom`. Everything that reads the WCS (generation,
 the post, the simulation, the views) is unchanged.
 

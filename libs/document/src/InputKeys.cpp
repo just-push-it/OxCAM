@@ -3,6 +3,9 @@
 
 #include "InputKeys.hpp"
 
+#include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/Stock.hpp"
+
 namespace ocam::document {
 
 void leaveOutOfKey(tooling::ToolLibrary& tools) {
@@ -50,6 +53,12 @@ void leaveOutOfKey(Project& subset) {
     for (Setup& s : subset.setups) {
         s.name.clear();
         s.folders.clear();
+        // The settings and the part say what the stock is, but for a part turned from its axes:
+        // the same settings had a larger stock in a project from before 0.6 (#554). That one
+        // keeps the keys it was saved with; stock worked out since is in them.
+        if (s.workedOut && (!s.workedOut->earlier.empty() || !isMeasuredTurned(subset, s))) {
+            s.workedOut.reset();
+        }
         s.post.reset();
         s.postOptions = Json::object();
         for (Operation& o : s.operations) {
@@ -59,6 +68,14 @@ void leaveOutOfKey(Project& subset) {
         }
     }
     leaveOutOfKey(subset.tools);
+}
+
+std::string keyText(const Project& subset) {
+    Json j = toJson(subset);
+    // The project version these keys have had: a file saved in a later one that says the same is
+    // not another input (DL-0143).
+    j["version"] = 9;
+    return dumpJson(j);
 }
 
 } // namespace ocam::document

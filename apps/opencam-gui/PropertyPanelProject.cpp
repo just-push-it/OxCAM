@@ -1171,13 +1171,16 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
                             "centre")
                              .arg(QLatin1String(axes[a])));
         connect(turn, &QPushButton::clicked, this, [this, id, a, place] {
-            const auto bounds = doc_->modelBounds(id);
+            const cad::Model* loaded = doc_->model(id);
             const document::ModelEntry* m = doc_->project().findModel(id);
-            if (!bounds || !m) {
+            if (!loaded || !m) {
                 return;
             }
+            // The middle of its box in its own frame: the same point however it is turned, so
+            // turned back it is where it was.
+            const Vec3 centre = m->placement.toParent() * loaded->info().bounds.center();
             place("Turn model", document::rotatedPlacement(m->placement, Vec3::Unit(a),
-                                                           degToRad(turnAngle_), bounds->center()));
+                                                           degToRad(turnAngle_), centre));
         });
         turns->addWidget(turn);
     }

@@ -124,6 +124,14 @@ the WCS points along them unless it has picks of its own. Changing them turns th
 workholding on the part together; they stay as they are on the machine. A lathe has no **Stock
 axes**: its stock lies along the WCS, on the spindle axis.
 
+Stock sized from the part takes the part's size along these axes, whatever angle the part was
+drawn at. For a long part drawn at an angle, pick **X from** on one of its long edges.
+
+The project keeps the stock's size and place. They are worked out again when you change a stock
+setting, the stock axes or the part's placement, and a WCS origin on the stock's or the part's box
+moves with them. Versions before 0.6 made the stock of a part drawn at an angle too big: a project
+from one of them keeps that stock until you make such a change.
+
 ### Stock from an earlier setup
 
 **From earlier setup** takes the stock an earlier setup started with and carries everything that

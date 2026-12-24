@@ -13,6 +13,7 @@ set(OCAM_OCCT_MODELING_LIBS
 ocam_add_library(cad
     SOURCES
         src/Assembly.cpp
+        src/Bounds.cpp
         src/Chain.cpp
         src/Datum.cpp
         src/EdgeFaces.cpp

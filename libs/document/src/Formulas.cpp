@@ -1414,7 +1414,9 @@ std::vector<FormulaVariable> setupOuterVariables(const Project& project, const S
         axes.col(1) = wcs->yAxis();
         axes.col(2) = wcs->zAxis;
         try {
-            box = g.bounds(*setup.modelId, axes);
+            // While the stock is an earlier version's, as that measured the part (#554).
+            const geom3d::Aabb3* earlier = earlierBox(setup, *setup.modelId, axes);
+            box = earlier ? std::optional(*earlier) : g.bounds(*setup.modelId, axes);
             if (box && !box->isEmpty()) {
                 const Vec3 origin = axes.transpose() * wcs->origin;
                 box->min -= origin;

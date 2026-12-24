@@ -58,6 +58,12 @@ public:
 
     ModelInfo info() const;
 
+    /// The model's bounds in the coordinates of `axes` (orthonormal columns; a point p has the
+    /// coordinates axes^T p), measured on its faces, curved ones included: never short of the
+    /// model, and at most a mesh deflection (0.01 mm) past it where a face cannot be measured
+    /// exactly. Kept per axes; any thread may ask.
+    geom3d::Aabb3 bounds(const Mat3& axes) const;
+
     /// A copy that shares no topology with this one: drawing it (which may triangulate its faces)
     /// on another thread leaves this one, perhaps on screen, untouched. Its sub-shapes are numbered
     /// as this one's. Make it where this model is used (copying reads it all).

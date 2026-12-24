@@ -23,7 +23,7 @@ fixtures (`Project::validate`, `resolveStock` refuses it).
 
 - `resolveStock` gives a `StockShape` of kind Model: the model and its project-frame box. Box
   consumers (the WCS origin's stock box, the setup page's stock size) use the model's box along
-  the axes they need (`Document::modelBounds`).
+  the axes they need, measured on the model itself (`Document::modelBounds`, DL-0143).
 - `stockMeshInWcs`, which the simulation's initial stock, rest machining's in-process stock
   (`stockBeforeOperation`), the workholding's closing onto the stock and the placement dialog all
   start from, meshes the model's B-rep (chord deflection 0.01 mm) where it is placed. The dexels

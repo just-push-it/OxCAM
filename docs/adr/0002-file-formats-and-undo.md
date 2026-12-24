@@ -124,3 +124,6 @@ operations.
 Project format 9 (0.6.0) gives a 2D contour compensated at the control vertical lead arcs
 (DL-0142). Before it had none, whatever its hidden radii held; opening an older file sets them
 to 0.
+
+Project format 12 (0.6.0) stores each setup's worked-out stock (DL-0143). Opening an older file stores
+the stock that file had, measured as its version did.

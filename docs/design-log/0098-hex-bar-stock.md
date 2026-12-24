@@ -61,9 +61,10 @@ is given.
 The support function is measured on the part's mesh, not on the B-rep: a chord of a round face
 lies inside it by up to the mesh's deflection (0.01 mm), which is added to the reach so that the
 hex always holds the part. 0.3.0 first took the extent from the part's bounding box along axes
-with each normal (`modelBounds`): exact for box parts, but a Ø30 shaft got a hex 43 across flats
-instead of 30, so it was replaced before release; `resolveStock` still falls back to it when it is
-given no `ModelReachFn`.
+with each normal: exact for box parts, but a Ø30 shaft got a hex 43 across flats
+instead of 30, so it was replaced before release. `resolveStock` still falls back to the bounds
+along each normal (`modelBounds`) when it is given no `ModelReachFn`; since DL-0143 those are the
+part's own, so they give the same hex.
 
 ## Correctness and tests
 

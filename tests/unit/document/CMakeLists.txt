@@ -23,6 +23,7 @@ ocam_add_test(document
         FormulaPlacesTest.cpp
         FormulaScopesTest.cpp
         ProjectVariablesTest.cpp
+        TurnedStockTest.cpp
         GenerateTest.cpp
         DrillCycleTest.cpp
         HoleEndsTest.cpp

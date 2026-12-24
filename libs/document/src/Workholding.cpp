@@ -2918,7 +2918,7 @@ offRotaryAxis(const Document& doc, const Setup& setup, const WorkholdingPose& po
         const Mat3 axes = stockAxesOf(setup);
         geom3d::Aabb3 box;
         for (const Uuid& id : setup.fixtures) {
-            if (const auto b = doc.modelBounds(id, axes); b && !b->isEmpty()) {
+            if (const auto b = doc.modelBoxBounds(id, axes); b && !b->isEmpty()) {
                 box.extend(*b);
             }
         }

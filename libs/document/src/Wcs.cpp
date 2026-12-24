@@ -371,6 +371,20 @@ geom3d::Aabb3 originBox(const Document& doc, const Setup& setup, OriginFrom from
     return workBox(doc, setup, from, axesOf(setup));
 }
 
+namespace {
+
+/// The box of the setup's part or stock model along `axes`: the one its stock was worked out on
+/// while that is an earlier version's (WorkedOutStock::earlier), else its bounds.
+std::optional<geom3d::Aabb3> measuredBox(const Document& doc, const Setup& setup, const Uuid& model,
+                                         const Mat3& axes) {
+    if (const geom3d::Aabb3* box = earlierBox(setup, model, axes)) {
+        return *box;
+    }
+    return doc.modelBounds(model, axes);
+}
+
+} // namespace
+
 geom3d::Aabb3 workBox(const Document& doc, const Setup& setup, OriginFrom from, const Mat3& axes) {
     geom3d::Aabb3 box;
     auto add = [&](const Vec3& projectPoint) {
@@ -384,7 +398,8 @@ geom3d::Aabb3 workBox(const Document& doc, const Setup& setup, OriginFrom from, 
         }
         if (stock->kind == StockShape::Kind::Model) {
             // A stock model: its box along these axes, as the part's.
-            const auto b = stock->model ? doc.modelBounds(*stock->model, axes) : std::nullopt;
+            const auto b =
+                stock->model ? measuredBox(doc, setup, *stock->model, axes) : std::nullopt;
             if (!b) {
                 throw userError("the setup's stock cannot be resolved");
             }
@@ -417,7 +432,7 @@ geom3d::Aabb3 workBox(const Document& doc, const Setup& setup, OriginFrom from, 
         break;
     }
     case OriginFrom::PartBox: {
-        const auto b = setup.modelId ? doc.modelBounds(*setup.modelId, axes) : std::nullopt;
+        const auto b = setup.modelId ? measuredBox(doc, setup, *setup.modelId, axes) : std::nullopt;
         if (!b || b->isEmpty()) {
             throw userError("the setup has no part model");
         }
@@ -426,7 +441,7 @@ geom3d::Aabb3 workBox(const Document& doc, const Setup& setup, OriginFrom from, 
     }
     case OriginFrom::FixtureBox: {
         for (const Uuid& id : setup.fixtures) {
-            if (const auto b = doc.modelBounds(id, axes); b && !b->isEmpty()) {
+            if (const auto b = doc.modelBoxBounds(id, axes); b && !b->isEmpty()) {
                 box.extend(*b);
             }
         }
@@ -480,6 +495,15 @@ Vec3 workBoxPoint(const Document& doc, const Setup& setup, OriginFrom from,
     for (int k = 0; k < 3; ++k) {
         const int a = at[static_cast<std::size_t>(k)];
         along[k] = a <= 0 ? box.min[k] : a >= 2 ? box.max[k] : 0.5 * (box.min[k] + box.max[k]);
+    }
+    if (from == OriginFrom::PartBox) {
+        // A lathe's spindle axis stays on the part however the part is turned about it.
+        const auto middle = middleTurnedAboutSpindle(
+            doc.project(), setup,
+            [&](const Uuid& id, const Mat3& a) { return doc.modelBounds(id, a); }, axes);
+        for (int k = 0; middle && k < 3; ++k) {
+            along[k] = at[static_cast<std::size_t>(k)] == 1 ? (*middle)[k] : along[k];
+        }
     }
     return axes * along;
 }

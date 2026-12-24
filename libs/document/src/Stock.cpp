@@ -3,6 +3,7 @@
 
 #include "ocam/document/Stock.hpp"
 
+#include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Workholding.hpp"
 
 #include <ocam/foundation/Error.hpp>
@@ -97,7 +98,7 @@ double roundUp(double size, double step) {
 /// WCS axis `f`) whose axis runs through `centre` (WCS coordinates) and that holds the part: the
 /// part's largest distance from the axis along each flat's normal, measured on the part
 /// (`modelReach`) or else from its bounds along axes that have that normal (`axes`: the WCS axes
-/// in the project frame), which hold it but are larger than it unless its axes line up with them.
+/// in the project frame).
 std::optional<double> hexHalfFlats(const Uuid& model, const Mat3& axes, const Vec3& centre, int k,
                                    int f, const ModelBoundsFn& modelBounds,
                                    const ModelReachFn& modelReach) {
@@ -202,7 +203,87 @@ PreparedStock preparedFor(const Project& project, const Setup& setup, const Stoc
     return out;
 }
 
+/// Whether `direction` (unit, in a model's frame) runs along one of the model's axes, either way:
+/// as near as STEP files write directions.
+bool isModelAxis(const Vec3& direction) {
+    return (direction.cwiseAbs().array() > 1e-6).count() == 1;
+}
+
 } // namespace
+
+bool alongModelAxes(const Mat3& inModel) {
+    return isModelAxis(inModel.col(0)) && isModelAxis(inModel.col(1)) &&
+           isModelAxis(inModel.col(2));
+}
+
+bool isMeasuredTurned(const Project& project, const Setup& setup) {
+    for (const std::optional<Uuid>& id : {setup.modelId, setup.stock.model}) {
+        const ModelEntry* entry = id ? project.findModel(*id) : nullptr;
+        if (!entry) {
+            continue;
+        }
+        try {
+            const Mat3 toModel = entry->placement.toParent().linear().transpose();
+            if (!alongModelAxes(toModel * stockAxesOf(setup)) ||
+                !alongModelAxes(toModel * setup.wcs.toParent().linear())) {
+                return true;
+            }
+        } catch (const Error&) {
+            // a degenerate frame: Project::validate says so
+        }
+    }
+    return false;
+}
+
+const geom3d::Aabb3* earlierBox(const Setup& setup, const Uuid& model, const Mat3& axes) {
+    if (setup.workedOut) {
+        for (const EarlierBox& e : setup.workedOut->earlier) {
+            if (e.model == model && e.axes.isApprox(axes, 1e-12)) {
+                return &e.box;
+            }
+        }
+    }
+    return nullptr;
+}
+
+std::optional<Vec3> middleTurnedAboutSpindle(const Project& project, const Setup& setup,
+                                             const ModelBoundsFn& modelBounds, const Mat3& axes) {
+    const machine::Machine* m = findMachineFor(project, setup);
+    const ModelEntry* entry = setup.modelId ? project.findModel(*setup.modelId) : nullptr;
+    if (!m || !m->isLathe() || !entry) {
+        return std::nullopt;
+    }
+    try {
+        const Mat3 model = entry->placement.toParent().linear();
+        const Mat3 inModel = model.transpose() * axes;
+        if (alongModelAxes(inModel) ||
+            !isModelAxis(model.transpose() * setup.wcs.toParent().linear().col(2))) {
+            return std::nullopt;
+        }
+        const auto own = modelBounds(entry->id, model);
+        if (!own || own->isEmpty()) {
+            return std::nullopt;
+        }
+        return Vec3(inModel.transpose() * own->center());
+    } catch (const Error&) {
+        return std::nullopt; // a degenerate frame
+    }
+}
+
+std::optional<geom3d::Aabb3> stockPartBox(const Project& project, const Setup& setup,
+                                          const ModelBoundsFn& modelBounds, const Mat3& axes) {
+    auto part = setup.modelId ? modelBounds(*setup.modelId, axes) : std::nullopt;
+    if (!part || part->isEmpty()) {
+        return std::nullopt;
+    }
+    const auto middle = middleTurnedAboutSpindle(project, setup, modelBounds, axes);
+    if (middle && (part->center() - *middle).cwiseAbs().maxCoeff() > 1e-9) {
+        const Vec3 half = (part->max - *middle).cwiseMax(*middle - part->min);
+        part->min = *middle - half;
+        part->max = *middle + half;
+    }
+    return part;
+}
 
 int hexFlatsAxis(const Stock& stock) noexcept {
     const int k = std::clamp(stock.axis, 0, 2);
@@ -296,7 +377,7 @@ stockAroundPart(const Project& project, const Setup& setup, const ModelBoundsFn&
     return out;
 }
 
-std::optional<StockShape> resolveStock(const Project& project, const Setup& setup,
+std::optional<StockShape> workOutStock(const Project& project, const Setup& setup,
                                        const ModelBoundsFn& modelBounds,
                                        const ModelRadiusFn& modelRadius,
                                        const ModelReachFn& modelReach) {
@@ -357,8 +438,8 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
         // The part's box in WCS directions; fixed stock without a model is on the origin.
         std::optional<geom3d::Aabb3> part;
         if (setup.modelId) {
-            part = modelBounds(*setup.modelId, axes);
-            if (!part || part->isEmpty()) {
+            part = stockPartBox(project, setup, modelBounds, axes);
+            if (!part) {
                 return std::nullopt;
             }
         } else if (!fixed) {
@@ -406,9 +487,6 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
             }
             shape.box.extend(lo + shift);
             shape.box.extend(hi + shift);
-            if (s.prepared) {
-                shape.prepared = preparedFor(project, setup, shape);
-            }
             return shape;
         }
         if (s.axis < 0 || s.axis > 2) {
@@ -470,6 +548,23 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
             return std::nullopt; // a bore must be inside the stock
         }
         shape.innerDiameter = s.innerDiameter;
+    }
+    return shape;
+}
+
+std::optional<StockShape> resolveStock(const Project& project, const Setup& setup,
+                                       const ModelBoundsFn& modelBounds,
+                                       const ModelRadiusFn& modelRadius,
+                                       const ModelReachFn& modelReach) {
+    std::optional<StockShape> shape =
+        setup.workedOut && setup.workedOut->shape
+            ? setup.workedOut->shape
+            : workOutStock(project, setup, modelBounds, modelRadius, modelReach);
+    // As the workholding now is: it is not what the stock is worked out from. (Fixed corners of an
+    // earlier version's file were never prepared.)
+    if (shape && shape->kind == StockShape::Kind::Box && setup.stock.kind == StockKind::Box &&
+        setup.stock.prepared && !(setup.stock.size == StockSize::Fixed && setup.stock.boxCorners)) {
+        shape->prepared = preparedFor(project, setup, *shape);
     }
     return shape;
 }

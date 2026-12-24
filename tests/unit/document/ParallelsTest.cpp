@@ -13,6 +13,7 @@
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/Formulas.hpp>
 #include <ocam/document/Generate.hpp>
+#include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/SetupSheet.hpp>
 #include <ocam/document/Simulate.hpp>
@@ -223,6 +224,77 @@ TEST_CASE("a setup's parallels stand against the jaws and give the grip depth",
     CHECK_THROWS_WITH(setupWorkholdingPose(f.doc, f.setup()),
                       ContainsSubstring("two parallels") && ContainsSubstring("do not fit"));
     CHECK(shownWorkholdingPose(f.doc, f.setup()));
+}
+
+TEST_CASE("parallels move the work in the vise, not its stock or its zero",
+          "[document][workholding][parallels][stock]") {
+    // Saved before the stock was stored: the angled plate with the larger stock of its time, and
+    // what it is worked out as after an edit of a stock setting (DL-0143).
+    Document doc = Document::open(std::filesystem::path(OCAM_SOURCE_DIR) /
+                                  "tests/fixtures/project-v11/turned_stock.ocam");
+    const Uuid id = doc.project().setups.front().id;
+    const auto setup = [&]() -> const Setup& {
+        return *doc.project().findSetup(id);
+    };
+    CancelToken cancel;
+    NullProgress progress;
+    const WorkholdingPackage vise = viseWithParallels();
+    doc.useWorkholding(vise, importWorkholdingBodies(vise, cancel, progress), id);
+    ::ocam::test::edit(doc).modify("placement", [&](Project& p) {
+        Setup& s = *p.findSetup(id);
+        s.workholding->rotation = 90;
+        SetupPlacement on;
+        on.target = Vec3(10, 20, 30);
+        on.mountPoint = MountPoint::WorkholdingDatum;
+        s.placement = on;
+    });
+    const auto parallel = [&](double height) {
+        (void)cmd::run(
+            doc, "setup.workholding",
+            Json{{"setup", id.toString()},
+                 {"fields", {{"parallel_height", height}, {"parallel_thickness", 6.35}}}});
+    };
+    const auto zeroOnMachine = [&] {
+        const machine::Machine* m = findMachineFor(doc.project(), setup());
+        REQUIRE(m);
+        return Vec3(workMount(withPlacedWorkholding(doc, setup()), *m).wcs.translation());
+    };
+    const auto check = [&](const Vec3& size) {
+        const std::optional<WorkedOutStock> stock = setup().workedOut;
+        const auto wcs = setup().wcs;
+        REQUIRE(stock);
+        CHECK((stock->shape->box.size() - size).norm() < 1e-3);
+        parallel(0.0);
+        const Vec3 onBed = zeroOnMachine();
+        parallel(25.4);
+        CHECK(setup().workedOut == stock);
+        CHECK(setup().wcs == wcs);
+        CHECK((zeroOnMachine() - onBed - Vec3(0, 0, 25.4)).norm() < 1e-6); // the vise stays
+        // Placed by the bottom of the stock, that stays on the target and the vise goes down.
+        const auto by = [&](MountPoint point) {
+            ::ocam::test::edit(doc).modify(
+                "mount", [&](Project& p) { p.findSetup(id)->placement->mountPoint = point; });
+        };
+        by(MountPoint::StockBox);
+        const Vec3 bottom = zeroOnMachine();
+        CHECK_THAT(bottom.z(), WithinAbs(30.0 + size.z(), 1e-6)); // the zero is on the stock's top
+        parallel(12.7);
+        CHECK((zeroOnMachine() - bottom).norm() < 1e-9);
+        by(MountPoint::WorkholdingDatum);
+        CHECK(setup().workedOut == stock);
+        CHECK(setup().wcs == wcs);
+        // Both are in the file, and it is as its schema says.
+        const Json saved = toJson(doc.project());
+        CHECK_NOTHROW(projectSchema().validate(saved, "saved"));
+        CHECK(saved.at("setups").at(0).at("workholding").at("parallel_height") == 12.7);
+        CHECK(saved.at("setups").at(0).contains("worked_out_stock"));
+        CHECK(projectFromJson(saved, "saved").setups == doc.project().setups);
+    };
+    check(Vec3(110, 100, 15));
+    ::ocam::test::edit(doc).modify("stock",
+                                   [&](Project& p) { p.findSetup(id)->stock.offsetSide = 4.0; });
+    CHECK(setup().workholding->parallelHeight == 12.7);
+    check(Vec3(100, 35, 15));
 }
 
 TEST_CASE("a self-centring vise's parallels follow both jaws",
