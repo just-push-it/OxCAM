@@ -12,10 +12,10 @@
 
 #include <chrono>
 #include <filesystem>
+#include <future>
 #include <iostream>
 #include <random>
 #include <string>
-#include <thread>
 #include <vector>
 
 using namespace ocam;
@@ -107,13 +107,17 @@ TEST_CASE("bounds along turned axes from several threads", "[cad][bounds]") {
     const std::vector<Mat3> axes = anyAxes(12);
     std::vector<std::vector<geom3d::Aabb3>> found(4);
     {
-        std::vector<std::jthread> threads;
+        // Futures of std::async: each waits for its thread, also when something here throws.
+        std::vector<std::future<void>> threads;
         for (auto& mine : found) {
-            threads.emplace_back([&] {
+            threads.push_back(std::async(std::launch::async, [&] {
                 for (const Mat3& a : axes) {
                     mine.push_back(model.bounds(a));
                 }
-            });
+            }));
+        }
+        for (std::future<void>& t : threads) {
+            t.get();
         }
     }
     const cad::Model alone = fixture("bumpy_cap.step");
