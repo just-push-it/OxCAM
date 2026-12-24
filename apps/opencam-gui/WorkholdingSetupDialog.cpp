@@ -791,9 +791,9 @@ void WorkholdingSetupDialog::addParallels(QFormLayout* form, const WorkholdingTe
     const double first = vise.parallels.thicknesses.empty() ? 0.0 : vise.parallels.thicknesses[0];
     const bool takes = document::takesParallels(vise, holding);
     // Its thickness is not shown while there are none: one the vise has lost meanwhile is not kept.
-    const bool kept = std::any_of(
-        vise.parallels.thicknesses.begin(), vise.parallels.thicknesses.end(),
-        [&](double t) { return std::abs(t - w.parallelThickness) <= 1e-3; });
+    const bool kept =
+        std::any_of(vise.parallels.thicknesses.begin(), vise.parallels.thicknesses.end(),
+                    [&](double t) { return std::abs(t - w.parallelThickness) <= 1e-3; });
     connect(height, &QComboBox::currentIndexChanged, this, [this, height, first, takes, kept] {
         const double v = height->currentData().toDouble();
         place("Change parallels", [&](SetupWorkholding& h) {

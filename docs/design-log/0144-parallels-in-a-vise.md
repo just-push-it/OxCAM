@@ -24,6 +24,8 @@ through the stock near a jaw showed no collision (#557).
 - **`gripDepthInUse`** is the one place that says how deep the stock is gripped. The derived depth is
   also kept in `grip_depth` on every edit (`settleParallels`), so what reads that field, formulas
   included, has the right number, and nothing moves if the vise's bed goes later.
+- **A holding that is no pair of jaws any more** (its vise was changed) keeps the setup's parallels and is
+  refused. The setup's window shows **Parallels** there, to choose **None**.
 - **The two parallels** are boxes made in `poseWorkholding`, not parts of the template. Each stands on
   the bed with a side on a jaw's face, centred on the first jaw's picked point. They are posed parts
   like the others, so drawing, avoiding and collision checks need nothing of their own. They are no
@@ -31,7 +33,8 @@ through the stock near a jaw showed no collision (#557).
 - **Settings are used or refused** (ADR-0013). A height between steps, too tall, or a thickness that
   the vise lacks is refused by the command, naming what there is. A chosen parallel the vise loses later
   is kept, still drawn, and refused when a toolpath is generated. So are two that do not fit between
-  the jaws. Within 0.001 mm of a parallel's size is that parallel (inches rounded to mm).
+  the jaws, a bed that a member moves up or down against the jaw tops (the grip depth would change
+  with the opening), and an increment that gives more than 10000 heights. Within 0.001 mm of a parallel's size is that parallel (inches rounded to mm).
 
 ## Correctness and tests
 

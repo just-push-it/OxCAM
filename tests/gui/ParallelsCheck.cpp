@@ -243,18 +243,17 @@ int checkParallels(MainWindow& window, const std::filesystem::path& vise,
           "None: the stock on the bed, no thickness asked");
     check(choose("setupParallels", QStringLiteral("1.0000 in")) && held().parallelThickness > 19.0,
           "back to 1 in");
-    // None, and the vise loses that thickness: a height takes one it has.
-    check(choose("setupParallels", QStringLiteral("None")), "None again");
-    ::ocam::test::edit(const_cast<doc::Document&>(dialog->edited())).modify(
-        "Thicknesses", [&](doc::Project& p) {
+    // The vise loses that thickness, then None and a height again: it takes one the vise has.
+    ::ocam::test::edit(const_cast<doc::Document&>(dialog->edited()))
+        .modify("Thicknesses", [&](doc::Project& p) {
             p.workholdings.front().parallels.thicknesses = {3.175, 6.35};
         });
-    settle();
+    check(choose("setupParallels", QStringLiteral("None")), "None again");
     check(choose("setupParallels", QStringLiteral("0.5000 in")) &&
               std::abs(held().parallelThickness - 3.175) < 1e-6,
           "a height chosen again takes a thickness the vise has");
-    ::ocam::test::edit(const_cast<doc::Document&>(dialog->edited())).modify(
-        "Thicknesses", [&](doc::Project& p) {
+    ::ocam::test::edit(const_cast<doc::Document&>(dialog->edited()))
+        .modify("Thicknesses", [&](doc::Project& p) {
             p.workholdings.front().parallels.thicknesses = {3.175, 6.35, 19.05};
             p.findSetup(setupId)->workholding->parallelHeight = 25.4;
             p.findSetup(setupId)->workholding->parallelThickness = 19.05;

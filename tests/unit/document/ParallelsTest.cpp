@@ -155,8 +155,7 @@ TEST_CASE("a vise's parallels: JSON and validation", "[document][workholding][pa
                    t.datums.back().member = t.members.front().name;
                    t.members.front().direction = Vec3(0, 1, 0.1);
                }),
-               ContainsSubstring("same height apart") &&
-                   ContainsSubstring(w.members.front().name));
+               ContainsSubstring("same height apart") && ContainsSubstring(w.members.front().name));
     CHECK_THAT(problem([](auto& t) { t.holdings.front().bed = "Nothing"; }),
                ContainsSubstring("no datum 'Nothing'"));
     // Off: nothing is needed, and a holding with a bed goes on as it was.
@@ -335,10 +334,8 @@ TEST_CASE("a vise that starts to take parallels leaves its setups as they are",
     SECTION("another increment") {
         f.update([](WorkholdingTemplate& w) { w.parallels.increment = 10.0; });
         CHECK_THAT(refusal(), ContainsSubstring("25.400 mm") && ContainsSubstring("20.000 mm"));
-        const Json shown = cmd::run(f.doc, "project.get", Json::object())
-                               .at("setups")
-                               .at(0)
-                               .at("workholding");
+        const Json shown =
+            cmd::run(f.doc, "project.get", Json::object()).at("setups").at(0).at("workholding");
         CHECK_THAT(shown.at("problem").get<std::string>(), ContainsSubstring("25.400 mm"));
         CHECK(shown.at("parallel_height") == 25.4);
         CHECK(shown.at("parallel_thickness") == kEighth);

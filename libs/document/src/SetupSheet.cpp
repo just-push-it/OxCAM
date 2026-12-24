@@ -12,6 +12,7 @@
 #include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Stock.hpp"
+#include "ocam/document/Workholding.hpp"
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/machine/Machine.hpp>

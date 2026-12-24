@@ -305,7 +305,9 @@ the grip depth works until then.
 ### The workholding library
 
 **Libraries > Workholding Library** lists the workholdings in your library folder (the path is
-under the list). **Workholding** in a setup's right-click menu opens it too.
+under the list). Each chuck has the jaw sets that fit it under it: a set that fits two chucks is
+under both, and it is the same set in either place. Sets that fit none of your chucks are at the
+end. **Workholding** in a setup's right-click menu opens the library too.
 
 | Button | What it does |
 |---|---|
@@ -334,7 +336,7 @@ The editor's fields:
 | **What holds the stock** | The faces of the kind, each with a list of datums and a **Pick** button to click it on the model. A vise has its two jaw faces, **Jaw tops** and the **Bed** parallels stand on; a dovetail **Flank A**, **Flank B**, **Seat** and **Centre**; a plate **Seat face**, **Stock's X along** and **Stock point**; a chuck **Axis**, **Gripping face** and **Jaw front**; a collet **Bore axis**, **Bore face** and **Front**. |
 | **Opening range** (**Diameters gripped** for a chuck or collet) | The smallest and largest opening the jaws take. |
 | **Grip depth** | How far the stock reaches below the jaw tops. A setup can change it. Hidden for a vise with parallels: each setup's choice gives it. |
-| **Parallel increment** | A vise: the step between your parallels' heights, such as `0.125in`. 0, the default, is a vise without parallels. Otherwise the vise needs its **Bed**, a thickness and a length before you can save it. |
+| **Parallel increment** | A vise: the step between your parallels' heights, such as `0.125in`. 0, the default, is a vise without parallels. Otherwise the vise needs its **Bed**, a thickness and a length before you can save it, and nothing that opens the vise may move the bed or the jaw tops up or down. |
 | **Parallel thicknesses** | The thicknesses you have, separated by commas: `0.125in, 0.25in`. A number without a unit is in mm. |
 | **Parallel length** | How long the parallels are, along the jaws. |
 | **Model axis up** | The axis of the STEP model that points up, out of the fixture towards the spindle. It is the model's axis: a vise drawn Y-up in its CAD system is **Model +Y**. **Pick** takes it from a face whose outward normal points up (the jaw tops), or from a straight edge or round face along up. **Flip** reverses it. |
@@ -443,7 +445,8 @@ workholding and choose it in the setup.
 A chuck can take jaw sets on its master jaws. In the workholding editor's **Jaws** box, **This
 is** says whether the workholding is **A chuck that takes jaw sets**, **A jaw set** or
 **Neither**, and **Interface** names how jaws go on. A setup offers the jaw sets whose interface
-the chuck takes; the names are compared without regard to case or spacing.
+the chuck takes, and the library lists them under it; the names are compared without regard to
+case or spacing. Changing the name and saving moves the set.
 
 A chuck that takes jaw sets has two more fields. **Jaw seat** is a datum on master jaw 1 where a
 jaw's seat goes, its direction out of the chuck. **Its own top jaws** ticks the chuck's parts

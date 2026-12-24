@@ -1931,8 +1931,9 @@ void checkParallels(const Project& p, const Setup& was, Setup& next, const Json&
             now.parallelThickness = 0.0;
             return;
         }
-        const bool chosen = (isGiven(given, "parallel_height") &&
-                             now.parallelHeight.value_or(kUnset) != heightBefore) ||
+        const bool chosen =
+            (isGiven(given, "parallel_height") &&
+             now.parallelHeight.value_or(kUnset) != heightBefore) ||
             (isGiven(given, "parallel_thickness") && now.parallelThickness != thicknessBefore);
         if (chosen) {
             refuse(
