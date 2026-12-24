@@ -760,7 +760,7 @@ TEST_CASE("invalid project documents are rejected", "[document][io]") {
 
     Json future = good;
     future["version"] = kProjectVersion + 1;
-    CHECK(future.at("version") == 13);
+    CHECK(future.at("version") == 14);
     CHECK(codeOf(future) == ErrorCode::Unsupported);
 
     // A build that reads up to version 3 (0.4.0) refuses a file of this one as newer, before
