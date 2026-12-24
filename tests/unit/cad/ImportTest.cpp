@@ -120,9 +120,9 @@ TEST_CASE("damaged STEP files that crashed OpenCASCADE are refused (#506)", "[ca
 }
 
 TEST_CASE("valid STEP files the damage checks must not refuse (#506)", "[cad][import]") {
-    // The block, with valid entities added that no solid uses: a styled item whose style's
-    // context is the presentation representation holding it (a loop the schema allows), and a
-    // vertex on a 2D point in a plain representation.
+    // The block, with entities added that no solid uses, as CAD programs write them: a styled item
+    // whose style's context is the presentation representation holding it (a loop the schema
+    // allows), a vertex on a 2D point in a plain representation, and units.
     const std::string extras[] = {
         "#9001=REPRESENTATION_CONTEXT('3D','3D');\n"
         "#9002=CARTESIAN_POINT('',(0.,0.,0.));\n"
@@ -139,6 +139,13 @@ TEST_CASE("valid STEP files the damage checks must not refuse (#506)", "[cad][im
         "#9002=CARTESIAN_POINT('',(1.,2.));\n"
         "#9003=VERTEX_POINT('',#9002);\n"
         "#9004=REPRESENTATION('',(#9003),#9001);\n",
+        // A degree as Creo writes it, without dimensional exponents (#555).
+        "#9001=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n"
+        "#9002=PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE(1.745329251994E-2),#9001);\n"
+        "#9003=(CONVERSION_BASED_UNIT('DEGREE',#9002)NAMED_UNIT(*)PLANE_ANGLE_UNIT());\n",
+        // A solid angle unit with its parts in another order (#555).
+        "#9001=DIMENSIONAL_EXPONENTS(0.,0.,0.,0.,0.,0.,0.);\n"
+        "#9002=(NAMED_UNIT(#9001)SOLID_ANGLE_UNIT()SI_UNIT($,.STERADIAN.));\n",
     };
     const cad::Model block = cad::Model::importStep(fixture("block_pocket.step"));
     const double volume = block.info().volume;
