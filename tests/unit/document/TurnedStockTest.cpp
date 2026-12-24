@@ -9,6 +9,7 @@
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 
+#include <ocam/cad/SubShape.hpp>
 #include <ocam/cad/Tessellation.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/Document.hpp>
@@ -18,6 +19,7 @@
 #include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/Simulate.hpp>
 #include <ocam/document/Wcs.hpp>
+#include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Progress.hpp>
@@ -642,4 +644,145 @@ TEST_CASE("a copy of a setup and the setups after it keep their origins to the l
     const std::string copy = setups[1].id.toString();
     (void)commands::run(m.doc, "setup.remove", Json{{"setup", copy}});
     CHECK(m.doc.project().findSetup(later)->wcs.origin == second);
+}
+
+namespace {
+
+/// The angled plate with stock around it along X picked on one of its long edges, held in the test
+/// vise.
+Made plateInVise() {
+    Made m = setupAlong("angled_plate.step", Mat3::Identity());
+    const cad::Model& model = *m.doc.model(m.part);
+    std::optional<ShapeRef> edge;
+    const auto type = cad::SubShapeType::Edge;
+    for (int i = 1; i <= cad::subShapeCount(model, type) && !edge; ++i) {
+        const auto g = cad::subShapeGeometry(model, type, i);
+        if (g.kind == cad::SubShapeGeometry::Kind::Line &&
+            std::abs(g.direction.dot(plateAxes().col(0))) > 1.0 - 1e-6) {
+            edge = ShapeRef{m.part, type, i, cad::signatureOf(model, type, i)};
+        }
+    }
+    REQUIRE(edge);
+    WcsOrientation picks;
+    picks.mode = OrientationMode::XZ;
+    picks.first = AxisPick{"edge", edge, plateAxes().col(0), false};
+    ::ocam::test::edit(m.doc).modify("stock", [&](Project& p) {
+        Setup& s = *p.findSetup(m.setup);
+        s.stock = sized(StockKind::Box, StockSize::OffsetFromPart);
+        setStockOrientation(s, picks);
+        setOrientation(s, WcsOrientation{});
+        s.originFrom = defaultWcsOrigin(p, s);
+    });
+    return m;
+}
+
+void putInVise(Made& m, const Uuid& setup) {
+    CancelToken cancel;
+    NullProgress progress;
+    const WorkholdingPackage vise = loadWorkholdingFile(kFixtures / "vise.ocamhold");
+    m.doc.useWorkholding(vise, importWorkholdingBodies(vise, cancel, progress), setup);
+}
+
+} // namespace
+
+TEST_CASE("a setup added after another starts with its stock axes",
+          "[document][stock][turned][workholding][commands]") {
+    namespace cmd = ocam::document::commands;
+    Made m = plateInVise();
+    putInVise(m, m.setup);
+    const Setup first = *m.doc.project().findSetup(m.setup);
+    REQUIRE(first.stockAxes->from->first->shape);
+    const auto add = [&](const Json& args) {
+        const Json added = cmd::run(m.doc, "setup.add", args);
+        return *m.doc.project().findSetup(*Uuid::parse(added.at("id").get<std::string>()));
+    };
+    const auto partAxes = [](const Setup& s) {
+        return s.stockAxes == StockAxes{Vec3::UnitX(), Vec3::UnitZ(), WcsOrientation{}} &&
+               s.wcs.xAxis == Vec3::UnitX() && s.wcs.zAxis == Vec3::UnitZ();
+    };
+
+    SECTION("picks included, and a vise holds the stock straight") {
+        const Setup second = add(Json::object());
+        CHECK(second.stock.kind == StockKind::FromSetup);
+        CHECK(second.stockAxes == first.stockAxes);
+        // The WCS along them, on the same corner of the same stock.
+        CHECK(second.orientation == WcsOrientation{});
+        CHECK(near(second.wcs.xAxis, first.wcs.xAxis, 1e-12));
+        CHECK(near(second.wcs.zAxis, first.wcs.zAxis, 1e-12));
+        CHECK(near(second.wcs.origin, first.wcs.origin));
+        const auto stock = stockMeshInWcs(m.doc, second);
+        REQUIRE(stock);
+        CHECK(near(stock->bounds().size(), Vec3(96, 32, 15)));
+
+        putInVise(m, second.id);
+        const auto was = fixtureBodiesInWcs(m.doc, *m.doc.project().findSetup(m.setup));
+        const auto now = fixtureBodiesInWcs(m.doc, *m.doc.project().findSetup(second.id));
+        REQUIRE_FALSE(was.empty());
+        REQUIRE(now.size() == was.size());
+        for (std::size_t i = 0; i < was.size(); ++i) {
+            CAPTURE(was[i].name);
+            CHECK(near(now[i].mesh.bounds().min, was[i].mesh.bounds().min));
+            CHECK(near(now[i].mesh.bounds().max, was[i].mesh.bounds().max));
+        }
+        CHECK(*m.doc.project().findSetup(m.setup) == first);
+    }
+    SECTION("added by the editing function too") {
+        const Uuid id = ::ocam::test::edit(m.doc).addSetup(m.part);
+        CHECK(m.doc.project().findSetup(id)->stockAxes == first.stockAxes);
+    }
+    SECTION("of the setup named as the source, not the last one") {
+        const Setup second = add(Json::object());
+        ::ocam::test::edit(m.doc).modify("part axes", [&](Project& p) {
+            setStockOrientation(*p.findSetup(second.id), WcsOrientation{});
+        });
+        CHECK(partAxes(add(Json::object())));
+        const Setup fourth =
+            add(Json{{"stock", {{"shape", "from_setup"}, {"source_setup", m.setup.toString()}}}});
+        CHECK(fourth.stockAxes == first.stockAxes);
+    }
+    SECTION("part axes stay part axes") {
+        ::ocam::test::edit(m.doc).modify("part axes", [&](Project& p) {
+            setStockOrientation(*p.findSetup(m.setup), WcsOrientation{});
+        });
+        CHECK(partAxes(add(Json::object())));
+    }
+    SECTION("for another part, the directions without the picks") {
+        CancelToken cancel;
+        NullProgress progress;
+        const Uuid other = ::ocam::test::edit(m.doc).importModel(kFixtures / "block_pocket.step",
+                                                                 cancel, progress);
+        const Setup second = add(Json{{"model", other.toString()}});
+        REQUIRE(second.stockAxes);
+        CHECK(second.stockAxes->x == first.stockAxes->x);
+        CHECK(second.stockAxes->z == first.stockAxes->z);
+        CHECK_FALSE(second.stockAxes->from);
+        CHECK(m.doc.project().validate().empty());
+    }
+    SECTION("with stock or axes of its own, or on a lathe: as before") {
+        CHECK(partAxes(add(Json{{"stock", {{"shape", "box"}, {"size", "part"}}}})));
+        const Setup own = add(Json{
+            {"fields",
+             {{"stock_axes", {{"x", Json::array({0, 1, 0})}, {"z", Json::array({0, 0, 1})}}}}}});
+        CHECK(own.stockAxes->x == Vec3::UnitY());
+        CHECK_FALSE(own.stockAxes->from->first);
+        const Setup onLathe = add(Json{{"machine", "generic-lathe-turret"}});
+        CHECK_FALSE(onLathe.stockAxes);
+        CHECK(onLathe.wcs.xAxis == Vec3::UnitX());
+        CHECK(onLathe.wcs.zAxis == Vec3::UnitZ());
+        // A setup after one on a lathe goes on there, without stock axes.
+        const Setup after = add(Json::object());
+        CHECK(after.machine == onLathe.machine);
+        CHECK_FALSE(after.stockAxes);
+        CHECK(after.wcs.xAxis == Vec3::UnitX());
+        CHECK(after.wcs.zAxis == Vec3::UnitZ());
+        CHECK(after.originFrom->from == OriginFrom::PartBox);
+    }
+    SECTION("switching a setup to stock from an earlier one leaves its axes") {
+        const Setup second = add(Json{{"stock", {{"shape", "box"}, {"size", "part"}}}});
+        (void)cmd::run(
+            m.doc, "setup.set",
+            Json{{"setup", second.id.toString()},
+                 {"stock", {{"shape", "from_setup"}, {"source_setup", m.setup.toString()}}}});
+        CHECK(partAxes(*m.doc.project().findSetup(second.id)));
+    }
 }
