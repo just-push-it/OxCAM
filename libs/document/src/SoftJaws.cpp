@@ -180,6 +180,19 @@ SoftJawsSpec softJawsWanted(const Document& doc, const Setup& setup) {
 
     const WorkholdingPose open = poseInJaws(*w, *h, sw.travel, spec.gap);
     if (open.outOfReach) {
+        const auto [low, high] = std::minmax(open.outOfReach->from, open.outOfReach->to);
+        for (const WorkholdingMember& m : w->members) {
+            const auto t = sw.travel.find(m.name);
+            // The jaws reach: another member is set past its range.
+            if (spec.gap > low - 1e-6 && spec.gap < high + 1e-6 && t != sw.travel.end() &&
+                (t->second < m.minTravel - 1e-6 || t->second > m.maxTravel + 1e-6)) {
+                throw userError(
+                    fmt::format("'{}' of '{}' is set to travel {}, outside its range of {} to {}",
+                                m.name, w->name, lengthText(t->second, p.displayUnit),
+                                lengthText(m.minTravel, p.displayUnit),
+                                lengthText(m.maxTravel, p.displayUnit)));
+            }
+        }
         throw userError(reachMessage(*open.outOfReach, p.displayUnit));
     }
     if (spec.gap > 2.0 * spec.clearance) {

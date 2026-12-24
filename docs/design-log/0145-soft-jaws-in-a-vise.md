@@ -42,7 +42,8 @@ their setup, stock and zero made by hand (#558).
   undo step, with picks followed as for a dovetail blank (DL-0113).
 - **Settings are used or refused** (ADR-0013). Nothing is trimmed to fit: a part wider than the jaws, a
   pocket through a blank's back or bottom, a blank cut in pieces, a jaw with nothing upright to hold and a gap
-  of no more than twice the clearance are refused with a message.
+  of no more than twice the clearance are refused with a message. Back and bottom are checked at each
+  place of the pocket, as a blank may be hollow behind or below.
 
 ## Sources
 
@@ -67,7 +68,7 @@ their setup, stock and zero made by hand (#558).
 - Walls are upright. A leaning side is held at its widest.
 - The part's bottom edges are not relieved for a cutter's corner radius.
 - The gap is always in the middle of the part, and floors are always the part's own.
-- Stock left on the part, bolt holes in the jaws and walls too thin to hold are not checked.
+- Stock left on the part, bolt holes right through the jaws and walls too thin to hold are not checked.
 - One part in each pair of jaws. No operations are made.
 - The 2D pocket treats a floor's edge at the gap as a wall and leaves a wedge at each end of it, inside
   the part's outline. The manual says how to cut them with a 2D contour.

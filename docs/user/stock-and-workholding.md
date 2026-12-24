@@ -362,7 +362,8 @@ its own, with new blanks and a new setup, and leaves the other's alone.
 
 The jaws are not generated, and OxCAM says why, when:
 
-- the part is wider than a jaw, or the pocket goes through a jaw's back or bottom
+- the part is wider than a jaw, or the pocket goes through a jaw's back or bottom. A hollow or a blind
+  hole in the back or underside counts: the pocket may not break into it
 - the pocket cuts a jaw in pieces, or a jaw has no upright side of the part to hold
 - the gap is not more than twice the clearance
 
@@ -370,7 +371,7 @@ What it does not do:
 
 - Jaws are cut to the finished part. Stock that is still on it where the jaws grip is not checked
 - Sides of the part that lean are held by an upright wall at their widest
-- It does not look for the jaws' bolt holes, or for walls too thin to hold
+- It does not look for bolt holes that go right through the jaws, or for walls too thin to hold
 - A round underside whose lowest line is over the gap does not rest on the floors until it has sunk a
   little: a 20 mm bar over a 3 mm gap, 0.11 mm. Use a smaller gap, or measure
 - One part in each pair of jaws

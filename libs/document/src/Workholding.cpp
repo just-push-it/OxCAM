@@ -2865,6 +2865,21 @@ WorkholdingPose poseInJaws(const WorkholdingTemplate& w, const StockHolding& h,
         }
     }
     out.travel = travelsForOpening(w, h, out.opening, own);
+    // The vise's other members: at the end of their travel, as in poseUpright.
+    for (const WorkholdingMember& m : w.members) {
+        double& t = out.travel[m.name];
+        if (t < m.minTravel - kTol || t > m.maxTravel + kTol) {
+            t = std::clamp(t, m.minTravel, m.maxTravel);
+            if (!out.outOfReach) {
+                const auto range = openingRange(w, h, own);
+                out.outOfReach = WorkholdingReach{WorkholdingReach::Kind::Open,
+                                                  opening,
+                                                  range ? range->first : 0.0,
+                                                  range ? range->second : 0.0,
+                                                  {}};
+            }
+        }
+    }
     const Vec3 up = upOf(w);
     const Vec3 aT = holdingAxis(w, h, out.travel);
     const Vec3 bT = up.cross(aT);

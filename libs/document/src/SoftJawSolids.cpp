@@ -89,6 +89,25 @@ void forTrianglesBelow(const geom3d::Mesh& mesh, double top, bool facingDown,
     }
 }
 
+/// Adds the piece of a triangle as it is seen from above.
+void addFlat(Regions& out, const std::vector<Vec3>& piece) {
+    std::vector<Vec2> flat;
+    for (const Vec3& p : piece) {
+        flat.emplace_back(p.x(), p.y());
+    }
+    if (flat.size() < 3) {
+        return;
+    }
+    Polyline loop = Polyline::fromPoints(flat, true);
+    if (std::abs(loop.signedArea()) < 1e-9) {
+        return;
+    }
+    if (!loop.isCounterClockwise()) {
+        loop.reverse();
+    }
+    out.push_back({std::move(loop), {}});
+}
+
 /// The outlines of one part, seen from above, of what is below a height.
 class Shadow {
 public:
@@ -137,23 +156,8 @@ public:
         // What leans or bulges out between them: the triangles that look down, without a flat level
         // with `top` (it lies on the jaw).
         Regions down;
-        forTrianglesBelow(mesh_, top - kBeside, true, [&](const std::vector<Vec3>& piece) {
-            std::vector<Vec2> flat;
-            for (const Vec3& p : piece) {
-                flat.emplace_back(p.x(), p.y());
-            }
-            if (flat.size() < 3) {
-                return;
-            }
-            Polyline loop = Polyline::fromPoints(flat, true);
-            if (std::abs(loop.signedArea()) < 1e-9) {
-                return;
-            }
-            if (!loop.isCounterClockwise()) {
-                loop.reverse();
-            }
-            down.push_back({std::move(loop), {}});
-        });
+        forTrianglesBelow(mesh_, top - kBeside, true,
+                          [&](const std::vector<Vec3>& piece) { addFlat(down, piece); });
         cancel_.throwIfCancelled();
         add(filled(geom2d::unite(down, {}, kClip)));
         return out;
@@ -174,11 +178,17 @@ Regions sweptToGap(const Regions& r, double to, double side) {
     for (const Region& region : r) {
         const std::vector<Vec2> p = region.outer.discretize(kChord);
         for (std::size_t i = 0; i < p.size(); ++i) {
-            const Vec2& a = p[i];
-            const Vec2& b = p[(i + 1) % p.size()];
-            if (std::abs(a.y() - b.y()) < 1e-9 || side * (a.x() - to) <= 0.0 ||
-                side * (b.x() - to) <= 0.0) {
+            Vec2 a = p[i];
+            Vec2 b = p[(i + 1) % p.size()];
+            const bool aBehind = side * (a.x() - to) <= 0.0;
+            const bool bBehind = side * (b.x() - to) <= 0.0;
+            if (std::abs(a.y() - b.y()) < 1e-9 || (aBehind && bBehind)) {
                 continue;
+            }
+            // Of an edge that crosses `to`, the length on the jaw's side.
+            if (aBehind != bBehind) {
+                (aBehind ? a : b) =
+                    Vec2(to, a.y() + (b.y() - a.y()) * (to - a.x()) / (b.x() - a.x()));
             }
             Polyline q = Polyline::fromPoints({a, b, {to, b.y()}, {to, a.y()}}, true);
             if (!q.isCounterClockwise()) {
@@ -251,6 +261,78 @@ struct Pocket {
     double floor = 0.0;
     Regions area;
 };
+
+/// Whether there is more in `r` than slivers.
+bool isArea(const Regions& r) {
+    return !geom2d::offset(r, -kSame, kClip).empty();
+}
+
+/// Whether a pocket takes all there is of the blank above some place on its underside: seen from
+/// above, an underside higher than the floor with nothing of the blank below the floor.
+bool opensBottom(const geom3d::Mesh& blank, const Pocket& pocket) {
+    const double floor = pocket.floor - 1e-6;
+    Regions higher;
+    forTrianglesBelow(blank, kFar, true, [&](const std::vector<Vec3>& piece) {
+        std::vector<Vec3> above; // of the triangle, what is above the floor
+        for (std::size_t i = 0; i < piece.size(); ++i) {
+            const Vec3& a = piece[i];
+            const Vec3& b = piece[(i + 1) % piece.size()];
+            if (a.z() >= floor) {
+                above.push_back(a);
+            }
+            if ((a.z() >= floor) != (b.z() >= floor)) {
+                above.push_back(a + (b - a) * ((floor - a.z()) / (b.z() - a.z())));
+            }
+        }
+        addFlat(higher, above);
+    });
+    const Regions taken = geom2d::intersect(geom2d::unite(higher, {}, kClip), pocket.area, kClip);
+    if (!isArea(taken)) {
+        return false;
+    }
+    Regions lower;
+    forTrianglesBelow(blank, floor, true,
+                      [&](const std::vector<Vec3>& piece) { addFlat(lower, piece); });
+    return isArea(geom2d::subtract(taken, geom2d::unite(lower, {}, kClip), kClip));
+}
+
+/// Whether a pocket takes all there is of the blank in front of some place on its back, at any
+/// height of the pocket.
+bool opensBack(const cad::Model& blank, const Pocket& pocket, double to, double side,
+               const CancelToken& cancel) {
+    std::vector<double> ends{pocket.floor, blank.info().bounds.max.z()};
+    const int edges = cad::subShapeCount(blank, cad::SubShapeType::Edge);
+    for (int e = 1; e <= edges; ++e) {
+        const auto [lo, hi] = cad::subShapeExtent(blank, cad::SubShapeType::Edge, e, Vec3::UnitZ());
+        for (const double z : {lo, hi}) {
+            if (z > ends[0] && z < ends[1]) {
+                ends.push_back(z);
+            }
+        }
+    }
+    std::sort(ends.begin(), ends.end());
+    for (std::size_t i = 0; i + 1 < ends.size(); ++i) {
+        const double lo = ends[i];
+        const double hi = ends[i + 1];
+        if (hi - lo < 1e-2) {
+            continue;
+        }
+        // Between two heights of its edges the blank changes evenly, or is widest half way.
+        for (const double z : {lo + kBeside, 0.5 * (lo + hi), hi - kBeside}) {
+            cancel.throwIfCancelled();
+            const Regions section = cad::sectionAtZ(blank, z, kChord);
+            const Regions taken = geom2d::intersect(section, pocket.area, kClip);
+            if (!isArea(taken)) {
+                continue;
+            }
+            const Regions left = geom2d::subtract(section, pocket.area, kClip);
+            if (isArea(geom2d::subtract(taken, sweptToGap(left, to, side), kClip))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 /// Whether an upright side of the part (as it stands against the jaw) lies on a wall of the
 /// jaw's pockets that faces the other jaw, between that pocket's floor and the jaw tops.
@@ -453,6 +535,20 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
         }
         if (out[j].info().solids != in.blanks[j].info().solids) {
             throw userError(fmt::format("the pocket cuts '{}' in pieces", in.names[j]));
+        }
+        // The blank may be hollow below or behind.
+        const geom3d::Mesh mesh = cad::tessellate(in.blanks[j], {0.002, 0.1});
+        for (const Pocket& p : pockets) {
+            if (opensBottom(mesh, p)) {
+                throw userError(fmt::format(
+                    "the pocket goes through the bottom of '{}', which is hollow below it",
+                    in.names[j]));
+            }
+            if (opensBack(in.blanks[j], p, past, side, cancel)) {
+                throw userError(fmt::format(
+                    "the pocket goes through the back of '{}', which is hollow behind it",
+                    in.names[j]));
+            }
         }
         // The jaw is in by the clearance when it holds the part.
         Transform3 against = Transform3::Identity();

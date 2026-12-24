@@ -922,6 +922,16 @@ void forEachShapeRef(Project& project, const std::function<void(ShapeRef&)>& vis
             optional(op.limits.front.shape);
             optional(op.limits.back.shape);
         }
+        for (OperationFolder& f : s.folders) {
+            if (!f.pattern) {
+                continue;
+            }
+            optional(f.pattern->first.shape);
+            if (f.pattern->second) {
+                optional(f.pattern->second->shape);
+            }
+            optional(f.pattern->axisShape);
+        }
     }
     for (Characteristic& c : project.inspection.characteristics) {
         for (ShapeRef& r : c.features) {

@@ -169,13 +169,15 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     settle();
     dialog = main.setUpWorkholding(cuts);
     settle();
-    if (dialog) {
-        check(!field("setupSoftJawGap") && !field("setupGripDepth"),
-              "the setup that cuts them has no fields for the vise");
-        save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "jaws.png");
-        dialog->reject();
-        settle();
+    if (!dialog) {
+        check(false, "the workholding window opens for the setup that cuts them");
+        return 17;
     }
+    check(!field("setupSoftJawGap") && !field("setupGripDepth"),
+          "the setup that cuts them has no fields for the vise");
+    save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "jaws.png");
+    dialog->reject();
+    settle();
     // The jaws' pocket as a user would mill it, for the saved project.
     ::ocam::test::edit(*document).modify("Pocket", [&](doc::Project& p) {
         using T = cad::SubShapeType;

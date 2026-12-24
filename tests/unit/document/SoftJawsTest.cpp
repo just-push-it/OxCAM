@@ -112,6 +112,11 @@ cad::Model leaningBlock(double g, double degrees) {
     return cad::prismSolid(ends, {0, 56, 0});
 }
 
+/// A three-cornered plate: two of its sides run at a slant from one jaw into the other.
+cad::Model slantedPlate(double g) {
+    return polygon({{-20, -30}, {20, 30}, {-20, 0}}, -g, 14);
+}
+
 /// A 20 mm round bar lying along the jaws.
 cad::Model lyingBar(double g) {
     return cad::cylinderSolid({0, -30, 10 - g}, Vec3::UnitY(), 10, 60);
@@ -166,6 +171,8 @@ TEST_CASE("soft jaws fit the part, let it out and pull straight back", "[documen
         {"T", tee(6), 6, 0, 0},
         {"grooved", groovedBlock(7), 7, 0, 0},
         {"bar held past its middle", lyingBar(13), 13, 0, 0},
+        {"slanted across the gap", slantedPlate(6), 6, 0, 0},
+        {"slanted, relieved", slantedPlate(6), 6, 0, 6},
     };
     constexpr double kGap = 3.0;
     for (const Case& c : cases) {
@@ -253,6 +260,21 @@ TEST_CASE("soft jaws that cannot hold the part are refused", "[document][softjaw
     split.blanks[1] = cad::subtracted(split.blanks[1], cad::boxSolid({0, -40, -40}, {60, 80, 36}));
     split.blanks[1] = cad::subtracted(split.blanks[1], cad::boxSolid({19, -40, -40}, {60, 80, 60}));
     CHECK_THAT(refusal(split, 3), ContainsSubstring("cuts 'Moving jaw' in pieces"));
+    // Hollow below or behind, though the jaw is deep and thick enough at its edges.
+    const auto without = [&](const cad::Model& hollow) {
+        SoftJawBlanks in = between(block, 3);
+        in.blanks[1] = cad::subtracted(in.blanks[1], hollow);
+        return refusal(in, 3);
+    };
+    CHECK_THAT(without(cad::boxSolid({5, -10, -40}, {10, 20, 36})),
+               ContainsSubstring("through the bottom of 'Moving jaw'"));
+    CHECK_THAT(without(cad::boxSolid({15, -10, -20}, {40, 20, 17})),
+               ContainsSubstring("through the back of 'Moving jaw'"));
+    // Hollows the pocket does not reach, and holes right through, as for bolts.
+    CHECK(without(cad::boxSolid({5, -10, -40}, {10, 20, 33})).empty());
+    CHECK(without(cad::boxSolid({22, -10, -20}, {40, 20, 17})).empty());
+    CHECK(without(cad::cylinderSolid({12, 15, -40}, Vec3::UnitZ(), 4, 60)).empty());
+    CHECK(without(cad::cylinderSolid({0, 15, -6}, Vec3::UnitX(), 4, 60)).empty());
 }
 
 TEST_CASE("a flat level with the jaw tops is not in the soft jaws", "[document][softjaws]") {
@@ -693,6 +715,54 @@ TEST_CASE("changes around generated soft jaws are taken or refused", "[document]
     const SoftJawsReport made = h.generate();
     CancelToken cancel;
     NullProgress progress;
+    SECTION("another member of the vise past its travel") {
+        ::ocam::test::edit(h.doc).modify("stop", [&](Project& p) {
+            WorkholdingMember stop;
+            stop.name = "Work stop";
+            stop.direction = Vec3::UnitX();
+            stop.maxTravel = 10.0;
+            p.workholdings.front().members.push_back(stop);
+            p.findSetup(h.setup)->workholding->travel["Work stop"] = 25.0;
+        });
+        CHECK_THROWS_WITH(h.generate(), ContainsSubstring("'Work stop'"));
+        h.change([](Setup& s) { s.workholding->travel["Work stop"] = 5.0; });
+        CHECK_NOTHROW(h.generate());
+    }
+    SECTION("a pattern's picks on the jaws are followed") {
+        const auto onFloor = [&] { // an edge at the bottom of the pocket
+            const cad::Model& m = *h.doc.model(made.model);
+            for (int e = 1; e <= cad::subShapeCount(m, cad::SubShapeType::Edge); ++e) {
+                const auto [low, high] =
+                    cad::subShapeExtent(m, cad::SubShapeType::Edge, e, Vec3::UnitZ());
+                if (std::abs(low + 6.0) < 1e-6 && std::abs(high + 6.0) < 1e-6) {
+                    return ShapeRef{made.model, cad::SubShapeType::Edge, e,
+                                    cad::signatureOf(m, cad::SubShapeType::Edge, e)};
+                }
+            }
+            return ShapeRef{};
+        }();
+        REQUIRE(onFloor.index > 0);
+        ::ocam::test::edit(h.doc).modify("pattern", [&](Project& p) {
+            OperationFolder f;
+            f.name = "Pattern";
+            f.pattern = OperationPattern{};
+            f.pattern->first.axis = PatternAxis::Picked;
+            f.pattern->first.shape = onFloor;
+            f.pattern->second = f.pattern->first;
+            f.pattern->axisShape = onFloor;
+            p.findSetup(made.setup)->folders.push_back(f);
+        });
+        h.change([](Setup& s) { s.workholding->gripDepth = 8.0; });
+        const SoftJawsReport again = h.generate();
+        const cad::Model& now = *h.doc.model(again.model);
+        const OperationPattern& pattern =
+            *h.doc.project().findSetup(again.setup)->folders.front().pattern;
+        for (const auto& ref : {pattern.first.shape, pattern.second->shape, pattern.axisShape}) {
+            const auto [low, high] = cad::subShapeExtent(now, ref->type, ref->index, Vec3::UnitZ());
+            CHECK(std::abs(low + 8.0) < 1e-6);
+            CHECK(ref->signature == cad::signatureOf(now, ref->type, ref->index));
+        }
+    }
     SECTION("another vise with soft jaws") {
         WorkholdingPackage other = ::ocam::test::softJawVise();
         other.workholding.name = "Another vise";
