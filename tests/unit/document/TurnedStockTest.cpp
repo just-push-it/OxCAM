@@ -16,6 +16,7 @@
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/ModelPlacement.hpp>
 #include <ocam/document/ProjectIo.hpp>
+#include <ocam/document/Simulate.hpp>
 #include <ocam/document/Wcs.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Json.hpp>
@@ -418,6 +419,101 @@ TEST_CASE("a project from before 0.6 keeps its stock until what it is made from 
         REQUIRE(doc.project().setups.size() == 2);
         CHECK(doc.project().setups[1].workedOut == opened.setups.front().workedOut);
         CHECK(doc.project().setups[1].wcs.origin == origin);
+    }
+}
+
+TEST_CASE(
+    "a stock setting changed and set back does not bring back what was cut from the old stock",
+    "[document][stock][turned][io]") {
+    const std::filesystem::path file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v9/turned_stock.ocam";
+    Document doc = Document::open(file);
+    const Uuid id = doc.project().setups.front().id;
+    const auto setBack = [&](const std::function<void(Setup&)>& change) {
+        const Setup was = *doc.project().findSetup(id);
+        ::ocam::test::edit(doc).modify("change", [&](Project& p) { change(*p.findSetup(id)); });
+        ::ocam::test::edit(doc).modify("back",
+                                       [&](Project& p) { p.findSetup(id)->stock = was.stock; });
+        CHECK(doc.project().findSetup(id)->stock == was.stock);
+    };
+
+    SECTION("in the setup, and in one that takes its stock from it") {
+        const Uuid next = ::ocam::test::edit(doc).addSetup(doc.project().setups.front().modelId);
+        ::ocam::test::edit(doc).modify("operation", [&](Project& p) {
+            Setup& s = *p.findSetup(next);
+            s.operations = {p.findSetup(id)->operations.front()};
+            s.operations.front().id = Uuid::generate();
+            s.originFrom.reset(); // its origin does not follow the stock: only the stock differs
+        });
+        REQUIRE(doc.project().findSetup(next)->stock.kind == StockKind::FromSetup);
+        const auto keys = [&] {
+            std::vector<std::string> out;
+            for (const Uuid& setup : {id, next}) {
+                const Setup& s = *doc.project().findSetup(setup);
+                out.push_back(toolpathInputKey(doc, s, s.operations.front()));
+                out.push_back(simulationInputKey(doc, s));
+            }
+            return out;
+        };
+        const std::vector<std::string> before = keys();
+        const Vec3 origin = doc.project().findSetup(next)->wcs.origin;
+        setBack([](Setup& s) { s.stock.offsetSide = 4.0; });
+        CHECK(doc.project().findSetup(next)->wcs.origin == origin);
+        const std::vector<std::string> after = keys();
+        for (std::size_t i = 0; i < before.size(); ++i) {
+            CAPTURE(i);
+            CHECK(after[i] != before[i]);
+        }
+    }
+    SECTION("a stock model turned with the part is cut from its own shape, the same both times") {
+        const Mat3 turned = Eigen::AngleAxisd(0.4, Vec3::UnitZ()).toRotationMatrix();
+        CancelToken cancel;
+        NullProgress progress;
+        const Uuid cap =
+            ::ocam::test::edit(doc).importModel(kFixtures / "bumpy_cap.step", cancel, progress);
+        ::ocam::test::edit(doc).modify("turn", [&](Project& p) {
+            for (ModelEntry& m : p.models) {
+                m.placement.xAxis = turned.col(0);
+                m.placement.zAxis = turned.col(2);
+                if (m.id == cap) {
+                    m.placement.origin.z() = angled_plate::kThickness; // over the part
+                }
+            }
+            Setup& s = *p.findSetup(id);
+            s.stock = Stock{};
+            s.stock.kind = StockKind::Model;
+            s.stock.model = cap;
+            s.stockAxes = StockAxes{turned.col(0), turned.col(2), std::nullopt};
+            s.orientation.reset();
+            s.wcs.xAxis = turned.col(0);
+            s.wcs.zAxis = turned.col(2);
+        });
+        // As version 9 wrote it: without the stock.
+        const std::filesystem::path copy =
+            std::filesystem::temp_directory_path() / (Uuid::generate().toString() + ".ocam");
+        doc.save(copy);
+        ArchiveContents archive = readArchive(readFileBytes(copy), "copy");
+        Json j = parseJson(archive.projectJson, "copy");
+        j["version"] = 9;
+        j.at("setups").at(0).erase("worked_out_stock");
+        archive.projectJson = dumpJson(j);
+        writeFileAtomic(copy, writeArchive(archive));
+        doc = Document::open(copy);
+        std::filesystem::remove(copy);
+
+        const auto cut = [&] {
+            const Setup& s = *doc.project().findSetup(id);
+            return generateToolpath(doc, s, s.operations.front(), cancel, progress);
+        };
+        const geom3d::Aabb3 oldBox = doc.stockShape(id)->box;
+        const Vec3 origin = doc.project().findSetup(id)->wcs.origin;
+        const toolpath::Toolpath before = cut();
+        const std::string key = simulationInputKey(doc, *doc.project().findSetup(id));
+        setBack([](Setup& s) { s.stock = sized(StockKind::Box, StockSize::Part); });
+        CHECK_FALSE(doc.stockShape(id)->box == oldBox); // what is shown is measured again
+        CHECK(near(doc.project().findSetup(id)->wcs.origin, origin));
+        CHECK(cut() == before);
+        CHECK(simulationInputKey(doc, *doc.project().findSetup(id)) == key);
     }
 }
 
