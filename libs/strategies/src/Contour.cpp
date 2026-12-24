@@ -410,17 +410,36 @@ struct LeadsLost {
     bool lead = false;
     bool vertical = false;
     bool offOnRetract = false; ///< The compensation stays on along the lead-out line.
+    bool smallerLead = false;  ///< Cut, on a smaller arc than the one set.
+    bool smallerVertical = false;
 };
+
+/// Whether a lead is cut on a smaller arc than the one wanted.
+bool madeSmaller(double radius, double wanted) {
+    return radius > 1e-6 && radius < wanted - 1e-9;
+}
+
+/// Says so, once for each kind, when leads are cut smaller than set.
+void warnSmallerLeads(toolpath::Toolpath& tp, const ContourParams& p, bool lead, bool vertical) {
+    const auto once = [&](bool smaller, const char* text) {
+        if (smaller && p.warnSmallerLeads &&
+            std::find(tp.warnings.begin(), tp.warnings.end(), text) == tp.warnings.end()) {
+            tp.warnings.emplace_back(text);
+        }
+    };
+    once(lead, "lead-in/out made smaller where it would gouge the part");
+    once(vertical, "vertical lead-in/out made smaller where it would gouge the part");
+}
 
 /// Cuts an open run `path` of a pass at `z` as every open pass is cut: by rapid down over its
 /// lead-in to `approach(vertical)` (given the lead-in's vertical arc), in by the lead-in, along
 /// the run at the cut feed, out by the lead-out and up to `retract`. Each lead is as large as fits
 /// (halving) where `clear` holds; `air` is the air side across a direction of travel. A lead is
-/// reported lost only where `gouge` (when set, else `clear`) refuses it. `centreClear`, when set,
-/// is where the tool's centre may be before G41/G42 comes on and after it goes off: the vertical
-/// arcs keep to it, and the compensation goes off along the lead-out line only where the tool keeps
-/// to it on the way (else on the retract, without a vertical arc). A lead line without an arc,
-/// and with G41/G42 a vertical arc, is checked every `lineStep`.
+/// reported lost, or smaller, only where `gouge` (when set, else `clear`) refuses it.
+/// `centreClear`, when set, is where the tool's centre may be before G41/G42 comes on and after it
+/// goes off: the vertical arcs keep to it, and the compensation goes off along the lead-out line
+/// only where the tool keeps to it on the way (else on the retract, without a vertical arc). A lead
+/// line without an arc, and with G41/G42 a vertical arc, is checked every `lineStep`.
 LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const RunLeads& want,
                  const std::function<Vec2(const Vec2&)>& air, const detail::LeadClear& clear,
                  const detail::LeadClear& gouge, const detail::LeadClear& centreClear,
@@ -452,6 +471,8 @@ LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const
     LeadsLost lost;
     lost.lead = alone ? !line && (!gouge || !lineFits(gouge))
                       : rl <= 0.0 && want.radius > 1e-6 && (!gouge || fitArc(gouge) <= 0.0);
+    lost.smallerLead =
+        madeSmaller(rl, want.radius) && (!gouge || fitArc(gouge) < want.radius - 1e-9);
     LeadShape in{rl, line ? want.line : 0.0, 0.0};
     LeadShape out = in;
     // Straight on, the vertical arcs run along the path's own line: each point is tested a
@@ -487,6 +508,10 @@ LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const
         (!arcs && lost.lead && std::max(want.verticalIn, want.verticalOut) > 1e-6) ||
         (wantedIn > 1e-6 && in.vertical <= 0.0 && (!gouge || fitVertical(gouge, true) <= 0.0)) ||
         (wantedOut > 1e-6 && out.vertical <= 0.0 && (!gouge || fitVertical(gouge, false) <= 0.0));
+    lost.smallerVertical = (madeSmaller(in.vertical, wantedIn) &&
+                            (!gouge || fitVertical(gouge, true) < wantedIn - 1e-9)) ||
+                           (madeSmaller(out.vertical, wantedOut) &&
+                            (!gouge || fitVertical(gouge, false) < wantedOut - 1e-9));
     enterByLead(b, atIn, in, retract, approach(in.vertical), feeds, tol);
     b.follow(path, z, toolpath::FeedClass::Cut, feeds.cut);
     leaveByLead(b, atOut, out, feeds.lead, tol);
@@ -805,6 +830,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                         tp.warnings.push_back(kKeepsCompensation);
                         warnedOffset = true;
                     }
+                    warnSmallerLeads(tp, p, lost.smallerLead, lost.smallerVertical);
                 }
                 continue;
             }
@@ -874,6 +900,9 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                 tp.warnings.push_back("vertical lead-in/out removed where it would gouge the part");
                 warnedVertical = true;
             }
+            warnSmallerLeads(tp, p, madeSmaller(rl, leadRadius),
+                             madeSmaller(in.vertical, wantedIn) ||
+                                 madeSmaller(out.vertical, wantedOut));
             // Never by rapid below the material: the stock's top on the first level, below it
             // what the level above cut, down to the top of its vertical lead-in.
             const double approachZ =
@@ -1029,6 +1058,7 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
                     tp.warnings.push_back(kKeepsCompensation);
                     warnedOffset = true;
                 }
+                warnSmallerLeads(tp, p, lost.smallerLead, lost.smallerVertical);
             }
         }
         ctx.progress.report(static_cast<double>(li + 1) / levels.size(), "Contour");

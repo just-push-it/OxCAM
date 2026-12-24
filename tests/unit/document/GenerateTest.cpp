@@ -1488,6 +1488,39 @@ TEST_CASE("contour outlines each on their own side", "[document][generate]") {
     CHECK(outsideBlock);
 }
 
+TEST_CASE("a contour of outlines at two heights warns once of smaller leads (DL-0142)",
+          "[document][generate]") {
+    using namespace fixtures::block_pocket;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
+    const cad::Model& model = *f.doc.model(f.modelId);
+    // The pocket's floor, and its rim: both inside, where a 60 mm lead has no room.
+    std::vector<ShapeRef> geometry{f.faceAtHeight(kHeight - kPocketDepth)};
+    for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Edge); ++i) {
+        const auto sig = cad::signatureOf(model, cad::SubShapeType::Edge, i);
+        const Vec3& c = sig.centroid;
+        if (std::abs(c.z() - kHeight) < 1e-6 && c.x() > kPocketX - 1e-6 &&
+            c.x() < kPocketX + kPocketLength + 1e-6 && c.y() > kPocketY - 1e-6 &&
+            c.y() < kPocketY + kPocketWidth + 1e-6) {
+            ShapeRef ref{f.modelId, cad::SubShapeType::Edge, i, sig};
+            ref.side = GeometrySide::Inside;
+            geometry.push_back(ref);
+        }
+    }
+    REQUIRE(geometry.size() > 4);
+    const auto warnings = [&](double radius) {
+        return f
+            .generate(f.addOperation("contour2d", geometry,
+                                     Json{{"lead_radius", radius},
+                                          {"vertical_lead_in", 0.0},
+                                          {"vertical_lead_out", 0.0}},
+                                     testing::stepDown(40.0)))
+            .warnings;
+    };
+    CHECK(warnings(3.0) == std::vector<std::string>{});
+    CHECK(warnings(60.0) ==
+          std::vector<std::string>{"lead-in/out made smaller where it would gouge the part"});
+}
+
 TEST_CASE("outlines open to the side away from the part", "[document][generate]") {
     using namespace fixtures::block_pocket;
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));

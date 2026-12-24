@@ -1563,7 +1563,9 @@ TEST_CASE("contour: a vertical lead that does not fit is shrunk, else removed wi
     SECTION("2 from the corner: halved until it fits") {
         p.start = Vec2(7.0, 5.0);
         const auto tp = contour(pocket, 0.0, -5.0, p, h.context());
-        CHECK(tp.warnings.empty());
+        CHECK(tp.warnings ==
+              std::vector<std::string>{
+                  "vertical lead-in/out made smaller where it would gouge the part"});
         const double in = rise(tp, FeedClass::LeadIn);
         CHECK(in > 0.0);
         CHECK(in <= 2.0 + 1e-9);
@@ -1865,7 +1867,8 @@ TEST_CASE("contour: vertical leads in control keep the tool itself off the walls
     p.verticalLeadIn = 12.0;
     p.verticalLeadOut = 9.0;
     const auto tp = contour(slot, 0.0, -14.0, p, h.context());
-    CHECK(tp.warnings.empty());
+    CHECK(tp.warnings == std::vector<std::string>{
+                             "vertical lead-in/out made smaller where it would gouge the part"});
     CHECK_THAT(leadHeight(tp, FeedClass::LeadIn), WithinAbs(6.0, 1e-9)); // halved
     CHECK_THAT(leadHeight(tp, FeedClass::LeadOut), WithinAbs(9.0, 1e-9));
 }
@@ -2057,6 +2060,61 @@ TEST_CASE("contour: a large vertical lead does not pass over a thin pin (DL-0142
             CHECK(nearest > 3.2 - 0.05);
         }
     }
+}
+
+TEST_CASE("contour: a lead made smaller where it would gouge the part warns, once (DL-0142)",
+          "[strategies][contour][compensation][leads]") {
+    // Whole loops, and loops cut in stretches around a keep-out, in a pocket 60 wide: a lead that
+    // reaches past the far wall is halved. Three levels, so that each warning could come thrice.
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const geom2d::Regions pocket{rect(0, 0, 200, 60)};
+    const std::string lead = "lead-in/out made smaller where it would gouge the part";
+    const std::string vertical = "vertical lead-in/out made smaller where it would gouge the part";
+    using Warnings = std::vector<std::string>;
+    ContourParams p;
+    p.side = ContourSide::Inside;
+    p.start = Vec2(100.0, 0.0);
+    p.leadLength = 6.0;
+    p.stepDown = 4.0;
+    for (const auto mode : {CompensationMode::Computer, CompensationMode::Control,
+                            CompensationMode::Wear, CompensationMode::InverseWear}) {
+        p.compensation = mode;
+        for (const bool stretches : {false, true}) {
+            INFO(static_cast<int>(mode) << " " << stretches);
+            p.keepOut = {};
+            if (stretches) {
+                p.keepOut = {{[](double) {
+                    return geom2d::Regions{rect(150, -1, 154, 1)};
+                }}};
+            }
+            const auto warnings = [&](double radius, double rise) {
+                ContourParams q = p;
+                q.leadRadius = radius;
+                q.verticalLeadIn = rise;
+                q.verticalLeadOut = rise;
+                return contour(pocket, 0.0, -12.0, q, h.context()).warnings;
+            };
+            CHECK(warnings(4.0, 3.0).empty());
+            CHECK(warnings(4.0, 60.0) == Warnings{vertical});
+            CHECK(warnings(60.0, 3.0) == Warnings{lead});
+            CHECK(warnings(60.0, 60.0) == Warnings{lead, vertical});
+        }
+    }
+    // A chamfer's leads are made smaller too, and it says nothing.
+    p = {};
+    p.side = ContourSide::Inside;
+    p.start = Vec2(100.0, 0.0);
+    p.leadRadius = 60.0;
+    p.warnSmallerLeads = false;
+    CHECK(contour(pocket, 0.0, -4.0, p, h.context()).warnings.empty());
+    // An open contour's, whose large lead-in would cross its own other leg.
+    const OpenContour u{
+        geom2d::Polyline::fromPoints({{20, 0}, {40, 0}, {40, 30}, {-40, 30}}, false), true, false};
+    p = {};
+    p.leadRadius = 4.0;
+    CHECK(openContour(u, 0.0, -4.0, p, h.context()).warnings.empty());
+    p.leadRadius = 28.0;
+    CHECK(openContour(u, 0.0, -4.0, p, h.context()).warnings == Warnings{lead});
 }
 
 TEST_CASE("contour: In control's Lead radius is the one that is used (DL-0142)",

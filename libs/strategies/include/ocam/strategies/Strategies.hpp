@@ -161,6 +161,8 @@ struct ContourParams {
     /// the stretches around it, each entered and left by its own leads, the links at the retract
     /// height (#232); its holding tabs are not kept there. Chamfers set it, 2D contours do not.
     std::vector<KeepOut> keepOut;
+    /// Warn of leads made smaller where the size set would gouge the part. Chamfers do not.
+    bool warnSmallerLeads = true;
 };
 
 /// Profiles the boundary of `shape` (outside: around it; inside: within it, including islands).

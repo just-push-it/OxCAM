@@ -30,6 +30,8 @@ The order, with a lead line:
   the lines and lead arcs are checked as before. With G41/G42 a vertical arc is checked every
   `sqrt(8 r tol)`, so that a large one cannot pass over a thin island. In computer still checks it at
   12 points, whatever its size (#545).
+- **A lead made smaller** than set, because it would gouge the part, is said so once per operation, with
+  every Compensation choice. Chamfers share the code and still do it silently.
 - **Without a lead line** (Lead line length 0, or a lead left out because it would gouge) there is no
   straight move between a vertical arc and the cut, so the vertical arcs are left out, with a
   warning, and G40 goes with the retract as it did.

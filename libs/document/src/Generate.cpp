@@ -3810,6 +3810,14 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                                hv.bottom.value_or(o.z), cp, ctx),
                        closed.empty() && k == 0);
         }
+        // Each warning once, however many outlines give it.
+        std::vector<std::string> warnings;
+        for (std::string& w : tp.warnings) {
+            if (std::find(warnings.begin(), warnings.end(), w) == warnings.end()) {
+                warnings.push_back(std::move(w));
+            }
+        }
+        tp.warnings = std::move(warnings);
     } else if (op.type.rfind("turn_", 0) == 0) {
         if (!tooling::isTurningTool(tool->type)) {
             throw userError("turning operations need a turning insert");
