@@ -4,6 +4,7 @@
 #include "StepRead.hpp"
 
 #include "ModelImpl.hpp"
+#include "StepStyles.hpp"
 
 #include <ocam/foundation/Error.hpp>
 
@@ -17,6 +18,8 @@
 #include <Interface_ReportEntity.hxx>
 #include <STEPControl_Reader.hxx>
 #include <Standard_Failure.hxx>
+#include <StepBasic_NamedUnit.hxx>
+#include <StepBasic_SiUnitAndSolidAngleUnit.hxx>
 #include <StepData_StepModel.hxx>
 #include <StepGeom_CartesianPoint.hxx>
 #include <StepGeom_Curve.hxx>
@@ -44,6 +47,7 @@
 #include <cstdint>
 #include <sstream>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -67,28 +71,30 @@ bool harmlessReadFailure(std::string_view why) {
     return false;
 }
 
-void refuseFailedRead(const occ::handle<Interface_ReportEntity>& report, const std::string& label,
-                      const std::string& sourceName) {
-    if (report.IsNull()) {
-        return;
-    }
-    const occ::handle<Interface_Check>& check = report->Check();
-    for (int k = 1; k <= check->NbFails(); ++k) {
-        const std::string why = check->CFail(k);
-        if (!harmlessReadFailure(why)) {
-            throw Error(ErrorCode::Parse,
-                        "damaged STEP data in " + sourceName + ": " + label + ": " + why);
+// The first failure of an entity that left something empty, or nothing if there is none.
+std::string readFailure(const occ::handle<Interface_ReportEntity>& report) {
+    // A unit's dimensional exponents, which nothing reads: Creo writes `*` for a degree's.
+    const auto unreadDimensions = [&](std::string_view why) {
+        return why.find("(dimensions)") != std::string_view::npos &&
+               report->Concerned()->IsKind(STANDARD_TYPE(StepBasic_NamedUnit));
+    };
+    if (!report.IsNull()) {
+        const occ::handle<Interface_Check>& check = report->Check();
+        for (int k = 1; k <= check->NbFails(); ++k) {
+            if (std::string why = check->CFail(k);
+                !harmlessReadFailure(why) && !unreadDimensions(why)) {
+                return why;
+            }
         }
     }
+    return {};
 }
 
 // Refuses STEP data in which an entity refers back to itself, directly or through others (a curve
 // whose 3D curve is itself): OpenCASCADE follows such a chain until the stack overflows.
 void refuseReferenceCycles(const occ::handle<StepData_StepModel>& model,
-                           const occ::handle<Interface_Protocol>& protocol,
-                           const std::string& sourceName, CancelToken& cancel) {
-    const Interface_Graph graph(model, protocol, false);
-    cancel.throwIfCancelled();
+                           const Interface_Graph& graph, const std::string& sourceName,
+                           CancelToken& cancel) {
     std::size_t steps = 0;
     const int count = model->NbEntities();
     enum : std::uint8_t { Unseen, OnPath, Done };
@@ -147,10 +153,13 @@ void refuseReferenceCycles(const occ::handle<StepData_StepModel>& model,
 // it cannot read (a syntax error, a reference to nothing or to the wrong kind of entity) and leaves
 // that link empty or of the wrong kind, then follows it without a check: from a shell to its
 // faces, their bounds and loops, the oriented edges, the edges, their vertices and their points.
+// An entity that only says how something looks never refuses the file: its links are repaired.
 void refuseDamagedModel(const occ::handle<StepData_StepModel>& model,
                         const occ::handle<Interface_Protocol>& protocol,
                         const std::string& sourceName, CancelToken& cancel) {
-    refuseReferenceCycles(model, protocol, sourceName, cancel);
+    const Interface_Graph graph(model, protocol, false);
+    cancel.throwIfCancelled();
+    refuseReferenceCycles(model, graph, sourceName, cancel);
     const auto label = [&](const occ::handle<Standard_Transient>& entity) {
         return "#" + std::to_string(model->IdentLabel(entity));
     };
@@ -187,13 +196,30 @@ void refuseDamagedModel(const occ::handle<StepData_StepModel>& model,
                                               label(vertex) + " has no x, y, z point");
         }
     };
+    std::unordered_set<const Standard_Transient*> unread;
     for (int i = 1; i <= model->NbEntities(); ++i) {
         if (i % kCancelEvery == 0) {
             cancel.throwIfCancelled();
         }
         const occ::handle<Standard_Transient>& entity = model->Value(i);
-        if (model->IsErrorEntity(i)) {
-            refuseFailedRead(model->ReportEntity(i), label(entity), sourceName);
+        const std::string failure = readFailure(model->ReportEntity(i));
+        if (onlyPresentation(entity)) {
+            // How something looks: the file loses a colour at most (#555).
+            if (!failure.empty()) {
+                unread.insert(entity.get());
+            }
+            continue;
+        }
+        if (const auto steradian = occ::down_cast<StepBasic_SiUnitAndSolidAngleUnit>(entity);
+            !failure.empty() && !steradian.IsNull()) {
+            // No shape has a solid angle in it, but every file names its unit; Spatial's
+            // translator writes the parts of this one in an order OpenCASCADE does not take.
+            steradian->Init(false, StepBasic_spExa, StepBasic_sunSteradian);
+            continue;
+        }
+        if (!failure.empty()) {
+            throw Error(ErrorCode::Parse, "damaged STEP data in " + sourceName + ": " +
+                                              label(entity) + ": " + failure);
         }
         if (const auto faces = occ::down_cast<StepShape_ConnectedFaceSet>(entity);
             !faces.IsNull()) {
@@ -248,6 +274,7 @@ void refuseDamagedModel(const occ::handle<StepData_StepModel>& model,
             }
         }
     }
+    repairStyles(model, graph, unread, cancel);
 }
 
 // Reads STEP data as STEPControl_Reader::ReadFile and ReadStream do, but checks the model before

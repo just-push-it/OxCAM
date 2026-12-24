@@ -92,6 +92,9 @@ function workholdingText(setup, sheet) {
       jaws && jaws.name && `${t(jaws.name)}${jaws.option ? ` (${t(jaws.option)})` : ""}`,
       jaws && jaws.grip === "inside" && "gripped inside",
       typeof w.grip_depth === "number" && `grip ${size(w.grip_depth)} ${units.length}`,
+      typeof w.parallel_height === "number" &&
+        `parallels ${size(w.parallel_height)} ${units.length} high, ` +
+          `${size(w.parallel_thickness)} ${units.length} thick`,
       w.from_setup && `kept from ${setupNamed(w.from_setup, sheet)}`,
     ], ", "));
   }

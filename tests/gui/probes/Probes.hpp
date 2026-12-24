@@ -472,6 +472,14 @@ public:
     std::string pickDatum(const std::string& partName, cad::SubShapeType type, int index);
     /// Moves a member in the preview.
     void jog(const std::string& member, double travel);
+    /// The library's list, one line per row: "Chuck" or "Chuck > Jaw set".
+    QStringList listRows() const;
+    /// The row highlighted in it, written the same way (empty: none).
+    QString selectedRow() const;
+    /// Clicks a row; false when there is none such.
+    bool clickRow(const QString& row);
+    /// Types a name in the editor.
+    void rename(const QString& name);
     /// The text of the issues shown.
     QString issuesText() const;
     /// Picks up on a part's face or edge as a click with Pick... would (a direction off the
@@ -496,6 +504,11 @@ public:
     /// "Read from the model: ..." under the datum rows, and "Stock is cut to ...".
     QString asReadText() const;
     QString resultText() const;
+    /// Whether the vise's own Grip depth field is shown, and whether Save can be pressed.
+    bool gripDepthShown() const;
+    bool canSave() const;
+    /// Leaves the changes unsaved, with nothing asked on closing.
+    void discard();
 
 private:
     WorkholdingLibraryDialog& d_;

@@ -20,7 +20,7 @@
 
 namespace ocam::document {
 
-inline constexpr int kProjectVersion = 9;
+inline constexpr int kProjectVersion = 12;
 const FormatSpec& projectFormat();
 const SchemaValidator& projectSchema();
 

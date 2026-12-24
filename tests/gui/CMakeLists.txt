@@ -35,6 +35,8 @@ ocam_add_executable(oxcam-gui-test
         InspectionPickCheck.hpp
         JawOffsetCheck.cpp
         JawOffsetCheck.hpp
+        ParallelsCheck.cpp
+        ParallelsCheck.hpp
         JawSets.cpp
         JawSets.hpp
         LatheBlockFieldsCheck.cpp
@@ -89,6 +91,8 @@ ocam_add_executable(oxcam-gui-test
         OperationDefaultsCheck.hpp
         MenuScreenshot.cpp
         MenuScreenshot.hpp
+        WorkholdingTreeCheck.cpp
+        WorkholdingTreeCheck.hpp
         WrappedPickCheck.cpp
         WrappedPickCheck.hpp
         probes/Probes.cpp
@@ -722,6 +726,15 @@ add_test(NAME gui.jaw_offset
             --jaw-offset-test ${PROJECT_BINARY_DIR}/jaw_offset.png)
 set_tests_properties(gui.jaw_offset PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "jaw offset test: all ok")
+# Parallels in a vise (#557): its sizes in the library, and a setup's choice of them.
+add_test(NAME gui.workholding_parallels
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-parallels
+            --workholding-folder ${PROJECT_BINARY_DIR}/parallels-library
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam
+            --workholding-file ${OCAM_FIXTURE_DIR}/vise.ocamhold
+            --parallels-test ${PROJECT_BINARY_DIR}/parallels)
+set_tests_properties(gui.workholding_parallels PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "parallels test: all ok")
 # The workholding dialog (DL-0078), its library a folder of the build's own (the test writes
 # the same file into it each run).
 add_test(NAME gui.workholding_setup
@@ -865,6 +878,13 @@ add_test(NAME gui.workholding_jaws
             -DSETTINGS=${PROJECT_BINARY_DIR}/test-settings
             -P ${CMAKE_CURRENT_SOURCE_DIR}/WorkholdingJawsTest.cmake)
 set_tests_properties(gui.workholding_jaws PROPERTIES LABELS gui TIMEOUT 300)
+# The library's list, jaw sets under the chucks they fit (#556).
+add_test(NAME gui.workholding_tree
+    COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:oxcam-gui-test>
+            -DFIXTURES=${OCAM_FIXTURE_DIR} -DOUT=${PROJECT_BINARY_DIR}/workholding-tree
+            -DSETTINGS=${PROJECT_BINARY_DIR}/test-settings-workholding-tree
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/WorkholdingTreeTest.cmake)
+set_tests_properties(gui.workholding_tree PROPERTIES LABELS gui TIMEOUT 300)
 set_tests_properties(gui.lathe_machine_turret_edit PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "station test: centre ok, station 2 ok, station 1 ok")
 set_tests_properties(gui.lathe_machine_rough gui.lathe_machine_collisions

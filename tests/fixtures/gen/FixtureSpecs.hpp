@@ -303,6 +303,21 @@ inline constexpr double kVolume =
     std::numbers::pi * kCapHeight * kCapHeight * (3 * kSphereRadius - kCapHeight) / 3;
 } // namespace dome
 
+/// angled_plate.step: a long plate with round ends and two holes, drawn at an angle to its origin
+/// and away from it, so its box along its own axes is mostly empty (#554).
+namespace angled_plate {
+inline constexpr double kLength = 90, kWidth = 26, kThickness = 12; // the length over the ends
+inline constexpr double kAngle = 32.0 * std::numbers::pi / 180.0;   // of its length from X
+inline constexpr double kCenterX = 70, kCenterY = 45;
+inline constexpr double kHoleSpacing = 60, kHoleDiameter = 9;
+} // namespace angled_plate
+
+/// bumpy_cap.step: a round bar's end with a freeform top of several bumps, whose highest point is
+/// inside the face, away from its edge.
+namespace bumpy_cap {
+inline constexpr double kRadius = 24, kBottom = -20;
+} // namespace bumpy_cap
+
 /// wedge_hole.step: a block whose top slopes down along +X, with a vertical through hole in the
 /// slope: edges that are not flat for 3D edge breaking (DL-0083).
 namespace wedge_hole {

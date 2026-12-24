@@ -81,6 +81,7 @@ std::map<std::string, cad::Model> importWorkholdingBodies(const WorkholdingPacka
 
 /// The chord deflection of the meshes modelRadius and modelReach measure [mm].
 constexpr double kMeshDeflection = 0.01;
+
 /// What of a setup its WCS origin is not measured from (keepWcsOrigins): its name, operations and
 /// folders, heights, work offset and post. Everything else of it is an input, so that a field
 /// added later is one unless it is put here.
@@ -134,6 +135,34 @@ bool sameOriginInputs(Setup& a, Setup& b) {
     asideA.swap(a);
     asideB.swap(b);
     return same;
+}
+
+/// Whether setup `a` of `was` and setup `b` of `now` have their stock worked out from the same: its
+/// settings and axes, the part and the stock model where they are placed, and whether it is on a
+/// lathe. (The workholding is not one: StockShape::prepared follows it.)
+bool sameStockInputs(const Project& was, const Setup& a, const Project& now, const Setup& b) {
+    if (!(a.stock == b.stock) || a.modelId != b.modelId || !(a.stockAxes == b.stockAxes)) {
+        return false;
+    }
+    if (!a.stockAxes && (a.wcs.xAxis != b.wcs.xAxis || a.wcs.zAxis != b.wcs.zAxis)) {
+        return false; // along the WCS
+    }
+    const auto onLathe = [](const Project& p, const Setup& s) {
+        const machine::Machine* m = findMachineFor(p, s);
+        return m && m->isLathe();
+    };
+    if (onLathe(was, a) != onLathe(now, b)) {
+        return false;
+    }
+    for (const std::optional<Uuid>& id : {a.modelId, a.stock.model}) {
+        const ModelEntry* x = id ? was.findModel(*id) : nullptr;
+        const ModelEntry* y = id ? now.findModel(*id) : nullptr;
+        if ((x == nullptr) != (y == nullptr) ||
+            (x && (x->sha256 != y->sha256 || !(x->placement == y->placement)))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// The vertices of models' meshes in their own frames, made once per file and thread-safe.
@@ -193,6 +222,9 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
     const bool beforeWallStops = json.is_object() && json.contains("version") &&
                                  json.at("version").is_number() &&
                                  json.at("version").get<double>() < 8.0;
+    const bool beforeStoredStock = json.is_object() && json.contains("version") &&
+                                   json.at("version").is_number() &&
+                                   json.at("version").get<double>() < 12.0;
     doc.project_ =
         projectFromJson(std::move(json), name + "/project.json", &doc.openNotes_, &earlierZRanges);
 
@@ -243,6 +275,13 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
     }
     // Files of earlier versions: the stock stays along the WCS axes it was saved with (DL-0103).
     keepStockAxes(doc.project_);
+    // Files of earlier versions: their stock as those measured it, which it keeps until an edit
+    // changes what it is worked out from (DL-0143). A file that leaves it out has it worked out.
+    for (Setup& s : doc.project_.setups) {
+        if (!s.workedOut) {
+            s.workedOut = doc.workedOut(s, beforeStoredStock);
+        }
+    }
     // Formula values as they are now (issue #191): the same as saved unless an input changed;
     // settled as an edit is, the saved values kept where they do not (DL-0126).
     {
@@ -442,6 +481,7 @@ bool Document::fileChangedOnDisk() const {
 void Document::modify(const std::string& label, const std::function<void(Project&)>& change) {
     Project next = project_;
     change(next);
+    settleParallels(next);
     keepLinkedWorkholdings(next, &project_);
     keepStockAxes(next, &project_);
     keepDefaultWcsOrigins(next, project_);
@@ -513,7 +553,78 @@ void Document::record(const std::string& label, Project before) {
     notify();
 }
 
+std::optional<WorkedOutStock> Document::workedOut(const Setup& setup, bool earlier) const {
+    WorkedOutStock out;
+    if (setup.stock.kind != StockKind::FromSetup) {
+        const auto measured = [&](const Uuid& id, const Mat3& axes) {
+            return earlier ? modelBoxBounds(id, axes) : modelBounds(id, axes);
+        };
+        out.shape = workOutStock(
+            project_, setup, measured,
+            [this](const Uuid& id, const Vec3& point, const Vec3& direction) {
+                return modelRadius(id, point, direction);
+            },
+            [this](const Uuid& id, const Vec3& point, const Vec3& direction) {
+                return modelReach(id, point, direction);
+            });
+    }
+    if (earlier && isMeasuredTurned(project_, setup)) {
+        for (const std::optional<Uuid>& id : {setup.modelId, setup.stock.model}) {
+            for (const Mat3& axes : {stockAxesOf(setup), Mat3(setup.wcs.toParent().linear())}) {
+                if (const auto box = id ? modelBoxBounds(*id, axes) : std::nullopt) {
+                    const bool there = std::ranges::any_of(out.earlier, [&](const EarlierBox& e) {
+                        return e.model == *id && e.axes == axes;
+                    });
+                    if (!there) {
+                        out.earlier.push_back({*id, axes, *box});
+                    }
+                }
+            }
+        }
+    }
+    return out.shape || !out.earlier.empty() ? std::optional(std::move(out)) : std::nullopt;
+}
+
+std::vector<bool> Document::keepWorkedOutStocks(Project& next) {
+    std::vector<bool> again(next.setups.size(), false);
+    for (std::size_t i = 0; i < next.setups.size(); ++i) {
+        Setup& s = next.setups[i];
+        const Setup* was = project_.findSetup(s.id);
+        bool same = was && sameStockInputs(project_, *was, next, s);
+        for (std::size_t j = 0; same && j < i && s.stock.kind == StockKind::FromSetup; ++j) {
+            same = !(again[j] && s.stock.sourceSetup == next.setups[j].id);
+        }
+        if (same) {
+            s.workedOut = was->workedOut;
+            continue;
+        }
+        // A copy of a setup has the stock of the one it was made from.
+        if (!was && s.workedOut && std::ranges::any_of(project_.setups, [&](const Setup& from) {
+                return from.workedOut == s.workedOut && sameStockInputs(project_, from, next, s);
+            })) {
+            continue;
+        }
+        again[i] = true;
+        s.workedOut.reset();
+        // On the project being made: its models where it places them.
+        std::optional<WorkedOutStock> stock;
+        std::swap(project_, next);
+        try {
+            stock = workedOut(project_.setups[i], false);
+        } catch (const Error&) {
+            // a degenerate frame: Project::validate says so
+        } catch (...) {
+            std::swap(project_, next);
+            throw;
+        }
+        std::swap(project_, next);
+        next.setups[i].workedOut = std::move(stock);
+    }
+    return again;
+}
+
 void Document::keepWcsOrigins(Project& next) {
+    const std::vector<bool> stockAgain = keepWorkedOutStocks(next);
     if (std::none_of(next.setups.begin(), next.setups.end(),
                      [](const Setup& s) { return s.originFrom.has_value(); })) {
         return;
@@ -546,6 +657,17 @@ void Document::keepWcsOrigins(Project& next) {
         if (same || !s.originFrom) {
             continue;
         }
+        // Where it was measured before: an edit that moves nothing it is measured from leaves it
+        // exactly where it is, also one that an earlier version measured on a larger box (#554).
+        std::optional<Vec3> before;
+        if (sameSetup && !stockAgain[i] && project_.setups[i].originFrom == s.originFrom &&
+            project_.setups[i].wcs == s.wcs) {
+            try {
+                before = resolveWcsOrigin(*this, project_.setups[i]);
+            } catch (const Error&) {
+                // measured now
+            }
+        }
         // Measured on the project being made: its stock, part and workholding as they now are,
         // with the origins of the setups before it as just kept.
         std::optional<Vec3> origin;
@@ -559,7 +681,7 @@ void Document::keepWcsOrigins(Project& next) {
             throw;
         }
         std::swap(project_, next);
-        if (origin) {
+        if (origin && !(before && (*origin - *before).cwiseAbs().maxCoeff() <= 1e-9)) {
             next.setups[i].wcs.origin = *origin;
         }
     }
@@ -1221,7 +1343,7 @@ std::optional<geom3d::Aabb3> Document::modelBounds(const Uuid& modelId) const {
     return modelBounds(modelId, Mat3::Identity());
 }
 
-std::optional<geom3d::Aabb3> Document::modelBounds(const Uuid& modelId, const Mat3& axes) const {
+std::optional<geom3d::Aabb3> Document::modelBoxBounds(const Uuid& modelId, const Mat3& axes) const {
     const ModelEntry* entry = project_.findModel(modelId);
     const cad::Model* m = model(modelId);
     if (!entry || !m) {
@@ -1238,6 +1360,29 @@ std::optional<geom3d::Aabb3> Document::modelBounds(const Uuid& modelId, const Ma
                           (i & 2) ? local.max.y() : local.min.y(),
                           (i & 4) ? local.max.z() : local.min.z());
         out.extend(axes.transpose() * (xf * corner));
+    }
+    return out;
+}
+
+std::optional<geom3d::Aabb3> Document::modelBounds(const Uuid& modelId, const Mat3& axes) const {
+    std::optional<geom3d::Aabb3> out = modelBoxBounds(modelId, axes);
+    if (!out) {
+        return std::nullopt;
+    }
+    // The model's own box is the model's along any of the axes that is one of the model's. Along
+    // the others it is larger, and the model is measured itself (#554).
+    const Transform3 xf = project_.findModel(modelId)->placement.toParent();
+    const Mat3 inModel = xf.linear().transpose() * axes;
+    if (alongModelAxes(inModel)) {
+        return out;
+    }
+    const geom3d::Aabb3 turned = model(modelId)->bounds(inModel);
+    const Vec3 shift = axes.transpose() * xf.translation();
+    for (int k = 0; k < 3 && !turned.isEmpty(); ++k) {
+        if ((inModel.col(k).cwiseAbs().array() > 1e-6).count() != 1) {
+            out->min[k] = turned.min[k] + shift[k];
+            out->max[k] = turned.max[k] + shift[k];
+        }
     }
     return out;
 }

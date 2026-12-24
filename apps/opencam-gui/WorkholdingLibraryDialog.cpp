@@ -38,12 +38,16 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QTableWidget>
+#include <QTimer>
 #include <QToolButton>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <set>
+#include <utility>
 
 namespace ocam::gui {
 namespace {
@@ -58,6 +62,10 @@ using document::WorkholdingMember;
 using document::WorkholdingPart;
 
 constexpr std::uint32_t kHighlight = 0x2EC4FF;
+
+// The library's tree: each row's index in items_, and the id of the chuck it is or is under.
+constexpr int kItemRole = Qt::UserRole;
+constexpr int kChuckRole = Qt::UserRole + 1;
 
 QString qs(const std::string& s) {
     return QString::fromStdString(s);
@@ -108,6 +116,13 @@ std::optional<std::pair<double, double>> slotPosition(const QString& entry) {
         return std::nullopt;
     }
     return std::pair{along, across};
+}
+
+/// A parallel's thickness [mm] as typed: a number, in mm or with its unit; nullopt when it is not.
+std::optional<double> parallelThickness(const QString& entry) {
+    const TypedValue v = readTypedValue(ss(entry.trimmed()), Quantity::Length, "mm", 6);
+    return v.state == TypedState::Acceptable && v.value > 0.0 ? std::optional(v.value)
+                                                              : std::nullopt;
 }
 
 double cellNumber(const QTableWidget* t, int row, int col) {
@@ -162,7 +177,8 @@ enum HoldingColumn {
     kMaxDiameter,
     kAnchor,
     kFixedFlank,
-    kCentre
+    kCentre,
+    kBed
 };
 
 /// The mount's row among the kind's datum rows (the others are holding columns).
@@ -204,7 +220,8 @@ void WorkholdingLibraryDialog::buildUi() {
     auto* left = new QWidget;
     auto* leftLayout = new QVBoxLayout(left);
     leftLayout->setContentsMargins(0, 0, 0, 0);
-    list_ = new QListWidget;
+    list_ = new QTreeWidget;
+    list_->setHeaderHidden(true);
     leftLayout->addWidget(list_, 1);
     auto* buttons = new QGridLayout;
     auto* add = new QPushButton(tr("New from STEP..."));
@@ -410,7 +427,7 @@ void WorkholdingLibraryDialog::buildUi() {
     auto* sections = new QHBoxLayout;
     holdsBox_ = new QGroupBox(tr("What holds the stock"));
     holdsForm_ = new QFormLayout(holdsBox_);
-    for (const int column : {kAxis, kFaceA, kFaceB, kSeat, kXDatum, kCentre}) {
+    for (const int column : {kAxis, kFaceA, kFaceB, kSeat, kBed, kXDatum, kCentre}) {
         roleRow(holdsForm_, column, new QComboBox);
     }
     anchorRow_ = new QWidget;
@@ -475,6 +492,23 @@ void WorkholdingLibraryDialog::buildUi() {
     gripDepth_ = holdingValue(kGrip, tr("How far the stock reaches below the jaw tops (setups "
                                         "can change it)"));
     sizeForm_->addRow(tr("Grip depth"), gripDepth_);
+    // Inch sizes to 1/64 in (0.396875 mm) stay what they are.
+    parallelIncrement_ = mmNumber(0, 1e4, 6);
+    parallelIncrement_->setObjectName(QStringLiteral("workholdingParallelIncrement"));
+    sizeForm_->addRow(tr("Parallel increment"), parallelIncrement_);
+    parallelThicknesses_ = new QLineEdit;
+    parallelThicknesses_->setObjectName(QStringLiteral("workholdingParallelThicknesses"));
+    sizeForm_->addRow(tr("Parallel thicknesses"), parallelThicknesses_);
+    parallelLength_ = mmNumber(0, 1e4, 6);
+    parallelLength_->setObjectName(QStringLiteral("workholdingParallelLength"));
+    parallelLength_->setSpecialValueText(QStringLiteral(" "));
+    sizeForm_->addRow(tr("Parallel length"), parallelLength_);
+    for (QDoubleSpinBox* spin : {parallelIncrement_, parallelLength_}) {
+        static_cast<UnitSpinBox*>(spin)->setTrailingZeros(false);
+        connect(spin, &QDoubleSpinBox::valueChanged, this, &WorkholdingLibraryDialog::markDirty);
+    }
+    connect(parallelThicknesses_, &QLineEdit::textEdited, this,
+            &WorkholdingLibraryDialog::markDirty);
     tenonWidth_ = holdingValue(kTenon,
                                tr("The tenon's width at the stock's shoulder. 0: between the "
                                   "flanks as they are modelled"),
@@ -717,12 +751,27 @@ void WorkholdingLibraryDialog::buildUi() {
            "Each column says what it is when the pointer rests on its heading."));
     holdingsHelp->setWordWrap(true);
     holdingsLayout->addWidget(holdingsHelp);
-    holdings_ = new QTableWidget(0, 19);
-    holdings_->setHorizontalHeaderLabels(
-        {tr("Holding"), tr("Kind"), tr("Face A"), tr("Face B"), tr("Seat / tops"), tr("X datum"),
-         tr("Axis"), tr("Grip depth"), tr("Tenon depth"), tr("Tenon width"), tr("Floor clearance"),
-         tr("Dovetail as read"), tr("Slot width"), tr("Slot positions"), tr("Collet min Ø"),
-         tr("Collet max Ø"), tr("Stock point"), tr("Fixed flank"), tr("Centre")});
+    holdings_ = new QTableWidget(0, 20);
+    holdings_->setHorizontalHeaderLabels({tr("Holding"),
+                                          tr("Kind"),
+                                          tr("Face A"),
+                                          tr("Face B"),
+                                          tr("Seat / tops"),
+                                          tr("X datum"),
+                                          tr("Axis"),
+                                          tr("Grip depth"),
+                                          tr("Tenon depth"),
+                                          tr("Tenon width"),
+                                          tr("Floor clearance"),
+                                          tr("Dovetail as read"),
+                                          tr("Slot width"),
+                                          tr("Slot positions"),
+                                          tr("Collet min Ø"),
+                                          tr("Collet max Ø"),
+                                          tr("Stock point"),
+                                          tr("Fixed flank"),
+                                          tr("Centre"),
+                                          tr("Bed")});
     const QString holdingTips[] = {
         tr("The holding's name: a setup chooses the holding by it"),
         tr("Jaws clamp the stock's width, a dovetail holds a tenon, a seat takes the stock on a "
@@ -753,7 +802,7 @@ void WorkholdingLibraryDialog::buildUi() {
     for (int c = 0; c < static_cast<int>(std::size(holdingTips)); ++c) {
         holdings_->horizontalHeaderItem(c)->setToolTip(holdingTips[c]);
     }
-    // Every column at its own width, scrolled sideways: nineteen do not fit.
+    // Every column at its own width, scrolled sideways: twenty do not fit.
     holdings_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     holdings_->verticalHeader()->hide();
     holdings_->setMinimumHeight(110);
@@ -794,8 +843,8 @@ void WorkholdingLibraryDialog::buildUi() {
     root->addLayout(bottom);
 
     // Library.
-    connect(list_, &QListWidget::currentRowChanged, this,
-            &WorkholdingLibraryDialog::onCurrentRowChanged);
+    connect(list_, &QTreeWidget::currentItemChanged, this,
+            &WorkholdingLibraryDialog::onListSelection);
     connect(add, &QPushButton::clicked, this, &WorkholdingLibraryDialog::newTemplate);
     connect(duplicate, &QPushButton::clicked, this, &WorkholdingLibraryDialog::duplicateCurrent);
     connect(delete_, &QPushButton::clicked, this, &WorkholdingLibraryDialog::deleteCurrent);
@@ -1109,15 +1158,6 @@ void WorkholdingLibraryDialog::reloadList(const std::optional<Uuid>& selectId) {
     for (auto& entry : WorkholdingLibrary::load(&problems)) {
         items_.push_back({std::move(entry.package), entry.file});
     }
-    {
-        const QSignalBlocker block(list_);
-        list_->clear();
-        for (const Item& item : items_) {
-            auto* row = new QListWidgetItem(qs(item.package.workholding.name));
-            row->setToolTip(qs(item.package.workholding.description));
-            list_->addItem(row);
-        }
-    }
     if (!problems.empty()) {
         QStringList text;
         for (const auto& p : problems) {
@@ -1127,26 +1167,94 @@ void WorkholdingLibraryDialog::reloadList(const std::optional<Uuid>& selectId) {
                              tr("Some workholding files could not be read:\n\n%1")
                                  .arg(text.join(QLatin1Char('\n'))));
     }
-    int row = items_.empty() ? -1 : 0;
-    for (std::size_t i = 0; i < items_.size(); ++i) {
-        if (selectId && items_[i].package.workholding.id == *selectId) {
+    fillList();
+    int row = -1;
+    for (std::size_t i = 0; selectId && i < items_.size(); ++i) {
+        if (items_[i].package.workholding.id == *selectId) {
             row = static_cast<int>(i);
         }
     }
+    if (row < 0 && list_->topLevelItemCount() > 0) {
+        row = list_->topLevelItem(0)->data(0, kItemRole).toInt();
+    }
     currentRow_ = -1;
     dirty_ = false;
-    list_->setCurrentRow(row);
-    if (row >= 0 && currentRow_ != row) {
-        onCurrentRowChanged(row);
+    if (row >= 0) {
+        selectItem(row);
     }
     editor_->setEnabled(row >= 0);
     updateIssues();
 }
 
+void WorkholdingLibraryDialog::fillList() {
+    const QSignalBlocker block(list_);
+    std::set<QString> collapsed;
+    for (int i = 0; i < list_->topLevelItemCount(); ++i) {
+        const QTreeWidgetItem* row = list_->topLevelItem(i);
+        if (row->childCount() > 0 && !row->isExpanded()) {
+            collapsed.insert(row->data(0, kChuckRole).toString());
+        }
+    }
+    list_->clear();
+    const auto entry = [this](std::size_t i) {
+        const document::WorkholdingTemplate& w = items_[i].package.workholding;
+        auto* row = new QTreeWidgetItem({qs(w.name)});
+        row->setToolTip(0, qs(w.description));
+        row->setData(0, kItemRole, static_cast<int>(i));
+        return row;
+    };
+    std::vector<bool> placed(items_.size(), false);
+    for (std::size_t i = 0; i < items_.size(); ++i) {
+        const document::WorkholdingTemplate& w = items_[i].package.workholding;
+        if (w.jawSet) {
+            continue;
+        }
+        QTreeWidgetItem* row = entry(i);
+        const QString id = qs(w.id.toString());
+        row->setData(0, kChuckRole, id);
+        list_->addTopLevelItem(row);
+        for (std::size_t k = 0; k < items_.size(); ++k) {
+            if (document::jawSetFits(w, items_[k].package.workholding)) {
+                QTreeWidgetItem* set = entry(k);
+                set->setData(0, kChuckRole, id);
+                row->addChild(set);
+                placed[k] = true;
+            }
+        }
+        row->setExpanded(!collapsed.contains(id));
+    }
+    for (std::size_t i = 0; i < items_.size(); ++i) {
+        if (items_[i].package.workholding.jawSet && !placed[i]) {
+            list_->addTopLevelItem(entry(i));
+        }
+    }
+}
+
+void WorkholdingLibraryDialog::showInList(int row) {
+    const QSignalBlocker block(list_);
+    QTreeWidgetItem* found = nullptr;
+    for (QTreeWidgetItemIterator it(list_); *it; ++it) {
+        if ((*it)->data(0, kItemRole).toInt() != row) {
+            continue;
+        }
+        const bool same = under_ && (*it)->data(0, kChuckRole).toString() == qs(under_->toString());
+        if (!found || same) {
+            found = *it;
+        }
+        if (same) {
+            break;
+        }
+    }
+    if (found) {
+        under_ = Uuid::parse(ss(found->data(0, kChuckRole).toString()));
+    }
+    list_->setCurrentItem(found);
+}
+
 void WorkholdingLibraryDialog::selectTemplate(const Uuid& id) {
     for (std::size_t i = 0; i < items_.size(); ++i) {
         if (items_[i].package.workholding.id == id) {
-            list_->setCurrentRow(static_cast<int>(i));
+            selectItem(static_cast<int>(i));
             return;
         }
     }
@@ -1164,29 +1272,55 @@ const WorkholdingLibraryDialog::Item* WorkholdingLibraryDialog::currentItem() co
                : nullptr;
 }
 
-void WorkholdingLibraryDialog::onCurrentRowChanged(int row) {
-    if (row == currentRow_) {
+void WorkholdingLibraryDialog::onListSelection() {
+    const QTreeWidgetItem* chosen = list_->currentItem();
+    if (!chosen) {
         return;
     }
-    if (dirty_ && !confirmDiscard()) {
-        const QSignalBlocker block(list_);
-        list_->setCurrentRow(currentRow_);
-        return;
+    const std::optional<Uuid> before =
+        std::exchange(under_, Uuid::parse(ss(chosen->data(0, kChuckRole).toString())));
+    if (!selectItem(chosen->data(0, kItemRole).toInt())) {
+        under_ = before;
+        showInList(currentRow_);
+    }
+    // The view is still handling the click: once it is done, the row it highlights is again the
+    // one in the editor, also when a save filled the tree anew.
+    QTimer::singleShot(0, this, [this] { showInList(currentRow_); });
+}
+
+bool WorkholdingLibraryDialog::selectItem(int row) {
+    if (row == currentRow_) {
+        return true;
+    }
+    if (dirty_) {
+        const std::filesystem::path file = items_[static_cast<std::size_t>(row)].file;
+        const std::optional<Uuid> under = under_;
+        if (!confirmDiscard()) {
+            return false;
+        }
+        under_ = under; // saving showed the one saved
+        // Saving read the library again: the one asked for may have another index now.
+        const auto it = std::find_if(items_.begin(), items_.end(),
+                                     [&](const Item& item) { return item.file == file; });
+        if (it == items_.end()) {
+            return false;
+        }
+        row = static_cast<int>(it - items_.begin());
     }
     // An unsaved new template that is left is dropped.
-    if (Item* old = currentItem(); old && old->file.empty()) {
+    if (const Item* old = currentItem(); old && old->file.empty()) {
         const int dropped = currentRow_;
         items_.erase(items_.begin() + dropped);
         currentRow_ = -1;
-        const QSignalBlocker block(list_);
-        delete list_->takeItem(dropped);
         row = row > dropped ? row - 1 : row;
-        list_->setCurrentRow(row);
+        fillList();
     }
     currentRow_ = row;
-    if (Item* item = currentItem()) {
+    showInList(row);
+    if (const Item* item = currentItem()) {
         loadEditor(*item);
     }
+    return true;
 }
 
 void WorkholdingLibraryDialog::loadEditor(const Item& item) {
@@ -1228,6 +1362,13 @@ void WorkholdingLibraryDialog::loadEditor(const Item& item) {
     }
     viewShown_.assign(partData_.size(), -1);
     datums_ = w.datums;
+    parallelIncrement_->setValue(w.parallels.increment);
+    parallelLength_->setValue(w.parallels.length);
+    QStringList thicknesses;
+    for (const double t : w.parallels.thicknesses) {
+        thicknesses << tr("%1 mm").arg(QString::number(t, 'g', 10));
+    }
+    parallelThicknesses_->setText(thicknesses.join(QStringLiteral(", ")));
     {
         const QSignalBlocker block(holdings_);
         holdings_->setRowCount(0);
@@ -1266,6 +1407,15 @@ document::WorkholdingPackage WorkholdingLibraryDialog::editedPackage() const {
     w.mount = mount_->currentData().toString().toStdString();
     w.type = shownType();
     w.up = shownUp();
+    if (takesParallelSizes()) {
+        w.parallels.increment = parallelIncrement_->value();
+        w.parallels.length = parallelLength_->value();
+        for (const QString& entry : slotPositionEntries(parallelThicknesses_->text())) {
+            if (const auto t = parallelThickness(entry)) {
+                w.parallels.thicknesses.push_back(*t);
+            }
+        }
+    }
     // Each dovetail's floor as its flanks have it now (DL-0113); kept as it was read when a
     // flank's model is not loaded.
     for (StockHolding& h : w.holdings) {
@@ -1510,17 +1660,10 @@ void WorkholdingLibraryDialog::setUpWithWizard() {
 }
 
 void WorkholdingLibraryDialog::newFromPackage(document::WorkholdingPackage package) {
-    const QString name = qs(package.workholding.name);
     items_.push_back({std::move(package), {}});
-    {
-        const QSignalBlocker block(list_);
-        list_->addItem(name);
-    }
+    fillList();
     dirty_ = false;
-    list_->setCurrentRow(static_cast<int>(items_.size()) - 1);
-    if (currentRow_ != static_cast<int>(items_.size()) - 1) {
-        onCurrentRowChanged(static_cast<int>(items_.size()) - 1);
-    }
+    selectItem(static_cast<int>(items_.size()) - 1);
 }
 
 void WorkholdingLibraryDialog::showAdvanced(bool on) {
@@ -1634,11 +1777,13 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
             return column == kFaceA   ? tr("Fixed jaw face")
                    : column == kFaceB ? tr("Moving jaw face")
                    : column == kSeat  ? tr("Jaw tops")
+                   : column == kBed   ? tr("Bed")
                                       : QString();
         case FixtureType::SelfCentringVise:
             return column == kFaceA   ? tr("First jaw face")
                    : column == kFaceB ? tr("Second jaw face")
                    : column == kSeat  ? tr("Jaw tops")
+                   : column == kBed   ? tr("Bed")
                                       : QString();
         case FixtureType::Dovetail:
             return column == kFaceA    ? tr("Flank A")
@@ -1678,12 +1823,13 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
                                    : r.column == kSeat   ? h->seat
                                    : r.column == kXDatum ? h->xDatum
                                    : r.column == kCentre ? h->centre
+                                   : r.column == kBed    ? h->bed
                                                          : h->axis;
         const QSignalBlocker block(r.combo);
         r.combo->clear();
-        r.combo->addItem(r.column == kXDatum   ? tr("(the fixture's X)")
-                         : r.column == kCentre ? tr("(none)")
-                                               : tr("(choose)"),
+        r.combo->addItem(r.column == kXDatum                       ? tr("(the fixture's X)")
+                         : r.column == kCentre || r.column == kBed ? tr("(none)")
+                                                                   : tr("(choose)"),
                          QString());
         for (const auto& d : w.datums) {
             r.combo->addItem(qs(d.name), qs(d.name));
@@ -1706,7 +1852,15 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
     sizeBox_->setTitle(dovetail ? tr("Tenon") : round ? tr("Grip") : tr("Opening"));
     // A dovetail whose flank moves opens over a range too; one as modelled has none to set.
     sizeForm_->setRowVisible(rangeRow_, jaws || round || (dovetail && !w.members.empty()));
-    sizeForm_->setRowVisible(gripDepth_, jaws || round);
+    // With parallels the setups' choice of them gives it; a holding without a bed has its own.
+    const bool ownGrip =
+        !(w.parallels.increment > 0.0) || (h && h->bed.empty() && w.holdings.size() > 1);
+    sizeForm_->setRowVisible(gripDepth_, (jaws && ownGrip) || round);
+    for (QWidget* field :
+         {static_cast<QWidget*>(parallelIncrement_), static_cast<QWidget*>(parallelThicknesses_),
+          static_cast<QWidget*>(parallelLength_)}) {
+        sizeForm_->setRowVisible(field, jaws);
+    }
     for (QDoubleSpinBox* spin : {tenonWidth_, tenonDepth_, floorClearance_}) {
         sizeForm_->setRowVisible(spin, dovetail);
     }
@@ -1918,7 +2072,7 @@ QString WorkholdingLibraryDialog::pickedForRole(const WorkholdingPart& part,
         return QString::fromUtf8(e.what());
     }
     // A face that clamps or seats is flat; an axis is a round face's or a circular edge's.
-    const bool flat = pickRole_ == kMountRole ||
+    const bool flat = pickRole_ == kMountRole || pickRole_ == kBed ||
                       (pickRole_ == kSeat && kind != HoldingKind::Chuck) ||
                       ((pickRole_ == kFaceA || pickRole_ == kFaceB) &&
                        (kind == HoldingKind::Jaws || kind == HoldingKind::Dovetail));
@@ -1948,7 +2102,7 @@ QString WorkholdingLibraryDialog::pickedForRole(const WorkholdingPart& part,
         };
         for (const StockHolding& h : w.holdings) {
             for (const std::string* name :
-                 {&h.faceA, &h.faceB, &h.seat, &h.xDatum, &h.axis, &h.centre}) {
+                 {&h.faceA, &h.faceB, &h.seat, &h.xDatum, &h.axis, &h.centre, &h.bed}) {
                 count(*name);
             }
         }
@@ -2573,11 +2727,11 @@ void WorkholdingLibraryDialog::refreshDatumChoices() {
     refill(datumFrom_, tr("(choose)"));
     refill(datumTo_, tr("(choose)"));
     for (int r = 0; r < holdings_->rowCount(); ++r) {
-        for (const int c : {kFaceA, kFaceB, kSeat, kXDatum, kAxis, kCentre}) {
+        for (const int c : {kFaceA, kFaceB, kSeat, kXDatum, kAxis, kCentre, kBed}) {
             refill(qobject_cast<QComboBox*>(holdings_->cellWidget(r, c)),
-                   c == kXDatum   ? tr("(template X)")
-                   : c == kCentre ? tr("(none)")
-                                  : tr("(choose)"));
+                   c == kXDatum                ? tr("(template X)")
+                   : c == kCentre || c == kBed ? tr("(none)")
+                                               : tr("(choose)"));
         }
     }
 }
@@ -2640,7 +2794,7 @@ void WorkholdingLibraryDialog::renameDatum(const std::string& from, const std::s
         }
     }
     for (int r = 0; r < holdings_->rowCount(); ++r) {
-        for (const int c : {kFaceA, kFaceB, kSeat, kXDatum, kAxis, kCentre}) {
+        for (const int c : {kFaceA, kFaceB, kSeat, kXDatum, kAxis, kCentre, kBed}) {
             if (auto* combo = qobject_cast<QComboBox*>(holdings_->cellWidget(r, c));
                 combo && combo->currentData().toString() == qs(from)) {
                 const QSignalBlocker block(combo);
@@ -2716,11 +2870,12 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
     holdings_->setCellWidget(r, kHoldingKind, kind);
     for (const auto& [column, value] :
          {std::pair{kFaceA, h.faceA}, std::pair{kFaceB, h.faceB}, std::pair{kSeat, h.seat},
-          std::pair{kXDatum, h.xDatum}, std::pair{kAxis, h.axis}, std::pair{kCentre, h.centre}}) {
+          std::pair{kXDatum, h.xDatum}, std::pair{kAxis, h.axis}, std::pair{kCentre, h.centre},
+          std::pair{kBed, h.bed}}) {
         auto* combo = new QComboBox;
-        combo->addItem(column == kXDatum   ? tr("(template X)")
-                       : column == kCentre ? tr("(none)")
-                                           : tr("(choose)"),
+        combo->addItem(column == kXDatum                     ? tr("(template X)")
+                       : column == kCentre || column == kBed ? tr("(none)")
+                                                             : tr("(choose)"),
                        QString());
         for (const auto& d : datums_) {
             combo->addItem(qs(d.name), qs(d.name));
@@ -2788,8 +2943,20 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
     holdings_->setCellWidget(r, kFixedFlank, fixed);
 }
 
+bool WorkholdingLibraryDialog::takesParallelSizes() const {
+    using document::FixtureType;
+    const std::optional<FixtureType> type = shownType();
+    return !type || type == FixtureType::Vise || type == FixtureType::SelfCentringVise ||
+           type == FixtureType::Custom;
+}
+
 QStringList WorkholdingLibraryDialog::unreadSlotPositions() const {
     QStringList out;
+    for (const QString& entry : slotPositionEntries(parallelThicknesses_->text())) {
+        if (takesParallelSizes() && !parallelThickness(entry)) {
+            out << tr("'%1' is not a parallel's thickness").arg(entry.trimmed());
+        }
+    }
     for (int r = 0; r < holdings_->rowCount(); ++r) {
         const QTableWidgetItem* slotsAt = holdings_->item(r, kSlotAt);
         const QTableWidgetItem* name = holdings_->item(r, kHoldingName);
@@ -2861,6 +3028,7 @@ std::vector<StockHolding> WorkholdingLibraryDialog::editedHoldings() const {
             h.fixedFlank = static_cast<document::FixedFlank>(fixed->currentData().toInt());
         }
         h.centre = comboText(holdings_, r, kCentre);
+        h.bed = comboText(holdings_, r, kBed);
         out.push_back(std::move(h));
     }
     return out;

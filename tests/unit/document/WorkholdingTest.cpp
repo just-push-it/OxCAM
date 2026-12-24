@@ -3,6 +3,7 @@
 
 #include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
+#include "StepColours.hpp"
 #include "TestProject.hpp"
 #include "ViseTemplate.hpp"
 
@@ -712,7 +713,7 @@ TEST_CASE("a dovetail's fixed flank and centre locate the stock (#338)",
         h.fixedFlank = FixedFlank::FlankB;
         h.centre = "Bore";
         const Json j = toJson(w);
-        CHECK(j.at("version") == 5);
+        CHECK(j.at("version") == kWorkholdingVersion);
         CHECK(j.at("holdings").at(0).at("fixed_flank") == "b");
         CHECK(j.at("holdings").at(0).at("centre") == "Bore");
         CHECK(workholdingFromJson(j, "test") == w);
@@ -2107,7 +2108,7 @@ struct Imported {
     }
 };
 
-Imported importParts(const char* file) {
+Imported importParts(const std::filesystem::path& file) {
     CancelToken cancel;
     NullProgress progress;
     Imported out;
@@ -2134,6 +2135,19 @@ std::function<bool(const cad::DatumGeometry&)> leaning(double y) {
 }
 
 } // namespace
+
+TEST_CASE("a workholding imports from a STEP file coloured in its assembly (#555)",
+          "[document][workholding]") {
+    const ::ocam::test::TemporaryStep file(
+        "oxcam_coloured_vise.step",
+        ::ocam::test::colouredInAssembly(kFixtures / "vise_assembly.step").text);
+    const Imported in = importParts(file.path());
+    REQUIRE(in.package.workholding.parts.size() == 3);
+    for (const WorkholdingPart& part : in.package.workholding.parts) {
+        REQUIRE(in.modelOf(part));
+        CHECK(in.modelOf(part)->info().solids == 1);
+    }
+}
 
 TEST_CASE("the setup wizard's answers make a standard vise", "[document][workholding][wizard]") {
     using namespace fixtures::vise;

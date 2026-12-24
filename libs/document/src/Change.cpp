@@ -36,6 +36,7 @@ namespace {
 Json setupFields(const Setup& s) {
     Json j = setupToJson(s);
     j.erase("operations");
+    j.erase("worked_out_stock"); // the document's own
     return j;
 }
 
@@ -498,6 +499,7 @@ void applyChange(Document& doc, const std::string& label,
                 }
             }
             for (Setup& s : expected.setups) {
+                s.workedOut = doc.project().findSetup(s.id)->workedOut; // DL-0143
                 if (s.originFrom) {
                     s.wcs.origin = doc.project().findSetup(s.id)->wcs.origin;
                 }
@@ -505,6 +507,8 @@ void applyChange(Document& doc, const std::string& label,
             // A placement by the WCS origin kept on the machine through the change (issue #70),
             // measured on the project as the commands made it.
             keepPlacementsInPlace(doc, before, expected);
+            // The grip depths parallels give (DL-0144).
+            settleParallels(expected);
             // And the linked workholdings (DL-0101), from the sources' origins as now kept.
             keepLinkedWorkholdings(expected, &before);
             // Each folder's operations follow one another, and a folder the change empties keeps

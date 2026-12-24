@@ -16,6 +16,7 @@
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Stock.hpp"
+#include "ocam/document/Workholding.hpp"
 
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/foundation/Cancel.hpp>
@@ -1153,7 +1154,7 @@ const SchemaValidator& setupSchema() {
 /// A setup with `json` (its project.json form) merged into it, its id and operations kept.
 Setup patchedSetup(const Setup& setup, const Json& patch, std::string_view command,
                    std::string_view path) {
-    for (const char* fixed : {"id", "operations"}) {
+    for (const char* fixed : {"id", "operations", "worked_out_stock"}) {
         if (patch.contains(fixed)) {
             refuse(command, fmt::format("{}/{}", path, fixed),
                    fmt::format("{} cannot be changed here", fixed));
@@ -1881,6 +1882,130 @@ void applySetupFormulaArgs(const Document& doc, const Setup& was, Setup& next, c
     // Their values are checked once the edit is made (setSetup): against the WCS it resolves.
 }
 
+/// What setup.set makes of a vise's parallels (DL-0144): a height or thickness the vise does not
+/// have is refused, naming those it has, and so is a grip depth typed where parallels give it.
+/// `given` is the workholding as the command gives it, `formulas` its formulas.
+void checkParallels(const Project& p, const Setup& was, Setup& next, const Json& given,
+                    const Json& formulas, std::string_view command, const std::string& path,
+                    const std::string& formulasPath) {
+    if (!next.workholding || workholdingSource(p, next)) {
+        return;
+    }
+    const auto isGiven = [](const Json& in, const char* key) {
+        return in.is_object() && in.contains(key) && !in.at(key).is_null();
+    };
+    constexpr const char* kGripFormula = "workholding_grip_depth";
+    const SetupWorkholding* before = was.workholding ? &*was.workholding : nullptr;
+    SetupWorkholding& now = *next.workholding;
+    const SetupWorkholding asked = now;
+    const WorkholdingTemplate* w = p.findWorkholding(now.templateId);
+    const StockHolding* h = w ? holdingUsed(*w, now) : nullptr;
+    if (!h) {
+        return; // said by the project's own checks
+    }
+    startParallels(p, before, now);
+    if (isGiven(given, "parallel_height")) {
+        now.parallelHeight = asked.parallelHeight;
+    }
+    if (isGiven(given, "parallel_thickness")) {
+        now.parallelThickness = asked.parallelThickness;
+    }
+    if (isGiven(given, "grip_depth")) {
+        now.gripDepth = asked.gripDepth;
+    }
+    static constexpr double kUnset = -1.0; // neither is negative
+    const auto same = [](const std::optional<double>& a, double b) {
+        return std::abs(a.value_or(kUnset) - b) <= 1e-3;
+    };
+    const double gripBefore = before ? before->gripDepth.value_or(kUnset) : kUnset;
+    const double heightBefore = before ? before->parallelHeight.value_or(kUnset) : kUnset;
+    const double thicknessBefore = before ? before->parallelThickness : 0.0;
+    const bool gripFormula =
+        isGiven(formulas, kGripFormula) &&
+        (!was.formulas.contains(kGripFormula) ||
+         was.formulas.at(kGripFormula) != formulas.at(kGripFormula).get<std::string>());
+    if (!takesParallels(*w, *h)) {
+        if (h->kind != HoldingKind::Jaws && isGiven(given, "parallel_height") &&
+            now.parallelHeight == 0.0) {
+            now.parallelHeight.reset(); // none: the holding was one that took them once
+            now.parallelThickness = 0.0;
+            return;
+        }
+        const bool chosen =
+            (isGiven(given, "parallel_height") &&
+             now.parallelHeight.value_or(kUnset) != heightBefore) ||
+            (isGiven(given, "parallel_thickness") && now.parallelThickness != thicknessBefore);
+        if (chosen) {
+            refuse(
+                command, path + "/parallel_height",
+                fmt::format("'{}' takes no parallels in '{}': set grip_depth", w->name, h->name));
+        }
+        if (now.parallelHeight && (isGiven(given, "grip_depth") || gripFormula)) {
+            now.parallelHeight.reset(); // the vise took them once: its grip depth is typed again
+            now.parallelThickness = 0.0;
+        }
+        return;
+    }
+    const std::string instead =
+        fmt::format("the grip depth in '{}' follows from the parallels: set parallel_height (0 for "
+                    "none)",
+                    w->name);
+    if (!now.parallelHeight) {
+        // From before the vise took parallels, and none chosen yet: its grip depth stays.
+        if (heightBefore >= 0.0) {
+            refuse(command, path + "/parallel_height",
+                   "parallel_height is 0 for none, not left out");
+        }
+        if (!same(now.gripDepth, gripBefore)) {
+            refuse(command, path + "/grip_depth", instead);
+        }
+    }
+    if (gripFormula) {
+        refuse(command, formulasPath + "/" + kGripFormula, instead);
+    }
+    if (now.parallelHeight.value_or(0.0) > 0.0 && !(now.parallelThickness > 0.0) &&
+        w->parallels.thicknesses.size() == 1) {
+        now.parallelThickness = w->parallels.thicknesses.front();
+    }
+    const bool changed = now.parallelHeight.value_or(kUnset) != heightBefore ||
+                         now.parallelThickness != thicknessBefore || !before ||
+                         before->templateId != now.templateId || before->holding != now.holding;
+    if (changed) {
+        if (const auto problem = parallelHeightProblem(*w, *h, now, p.displayUnit);
+            !problem.empty()) {
+            refuse(command, path + "/parallel_height", problem);
+        }
+        if (now.parallelThickness > 0.0 && now.parallelThickness != thicknessBefore) {
+            // Checked also while there are none under the stock: it is kept for when there are.
+            SetupWorkholding probe = now;
+            probe.parallelHeight = w->parallels.increment;
+            if (const auto problem = parallelThicknessProblem(*w, *h, probe, p.displayUnit);
+                !problem.empty()) {
+                refuse(command, path + "/parallel_thickness", problem);
+            }
+        }
+        if (const auto problem = parallelThicknessProblem(*w, *h, now, p.displayUnit);
+            !problem.empty()) {
+            refuse(command, path + "/parallel_thickness", problem);
+        }
+        // The parallel itself, without the rounding of what was given.
+        for (const double v : parallelHeights(*w, *h)) {
+            if (now.parallelHeight && std::abs(v - *now.parallelHeight) <= 1e-3) {
+                now.parallelHeight = v;
+            }
+        }
+        for (const double v : w->parallels.thicknesses) {
+            if (std::abs(v - now.parallelThickness) <= 1e-3) {
+                now.parallelThickness = v;
+            }
+        }
+    }
+    if (now.parallelHeight && isGiven(given, "grip_depth") && !same(asked.gripDepth, gripBefore) &&
+        std::abs(*asked.gripDepth - gripDepthInUse(*w, *h, now)) > 1e-3) {
+        refuse(command, path + "/grip_depth", instead);
+    }
+}
+
 /// setup.set, and setup.stock (its stock alone) under its own name in errors.
 Json setSetup(Document& doc, const Json& args, std::string_view command) {
     const Project& p = doc.project();
@@ -1925,6 +2050,10 @@ Json setSetup(Document& doc, const Json& args, std::string_view command) {
         doc, setup, next, givenFormulas,
         [&](const Setup& from) { return patchedSetup(from, patch, command, fieldsPath); }, command,
         formulasPath);
+    if (patch.contains("workholding") || givenFormulas.is_object()) {
+        checkParallels(p, setup, next, patch.value("workholding", Json::object()), givenFormulas,
+                       command, fieldsPath + "/workholding", formulasPath);
+    }
     if (next.machine != setup.machine) {
         Project probe = p;
         *probe.findSetup(id) = next;

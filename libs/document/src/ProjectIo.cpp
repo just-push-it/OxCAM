@@ -28,7 +28,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV9;
+extern const std::string_view projectSchemaV12;
 }
 
 namespace ocam::document {
@@ -208,6 +208,117 @@ Stock stockFrom(const Json& j) {
         throw Error(ErrorCode::Parse, "unknown stock kind: " + kind);
     }
     return s;
+}
+
+Json axesJson(const Mat3& m) {
+    return Json::array({vec(m.col(0)), vec(m.col(1)), vec(m.col(2))});
+}
+
+Mat3 axesFrom(const Json& j) {
+    Mat3 m;
+    for (int k = 0; k < 3; ++k) {
+        m.col(k) = vecFrom(j.at(static_cast<std::size_t>(k)));
+    }
+    return m;
+}
+
+void boxInto(Json& j, const geom3d::Aabb3& box) {
+    j["min"] = vec(box.min);
+    j["max"] = vec(box.max);
+}
+
+geom3d::Aabb3 boxFrom(const Json& j) {
+    geom3d::Aabb3 box;
+    box.min = vecFrom(j.at("min"));
+    box.max = vecFrom(j.at("max"));
+    return box;
+}
+
+constexpr std::pair<StockShape::Kind, const char*> kStockShapes[] = {
+    {StockShape::Kind::Box, "box"},
+    {StockShape::Kind::Cylinder, "cylinder"},
+    {StockShape::Kind::Hex, "hex"},
+    {StockShape::Kind::Model, "model"},
+};
+
+Json workedOutJson(const WorkedOutStock& w) {
+    Json j = Json::object();
+    if (const auto& s = w.shape) {
+        for (const auto& [kind, name] : kStockShapes) {
+            if (kind == s->kind) {
+                j["shape"] = name;
+            }
+        }
+        if (s->kind == StockShape::Kind::Box || s->kind == StockShape::Kind::Model) {
+            boxInto(j, s->box);
+            j["axes"] = axesJson(s->axes);
+            if (s->model) {
+                j["model"] = s->model->toString();
+            }
+        } else {
+            j["base"] = vec(s->base);
+            j["axis"] = vec(s->axis);
+            j["diameter"] = s->diameter;
+            j["length"] = s->length;
+            if (s->kind == StockShape::Kind::Hex) {
+                j["flat_normal"] = vec(s->flatNormal);
+            }
+            if (s->innerDiameter != 0.0) {
+                j["inner_diameter"] = s->innerDiameter;
+            }
+        }
+    }
+    if (!w.earlier.empty()) {
+        Json boxes = Json::array();
+        for (const EarlierBox& e : w.earlier) {
+            Json b{{"model", e.model.toString()}, {"axes", axesJson(e.axes)}};
+            boxInto(b, e.box);
+            boxes.push_back(std::move(b));
+        }
+        j["earlier_boxes"] = std::move(boxes);
+    }
+    return j;
+}
+
+WorkedOutStock workedOutFrom(const Json& j) {
+    WorkedOutStock w;
+    if (j.contains("shape")) {
+        StockShape s;
+        const std::string shape = j.at("shape").get<std::string>();
+        for (const auto& [kind, name] : kStockShapes) {
+            if (shape == name) {
+                s.kind = kind;
+            }
+        }
+        if (s.kind == StockShape::Kind::Box || s.kind == StockShape::Kind::Model) {
+            s.box = boxFrom(j);
+            s.axes = axesFrom(j.at("axes"));
+            if (j.contains("model")) {
+                s.model = uuidFrom(j.at("model"));
+            }
+        } else {
+            s.base = vecFrom(j.at("base"));
+            s.axis = vecFrom(j.at("axis"));
+            s.diameter = j.at("diameter").get<double>();
+            s.length = j.at("length").get<double>();
+            if (j.contains("flat_normal")) {
+                s.flatNormal = vecFrom(j.at("flat_normal"));
+            }
+            s.innerDiameter = j.value("inner_diameter", 0.0);
+            const bool hex = s.kind == StockShape::Kind::Hex;
+            if (s.axis.norm() < 1e-9 || (hex && s.axis.cross(s.flatNormal).norm() < 1e-9)) {
+                throw Error(
+                    ErrorCode::Parse,
+                    hex ? "worked_out_stock: a hex needs an axis and a flat_normal across it"
+                        : "worked_out_stock: a cylinder needs an axis");
+            }
+        }
+        w.shape = s;
+    }
+    for (const Json& b : j.value("earlier_boxes", Json::array())) {
+        w.earlier.push_back({uuidFrom(b.at("model")), axesFrom(b.at("axes")), boxFrom(b)});
+    }
+    return w;
 }
 
 Json shapeRefJson(const ShapeRef& r) {
@@ -677,6 +788,9 @@ Json setupJson(const Setup& s) {
         }
         j["folders"] = std::move(folders);
     }
+    if (s.workedOut) {
+        j["worked_out_stock"] = workedOutJson(*s.workedOut);
+    }
     if (const auto& o = s.orientation) {
         j["orientation"] = orientationJson(*o);
     }
@@ -775,6 +889,12 @@ Json setupJson(const Setup& s) {
         }
         if (w->gripDepth) {
             wj["grip_depth"] = *w->gripDepth;
+        }
+        if (w->parallelHeight) {
+            wj["parallel_height"] = *w->parallelHeight;
+        }
+        if (w->parallelThickness > 0.0) {
+            wj["parallel_thickness"] = w->parallelThickness;
         }
         if (!w->up.isApprox(Vec3::UnitZ(), 1e-12)) {
             wj["up"] = axisText(w->up);
@@ -902,6 +1022,9 @@ Setup setupFrom(const Json& j) {
     }
     s.workOffset = j.value("work_offset", 1);
     s.stock = stockFrom(j.at("stock"));
+    if (const auto it = j.find("worked_out_stock"); it != j.end()) {
+        s.workedOut = workedOutFrom(*it);
+    }
     s.clearanceHeight = j.value("clearance_height", s.clearanceHeight);
     s.retractHeight = j.value("retract_height", s.retractHeight);
     s.machine = j.value("machine", "");
@@ -956,6 +1079,10 @@ Setup setupFrom(const Json& j) {
         if (w.contains("grip_depth")) {
             sw.gripDepth = w.at("grip_depth").get<double>();
         }
+        if (w.contains("parallel_height")) {
+            sw.parallelHeight = w.at("parallel_height").get<double>();
+        }
+        sw.parallelThickness = w.value("parallel_thickness", sw.parallelThickness);
         if (w.contains("up")) {
             sw.up = axisFromText(w.at("up").get<std::string>());
         }
@@ -1805,6 +1932,16 @@ const FormatSpec& projectFormat() {
         s.migrations[8] = [](Json& doc) {
             migrateCompensatedLeads(doc);
         };
+        // No version wrote 10: the setups' stored stock, planned for it, is in 12.
+        s.migrations[9] = [](Json&) {
+        };
+        // Version 11 adds a setup's parallels (DL-0144): a setup without them keeps its grip depth.
+        s.migrations[10] = [](Json&) {
+        };
+        // Version 12 stores each setup's worked-out stock (DL-0143). Document::open gives an
+        // earlier file the one it had: that takes the models.
+        s.migrations[11] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -1812,12 +1949,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV9, "project.v9.schema.json"));
+        parseJson(embedded::projectSchemaV12, "project.v12.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV9, "project.v9.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV12, "project.v12.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));

@@ -101,6 +101,18 @@ the GitHub release takes its notes from it, so every release needs its section b
   tool went straight to the start of the profile pass, through any shoulder between them. It now goes
   back in front of the part first
 
+### Stock
+
+- **Stock sized from a part drawn at an angle fits the part** (#554). With **Stock axes** picked along
+  the part, a part 90 × 26 mm lying at 32 degrees to its origin was measured as 100 × 93 mm, and its
+  stock came out that much too big. The part itself is now measured along the stock's axes. Fixed-size stock
+  placed on the part, a WCS origin on the part's or the stock's box, the `#part_size_x`, `#part_min_x`
+  and `#part_max_x` variables (and Y and Z), and **Offset from** on a model's page are right as well
+- **A project keeps its stock until you change it** (#554). The size and place of each setup's stock are saved
+  in the project. They are worked out again, with a WCS origin on the stock's or the part's box, when you
+  change a stock setting, the stock axes or the part's placement. Projects from earlier versions open with the
+  stock they had, and get the right size when you change one of those
+
 ### Installing
 
 - **OxCAM for Windows has an installer** (#384). It puts OxCAM in Program Files and the Start menu,
@@ -133,6 +145,27 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **A pencil button beside an operation's Tool list edits the tool** (#552). It opens the Tool Library
   window on **This project** with that tool and the operation's cutting preset selected. Your changes
   go into the project's copy of the tool, and the library it came from stays as it is
+
+### Workholding
+
+- **Parallels in a vise** (#557). In the Workholding Library, give a vise its **Bed**, a **Parallel
+  increment**, the thicknesses you have and their length. Its setups then choose the parallels'
+  height and thickness, or **None** for stock on the bed, and the grip depth follows. The two
+  parallels are drawn under the stock, one against each jaw, and collision checks include them, so
+  a drill that would go through the stock into one is caught. The increment is 0 by default, which
+  leaves a vise as it was. A setup already using the vise keeps its grip depth until you choose
+  parallels in it. Scripts set `parallel_height` and `parallel_thickness` with `setup.workholding`,
+  and the setup sheet shows both next to the grip depth. Projects and workholdings saved by this
+  version do not open in earlier ones
+- **The Workholding Library lists jaw sets under the chuck they fit** (#556), not among the vises and
+  chucks. A set that fits two chucks is under both, and sets that fit none are at the end
+
+### Importing
+
+- **STEP files that aren't damaged are no longer refused as damaged** (#555), as part, workholding or
+  machine. Since 0.5.2 a colour, layer or other display entry OxCAM cannot read stopped the import,
+  and so did the degree unit in some files from Creo. These files now import, with the colours
+  that can be read. A file with damaged geometry or assembly structure is still refused
 
 ### Setup sheets
 

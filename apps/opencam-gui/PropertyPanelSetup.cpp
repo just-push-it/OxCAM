@@ -1191,8 +1191,11 @@ PropertyPanel::sizedBox(const Uuid& setupId) const {
         geom3d::Aabb3 part; // the project origin without a model
         part.extend(Vec3::Zero());
         if (s->modelId) {
-            const auto bounds = doc_->modelBounds(*s->modelId, axes);
-            if (!bounds || bounds->isEmpty()) {
+            const auto bounds = document::stockPartBox(
+                doc_->project(), *s,
+                [this](const Uuid& m, const Mat3& along) { return doc_->modelBounds(m, along); },
+                axes);
+            if (!bounds) {
                 return std::nullopt;
             }
             part = *bounds;

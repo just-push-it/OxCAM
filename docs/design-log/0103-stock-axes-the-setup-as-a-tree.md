@@ -45,7 +45,8 @@ laid out along the WCS axes is laid out along them:
 takes the pose into the WCS at the end; with the stock along the WCS the frame is exactly the
 identity and nothing is computed differently. The box mount points of a placement
 (`withPlacedWorkholding`, the placement panel's markers) are points of `workBox` along the stock
-axes, and a work without a workholding stands up along the stock's Z (`workUp`).
+axes, and a work without a workholding stands up along the stock's Z (`workUp`). Along stock axes
+turned from the part's own, the part is measured itself, not the box round it (DL-0143).
 
 **The WCS is a leaf.** `setOrientation` turns only the WCS. The hack that turned a workholding
 back when the WCS was turned by a pick on it (`onWorkholding`) is gone, with its refusal to tilt

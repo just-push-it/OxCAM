@@ -345,6 +345,9 @@
 //   --jaw-offset-test <png>         with --smoke-test of the chuck project and --select-setup: a
 //                                   jaw set's stock set in past its stop, as far as the chuck lets
 //                                   it (#265) (JawOffsetCheck)
+//   --parallels-test <dir>          with --smoke-test of the holes project and --workholding-file
+//                                   of a vise: parallels in the library and in a setup's window
+//                                   (#557) (ParallelsCheck)
 //   --libraries-menu-test <dir>     with --smoke-test of the sample project: the Libraries menu,
 //                                   which was Tools, and where its entries open (#257)
 //                                   (LibrariesMenuCheck)
@@ -420,6 +423,9 @@
 //   --toolpath-data-expect <text>   with --toolpath-data-test: a move type that must be listed,
 //                                   or "refused" for an operation generation refuses
 //   --toolpath-data-long <png>      with --smoke-test: list a toolpath of 500000 moves
+//   --workholding-tree-test <png>  with --workholding-folder <dir> holding copies of the test chuck
+//                                 and vise: the library's list, jaw sets under the chucks they
+//                                 fit (#556) (WorkholdingTreeCheck)
 //   --workholding-editor-test <png>  with --workholding-step of a dovetail fixture with a pin:
 //                                 the workholding editor's page for a kind of workholding
 //   --wizard-dovetail-test <png>  with --workholding-step of a dovetail fixture with a pin: the
@@ -514,6 +520,7 @@
 #include "OperationDefaults.hpp"
 #include "OperationDefaultsCheck.hpp"
 #include "OrbitCheck.hpp"
+#include "ParallelsCheck.hpp"
 #include "PickExitCheck.hpp"
 #include "PickWaitsCheck.hpp"
 #include "PostCopyCheck.hpp"
@@ -553,6 +560,7 @@
 #include "WorkholdingLibrary.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
+#include "WorkholdingTreeCheck.hpp"
 #include "WorkholdingWizard.hpp"
 #include "WrappedPickCheck.hpp"
 #include "probes/Probes.hpp"
@@ -6745,8 +6753,8 @@ int workholdingEditorTest(QApplication& app, const QString& step, const QString&
                                                QStringLiteral("On the machine")} &&
               probe.roleLabels() == QStringList{QStringLiteral("Fixed jaw face"),
                                                 QStringLiteral("Moving jaw face"),
-                                                QStringLiteral("Jaw tops")},
-          "a vise has its jaw faces, the jaw tops and an opening");
+                                                QStringLiteral("Jaw tops"), QStringLiteral("Bed")},
+          "a vise has its jaw faces, the jaw tops, the bed and an opening");
     probe.setType(document::FixtureType::Dovetail);
     check(probe.typeNote().isEmpty() && probe.shownSections() == dovetailSections &&
               probe.roleLabels() == QStringList{QStringLiteral("Flank A"),
@@ -7396,6 +7404,8 @@ bool startHubShows(const QWidget& hub, const QString& newer) {
 } // namespace
 
 int main(int argc, char** argv) {
+    // Qt's own file dialogs, which the checks can answer on every system.
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     ocam::gui::prepareApplication();
 
@@ -8168,6 +8178,17 @@ int main(int argc, char** argv) {
                        "dialog to the file."),
         QStringLiteral("png"));
     parser.addOption(jawOffsetTestOption);
+    const QCommandLineOption parallelsTestOption(
+        QStringLiteral("parallels-test"),
+        QStringLiteral("With --smoke-test of the holes project and --workholding-file of a vise: "
+                       "parallels set up in the workholding library and chosen in the setup's "
+                       "window (#557); saves both and the project to the folder."),
+        QStringLiteral("dir"));
+    parser.addOption(parallelsTestOption);
+    const QCommandLineOption workholdingFileOption(
+        QStringLiteral("workholding-file"), QStringLiteral("With --parallels-test: the vise."),
+        QStringLiteral("file"));
+    parser.addOption(workholdingFileOption);
     const QCommandLineOption librariesMenuTestOption(
         QStringLiteral("libraries-menu-test"),
         QStringLiteral("With --smoke-test of the sample project: the Libraries menu (#257)."),
@@ -8344,6 +8365,14 @@ int main(int argc, char** argv) {
                        "dialog to <file>."),
         QStringLiteral("file"));
     parser.addOption(workholdingJawsTest);
+    const QCommandLineOption workholdingTreeTest(
+        QStringLiteral("workholding-tree-test"),
+        QStringLiteral("With --workholding-folder <dir> holding copies of chuck.ocamhold and "
+                       "vise.ocamhold: fill it with chucks and jaw sets, check the library lists "
+                       "each set under the chucks it fits and works the same from either place, "
+                       "and save the dialog to <file>."),
+        QStringLiteral("file"));
+    parser.addOption(workholdingTreeTest);
     const QCommandLineOption wcsPickTest(
         QStringLiteral("wcs-pick-test"),
         QStringLiteral("With --smoke-test and --select-setup: set the setup's WCS origin from a "
@@ -9315,6 +9344,16 @@ int main(int argc, char** argv) {
             });
             QApplication::exec();
             return code;
+        } catch (const ocam::Error& e) {
+            std::fprintf(stderr, "%s\n", e.what());
+            return 3;
+        }
+    }
+    if (parser.isSet(workholdingTreeTest)) {
+        try {
+            return ocam::gui::checkWorkholdingTree(
+                std::filesystem::path(parser.value(workholdingFolder).toStdU16String()),
+                parser.value(workholdingTreeTest));
         } catch (const ocam::Error& e) {
             std::fprintf(stderr, "%s\n", e.what());
             return 3;
@@ -11731,6 +11770,12 @@ int main(int argc, char** argv) {
                         }
                         QApplication::exit(
                             workholdingSetupTestRun(window, parser.value(screenshotWindow)));
+                        return;
+                    }
+                    if (parser.isSet(parallelsTestOption)) {
+                        QApplication::exit(ocam::gui::checkParallels(
+                            window, parser.value(workholdingFileOption).toStdU16String(),
+                            parser.value(parallelsTestOption).toStdU16String()));
                         return;
                     }
                     if (parser.isSet(jawOffsetTestOption)) {

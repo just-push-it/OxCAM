@@ -15,6 +15,7 @@
 #include <ocam/cad/occt/ShapeAccess.hpp>
 #include <ocam/document/Document.hpp>
 #include <ocam/document/MachineImport.hpp>
+#include <ocam/document/Wcs.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Sha256.hpp>
@@ -41,8 +42,12 @@
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <DESTEP_Parameters.hxx>
+#include <GeomAPI_PointsToBSplineSurface.hxx>
+#include <Geom_BSplineSurface.hxx>
+#include <NCollection_Array2.hxx>
 #include <Quantity_Color.hxx>
 #include <STEPCAFControl_Writer.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <TCollection_ExtendedString.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
@@ -61,6 +66,7 @@
 #include <exception>
 #include <filesystem>
 #include <functional>
+#include <gp.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Circ.hxx>
@@ -803,6 +809,49 @@ TopoDS_Shape domePart() {
     return cut(s, BRepPrimAPI_MakeBox(gp_Pnt(-big, -big, -big), gp_Pnt(big, big, 0.0)).Shape());
 }
 
+TopoDS_Shape angledPlate() {
+    using namespace angled_plate;
+    const double half = (kLength - kWidth) / 2;
+    TopoDS_Shape s = box(-half, -kWidth / 2, 0, half, kWidth / 2, kThickness);
+    for (const double end : {-half, half}) {
+        s = fuse(s, zCylinder(end, 0, kWidth, 0, kThickness));
+    }
+    for (const double x : {-kHoleSpacing / 2, kHoleSpacing / 2}) {
+        s = cut(s, zCylinder(x, 0, kHoleDiameter, -kOvershoot, kThickness + kOvershoot));
+    }
+    // One flat face where the box and the ends meet, its long edges whole.
+    ShapeUpgrade_UnifySameDomain unify(s, true, true, false);
+    unify.Build();
+    gp_Trsf turn;
+    turn.SetRotation(gp::OZ(), kAngle);
+    gp_Trsf move;
+    move.SetTranslation(gp_Vec(kCenterX, kCenterY, 0));
+    return BRepBuilderAPI_Transform(unify.Shape(), move * turn, true).Shape();
+}
+
+TopoDS_Shape bumpyCap() {
+    using namespace bumpy_cap;
+    constexpr int kPoints = 13;
+    constexpr double kHalf = 30;
+    NCollection_Array2<gp_Pnt> points(1, kPoints, 1, kPoints);
+    for (int i = 1; i <= kPoints; ++i) {
+        for (int j = 1; j <= kPoints; ++j) {
+            const double x = -kHalf + 2 * kHalf * (i - 1) / (kPoints - 1);
+            const double y = -kHalf + 2 * kHalf * (j - 1) / (kPoints - 1);
+            points.SetValue(i, j, gp_Pnt(x, y, 4 * std::cos(x / 6) * std::cos(y / 7) + 0.15 * x));
+        }
+    }
+    const occ::handle<Geom_BSplineSurface> top = GeomAPI_PointsToBSplineSurface(points).Surface();
+    const TopoDS_Shape under =
+        BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(top, 1e-6).Shape(), gp_Vec(0, 0, -60))
+            .Shape();
+    BRepAlgoAPI_Common part(under, zCylinder(0, 0, 2 * kRadius, kBottom, 40));
+    if (!part.IsDone()) {
+        throw std::runtime_error("boolean common failed");
+    }
+    return part.Shape();
+}
+
 TopoDS_Shape wedgeHole() {
     using namespace wedge_hole;
     BRepBuilderAPI_MakePolygon polygon;
@@ -1111,6 +1160,8 @@ int main(int argc, char** argv) {
         write(rotaryShaft(), "rotary_shaft.step");
         write(barrelCam(), "barrel_cam.step");
         write(wedgeHole(), "wedge_hole.step");
+        write(angledPlate(), "angled_plate.step");
+        write(bumpyCap(), "bumpy_cap.step");
         write(viseJaws(), "vise_jaws.step");
         write(viseBase(), "vise_base.step");
         write(viseFixedJaw(), "vise_fixed_jaw.step");
@@ -1554,6 +1605,56 @@ int main(int argc, char** argv) {
         });
         saveFixture(inVise, out / "vise_origin_project.ocam");
         std::printf("wrote %s\n", (out / "vise_origin_project.ocam").string().c_str());
+
+        // The plate drawn at an angle, its stock along its long edge (#554).
+        {
+            document::Document angled{document::Project{}};
+            const Uuid platePart =
+                ::ocam::test::edit(angled).importModel(out / "angled_plate.step", cancel, progress);
+            const Uuid angledSetup = ::ocam::test::edit(angled).addSetup(platePart);
+            const cad::Model& plate = *angled.model(platePart);
+            using Kind = cad::SubShapeGeometry::Kind;
+            const auto shapeWhere = [&](cad::SubShapeType type, Kind kind, const Vec3& along) {
+                for (int i = 1; i <= cad::subShapeCount(plate, type); ++i) {
+                    const cad::SubShapeGeometry g = cad::subShapeGeometry(plate, type, i);
+                    if (g.kind == kind && g.direction.dot(along) > 0.99) {
+                        return document::ShapeRef{platePart, type, i,
+                                                  cad::signatureOf(plate, type, i)};
+                    }
+                }
+                throw std::runtime_error("angled_plate.step has no such shape");
+            };
+            const Vec3 along(std::cos(angled_plate::kAngle), std::sin(angled_plate::kAngle), 0);
+            const document::ShapeRef edge = shapeWhere(cad::SubShapeType::Edge, Kind::Line, along);
+            const document::ShapeRef bottom =
+                shapeWhere(cad::SubShapeType::Face, Kind::Plane, -Vec3::UnitZ());
+            ::ocam::test::edit(angled).modify("Stock and operations", [&](document::Project& p) {
+                p.name = "Angled plate";
+                document::Setup& s = *p.findSetup(angledSetup);
+                s.stock.offsetSide = 3.0;
+                s.stock.roundTo = 5.0;
+                document::WcsOrientation o;
+                o.mode = document::OrientationMode::XZ;
+                o.first = document::AxisPick{"edge", edge, along, false};
+                o.z = document::AxisPick{"face", bottom, -Vec3::UnitZ(), true};
+                document::setStockOrientation(s, o);
+                const tooling::Tool mill = withPreset(tooling::makeFlatEndMill(1, 10, 25, 72));
+                p.tools.tools = {mill};
+                const auto op = [&](const char* name, const char* type,
+                                    std::vector<document::ShapeRef> geometry) {
+                    document::Operation& added = s.operations.emplace_back();
+                    added.name = name;
+                    added.type = type;
+                    added.toolId = mill.id;
+                    added.presetId = mill.presets.front().id;
+                    added.geometry = std::move(geometry);
+                };
+                op("Face top", "facing", {});
+                op("Outside", "contour2d", {bottom});
+            });
+            saveFixture(angled, out / "angled_plate_project.ocam");
+            std::printf("wrote %s\n", (out / "angled_plate_project.ocam").string().c_str());
+        }
 
         // A block on the dovetail fixture, its stock prepared for it (DL-0113): the fixture
         // with two locating pins 40 mm apart.

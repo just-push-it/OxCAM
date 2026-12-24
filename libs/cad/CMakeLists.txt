@@ -13,6 +13,7 @@ set(OCAM_OCCT_MODELING_LIBS
 ocam_add_library(cad
     SOURCES
         src/Assembly.cpp
+        src/Bounds.cpp
         src/Chain.cpp
         src/Datum.cpp
         src/EdgeFaces.cpp
@@ -24,6 +25,7 @@ ocam_add_library(cad
         src/Ruled.cpp
         src/Section.cpp
         src/StepRead.cpp
+        src/StepStyles.cpp
         src/SubShape.cpp
         src/Tessellation.cpp
     PUBLIC_DEPS
