@@ -906,6 +906,12 @@ Json setupJson(const Setup& s) {
             if (soft->model) {
                 sj["model"] = soft->model->toString();
             }
+            if (soft->blanks) {
+                sj["blanks"] = soft->blanks->toString();
+            }
+            if (soft->cutIn) {
+                sj["cut_in"] = soft->cutIn->toString();
+            }
             wj["soft_jaws"] = std::move(sj);
         }
         if (w->cutsJaws) {
@@ -1106,6 +1112,12 @@ Setup setupFrom(const Json& j) {
             soft.relief = sj.value("corner_relief", soft.relief);
             if (sj.contains("model")) {
                 soft.model = uuidFrom(sj.at("model"));
+            }
+            if (sj.contains("blanks")) {
+                soft.blanks = uuidFrom(sj.at("blanks"));
+            }
+            if (sj.contains("cut_in")) {
+                soft.cutIn = uuidFrom(sj.at("cut_in"));
             }
             sw.softJaws = soft;
         }

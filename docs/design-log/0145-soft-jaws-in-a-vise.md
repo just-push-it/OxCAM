@@ -30,7 +30,9 @@ their setup, stock and zero made by hand (#558).
   Each region is offset by the clearance, extended toward the gap so that the jaw pulls straight back, given
   corner relief, and cut out of the blank as an upright prism. Arcs found in the outline stay arcs.
 - **Corner relief** opens inside corners sharper than the cutter's radius with a circle of that diameter
-  that touches the corner's tip.
+  that touches the corner's tip. What is too narrow for the cutter is widened to it. The circle is
+  exactly the cutter's size. The 2D pocket then stops up to 0.3 mm short of the tip, in its toolpath and
+  not only in the simulation; a 2D contour on the floor's edges cuts the corner clean.
 - **Where things stand.** The part's setup has the finished jaws closed on the part: each has moved in from
   where it was cut by the clearance. The vise's body is in the same place in both setups, and the new
   setup's zero is the part setup's. Its stock goes through the stored stock of DL-0143.
@@ -54,7 +56,9 @@ their setup, stock and zero made by hand (#558).
   where it sits, while it is lifted out or while a jaw pulls back; and they do as soon as the part moves 0.05 mm
   into a wall or a floor. Floors under a hub and its flange; the relief against a cutter; each refusal;
   generating, undo, saving and opening; each change that puts them out of date; generating again with a
-  pick followed; the commands; soft jaws with parallels refused.
+  pick followed; the commands; soft jaws with parallels refused; a 2D contour's toolpath reaching the
+  relieved corners and the ends of the walls at the gap; corners of parts and tabs narrower than the
+  cutter.
 - **`LegacyFormatTest`:** a version 12 project and a version 6 vise open, and write nothing about soft jaws.
 - **`gui.soft_jaws`:** both windows.
 
@@ -65,3 +69,5 @@ their setup, stock and zero made by hand (#558).
 - The gap is always in the middle of the part, and floors are always the part's own.
 - Stock left on the part, bolt holes in the jaws and walls too thin to hold are not checked.
 - One part in each pair of jaws. No operations are made.
+- The 2D pocket treats a floor's edge at the gap as a wall and leaves a wedge at each end of it, inside
+  the part's outline. The manual says how to cut them with a 2D contour.

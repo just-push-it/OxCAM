@@ -1110,24 +1110,32 @@ SoftJawsReport Document::generateSoftJaws(const Uuid& setupId, CancelToken& canc
     }
     SoftJawFiles files = makeSoftJaws(*this, *setup, cancel, progress);
     const Frame placement = softJawsPlacement(*this, *setup, files.spec);
-    // The jaws it has are made again in place, unless another setup holds its part in them too.
-    std::optional<Uuid> had =
-        setup->workholding->softJaws ? setup->workholding->softJaws->model : std::optional<Uuid>();
-    if (had && std::any_of(project_.setups.begin(), project_.setups.end(), [&](const Setup& s) {
-            return s.id != setupId && s.workholding && s.workholding->softJaws &&
-                   s.workholding->softJaws->model == had && !workholdingSource(project_, s);
+    // The jaws, blanks and setup it has are used again, unless another setup holds its part in
+    // them too.
+    SoftJaws had = setup->workholding->softJaws.value_or(startingSoftJaws(project_.displayUnit));
+    const auto one = [](const std::optional<Uuid>& a, const std::optional<Uuid>& b) {
+        return a && a == b;
+    };
+    if (std::any_of(project_.setups.begin(), project_.setups.end(), [&](const Setup& s) {
+            const SoftJaws* other =
+                s.workholding && s.workholding->softJaws ? &*s.workholding->softJaws : nullptr;
+            return s.id != setupId && other && !workholdingSource(project_, s) &&
+                   (one(other->model, had.model) || one(other->blanks, had.blanks) ||
+                    one(other->cutIn, had.cutIn));
         })) {
-        had.reset();
+        had.model.reset();
+        had.blanks.reset();
+        had.cutIn.reset();
     }
-    const ModelEntry* jaws = had ? project_.findModel(*had) : nullptr;
-    const ModelEntry* blanks = jaws && jaws->softJaws && jaws->softJaws->blanksModel
-                                   ? project_.findModel(*jaws->softJaws->blanksModel)
-                                   : nullptr;
+    const ModelEntry* jaws = had.model ? project_.findModel(*had.model) : nullptr;
+    const ModelEntry* blanks = had.blanks ? project_.findModel(*had.blanks) : nullptr;
+    const std::optional<Uuid> jawsWere = jaws ? had.model : std::nullopt;
     const bool same = jaws && jaws->softJaws && sameSoftJaws(*jaws->softJaws, files.spec);
-    const Frame zeroWas = jaws && jaws->softJaws ? jaws->softJaws->setupWcs : Frame{};
+    const Frame zeroWas = jaws && jaws->softJaws ? jaws->softJaws->setupWcs : setup->wcs;
+    const ModelEntry* stood = jaws ? jaws : blanks; // both stand in one place
     const Transform3 moved =
-        jaws ? Transform3(placement.toParent() * jaws->placement.toParent().inverse())
-             : Transform3::Identity();
+        stood ? Transform3(placement.toParent() * stood->placement.toParent().inverse())
+              : Transform3::Identity();
     const auto freeName = [&](const std::string& name, const auto& items) {
         std::string out = name;
         for (int n = 2; std::any_of(items.begin(), items.end(),
@@ -1144,7 +1152,7 @@ SoftJawsReport Document::generateSoftJaws(const Uuid& setupId, CancelToken& canc
     // Copies of the old B-reps: the cache may grow below.
     const auto make = [&](const ModelEntry* was, ImportedModel& file) {
         Made made;
-        if (was && same) {
+        if (was && same && was->sourcePath.empty()) { // else a file the user put in its place
             made.entry = *was;
         } else {
             const cad::Model before =
@@ -1154,6 +1162,7 @@ SoftJawsReport Document::generateSoftJaws(const Uuid& setupId, CancelToken& canc
                 const std::string sha256 = made.entry.sha256;
                 made.entry = *was;
                 made.entry.sha256 = sha256;
+                made.entry.sourcePath.clear();
                 made.remade.emplace(was->id, before, modelData(sha256));
             } else {
                 made.entry.name = freeName(file.name, project_.models);
@@ -1188,43 +1197,60 @@ SoftJawsReport Document::generateSoftJaws(const Uuid& setupId, CancelToken& canc
         }
         const auto holds = std::find_if(p.setups.begin(), p.setups.end(),
                                         [&](const Setup& s) { return s.id == setupId; });
-        if (!holds->workholding->softJaws) {
-            holds->workholding->softJaws = startingSoftJaws(p.displayUnit);
-        }
-        holds->workholding->softJaws->model = report.model;
+        had.model = report.model;
+        had.blanks = report.blanks;
+        holds->workholding->softJaws = had;
         SetupWorkholding vise = *holds->workholding;
         vise.softJaws.reset();
         vise.cutsJaws = report.model;
+        vise.jaws = JawSetting::OnStock; // it stands open to the gap
+        vise.opening = 0.0;
         const auto cuts = std::find_if(p.setups.begin(), p.setups.end(), [&](const Setup& s) {
-            return s.workholding && s.workholding->cutsJaws == report.model;
+            // Not one the user has since given another vise.
+            return had.cutIn && s.id == *had.cutIn && s.id != setupId && s.workholding &&
+                   (jawsWere ? s.workholding->cutsJaws == jawsWere
+                             : s.workholding->templateId == vise.templateId);
         });
-        if (cuts != p.setups.end()) {
-            report.setup = cuts->id;
-            cuts->workholding = vise;
-            cuts->modelId = report.model;
-            cuts->stock.model = report.blanks;
-            if (cuts->originFrom) {
+        const auto cutAgain = [&](Setup& s) {
+            s.workholding = vise;
+            s.modelId = report.model;
+            if (s.stock.kind == StockKind::Model) {
+                s.stock.model = report.blanks;
+            }
+            if (s.originFrom) {
                 return; // kept where the user put it on the jaws
             }
             // Its zero is still the part's, or goes with the vise.
-            const bool follows = (cuts->wcs.origin - zeroWas.origin).norm() < 1e-6 &&
-                                 (cuts->wcs.xAxis - zeroWas.xAxis).norm() < 1e-9 &&
-                                 (cuts->wcs.zAxis - zeroWas.zAxis).norm() < 1e-9;
+            const bool follows = (s.wcs.origin - zeroWas.origin).norm() < 1e-6 &&
+                                 (s.wcs.xAxis - zeroWas.xAxis).norm() < 1e-9 &&
+                                 (s.wcs.zAxis - zeroWas.zAxis).norm() < 1e-9;
             if (follows) {
-                cuts->wcs = holds->wcs;
-                cuts->stockAxes = holds->stockAxes;
+                s.wcs = holds->wcs;
+                s.stockAxes = holds->stockAxes;
             } else {
-                cuts->wcs.origin = moved * cuts->wcs.origin;
-                cuts->wcs.xAxis = moved.linear() * cuts->wcs.xAxis;
-                cuts->wcs.zAxis = moved.linear() * cuts->wcs.zAxis;
-                if (cuts->stockAxes) {
-                    cuts->stockAxes->x = moved.linear() * cuts->stockAxes->x;
-                    cuts->stockAxes->z = moved.linear() * cuts->stockAxes->z;
+                s.wcs.origin = moved * s.wcs.origin;
+                s.wcs.xAxis = moved.linear() * s.wcs.xAxis;
+                s.wcs.zAxis = moved.linear() * s.wcs.zAxis;
+                if (s.stockAxes) {
+                    s.stockAxes->x = moved.linear() * s.stockAxes->x;
+                    s.stockAxes->z = moved.linear() * s.stockAxes->z;
                 }
             }
-            if (cuts->stockAxes) {
-                cuts->stockAxes->from.reset();
+            if (s.stockAxes) {
+                s.stockAxes->from.reset();
             }
+        };
+        const std::optional<Uuid> first =
+            cuts != p.setups.end() ? std::optional(cuts->id) : std::nullopt;
+        // A copy the user made of that setup cuts the same jaws.
+        for (Setup& s : p.setups) {
+            if (s.id == first || (jawsWere && s.id != setupId && s.workholding &&
+                                  s.workholding->cutsJaws == jawsWere)) {
+                cutAgain(s);
+            }
+        }
+        if (first) {
+            report.setup = *first;
             return;
         }
         Setup s = *holds; // on its machine, in its place, from its zero
@@ -1249,6 +1275,7 @@ SoftJawsReport Document::generateSoftJaws(const Uuid& setupId, CancelToken& canc
             s.postOptions.erase("operations");
         }
         report.setup = s.id;
+        holds->workholding->softJaws->cutIn = s.id;
         p.setups.insert(holds, std::move(s));
     });
     return report;
@@ -1366,14 +1393,21 @@ void Document::takeWorkholding(const Document& from, const Uuid& setupId) {
         }
         Setup& setup = *p.findSetup(setupId);
         // Soft jaws generated there are not in this project: it has its own (DL-0145).
-        const std::optional<Uuid> jaws = setup.workholding && setup.workholding->softJaws
-                                             ? setup.workholding->softJaws->model
-                                             : std::nullopt;
+        const SoftJaws own = setup.workholding && setup.workholding->softJaws
+                                 ? *setup.workholding->softJaws
+                                 : SoftJaws{};
         setup.workholding = source->workholding;
-        if (setup.workholding && setup.workholding->softJaws &&
-            setup.workholding->softJaws->model &&
-            !p.findModel(*setup.workholding->softJaws->model)) {
-            setup.workholding->softJaws->model = jaws;
+        if (setup.workholding && setup.workholding->softJaws) {
+            SoftJaws& soft = *setup.workholding->softJaws;
+            if (soft.model && !p.findModel(*soft.model)) {
+                soft.model = own.model;
+            }
+            if (soft.blanks && !p.findModel(*soft.blanks)) {
+                soft.blanks = own.blanks;
+            }
+            if (soft.cutIn && !p.findSetup(*soft.cutIn)) {
+                soft.cutIn = own.cutIn;
+            }
         }
         // Its fields' formulas as set up there (#345), and the variables they were made with.
         const auto workholdingKey = [](const std::string& key) {

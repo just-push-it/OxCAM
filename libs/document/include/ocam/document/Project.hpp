@@ -683,6 +683,10 @@ struct SoftJaws {
     /// The finished jaws (a model with ModelEntry::softJaws). Unset: not generated, and the vise
     /// closes on the stock as any other.
     std::optional<Uuid> model;
+    /// Their blanks' model and the setup that cuts them, for generating again, also when the
+    /// finished jaws were deleted. Unset: none (deleted too).
+    std::optional<Uuid> blanks;
+    std::optional<Uuid> cutIn;
 
     bool operator==(const SoftJaws&) const = default;
 };

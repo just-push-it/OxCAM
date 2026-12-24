@@ -2088,8 +2088,33 @@ void checkSoftJaws(const Project& p, const Setup& was, Setup& next, const Json& 
     };
     check("soft_jaws", now.softJaws ? now.softJaws->model : std::nullopt);
     check("cuts_jaws", now.cutsJaws);
+    if (isGiven("soft_jaws") && now.softJaws) {
+        const SoftJaws had =
+            was.workholding && was.workholding->softJaws ? *was.workholding->softJaws : SoftJaws{};
+        // (Another vise's are cleared.)
+        if ((now.softJaws->blanks && now.softJaws->blanks != had.blanks) ||
+            (now.softJaws->cutIn && now.softJaws->cutIn != had.cutIn)) {
+            refuse(command, path + "/soft_jaws",
+                   "blanks and cut_in are set by setup.generate_soft_jaws");
+        }
+    }
     // Generated jaws stand as they were cut: a position for them would do nothing (ADR-0013).
     const SetupWorkholding& before = was.workholding ? *was.workholding : now;
+    if (now.cutsJaws && now.cutsJaws == before.cutsJaws) {
+        const std::pair<const char*, bool> fields[] = {
+            {"soft_jaws", now.softJaws.has_value()},
+            {"grip_depth", now.gripDepth != before.gripDepth},
+            {"rotation", now.rotation != before.rotation},
+            {"shift", now.shift != before.shift},
+            {"up", now.up != before.up}};
+        for (const auto& [key, changed] : fields) {
+            if (isGiven(key) && changed) {
+                refuse(command, path + "/" + key,
+                       "the setup cuts the soft jaws, which stand in the vise as the setup that "
+                       "holds the part has them: change it there");
+            }
+        }
+    }
     if (hasSoftJaws(*w, *h) && ((now.softJaws && now.softJaws->model) || now.cutsJaws)) {
         if (isGiven("jaws") && now.jaws != before.jaws) {
             refuse(command, path + "/jaws",

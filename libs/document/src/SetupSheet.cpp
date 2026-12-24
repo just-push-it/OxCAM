@@ -217,7 +217,17 @@ Json workholdingJson(const Project& p, const Setup& s, const Shown& shown) {
     if (h.jaws == JawSetting::Opening) {
         j["opening"] = shown.length(h.opening);
     }
-    j["grip_depth"] = h.gripDepth ? Json(shown.length(*h.gripDepth)) : Json();
+    j["grip_depth"] = h.gripDepth && !h.cutsJaws ? Json(shown.length(*h.gripDepth)) : Json();
+    // Generated soft jaws stand as they were cut (DL-0145): at the gap while they are, in by the
+    // clearance on the part.
+    const std::optional<Uuid> soft = h.cutsJaws   ? h.cutsJaws
+                                     : h.softJaws ? h.softJaws->model
+                                                  : std::nullopt;
+    if (const ModelEntry* made = soft ? p.findModel(*soft) : nullptr; made && made->softJaws) {
+        const SoftJawsSpec& spec = *made->softJaws;
+        j["jaws"] = "opening";
+        j["opening"] = shown.length(h.cutsJaws ? spec.gap : spec.gap - 2.0 * spec.clearance);
+    }
     const StockHolding* used = w ? holdingUsed(*w, h) : nullptr;
     const bool parallels =
         h.parallelHeight.value_or(0.0) > 0.0 && used && takesParallels(*w, *used);

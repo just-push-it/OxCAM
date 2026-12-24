@@ -16,6 +16,7 @@
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Simulate.hpp"
 #include "ocam/document/Snippets.hpp"
+#include "ocam/document/SoftJaws.hpp"
 #include "ocam/document/ToolpathCache.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -6017,6 +6018,9 @@ bool dependsOnStockBefore(const Document& doc, const Setup& setup, const Operati
 std::string toolpathInputKey(const Document& doc, const Setup& setup, const Operation& op) {
     Sha256 h;
     const Project& p = doc.project();
+    if (softJawsOutOfDate(doc, setup)) {
+        h.update("soft jaws out of date|"); // its warning; the setup that says so may be another
+    }
     Project subset;
     subset.id = p.id;
     subset.tools.id = p.tools.id; // value types generate fresh ids by default: keep the key stable

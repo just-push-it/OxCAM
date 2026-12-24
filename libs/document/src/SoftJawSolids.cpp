@@ -21,6 +21,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <optional>
 #include <vector>
 
 namespace ocam::document {
@@ -133,9 +134,10 @@ public:
             add(filled(cad::sectionAtZ(part_, z, kChord)));
             last = z;
         }
-        // What leans or bulges out between them: the triangles that look down.
+        // What leans or bulges out between them: the triangles that look down, without a flat level
+        // with `top` (it lies on the jaw).
         Regions down;
-        forTrianglesBelow(mesh_, top, true, [&](const std::vector<Vec3>& piece) {
+        forTrianglesBelow(mesh_, top - kBeside, true, [&](const std::vector<Vec3>& piece) {
             std::vector<Vec2> flat;
             for (const Vec3& p : piece) {
                 flat.emplace_back(p.x(), p.y());
@@ -198,37 +200,51 @@ Regions withArcs(const Regions& r) {
 }
 
 /// The pocket with its upright inside corners relieved for a cutter of radius `r`: it runs on into
-/// each corner until its edge is at the corner's tip. Corners at the gap (`open`) are open.
-Regions relieved(const Regions& pocket, double r, double open, double side) {
-    const Regions centres = geom2d::offset(pocket, -r, kClip);
-    const Regions reach = geom2d::offset(centres, r + kSame, kClip);
+/// each corner until its edge is at the corner's tip, and whatever is too narrow for the cutter is
+/// widened to it. `pocket` runs far enough over the gap (`open`) for the cutter to stand there.
+/// Nullopt when a corner cannot be made so.
+std::optional<Regions> relieved(const Regions& pocket, double r, double open, double side,
+                                const CancelToken& cancel) {
+    constexpr double kShort = 5e-3; // a slot as wide as the cutter still has a middle [mm]
     Regions out = pocket;
-    for (const Region& corner : geom2d::subtract(pocket, reach, kClip)) {
+    for (int n = 0; n < 500; ++n) {
+        cancel.throwIfCancelled();
+        const Regions centres = geom2d::offset(out, kShort - r, kClip);
+        const Regions reach = geom2d::offset(centres, r - kShort + kSame, kClip);
+        // The point furthest out of the cutter's reach.
         Vec2 tip = Vec2::Zero();
         Vec2 from = Vec2::Zero();
-        double furthest = -1.0;
-        for (const Vec2& p : corner.outer.discretize(kChord)) {
-            double nearest = std::numeric_limits<double>::infinity();
-            Vec2 at = p;
-            for (const Region& c : centres) {
-                if (const auto n = geom2d::closestPoint(c.outer, p); n.distance < nearest) {
-                    nearest = n.distance;
-                    at = n.point;
+        double furthest = r + 2.0 * kSame;
+        for (const Region& corner : geom2d::subtract(out, reach, kClip)) {
+            for (const Vec2& p : corner.outer.discretize(kChord)) {
+                if (side * (p.x() - open) < 1e-3) {
+                    continue; // over the gap
+                }
+                double nearest = std::numeric_limits<double>::infinity();
+                Vec2 at = p;
+                for (const Region& c : centres) {
+                    if (const auto c0 = geom2d::closestPoint(c.outer, p); c0.distance < nearest) {
+                        nearest = c0.distance;
+                        at = c0.point;
+                    }
+                }
+                if (!std::isfinite(nearest)) {
+                    return std::nullopt;
+                }
+                if (nearest > furthest) {
+                    furthest = nearest;
+                    tip = p;
+                    from = at;
                 }
             }
-            if (std::isfinite(nearest) && nearest > furthest) {
-                furthest = nearest;
-                tip = p;
-                from = at;
-            }
         }
-        if (furthest <= 0.0 || side * (tip.x() - open) < 1e-3) {
-            continue;
+        if (furthest <= r + 2.0 * kSame) {
+            return filled(out);
         }
         const Vec2 end = tip + (from - tip).normalized() * r;
-        out = geom2d::unite(out, geom2d::sweep({{from, end}}, r, kClip), kClip);
+        out = filled(geom2d::unite(out, geom2d::sweep({{from, end}}, r, kClip), kClip));
     }
-    return filled(out);
+    return std::nullopt;
 }
 
 struct Pocket {
@@ -240,9 +256,10 @@ struct Pocket {
 /// jaw's pockets that faces the other jaw, between that pocket's floor and the jaw tops.
 bool holdsUpright(const cad::Model& part, const std::vector<Pocket>& pockets, double side,
                   double open, double blankBottom, const CancelToken& cancel) {
-    constexpr double kTouch = 3e-3;  // off the wall [mm]
-    constexpr double kUpright = 0.4; // over this height [mm]
-    constexpr int kLevels = 3;
+    constexpr double kTouch = 3e-3; // off the wall [mm]
+    // Over this height [mm]: a 10 mm bar's widest line is that near upright, a 1 degree lean not.
+    constexpr double kUpright = 0.25;
+    constexpr int kLevels = 4;
     std::map<double, Regions> sections;
     const auto sectionAt = [&](double z) -> const Regions& {
         auto it = sections.find(z);
@@ -302,7 +319,8 @@ bool holdsUpright(const cad::Model& part, const std::vector<Pocket>& pockets, do
 
 geom3d::Aabb3 boundsBelow(const cad::Model& model, double top) {
     geom3d::Aabb3 box;
-    forTrianglesBelow(cad::tessellate(model, {0.002, 0.1}), top, false,
+    // A flat level with `top` lies on the jaw.
+    forTrianglesBelow(cad::tessellate(model, {0.002, 0.1}), top - kBeside, false,
                       [&](const std::vector<Vec3>& piece) {
                           for (const Vec3& p : piece) {
                               box.extend(p);
@@ -370,9 +388,25 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
                             {}}};
         std::vector<Pocket> pockets;
         for (std::size_t i = 0; i < floors.size(); ++i) {
-            Regions r = geom2d::intersect(sweptToGap(outlines[i], past, side), half, kClip);
-            if (relief > 0.0 && !r.empty()) {
-                r = relieved(r, relief / 2.0, open, side);
+            Regions r;
+            if (relief > 0.0) {
+                // Relieved with room for the cutter over the gap, then cut back to it.
+                const double over = open - side * (relief + 2.0 * kOver);
+                const Regions wide{{Polyline::rectangle({std::min(over, side * kFar), -kFar},
+                                                        {std::max(over, side * kFar), kFar}),
+                                    {}}};
+                const Regions whole =
+                    geom2d::intersect(sweptToGap(outlines[i], over, side), wide, kClip);
+                const std::optional<Regions> made =
+                    whole.empty() ? whole : relieved(whole, relief / 2.0, open, side, cancel);
+                if (!made) {
+                    throw userError(fmt::format(
+                        "the corners of the pocket in '{}' cannot be relieved for a cutter of {}",
+                        in.names[j], lengthText(relief, unit)));
+                }
+                r = geom2d::intersect(*made, half, kClip);
+            } else {
+                r = geom2d::intersect(sweptToGap(outlines[i], past, side), half, kClip);
             }
             if (!pockets.empty()) {
                 r = filled(geom2d::unite(r, pockets.back().area, kClip)); // open above a lower one

@@ -611,14 +611,16 @@
         "holding": { "type": "string" },
         "travel": { "type": "object", "additionalProperties": { "type": "number" } },
         "soft_jaws": {
-          "description": "A vise with soft jaws (DL-0145): how its blanks are cut to the part. 'gap' mm between the jaws while they are cut; 'clearance' mm all round the part; 'corner_relief': the diameter (mm) of the cutter the pocket's inside corners are relieved for (0: sharp). 'model': the finished jaws, a model of 'models' that has 'soft_jaws'; the setup's part then sits in them as they were cut for it. Absent: not generated yet.",
+          "description": "A vise with soft jaws (DL-0145): how its blanks are cut to the part. 'gap' mm between the jaws while they are cut; 'clearance' mm all round the part; 'corner_relief': the diameter (mm) of the cutter the pocket's inside corners are relieved for (0: sharp). 'model': the finished jaws, a model of 'models' that has 'soft_jaws'; the setup's part then sits in them as they were cut for it. Absent: not generated yet, or deleted. 'blanks' and 'cut_in': their blanks' model and the setup that cuts them, used again when they are generated again.",
           "type": "object",
           "required": ["gap"],
           "properties": {
             "gap": { "type": "number", "minimum": 0 },
             "clearance": { "type": "number", "minimum": 0 },
             "corner_relief": { "type": "number", "minimum": 0 },
-            "model": { "$ref": "#/definitions/uuid" }
+            "model": { "$ref": "#/definitions/uuid" },
+            "blanks": { "$ref": "#/definitions/uuid" },
+            "cut_in": { "$ref": "#/definitions/uuid" }
           },
           "additionalProperties": false
         },

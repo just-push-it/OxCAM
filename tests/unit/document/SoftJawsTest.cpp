@@ -5,15 +5,18 @@
 
 #include "DocumentProbe.hpp"
 #include "SoftJawVise.hpp"
+#include "TestProject.hpp"
 
 #include <ocam/cad/Primitives.hpp>
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
+#include <ocam/document/Generate.hpp>
 #include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/SoftJaws.hpp>
 #include <ocam/foundation/Error.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_exception.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -183,7 +186,9 @@ TEST_CASE("soft jaws fit the part, let it out and pull straight back", "[documen
             }
             // And it is the part's own size: moved into the jaw or down, the part hits it.
             CHECK(overlap(jaws[j], moved(c.part, {side * (0.05 + c.clearance), 0, 0})) > 0.5);
-            CHECK(overlap(jaws[j], moved(c.part, {0, 0, -0.05})) > 0.5);
+            // (The bar's lowest line is over the gap: 0.11 mm down it is on the floors.)
+            const double down = c.grip == 13.0 ? 0.2 : 0.05;
+            CHECK(overlap(jaws[j], moved(c.part, {0, 0, -down})) > 0.5);
         }
     }
 }
@@ -231,7 +236,7 @@ TEST_CASE("soft jaws that cannot hold the part are refused", "[document][softjaw
     CHECK_THAT(refusal(between(block, 3, {35, 100, 6}), 3),
                ContainsSubstring("through the bottom of 'Fixed jaw'"));
     CHECK_THAT(refusal(between(block, 3, {35, 100, 6}), 3, 0.0, LengthUnit::Inch),
-               ContainsSubstring("0.2362 in"));
+               ContainsSubstring("0.236 in"));
     CHECK_THAT(refusal(between(block, 0), 0), ContainsSubstring("more than twice the clearance"));
     CHECK_THAT(refusal(between(block, 1), 1, 0.5),
                ContainsSubstring("more than twice the clearance (1.000 mm)"));
@@ -243,10 +248,18 @@ TEST_CASE("soft jaws that cannot hold the part are refused", "[document][softjaw
     // Wholly in one jaw.
     CHECK_THAT(refusal(between(moved(block, {25, 0, 0}), 3, {60, 100, 30}), 3),
                ContainsSubstring("'Fixed jaw' has no upright side"));
-    // A blank with a slot across it, open below: the pocket leaves its two ends apart.
+    // A blank thinned behind and below: the pocket takes all that joins its two ends.
     SoftJawBlanks split = between(block, 3);
     split.blanks[1] = cad::subtracted(split.blanks[1], cad::boxSolid({0, -40, -40}, {60, 80, 36}));
+    split.blanks[1] = cad::subtracted(split.blanks[1], cad::boxSolid({19, -40, -40}, {60, 80, 60}));
     CHECK_THAT(refusal(split, 3), ContainsSubstring("cuts 'Moving jaw' in pieces"));
+}
+
+TEST_CASE("a flat level with the jaw tops is not in the soft jaws", "[document][softjaws]") {
+    // The step is 6 mm up: gripped so deep, it lies on the jaws' tops.
+    const geom3d::Aabb3 held = boundsBelow(::ocam::test::softJawPart(), 6.0);
+    CHECK(std::abs(held.max.x() - 30.0) < 0.01);
+    CHECK(std::abs(held.max.y() - 20.0) < 0.01);
 }
 
 TEST_CASE("cutting soft jaws can be cancelled", "[document][softjaws]") {
@@ -259,6 +272,11 @@ TEST_CASE("cutting soft jaws can be cancelled", "[document][softjaws]") {
 }
 
 namespace {
+
+ModelEntry& modelOf(Project& p, const Uuid& id) {
+    return *std::find_if(p.models.begin(), p.models.end(),
+                         [&](const ModelEntry& m) { return m.id == id; });
+}
 
 /// The part held in the soft jaw vise, its box the stock, turned a quarter so that the vise closes
 /// along its Y.
@@ -287,7 +305,7 @@ struct Held {
     SoftJawsReport generate() { return ::ocam::test::edit(doc).generateSoftJaws(setup); }
 };
 
-const PosedPart& partNamed(const WorkholdingPose& pose, const std::string& name) {
+const PosedPart& partNamed(const WorkholdingPose& pose, const char* name) {
     const auto it = std::find_if(pose.parts.begin(), pose.parts.end(),
                                  [&](const PosedPart& p) { return p.name == name; });
     REQUIRE(it != pose.parts.end());
@@ -359,14 +377,15 @@ TEST_CASE("generating soft jaws adds the jaws, their blanks and a setup to cut t
         REQUIRE(jaw);
         CHECK(jaw->info().solids == 1);
         const cad::Model there = cad::transformed(*jaw, posed.toWcs);
-        CHECK(overlap(there, part) < 0.05);
+        // 300 mm2 of wall, its arcs found to 1 um.
+        CHECK(overlap(there, part) < 0.3);
         CHECK(overlap(there, moved(part, {0, 0, -0.05})) > 0.5);
         // The jaw's top is the grip depth above the part's lowest face.
         CHECK(std::abs(there.info().bounds.max.z() - part.info().bounds.min.z() - 6.0) < 1e-5);
         CHECK(overlap(cad::transformed(*h.doc.model(made.model),
                                        h.holds().wcs.toParent().inverse() *
                                            p.findModel(made.model)->placement.toParent()),
-                      part) < 0.05 + 60.0 * clearance * 100.0);
+                      part) < 0.3);
     }
 
     h.doc.undo();
@@ -406,7 +425,7 @@ TEST_CASE("changed soft jaws stay as they were cut until generated again", "[doc
     REQUIRE(floor > 0);
     ::ocam::test::edit(h.doc).modify("pick", [&](Project& p) {
         Operation op;
-        op.type = "pocket";
+        op.type = "pocket2d";
         op.name = "Jaws";
         ShapeRef ref;
         ref.modelId = made.model;
@@ -458,7 +477,7 @@ TEST_CASE("changed soft jaws stay as they were cut until generated again", "[doc
     }
     SECTION("moving the part takes the vise with it") {
         ::ocam::test::edit(h.doc).modify(
-            "move", [&](Project& p) { p.findModel(h.part)->placement.origin += Vec3(5, 0, 0); });
+            "move", [&](Project& p) { modelOf(p, h.part).placement.origin += Vec3(5, 0, 0); });
         CHECK_FALSE(softJawsOutOfDate(h.doc, h.holds()));
     }
     SECTION("a zero of its own goes with the vise") {
@@ -484,16 +503,25 @@ TEST_CASE("changed soft jaws stay as they were cut until generated again", "[doc
         CHECK_FALSE(h.holds().workholding->softJaws->model);
         const auto pose = setupWorkholdingPose(h.doc, h.holds());
         CHECK(std::abs(pose->opening - pose->stockWidth) < 1e-9);
-        // Generated again they are new ones: what is left of the old ones is the user's.
+        // Generated again, the blanks and the setup with its toolpaths are used again.
         const SoftJawsReport again = h.generate();
-        CHECK(again.model != made.model);
-        CHECK(again.setup != made.setup);
-        CHECK(h.doc.project().findModel(made.blanks));
-        CHECK(h.doc.project().findModel(again.blanks)->name == "Soft jaw blanks 2");
+        const Project& p = h.doc.project();
+        CHECK(again.blanks == made.blanks);
+        CHECK(again.setup == made.setup);
+        CHECK(p.models.size() == 3);
+        REQUIRE(p.setups.size() == 2);
+        const Setup& cuts = *p.findSetup(made.setup);
+        CHECK(cuts.operations.size() == 1);
+        CHECK(cuts.modelId == again.model);
+        CHECK(cuts.stock.model == made.blanks);
+        CHECK(cuts.workholding->cutsJaws == again.model);
+        CHECK_FALSE(cuts.workholding->softJaws);
+        CHECK(cuts.wcs == h.holds().wcs);
+        CHECK_FALSE(softJawsOutOfDate(h.doc, h.holds()));
     }
     SECTION("deleted blanks are made again, and names given to them stay") {
         ::ocam::test::edit(h.doc).modify(
-            "rename", [&](Project& p) { p.findModel(made.model)->name = "My jaws"; });
+            "rename", [&](Project& p) { modelOf(p, made.model).name = "My jaws"; });
         ::ocam::test::edit(h.doc).removeModel(made.blanks);
         const SoftJawsReport again = h.generate();
         const Project& p = h.doc.project();
@@ -550,6 +578,153 @@ TEST_CASE("soft jaws by commands", "[document][softjaws][commands]") {
     (void)run("setup.workholding",
               {{"setup", setup}, {"fields", {{"soft_jaws", {{"gap", 200.0}}}}}});
     CHECK_THAT(refusal("setup.generate_soft_jaws", {{"setup", setup}}), ContainsSubstring("200"));
+}
+
+TEST_CASE("a contour along the soft jaws' floors cuts all that the part needs",
+          "[document][softjaws][generate]") {
+    Held h;
+    h.change([](Setup& s) { s.workholding->softJaws->relief = 6.0; });
+    const SoftJawsReport made = h.generate();
+    const cad::Model& jaws = *h.doc.model(made.model);
+    const tooling::Tool mill = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    Operation op;
+    op.type = "contour2d";
+    op.name = "Jaws";
+    op.toolId = mill.id;
+    op.presetId = mill.presets.front().id;
+    op.heights = defaultHeights(op);
+    using T = cad::SubShapeType;
+    for (int e = 1; e <= cad::subShapeCount(jaws, T::Edge); ++e) {
+        const auto [low, high] = cad::subShapeExtent(jaws, T::Edge, e, Vec3::UnitZ());
+        const auto [left, right] = cad::subShapeExtent(jaws, T::Edge, e, Vec3::UnitX());
+        const bool atGap = right - left < 1e-6 && std::abs(std::abs(left) - 1.5) < 1e-6;
+        if (std::abs(low + 6.0) > 1e-6 || std::abs(high + 6.0) > 1e-6 || atGap) {
+            continue;
+        }
+        ShapeRef ref{made.model, T::Edge, e, cad::signatureOf(jaws, T::Edge, e)};
+        ref.contour = left + right < 0.0 ? 1 : 2;
+        ref.extendStart = ref.extendEnd = 1.5;
+        op.geometry.push_back(ref);
+    }
+    ::ocam::test::edit(h.doc).modify("contour", [&](Project& p) {
+        p.tools.tools.push_back(mill);
+        p.findSetup(made.setup)->operations.push_back(op);
+    });
+    const auto cuts = [&]() -> const Setup& {
+        return *h.doc.project().findSetup(made.setup);
+    };
+    CancelToken cancel;
+    NullProgress progress;
+    const toolpath::Toolpath path =
+        generateToolpath(h.doc, cuts(), cuts().operations.front(), cancel, progress);
+    CHECK(std::none_of(path.warnings.begin(), path.warnings.end(), [](const std::string& w) {
+        return w.find("out of date") != std::string::npos;
+    }));
+    const auto nearest = [&](double x, double y) {
+        const Vec3 at = cuts().wcs.toParent().inverse() * Vec3(x, y, 0);
+        double d = 1e9;
+        Vec3 last(0, 0, 1e9);
+        for (const toolpath::Move& m : path.moves) {
+            if (m.kind == toolpath::MoveKind::Linear && std::abs(m.end.z() - at.z()) < 1e-3 &&
+                std::abs(last.z() - at.z()) < 1e-3) {
+                const Vec3 u = m.end - last;
+                const double t = u.squaredNorm() > 0.0
+                                     ? std::clamp((at - last).dot(u) / u.squaredNorm(), 0.0, 1.0)
+                                     : 0.0;
+                d = std::min(d, (at - last - t * u).norm());
+            }
+            last = m.end;
+            if (std::abs(m.end.z() - at.z()) < 1e-3) {
+                d = std::min(d, (m.end - at).norm());
+            }
+        }
+        return d;
+    };
+    for (const double side : {-1.0, 1.0}) {
+        CHECK(nearest(-30, side * 20) < 3.01);  // the part's square corner
+        CHECK(nearest(-30, side * 1.5) < 3.01); // where the end wall meets the gap
+    }
+
+    // The jaws' own setup says when they are out of date, its toolpaths' keys too.
+    const std::string key = toolpathInputKey(h.doc, cuts(), cuts().operations.front());
+    h.change([](Setup& s) { s.workholding->gripDepth = 8.0; });
+    CHECK(toolpathInputKey(h.doc, cuts(), cuts().operations.front()) != key);
+    const auto old = generateToolpath(h.doc, cuts(), cuts().operations.front(), cancel, progress);
+    CHECK(std::any_of(old.warnings.begin(), old.warnings.end(), [](const std::string& w) {
+        return w.find("soft jaws are out of date") != std::string::npos;
+    }));
+    h.change([](Setup& s) { s.workholding->gripDepth = 6.0; });
+    CHECK(toolpathInputKey(h.doc, cuts(), cuts().operations.front()) == key);
+}
+
+TEST_CASE("corner relief is made on parts and tabs narrower than the cutter",
+          "[document][softjaws]") {
+    // 12 mm between the jaws: from the gap's middle 6 mm to each wall, less than the cutter.
+    const auto narrow = cut(between(cad::boxSolid({-6, -30, -6}, {12, 60, 20}), 3), 3, 0, 6);
+    const double c = 3.0 * std::numbers::sqrt2 / 2.0;
+    for (const double y : {-1.0, 1.0}) {
+        const cad::Model cutter =
+            cad::cylinderSolid({6 - c, y * (30 - c), -6}, Vec3::UnitZ(), 3, 6);
+        CHECK(overlap(narrow[1], cutter) < 0.05);
+    }
+    // A 5 mm tab into the second jaw: widened to the cutter, both its corners reached.
+    cad::Model tab = cad::boxSolid({-20, -30, -6}, {45, 60, 20});
+    tab = cad::subtracted(tab, cad::boxSolid({15, 2.5, -7}, {20, 40, 30}));
+    tab = cad::subtracted(tab, cad::boxSolid({15, -42.5, -7}, {20, 40, 30}));
+    const auto jaws = cut(between(tab, 3), 3, 0, 6);
+    CHECK(overlap(jaws[1], tab) < 0.05);
+    const auto reaches = [&](double y) { // a cutter somewhere touches the tab's corner
+        for (double a = 0.0; a < 360.0; a += 1.0) {
+            const double r = a * std::numbers::pi / 180.0;
+            const cad::Model cutter = cad::cylinderSolid(
+                {25 + 3 * std::cos(r), y + 3 * std::sin(r), -6}, Vec3::UnitZ(), 2.98, 6);
+            if (std::cos(r) < 0.0 && overlap(jaws[1], cutter) < 0.05) {
+                return true;
+            }
+        }
+        return false;
+    };
+    CHECK(reaches(2.5));
+    CHECK(reaches(-2.5));
+}
+
+TEST_CASE("changes around generated soft jaws are taken or refused", "[document][softjaws]") {
+    Held h;
+    const SoftJawsReport made = h.generate();
+    CancelToken cancel;
+    NullProgress progress;
+    SECTION("another vise with soft jaws") {
+        WorkholdingPackage other = ::ocam::test::softJawVise();
+        other.workholding.name = "Another vise";
+        Document window = h.doc.snapshot();
+        window.useWorkholding(other, importWorkholdingBodies(other, cancel, progress), h.setup);
+        h.doc.takeWorkholding(window, h.setup);
+        CHECK(h.holds().workholding->templateId == other.workholding.id);
+        CHECK_FALSE(h.holds().workholding->softJaws->model);
+        CHECK_FALSE(h.holds().workholding->softJaws->cutIn);
+    }
+    SECTION("the vise's place in the setup that cuts them") {
+        for (const Json& fields :
+             {Json{{"grip_depth", 9.0}}, Json{{"rotation", 180}}, Json{{"shift", 5.0}}}) {
+            CHECK_THROWS_WITH(
+                commands::run(h.doc, "setup.workholding",
+                              Json{{"setup", made.setup.toString()}, {"fields", fields}}),
+                ContainsSubstring("change it there"));
+        }
+    }
+    SECTION("a copy of the setup that cuts them goes with the vise") {
+        Uuid copy;
+        ::ocam::test::edit(h.doc).modify("copy", [&](Project& p) {
+            Setup s = *p.findSetup(made.setup);
+            s.id = copy = Uuid::generate();
+            s.wcs.origin += Vec3(1, 0, 0);
+            p.setups.push_back(s);
+        });
+        const double z = h.doc.project().findSetup(copy)->wcs.origin.z();
+        h.change([](Setup& s) { s.workholding->gripDepth = 8.0; });
+        CHECK(h.generate().setup == made.setup);
+        CHECK(std::abs(h.doc.project().findSetup(copy)->wcs.origin.z() - z - 2.0) < 1e-6);
+    }
 }
 
 TEST_CASE("a vise has soft jaws or parallels, not both", "[document][softjaws]") {

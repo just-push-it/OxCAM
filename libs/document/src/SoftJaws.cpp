@@ -122,6 +122,12 @@ void settleSoftJaws(Project& project) {
         if (sw.softJaws->model && !isJaws(*sw.softJaws->model)) {
             sw.softJaws->model.reset();
         }
+        if (sw.softJaws->blanks && !project.findModel(*sw.softJaws->blanks)) {
+            sw.softJaws->blanks.reset();
+        }
+        if (sw.softJaws->cutIn && !project.findSetup(*sw.softJaws->cutIn)) {
+            sw.softJaws->cutIn.reset();
+        }
     }
 }
 

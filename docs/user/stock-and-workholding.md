@@ -323,7 +323,7 @@ Use the vise in the setup that holds the finished side of the part. Its workhold
 | **Grip depth** | From the jaw tops down to the lowest point of the part. |
 | **Gap** | Between the two jaws while they are cut: the thickness of the spacer you clamp. It is centred on the part. Starts at 1/8 in, or 3 mm in a metric project. |
 | **Clearance** | Added all round the part. 0: the pocket is the part's size. The jaws close by twice this from where they were cut. |
-| **Corner relief** | The diameter of the cutter whose radius the pocket's inside corners must make room for. 0: the corners are sharp, as on the part. |
+| **Corner relief** | The diameter of the cutter whose radius the pocket's inside corners must make room for. A groove in the pocket narrower than the cutter is widened to it. 0: the corners are sharp, as on the part. |
 | **Generate soft jaws** | Cuts the jaws. |
 
 **Generate soft jaws**, then **OK**, adds three things to the project:
@@ -331,11 +331,18 @@ Use the vise in the setup that holds the finished side of the part. Its workhold
 - a model of the two finished jaws
 - a model of the two uncut blanks
 - a setup before this one to machine the jaws in. The blanks are its stock, in the same vise, open to
-  the gap. Its zero is at the same place in the vise as the part's setup's. It has no operations: add
-  them as for any other part
+  the gap. When you generate, its zero is at the same place in the vise as the part's setup's. It has
+  no operations: add them as for any other part
 
 The setup that holds the part shows the finished jaws, and toolpaths and collision checks keep clear
 of them. One Undo takes everything back.
+
+A 2D pocket on the two floors leaves a wedge in each corner where the pocket meets the gap (2.8 x 2.8 mm
+with a 6 mm cutter at a square end), and the part does not seat until they are gone. Follow the pocket
+with a 2D contour: pick each jaw's floor edges in **Open** mode, without the edge at the gap, and
+give both ends an extension of half the gap. The same contour clears a sliver the pocket can leave in a
+relieved corner. If the part has square corners, set **Corner relief** to the cutter's diameter before
+you generate.
 
 The pocket has upright walls and flat floors. Its outline is everything of the part below the jaw
 tops, seen from above, and each flat of the part that faces down gets a floor of its own. The jaws
@@ -347,9 +354,11 @@ the vise stay as they were cut. The setup and its operations warn that the soft 
 until you press **Generate soft jaws** again. That replaces both models, and operations keep the
 faces and edges picked on them where they are still there; OxCAM says how many were not found.
 
-You can rename the models and the setup. If you delete the blanks or the setup, generating again makes
-them again. If you delete the finished jaws, the vise closes on the stock again, and generating makes a
-new pair with its own blanks and setup; the old blanks and setup stay until you delete them.
+You can rename the models and the setup. If you delete the finished jaws, the blanks or the setup,
+generating makes what is missing again and uses the rest, so toolpaths in the setup that cuts the jaws
+stay. Deleting the finished jaws also removes them from those operations' geometry: pick it again.
+If you copied the part's setup, both copies use the same jaws. Generating in one then makes a pair of
+its own, with new blanks and a new setup, and leaves the other's alone.
 
 The jaws are not generated, and OxCAM says why, when:
 
@@ -362,6 +371,8 @@ What it does not do:
 - Jaws are cut to the finished part. Stock that is still on it where the jaws grip is not checked
 - Sides of the part that lean are held by an upright wall at their widest
 - It does not look for the jaws' bolt holes, or for walls too thin to hold
+- A round underside whose lowest line is over the gap does not rest on the floors until it has sunk a
+  little: a 20 mm bar over a 3 mm gap, 0.11 mm. Use a smaller gap, or measure
 - One part in each pair of jaws
 
 A vise has soft jaws or parallels, not both.
