@@ -28,8 +28,13 @@ namespace ocam::gui {
 
 class UnitSpinBox;
 
+namespace test {
+class CuttingPresetDialogProbe;
+}
+
 class CuttingPresetDialog : public QDialog {
     Q_OBJECT
+    friend class test::CuttingPresetDialogProbe;
 
 public:
     /// Edits a copy of `tool`'s presets, showing preset `index` first (the first when out of

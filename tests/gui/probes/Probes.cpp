@@ -4,6 +4,7 @@
 #include "Probes.hpp"
 
 #include "AgentLink.hpp"
+#include "CuttingPresetDialog.hpp"
 #include "DocumentProbe.hpp"
 #include "ImportReportDialog.hpp"
 #include "LatheFittingsDialog.hpp"
@@ -1793,6 +1794,17 @@ SimulationPanelProbe::Between SimulationPanelProbe::showBetween(double seconds) 
     return out;
 }
 
+// -- CuttingPresetDialog ----------------------------------------------------------------------
+
+Uuid CuttingPresetDialogProbe::currentPresetId() const {
+    const tooling::CuttingPreset* preset = d_.current();
+    return preset ? preset->id : Uuid();
+}
+
+void CuttingPresetDialogProbe::setCuttingSpeed(double value) {
+    d_.surfaceSpeed_->setValue(value);
+}
+
 // -- ToolLibraryDialog ------------------------------------------------------------------------
 
 void ToolLibraryDialogProbe::showHolderTab() {
@@ -1967,6 +1979,12 @@ bool ToolLibraryDialogProbe::highlightPreset(int row) {
     }
     d_.presets_->setCurrentRow(row, QItemSelectionModel::ClearAndSelect);
     return true;
+}
+
+bool ToolLibraryDialogProbe::currentToolInSight() const {
+    const QTableWidgetItem* cell = d_.table_->item(d_.rowOfTool(d_.current_), 0);
+    return cell && cell->isSelected() && !d_.table_->isRowHidden(cell->row()) &&
+           d_.table_->viewport()->rect().contains(d_.table_->visualItemRect(cell));
 }
 
 QString ToolLibraryDialogProbe::currentToolName() const {

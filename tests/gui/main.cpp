@@ -333,6 +333,8 @@
 //   --library-holder-test <dir>     with --smoke-test of the sample project: a project tool takes
 //                                   a holder from a tool library, "From library…" (#257)
 //                                   (LibraryHolderCheck)
+//   --edit-tool-test <dir>          with --smoke-test of the sample project: the button beside an
+//                                   operation's Tool list (#552) (EditToolCheck)
 //   --app-update-test <dir>         with --smoke-test of the sample project: updating from the app
 //                                   (#384), with releases made and signed in <dir>
 //   --app-update-real <dir>         with --smoke-test: install the signed installer in <dir>, on a
@@ -482,6 +484,7 @@
 #include "CopyHoldersCheck.hpp"
 #include "CuttingPresetDialog.hpp"
 #include "DocumentProbe.hpp"
+#include "EditToolCheck.hpp"
 #include "Focus.hpp"
 #include "FormulaFieldsCheck.hpp"
 #include "FormulaPlacesCheck.hpp"
@@ -8134,6 +8137,12 @@ int main(int argc, char** argv) {
                        "from a tool library (#257)."),
         QStringLiteral("dir"));
     parser.addOption(libraryHolderTestOption);
+    const QCommandLineOption editToolTestOption(
+        QStringLiteral("edit-tool-test"),
+        QStringLiteral("With --smoke-test of the sample project: the button beside an operation's "
+                       "Tool list opens the project's tools at its tool and preset (#552)."),
+        QStringLiteral("dir"));
+    parser.addOption(editToolTestOption);
     const QCommandLineOption copyHoldersTestOption(
         QStringLiteral("copy-holders-test"),
         QStringLiteral("With --smoke-test of the sample project: Copy to Project on a library's "
@@ -10989,6 +10998,11 @@ int main(int argc, char** argv) {
                 if (parser.isSet(libraryHolderTestOption)) {
                     QApplication::exit(ocam::gui::checkLibraryHolder(
                         window, parser.value(libraryHolderTestOption)));
+                    return;
+                }
+                if (parser.isSet(editToolTestOption)) {
+                    QApplication::exit(
+                        ocam::gui::checkEditTool(window, parser.value(editToolTestOption)));
                     return;
                 }
                 if (parser.isSet(appUpdateTestOption)) {

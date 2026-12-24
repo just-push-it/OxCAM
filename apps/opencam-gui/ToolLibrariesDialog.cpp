@@ -463,6 +463,12 @@ void ToolLibrariesDialog::selectProject() {
     selectKey(kProjectKey);
 }
 
+void ToolLibrariesDialog::selectTool(const Uuid& tool, const std::optional<Uuid>& preset) {
+    if (editor_ && editor_->showTool(tool) && preset) {
+        editor_->selectPreset(*preset);
+    }
+}
+
 void ToolLibrariesDialog::selectLibrary(const std::optional<std::filesystem::path>& file) {
     const std::optional<std::filesystem::path> target = file ? file : ToolLibraries::defaultFile();
     if (target && entryItem(fromPath(*target))) {

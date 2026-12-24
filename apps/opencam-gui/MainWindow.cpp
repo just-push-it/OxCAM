@@ -573,6 +573,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     connect(panel_, &PropertyPanel::editSketchRequested, this,
             [this](const Uuid& id) { (void)editSketch(id); });
     connect(panel_, &PropertyPanel::libraryToolRequested, this, &MainWindow::chooseLibraryTool);
+    connect(panel_, &PropertyPanel::editToolRequested, this, &MainWindow::editOperationTool);
     connect(panel_, &PropertyPanel::manageMachinesRequested, this, &MainWindow::showMachineLibrary);
     connect(panel_, &PropertyPanel::manageWorkholdingRequested, this,
             &MainWindow::showWorkholdingLibrary);
@@ -2865,9 +2866,14 @@ void MainWindow::chooseLibraryTool(const Uuid& operationId) {
     openToolLibraryWindow(false, std::nullopt, operationId);
 }
 
+void MainWindow::editOperationTool(const Uuid& operationId) {
+    openToolLibraryWindow(true, std::nullopt, std::nullopt, operationId);
+}
+
 void MainWindow::openToolLibraryWindow(bool project,
                                        const std::optional<std::filesystem::path>& file,
-                                       const std::optional<Uuid>& forOperation) {
+                                       const std::optional<Uuid>& forOperation,
+                                       const std::optional<Uuid>& toolOf) {
     ToolLibrariesDialog::ProjectHooks hooks;
     QPointer<ToolLibrariesDialog> window;
     bool toolChosen = false; // the operation got a tool from the library
@@ -2994,6 +3000,10 @@ void MainWindow::openToolLibraryWindow(bool project,
     window = &dialog;
     if (project && !simulationMode_) {
         dialog.selectProject();
+        const document::Operation* op = toolOf ? doc_->project().findOperation(*toolOf) : nullptr;
+        if (op && op->toolId) {
+            dialog.selectTool(*op->toolId, op->presetId);
+        }
     } else {
         dialog.selectLibrary(file);
     }

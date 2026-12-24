@@ -102,6 +102,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   wear with the opposite sign. Like In control, they need a Lead line length. In computer is still the default and existing projects keep their setting. Posting warns
   when one tool number is used with two choices that need different offsets at the control
 
+### Operations
+
+- **A pencil button beside an operation's Tool list edits the tool** (#552). It opens the Tool Library
+  window on **This project** with that tool and the operation's cutting preset selected. Your changes
+  go into the project's copy of the tool, and the library it came from stays as it is
+
 ### Setup sheets
 
 - **The setup sheet is easier to read at the machine and has less on it** (#455). Each setup starts
