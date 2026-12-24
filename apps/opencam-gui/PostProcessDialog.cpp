@@ -125,6 +125,8 @@ PostProcessDialog::PostProcessDialog(const document::Project& project, const Uui
     connect(saveDefaults_, &QPushButton::clicked, this, &PostProcessDialog::saveDefaults);
     connect(useDefaults_, &QPushButton::clicked, this, [this] { showOptions(false); });
 
+    connect(options_, &PostOptionsForm::heightChanged, this, &PostProcessDialog::fitOptions);
+
     // The choices: the machine's default, the posts for its kinematics, a post file.
     QStringList problems;
     entries_ = postEntries(project, *setup, machine_, &problems);
@@ -292,7 +294,7 @@ void PostProcessDialog::showOptions(bool withSetup) {
         layers.push_back({tr("your default"), tr("Your saved default for this post"),
                           PostLibrary::userDefaults(id)});
     }
-    options_->show(post_ ? &*post_ : nullptr, layers);
+    options_->show(post_ ? &*post_ : nullptr, layers, machine_.maxFeed * 60.0);
     if (post_) {
         optionsBox_->setTitle(tr("Program options of %1").arg(qs(post_->manifest().name)));
     }

@@ -706,7 +706,8 @@ void applyFormulaArgs(const Project& p, Operation& op, const Json& formulas,
 } // namespace
 
 void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, const Json& args,
-                        std::string_view command, const std::set<std::string>& formulasGiven = {}) {
+                        std::string_view command, const std::set<std::string>& formulasGiven = {},
+                        bool cycleGiven = false) {
     const Project& p = doc.project();
     if (args.contains("name")) {
         op.name = nameArg(args.at("name"), command, "/name");
@@ -734,7 +735,11 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
         } else {
             const tooling::Tool& tool = findToolArg(p, args.at("tool"), command, "/tool");
             if (op.toolId != tool.id) {
-                assignTool(op, tool); // its first preset
+                Json given = op.parameters;
+                assignTool(op, p.tools, tool); // its first preset
+                if (cycleGiven) {
+                    op.parameters = std::move(given); // the command's cycle, not the tool's
+                }
             }
         }
     }
@@ -2339,7 +2344,7 @@ Json operationAdd(Document& doc, const Json& args) {
     for (const char* done : {"setup", "type", "name", "parameters", "geometry"}) {
         rest.erase(done);
     }
-    applyOperationArgs(doc, setup, op, rest, command);
+    applyOperationArgs(doc, setup, op, rest, command, {}, parameters.contains("cycle"));
     if (args.contains("geometry")) {
         // operation.geometry's arguments, checked against its declaration.
         const Json& geometry = args.at("geometry");
@@ -2370,9 +2375,17 @@ Json operationSet(Document& doc, const Json& args) {
         findOperationArg(doc.project(), args.at("operation"), command, "/operation");
     Operation op = *in.op;
     std::set<std::string> formulasGiven;
+    bool cycleGiven = false;
     if (args.contains("fields")) {
         op = patchedOperation(op, args.at("fields"), command);
         const Json& fields = args.at("fields");
+        const tooling::ToolLibrary& tools = doc.project().tools;
+        const tooling::Tool* tool = op.toolId ? tools.findTool(*op.toolId) : nullptr;
+        const Json patched = fields.value("parameters", Json::object());
+        cycleGiven = patched.is_object() && patched.contains("cycle");
+        if (tool && op.toolId != in.op->toolId && !cycleGiven) {
+            setCycleForTool(op, in.op->toolId ? tools.findTool(*in.op->toolId) : nullptr, *tool);
+        }
         if (fields.contains("formulas") && fields.at("formulas").is_object()) {
             for (const auto& [key, value] : fields.at("formulas").items()) {
                 formulasGiven.insert(key);
@@ -2382,7 +2395,7 @@ Json operationSet(Document& doc, const Json& args) {
     Json rest = args;
     rest.erase("operation");
     rest.erase("fields");
-    applyOperationArgs(doc, *in.setup, op, rest, command, formulasGiven);
+    applyOperationArgs(doc, *in.setup, op, rest, command, formulasGiven, cycleGiven);
     const Uuid id = op.id;
     DocumentEditor::modify(doc, "Edit " + in.op->name, [&](Project& pr) {
         if (Operation* o = pr.findOperation(id)) {

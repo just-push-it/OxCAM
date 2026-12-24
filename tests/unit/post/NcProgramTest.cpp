@@ -517,10 +517,15 @@ TEST_CASE("a continuous rotary axis reaches the post without limits (#328)", "[p
     NcProgram program = lower(t.jobs, "part", 1000);
     program.machine = ncMachine(machine::genericMill4A());
     const Json doc = toJson(program);
-    CHECK(doc.at("machine").at("axes").at(3) == Json{{"name", "A"}, {"continuous", true}});
+    CHECK(doc.at("machine").at("axes").at(3) ==
+          Json{{"name", "A"}, {"continuous", true}, {"max_rate", 18000.0}});
     const NcProgram back = ncProgramFromJson(doc);
     REQUIRE(back.machine);
     CHECK(back.machine->axes.at(3).continuous);
+    CHECK_THAT(back.machine->axes.at(3).maxRate, Catch::Matchers::WithinAbs(300.0, 1e-9));
+    // An axis with no max rate set has none in the document.
+    program.machine->axes.at(3).maxRate = 0.0;
+    CHECK_FALSE(toJson(program).at("machine").at("axes").at(3).contains("max_rate"));
     CHECK(toJson(back).at("machine").at("axes") == doc.at("machine").at("axes"));
 
     // Continuous with limits, or a linear axis continuous, is refused.

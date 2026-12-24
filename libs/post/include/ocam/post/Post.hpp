@@ -113,7 +113,8 @@ struct NcInstr {
     int workOffset = 1;
     toolpath::DrillCycle cycle;
     toolpath::Compensation side = toolpath::Compensation::None;
-    double dwell = 0.0; ///< [s]
+    bool wearOnly = false; ///< CompensationOn: the path is the tool centre, D its wear.
+    double dwell = 0.0;    ///< [s]
     std::string text;
     Vec3 rotary = Vec3::Zero(); ///< Index: A, B, C [rad]
     double pitch = 0.0;         ///< Linear: thread lead per revolution (G32) [mm]
@@ -236,8 +237,9 @@ std::optional<NcOp> parseNcOp(std::string_view text) noexcept;
 /// coolants of DL-0116 and `coolants`, an operation's and a coolant instruction's set of them;
 /// version 10 the NC inserts of DL-0122: `stop`, `raw`, and `insert` on them and on the comments
 /// and dwells inserts make; version 11 the machine's continuous rotary axes (`continuous`, without
-/// `min` and `max`, #328). Version 1 documents are still read.
-inline constexpr int kNcProgramJsonVersion = 11;
+/// `min` and `max`, #328); version 12 the machine axes' `max_rate` (DL-0139). Version 1 documents
+/// are still read.
+inline constexpr int kNcProgramJsonVersion = 12;
 Json toJson(const NcProgram& program);
 /// Throws Error(Parse) for malformed documents.
 NcProgram ncProgramFromJson(const Json& doc);
@@ -300,6 +302,8 @@ struct BackplotResult {
     std::vector<std::string> warnings; ///< Unsupported words, missing feed, ...
     std::vector<int> toolChanges;      ///< Tool numbers in order.
     bool inch = false;                 ///< Some of it was read in inches (G20).
+    /// The rotary axes at the end of each move of `path` (A, B and C words) [rad].
+    std::vector<machine::IndexAngles> rotary;
 };
 
 /// What a G code does, as the back-plot reads it. A post's dialect (BackplotDialect) gives each
@@ -429,6 +433,15 @@ double defaultVerifyTolerance(const BackplotResult& plotted);
 /// round it the arc's way, all the way.
 std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>& expected,
                                            const toolpath::Toolpath& plotted, double tolerance,
+                                           double* maxDeviation = nullptr, bool compareFeeds = true,
+                                           double chordTolerance = 0.0);
+
+/// The same with the program's rotary positions on `machine` (nullptr: as above). A post may then
+/// write several rapids of a multi-axis toolpath as one move (DL-0139), when each of them ends, in
+/// order, on that move's straight line in the machine's axes, X, Y, Z and the rotary ones.
+std::optional<std::string> compareBackplot(const std::vector<toolpath::Toolpath>& expected,
+                                           const BackplotResult& plotted,
+                                           const machine::Machine* machine, double tolerance,
                                            double* maxDeviation = nullptr, bool compareFeeds = true,
                                            double chordTolerance = 0.0);
 

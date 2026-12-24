@@ -227,6 +227,18 @@ ParamDef verticalLeadOut() {
         length("vertical_lead_out", "Vertical lead-out radius", 0.0, 0.0, 1000.0, kVerticalLeadOut),
         [](const tooling::Tool& t) { return kVerticalLeadShare * toolDiameter(t); });
 }
+/// A 2D contour's lead arc: with In control, larger than the tool's radius.
+ParamDef contourLeadRadius() {
+    ParamDef d =
+        fromTool(length("lead_radius", "Lead radius", 0.0, 0.0, 1000.0, kLeadRadius),
+                 [](const tooling::Tool& t) { return kContourLeadShare * toolDiameter(t); });
+    d.toolDefaultWith = [](const tooling::Tool& t, const Json& parameters) {
+        const bool control =
+            parameters.is_object() && parameters.value("compensation", Json()) == Json("control");
+        return (control ? kControlLeadShare : kContourLeadShare) * toolDiameter(t);
+    };
+    return d;
+}
 
 /// A 3D finishing operation's leads (DL-0094): a horizontal lead-in on constant-Z loops
 /// (`horizontalIn`), a vertical lead-in, a horizontal and a vertical lead-out.
@@ -429,15 +441,18 @@ std::vector<StrategyInfo> buildStrategies() {
            {},
            {},
            "Repeat the final pass at full depth to clean up what tool deflection left"},
-          fromTool(length("lead_radius", "Lead radius", 0.0, 0.0, 1000.0, kLeadRadius),
-                   [](const tooling::Tool& t) { return kContourLeadShare * toolDiameter(t); }),
+          contourLeadRadius(),
           length("lead_length", "Lead line length", 0.0, 0.0, 100.0,
                  "Straight approach before the lead arc"),
-          when(verticalLeadIn(), "compensation", {"computer"}),
-          when(verticalLeadOut(), "compensation", {"computer"}),
+          verticalLeadIn(),
+          verticalLeadOut(),
           choice("direction", "Direction", kDirections, "climb", kDirection),
           choice("compensation", "Compensation",
-                 {{"computer", "In computer"}, {"control", "In control (G41/G42)"}}, "computer",
+                 {{"computer", "In computer"},
+                  {"wear", "Wear"},
+                  {"inverse_wear", "Inverse wear"},
+                  {"control", "In control (G41/G42)"}},
+                 "computer",
                  "In computer: the program is the tool centre path. In control: the program "
                  "follows the wall with G41/G42, so wear can be adjusted on the machine"),
           flag("tabs", "Holding tabs", false,
@@ -483,8 +498,7 @@ std::vector<StrategyInfo> buildStrategies() {
          "Drilling",
          {on(ParamPlace::Cutting,
              choice("cycle", "Cycle",
-                    {{"auto", "Automatic"},
-                     {"drill", "Drill (rapid out)"},
+                    {{"drill", "Drill (rapid out)"},
                      {"dwell", "Drill with dwell (rapid out)"},
                      {"chip_break", "Chip break (partial retract)"},
                      {"peck", "Peck (full retract)"},
@@ -494,11 +508,8 @@ std::vector<StrategyInfo> buildStrategies() {
                      {"bore_dwell", "Boring (dwell + feed out)"},
                      {"bore_stop", "Boring (stop + rapid out)"},
                      {"fine_bore", "Fine boring (stop + shift before retract)"}},
-                    "auto",
-                    "The cycle. Automatic: a tap taps, a reamer or boring bar bores and other "
-                    "tools drill, pecking with full retracts in holes deeper than 3 × the tool "
-                    "diameter; with a Dwell set, a drill drills with the dwell and does not peck. "
-                    "Chip break: after each peck the tool backs off a little to break "
+                    "drill",
+                    "The cycle. Chip break: after each peck the tool backs off a little to break "
                     "the chip. Peck: after each peck it goes back up to the R plane to clear the "
                     "chips. Peck tap: the tap goes in a peck depth at a time from the R plane, "
                     "reversing out to it after each; the setup's post must take peck tapping. "
@@ -510,12 +521,12 @@ std::vector<StrategyInfo> buildStrategies() {
                                   "Depth of each peck, the first one with a reduction; while not "
                                   "set, the tool diameter"),
                            [](const tooling::Tool& t) { return kPeckShare * toolDiameter(t); }),
-                  "cycle", {"auto", "peck", "chip_break", "tap_peck"})),
+                  "cycle", {"peck", "chip_break", "tap_peck"})),
           on(ParamPlace::Cutting,
              when(length("peck_reduction", "Peck depth reduction", 0.0, 0.0, 1000.0,
                          "Each peck this much shallower than the one before, down to the minimum "
                          "peck depth; 0 = every peck the peck depth"),
-                  "cycle", {"auto", "peck", "chip_break"})),
+                  "cycle", {"peck", "chip_break"})),
           on(ParamPlace::Cutting,
              whenAbove(
                  fromTool(length("min_peck", "Minimum peck depth", 0.0, 0.01, 1000.0,
@@ -543,9 +554,8 @@ std::vector<StrategyInfo> buildStrategies() {
                    60.0,
                    {},
                    {},
-                   "Pause at the bottom of the hole (clean flat bottoms, spot faces). "
-                   "Automatic: with a dwell, a drill drills with dwell"},
-                  "cycle", {"auto", "dwell", "peck", "chip_break", "bore_dwell", "fine_bore"})),
+                   "Pause at the bottom of the hole (clean flat bottoms, spot faces)"},
+                  "cycle", {"dwell", "peck", "chip_break", "bore_dwell", "fine_bore"})),
           on(ParamPlace::Cutting,
              when(length("shift", "Shift", 0.1, 0.001, 10.0,
                          "How far the tool moves off the wall, away from its cutting edge, "
@@ -571,11 +581,11 @@ std::vector<StrategyInfo> buildStrategies() {
                   "cycle", {"fine_bore"})),
           on(ParamPlace::Heights,
              choice("depth_mode", "Depth", {{"full_diameter", "Full diameter"}, {"tip", "Tip"}},
-                    "full_diameter",
+                    "tip",
                     "Which point of the drill reaches the Bottom height. Full diameter: the full "
                     "drill diameter (the point goes deeper). Tip: the point")),
           on(ParamPlace::Heights,
-             length("breakthrough", "Breakthrough", 1.0, 0.0, 50.0, kBreakthrough))}});
+             length("breakthrough", "Breakthrough", 0.0, 0.0, 50.0, kBreakthrough))}});
     all.push_back(
         {"chamfer2d",
          "Chamfer",
@@ -710,7 +720,7 @@ std::vector<StrategyInfo> buildStrategies() {
           length("stock_to_leave", "Stock to leave", 0.0, 0.0, 10.0,
                  "Material left on the bore wall for a finishing pass"),
           on(ParamPlace::Heights,
-             length("breakthrough", "Breakthrough", 0.5, 0.0, 50.0, kBreakthrough)),
+             length("breakthrough", "Breakthrough", 0.0, 0.0, 50.0, kBreakthrough)),
           choice("direction", "Direction", kDirections, "climb", kDirection)}});
     for (StrategyInfo& s : detail::backBoreStrategies()) { // DL-0083
         all.push_back(std::move(s));
@@ -1480,6 +1490,17 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
             on(ParamPlace::Heights,
                length(std::string(kEntryClearanceKey), "Entry gap", 1.0, 0.0, 1000.0, help)));
     }
+    for (const std::string_view id :
+         {"drill", "tap", "threadmill", "bore", "backbore", "backbore_interpolated"}) {
+        ParamDef segments =
+            on(ParamPlace::Heights, flag(kIncludeHoleSegmentsKey, "Include hole segments", false,
+                                         "The hole's top is the top of the highest "
+                                         "radius on the same axis above it"));
+        // Around a boss there is no hole.
+        find(id).params.push_back(id == "threadmill"
+                                      ? when(std::move(segments), "side", {"internal"})
+                                      : std::move(segments));
+    }
     // Collision detection on every milling operation (DL-0114); turning keeps clear of the chuck
     // as it always has.
     for (StrategyInfo& s : all) {
@@ -1923,8 +1944,11 @@ ContourParams contourParams(const Json& values, const tooling::Tool& /*tool*/,
     }
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
-    p.compensation = r.choice("compensation") == "control" ? CompensationMode::Control
-                                                           : CompensationMode::Computer;
+    const std::string compensation = r.choice("compensation");
+    p.compensation = compensation == "control"        ? CompensationMode::Control
+                     : compensation == "wear"         ? CompensationMode::Wear
+                     : compensation == "inverse_wear" ? CompensationMode::InverseWear
+                                                      : CompensationMode::Computer;
     p.tabs.enabled = r.flag("tabs");
     if (p.tabs.enabled) {
         if (r.choice("tab_placement") == "spacing") {
@@ -1942,10 +1966,7 @@ ContourParams contourParams(const Json& values, const tooling::Tool& /*tool*/,
 DrillParams drillParams(const Json& values) {
     const ParamReader r(*findStrategy("drill"), values);
     DrillParams p;
-    const std::string cycle = r.choice("cycle");
-    if (cycle != "auto") {
-        p.cycle = toolpath::parseCycleType(cycle);
-    }
+    p.cycle = toolpath::parseCycleType(r.choice("cycle")).value_or(p.cycle);
     if (r.isSet("peck_depth")) {
         p.peckDepth = r.number("peck_depth");
     }

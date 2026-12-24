@@ -1,0 +1,841 @@
+{
+  "display_unit": "mm",
+  "format": "oxcam.project",
+  "id": "5fe32e69-a464-45a3-ba9f-f35056e669f4",
+  "models": [
+    {
+      "id": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+      "name": "cbplate",
+      "placement": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "z_axis": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "sha256": "ee6462b54027d03732abb485323fe586b98cb59a21ff2df39118ae780a8f1705",
+      "source_path": "cbplate.step"
+    }
+  ],
+  "name": "2a-counterbores",
+  "notes": "",
+  "setups": [
+    {
+      "clearance_height": 10.0,
+      "id": "63c00c65-26eb-47e3-bc92-ed7ff96bbd1f",
+      "machine": "generic-3axis-vmc",
+      "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+      "name": "OP1",
+      "operations": [
+        {
+          "comment": "",
+          "enabled": true,
+          "geometry": [],
+          "heights": {
+            "bottom": {
+              "from": "part_top",
+              "offset": 0.0
+            },
+            "clearance": {
+              "from": "retract",
+              "offset": 5.08
+            },
+            "feed": {
+              "from": "retract",
+              "offset": 0.0
+            },
+            "retract": {
+              "from": "stock_top",
+              "offset": 5.08
+            },
+            "top": {
+              "from": "stock_top",
+              "offset": 0.0
+            }
+          },
+          "id": "5021a506-5446-435a-ac32-9c880a86ecb2",
+          "name": "Face",
+          "parameters": {
+            "multiple_step_downs": false
+          },
+          "preset": "5065c070-fb6c-4b37-876f-6a0b54d730ce",
+          "tool": "0c72df11-6ae0-4e74-ac05-5b37409665ca",
+          "type": "facing"
+        },
+        {
+          "comment": "",
+          "enabled": true,
+          "geometry": [
+            {
+              "index": 11,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  11.999999999999783,
+                  12.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            },
+            {
+              "index": 12,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  67.99999999999979,
+                  12.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            },
+            {
+              "index": 13,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  11.999999999999783,
+                  48.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            },
+            {
+              "index": 14,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  67.99999999999979,
+                  48.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            }
+          ],
+          "heights": {
+            "bottom": {
+              "from": "hole_bottom",
+              "offset": 0.0
+            },
+            "clearance": {
+              "from": "retract",
+              "offset": 5.08
+            },
+            "feed": {
+              "from": "hole_top",
+              "offset": 2.0
+            },
+            "retract": {
+              "from": "stock_top",
+              "offset": 5.08
+            },
+            "top": {
+              "from": "part_top",
+              "offset": 0.0
+            }
+          },
+          "id": "df366398-ff6f-4e70-b9e7-8d304fedd68d",
+          "name": "Drill 6.6",
+          "parameters": {},
+          "preset": "4254eb77-de12-48a9-816a-53638c6c0a6a",
+          "tool": "2194710c-b02f-4e4e-942d-e8bf1fc19aac",
+          "type": "drill"
+        },
+        {
+          "comment": "",
+          "enabled": true,
+          "geometry": [
+            {
+              "index": 7,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  12.00000000000036,
+                  12.000000000000002,
+                  16.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 224.62387473168502
+              },
+              "type": "face"
+            },
+            {
+              "index": 8,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  68.00000000000036,
+                  12.000000000000002,
+                  16.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 224.62387473168502
+              },
+              "type": "face"
+            },
+            {
+              "index": 9,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  12.00000000000036,
+                  48.00000000000001,
+                  16.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 224.62387473168502
+              },
+              "type": "face"
+            },
+            {
+              "index": 10,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  68.00000000000036,
+                  48.00000000000001,
+                  16.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 224.62387473168502
+              },
+              "type": "face"
+            }
+          ],
+          "heights": {
+            "bottom": {
+              "from": "hole_bottom",
+              "offset": 0.0
+            },
+            "clearance": {
+              "from": "retract",
+              "offset": 5.08
+            },
+            "feed": {
+              "from": "top",
+              "offset": 2.0
+            },
+            "retract": {
+              "from": "stock_top",
+              "offset": 5.08
+            },
+            "top": {
+              "from": "geometry",
+              "offset": 0.0
+            }
+          },
+          "id": "c95ed58a-6b73-493b-9c56-91597bb19b28",
+          "name": "Counterbores",
+          "parameters": {},
+          "preset": "77559935-b681-4909-ba21-5e7db33e5676",
+          "tool": "9a7f3fd9-2b8d-4d6d-acc6-ca26c192392d",
+          "type": "bore"
+        },
+        {
+          "comment": "",
+          "enabled": true,
+          "geometry": [
+            {
+              "index": 11,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  11.999999999999783,
+                  12.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            },
+            {
+              "index": 12,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  67.99999999999979,
+                  12.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            },
+            {
+              "index": 13,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  11.999999999999783,
+                  48.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            },
+            {
+              "index": 14,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  67.99999999999979,
+                  48.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            }
+          ],
+          "heights": {
+            "bottom": {
+              "from": "hole_bottom",
+              "offset": 0.0
+            },
+            "clearance": {
+              "from": "retract",
+              "offset": 5.08
+            },
+            "feed": {
+              "from": "top",
+              "offset": 3.0
+            },
+            "retract": {
+              "from": "top",
+              "offset": 6.0
+            },
+            "top": {
+              "from": "part_top",
+              "offset": 0.0
+            }
+          },
+          "id": "d1ce3ad5-0b6f-445b-beff-96e0b68f16d5",
+          "name": "From the top height",
+          "parameters": {},
+          "preset": "4254eb77-de12-48a9-816a-53638c6c0a6a",
+          "tool": "2194710c-b02f-4e4e-942d-e8bf1fc19aac",
+          "type": "drill"
+        },
+        {
+          "comment": "",
+          "enabled": true,
+          "geometry": [
+            {
+              "index": 11,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  11.999999999999783,
+                  12.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            },
+            {
+              "index": 12,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  67.99999999999979,
+                  12.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            },
+            {
+              "index": 13,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  11.999999999999783,
+                  48.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            },
+            {
+              "index": 14,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  67.99999999999979,
+                  48.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            }
+          ],
+          "heights": {
+            "bottom": {
+              "from": "hole_bottom",
+              "offset": 0.0
+            },
+            "clearance": {
+              "from": "retract",
+              "offset": 5.08
+            },
+            "feed": {
+              "from": "hole_top",
+              "offset": 2.0
+            },
+            "retract": {
+              "from": "stock_top",
+              "offset": 5.08
+            },
+            "top": {
+              "from": "part_top",
+              "offset": 0.0
+            }
+          },
+          "id": "e6b612e8-e891-47a3-878b-36751ab6f4b6",
+          "name": "Never edited",
+          "parameters": {},
+          "preset": "4254eb77-de12-48a9-816a-53638c6c0a6a",
+          "tool": "2194710c-b02f-4e4e-942d-e8bf1fc19aac",
+          "type": "drill"
+        },
+        {
+          "comment": "",
+          "enabled": true,
+          "geometry": [
+            {
+              "index": 11,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  11.999999999999783,
+                  12.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            },
+            {
+              "index": 12,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  67.99999999999979,
+                  12.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            },
+            {
+              "index": 13,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  11.999999999999783,
+                  48.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            },
+            {
+              "index": 14,
+              "model": "96050202-365f-47f2-b6b7-cf691d1d2bc2",
+              "signature": {
+                "centroid": [
+                  67.99999999999979,
+                  48.0,
+                  6.75
+                ],
+                "direction": [
+                  -0.0,
+                  -0.0,
+                  -1.0
+                ],
+                "measure": 279.91590543483215
+              },
+              "type": "face"
+            }
+          ],
+          "heights": {
+            "bottom": {
+              "from": "hole_bottom",
+              "offset": 0.0
+            },
+            "clearance": {
+              "from": "retract",
+              "offset": 5.08
+            },
+            "feed": {
+              "from": "part_top",
+              "offset": 1.5
+            },
+            "retract": {
+              "from": "stock_top",
+              "offset": 5.08
+            },
+            "top": {
+              "from": "part_top",
+              "offset": 0.0
+            }
+          },
+          "id": "3a9d1002-9fdf-4c5d-ac27-453bb868e9ba",
+          "name": "One height for all",
+          "parameters": {},
+          "preset": "4254eb77-de12-48a9-816a-53638c6c0a6a",
+          "tool": "2194710c-b02f-4e4e-942d-e8bf1fc19aac",
+          "type": "drill"
+        }
+      ],
+      "orientation": {
+        "mode": "part"
+      },
+      "origin_from": {
+        "box": [
+          0,
+          0,
+          2
+        ],
+        "from": "stock_box",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "retract_height": 5.0,
+      "stock": {
+        "axis": "z",
+        "box_size": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "diameter": 0.0,
+        "inner_diameter": 0.0,
+        "length": 0.0,
+        "offset_bottom": 0.0,
+        "offset_side": 1.0,
+        "offset_top": 1.0,
+        "position": [
+          {
+            "offset": 0.0,
+            "side": "centre"
+          },
+          {
+            "offset": 0.0,
+            "side": "centre"
+          },
+          {
+            "offset": 0.0,
+            "side": "centre"
+          }
+        ],
+        "round_to": 0.0,
+        "shape": "box",
+        "size": "offset_from_part"
+      },
+      "stock_axes": {
+        "from": {
+          "mode": "part"
+        },
+        "x": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "z": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "wcs": {
+        "origin": [
+          -1.0,
+          -1.0,
+          21.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "z_axis": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "work_offset": 1
+    }
+  ],
+  "tools": {
+    "format": "oxcam.toollib",
+    "holders": [],
+    "id": "c6752cac-bd80-4eaf-a3d6-5affd5e81e99",
+    "name": "",
+    "tools": [
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "body_length": 40.0,
+          "corner_radius": 0.0,
+          "diameter": 50.0,
+          "flute_length": 5.0,
+          "flutes": 5,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 60.0,
+          "shank_diameter": 20.0,
+          "taper_angle_deg": 45.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 0.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "0c72df11-6ae0-4e74-ac05-5b37409665ca",
+        "material": "carbide",
+        "name": "Ø50 face mill",
+        "number": 1,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 1.5,
+            "coolant": "flood",
+            "feed_per_tooth": 0.1,
+            "id": "5065c070-fb6c-4b37-876f-6a0b54d730ce",
+            "lead_feed": 1500.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 1500.0,
+            "material_group": "N",
+            "name": "6061 face",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 300.0,
+            "pull_feed": 0.0,
+            "radial_depth": 35.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 1500.0,
+            "surface_speed": 400.0
+          }
+        ],
+        "stickout": 0.0,
+        "type": "face_mill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 6.0,
+          "flute_length": 18.0,
+          "flutes": 3,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 50.0,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 0.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "9a7f3fd9-2b8d-4d6d-acc6-ca26c192392d",
+        "material": "carbide",
+        "name": "Ø6 3FL carbide",
+        "number": 3,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 6.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.03,
+            "id": "77559935-b681-4909-ba21-5e7db33e5676",
+            "lead_feed": 1000.0000000000001,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 1000.0000000000001,
+            "material_group": "N",
+            "name": "6061 finish",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 300.0,
+            "pull_feed": 0.0,
+            "radial_depth": 0.3,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 1000.0000000000001,
+            "surface_speed": 220.0
+          }
+        ],
+        "stickout": 30.0,
+        "type": "flat_end_mill",
+        "vendor": ""
+      },
+      {
+        "coating": "",
+        "comment": "",
+        "geometry": {
+          "corner_radius": 0.0,
+          "diameter": 6.6,
+          "flute_length": 40.0,
+          "flutes": 2,
+          "neck_diameter": 0.0,
+          "neck_length": 0.0,
+          "overall_length": 69.8,
+          "shank_diameter": 0.0,
+          "thread_pitch": 0.0,
+          "tip_angle_deg": 118.0,
+          "tip_diameter": 0.0,
+          "tip_length": 0.0
+        },
+        "id": "2194710c-b02f-4e4e-942d-e8bf1fc19aac",
+        "material": "carbide",
+        "name": "Ø6.6 drill",
+        "number": 8,
+        "part_number": "",
+        "presets": [
+          {
+            "axial_depth": 3.0,
+            "coolant": "flood",
+            "feed_per_tooth": 0.08,
+            "id": "4254eb77-de12-48a9-816a-53638c6c0a6a",
+            "lead_feed": 600.0,
+            "lead_feed_per_rev": 0.0,
+            "link_feed": 600.0,
+            "material_group": "N",
+            "name": "6061 drill",
+            "part_off_end_feed": 0.0,
+            "plunge_feed": 300.0,
+            "pull_feed": 0.0,
+            "radial_depth": 3.0,
+            "ramp_angle_deg": 2.0,
+            "ramp_feed": 600.0,
+            "surface_speed": 80.0
+          }
+        ],
+        "stickout": 0.0,
+        "type": "drill",
+        "vendor": ""
+      }
+    ],
+    "units": "mm",
+    "version": 7
+  },
+  "units": "mm",
+  "version": 4
+}

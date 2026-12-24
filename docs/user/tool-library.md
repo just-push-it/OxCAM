@@ -454,6 +454,10 @@ library. Pick a tool, and a preset if you want one other than the first, then **
 tool is copied into the project with its holder, and the operation uses it. A project that has
 that tool already keeps its own copy.
 
+The pencil button beside the tool list, **Edit Tool**, opens the window on **This project** with the
+operation's tool and preset selected. What you change there is the project's copy of the tool, so
+every operation in the project that uses it gets the change. The library file does not.
+
 To copy tools without an operation, select them in a library and press **Copy to Project**. They
 are copied with the holders they use. On the **Holders** tab, **Copy to Project** copies the
 selected holders, and leaves those the project already has as they are.

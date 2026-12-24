@@ -573,6 +573,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     connect(panel_, &PropertyPanel::editSketchRequested, this,
             [this](const Uuid& id) { (void)editSketch(id); });
     connect(panel_, &PropertyPanel::libraryToolRequested, this, &MainWindow::chooseLibraryTool);
+    connect(panel_, &PropertyPanel::editToolRequested, this, &MainWindow::editOperationTool);
     connect(panel_, &PropertyPanel::manageMachinesRequested, this, &MainWindow::showMachineLibrary);
     connect(panel_, &PropertyPanel::manageWorkholdingRequested, this,
             &MainWindow::showWorkholdingLibrary);
@@ -2251,12 +2252,22 @@ void MainWindow::openProject(const QString& path) {
                 for (const std::string& n : notes) {
                     lines << QString::fromStdString(n);
                 }
-                auto* box = new QMessageBox(QMessageBox::Warning, tr("Check these operations"),
-                                            tr("Opening %1 changed what these operations cut:")
+                // The notes on drilling cycles and on parallel finishing say on their own what
+                // changed.
+                const bool alone =
+                    std::all_of(notes.begin(), notes.end(), [&](const std::string& n) {
+                        return n == doc_->drillCycleNote() || n == doc_->parallelNote();
+                    });
+                auto* box =
+                    new QMessageBox(QMessageBox::Warning, tr("Check these operations"),
+                                    alone ? lines.join(QStringLiteral("\n\n"))
+                                          : tr("Opening %1 changed what these operations cut:")
                                                 .arg(QFileInfo(path).fileName()),
-                                            QMessageBox::Ok, this);
+                                    QMessageBox::Ok, this);
                 box->setObjectName(QStringLiteral("openNotes"));
-                box->setInformativeText(lines.join(QStringLiteral("\n\n")));
+                if (!alone) {
+                    box->setInformativeText(lines.join(QStringLiteral("\n\n")));
+                }
                 box->setAttribute(Qt::WA_DeleteOnClose);
                 box->open();
             }
@@ -2356,8 +2367,14 @@ void MainWindow::showFixtureHit(const Uuid& operationId, int index) {
         static_cast<std::size_t>(index) >= it->second.path->fixtureHits.size()) {
         return;
     }
-    // The simulation plays the toolpath with its canned cycles expanded: the hit's move there.
-    const toolpath::Toolpath played = toolpath::expandCycles(*it->second.path);
+    // The simulation plays the toolpath with its canned cycles expanded and as the control
+    // compensates it: the hit's move there.
+    toolpath::Toolpath played = toolpath::expandCycles(*it->second.path);
+    const document::Operation* op = doc_->project().findOperation(operationId);
+    if (const tooling::Tool* tool =
+            op->toolId ? doc_->project().tools.findTool(*op->toolId) : nullptr) {
+        played = document::millCutPath(played, *tool);
+    }
     const std::size_t move = played.fixtureHits[static_cast<std::size_t>(index)].firstMove;
     simDock_->show();
     simDock_->raise();
@@ -2849,9 +2866,14 @@ void MainWindow::chooseLibraryTool(const Uuid& operationId) {
     openToolLibraryWindow(false, std::nullopt, operationId);
 }
 
+void MainWindow::editOperationTool(const Uuid& operationId) {
+    openToolLibraryWindow(true, std::nullopt, std::nullopt, operationId);
+}
+
 void MainWindow::openToolLibraryWindow(bool project,
                                        const std::optional<std::filesystem::path>& file,
-                                       const std::optional<Uuid>& forOperation) {
+                                       const std::optional<Uuid>& forOperation,
+                                       const std::optional<Uuid>& toolOf) {
     ToolLibrariesDialog::ProjectHooks hooks;
     QPointer<ToolLibrariesDialog> window;
     bool toolChosen = false; // the operation got a tool from the library
@@ -2911,7 +2933,7 @@ void MainWindow::openToolLibraryWindow(bool project,
                                           continue;
                                       }
                                       // The tool's first preset until another is chosen.
-                                      document::assignTool(*op, *t);
+                                      document::assignTool(*op, p.tools, *t);
                                       chosen = QString::fromStdString(t->name);
                                       // The preset highlighted in the library, when it is this
                                       // tool's and the project's tool has it (#181). A project that
@@ -2978,6 +3000,10 @@ void MainWindow::openToolLibraryWindow(bool project,
     window = &dialog;
     if (project && !simulationMode_) {
         dialog.selectProject();
+        const document::Operation* op = toolOf ? doc_->project().findOperation(*toolOf) : nullptr;
+        if (op && op->toolId) {
+            dialog.selectTool(*op->toolId, op->presetId);
+        }
     } else {
         dialog.selectLibrary(file);
     }

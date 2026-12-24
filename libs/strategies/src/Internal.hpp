@@ -6,6 +6,7 @@
 #pragma once
 
 #include "ocam/strategies/Common.hpp"
+#include "ocam/strategies/Strategies.hpp"
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Units.hpp>
@@ -14,7 +15,9 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -56,6 +59,30 @@ inline double requireMillingTool(const tooling::Tool& tool) {
                     fmt::format("tool T{} has no diameter", tool.number));
     }
     return tool.mill.diameter / 2.0;
+}
+
+/// The height a hole operation travels at to and from a hole: the retract height, or the hole's R
+/// plane where that is higher (DL-0135).
+inline double holeTravelZ(const Context& ctx, double rPlane) {
+    return std::max(ctx.heights.retract, rPlane);
+}
+
+/// A hole's R plane: `rPlaneZ`, never below the hole's top, or `above` its top.
+inline double holeRPlane(const HoleTarget& h, const std::optional<double>& rPlaneZ, double above) {
+    return rPlaneZ ? std::max(*rPlaneZ, h.top()) : h.top() + above;
+}
+
+/// From one hole of an operation to the next: up to the travel height, across to `xy` and down to
+/// the hole's R plane, which may be below the part's top (DL-0135).
+inline void approachHole(toolpath::PathBuilder& b, const Context& ctx, const Vec2& xy,
+                         double rPlane) {
+    b.retractTo(holeTravelZ(ctx, rPlane));
+    if ((b.position().head<2>() - xy).norm() > 1e-9) {
+        b.rapid(Vec3(xy.x(), xy.y(), b.position().z()));
+    }
+    if (b.position().z() > rPlane + 1e-9) {
+        b.rapid(Vec3(xy.x(), xy.y(), rPlane));
+    }
 }
 
 inline Vec2 rotate(const Vec2& p, double angle) {

@@ -15,7 +15,8 @@ explicit moves, which simulation needs.
 
 **Order.** Nearest neighbour plus 2-opt from the WCS origin (DL-0003).
 
-**Cycle selection** (unless the user picks one):
+**Cycle selection.** The operation's Cycle is used as set (DL-0141). Until toolpath revision 79 it was
+chosen by this table, unless the user picked one:
 
 | Condition | Cycle |
 |---|---|
@@ -37,7 +38,9 @@ explicit moves, which simulation needs.
 - Peck depth: the operation's peck depth, a length (the tool diameter while not set).
 - Tap feed: pitch × spindle speed.
 
-**Travel between holes.** Holes at different top heights are reached at the clearance height.
+**Travel between holes.** At the retract height (DL-0135). Until toolpath revision 77 holes at
+different top heights were reached at the clearance height, and holes at the same height at the R
+plane.
 
 **Expansion (G99 semantics).**
 
@@ -57,7 +60,7 @@ explicit moves, which simulation needs.
 
 ## Correctness and tests
 
-- `tests/unit/strategies/StrategiesTest.cpp`: ordering, depth modes, automatic cycle choice, tap
+- `tests/unit/strategies/StrategiesTest.cpp`: ordering, depth modes, the cycle as set (DL-0141), tap
   feed, mixed hole heights, golden file `tests/golden/drill_mixed.json`.
 - `tests/unit/toolpath/ToolpathTest.cpp`: peck expansion and dwell timing.
 

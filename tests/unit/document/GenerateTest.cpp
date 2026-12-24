@@ -246,7 +246,7 @@ TEST_CASE("generate drilling from recognized holes", "[document][generate]") {
     CHECK_THAT(cycleMove->end.x(), WithinAbs(kThroughX + 1, 1e-6));
     CHECK_THAT(cycleMove->end.y(), WithinAbs(kThroughY + 1, 1e-6));
     CHECK_THAT(tp.cycles[0].topZ, WithinAbs(-1.0, 1e-6));
-    CHECK(tp.cycles[0].bottomZ < -1.0 - kThickness - 1.0); // breakthrough plus tip
+    CHECK_THAT(tp.cycles[0].bottomZ, WithinAbs(-1.0 - kThickness, 1e-6)); // the hole's bottom
 
     // Selecting the drill-point hole's wall drills that hole instead, whatever its size.
     const cad::Model& model = *f.doc.model(f.modelId);
@@ -283,7 +283,8 @@ TEST_CASE("generate drilling from recognized holes", "[document][generate]") {
         return m.kind == toolpath::MoveKind::Cycle;
     }));
     CHECK(std::any_of(moves.begin(), moves.end(), [&](const toolpath::Move& m) {
-        return m.kind == toolpath::MoveKind::Linear && m.end.z() < -1.0 - kThickness;
+        return m.kind == toolpath::MoveKind::Linear &&
+               std::abs(m.end.z() + 1.0 + kThickness) < 1e-6;
     }));
 }
 
@@ -322,13 +323,13 @@ TEST_CASE("hole operations go down to a Bottom height per hole", "[document][gen
     const double topD = -1.0 - kCboreDepth;
     const Uuid id =
         f.addOperation("drill", {holeWall(f, kThroughDiameter), holeWall(f, kCboreHoleDiameter)},
-                       Json{{"depth_mode", "tip"}});
+                       Json{{"depth_mode", "tip"}, {"breakthrough", 1.0}});
     auto withBottom = [&](HeightSetting bottom) {
         ::ocam::test::edit(f.doc).modify(
             "bottom", [&](Project& p) { p.findOperation(id)->heights.bottom = std::move(bottom); });
         return f.generate(id);
     };
-    // By default each hole as deep as it goes, through holes 1 mm past (the breakthrough).
+    // By default each hole as deep as it goes, through holes past it by the breakthrough.
     const toolpath::Toolpath deep = f.generate(id);
     REQUIRE(deep.cycles.size() == 2);
     CHECK_THAT(cycleAt(deep, topA).bottomZ, WithinAbs(-1.0 - kThickness - 1.0, 1e-6));
@@ -1107,6 +1108,70 @@ TEST_CASE("generate tapping, thread milling, boring and chamfers", "[document][g
     }
 }
 
+TEST_CASE("parallel finishing does not go down vertical walls (#542)",
+          "[document][generate][3d][parallel]") {
+    // A block with a pocket, its walls vertical and its foot sharp: the ball rolls over the edges,
+    // 1.5 mm down, and cuts the floor 10 mm down, nothing between.
+    Fixture f("block_pocket.step", tooling::makeBallEndMill(1, 3.0, 30.0, 60.0));
+    for (const bool shank : {true, false}) {
+        INFO("Shank / neck " << shank);
+        const auto tp = f.generate(f.addOperation(
+            "parallel3d", {}, Json{{"scallop_height", 0.05}, {"check_shank", shank}}));
+        bool floor = false;
+        double overEdge = 0.0;
+        for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+            if (run.feedClass == toolpath::FeedClass::Cut) {
+                for (const Vec3& q : run.points) {
+                    if (q.z() < -10.98) {
+                        floor = true;
+                        CHECK(q.z() > -11.01);
+                    } else {
+                        overEdge = std::min(overEdge, q.z());
+                    }
+                }
+            }
+        }
+        CHECK(floor);
+        CHECK(overEdge < -2.4);
+        CHECK(overEdge > -1.0 - 1.5 - 0.02); // the block's top is 1 mm under the stock's
+    }
+}
+
+TEST_CASE("a project from before parallel finishing stopped at walls says so once (#542)",
+          "[document][io][legacy][parallel]") {
+    // Saved by main as version 4 (tests/fixtures/project-v4; never regenerate it): "Finish" and
+    // "Fine finish" with ball end mills, "Engrave" with a chamfer mill, which cuts as it did, and
+    // "Steep" (steep and shallow).
+    const auto file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v4/parallel.ocam";
+    const Document doc = Document::open(file);
+    REQUIRE(doc.openNotes().size() == 1);
+    CHECK(doc.openNotes().front() == doc.parallelNote());
+    CHECK_THAT(doc.parallelNote(), Catch::Matchers::EndsWith(": Finish, Fine finish"));
+    // Saved again, it is a file of this version: nothing to say.
+    const auto saved = std::filesystem::temp_directory_path() /
+                       fmt::format("oxcam-parallel-{}.ocam", Uuid::generate().toString());
+    Document(doc).save(saved);
+    const Document again = Document::open(saved);
+    CHECK(again.openNotes().empty());
+    CHECK(again.parallelNote().empty());
+    std::filesystem::remove(saved);
+
+    // An operation without a name is listed by its type.
+    ArchiveContents archive = readArchive(readFileBytes(file), "parallel.ocam");
+    Json json = Json::parse(archive.projectJson);
+    for (Json& op : json.at("setups").at(0).at("operations")) {
+        if (op.at("type") == "parallel3d") {
+            op.erase("name");
+        }
+    }
+    archive.projectJson = json.dump();
+    writeFileAtomic(saved, writeArchive(archive));
+    CHECK_THAT(Document::open(saved).parallelNote(),
+               Catch::Matchers::EndsWith("regenerate them: 3D parallel, 3D parallel"));
+    std::filesystem::remove(saved);
+}
+
 TEST_CASE("3D operations on the dome fixture", "[document][generate][3d]") {
     using namespace fixtures::dome;
     Fixture f("dome.step", tooling::makeBallEndMill(1, 6.0, 30.0, 60.0));
@@ -1278,7 +1343,8 @@ TEST_CASE("operation heights and per-operation cutting values", "[document][gene
         CHECK(defaultHeights(other).top.from == HeightRef::StockTop);
         CHECK(defaultHeights(other).bottom.from == HeightRef::PartTop);
         other.type = "drill";
-        CHECK(defaultHeights(other).feed == HeightSetting{HeightRef::HoleTop, 2.0, std::nullopt});
+        CHECK(defaultHeights(other).feed == HeightSetting{HeightRef::TopHeight, 2.0, std::nullopt});
+        CHECK(defaultHeights(other).top == HeightSetting{HeightRef::HoleTop, 0.0, std::nullopt});
         // Each hole as deep as it goes.
         for (const char* type : {"drill", "tap", "bore", "threadmill"}) {
             other.type = type;
@@ -1287,7 +1353,7 @@ TEST_CASE("operation heights and per-operation cutting values", "[document][gene
         }
         other.type = "drill";
         other.parameters = Json{{"retract_clearance", 3.0}}; // earlier versions' R plane
-        CHECK(defaultHeights(other).feed == HeightSetting{HeightRef::HoleTop, 3.0, std::nullopt});
+        CHECK(defaultHeights(other).feed == HeightSetting{HeightRef::TopHeight, 3.0, std::nullopt});
     }
 
     SECTION("the feed height applies where the tool comes down into the top") {
@@ -1484,6 +1550,37 @@ TEST_CASE("contour outlines each on their own side", "[document][generate]") {
     }
     CHECK(inPocket);
     CHECK(outsideBlock);
+}
+
+TEST_CASE("a contour of outlines at two heights warns once of smaller leads (DL-0142)",
+          "[document][generate]") {
+    using namespace fixtures::block_pocket;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
+    // Inside the pocket's outline and inside the block's: a 60 mm lead has no room in either.
+    const cad::Model& model = *f.doc.model(f.modelId);
+    std::vector<ShapeRef> geometry{f.faceAtHeight(kHeight - kPocketDepth)};
+    for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Edge); ++i) {
+        const auto sig = cad::signatureOf(model, cad::SubShapeType::Edge, i);
+        if (std::abs(sig.centroid.z()) < 1e-6 && std::abs(sig.direction.z()) < 1e-9 &&
+            sig.measure > kWidth - 1e-6) {
+            ShapeRef ref{f.modelId, cad::SubShapeType::Edge, i, sig};
+            ref.side = GeometrySide::Inside;
+            geometry.push_back(ref);
+        }
+    }
+    REQUIRE(geometry.size() == 5);
+    const auto warnings = [&](double radius) {
+        return f
+            .generate(f.addOperation("contour2d", geometry,
+                                     Json{{"lead_radius", radius},
+                                          {"vertical_lead_in", 0.0},
+                                          {"vertical_lead_out", 0.0}},
+                                     testing::stepDown(40.0)))
+            .warnings;
+    };
+    CHECK(warnings(3.0) == std::vector<std::string>{});
+    CHECK(warnings(60.0) ==
+          std::vector<std::string>{"lead-in/out made smaller where it would gouge the part"});
 }
 
 TEST_CASE("outlines open to the side away from the part", "[document][generate]") {

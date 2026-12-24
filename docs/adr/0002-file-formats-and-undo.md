@@ -104,3 +104,23 @@ changes, when nothing else does) and a frozen sample of the previous version in 
 
 The project format went from 3 to 4 this way for 0.5.0 (issue #344): variables, formulas, NC
 inserts and the jaw face offset had been added to version 3 after 0.4.0.
+
+Project format 5 (0.6.0) gives every hole operation a Top height (DL-0135). In version 4 a height
+"from the top" meant the stock's top on them, so the same row has another meaning; opening a version 4
+file rewrites it.
+
+Project format 6 (0.6.0) has other defaults for the depth of Drilling and Bore (DL-0140). A file
+leaves out a parameter at its default, so opening an older file writes the old default in. It is a
+second version for one release: projects saved by a build with format 5 would otherwise be read with the
+new defaults, and be drilled less deep.
+
+Project format 7 (0.6.0) has Drill as the default of Drilling's cycle, where a missing one meant
+Automatic (DL-0141). It has a version of its own for the same reason as format 6.
+
+Project format 8 (0.6.0) changes nothing in the file. It tells which projects are from before 3D
+parallel finishing stopped at vertical walls (DL-0138), so that opening one can name its parallel
+operations.
+
+Project format 9 (0.6.0) gives a 2D contour compensated at the control vertical lead arcs
+(DL-0142). Before it had none, whatever its hidden radii held; opening an older file sets them
+to 0.

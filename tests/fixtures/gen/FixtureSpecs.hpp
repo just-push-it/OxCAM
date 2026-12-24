@@ -83,6 +83,40 @@ inline constexpr double kHoleDiameter = 8;
 inline constexpr double kTopHole[2] = {15, 20}, kSlotHole[2] = {60, 20};
 } // namespace slot_plate
 
+/// hole_segments.step: a block with holes that have other round faces on their axis above them
+/// (DL-0135): a through slot with a wider slot above it, a countersunk hole, and one of each
+/// without.
+namespace hole_segments {
+inline constexpr double kLength = 100, kWidth = 60, kHeight = 20;
+// The slot, its ends about (kSlotX0, kSlotY) and (kSlotX1, kSlotY), and the wider one above it.
+inline constexpr double kSlotX0 = 30, kSlotX1 = 60, kSlotY = 30, kSlotWidth = 8;
+inline constexpr double kWideWidth = 14, kWideDepth = 6;
+inline constexpr double kSinkX = 10, kSinkY = 10, kSinkHole = 8, kSinkDepth = 3; // 90 degrees
+inline constexpr double kPlainX = 90, kPlainY = 10, kPlainHole = 8;
+inline constexpr double kBlindX = 85, kBlindY0 = 30, kBlindY1 = 45, kBlindDepth = 9; // kSlotWidth
+} // namespace hole_segments
+
+/// hole_ends.step: a plate with hole ends that are hard to call blind or through (DL-0140), all of
+/// kDiameter, at kY.
+namespace hole_ends {
+inline constexpr double kLength = 220, kWidth = 40, kHeight = 20, kDiameter = 8, kY = 20;
+inline constexpr double kSlotX0 = 15, kSlotX1 = 35, kSlotFloor = 10; // a blind slot, its ends
+inline constexpr double kWindow = 4; // its floor has a through hole this wide on the x1 end's axis
+inline constexpr double kThroughX = 55;                // a plain through hole
+inline constexpr double kUnderX = 80, kUnderTop = 12;  // opens into a slot in the underside
+inline constexpr double kHalfX = 110, kHalfFloor = 10; // half on a pocket's floor, half open
+inline constexpr double kLedgeX = 140, kLedgeZ = 12;   // through, half of it down from a step
+inline constexpr double kSlopeX = 170;                 // blind, a sloped floor (45 degrees)
+inline constexpr double kPointX = 200, kPointZ = 10;   // blind, a drill's point below kPointZ
+} // namespace hole_ends
+
+/// stacked_plates.step: a plate lying on another, two bodies: a hole through the upper one only and
+/// one through both.
+namespace stacked_plates {
+inline constexpr double kLength = 80, kWidth = 40, kLower = 10, kHeight = 22, kDiameter = 8;
+inline constexpr double kUpperX = 20, kBothX = 60, kY = 20;
+} // namespace stacked_plates
+
 /// recess_boss.step: a block with a pocket and two round recesses going down from its floor, a
 /// boss in the middle of each: one stands to the block's top, one ends below the pocket's floor.
 namespace recess_boss {

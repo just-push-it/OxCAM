@@ -27,7 +27,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV4;
+extern const std::string_view projectSchemaV9;
 }
 
 namespace ocam::document {
@@ -1032,7 +1032,7 @@ Setup setupFrom(const Json& j) {
     }
     for (const Json& op : j.value("operations", Json::array())) {
         Operation read = operationFrom(op);
-        if (usesHoleTop(read.type) && read.heights.feed.isDefault()) {
+        if (read.type == "bore" && read.heights.feed.isDefault()) {
             // A Bore saved before it had a Top height (#473) and no Feed of its own: it keeps
             // feeding from above each hole's top, as it did when it was saved.
             read.heights.feed = {HeightRef::HoleTop, defaultHeights(read).feed.offset,
@@ -1234,6 +1234,140 @@ void migrateHoleDepths(Json& doc) {
     }
 }
 
+// Version 4 to 5: hole operations have a Top height (DL-0135), as only boring had. Each height of
+// the others keeps the value it had: the Top they stored and never used goes, for the default, each
+// hole's own, and a height from the Top height, which quietly meant the stock's top, says so.
+void migrateHoleTops(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object() || !op.contains("type") || !op.at("type").is_string() ||
+                !op.contains("heights") || !op.at("heights").is_object()) {
+                continue;
+            }
+            const std::string type = op.at("type").get<std::string>();
+            if (!isHoleOperation(type) || type == "bore") {
+                continue;
+            }
+            Json& heights = op.at("heights");
+            heights.erase("top");
+            if (op.contains("formulas") && op.at("formulas").is_object()) {
+                op.at("formulas").erase("heights.top");
+            }
+            for (const char* key : {"feed", "retract"}) {
+                if (heights.contains(key) && heights.at(key).is_object() &&
+                    heights.at(key).value("from", Json()) == Json("top")) {
+                    heights.at(key)["from"] = "stock_top";
+                }
+            }
+        }
+    }
+}
+
+// Version 5 to 6: a drilling operation went to the drill's full diameter and 1 mm past through
+// holes, and a bore 0.5 mm, unless it said otherwise (DL-0140). One that did not say so now does.
+void migrateHoleBreakthrough(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object()) {
+                continue;
+            }
+            const bool drill = op.value("type", Json()) == Json("drill");
+            if (!drill && op.value("type", Json()) != Json("bore")) {
+                continue;
+            }
+            Json& parameters = op["parameters"];
+            if (parameters.is_null()) {
+                parameters = Json::object();
+            }
+            if (!parameters.is_object()) {
+                continue; // refused by the schema
+            }
+            // A null is not set either (strategies::ParamReader::isSet).
+            const auto was = [&parameters](const char* key, const Json& value) {
+                if (parameters.value(key, Json()).is_null()) {
+                    parameters[key] = value;
+                }
+            };
+            was("breakthrough", drill ? 1.0 : 0.5);
+            if (drill) {
+                was("depth_mode", "full_diameter");
+            }
+        }
+    }
+}
+
+// Version 6 to 7: "cycle" has Drill as its default (DL-0141). A drilling operation without one was
+// Automatic; Document::open, which has the models, gives it the cycle that chose.
+void migrateDrillCycles(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object() || op.value("type", Json()) != Json("drill")) {
+                continue;
+            }
+            Json& parameters = op["parameters"];
+            if (parameters.is_null()) {
+                parameters = Json::object();
+            }
+            // A null is not set either (strategies::ParamReader::isSet).
+            if (parameters.is_object() && parameters.value("cycle", Json()).is_null()) {
+                parameters["cycle"] = kEarlierAutomaticCycle;
+            }
+        }
+    }
+}
+
+// Version 8 to 9: a 2D contour compensated at the control has vertical lead arcs too (DL-0142). It
+// had none, whatever its hidden fields held, and keeps none: its radii become 0.
+void migrateCompensatedLeads(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object() || op.value("type", Json()) != Json("contour2d") ||
+                !op.contains("parameters") || !op.at("parameters").is_object()) {
+                continue;
+            }
+            Json& params = op.at("parameters");
+            const Json mode = params.value("compensation", Json("computer"));
+            if (!mode.is_string() || mode == Json("computer")) {
+                continue;
+            }
+            for (const char* key : {"vertical_lead_in", "vertical_lead_out"}) {
+                params[key] = 0.0;
+                if (op.contains("formulas") && op.at("formulas").is_object()) {
+                    op.at("formulas").erase(key);
+                }
+            }
+        }
+    }
+}
+
 // Version 1 to 2: box, cylinder and tube stock was moved from centred by a "shift" along the WCS
 // axes (Base X, Y and Z). It is placed by a "position" per axis now: from the centre by the same
 // offsets, so it stays where it was.
@@ -1288,6 +1422,29 @@ void adoptToolLengths(Project& p) {
             convert("peck_ratio", "peck_depth", diameter);
             convert("pitch_ratio", "plunge_spacing", diameter);
             convert("step_ratio", "plunge_step", width);
+        }
+    }
+}
+
+// Before version 9, a 2D contour with In control led in and out on an arc of at least
+// kControlLeadShare of the tool's diameter, whatever its Lead radius said (DL-0142): a smaller one
+// becomes the one that was cut. A formula is the user's and stays.
+void adoptControlLeadRadius(Project& p) {
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+            if (op.type != "contour2d" || !tool || !op.parameters.is_object() ||
+                op.parameters.value("compensation", Json()) != Json("control") ||
+                op.formulas.contains("lead_radius")) {
+                continue;
+            }
+            const auto radius = op.parameters.find("lead_radius");
+            const double least = strategies::kControlLeadShare * tool->mill.diameter;
+            if (radius == op.parameters.end() || !radius->is_number() ||
+                radius->get<double>() >= least) {
+                continue;
+            }
+            *radius = least;
         }
     }
 }
@@ -1565,6 +1722,22 @@ const FormatSpec& projectFormat() {
         // makes 0.4.0 refuse it as made by a newer OxCAM instead.
         s.migrations[3] = [](Json&) {
         };
+        s.migrations[4] = [](Json& doc) {
+            migrateHoleTops(doc);
+        };
+        s.migrations[5] = [](Json& doc) {
+            migrateHoleBreakthrough(doc);
+        };
+        s.migrations[6] = [](Json& doc) {
+            migrateDrillCycles(doc);
+        };
+        // Version 8: 3D parallel finishing stops at vertical walls (DL-0138). Nothing in the file
+        // changes: Document::open tells by the version which files to say it of.
+        s.migrations[7] = [](Json&) {
+        };
+        s.migrations[8] = [](Json& doc) {
+            migrateCompensatedLeads(doc);
+        };
         return s;
     }();
     return spec;
@@ -1572,12 +1745,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV4, "project.v4.schema.json"));
+        parseJson(embedded::projectSchemaV9, "project.v9.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV4, "project.v4.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV9, "project.v9.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));
@@ -1845,6 +2018,9 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         beforeLinkFeed =
             version == tools.end() || (version->is_number() && version->get<double>() < 7.0);
     }
+    const bool beforeControlLeads = doc.is_object() && doc.contains("version") &&
+                                    doc.at("version").is_number() &&
+                                    doc.at("version").get<double>() < 9.0;
     projectFormat().upgrade(doc, sourceName);
     projectSchema().validate(doc, sourceName);
     try {
@@ -1947,6 +2123,9 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         adoptLoadLimits(p); // after the older roughing types become 3D roughing
         adoptExplicitFeeds(p, doc);
         adoptToolLengths(p);
+        if (beforeControlLeads) {
+            adoptControlLeadRadius(p);
+        }
         adoptOutlineSides(p);
         adoptBackBoreMethods(p);
         adoptLiveTool(p, notes);

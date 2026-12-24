@@ -8,6 +8,7 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/machine/Link.hpp>
 #include <ocam/machine/Turret.hpp>
+#include <ocam/toolpath/Compensation.hpp>
 
 #include <fmt/format.h>
 
@@ -612,15 +613,24 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
                 rot = next;
             };
             // A feed move to `target` with this move's feed (also the lines an arc becomes):
-            // cutter compensation starts on the first one that moves in XY.
+            // cutter compensation starts on the first one that moves in XY. On a mill that is after
+            // a vertical lead-in arc, and it goes off along the lead-out line (DL-0142); a lathe's
+            // leads move in X and Z, and keep it until the rapid.
             auto linear = [&](const Vec3& target, bool rotary) {
                 const bool movesXY = (target.head<2>() - pos.head<2>()).norm() > 1e-9;
-                if (compensated && !compActive && movesXY) {
+                const bool mills = !path.isTurning();
+                if (compensated && !compActive && movesXY &&
+                    (!mills || toolpath::compensationStarts(pos, target, m.feedClass))) {
                     NcInstr on = instr(NcOp::CompensationOn);
                     on.side = path.compensation;
+                    on.wearOnly = path.wearOnly;
                     on.tool = path.toolNumber;
                     program.instrs.push_back(on);
                     compActive = true;
+                } else if (compActive && mills && m.kind == MoveKind::Linear && !m.ofArc &&
+                           toolpath::compensationEnds(pos, target, m.feedClass)) {
+                    program.instrs.push_back(instr(NcOp::CompensationOff));
+                    compActive = false;
                 }
                 NcInstr i = instr(NcOp::Linear);
                 i.target = target;
@@ -692,7 +702,8 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
                     }
                     break;
                 }
-                if (compensated && !compActive) {
+                if (compensated && !compActive &&
+                    (path.isTurning() || m.plane == toolpath::ArcPlane::XY)) {
                     program.warnings.push_back(fmt::format(
                         "{}: cutter compensation must start on a straight move; add a lead-in line",
                         job.name));

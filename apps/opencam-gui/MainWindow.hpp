@@ -306,11 +306,15 @@ private:
     /// The tool library window, showing the project's tools (`project`) or a library file (the
     /// default when none is given). With `forOperation`, the window's Select button copies the
     /// selected tools into the project and has the operation use the first that suits it, then
-    /// closes the window.
+    /// closes the window. With `project` and `toolOf`, that operation's tool and cutting preset
+    /// are selected.
     void openToolLibraryWindow(bool project, const std::optional<std::filesystem::path>& file,
-                               const std::optional<Uuid>& forOperation = std::nullopt);
+                               const std::optional<Uuid>& forOperation = std::nullopt,
+                               const std::optional<Uuid>& toolOf = std::nullopt);
     /// The operation's tool picker asked for a tool from a library.
     void chooseLibraryTool(const Uuid& operationId);
+    /// The button beside the operation's tool picker: edits the project's copy of its tool.
+    void editOperationTool(const Uuid& operationId);
     /// Shows the in-process stock after the selected operation (View > In-Process Stock).
     void updateStockPreview();
     void editProjectTools();

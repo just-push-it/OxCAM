@@ -97,6 +97,7 @@ class SetupSheetsDialog;
 class SimulationPanel;
 class SketchEditor;
 class ImportReportDialog;
+class CuttingPresetDialog;
 class ToolLibraryDialog;
 class ToolProfileView;
 class TurretPreview;
@@ -721,6 +722,19 @@ private:
     ImportReportDialog& d_;
 };
 
+class CuttingPresetDialogProbe {
+public:
+    explicit CuttingPresetDialogProbe(CuttingPresetDialog& dialog) : d_(dialog) {}
+
+    /// The id of the preset shown; nil when there is none.
+    Uuid currentPresetId() const;
+    /// Types `value` (in the field's unit) in the Cutting speed field.
+    void setCuttingSpeed(double value);
+
+private:
+    CuttingPresetDialog& d_;
+};
+
 class ToolLibraryDialogProbe {
 public:
     explicit ToolLibraryDialogProbe(ToolLibraryDialog& dialog) : d_(dialog) {}
@@ -734,6 +748,8 @@ public:
     /// Highlights row `row` of the current tool's Cutting presets list, as a click does; false
     /// when the list has no such preset.
     bool highlightPreset(int row);
+    /// Whether the current tool's row is selected and in sight in the tool list.
+    bool currentToolInSight() const;
     /// The current tool's name; empty when there is none.
     QString currentToolName() const;
     /// The current tool's id; nil when there is none.

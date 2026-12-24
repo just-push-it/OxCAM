@@ -21,8 +21,8 @@ Every height is explicit. `defaultHeights(op)` gives a new operation its heights
 |---|---|
 | Clearance | retract height + 0.2" |
 | Retract | stock top + 0.2" |
-| Feed | retract height; hole operations: each hole's top + 2 mm (the R plane) |
-| Top | stock top for roughing (facing, 2D pocket, plunge roughing, 3D roughing); part top for finishing (2D contour, 3D finishing) |
+| Feed | retract height; hole operations: top height + 2 mm (the R plane) |
+| Top | stock top for roughing (facing, 2D pocket, plunge roughing, 3D roughing); part top for finishing (2D contour, 3D finishing); each hole's top for hole operations, the highest of them for boring (DL-0135) |
 | Bottom | part bottom; the selected floor or outline (2D pocket, plunge roughing, 2D contour); the part top (facing) |
 
 A `Default` setting can still come from files of earlier versions. `effectiveHeights(op)`
@@ -82,7 +82,8 @@ warning says so and asks for a higher retract height. At the default nothing is 
 **Holes.** The strategies' "R plane above hole" parameter is now the feed height, measured
 from each hole's top (`HeightRef::HoleTop`). A feed height measured from anything else puts one
 R plane over all the holes, as before. An earlier version's `retract_clearance` parameter
-becomes the default offset.
+becomes the default offset. Since DL-0135 the feed height is measured from the operation's Top
+height, which is each hole's top.
 
 ## Correctness and tests
 

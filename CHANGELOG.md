@@ -14,6 +14,72 @@ the GitHub release takes its notes from it, so every release needs its section b
   the first step, and the deeper part goes on from there. Bottom at **Selected geometry** with an
   offset moves every floor by it, and any other Bottom is one height for all of them. 2D pockets on
   floors at one height cut as before
+- **3D parallel finishing no longer runs down vertical walls or cuts into them** (#542). It went
+  up to 0.13 mm into a vertical wall on the way down. A pass now stops where only the side of the tool
+  would touch, and starts again on the other side. Walls with draft are still cut, straight down and
+  up. With Rest machining the passes no longer break off on a wall and ramp back in: a pass that
+  took 7 h 41 min takes 27 min. Vertical walls keep the material roughing left on them, for a contour or a
+  steep and shallow operation. Conical tools cut as before. Opening a project from an earlier version
+  names its parallel operations; they change when you regenerate them
+- **Drilling's Cycle is the one you see: Automatic is gone** (#541). A new operation drills, at any depth,
+  until you choose **Peck** or another cycle. Picking a tool of another type sets the Cycle: Tap for a
+  tap, Bore / ream for a reamer or a boring bar, Drill for the rest. Projects saved with Automatic get
+  the cycle it was using, now shown in the field. Where it pecked only the deeper holes of an operation,
+  all of them are now pecked, and "Check these operations" lists them when you open the project. A script
+  that relied on Automatic to peck has to set `cycle` to `peck`
+- **A new Drilling operation stops at the hole's bottom** (#539): the drill's point ends there, in blind
+  and through holes. It used to go to the full diameter, and 1 mm further in a through hole. A new Bore
+  stops at the bottom too, where it went 0.5 mm past. Set **Breakthrough**, and **Depth** to Full
+  diameter, to go further. Projects saved by earlier versions keep their depths, with the old values now
+  shown in those fields. A script that adds one of these operations and sets neither gets the new depths
+- **The end of a slot that does not go through counts as a blind hole** (#539): Breakthrough no longer
+  goes into the slot's floor. This changes saved projects too, once their toolpaths are regenerated
+- **Hole operations go up to the Retract height between holes** (#530): Drilling, Tapping, Bore,
+  Thread milling and both kinds of back boring. Between holes at the same height the tool used to stay
+  2 mm above the holes, so holes in two pocket floors were joined by rapids through the rib between
+  them. Between holes at different heights it went up to the Clearance height; it now goes to Retract
+  there too. Saved projects do the same once their toolpaths are regenerated; their heights and depths
+  stay as saved
+- **Hole operations have a Top height, and Include hole segments** (#530), on the Heights tab. The
+  Feed (R plane) is measured from the Top height, which is each hole's top (Bore: the highest hole's,
+  as before). With Include hole segments on, a hole's top is the top of the highest radius on the same
+  axis above it, so a drill no longer rapids down into a counterbore that is not cut yet. Heights saved
+  by earlier versions keep their values
+- **Lathe roughing with Past back end above 0 no longer cuts through the part** (#531). It makes the
+  passes it makes at 0, longer by the amount you set. Outside roughing carried on down to centre
+  through a part with a bore, and inside roughing took passes down the outside of the part. Projects
+  with Past back end at 0 cut as before
+- **2D contours with G41/G42 turn the compensation off on the way out, and have the vertical lead
+  arcs** (#538): Wear, Inverse wear and In control, with a Lead line length.
+    - G40 is now on the straight lead-out line, in saved projects too. It used to go with the
+      retract, and the control takes a G40 there in its own way: a Haas shifts the tool sideways with
+      the next X or Y move, a Fanuc can do it during the retract. A MASSO post you customized
+      yourself has to take `compensation_off` before the lead-out line
+    - New contours come down and go up on the same vertical arcs as In computer, half the tool's
+      diameter by default. Saved contours keep none: their Vertical lead-in and lead-out radius
+      show 0
+    - With In control, G40 stays on the retract where taking the offset off along the lead-out line
+      would cut an island or another wall, with a warning. The MASSO post refuses such a contour:
+      it used to put G40 on that line all the same
+    - With In control, Lead radius shows the radius that is used: 0.55 × the tool's diameter by
+      default. It always was at least that, whatever the field said. Any radius larger than the
+      tool's is now used as set, and one that is not is refused. Saved projects open with the
+      radius they were cut with, except where it is a formula: that stays as written
+    - With Lead radius 0, Wear and Inverse wear keep the Lead line length you set, saved projects
+      too, once their toolpaths are regenerated. It was left out
+    - Rest machining after an In control contour can change a little: the simulated tool now moves
+      back by its radius along the lead-out line, as on the machine, so the stock left there differs
+- **A 2D contour warns when it makes a lead smaller** (#538) than you set, because it would gouge the
+  part. It used to do so silently. The toolpath does not change
+- **Vertical leads along X or Y are one G2 or G3** (#547), where a wall a hair off square had them written
+  as about 28 short lines. The arc itself moves less than 0.001 mm. Operations on walls at an angle
+  keep the short lines. Saved projects change once their toolpaths are regenerated
+- **With In control, a 2D contour's way in and out no longer cut an island or the other side of a slot**
+  (#545). The Lead line length is halved until the whole tool is clear, but not below 1.1 × its radius,
+  and a warning gives the new length. Where even that would cut the part, the operation is refused:
+  choose another start point or a smaller tool. Contours that were clear do not change
+- **With In computer, a large vertical lead no longer cuts a thin island under it** (#545). It is made
+  smaller until it is clear, or left out, with the usual warning
 
 ### Installing
 
@@ -24,6 +90,29 @@ the GitHub release takes its notes from it, so every release needs its section b
   publisher. The ZIP stays available
 - **Every release has a `SHA256SUMS` file** (#384) with the hash of each download, to check a file
   against
+
+### Simulation
+
+- **A 2D contour with compensation In control (G41/G42) simulates as the machine cuts it** (#528).
+  It always showed a gouge as deep as the tool's radius, even with a correct program. The
+  simulation now offsets the path by the radius of the tool as you entered it, from G41/G42 to G40,
+  so a lead-in that would gouge on the machine still shows as a gouge. The toolpath and the G-code
+  are the same. Rest machining after such a contour, and a later setup's stock, start from the
+  correct stock, so their toolpaths can change
+
+### 2D contour
+
+- **Compensation has two more choices: Wear and Inverse wear** (#529). Both post the same tool
+  centre path as In computer with G41/G42 on it, so D on the control holds only the tool's wear and
+  you can bring a wall to size at the machine. Inverse wear swaps G41 and G42, for shops that enter
+  wear with the opposite sign. Like In control, they need a Lead line length. In computer is still the default and existing projects keep their setting. Posting warns
+  when one tool number is used with two choices that need different offsets at the control
+
+### Operations
+
+- **A pencil button beside an operation's Tool list edits the tool** (#552). It opens the Tool Library
+  window on **This project** with that tool and the operation's cutting preset selected. Your changes
+  go into the project's copy of the tool, and the library it came from stays as it is
 
 ### Setup sheets
 
@@ -55,6 +144,17 @@ the GitHub release takes its notes from it, so every release needs its section b
   it out, or copy the report instead. Nothing is posted until you submit the issue on GitHub, and
   your project and file names are never in it
 - **Help > Documentation** (#384) opens the documentation for the version you have
+
+### Posts
+
+- **The Haas-style mill post no longer crawls between the passes of 4- and 5-axis toolpaths**
+  (#534). A return over the part was written as over a hundred short moves of one second each: a
+  wrapped groove in six passes took 12 minutes, 10 of them in the air. Each straight return is now
+  one move at a feed you set, and the same groove takes 98 seconds. The tool follows the same path.
+  The post's option **Positioning feed of simultaneous toolpaths (mm/min)**, 12700 (500 in/min) by
+  default, takes the place of the time for each move. A time you had saved is not used. Returns are
+  no faster than the machine: the field goes up to its max feed, and the posting window says when
+  an axis's max rate slows them
 
 ### Documentation
 

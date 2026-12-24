@@ -641,7 +641,7 @@ enum class HeightRef {
     Retract,   ///< The operation's retract height.
     TopHeight, ///< The operation's top height.
     Picked,    ///< A face or edge picked for this height: the Z of its centre.
-    HoleTop,   ///< Each hole's own top (the feed height, R plane, of hole operations).
+    HoleTop,   ///< Each hole's own top (the Top height of hole operations, their R plane).
     /// Each hole's own bottom, as deep as the hole goes (a boss's foot): the Bottom height of
     /// hole operations, per hole.
     HoleBottom,
@@ -832,8 +832,8 @@ bool isHoleOperation(std::string_view type) noexcept;
 /// Whether a hole operation type goes down to a Bottom height measured per hole, from each
 /// hole's top or bottom or at one height for all (drilling, tapping, boring, thread milling).
 bool usesHoleBottom(std::string_view type) noexcept;
-/// Whether a hole operation type has a Top height of its own (boring, #473): by default the
-/// highest of its selected holes, so a Feed height measured from it is above every step.
+/// Whether an operation type has a Top height of its holes (every hole operation, DL-0135): by
+/// default each hole's own, for boring the highest of its selected holes (#473).
 bool usesHoleTop(std::string_view type) noexcept;
 /// Whether an operation type cuts between Front and Back limits along the rotary axis
 /// (OperationLimits): the wrapped pocket and contour, and multi-axis finishing.
@@ -849,7 +849,8 @@ inline bool isNcInsert(std::string_view type) noexcept {
 
 /// The heights an operation of `op.type` starts with: clearance 0.2" above the retract height,
 /// retract 0.2" above the stock top, feed at the retract height (hole operations: 2 mm above
-/// each hole), top at the stock top for roughing and the part top for finishing, bottom at the
+/// their top), top at the stock top for roughing, the part top for finishing and each hole's top
+/// for hole operations (boring: the highest of them), bottom at the
 /// part bottom (the selected geometry where the operation cuts down to it, the part top for
 /// facing, each hole's bottom for hole operations).
 OperationHeights defaultHeights(const Operation& op);

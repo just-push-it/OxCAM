@@ -218,3 +218,40 @@ TEST_CASE("avoid / trim cuts a contour down to the tool's reach, or refuses it (
         CHECK(at.maxY > kWidth + 1.0);
     }
 }
+
+TEST_CASE("avoid / trim refuses parallel finishing with nothing in reach (#542)",
+          "[document][generate][collisions][reach][parallel]") {
+    using namespace fixtures::block_pocket;
+    // The pocket is 40 x 20 and 10 deep. A Ø28 holder 8 above the tip of a Ø6 ball reaches over
+    // its walls from anywhere in it.
+    Bench b("block_pocket.step", tooling::makeBallEndMill(1, 6.0, 8.0, 50.0), "parallel3d");
+    tooling::HolderDimensions nose;
+    nose.noseDiameter = 28.0;
+    const tooling::Holder chuck = tooling::makeHolder("chuck", nose);
+    ::ocam::test::edit(b.doc).modify("holder",
+                                     [&](Project& p) { p.tools.holders.push_back(chuck); });
+    b.modifyTool([&](tooling::Tool& t) {
+        t.holderId = chuck.id;
+        t.stickout = 8.0;
+    });
+    // All of the part: its top is in reach, the pocket's floor is left out without a word.
+    CHECK(cutExtent(b.generate(), -1.0).minZ > -9.0);
+
+    // Only the pocket's floor: nothing is left.
+    const cad::Model& model = *b.doc.model(b.modelId);
+    ShapeRef floor;
+    for (const auto& f : cad::findPlanarFaces(model)) {
+        const auto sig = cad::signatureOf(model, cad::SubShapeType::Face, f.face);
+        if (std::abs(sig.centroid.z() - 20.0) < 1e-6) {
+            floor = {b.modelId, cad::SubShapeType::Face, f.face, sig};
+        }
+    }
+    REQUIRE(floor.index > 0);
+    b.modifyOp([&](Operation& op) { op.geometry = {floor}; });
+    b.set("boundary", "faces");
+    b.set("boundary_tool", "inside");
+    CHECK_THROWS_WITH(b.generate(),
+                      "Avoid / trim left nothing to cut: the holder would touch the part");
+    b.set("collision_detection", "disabled");
+    CHECK(cutExtent(b.generate(), -11.0).minZ < -10.99);
+}

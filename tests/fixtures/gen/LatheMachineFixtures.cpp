@@ -47,6 +47,40 @@ void saveFixture(document::Document& doc, const std::filesystem::path& file) {
             }
         }
     });
+    // Drills and bores that do not say how deep: through the hole, as these parts are made.
+    ::ocam::test::edit(doc).modify("Hole depths", [](document::Project& p) {
+        for (document::Setup& s : p.setups) {
+            for (document::Operation& op : s.operations) {
+                if (op.type != "drill" && op.type != "bore") {
+                    continue;
+                }
+                if (!op.parameters.contains("breakthrough")) {
+                    op.parameters["breakthrough"] = op.type == "drill" ? 1.0 : 0.5;
+                }
+                if (op.type == "drill" && !op.parameters.contains("depth_mode")) {
+                    op.parameters["depth_mode"] = "full_diameter";
+                }
+            }
+        }
+    });
+    // Drilling that sets no cycle: pecked when its holes are deeper than 3 D, as these were made.
+    CancelToken unused;
+    std::vector<std::pair<Uuid, std::string>> cycles;
+    for (const document::Setup& s : doc.project().setups) {
+        for (document::Operation op : s.operations) {
+            if (op.type == "drill" && !op.parameters.contains("cycle")) {
+                op.parameters["cycle"] = document::kEarlierAutomaticCycle;
+                if (const auto was = document::earlierDrillCycle(doc, s, op, unused)) {
+                    cycles.emplace_back(op.id, was->cycle);
+                }
+            }
+        }
+    }
+    ::ocam::test::edit(doc).modify("Drilling cycles", [&](document::Project& p) {
+        for (const auto& [id, cycle] : cycles) {
+            p.findOperation(id)->parameters["cycle"] = cycle;
+        }
+    });
     // Turning at a constant rpm: the Spindle speed earlier versions turned at (the cutting
     // speed on the stock's diameter), so the fixtures cut as they did.
     CancelToken cancel;

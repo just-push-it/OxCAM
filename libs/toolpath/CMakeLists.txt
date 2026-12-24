@@ -3,6 +3,7 @@
 
 ocam_add_library(toolpath
     SOURCES
+        src/Compensation.cpp
         src/PathBuilder.cpp
         src/Smoothing.cpp
         src/Toolpath.cpp
