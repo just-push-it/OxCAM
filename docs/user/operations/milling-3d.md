@@ -254,6 +254,11 @@ Parallel passes across the part, each following the surface. Best on shallow and
 areas. On steep walls the passes spread apart and leave wide scallops: finish those with
 waterline or contour finishing.
 
+A pass goes on for as long as the rounded end of the tool touches the part. At a sharp edge over a
+vertical wall it rolls over the edge and stops. Walls with draft, even 1°, are cut straight down and
+up. Vertical walls keep the material roughing left on them: finish them with a contour or with
+steep and shallow finishing. Conical tools go down vertical walls too.
+
 Use a ball or bull-nose end mill.
 
 | Parameter | Default | What it does |

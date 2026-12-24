@@ -16,6 +16,8 @@ XY bounds. For 3D rest finishing, it is the remaining-stock regions grown by the
 (DL-0018).
 
 1. **Clipping:** each line is clipped to the boundary.
+   A pass ends at a vertical wall (DL-0138, 2026-12-23); the sampling and linking below are what
+   steep and shallow and multi-axis finishing, and conical tools, use.
 2. **Sampling:** each piece is sampled every `sample_step` (default R/8, between 0.02 and 0.5
    mm), and every sample is dropped onto the part (DL-0016).
 3. **Simplification:** the 3D polyline is simplified by Douglas–Peucker to the chordal

@@ -1480,9 +1480,10 @@ AxialLimitValues limitsIn(const Document& doc, const Setup& setup, const Operati
 }
 
 /// Whether the operation's strategy weighs lifts against ways at depth on time, with the
-/// machine's rapid rate: 3D roughing's constant-engagement clearing (DL-0093).
+/// machine's rapid rate: 3D roughing's constant-engagement clearing (DL-0093), and parallel
+/// finishing's links (DL-0138).
 bool plansTravelOnTime(const Operation& op) {
-    return op.type == "zlevel_rough";
+    return op.type == "zlevel_rough" || op.type == "parallel3d";
 }
 
 /// The operation's strategy declares that it uses the in-process stock before it (rest
@@ -3286,6 +3287,45 @@ std::vector<strategies::KeepOut> levelKeepOuts(const Document& doc, const Setup&
     return out;
 }
 
+/// Parallel finishing (DL-0138): the lowest tip height near a tip position that Avoid / trim
+/// leaves alone, so that a pass ends once where the shank, the holder or the workholding is in the
+/// way instead of being trimmed there again and again; null without Avoid / trim.
+std::function<double(const Vec3&)> lowestTip(const Document& doc, const Setup& owner,
+                                             const Setup& setup, const Operation& op,
+                                             const tooling::Tool& tool) {
+    if (strategies::collisionMode(op.type, op.parameters) != strategies::CollisionMode::Avoid) {
+        return nullptr;
+    }
+    const Project& project = doc.project();
+    const tooling::Holder* holder =
+        tool.holderId ? project.tools.findHolder(*tool.holderId) : nullptr;
+    const strategies::ParamReader reader(*strategies::findStrategy(op.type), op.parameters);
+    std::vector<std::shared_ptr<const strategies::ObstacleField>> fields;
+    if (setup.modelId && project.findModel(*setup.modelId)) {
+        fields.push_back(std::make_shared<const strategies::ObstacleField>(
+            partMeshInWcs(doc, setup, 0.005), tool, holder,
+            reader.number(strategies::kHolderClearanceKey),
+            reader.flag(strategies::kCheckShankKey) ? strategies::ToolReach::AboveFlutes
+                                                    : strategies::ToolReach::AboveCutter,
+            strategies::kShankTouch));
+    }
+    if (keepsClearOfChuck(doc, owner)) {
+        fields.push_back(std::make_shared<const strategies::ObstacleField>(
+            fixtureMeshInWcs(doc, owner, operationFrame(op)), tool, holder,
+            setup.fixtureClearance));
+    }
+    std::erase_if(fields, [](const auto& field) { return field->isEmpty(); });
+    return [fields](const Vec3& tip) {
+        double z = -std::numeric_limits<double>::infinity();
+        for (const auto& field : fields) {
+            if (tip.z() < field->ceiling()) {
+                z = std::max(z, field->safeHeight(tip.head<2>()));
+            }
+        }
+        return z;
+    };
+}
+
 /// How avoidObstacles enters a trimmed cut again: by the operation's entry (its Entry, else a
 /// ramp at the cutting preset's ramp angle), from its feed height (#174). A chamfer by a plunge:
 /// it cuts a corner off an edge in the open, which a ramp would cross the part to reach (#232).
@@ -4110,7 +4150,16 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 tp.warnings.push_back(emptyBoundaryWarning(limit, rest));
             } else {
                 entryTop = pb.max.z();
+                pp.endAtWalls = true;
+                if (strategies::endsPassesAtWalls(*tool)) {
+                    pp.lowest = lowestTip(doc, owner, setup, op, *tool);
+                }
                 tp = strategies::parallelFinish(part, pb.min.z(), pp, cutCtx);
+                if (pp.lowest && !strategies::cutsMaterial(tp)) {
+                    // All of it is in the way: left to Avoid / trim, which refuses and names what.
+                    pp.lowest = nullptr;
+                    tp = strategies::parallelFinish(part, pb.min.z(), pp, cutCtx);
+                }
             }
         } else if (op.type == "flat3d") {
             strategies::FlatFinishParams fp =
@@ -6135,11 +6184,6 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             h.update(fmt::format("name {}={}|", name, bound));
         }
     }
-    // The machine's rapid rate, for the one clearing that plans its travel with it (DL-0093);
-    // no other toolpath depends on it, so no other key changes with it.
-    if (plansTravelOnTime(op)) {
-        h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));
-    }
     // The machine's own chuck, where generation keeps clear of it (#327): its size, its grip and
     // the setup's offset along the spindle place it. Of this setup and of the setups whose cuts
     // make its stock.
@@ -6179,6 +6223,22 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         const machine::Machine* m = findMachineFor(p, turned);
         h.update(fmt::format("spindle {} {:.6f}|", in.id.toString(),
                              m ? highestSpindleRpm(*m, turned) : 0.0));
+    }
+    // The rapid rates of the machines whose operations plan their travel with it (DL-0093): this
+    // one, and those that cut the stock it works on, in this setup or an earlier one. No other
+    // toolpath depends on it, so no other key changes with it.
+    for (const Setup& in : subset.setups) {
+        if (in.id != setup.id && !rest && !lathe) {
+            continue;
+        }
+        const bool cutBefore = lathe && in.id == setup.id &&
+                               std::any_of(setup.operations.begin(), ownEnd, plansTravelOnTime);
+        if (!cutBefore && std::ranges::none_of(in.operations, plansTravelOnTime)) {
+            continue;
+        }
+        const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
+        const machine::Machine* m = findMachineFor(p, own ? *own : in);
+        h.update(fmt::format("rapid {} {:.6f}|", in.id.toString(), m ? m->rapidRate : 0.0));
     }
     // The coolants of the machines the earlier operations run on: a toolpath kept from before is
     // refused once its machine lacks its coolant (checkCoolant), and its cut is then left out of

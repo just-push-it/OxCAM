@@ -116,3 +116,7 @@ new defaults, and be drilled less deep.
 
 Project format 7 (0.6.0) has Drill as the default of Drilling's cycle, where a missing one meant
 Automatic (DL-0141). It has a version of its own for the same reason as format 6.
+
+Project format 8 (0.6.0) changes nothing in the file. It tells which projects are from before 3D
+parallel finishing stopped at vertical walls (DL-0138), so that opening one can name its parallel
+operations.

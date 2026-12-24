@@ -2251,11 +2251,15 @@ void MainWindow::openProject(const QString& path) {
                 for (const std::string& n : notes) {
                     lines << QString::fromStdString(n);
                 }
-                // The note on drilling cycles says on its own what changed.
-                const bool alone = notes.size() == 1 && notes.front() == doc_->drillCycleNote();
+                // The notes on drilling cycles and on parallel finishing say on their own what
+                // changed.
+                const bool alone =
+                    std::all_of(notes.begin(), notes.end(), [&](const std::string& n) {
+                        return n == doc_->drillCycleNote() || n == doc_->parallelNote();
+                    });
                 auto* box =
                     new QMessageBox(QMessageBox::Warning, tr("Check these operations"),
-                                    alone ? lines.front()
+                                    alone ? lines.join(QStringLiteral("\n\n"))
                                           : tr("Opening %1 changed what these operations cut:")
                                                 .arg(QFileInfo(path).fileName()),
                                     QMessageBox::Ok, this);
