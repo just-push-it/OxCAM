@@ -246,7 +246,9 @@ When the library's copy changes after the project took it, the setup page says "
 | **Holding** | Where in the workholding the stock sits, for a workholding with several holdings (two vise stations, step jaws). |
 | **Up along** (**Chuck faces** for a chuck) | The direction out of the workholding towards the stock, along one of the stock's axes. **Stock +Z (the stock's top up)** holds the stock by its bottom. **Stock +X (a bar along X)** or **Stock -X (a bar along X)** holds a bar lying along X by one end, as on a 4th axis's faceplate. **Stock +Y**, **Stock -Y** and **Stock -Z** are the other directions. Not shown on a lathe. |
 | **Jaw position** | **Auto**: the jaws close on the stock. **Manual**: they stand at the **Opening** you type, the distance between the jaw faces (for a chuck, the diameter the jaws are open to). |
-| **Grip depth** (**Grip length** for a chuck) | How far the stock reaches down into the jaws below their tops (into a chuck's jaws behind their front). It is the holding's own value until you change it. |
+| **Grip depth** (**Grip length** for a chuck) | How far the stock reaches down into the jaws below their tops (into a chuck's jaws behind their front). It is the holding's own value until you change it. In a vise with parallels it shows what they leave, and you can't type it. |
+| **Parallels** | In a vise set up with parallels: **None**, for stock on the vise's bed, or the height of the two under the stock (below). |
+| **Parallel thickness** | With a height chosen: one of the vise's thicknesses. |
 | **Jaws close along** | The stock's direction across the jaws: **Stock X**, **Stock Y**, **Stock -X** or **Stock -Y**. A 100 × 60 mm block clamped on its 60 mm width closes along **Stock Y**. |
 | **Shift along jaws** | Moves the stock along the jaws, away from their centre. |
 | **First jaw along** (chuck) | The direction of the jaw with the gripping face. The bar is centred either way. |
@@ -284,6 +286,30 @@ With **Jaw position** at **Manual** and an opening smaller than the stock, the s
 in amber that the jaws are closer than the stock is wide. Toolpaths are still generated, and the
 warning shows on each of the setup's operations.
 
+### Parallels
+
+A vise with a **Parallel increment** in the library has **Parallels** in the setup's workholding
+window. Choose a height and OxCAM stands two parallels on the vise's bed under the stock, one
+flat against each jaw. The **Grip depth** is what is left between them and the jaw tops. With
+1.250 in from bed to jaw tops, 1.000 in parallels leave 0.250 in. The list goes up in steps of the
+increment to the tallest that is lower than the jaw tops.
+
+The parallels are drawn with the vise. Toolpaths keep clear of them and collision checks include
+them, so a hole drilled through the stock near a jaw is caught when the drill would go into one.
+Pick a thinner one in **Parallel thickness** if the vise has it. **Shift along jaws** moves the
+stock, and the parallels stay with the vise.
+
+Toolpaths are not generated, and the window and the setup page say why, when:
+
+- the jaws are too close together for two parallels of that thickness
+- the vise no longer has the height or thickness the setup uses, because its increment or
+  thicknesses changed. The setup keeps its values until you choose one of those the message names
+- the vise no longer has parallels at all. Type a **Grip depth** to go on without them
+
+A setup made before its vise had parallels stays as it was when you update the vise: **Parallels**
+is blank and its grip depth holds. It changes when you choose a height or **None**. A formula on
+the grip depth works until then.
+
 ### The workholding library
 
 **Libraries > Workholding Library** lists the workholdings in your library folder (the path is
@@ -315,9 +341,12 @@ The editor's fields:
 | **Name**, **Description** | What the lists show. |
 | **Kind** | **Standard vise**, **Self-centring vise**, **Dovetail fixture**, **Plate or custom seat**, **Chuck**, **Collet chuck** or **Something else, set up by hand**. It decides which settings the editor shows and changes nothing a setup computes. |
 | **Set up with the wizard...** | Sets up the jaws, their motion and where the stock sits from a few questions (below). |
-| **What holds the stock** | The faces of the kind, each with a list of datums and a **Pick** button to click it on the model. A vise has its two jaw faces and **Jaw tops**; a dovetail **Flank A**, **Flank B**, **Seat** and **Centre**; a plate **Seat face**, **Stock's X along** and **Stock point**; a chuck **Axis**, **Gripping face** and **Jaw front**; a collet **Bore axis**, **Bore face** and **Front**. |
+| **What holds the stock** | The faces of the kind, each with a list of datums and a **Pick** button to click it on the model. A vise has its two jaw faces, **Jaw tops** and the **Bed** parallels stand on; a dovetail **Flank A**, **Flank B**, **Seat** and **Centre**; a plate **Seat face**, **Stock's X along** and **Stock point**; a chuck **Axis**, **Gripping face** and **Jaw front**; a collet **Bore axis**, **Bore face** and **Front**. |
 | **Opening range** (**Diameters gripped** for a chuck or collet) | The smallest and largest opening the jaws take. |
-| **Grip depth** | How far the stock reaches below the jaw tops. A setup can change it. |
+| **Grip depth** | How far the stock reaches below the jaw tops. A setup can change it. Hidden for a vise with parallels: each setup's choice gives it. |
+| **Parallel increment** | A vise: the step between your parallels' heights, such as `0.125in`. 0, the default, is a vise without parallels. Otherwise the vise needs its **Bed**, a thickness and a length before you can save it, and nothing that opens the vise may move the bed or the jaw tops up or down. |
+| **Parallel thicknesses** | The thicknesses you have, separated by commas: `0.125in, 0.25in`. A number without a unit is in mm. |
+| **Parallel length** | How long the parallels are, along the jaws. |
 | **Model axis up** | The axis of the STEP model that points up, out of the fixture towards the spindle. It is the model's axis: a vise drawn Y-up in its CAD system is **Model +Y**. **Pick** takes it from a face whose outward normal points up (the jaw tops), or from a straight edge or round face along up. **Flip** reverses it. |
 | **Stands on** | The datum the workholding sits on the machine by: its base's bottom, a zero-point pin. A setup can snap it onto the machine. |
 

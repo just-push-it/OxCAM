@@ -776,6 +776,11 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
             } catch (const Error& e) {
                 setup["workholding"] = Json{{"name", name}, {"problem", e.what()}};
             }
+            if (s.workholding->parallelHeight) {
+                setup["workholding"]["parallel_height"] = *s.workholding->parallelHeight;
+                setup["workholding"]["parallel_thickness"] = s.workholding->parallelThickness;
+                setup["workholding"]["grip_depth"] = s.workholding->gripDepth.value_or(0.0);
+            }
         }
         setups.push_back(std::move(setup));
     }
@@ -979,8 +984,14 @@ Json setupGet(const Document& doc, const Json& args) {
     }
     // The fields that take a formula (DL-0126), and the formulas with their values.
     Json formulaFields = Json::array();
+    const WorkholdingTemplate* vise =
+        s.workholding ? p.findWorkholding(s.workholding->templateId) : nullptr;
+    const StockHolding* holding = vise ? holdingUsed(*vise, *s.workholding) : nullptr;
+    const bool parallels = holding && takesParallels(*vise, *holding); // they give the grip depth
     for (const SetupField& f : setupFormulaFields(p, s)) {
-        formulaFields.push_back(f.key);
+        if (f.key != "workholding_grip_depth" || !parallels) {
+            formulaFields.push_back(f.key);
+        }
     }
     j["formula_fields"] = std::move(formulaFields);
     if (!s.formulas.empty()) {

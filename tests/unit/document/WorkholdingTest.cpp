@@ -713,7 +713,7 @@ TEST_CASE("a dovetail's fixed flank and centre locate the stock (#338)",
         h.fixedFlank = FixedFlank::FlankB;
         h.centre = "Bore";
         const Json j = toJson(w);
-        CHECK(j.at("version") == 5);
+        CHECK(j.at("version") == kWorkholdingVersion);
         CHECK(j.at("holdings").at(0).at("fixed_flank") == "b");
         CHECK(j.at("holdings").at(0).at("centre") == "Bore");
         CHECK(workholdingFromJson(j, "test") == w);

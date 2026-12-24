@@ -23,6 +23,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
@@ -30,6 +31,8 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <cmath>
+#include <memory>
 #include <set>
 
 namespace ocam::gui {
@@ -90,6 +93,13 @@ QTreeWidget* newList(const QStringList& headers, const char* name) {
     }
     list->header()->setStretchLastSection(false);
     return list;
+}
+
+/// Where the workholding takes no parallels any more, the setup's go: a grip depth is typed, or
+/// None is chosen.
+void withoutParallels(SetupWorkholding& w) {
+    w.parallelHeight.reset();
+    w.parallelThickness = 0.0;
 }
 
 } // namespace
@@ -490,6 +500,7 @@ void WorkholdingSetupDialog::holdingChosen() {
                 document::Setup& s = *p.findSetup(setupId_);
                 SetupWorkholding w = s.workholding.value_or(SetupWorkholding{});
                 w.templateId = *id;
+                document::startParallels(p, s.workholding ? &*s.workholding : nullptr, w);
                 s.workholding = w;
                 fitJaws(p);
             });
@@ -727,7 +738,7 @@ void WorkholdingSetupDialog::placeSoftBore(const std::function<void(document::So
     document::SoftBore b = s->workholding->softBore ? *s->workholding->softBore
                                                     : softDraft_.value_or(document::SoftBore{});
     apply(b);
-    // What the project file needs of a bore (project.v10.schema.json, soft_bore): a depth, a
+    // What the project file needs of a bore (project.v12.schema.json, soft_bore): a depth, a
     // clamping diameter and, when typed, a diameter, each more than 0.
     const bool complete =
         b.clampDiameter > 0.0 && b.depth > 0.0 && (!b.diameter || *b.diameter > 0.0);
@@ -743,6 +754,69 @@ void WorkholdingSetupDialog::placeSoftBore(const std::function<void(document::So
         place("Change soft jaw bore", [](SetupWorkholding& h) { h.softBore.reset(); });
     } else {
         rebuildLater();
+    }
+}
+
+void WorkholdingSetupDialog::addParallels(QFormLayout* form, const WorkholdingTemplate& vise,
+                                          const document::StockHolding& holding,
+                                          const SetupWorkholding& w) {
+    // One the vise does not have (any more) is listed as it is set.
+    const auto fill = [this](QComboBox* combo, std::vector<double> values, double now) {
+        const auto same = [now](double v) {
+            return std::abs(v - now) <= 1e-3;
+        };
+        if (std::none_of(values.begin(), values.end(), same)) {
+            values.push_back(now);
+        }
+        for (const double v : values) {
+            combo->addItem(v > 0.0 ? formatLength(v, unit_) : tr("None"), v);
+            if (same(v)) {
+                combo->setCurrentIndex(combo->count() - 1);
+            }
+        }
+    };
+    std::vector<double> heights{0.0};
+    try {
+        const std::vector<double> have = document::parallelHeights(vise, holding);
+        heights.insert(heights.end(), have.begin(), have.end());
+    } catch (const Error&) {
+        // Its bed or jaw tops are not there: the problem line says so.
+    }
+    auto* height = new QComboBox;
+    height->setObjectName(QStringLiteral("setupParallels"));
+    fill(height, heights, w.parallelHeight.value_or(0.0));
+    if (!w.parallelHeight) {
+        height->setCurrentIndex(-1); // not chosen: set up before the vise took parallels
+    }
+    const double first = vise.parallels.thicknesses.empty() ? 0.0 : vise.parallels.thicknesses[0];
+    const bool takes = document::takesParallels(vise, holding);
+    // Its thickness is not shown while there are none: one the vise has lost meanwhile is not kept.
+    const bool kept =
+        std::any_of(vise.parallels.thicknesses.begin(), vise.parallels.thicknesses.end(),
+                    [&](double t) { return std::abs(t - w.parallelThickness) <= 1e-3; });
+    connect(height, &QComboBox::currentIndexChanged, this, [this, height, first, takes, kept] {
+        const double v = height->currentData().toDouble();
+        place("Change parallels", [&](SetupWorkholding& h) {
+            if (!takes) {
+                withoutParallels(h);
+                return;
+            }
+            if (v > 0.0 && !(h.parallelHeight.value_or(0.0) > 0.0) && !kept) {
+                h.parallelThickness = first;
+            }
+            h.parallelHeight = v;
+        });
+    });
+    form->addRow(tr("Parallels"), height);
+    if (takes && w.parallelHeight.value_or(0.0) > 0.0) {
+        auto* thickness = new QComboBox;
+        thickness->setObjectName(QStringLiteral("setupParallelThickness"));
+        fill(thickness, vise.parallels.thicknesses, w.parallelThickness);
+        connect(thickness, &QComboBox::currentIndexChanged, this, [this, thickness] {
+            const double v = thickness->currentData().toDouble();
+            place("Change parallels", [&](SetupWorkholding& h) { h.parallelThickness = v; });
+        });
+        form->addRow(tr("Parallel thickness"), thickness);
     }
 }
 
@@ -779,7 +853,11 @@ void WorkholdingSetupDialog::fillPlacement() {
         choice->setToolTip(tr("Where in the workholding the stock sits"));
         connect(choice, &QComboBox::currentIndexChanged, this, [this, choice] {
             const std::string name = ss(choice->currentData().toString());
-            place("Change stock holding", [&](SetupWorkholding& h) { h.holding = name; });
+            place("Change stock holding", [&](SetupWorkholding& h) {
+                const SetupWorkholding before = h;
+                h.holding = name;
+                document::startParallels(doc_.project(), &before, h);
+            });
         });
         form->addRow(tr("Holding"), choice);
     }
@@ -863,8 +941,19 @@ void WorkholdingSetupDialog::fillPlacement() {
         }
     }
     // With a jaw set on the chuck, its step's stop face sets how far the work goes in.
+    const bool parallels = holding && document::takesParallels(*t, *holding);
+    // A holding that took them once still shows those it has, to choose None.
+    if (parallels ||
+        (holding && kind != HoldingKind::Jaws && w.parallelHeight.value_or(0.0) > 0.0)) {
+        addParallels(form, *t, *holding, w);
+    }
     if (kind == HoldingKind::Jaws || (chuck && !jawSetOn)) {
-        const double gripDepth = w.gripDepth.value_or(holding ? holding->gripDepth : 0.0);
+        double gripDepth = w.gripDepth.value_or(holding ? holding->gripDepth : 0.0);
+        try {
+            gripDepth = holding ? document::gripDepthInUse(*t, *holding, w) : gripDepth;
+        } catch (const Error&) {
+            // Its bed or jaw tops are not there: the problem line says so.
+        }
         auto* grip = new LengthSpinBox(gripDepth, unit_, 0.0);
         grip->setObjectName(QStringLiteral("setupGripDepth"));
         grip->setToolTip(chuck ? tr("How far the bar reaches into the jaws, behind their front "
@@ -872,14 +961,37 @@ void WorkholdingSetupDialog::fillPlacement() {
                                : tr("How far the stock reaches down into the jaws, below their "
                                     "tops (the holding's own until changed)"));
         connect(grip, &LengthSpinBox::mmChanged, this, [this](double v) {
-            place("Change grip depth", [&](SetupWorkholding& h) { h.gripDepth = v; });
+            place("Change grip depth", [&](SetupWorkholding& h) {
+                h.gripDepth = v;
+                withoutParallels(h);
+            });
         });
-        // The holding's own until set: a formula sets it, as a value typed does.
-        takeFormula(grip, "workholding_grip_depth", [gripDepth](document::Setup& st) {
-            if (st.workholding && !st.workholding->gripDepth) {
-                st.workholding->gripDepth = gripDepth;
+        if (parallels) {
+            grip->setEnabled(false); // what the parallels leave up to the jaw tops
+        } else {
+            // The holding's own until set: a formula sets it, as a value typed does.
+            takeFormula(grip, "workholding_grip_depth", [gripDepth](document::Setup& st) {
+                if (st.workholding && !st.workholding->gripDepth) {
+                    st.workholding->gripDepth = gripDepth;
+                }
+                if (st.workholding) {
+                    withoutParallels(*st.workholding);
+                }
+            });
+        }
+        if (!parallels && w.parallelHeight) {
+            // The vise took parallels once: the same depth typed again is a depth typed too.
+            auto typed = std::make_shared<bool>(false);
+            if (auto* text = grip->findChild<QLineEdit*>()) {
+                connect(text, &QLineEdit::textEdited, this, [typed] { *typed = true; });
             }
-        });
+            connect(grip, &UnitSpinBox::numberEntered, this, [this, typed] {
+                const document::Setup* now = doc_.project().findSetup(setupId_);
+                if (*typed && now && now->workholding && now->workholding->parallelHeight) {
+                    place("Change grip depth", withoutParallels);
+                }
+            });
+        }
         form->addRow(chuck ? tr("Grip length") : tr("Grip depth"), grip);
     }
     auto* along = new QComboBox;

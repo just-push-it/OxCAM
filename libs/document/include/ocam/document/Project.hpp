@@ -458,8 +458,11 @@ struct StockHolding {
     /// Chuck: the front of the jaws (or the step the bar's end sits against), facing out of the
     /// chuck; the grip length is measured back from its plane.
     std::string seat;
-    std::string xDatum;     ///< Seat: the frame's X along this datum's direction (else X).
-    std::string axis;       ///< Chuck: the spindle axis (a datum on it, along it).
+    std::string xDatum; ///< Seat: the frame's X along this datum's direction (else X).
+    std::string axis;   ///< Chuck: the spindle axis (a datum on it, along it).
+    /// Jaws: the face parallels stand on, below the jaw tops (DL-0144). Empty: this holding takes
+    /// none, and its grip depth is typed.
+    std::string bed;
     double gripDepth = 5.0; ///< Jaws: how far the stock reaches below the jaw tops; chuck: into
                             ///< the jaws behind the seat [mm].
     /// Chuck whose faces no member moves (a collet chuck): the smallest and largest stock
@@ -576,6 +579,17 @@ std::string_view toString(FixtureType type) noexcept;
 /// The type of that name; nullopt for a name that is none.
 std::optional<FixtureType> fixtureTypeFrom(std::string_view name) noexcept;
 
+/// The parallels a vise's setups choose from (DL-0144): two of one size stand on the holding's bed,
+/// one flat against each jaw, under the stock.
+struct Parallels {
+    double increment =
+        0.0; ///< Their heights are its multiples [mm]; 0 = off, grip depths are typed.
+    std::vector<double> thicknesses; ///< Those there are [mm].
+    double length = 0.0;             ///< Along the jaws [mm].
+
+    bool operator==(const Parallels&) const = default;
+};
+
 /// A reusable fixture (DL-0035): STEP parts on a fixed base or on moving members, datums on
 /// them, and the stock holdings that say where the stock goes. `mount` is the datum the
 /// workholding sits on the machine by (its base's bottom, a zero-point pin); empty = the
@@ -596,6 +610,7 @@ struct WorkholdingTemplate {
     Vec3 up = Vec3::UnitZ();          ///< Up, out of the fixture, template coordinates.
     std::optional<JawMount> jawMount; ///< A chuck that takes jaw sets.
     std::optional<JawSet> jawSet;     ///< A jaw set, not a fixture of its own.
+    Parallels parallels;              ///< A vise: the parallels its setups choose from.
 
     const WorkholdingPart* findPart(const Uuid& id) const;
     const WorkholdingMember* findMember(std::string_view name) const;
@@ -644,8 +659,14 @@ struct SetupWorkholding {
     std::string holding; ///< A stock holding of the template; empty = its first.
     JawSetting jaws = JawSetting::OnStock;
     double opening = 0.0; ///< JawSetting::Opening [mm].
-    /// How far the stock reaches below the jaw tops [mm]; unset = the holding's.
+    /// How far the stock reaches below the jaw tops [mm]; unset = the holding's. With parallels
+    /// chosen it is worked out and kept here (settleParallels): read it by gripDepthInUse.
     std::optional<double> gripDepth;
+    /// A vise that takes parallels (DL-0144): the height of the two under the stock [mm], 0 = none,
+    /// the stock sits on the bed. Unset: not chosen (a setup from before the vise took them), the
+    /// grip depth holds.
+    std::optional<double> parallelHeight;
+    double parallelThickness = 0.0; ///< Their thickness [mm]; 0 = not chosen.
     /// The workholding's up in the WCS: one of its axes (+X, -X, +Y, -Y, +Z, -Z). +Z: standing
     /// on a table under the spindle; along X: on a 4th axis's faceplate turning about WCS X
     /// (DL-0100). Lathes keep +Z (their spindle axis).

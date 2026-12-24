@@ -38,8 +38,8 @@ class Document;
 /// 2: parts on members, datums, stock holdings (version 1 had bodies with jaw roles and one
 /// datum frame; it migrates to a template that holds the stock the same way). 3: chucks and
 /// collets (HoldingKind::Chuck). 4: jaw mounts on chucks and jaw sets (DL-0069). 5: a dovetail's
-/// fixed flank and centre (DL-0127).
-inline constexpr int kWorkholdingVersion = 5;
+/// fixed flank and centre (DL-0127). 6: a vise's bed and parallels (DL-0144).
+inline constexpr int kWorkholdingVersion = 6;
 const FormatSpec& workholdingFormat();
 const SchemaValidator& workholdingSchema();
 
@@ -253,6 +253,8 @@ struct PosedPart {
     bool shown = true;
     Transform3 toWcs = Transform3::Identity(); ///< Part (template) coordinates -> WCS.
     std::optional<JawCut> cut;                 ///< A soft jaw, bored to fit.
+    /// A parallel (DL-0144), of no file: a box of this size from its own origin.
+    std::optional<Vec3> box;
     /// Its member stopped at the end of its travel, short of the stock
     /// (WorkholdingPose::outOfReach): drawn in an error colour.
     bool outOfReach = false;
@@ -333,6 +335,45 @@ struct WorkholdingPose {
     std::string offCentre;
 };
 
+// -- Parallels in a vise (DL-0144) --------------------------------------------------------------
+
+/// The holding a setup uses: the one it names, or the template's first; null when there is none.
+const StockHolding* holdingUsed(const WorkholdingTemplate& workholding,
+                                const SetupWorkholding& placement);
+/// Whether setups choose parallels in this holding: the vise has an increment, and it a bed.
+bool takesParallels(const WorkholdingTemplate& workholding, const StockHolding& holding);
+/// How far the holding's bed is below its jaw tops [mm]. Throws when its datums are not there.
+double bedDepth(const WorkholdingTemplate& workholding, const StockHolding& holding);
+/// Why no parallels can stand on the holding's bed: it is not below the jaw tops, a member moves
+/// it up or down against them, or the increment is too small to list. Empty when they can. Throws
+/// when its datums are not there.
+std::string bedProblem(const WorkholdingTemplate& workholding, const StockHolding& holding);
+/// The heights a setup can choose, besides none: the increment's multiples below the jaw tops.
+/// Throws when bedProblem has one.
+std::vector<double> parallelHeights(const WorkholdingTemplate& workholding,
+                                    const StockHolding& holding);
+/// How far the stock reaches below the jaw tops (jaws) or into them (a chuck) as set up: from the
+/// parallels when they are chosen, else the setup's grip depth, else the holding's. What reads a
+/// grip depth reads this, not SetupWorkholding::gripDepth.
+double gripDepthInUse(const WorkholdingTemplate& workholding, const StockHolding& holding,
+                      const SetupWorkholding& placement);
+/// Why the vise has no parallels of the height chosen, or of the thickness, naming those it has;
+/// empty when it does, or none are chosen.
+std::string parallelHeightProblem(const WorkholdingTemplate& workholding,
+                                  const StockHolding& holding, const SetupWorkholding& placement,
+                                  LengthUnit unit);
+std::string parallelThicknessProblem(const WorkholdingTemplate& workholding,
+                                     const StockHolding& holding, const SetupWorkholding& placement,
+                                     LengthUnit unit);
+/// After a setup's workholding or its holding was changed from `before` (null: it had none): one
+/// that takes parallels starts without any, and one that takes none has none. A setup that stays
+/// in its holding keeps what it has.
+void startParallels(const Project& project, const SetupWorkholding* before,
+                    SetupWorkholding& placement);
+/// Works out the grip depth of every setup with parallels chosen (Document::modify). A formula on
+/// that grip depth goes: it is not typed any more.
+void settleParallels(Project& project);
+
 /// The holding frame of a workholding whose up lies along `up` in the WCS (DL-0100): its Z along
 /// `up`, its X along WCS X (along WCS Y when `up` lies along X), as a rotation holding frame ->
 /// WCS. A setup's `rotation` turns the stock about its Z from its X. Identity for +Z. Throws
@@ -366,7 +407,8 @@ WorkholdingPose poseWorkholding(const WorkholdingTemplate& workholding,
                                 std::optional<double> insideDiameter = std::nullopt,
                                 bool asFarAsItGoes = false, bool rotaryMount = false);
 
-/// The model of a placed part: the project's, with soft jaws' cut taken off (made once and kept).
+/// The model of a placed part: the project's, with soft jaws' cut taken off, or a parallel's box
+/// (made once and kept).
 /// Nullptr when the part's file is not loaded.
 const cad::Model* posedPartModel(const Document& doc, const PosedPart& part);
 

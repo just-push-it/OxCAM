@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+class QFormLayout;
 class QGroupBox;
 class QLabel;
 class QPushButton;
@@ -70,6 +71,10 @@ private:
     /// `prepare` makes a field the setup has not yet (setupFieldFormula).
     void takeFormula(UnitSpinBox* box, const std::string& key,
                      std::function<void(document::Setup&)> prepare = {});
+    /// The parallels under the stock in a vise that takes them (DL-0144): their height, or none,
+    /// and with one their thickness.
+    void addParallels(QFormLayout* form, const document::WorkholdingTemplate& vise,
+                      const document::StockHolding& holding, const document::SetupWorkholding& w);
     /// Changes the soft jaws' bore. The project file needs its depth and clamping diameter (and a
     /// typed diameter) more than 0, so until they are the bore is kept here (softDraft_), shown in
     /// the fields, and the setup has none.

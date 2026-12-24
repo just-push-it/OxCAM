@@ -27,7 +27,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV10;
+extern const std::string_view projectSchemaV12;
 }
 
 namespace ocam::document {
@@ -889,6 +889,12 @@ Json setupJson(const Setup& s) {
         if (w->gripDepth) {
             wj["grip_depth"] = *w->gripDepth;
         }
+        if (w->parallelHeight) {
+            wj["parallel_height"] = *w->parallelHeight;
+        }
+        if (w->parallelThickness > 0.0) {
+            wj["parallel_thickness"] = w->parallelThickness;
+        }
         if (!w->up.isApprox(Vec3::UnitZ(), 1e-12)) {
             wj["up"] = axisText(w->up);
         }
@@ -1072,6 +1078,10 @@ Setup setupFrom(const Json& j) {
         if (w.contains("grip_depth")) {
             sw.gripDepth = w.at("grip_depth").get<double>();
         }
+        if (w.contains("parallel_height")) {
+            sw.parallelHeight = w.at("parallel_height").get<double>();
+        }
+        sw.parallelThickness = w.value("parallel_thickness", sw.parallelThickness);
         if (w.contains("up")) {
             sw.up = axisFromText(w.at("up").get<std::string>());
         }
@@ -1855,9 +1865,15 @@ const FormatSpec& projectFormat() {
         s.migrations[8] = [](Json& doc) {
             migrateCompensatedLeads(doc);
         };
-        // Version 10 stores each setup's worked-out stock (DL-0143). Document::open gives an
-        // earlier file the one it had: that takes the models.
+        // No version wrote 10: the setups' stored stock, planned for it, is in 12.
         s.migrations[9] = [](Json&) {
+        };
+        // Version 11 adds a setup's parallels (DL-0144): a setup without them keeps its grip depth.
+        s.migrations[10] = [](Json&) {
+        };
+        // Version 12 stores each setup's worked-out stock (DL-0143). Document::open gives an
+        // earlier file the one it had: that takes the models.
+        s.migrations[11] = [](Json&) {
         };
         return s;
     }();
@@ -1866,12 +1882,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV10, "project.v10.schema.json"));
+        parseJson(embedded::projectSchemaV12, "project.v12.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV10, "project.v10.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV12, "project.v12.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));

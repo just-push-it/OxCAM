@@ -42,6 +42,7 @@ ocam_add_test(document
         ModelPlacementTest.cpp
         PlacementTest.cpp
         PocketFloorsDocTest.cpp
+        ParallelsTest.cpp
         ProbingTest.cpp
         ProjectLockTest.cpp
         ProjectTest.cpp

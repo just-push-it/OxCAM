@@ -223,7 +223,7 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
                                  json.at("version").get<double>() < 8.0;
     const bool beforeStoredStock = json.is_object() && json.contains("version") &&
                                    json.at("version").is_number() &&
-                                   json.at("version").get<double>() < 10.0;
+                                   json.at("version").get<double>() < 12.0;
     doc.project_ = projectFromJson(std::move(json), name + "/project.json", &doc.openNotes_);
 
     for (machine::Machine& m : doc.project_.machines) {
@@ -446,6 +446,7 @@ bool Document::fileChangedOnDisk() const {
 void Document::modify(const std::string& label, const std::function<void(Project&)>& change) {
     Project next = project_;
     change(next);
+    settleParallels(next);
     keepLinkedWorkholdings(next, &project_);
     keepStockAxes(next, &project_);
     keepDefaultWcsOrigins(next, project_);

@@ -50,7 +50,7 @@ nothing again, and shared with the document's snapshots. Any thread may ask; a s
 for the same axes waits for the first.
 
 **The worked-out stock is stored.** `Setup::workedOut` holds what the stock settings came to: its
-shape, size and place (`worked_out_stock` in the file, project version 10). Everything that needs
+shape, size and place (`worked_out_stock` in the file, project version 12). Everything that needs
 the stock reads that, through `Document::stockShape`: the views, the setup page, toolpaths, the
 simulation, the workholding, queries and setup sheets. Turning stock sized from the part, which is
 the part's outline about the spindle and its offsets, has never used the box and still does not. A
@@ -64,7 +64,7 @@ takes both back. A setup whose stock comes from an earlier setup has no shape of
 that one. Any other edit leaves the stock and the origin to the last bit. The commands and the Python
 module edit through `modify`, so they do the same; `setup.set` refuses the stored stock itself.
 
-**Projects from before.** A file of version 9 or earlier gets, on opening, the stock the old
+**Projects from before.** A file of version 11 or earlier gets, on opening, the stock the old
 measurement gives, so it opens as it was left and is not marked as changed. For a turned part the old
 boxes of the part and of a stock model are stored as well (`earlier_boxes`): formulas are evaluated on
 every edit, and with `#part_size_x` from the corrected measurement an edit to a tool would have moved
@@ -107,10 +107,13 @@ The check against the mesh and the choice of faces and starting points are our o
   several threads. `[boundsbench]` prints the times on a model of 200 parts.
 - `tests/unit/document/TurnedStockTest.cpp`: box, round, hex and fixed stock on the angled plate;
   origins on its box; parts placed and turned at random, never outside their stock; the bounds along the
-  16 square placements by 16 square axes equal to the old ones bit for bit. A project saved by version 9
-  (`tests/fixtures/project-v9`) opens with its stock and origin to the last bit, keeps them through edits
-  of other things and through saving, and gets the right ones from each kind of stock edit, undone in one
-  step. Stored stock in hand-edited files; the spindle axis of a part turned on a lathe.
+  16 square placements by 16 square axes equal to the old ones bit for bit. Projects saved by versions 9
+  and 11 (`tests/fixtures/project-v9` and `project-v11`) open with their stock and origin to the last bit,
+  keep them through edits of other things and through saving, and get the right ones from each kind of
+  stock edit, undone in one step. Stored stock in hand-edited files; the keys after a stock setting is
+  changed and set back; the spindle axis of a part turned on a lathe.
+- `tests/unit/document/ParallelsTest.cpp`: a vise's parallels (DL-0144) leave the stored stock and the
+  origin alone and move the work on the machine.
 
 ## Known limitations
 

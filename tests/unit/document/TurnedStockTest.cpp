@@ -23,6 +23,7 @@
 #include <ocam/foundation/Progress.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
@@ -267,12 +268,16 @@ TEST_CASE("bounds along the model's own axes stay to the last bit", "[document][
 
 TEST_CASE("a project from before 0.6 keeps its stock until what it is made from changes",
           "[document][stock][turned][io]") {
-    // Saved by a build of project version 9 (never regenerate it): the angled plate, its stock 3 mm
-    // round it along its long edge and rounded up to 5, measured on the box round its own box.
+    // Saved by builds of project versions 9 and 11 (never regenerate them): the angled plate, its
+    // stock 3 mm round it along its long edge and rounded up to 5, measured on the box round its
+    // own box. Neither has it stored.
+    const char* const version = GENERATE("project-v9", "project-v11");
+    CAPTURE(version);
     const std::filesystem::path file =
-        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v9/turned_stock.ocam";
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures" / version / "turned_stock.ocam";
     const Mat3 axes = plateAxes();
     const Json saved = parseJson(readArchive(readFileBytes(file), "v9").projectJson, "v9");
+    CHECK_FALSE(saved.at("setups").at(0).contains("worked_out_stock"));
     const Json& at = saved.at("setups").at(0).at("wcs").at("origin");
     const Vec3 origin(at.at(0).get<double>(), at.at(1).get<double>(), at.at(2).get<double>());
 

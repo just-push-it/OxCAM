@@ -1192,6 +1192,18 @@ QStringList WorkholdingLibraryDialogProbe::shownSections() const {
     return out;
 }
 
+bool WorkholdingLibraryDialogProbe::gripDepthShown() const {
+    return d_.gripDepth_->isVisible();
+}
+
+bool WorkholdingLibraryDialogProbe::canSave() const {
+    return d_.save_->isEnabled();
+}
+
+void WorkholdingLibraryDialogProbe::discard() {
+    d_.dirty_ = false;
+}
+
 QStringList WorkholdingLibraryDialogProbe::roleLabels() const {
     QStringList out;
     for (const auto& row : d_.roles_) {

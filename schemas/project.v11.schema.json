@@ -1,13 +1,13 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://oxcam.invalid/schemas/project.v10.schema.json",
+  "$id": "https://oxcam.invalid/schemas/project.v11.schema.json",
   "title": "OxCAM project (project.json inside a .ocam archive), version 3",
   "description": "All lengths in millimetres, in the project frame. 'tools' is an embedded oxcam.toollib document, each of 'machines' an oxcam.machine document and each of 'workholdings' an oxcam.workholding document (its bodies' STEP files are embedded like the models), validated by their own schemas. Each of 'posts' is a JavaScript post processor the setups use (a copy of a user's post file); a setup's 'post' chooses a built-in post or one of them by id, and 'post_options' holds the values of its options for the program and per operation (DL-0039).",
   "type": "object",
   "required": ["format", "version", "units", "id", "name", "models", "tools", "setups"],
   "properties": {
     "format": { "const": "oxcam.project" },
-    "version": { "const": 10 },
+    "version": { "const": 11 },
     "units": { "const": "mm" },
     "id": { "$ref": "#/definitions/uuid" },
     "name": { "type": "string" },
@@ -207,60 +207,6 @@
             "slot_across": { "type": "array", "items": { "type": "number" } }
           },
           "additionalProperties": false
-        }
-      },
-      "additionalProperties": false
-    },
-    "axes": {
-      "description": "Unit axes X, Y and Z, square, in the project frame.",
-      "type": "array",
-      "items": { "$ref": "#/definitions/vec3" },
-      "minItems": 3,
-      "maxItems": 3
-    },
-    "workedOutStock": {
-      "description": "What 'stock' came to on the part, worked out when an edit changed what it depends on (DL-0143): a 'box' from 'min' to 'max' along 'axes', a 'cylinder' or 'hex' (across flats 'diameter', a flat facing 'flat_normal') of 'length' from 'base' along 'axis' (project frame), or the 'model' with its box. Used as it is; leave it out and it is worked out on opening. No 'shape' (stock from an earlier setup): none of its own. 'earlier_boxes': the boxes a project from before version 10 was measured on, while it still has that stock.",
-      "type": "object",
-      "oneOf": [
-        {
-          "required": ["shape", "min", "max", "axes"],
-          "properties": { "shape": { "enum": ["box", "model"] } }
-        },
-        {
-          "required": ["shape", "base", "axis", "diameter", "length"],
-          "properties": { "shape": { "enum": ["cylinder"] } }
-        },
-        {
-          "required": ["shape", "base", "axis", "diameter", "length", "flat_normal"],
-          "properties": { "shape": { "enum": ["hex"] } }
-        },
-        { "not": { "required": ["shape"] } }
-      ],
-      "properties": {
-        "shape": { "enum": ["box", "cylinder", "hex", "model"] },
-        "min": { "$ref": "#/definitions/vec3" },
-        "max": { "$ref": "#/definitions/vec3" },
-        "axes": { "$ref": "#/definitions/axes" },
-        "model": { "$ref": "#/definitions/uuid" },
-        "base": { "$ref": "#/definitions/vec3" },
-        "axis": { "$ref": "#/definitions/vec3" },
-        "flat_normal": { "$ref": "#/definitions/vec3" },
-        "diameter": { "type": "number", "minimum": 0 },
-        "length": { "type": "number" },
-        "inner_diameter": { "type": "number", "minimum": 0 },
-        "earlier_boxes": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["model", "axes", "min", "max"],
-            "properties": {
-              "model": { "$ref": "#/definitions/uuid" },
-              "axes": { "$ref": "#/definitions/axes" },
-              "min": { "$ref": "#/definitions/vec3" },
-              "max": { "$ref": "#/definitions/vec3" }
-            },
-            "additionalProperties": false
-          }
         }
       },
       "additionalProperties": false
@@ -574,6 +520,8 @@
         "jaws": { "enum": ["stock", "opening"] },
         "opening": { "type": "number", "minimum": 0 },
         "grip_depth": { "type": "number", "minimum": 0 },
+        "parallel_height": { "description": "A vise that takes parallels: the height (mm) of the two under the stock, a multiple of the vise's increment; 0: none, the stock sits on the bed. 'grip_depth' is then what is left up to the jaw tops. Absent: not chosen, the stock is 'grip_depth' below the jaw tops.", "type": "number", "minimum": 0 },
+        "parallel_thickness": { "description": "Their thickness (mm), one of the vise's.", "type": "number", "exclusiveMinimum": 0 },
         "up": { "description": "The workholding's up (out of it, towards the stock) along this WCS axis (absent: +z). Along x: a chuck on a 4th axis's faceplate (DL-0100).", "enum": ["+x", "-x", "+y", "-y", "+z", "-z"] },
         "rotation": { "description": "Degrees about 'up'.", "enum": [0, 90, 180, 270] },
         "shift": { "type": "number" },
@@ -697,7 +645,6 @@
         },
         "work_offset": { "type": "integer", "minimum": 1 },
         "stock": { "$ref": "#/definitions/stock" },
-        "worked_out_stock": { "$ref": "#/definitions/workedOutStock" },
         "clearance_height": { "type": "number" },
         "retract_height": { "type": "number" },
         "fixtures": { "type": "array", "items": { "$ref": "#/definitions/uuid" } },

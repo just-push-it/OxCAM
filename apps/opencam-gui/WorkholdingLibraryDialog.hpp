@@ -149,6 +149,9 @@ private:
     // Holdings.
     void addHoldingRow(const document::StockHolding& holding);
     std::vector<document::StockHolding> editedHoldings() const;
+    /// Whether the kind shown keeps the parallels' sizes: a vise, one set up by hand, or no kind
+    /// chosen. They stay in the fields while the kind is another.
+    bool takesParallelSizes() const;
     /// What is typed in the holdings table and cannot be read, as issues: slot positions that
     /// are not numbers (they are not in the edited holdings) and sizes that are not (they would
     /// be 0 there).
@@ -250,6 +253,9 @@ private:
     QDoubleSpinBox* minOpening_ = nullptr;
     QDoubleSpinBox* maxOpening_ = nullptr;
     QDoubleSpinBox* gripDepth_ = nullptr;
+    QDoubleSpinBox* parallelIncrement_ = nullptr;
+    QLineEdit* parallelThicknesses_ = nullptr; ///< Separated by commas, each in mm or its unit.
+    QDoubleSpinBox* parallelLength_ = nullptr;
     QToolButton* advancedToggle_ = nullptr;
     QWidget* advanced_ = nullptr;
     QWidget* openingBar_ = nullptr;
