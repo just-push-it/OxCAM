@@ -462,6 +462,51 @@ TEST_CASE("pocket floors: floors at one height are cut as one pocket",
     CHECK_THROWS_AS(pocket(std::vector<PocketFloor>{}, 0.0, p, h.context()), Error);
 }
 
+TEST_CASE("pocket floors: a pocket the entry does not fit is named",
+          "[strategies][pocket][pocket_floors]") {
+    Harness h(tooling::makeFlatEndMill(1, 6, 25, 60));
+    // 8 wide: the tool centres have a strip 2 wide, too narrow for the helix (2.4 radius).
+    const Regions narrow{rect(0, 0, 40, 8)};
+    const Regions wide{rect(0, 20, 40, 50)};
+    const std::string named = "the entry does not fit in the pocket at Z -7.000 mm";
+
+    SECTION("one floor: the moves are as without the warning") {
+        const auto tp = pocket({{narrow, -7.0, {}}}, 0.0, {}, h.context());
+        CHECK(tp.warnings == std::vector<std::string>{named});
+        checkSameMoves(tp, pocket(narrow, 0.0, -7.0, {}, h.context()));
+    }
+    SECTION("two pockets at one height, one of them cut") {
+        const Regions both = geom2d::unite(narrow, wide, {0.002});
+        const auto tp = pocket({{both, -7.0, {}}}, 0.0, {}, h.context());
+        CHECK(tp.warnings == std::vector<std::string>{named});
+        checkSameMoves(tp, pocket(both, 0.0, -7.0, {}, h.context()));
+    }
+    SECTION("floors at different heights: only its own is named") {
+        const auto tp = pocket({{wide, -5.0, {}}, {narrow, -7.0, {}}}, 0.0, {}, h.context());
+        CHECK(tp.warnings == std::vector<std::string>{named});
+        CHECK(levelsOver(tp, wide) == std::set<double>{-5.0});
+    }
+    SECTION("the deeper part of a stepped pocket") {
+        const auto tp = pocket({{wide, -5.0, {}}, {Regions{rect(10, 30, 30, 38)}, -7.0, {}}}, 0.0,
+                               {}, h.context());
+        CHECK(tp.warnings == std::vector<std::string>{named});
+    }
+    SECTION("an entry that fits: nothing said") {
+        PocketParams p;
+        p.entry = EntryKind::Ramp;
+        CHECK(pocket({{narrow, -7.0, {}}}, 0.0, p, h.context()).warnings.empty());
+        CHECK(pocket({{wide, -7.0, {}}}, 0.0, {}, h.context()).warnings.empty());
+    }
+    SECTION("rest machining with nothing left in it") {
+        PocketParams p;
+        p.restMaterial = [](double, double) {
+            return Regions{};
+        };
+        CHECK(pocket({{narrow, -7.0, {}}}, 0.0, p, h.context()).warnings ==
+              std::vector<std::string>{"no remaining material to cut"});
+    }
+}
+
 TEST_CASE("pocket floors: none of the floors takes the tool",
           "[strategies][pocket][pocket_floors]") {
     Harness h(tooling::makeFlatEndMill(1, 20, 25, 60));

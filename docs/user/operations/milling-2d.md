@@ -53,6 +53,9 @@ is cleared down to the highest one, and the deeper ones go on from there. Step d
 over each depth, and the axial stock to leave stays on every floor. A pocket the tool does not fit
 in is left out, with a warning that gives its floor's Z.
 
+A pocket wide enough for the tool but too small for the **Entry** is left uncut too, with a warning
+that gives its floor's Z: use a smaller **Helix radius** or another entry.
+
 With floors at different heights, Bottom at **Selected geometry** is each pocket's own floor, and
 its offset moves every floor by the same amount (-0.1 mm: each pocket 0.1 mm deeper). The Heights
 tab shows the lowest. Any other Bottom is one height that all the selected pockets are cut to.

@@ -69,6 +69,12 @@ stands there, that pocket starts from where the one above it started, not from i
 Rest machining (DL-0013) looks for a deeper pocket's material only up to the floor just cut:
 the simulated stock is from before the operation and still has what this operation cut above.
 
+### The entry does not fit
+
+A connected piece of the tool-centre area that the entry chosen could not go into, and that no cut
+went into at any level, is a pocket left uncut (DL-0007). The warning names its floor's height, with
+one floor picked too. A pocket cut in part gets none.
+
 ### The Bottom height
 
 With Bottom at the selected geometry (the default), each floor is cut to its own height plus the

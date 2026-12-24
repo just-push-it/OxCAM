@@ -62,9 +62,10 @@ islands, leaving no reachable material.
 
   Where the chosen helix or ramp does not fit, the loop is not cut, and neither is what can only
   be reached through it: no plunge, no other entry and no warning (areas a tool cannot reach are
-  normal). A helix that does not fit does not become a ramp. The clean-up below does not enter
-  the tool-centre area left. Before #169 a helix that did not fit fell back to a ramp, and a ramp
-  that did not fit to a plunge with a warning.
+  normal), except from a 2D pocket where a whole pocket stays uncut (DL-0132). A helix that does
+  not fit does not become a ramp. The clean-up below does not enter the tool-centre area left.
+  Before #169 a helix that did not fit fell back to a ramp, and a ramp that did not fit to a
+  plunge with a warning.
 - **Other entries** (a loop whose inside is already cut at this depth, reached by no link):
   the ramp entry ramps along the loop; otherwise the tool goes down into the slot of a loop next
   to it already cut at this depth, in air, and feeds across. Neither enters uncut material from

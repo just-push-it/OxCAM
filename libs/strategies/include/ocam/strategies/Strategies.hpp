@@ -81,7 +81,9 @@ struct PocketFloor {
 /// after another. In a stepped pocket (floors that meet or lie one inside another) the whole
 /// opening is cleared down to the highest floor, then what goes deeper from there; the `sides`
 /// between two floors belong to the opening above them. Floors all at one height are cleared as
-/// the pocket() above clears them.
+/// the pocket() above clears them. A pocket left uncut because the entry chosen has no room in it
+/// gets a warning with its floor's height, which the pocket() above, whose heights can be
+/// relative to a cylinder, does not give.
 toolpath::Toolpath pocket(const std::vector<PocketFloor>& floors, double topZ,
                           const PocketParams& params, const Context& ctx);
 
