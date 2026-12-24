@@ -1346,7 +1346,7 @@ std::string keyBase(const Document& doc, const Setup& setup, const SimulationOpt
     if (!machine) {
         return text + "no machine " + setup.machine;
     }
-    text += machine::toJson(*machine).dump();
+    text += keyText(*machine);
     if (machine->lathe) {
         text += turretKey(doc, setup);
     }
