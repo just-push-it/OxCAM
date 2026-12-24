@@ -72,8 +72,10 @@ the stock. An origin on the part's box is measured on them too. They go when the
 again. The old measurement (`Document::modelBoxBounds`) is used for nothing else but fixtures (below).
 
 The cache keys leave the stored stock out, except for a turned part whose stock has been worked out
-since: the same settings gave that project another stock before. The keys also go on saying version 9.
-So a project from before keeps the keys of its saved toolpaths, and `kToolpathRevision` stays.
+since: the same settings gave that project another stock before. The keys also go on
+saying the format versions they had: project 9, tool library 7, machine 20, fitting 3 and workholding 5
+(`keyText`), so a new version of a format changes no key by itself. What it adds is written only where
+it is used. So a project from before keeps the keys of its saved toolpaths, and `kToolpathRevision` stays.
 
 **A stored stock that does not match its inputs.** The stored one is used. A file whose stock settings
 were changed by hand or by a script outside OxCAM opens with the stock it holds, until an edit of a

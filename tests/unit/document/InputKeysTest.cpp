@@ -5,17 +5,22 @@
 // from and the folders change nothing generated or simulated, so the toolpath keys, the stock
 // keys and the simulation keys stay as they are; what is cut or simulated still changes them.
 
+#include "InputKeys.hpp"
+
 #include "DocumentProbe.hpp"
 #include "TestProject.hpp"
 
 #include <ocam/document/Document.hpp>
 #include <ocam/document/Generate.hpp>
+#include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/Simulate.hpp>
 #include <ocam/foundation/Cancel.hpp>
+#include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Progress.hpp>
 #include <ocam/machine/Machine.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -408,4 +413,48 @@ TEST_CASE("the machine's rapid rate counts for the strategies that plan travel b
         CHECK((now[1] != was[1]) == byTravel);
         CHECK(now[2] == was[2]); // a facing takes no account of what was cut before
     }
+}
+
+TEST_CASE("a new version of a file format changes no key of a saved project",
+          "[document][keys][workholding][legacy]") {
+    // Saved by a build of project version 9 and workholding version 5, before parallels (never
+    // regenerate them). What the keys say of such a project is what that build wrote. Where this
+    // fails, a format says something new for a project that does not use it, and every project
+    // saved before opens with its toolpaths out of date: write it only where it is used.
+    const std::string name =
+        GENERATE("vise.ocam", "chuck.ocam", "dovetail.ocam", "turned_stock.ocam");
+    CAPTURE(name);
+    const std::filesystem::path file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v9" / name;
+    const Json written = parseJson(readArchive(readFileBytes(file), name).projectJson, name);
+    REQUIRE(written.at("version") == 9);
+    CHECK(written.contains("workholdings") == (name != "turned_stock.ocam"));
+    Project opened = Document::open(file).project();
+    for (Setup& s : opened.setups) {
+        s.workedOut.reset(); // leaveOutOfKey does: it is the stock that build worked out
+    }
+    CHECK(keyText(opened) == dumpJson(written));
+}
+
+TEST_CASE("the keys say the format versions they always have", "[document][keys]") {
+    const auto withVersion = [](Json j, int version) {
+        j["version"] = version;
+        return j;
+    };
+    const machine::Machine machine = *machine::builtinMachines().front();
+    CHECK(Json::parse(keyText(machine)) == withVersion(machine::toJson(machine), 20));
+    const TwoSetups f;
+    const tooling::ToolLibrary& tools = f.doc.project().tools;
+    CHECK(Json::parse(keyText(tools)) == withVersion(tooling::toJson(tools), 7));
+
+    Project p = f.doc.project();
+    p.machines = {machine};
+    p.fittings = {LatheFitting{}};
+    p.workholdings = {WorkholdingTemplate{}};
+    const Json key = Json::parse(keyText(p));
+    CHECK(key.at("version") == 9);
+    CHECK(key.at("tools").at("version") == 7);
+    CHECK(key.at("machines").at(0).at("version") == 20);
+    CHECK(key.at("fittings").at(0).at("version") == 3);
+    CHECK(key.at("workholdings").at(0).at("version") == 5);
 }

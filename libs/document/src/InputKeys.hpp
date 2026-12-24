@@ -10,6 +10,7 @@
 
 #include "ocam/document/Project.hpp"
 
+#include <ocam/machine/Machine.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
 
 #include <string>
@@ -30,7 +31,12 @@ void leaveOutOfKey(tooling::ToolLibrary& tools);
 /// drawn in the simulation. A setup's worked-out stock stays where its settings do not say it.
 void leaveOutOfKey(Project& subset);
 
-/// The text a cache key hashes of (part of) a project, leaveOutOfKey done.
+/// The text a cache key hashes of (part of) a project, leaveOutOfKey done. The format versions in
+/// it are fixed ones, of the project and of all it embeds: a new version of a format alone changes
+/// no key.
 std::string keyText(const Project& subset);
+/// The same for tools or a machine that a key hashes on their own.
+std::string keyText(const tooling::ToolLibrary& tools);
+std::string keyText(const machine::Machine& machine);
 
 } // namespace ocam::document

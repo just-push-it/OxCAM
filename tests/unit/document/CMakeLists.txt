@@ -74,7 +74,8 @@ ocam_add_test(document
         ocam_test_support_document
         ocam::strategies)
 
-target_include_directories(test_document PRIVATE ${PROJECT_SOURCE_DIR}/tests/fixtures/gen)
+target_include_directories(test_document PRIVATE ${PROJECT_SOURCE_DIR}/tests/fixtures/gen
+    ${PROJECT_SOURCE_DIR}/libs/document/src) # InputKeys.hpp
 target_compile_definitions(test_document PRIVATE OCAM_FIXTURE_DIR="${OCAM_FIXTURE_DIR}"
     OCAM_SOURCE_DIR="${PROJECT_SOURCE_DIR}" OCAM_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 add_dependencies(test_document fixtures)
