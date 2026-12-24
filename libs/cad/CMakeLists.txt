@@ -25,6 +25,7 @@ ocam_add_library(cad
         src/Ruled.cpp
         src/Section.cpp
         src/StepRead.cpp
+        src/StepStyles.cpp
         src/SubShape.cpp
         src/Tessellation.cpp
     PUBLIC_DEPS

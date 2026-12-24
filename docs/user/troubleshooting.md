@@ -282,6 +282,9 @@ is open in OxCAM. Edit it there with `oxcam-cli mcp --attach`, or close it first
 
 - "not readable STEP data: part.step": the file is not a STEP file OxCAM can read, or it is
   damaged. Export it again from the CAD program, as AP203, AP214 or AP242.
+- "damaged STEP data in part.step: #120: ...": the entry with that number, part of the geometry or
+  of how the assembly is put together, could not be read. Export the file again. A colour, layer or
+  other display entry that can't be read doesn't stop the import: the part only loses that colour.
 - "STEP data contains no transferable shape: part.step": the file has no solid or surface in
   it, for example only a drawing or an empty assembly. Export the body itself.
 

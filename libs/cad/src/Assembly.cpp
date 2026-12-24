@@ -200,6 +200,12 @@ std::vector<AssemblyPart> importStepAssembly(const std::filesystem::path& path, 
     reader.SetNameMode(true);
     reader.SetColorMode(true);
     reader.SetLayerMode(false);
+    // Nothing else is used: tolerances, views and annotations, materials, properties.
+    reader.SetGDTMode(false);
+    reader.SetViewMode(false);
+    reader.SetMatMode(false);
+    reader.SetPropsMode(false);
+    reader.SetMetaMode(false);
     DESTEP_Parameters params;
     params.ReadSubshapeNames = true; // the bodies' names
     try {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "FixtureSpecs.hpp"
+#include "StepColours.hpp"
 
 #include <ocam/document/MachineImport.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -206,4 +207,18 @@ TEST_CASE("STL machine parts in other units", "[document][machine][import]") {
     std::filesystem::remove(file);
     CHECK_THROWS_AS(readMachinePartFile(fixture("sample_project.ocam"), 1.0, cancel, progress),
                     Error);
+}
+
+TEST_CASE("a machine imports from a STEP file coloured in its assembly (#555)",
+          "[document][machine][import]") {
+    CancelToken cancel;
+    NullProgress progress;
+    const test::TemporaryStep file("oxcam_coloured_machine.step",
+                                   test::colouredInAssembly(fixture("vise_assembly.step")).text);
+    const auto found = readMachinePartFile(file.path(), 1.0, cancel, progress);
+    REQUIRE(found.size() == 3);
+    for (const ImportedPart& p : found) {
+        CHECK(p.colour == 0x808080u);
+    }
+    CHECK(machinePartsFrom(found, groupParts(found, 0), 0.2, cancel, progress).size() == 3);
 }

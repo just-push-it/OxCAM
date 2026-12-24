@@ -134,6 +134,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **The Workholding Library lists jaw sets under the chuck they fit** (#556), not among the vises and
   chucks. A set that fits two chucks is under both, and sets that fit none are at the end
 
+### Importing
+
+- **STEP files that aren't damaged are no longer refused as damaged** (#555), as part, workholding or
+  machine. Since 0.5.2 a colour, layer or other display entry OxCAM cannot read stopped the import,
+  and so did the degree unit in some files from Creo. These files now import, with the colours
+  that can be read. A file with damaged geometry or assembly structure is still refused
+
 ### Setup sheets
 
 - **The setup sheet is easier to read at the machine and has less on it** (#455). Each setup starts
