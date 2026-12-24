@@ -504,6 +504,11 @@ public:
     /// "Read from the model: ..." under the datum rows, and "Stock is cut to ...".
     QString asReadText() const;
     QString resultText() const;
+    /// Whether the vise's own Grip depth field is shown, and whether Save can be pressed.
+    bool gripDepthShown() const;
+    bool canSave() const;
+    /// Leaves the changes unsaved, with nothing asked on closing.
+    void discard();
 
 private:
     WorkholdingLibraryDialog& d_;

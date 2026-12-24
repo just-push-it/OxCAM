@@ -345,6 +345,9 @@
 //   --jaw-offset-test <png>         with --smoke-test of the chuck project and --select-setup: a
 //                                   jaw set's stock set in past its stop, as far as the chuck lets
 //                                   it (#265) (JawOffsetCheck)
+//   --parallels-test <dir>          with --smoke-test of the holes project and --workholding-file
+//                                   of a vise: parallels in the library and in a setup's window
+//                                   (#557) (ParallelsCheck)
 //   --libraries-menu-test <dir>     with --smoke-test of the sample project: the Libraries menu,
 //                                   which was Tools, and where its entries open (#257)
 //                                   (LibrariesMenuCheck)
@@ -517,6 +520,7 @@
 #include "OperationDefaults.hpp"
 #include "OperationDefaultsCheck.hpp"
 #include "OrbitCheck.hpp"
+#include "ParallelsCheck.hpp"
 #include "PickExitCheck.hpp"
 #include "PickWaitsCheck.hpp"
 #include "PostCopyCheck.hpp"
@@ -6749,8 +6753,8 @@ int workholdingEditorTest(QApplication& app, const QString& step, const QString&
                                                QStringLiteral("On the machine")} &&
               probe.roleLabels() == QStringList{QStringLiteral("Fixed jaw face"),
                                                 QStringLiteral("Moving jaw face"),
-                                                QStringLiteral("Jaw tops")},
-          "a vise has its jaw faces, the jaw tops and an opening");
+                                                QStringLiteral("Jaw tops"), QStringLiteral("Bed")},
+          "a vise has its jaw faces, the jaw tops, the bed and an opening");
     probe.setType(document::FixtureType::Dovetail);
     check(probe.typeNote().isEmpty() && probe.shownSections() == dovetailSections &&
               probe.roleLabels() == QStringList{QStringLiteral("Flank A"),
@@ -8174,6 +8178,17 @@ int main(int argc, char** argv) {
                        "dialog to the file."),
         QStringLiteral("png"));
     parser.addOption(jawOffsetTestOption);
+    const QCommandLineOption parallelsTestOption(
+        QStringLiteral("parallels-test"),
+        QStringLiteral("With --smoke-test of the holes project and --workholding-file of a vise: "
+                       "parallels set up in the workholding library and chosen in the setup's "
+                       "window (#557); saves both and the project to the folder."),
+        QStringLiteral("dir"));
+    parser.addOption(parallelsTestOption);
+    const QCommandLineOption workholdingFileOption(
+        QStringLiteral("workholding-file"), QStringLiteral("With --parallels-test: the vise."),
+        QStringLiteral("file"));
+    parser.addOption(workholdingFileOption);
     const QCommandLineOption librariesMenuTestOption(
         QStringLiteral("libraries-menu-test"),
         QStringLiteral("With --smoke-test of the sample project: the Libraries menu (#257)."),
@@ -11755,6 +11770,12 @@ int main(int argc, char** argv) {
                         }
                         QApplication::exit(
                             workholdingSetupTestRun(window, parser.value(screenshotWindow)));
+                        return;
+                    }
+                    if (parser.isSet(parallelsTestOption)) {
+                        QApplication::exit(ocam::gui::checkParallels(
+                            window, parser.value(workholdingFileOption).toStdU16String(),
+                            parser.value(parallelsTestOption).toStdU16String()));
                         return;
                     }
                     if (parser.isSet(jawOffsetTestOption)) {

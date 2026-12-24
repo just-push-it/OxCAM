@@ -407,6 +407,7 @@ bool Document::fileChangedOnDisk() const {
 void Document::modify(const std::string& label, const std::function<void(Project&)>& change) {
     Project next = project_;
     change(next);
+    settleParallels(next);
     keepLinkedWorkholdings(next, &project_);
     keepStockAxes(next, &project_);
     keepDefaultWcsOrigins(next, project_);
