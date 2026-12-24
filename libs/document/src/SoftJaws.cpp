@@ -1,0 +1,310 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// A setup's soft jaws (DL-0145): what they would be cut from now, their files, and whether the
+// ones the setup has are still that. The solids are SoftJawSolids.cpp's.
+
+#include "ocam/document/SoftJaws.hpp"
+
+#include "ocam/document/Document.hpp"
+#include "ocam/document/PostSetup.hpp"
+
+#include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Sha256.hpp>
+
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <mutex>
+
+namespace ocam::document {
+namespace {
+
+constexpr double kSamePlace = 1e-4; ///< Two places nearer than this are one [mm].
+
+Error userError(const std::string& message) {
+    return Error(ErrorCode::InvalidArgument, message);
+}
+
+Frame frameOf(const Transform3& t) {
+    return Frame{t.translation(), t.linear().col(0), t.linear().col(2)}.normalized();
+}
+
+bool near(double a, double b) {
+    return std::abs(a - b) <= 1e-6;
+}
+
+bool near(const Frame& a, const Frame& b) {
+    return (a.origin - b.origin).norm() <= kSamePlace && (a.xAxis - b.xAxis).norm() <= 1e-6 &&
+           (a.zAxis - b.zAxis).norm() <= 1e-6;
+}
+
+/// Where the jaws hold the part, its coordinates turned by `turn` onto theirs: the middle of what
+/// is up to `grip` above its lowest point, seen from above, and that lowest point. Worked out
+/// once per file, turn and depth.
+Vec3 heldMiddle(const std::string& sha256, const cad::Model& model, const Mat3& turn, double grip) {
+    static std::mutex lock;
+    static std::map<std::string, Vec3> known;
+    std::string key = fmt::format("{}|{:.9g}", sha256, grip);
+    for (const double v : turn.reshaped()) {
+        key += fmt::format("|{:.9f}", v + 0.0);
+    }
+    const std::lock_guard<std::mutex> guard(lock);
+    if (const auto it = known.find(key); it != known.end()) {
+        return it->second;
+    }
+    Transform3 turned = Transform3::Identity();
+    turned.linear() = turn;
+    const cad::Model upright = cad::transformed(model, turned);
+    const double low = upright.info().bounds.min.z();
+    const geom3d::Aabb3 held = boundsBelow(upright, low + grip);
+    if (held.isEmpty()) {
+        throw userError("the grip depth must be more than 0 for soft jaws");
+    }
+    const Vec3 middle(0.5 * (held.min.x() + held.max.x()), 0.5 * (held.min.y() + held.max.y()),
+                      low);
+    known.emplace(std::move(key), middle);
+    return middle;
+}
+
+} // namespace
+
+bool hasSoftJaws(const WorkholdingTemplate& w, const StockHolding& h) {
+    return w.softJaws && h.kind == HoldingKind::Jaws;
+}
+
+SoftJaws startingSoftJaws(LengthUnit unit) {
+    SoftJaws s;
+    s.gap = unit == LengthUnit::Inch ? 3.175 : 3.0;
+    return s;
+}
+
+void startSoftJaws(const SetupWorkholding* before, SetupWorkholding& placement) {
+    if (!before || before->templateId != placement.templateId) {
+        placement.softJaws.reset(); // another vise's jaws
+        placement.cutsJaws.reset();
+    }
+}
+
+void settleSoftJaws(Project& project) {
+    const auto isJaws = [&](const Uuid& id) {
+        const ModelEntry* m = project.findModel(id);
+        return m && m->softJaws;
+    };
+    for (ModelEntry& m : project.models) {
+        if (m.softJaws && m.softJaws->blanksModel && !project.findModel(*m.softJaws->blanksModel)) {
+            m.softJaws->blanksModel.reset();
+        }
+    }
+    for (Setup& s : project.setups) {
+        if (!s.workholding) {
+            continue;
+        }
+        SetupWorkholding& sw = *s.workholding;
+        const WorkholdingTemplate* w = project.findWorkholding(sw.templateId);
+        const StockHolding* h = w ? holdingUsed(*w, sw) : nullptr;
+        if (!h) {
+            continue; // said where it is placed
+        }
+        const bool soft = hasSoftJaws(*w, *h);
+        if (sw.cutsJaws && (!soft || !isJaws(*sw.cutsJaws))) {
+            sw.cutsJaws.reset();
+        }
+        if (!soft || sw.cutsJaws) {
+            sw.softJaws.reset();
+            continue;
+        }
+        if (!sw.softJaws) {
+            sw.softJaws = startingSoftJaws(project.displayUnit);
+        }
+        if (sw.softJaws->model && !isJaws(*sw.softJaws->model)) {
+            sw.softJaws->model.reset();
+        }
+    }
+}
+
+SoftJawsSpec softJawsWanted(const Document& doc, const Setup& setup) {
+    const Project& p = doc.project();
+    if (const Setup* source = workholdingSource(p, setup)) {
+        throw userError(fmt::format("setup '{}' keeps the workholding of setup '{}': generate the "
+                                    "soft jaws there",
+                                    setup.name, source->name));
+    }
+    const WorkholdingTemplate* w =
+        setup.workholding ? p.findWorkholding(setup.workholding->templateId) : nullptr;
+    const StockHolding* h = w ? holdingUsed(*w, *setup.workholding) : nullptr;
+    if (!h || !hasSoftJaws(*w, *h)) {
+        throw userError(fmt::format("setup '{}' has no vise with soft jaws", setup.name));
+    }
+    const SetupWorkholding& sw = *setup.workholding;
+    if (sw.cutsJaws) {
+        throw userError(fmt::format("setup '{}' cuts the soft jaws: generate them in the setup "
+                                    "that holds the part",
+                                    setup.name));
+    }
+    const ModelEntry* part = setup.modelId ? p.findModel(*setup.modelId) : nullptr;
+    const cad::Model* model = part ? doc.modelData(part->sha256) : nullptr;
+    if (!model) {
+        throw userError(fmt::format("choose the part of setup '{}' first", setup.name));
+    }
+    const SoftJaws set = sw.softJaws.value_or(startingSoftJaws(p.displayUnit));
+
+    SoftJawsSpec spec;
+    spec.part = part->sha256;
+    spec.gap = set.gap;
+    spec.clearance = set.clearance;
+    spec.relief = set.relief;
+    spec.setupWcs = setup.wcs;
+
+    // The jaws' axes in the project, as the setup turns the vise about the part.
+    const Mat3 turn = stockAxesOf(setup) * holdingFrame(sw.up) *
+                      Eigen::AngleAxisd(degToRad(static_cast<double>(sw.rotation)), Vec3::UnitZ())
+                          .toRotationMatrix();
+    const double grip = gripDepthInUse(*w, *h, sw);
+    if (!(grip > 0.0)) {
+        throw userError("the grip depth must be more than 0 for soft jaws");
+    }
+    Transform3 partAt = Transform3::Identity();
+    partAt.linear() = turn.transpose() * part->placement.toParent().linear();
+    const Vec3 middle = heldMiddle(part->sha256, *model, partAt.linear(), grip);
+    partAt.translation() = Vec3(-middle.x(), sw.shift - middle.y(), -middle.z() - grip);
+    spec.partAt = frameOf(partAt);
+
+    const WorkholdingPose open = poseInJaws(*w, *h, sw.travel, spec.gap);
+    if (open.outOfReach) {
+        throw userError(reachMessage(*open.outOfReach, p.displayUnit));
+    }
+    if (spec.gap > 2.0 * spec.clearance) {
+        const WorkholdingPose closed =
+            poseInJaws(*w, *h, sw.travel, spec.gap - 2.0 * spec.clearance);
+        if (closed.outOfReach) {
+            throw userError(reachMessage(*closed.outOfReach, p.displayUnit));
+        }
+    }
+    const auto jaws = softJawParts(*w, *h);
+    for (std::size_t j = 0; j < 2; ++j) {
+        for (const PosedPart& posed : open.parts) {
+            if (jaws[j] && posed.id == jaws[j]->id) {
+                spec.blanks[j] = {posed.sha256, frameOf(posed.toWcs)};
+            }
+        }
+        if (spec.blanks[j].sha256.empty()) {
+            throw userError("soft jaws need each jaw face picked on that jaw's own model");
+        }
+    }
+    return spec;
+}
+
+bool sameSoftJaws(const SoftJawsSpec& a, const SoftJawsSpec& b) {
+    const auto sameBlank = [](const SoftJawsSpec::Blank& x, const SoftJawsSpec::Blank& y) {
+        return x.sha256 == y.sha256 && near(x.at, y.at);
+    };
+    return a.part == b.part && near(a.partAt, b.partAt) && sameBlank(a.blanks[0], b.blanks[0]) &&
+           sameBlank(a.blanks[1], b.blanks[1]) && near(a.gap, b.gap) &&
+           near(a.clearance, b.clearance) && near(a.relief, b.relief);
+}
+
+bool softJawsOutOfDate(const Document& doc, const Setup& setup) {
+    const Project& p = doc.project();
+    if (const Setup* source = workholdingSource(p, setup)) {
+        return softJawsOutOfDate(doc, *source);
+    }
+    if (!setup.workholding) {
+        return false;
+    }
+    const SetupWorkholding& sw = *setup.workholding;
+    if (sw.cutsJaws) {
+        // As the setup that holds the part in them has it.
+        return std::any_of(p.setups.begin(), p.setups.end(), [&](const Setup& s) {
+            return s.workholding && s.workholding->softJaws && !workholdingSource(p, s) &&
+                   s.workholding->softJaws->model == sw.cutsJaws && softJawsOutOfDate(doc, s);
+        });
+    }
+    const ModelEntry* jaws =
+        sw.softJaws && sw.softJaws->model ? p.findModel(*sw.softJaws->model) : nullptr;
+    if (!jaws || !jaws->softJaws) {
+        return false;
+    }
+    try {
+        return !sameSoftJaws(*jaws->softJaws, softJawsWanted(doc, setup));
+    } catch (const Error&) {
+        return true; // not what they were cut from any more
+    }
+}
+
+bool softJawsModelOutOfDate(const Document& doc, const Uuid& model) {
+    const Project& p = doc.project();
+    return std::any_of(p.setups.begin(), p.setups.end(), [&](const Setup& s) {
+        if (!s.workholding || !s.workholding->softJaws || !s.workholding->softJaws->model) {
+            return false;
+        }
+        const ModelEntry* jaws = p.findModel(*s.workholding->softJaws->model);
+        return jaws && jaws->softJaws &&
+               (jaws->id == model || jaws->softJaws->blanksModel == model) &&
+               softJawsOutOfDate(doc, s);
+    });
+}
+
+SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& cancel,
+                          ProgressSink& progress) {
+    SoftJawFiles out;
+    out.spec = softJawsWanted(doc, setup);
+    // The last ones made are kept: a window makes them on a worker, then runs the command.
+    static std::mutex lock;
+    static std::optional<SoftJawFiles> last;
+    {
+        const std::lock_guard<std::mutex> guard(lock);
+        if (last && sameSoftJaws(last->spec, out.spec)) {
+            out.jaws = last->jaws;
+            out.blanks = last->blanks;
+            return out;
+        }
+    }
+    const Project& p = doc.project();
+    const WorkholdingTemplate& w = *p.findWorkholding(setup.workholding->templateId);
+    const auto parts = softJawParts(w, *holdingUsed(w, *setup.workholding));
+    SoftJawBlanks in;
+    in.part = cad::transformed(*doc.modelData(out.spec.part), out.spec.partAt.toParent());
+    for (std::size_t j = 0; j < 2; ++j) {
+        const cad::Model* blank = doc.modelData(out.spec.blanks[j].sha256);
+        if (!blank) {
+            throw userError(fmt::format("the model of '{}' is not loaded", parts[j]->name));
+        }
+        in.blanks[j] = cad::transformed(*blank, out.spec.blanks[j].at.toParent());
+        in.names[j] = parts[j]->name;
+    }
+    const std::array<cad::Model, 2> jaws = cutSoftJaws(
+        in, out.spec.gap, out.spec.clearance, out.spec.relief, p.displayUnit, cancel, progress);
+    // Each read back from its file, so its faces are numbered as when the project is opened again.
+    const auto file = [&](const char* name, const cad::Model& model) {
+        ImportedModel m;
+        m.name = name;
+        m.bytes = model.exportStepData();
+        m.sha256 = sha256Hex(m.bytes);
+        NullProgress quiet;
+        m.model = cad::Model::importStepData(m.bytes, name, cancel, quiet);
+        return m;
+    };
+    out.jaws = file("Soft jaws", cad::compound({jaws[0], jaws[1]}));
+    out.blanks = file("Soft jaw blanks", cad::compound({in.blanks[0], in.blanks[1]}));
+    const std::lock_guard<std::mutex> guard(lock);
+    last = out;
+    return out;
+}
+
+Frame softJawsPlacement(const Document& doc, const Setup& setup, const SoftJawsSpec& spec) {
+    const Project& p = doc.project();
+    const SetupWorkholding& sw = *setup.workholding;
+    const WorkholdingTemplate& w = *p.findWorkholding(sw.templateId);
+    const StockHolding& h = *holdingUsed(w, sw);
+    // The vise's body stays where it is when its jaws close from the gap onto the part.
+    const Transform3 holding =
+        poseInJaws(w, h, sw.travel, spec.gap - 2.0 * spec.clearance).templateToWcs;
+    const Transform3 cutting = poseInJaws(w, h, sw.travel, spec.gap).templateToWcs;
+    return frameOf(p.findModel(*setup.modelId)->placement.toParent() *
+                   spec.partAt.toParent().inverse() * holding * cutting.inverse());
+}
+
+} // namespace ocam::document

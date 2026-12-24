@@ -4,12 +4,14 @@
 #include "WorkholdingSetupDialog.hpp"
 
 #include "FieldFormulas.hpp"
+#include "MachinePartsImportDialog.hpp"
 #include "OcctView.hpp"
 #include "Units.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/document/SoftJaws.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Progress.hpp>
@@ -501,6 +503,7 @@ void WorkholdingSetupDialog::holdingChosen() {
                 SetupWorkholding w = s.workholding.value_or(SetupWorkholding{});
                 w.templateId = *id;
                 document::startParallels(p, s.workholding ? &*s.workholding : nullptr, w);
+                document::startSoftJaws(s.workholding ? &*s.workholding : nullptr, w);
                 s.workholding = w;
                 fitJaws(p);
             });
@@ -646,6 +649,8 @@ void WorkholdingSetupDialog::updatePreview() {
                                       QLatin1Char('.'));
                 } else if (!pose->refusal.empty()) {
                     problem_->setText(qs(pose->refusal) + QLatin1Char('.'));
+                } else if (document::softJawsOutOfDate(doc_, s) && !pose->warnings.empty()) {
+                    problem_->setText(qs(pose->warnings.front()) + QLatin1Char('.'));
                 }
             }
         } catch (const Error& e) {
@@ -738,7 +743,7 @@ void WorkholdingSetupDialog::placeSoftBore(const std::function<void(document::So
     document::SoftBore b = s->workholding->softBore ? *s->workholding->softBore
                                                     : softDraft_.value_or(document::SoftBore{});
     apply(b);
-    // What the project file needs of a bore (project.v12.schema.json, soft_bore): a depth, a
+    // What the project file needs of a bore (project.v13.schema.json, soft_bore): a depth, a
     // clamping diameter and, when typed, a diameter, each more than 0.
     const bool complete =
         b.clampDiameter > 0.0 && b.depth > 0.0 && (!b.diameter || *b.diameter > 0.0);
@@ -820,6 +825,55 @@ void WorkholdingSetupDialog::addParallels(QFormLayout* form, const WorkholdingTe
     }
 }
 
+const document::Document* WorkholdingSetupDialog::softJawsFrom() const noexcept {
+    const auto& w = setup().workholding;
+    return softJawsFrom_ && w && w->softJaws && w->softJaws->model ? &*softJawsFrom_ : nullptr;
+}
+
+void WorkholdingSetupDialog::addSoftJaws(QFormLayout* form, const document::SoftJaws& soft) {
+    const auto length = [&](const QString& label, const char* name, double value,
+                            double document::SoftJaws::*field) {
+        auto* spin = new LengthSpinBox(value, unit_, 0.0);
+        spin->setObjectName(QLatin1String(name));
+        connect(spin, &LengthSpinBox::mmChanged, this, [this, field](double v) {
+            place("Change soft jaws", [&](SetupWorkholding& h) {
+                if (h.softJaws) {
+                    (*h.softJaws).*field = v;
+                }
+            });
+        });
+        form->addRow(label, spin);
+    };
+    length(tr("Gap"), "setupSoftJawGap", soft.gap, &document::SoftJaws::gap);
+    length(tr("Clearance"), "setupSoftJawClearance", soft.clearance,
+           &document::SoftJaws::clearance);
+    length(tr("Corner relief"), "setupSoftJawRelief", soft.relief, &document::SoftJaws::relief);
+    auto* generate = new QPushButton(tr("Generate soft jaws"));
+    generate->setObjectName(QStringLiteral("setupGenerateSoftJaws"));
+    connect(generate, &QPushButton::clicked, this, &WorkholdingSetupDialog::generateSoftJaws);
+    form->addRow(QString(), generate);
+}
+
+void WorkholdingSetupDialog::generateSoftJaws() {
+    const QString title = tr("Generate soft jaws");
+    const document::Document from = doc_.snapshot();
+    // Cut on a worker; the command then finds them made.
+    if (!runWithProgress(this, title, [&](CancelToken& cancel, ProgressSink& progress) {
+            (void)document::makeSoftJaws(from, *from.project().findSetup(setupId_), cancel,
+                                         progress);
+        })) {
+        return;
+    }
+    try {
+        document::commands::run(doc_, "setup.generate_soft_jaws",
+                                Json{{"setup", setupId_.toString()}});
+        softJawsFrom_.emplace(from.snapshot());
+    } catch (const Error& e) {
+        QMessageBox::warning(this, title, QString::fromUtf8(e.what()));
+    }
+    rebuildLater();
+}
+
 void WorkholdingSetupDialog::fillPlacement() {
     using document::GripSide;
     using document::JawSetting;
@@ -839,6 +893,9 @@ void WorkholdingSetupDialog::fillPlacement() {
         return;
     }
     const SetupWorkholding& w = *s.workholding;
+    if (w.cutsJaws) {
+        return; // it stands where the setup that holds the part has it
+    }
     const document::StockHolding* holding =
         t->holdings.empty()
             ? nullptr
@@ -896,7 +953,8 @@ void WorkholdingSetupDialog::fillPlacement() {
     const bool jawSetOn = chuck && t->jawMount && set && set->jawSet;
     const bool soft = jawSetOn && set->jawSet->kind == document::JawSet::Kind::Soft;
 
-    if (kind != HoldingKind::Seat) {
+    // Generated soft jaws stand as they were cut.
+    if (kind != HoldingKind::Seat && !(w.softJaws && w.softJaws->model)) {
         const bool dovetail = kind == HoldingKind::Dovetail;
         auto* jaws = new QComboBox;
         jaws->setObjectName(QStringLiteral("setupJawPosition"));
@@ -993,6 +1051,9 @@ void WorkholdingSetupDialog::fillPlacement() {
             });
         }
         form->addRow(chuck ? tr("Grip length") : tr("Grip depth"), grip);
+    }
+    if (w.softJaws) {
+        addSoftJaws(form, *w.softJaws);
     }
     auto* along = new QComboBox;
     along->setObjectName(QStringLiteral("setupJawAlong"));

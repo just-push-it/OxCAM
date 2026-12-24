@@ -503,6 +503,10 @@ void WorkholdingLibraryDialog::buildUi() {
     parallelLength_->setObjectName(QStringLiteral("workholdingParallelLength"));
     parallelLength_->setSpecialValueText(QStringLiteral(" "));
     sizeForm_->addRow(tr("Parallel length"), parallelLength_);
+    softJaws_ = new QCheckBox(tr("Soft jaws"));
+    softJaws_->setObjectName(QStringLiteral("workholdingSoftJaws"));
+    sizeForm_->addRow(QString(), softJaws_);
+    connect(softJaws_, &QCheckBox::toggled, this, &WorkholdingLibraryDialog::markDirty);
     for (QDoubleSpinBox* spin : {parallelIncrement_, parallelLength_}) {
         static_cast<UnitSpinBox*>(spin)->setTrailingZeros(false);
         connect(spin, &QDoubleSpinBox::valueChanged, this, &WorkholdingLibraryDialog::markDirty);
@@ -1369,6 +1373,7 @@ void WorkholdingLibraryDialog::loadEditor(const Item& item) {
         thicknesses << tr("%1 mm").arg(QString::number(t, 'g', 10));
     }
     parallelThicknesses_->setText(thicknesses.join(QStringLiteral(", ")));
+    softJaws_->setChecked(w.softJaws);
     {
         const QSignalBlocker block(holdings_);
         holdings_->setRowCount(0);
@@ -1408,6 +1413,7 @@ document::WorkholdingPackage WorkholdingLibraryDialog::editedPackage() const {
     w.type = shownType();
     w.up = shownUp();
     if (takesParallelSizes()) {
+        w.softJaws = softJaws_->isChecked();
         w.parallels.increment = parallelIncrement_->value();
         w.parallels.length = parallelLength_->value();
         for (const QString& entry : slotPositionEntries(parallelThicknesses_->text())) {
@@ -1858,7 +1864,7 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
     sizeForm_->setRowVisible(gripDepth_, (jaws && ownGrip) || round);
     for (QWidget* field :
          {static_cast<QWidget*>(parallelIncrement_), static_cast<QWidget*>(parallelThicknesses_),
-          static_cast<QWidget*>(parallelLength_)}) {
+          static_cast<QWidget*>(parallelLength_), static_cast<QWidget*>(softJaws_)}) {
         sizeForm_->setRowVisible(field, jaws);
     }
     for (QDoubleSpinBox* spin : {tenonWidth_, tenonDepth_, floorClearance_}) {

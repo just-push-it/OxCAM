@@ -348,6 +348,9 @@
 //   --parallels-test <dir>          with --smoke-test of the holes project and --workholding-file
 //                                   of a vise: parallels in the library and in a setup's window
 //                                   (#557) (ParallelsCheck)
+//   --soft-jaws-test <dir>          with --smoke-test of the holes project: soft jaws for a vise,
+//                                   in the library and generated in a setup's window (#558)
+//                                   (SoftJawsCheck)
 //   --libraries-menu-test <dir>     with --smoke-test of the sample project: the Libraries menu,
 //                                   which was Tools, and where its entries open (#257)
 //                                   (LibrariesMenuCheck)
@@ -540,6 +543,7 @@
 #include "SetupSheetCheck.hpp"
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
+#include "SoftJawsCheck.hpp"
 #include "StartHub.hpp"
 #include "ToolFoldersCheck.hpp"
 #include "ToolLibraries.hpp"
@@ -8189,6 +8193,13 @@ int main(int argc, char** argv) {
         QStringLiteral("workholding-file"), QStringLiteral("With --parallels-test: the vise."),
         QStringLiteral("file"));
     parser.addOption(workholdingFileOption);
+    const QCommandLineOption softJawsTestOption(
+        QStringLiteral("soft-jaws-test"),
+        QStringLiteral("With --smoke-test of the holes project: soft jaws for a vise, in the "
+                       "workholding library and generated in a setup's window (#558); saves the "
+                       "windows and the project to the folder."),
+        QStringLiteral("dir"));
+    parser.addOption(softJawsTestOption);
     const QCommandLineOption librariesMenuTestOption(
         QStringLiteral("libraries-menu-test"),
         QStringLiteral("With --smoke-test of the sample project: the Libraries menu (#257)."),
@@ -11776,6 +11787,11 @@ int main(int argc, char** argv) {
                         QApplication::exit(ocam::gui::checkParallels(
                             window, parser.value(workholdingFileOption).toStdU16String(),
                             parser.value(parallelsTestOption).toStdU16String()));
+                        return;
+                    }
+                    if (parser.isSet(softJawsTestOption)) {
+                        QApplication::exit(ocam::gui::checkSoftJaws(
+                            window, parser.value(softJawsTestOption).toStdU16String()));
                         return;
                     }
                     if (parser.isSet(jawOffsetTestOption)) {

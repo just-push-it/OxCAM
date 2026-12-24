@@ -93,6 +93,27 @@ struct DovetailBlankSpec {
     bool operator==(const DovetailBlankSpec&) const = default;
 };
 
+/// What a vise's two soft jaws are cut from (DL-0145): the model generated is what these give. In
+/// the jaws' frame: X the way the vise closes (the first jaw at -X), Y along the jaws, Z up, the
+/// origin level with the jaw tops in the middle of the gap they are cut at.
+struct SoftJawsSpec {
+    struct Blank {
+        std::string sha256; ///< The jaw's file, a part of the vise.
+        Frame at;           ///< Its own coordinates in the jaws' frame.
+        bool operator==(const Blank&) const = default;
+    };
+    std::string part; ///< The part's file (ModelEntry::sha256).
+    Frame partAt;     ///< The part's own coordinates in the jaws' frame.
+    std::array<Blank, 2> blanks;
+    double gap = 0.0;       ///< Between the jaws while they are cut [mm].
+    double clearance = 0.0; ///< All round the part [mm].
+    double relief = 0.0;    ///< The cutter diameter inside corners are relieved for [mm]; 0: sharp.
+    std::optional<Uuid> blanksModel; ///< The model of the two blanks, the stock.
+    Frame setupWcs;                  ///< The WCS the setup that cuts them was given.
+
+    bool operator==(const SoftJawsSpec&) const = default;
+};
+
 /// A STEP model embedded in the project, identified by the SHA-256 of its file content.
 struct ModelEntry {
     Uuid id = Uuid::generate();
@@ -103,6 +124,9 @@ struct ModelEntry {
     /// Generated, not imported: the blank this model is made from (DL-0113). Its file is the
     /// blank written as STEP; Document::setDovetailBlank makes it again from other values.
     std::optional<DovetailBlankSpec> blank;
+    /// Generated, not imported: the soft jaws this model is (DL-0145), as they were cut.
+    /// Document::generateSoftJaws makes it again.
+    std::optional<SoftJawsSpec> softJaws;
     /// The numbered name its formula variables were given ("plate_2", DL-0126), kept so another
     /// model renamed never takes it over; empty: its name made a variable name.
     std::string variableName;
@@ -611,6 +635,9 @@ struct WorkholdingTemplate {
     std::optional<JawMount> jawMount; ///< A chuck that takes jaw sets.
     std::optional<JawSet> jawSet;     ///< A jaw set, not a fixture of its own.
     Parallels parallels;              ///< A vise: the parallels its setups choose from.
+    /// A vise: its jaws, the parts the jaw faces are picked on, are blanks to cut to the part
+    /// (DL-0145). Not together with parallels.
+    bool softJaws = false;
 
     const WorkholdingPart* findPart(const Uuid& id) const;
     const WorkholdingMember* findMember(std::string_view name) const;
@@ -648,6 +675,18 @@ struct SoftBore {
     bool operator==(const SoftBore&) const = default;
 };
 
+/// How a setup's vise with soft jaws has them cut to the part (DL-0145).
+struct SoftJaws {
+    double gap = 0.0;       ///< Between the jaws while they are cut [mm].
+    double clearance = 0.0; ///< All round the part [mm].
+    double relief = 0.0;    ///< The cutter diameter inside corners are relieved for [mm]; 0: sharp.
+    /// The finished jaws (a model with ModelEntry::softJaws). Unset: not generated, and the vise
+    /// closes on the stock as any other.
+    std::optional<Uuid> model;
+
+    bool operator==(const SoftJaws&) const = default;
+};
+
 /// A workholding template holding a setup's stock (DL-0035). The workholding's up (out of it,
 /// towards the stock) lies along `up`, one of the stock's axes (Setup::stockAxes, DL-0103; "WCS"
 /// below reads as them: they were the WCS axes before, DL-0100); the stock's axes are the holding
@@ -666,7 +705,11 @@ struct SetupWorkholding {
     /// the stock sits on the bed. Unset: not chosen (a setup from before the vise took them), the
     /// grip depth holds.
     std::optional<double> parallelHeight;
-    double parallelThickness = 0.0; ///< Their thickness [mm]; 0 = not chosen.
+    double parallelThickness = 0.0;   ///< Their thickness [mm]; 0 = not chosen.
+    std::optional<SoftJaws> softJaws; ///< A vise with soft jaws; Document keeps it set for one.
+    /// The setup cuts this vise's own soft jaws (this model): its stock is their blanks, and the
+    /// vise stands where they are, open to their gap.
+    std::optional<Uuid> cutsJaws;
     /// The workholding's up in the WCS: one of its axes (+X, -X, +Y, -Y, +Z, -Z). +Z: standing
     /// on a table under the spindle; along X: on a 4th axis's faceplate turning about WCS X
     /// (DL-0100). Lathes keep +Z (their spindle axis).

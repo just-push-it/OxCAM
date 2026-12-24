@@ -86,6 +86,9 @@ private:
 /// one model is returned as it is.
 Model compound(const std::vector<Model>& models);
 
+/// The model's solids, each a model of its own, in the model's order.
+std::vector<Model> solidsOf(const Model& model);
+
 /// The model moved rigidly by `xf` (its geometry copied, so sub-shape numbering is kept).
 Model transformed(const Model& model, const Transform3& xf);
 

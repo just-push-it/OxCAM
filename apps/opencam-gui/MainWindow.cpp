@@ -4280,7 +4280,26 @@ WorkholdingSetupDialog* MainWindow::workholdingDialog(std::optional<Uuid> setupI
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &QDialog::accepted, this, [this, dialog] {
         try {
-            doc_->takeWorkholding(dialog->edited(), dialog->setupId());
+            int broken = 0;
+            doc_->transaction("Set up workholding", [&] {
+                if (const document::Document* from = dialog->softJawsFrom()) {
+                    // The soft jaws as they were generated there, then what was set after.
+                    doc_->takeWorkholding(*from, dialog->setupId());
+                    const Json made =
+                        document::commands::run(*doc_, "setup.generate_soft_jaws",
+                                                Json{{"setup", dialog->setupId().toString()}});
+                    broken = static_cast<int>(made.value("broken", Json::array()).size());
+                }
+                doc_->takeWorkholding(dialog->edited(), dialog->setupId());
+            });
+            if (broken > 0) {
+                QMessageBox::warning(
+                    this, tr("Soft jaws"),
+                    tr("The soft jaws have other faces now, and %n face(s), edge(s) or point(s) "
+                       "picked on them could not be found again. Pick them again in the "
+                       "operations and setups that show a problem.",
+                       nullptr, broken));
+            }
         } catch (const Error& e) {
             QMessageBox::warning(this, tr("Workholding"), QString::fromUtf8(e.what()));
         }

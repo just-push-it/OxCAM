@@ -49,6 +49,9 @@ public:
     /// The document as set up here (a snapshot of the one it was opened on).
     const document::Document& edited() const noexcept { return doc_; }
     const Uuid& setupId() const noexcept { return setupId_; }
+    /// The document as it was when its soft jaws were last generated here (DL-0145), for the
+    /// project to generate the same; null when they were not, or are not used any more.
+    const document::Document* softJawsFrom() const noexcept;
 
     /// Takes the library's template of this name into the project's copy (a copy's Update
     /// button); false when there is none.
@@ -75,6 +78,9 @@ private:
     /// and with one their thickness.
     void addParallels(QFormLayout* form, const document::WorkholdingTemplate& vise,
                       const document::StockHolding& holding, const document::SetupWorkholding& w);
+    /// A vise with soft jaws (DL-0145): how they are cut to the part, and Generate.
+    void addSoftJaws(QFormLayout* form, const document::SoftJaws& soft);
+    void generateSoftJaws();
     /// Changes the soft jaws' bore. The project file needs its depth and clamping diameter (and a
     /// typed diameter) more than 0, so until they are the bore is kept here (softDraft_), shown in
     /// the fields, and the setup has none.
@@ -100,6 +106,7 @@ private:
     bool rebuildPending_ = false;
     bool fitted_ = false;
     std::optional<document::SoftBore> softDraft_;
+    std::optional<document::Document> softJawsFrom_;
 
     QTreeWidget* holdings_ = nullptr;
     QGroupBox* jawsBox_ = nullptr;

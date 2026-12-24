@@ -7,6 +7,7 @@
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Simulate.hpp"
+#include "ocam/document/SoftJaws.hpp"
 
 #include <ocam/cad/Datum.hpp>
 #include <ocam/cad/Primitives.hpp>
@@ -35,7 +36,7 @@
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view workholdingSchemaV6;
+extern const std::string_view workholdingSchemaV7;
 }
 
 namespace ocam::document {
@@ -366,7 +367,7 @@ std::vector<PosedPart> posedParts(const WorkholdingTemplate& w, const Transform3
             move.translation() = m->direction.normalized() * (t == travel.end() ? 0.0 : t->second);
         }
         out.push_back({p.id, p.name, p.sha256, p.member, p.colour, p.collides, p.shown,
-                       toWcs * move, std::nullopt, std::nullopt});
+                       toWcs * move, std::nullopt, std::nullopt, 0});
     }
     return out;
 }
@@ -695,6 +696,9 @@ const FormatSpec& workholdingFormat() {
         // its setups go on typing their grip depth.
         s.migrations[5] = [](Json&) {
         };
+        // Version 7 adds a vise's soft jaws (DL-0145): one of version 6 has none.
+        s.migrations[6] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -702,7 +706,7 @@ const FormatSpec& workholdingFormat() {
 
 const SchemaValidator& workholdingSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::workholdingSchemaV6, "workholding.v6.schema.json"));
+        parseJson(embedded::workholdingSchemaV7, "workholding.v7.schema.json"));
     return validator;
 }
 
@@ -810,6 +814,9 @@ Json toJson(const WorkholdingTemplate& w) {
                                 {"thicknesses", w.parallels.thicknesses},
                                 {"length", w.parallels.length}};
     }
+    if (w.softJaws) {
+        doc["soft_jaws"] = true;
+    }
     if (w.type) {
         doc["type"] = std::string(toString(*w.type));
     }
@@ -881,6 +888,7 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
             w.parallels.thicknesses = j.value("thicknesses", w.parallels.thicknesses);
             w.parallels.length = j.value("length", w.parallels.length);
         }
+        w.softJaws = doc.value("soft_jaws", false);
         for (const Json& j : doc.at("holdings")) {
             StockHolding h;
             h.name = j.at("name").get<std::string>();
@@ -2834,6 +2842,43 @@ WorkholdingPose poseWorkholding(const WorkholdingTemplate& w, const SetupWorkhol
     return out;
 }
 
+std::array<const WorkholdingPart*, 2> softJawParts(const WorkholdingTemplate& w,
+                                                   const StockHolding& h) {
+    const auto partOf = [&](const std::string& face) -> const WorkholdingPart* {
+        const WorkholdingDatum* d = w.findDatum(face);
+        return d && d->part ? w.findPart(*d->part) : nullptr;
+    };
+    return {partOf(h.faceA), partOf(h.faceB)};
+}
+
+WorkholdingPose poseInJaws(const WorkholdingTemplate& w, const StockHolding& h,
+                           const std::map<std::string, double>& own, double opening) {
+    WorkholdingPose out;
+    out.holding = h.name;
+    out.opening = opening;
+    out.stockWidth = opening;
+    if (const auto range = openingRange(w, h, own)) {
+        const auto [low, high] = std::minmax(range->first, range->second);
+        if (opening < low - kTol || opening > high + kTol) {
+            out.outOfReach = WorkholdingReach{WorkholdingReach::Kind::Open, opening, low, high, {}};
+            out.opening = std::clamp(opening, low, high);
+        }
+    }
+    out.travel = travelsForOpening(w, h, out.opening, own);
+    const Vec3 up = upOf(w);
+    const Vec3 aT = holdingAxis(w, h, out.travel);
+    const Vec3 bT = up.cross(aT);
+    const Vec3 a = datumAt(w, h.faceA, out.travel).point;
+    const Vec3 b = datumAt(w, h.faceB, out.travel).point;
+    const Vec3 origin = 0.5 * (a + b).dot(aT) * aT + a.dot(bT) * bT +
+                        datumAt(w, h.seat, out.travel).point.dot(up) * up;
+    out.templateToWcs = Frame{origin, aT, up}.toParent().inverse();
+    out.parts = posedParts(w, out.templateToWcs, out.travel);
+    out.mount = out.templateToWcs *
+                (w.mount.empty() ? Vec3(Vec3::Zero()) : datumAt(w, w.mount, out.travel).point);
+    return out;
+}
+
 Json toJson(const WorkholdingDatum& datum) {
     return datumJson(datum);
 }
@@ -2982,6 +3027,56 @@ Transform3 stockFrameInWcs(const Setup& setup) {
     return t;
 }
 
+/// A vise with soft jaws that are generated (DL-0145), as they were cut: around the part, closed
+/// on it with the finished jaws in place of the blanks, or, in the setup that cuts them, open to
+/// their gap about the blanks, which are its stock. Nullopt for any other.
+std::optional<WorkholdingPose> posedWithSoftJaws(const Document& doc, const Setup& setup,
+                                                 const WorkholdingTemplate& w) {
+    const SetupWorkholding& sw = *setup.workholding;
+    const StockHolding* h = holdingUsed(w, sw);
+    const std::optional<Uuid> id = sw.cutsJaws   ? sw.cutsJaws
+                                   : sw.softJaws ? sw.softJaws->model
+                                                 : std::nullopt;
+    const ModelEntry* jaws = id ? doc.project().findModel(*id) : nullptr;
+    const ModelEntry* part = setup.modelId ? doc.project().findModel(*setup.modelId) : nullptr;
+    if (!h || !hasSoftJaws(w, *h) || !jaws || !jaws->softJaws || (!sw.cutsJaws && !part)) {
+        return std::nullopt;
+    }
+    const SoftJawsSpec& spec = *jaws->softJaws;
+    WorkholdingPose pose =
+        poseInJaws(w, *h, sw.travel, sw.cutsJaws ? spec.gap : spec.gap - 2.0 * spec.clearance);
+    const Transform3 toWcs =
+        setup.wcs.toParent().inverse() *
+        (sw.cutsJaws ? jaws->placement.toParent()
+                     : part->placement.toParent() * spec.partAt.toParent().inverse());
+    const auto blanks = softJawParts(w, *h);
+    const auto isBlank = [&](const PosedPart& p, std::size_t j) {
+        return blanks[j] && p.id == blanks[j]->id;
+    };
+    if (sw.cutsJaws) {
+        std::erase_if(pose.parts,
+                      [&](const PosedPart& p) { return isBlank(p, 0) || isBlank(p, 1); });
+    }
+    for (PosedPart& p : pose.parts) {
+        for (std::size_t j = 0; j < blanks.size(); ++j) {
+            if (isBlank(p, j)) {
+                p.sha256 = jaws->sha256;
+                p.jawSide = j == 0 ? -1 : 1;
+                // In from where it was cut, with the face it was cut on.
+                p.toWcs = Transform3::Identity();
+                p.toWcs.translation().x() = -p.jawSide * 0.5 * (spec.gap - pose.opening);
+            }
+        }
+        p.toWcs = toWcs * p.toWcs;
+    }
+    pose.templateToWcs = toWcs * pose.templateToWcs;
+    pose.mount = toWcs * pose.mount;
+    if (softJawsOutOfDate(doc, setup)) {
+        pose.warnings.emplace_back("the soft jaws are out of date: generate them again");
+    }
+    return pose;
+}
+
 /// The setup's workholding placed around its stock, without the check of a chuck on a rotary
 /// axis (posedForSetup).
 std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup& setup) {
@@ -3016,6 +3111,9 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
     const WorkholdingTemplate* w = doc.project().findWorkholding(setup.workholding->templateId);
     if (!w) {
         throw userError("the setup's workholding is no longer in the project");
+    }
+    if (auto pose = posedWithSoftJaws(doc, setup, *w)) {
+        return pose;
     }
     // Prepared stock as its box: the same bounds, and the fixture shows where it holds even when
     // the tenon does not fit the stock.
@@ -3163,7 +3261,7 @@ std::shared_ptr<const geom3d::Mesh> partMesh(const Document& doc, const PosedPar
     }
     // Fine enough that a round face's chords stay within the clearance stockInTheWay allows.
     const cad::TessellationOptions fine{0.01, 0.1};
-    if (part.cut || part.box) {
+    if (part.cut || part.box || part.jawSide != 0) {
         return std::make_shared<const geom3d::Mesh>(cad::tessellate(*model, fine));
     }
     static std::mutex lock;
@@ -3684,6 +3782,21 @@ const cad::Model* posedPartModel(const Document& doc, const PosedPart& part) {
         return model.get();
     }
     const cad::Model* model = doc.modelData(part.sha256);
+    if (model && part.jawSide != 0) {
+        // Made once per file and jaw.
+        static std::mutex jawLock;
+        static std::map<std::pair<std::string, int>, std::unique_ptr<const cad::Model>> jaws;
+        const std::lock_guard<std::mutex> guard(jawLock);
+        auto& jaw = jaws[{part.sha256, part.jawSide}];
+        if (!jaw) {
+            std::vector<cad::Model> solids = cad::solidsOf(*model);
+            std::erase_if(solids, [&](const cad::Model& s) {
+                return s.info().bounds.center().x() * part.jawSide < 0.0;
+            });
+            jaw = std::make_unique<const cad::Model>(cad::compound(solids));
+        }
+        return jaw.get();
+    }
     if (!model || !part.cut) {
         return model;
     }
@@ -3747,6 +3860,7 @@ void useWorkholdingTemplate(Project& project, const WorkholdingTemplate& w, cons
     } else {
         placement.templateId = w.id;
         startParallels(project, s.workholding ? &*s.workholding : nullptr, placement);
+        startSoftJaws(s.workholding ? &*s.workholding : nullptr, placement);
     }
     s.workholding = placement;
     removeUnusedWorkholdings(project);

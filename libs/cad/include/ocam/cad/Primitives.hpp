@@ -8,6 +8,7 @@
 #include "ocam/cad/Model.hpp"
 
 #include <ocam/foundation/Math.hpp>
+#include <ocam/geom2d/Region.hpp>
 
 #include <span>
 
@@ -32,5 +33,9 @@ Model prismSolid(std::span<const Vec3> outline, const Vec3& along);
 /// or a `toward` along the sweep.
 Model slotSolid(const Vec3& centre, const Vec3& toward, double width, double length,
                 const Vec3& along);
+
+/// A flat region (its arcs exact) standing upright from Z `from` to Z `to`, its holes left open.
+/// Throws ocam::Error (Internal) when its outline makes no face.
+Model regionSolid(const geom2d::Region& region, double from, double to);
 
 } // namespace ocam::cad

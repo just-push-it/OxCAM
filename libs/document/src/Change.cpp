@@ -13,6 +13,7 @@
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Snippets.hpp"
+#include "ocam/document/SoftJaws.hpp"
 #include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -509,6 +510,7 @@ void applyChange(Document& doc, const std::string& label,
             keepPlacementsInPlace(doc, before, expected);
             // The grip depths parallels give (DL-0144).
             settleParallels(expected);
+            settleSoftJaws(expected);
             // And the linked workholdings (DL-0101), from the sources' origins as now kept.
             keepLinkedWorkholdings(expected, &before);
             // Each folder's operations follow one another, and a folder the change empties keeps

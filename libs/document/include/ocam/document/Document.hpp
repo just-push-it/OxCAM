@@ -68,10 +68,19 @@ struct ModelReplacement {
         cad::SubShapeType type = cad::SubShapeType::Face;
         int from = 0; ///< The index on the old file.
         int to = 0;   ///< The index on the new one.
+        Uuid model;   ///< The model it is on.
     };
     std::vector<Moved> moved;     ///< Found again, at another index.
     std::vector<ShapeRef> broken; ///< Not found on the new file: kept as they were.
     int kept = 0;                 ///< Found again at the same index.
+};
+
+/// What Document::generateSoftJaws made (DL-0145).
+struct SoftJawsReport {
+    Uuid model;             ///< The finished jaws.
+    Uuid blanks;            ///< Their blanks.
+    Uuid setup;             ///< The setup that cuts them.
+    ModelReplacement picks; ///< What was picked on jaws made again.
 };
 
 /// Calls `visit` on every face, edge or vertex reference of the project: operations' geometry,
@@ -271,6 +280,14 @@ private:
     /// Error(InvalidArgument) for an unknown model or one that is not a generated blank, and
     /// like dovetailBlank; nothing changes then.
     ModelReplacement setDovetailBlank(const Uuid& modelId, const DovetailBlankSpec& spec);
+
+    /// Cuts the setup's soft jaws (DL-0145) as one undo step: the finished jaws and their blanks
+    /// become models, and a setup without operations is put before this one to cut them, the
+    /// blanks its stock, the vise where this setup has it. Jaws the setup already has are made
+    /// again in place, what is picked on them kept where it is found; that setup's zero follows
+    /// this one's while it is still the same. Throws as makeSoftJaws does; nothing changes then.
+    SoftJawsReport generateSoftJaws(const Uuid& setupId, CancelToken& cancel,
+                                    ProgressSink& progress);
 
     /// Adds a setup for a model with the WCS at the top of the stock, at its minimum-X /
     /// minimum-Y corner. The first setup's stock is a box offset from the part; a later one

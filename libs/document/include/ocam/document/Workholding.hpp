@@ -39,7 +39,8 @@ class Document;
 /// datum frame; it migrates to a template that holds the stock the same way). 3: chucks and
 /// collets (HoldingKind::Chuck). 4: jaw mounts on chucks and jaw sets (DL-0069). 5: a dovetail's
 /// fixed flank and centre (DL-0127). 6: a vise's bed and parallels (DL-0144).
-inline constexpr int kWorkholdingVersion = 6;
+/// 7: a vise's soft jaws (DL-0145).
+inline constexpr int kWorkholdingVersion = 7;
 const FormatSpec& workholdingFormat();
 const SchemaValidator& workholdingSchema();
 
@@ -255,6 +256,9 @@ struct PosedPart {
     std::optional<JawCut> cut;                 ///< A soft jaw, bored to fit.
     /// A parallel (DL-0144), of no file: a box of this size from its own origin.
     std::optional<Vec3> box;
+    /// A finished soft jaw (DL-0145), a solid of the file `sha256`: the one at -X of its middle
+    /// (-1) or at +X (1); 0: the whole file.
+    int jawSide = 0;
     /// Its member stopped at the end of its travel, short of the stock
     /// (WorkholdingPose::outOfReach): drawn in an error colour.
     bool outOfReach = false;
@@ -373,6 +377,16 @@ void startParallels(const Project& project, const SetupWorkholding* before,
 /// Works out the grip depth of every setup with parallels chosen (Document::modify). A formula on
 /// that grip depth goes: it is not typed any more.
 void settleParallels(Project& project);
+
+// -- Soft jaws (DL-0145; what they are cut from: SoftJaws.hpp) ------------------------------------
+
+/// The parts a jaw holding's faces A and B are picked on; null where one is not picked on a part.
+std::array<const WorkholdingPart*, 2> softJawParts(const WorkholdingTemplate& workholding,
+                                                   const StockHolding& holding);
+/// A jaw holding open to `opening`, its `templateToWcs` and parts in the jaws' frame (SoftJawsSpec)
+/// instead of a WCS. Beyond its reach it stands as far as it goes (WorkholdingPose::outOfReach).
+WorkholdingPose poseInJaws(const WorkholdingTemplate& workholding, const StockHolding& holding,
+                           const std::map<std::string, double>& own, double opening);
 
 /// The holding frame of a workholding whose up lies along `up` in the WCS (DL-0100): its Z along
 /// `up`, its X along WCS X (along WCS Y when `up` lies along X), as a rotation holding frame ->

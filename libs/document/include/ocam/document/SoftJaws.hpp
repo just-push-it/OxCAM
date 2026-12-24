@@ -1,0 +1,83 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Soft jaws for a vise, cut to the part they hold (DL-0145): what a pair of jaws is made from
+// (SoftJawsSpec), the solids that gives, and what a setup's jaws would be made from now.
+
+#pragma once
+
+#include "ocam/document/Document.hpp"
+#include "ocam/document/Project.hpp"
+#include "ocam/document/Workholding.hpp"
+
+#include <ocam/cad/Model.hpp>
+#include <ocam/foundation/Cancel.hpp>
+#include <ocam/foundation/Progress.hpp>
+#include <ocam/foundation/Units.hpp>
+
+#include <array>
+#include <optional>
+#include <string>
+
+namespace ocam::document {
+
+/// A pair of blanks and the part between them, all in the jaws' frame: X the way the vise closes
+/// (the first jaw at -X), Y along the jaws, Z up; the origin level with the jaw tops, in the
+/// middle of the gap the jaws are cut at.
+struct SoftJawBlanks {
+    cad::Model part;
+    std::array<cad::Model, 2> blanks;
+    std::array<std::string, 2> names; ///< Of the blanks, for messages.
+};
+
+/// The two jaws cut to the part, the first one first, where the blanks are. The pocket is the
+/// outline of everything of the part below the jaw tops, seen from above, `clearance` larger all
+/// round, with a flat floor under each face of the part that looks down; walls are upright, and
+/// each jaw pulls straight back from the part. `relief` is the diameter of the cutter its inside
+/// corners are relieved for (0: sharp). Throws Error(InvalidArgument) when such jaws cannot hold
+/// the part, saying why, and OperationCancelled.
+std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& blanks, double gap, double clearance,
+                                      double relief, LengthUnit unit, const CancelToken& cancel,
+                                      ProgressSink& progress);
+
+/// The bounds of what a model has below `top` (its own coordinates), from its mesh.
+geom3d::Aabb3 boundsBelow(const cad::Model& model, double top);
+
+// -- A setup's soft jaws ------------------------------------------------------------------------
+
+/// Whether the holding's jaws are blanks to cut to the part.
+bool hasSoftJaws(const WorkholdingTemplate& workholding, const StockHolding& holding);
+/// What a setup starts with in such a vise: a gap of 3 mm, or 1/8 in in an inch project.
+SoftJaws startingSoftJaws(LengthUnit unit);
+/// After a setup's workholding was changed from `before` (null: it had none): jaws cut for another
+/// vise are not this one's.
+void startSoftJaws(const SetupWorkholding* before, SetupWorkholding& placement);
+/// Keeps SetupWorkholding::softJaws set for the setups in a vise with soft jaws and for no others,
+/// and drops references to jaws that are gone (Document::modify).
+void settleSoftJaws(Project& project);
+
+/// What the setup's soft jaws would be cut from now: the part held at the grip depth in use, what
+/// is below the jaw tops in the middle of the gap. Throws Error(InvalidArgument), saying what is
+/// missing.
+SoftJawsSpec softJawsWanted(const Document& doc, const Setup& setup);
+/// Whether both give the same jaws in the same place.
+bool sameSoftJaws(const SoftJawsSpec& a, const SoftJawsSpec& b);
+/// Whether the setup has soft jaws (it holds the part in them, or cuts them) that were cut from
+/// something else than softJawsWanted: the part, the grip depth, the blanks or a setting changed.
+bool softJawsOutOfDate(const Document& doc, const Setup& setup);
+/// The same of the model of the jaws, or of their blanks.
+bool softJawsModelOutOfDate(const Document& doc, const Uuid& model);
+
+struct SoftJawFiles {
+    SoftJawsSpec spec;
+    ImportedModel jaws;   ///< Both finished jaws.
+    ImportedModel blanks; ///< Both blanks, where they stand while cut.
+};
+/// Cuts the setup's soft jaws. Throws as softJawsWanted and cutSoftJaws do.
+SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& cancel,
+                          ProgressSink& progress);
+/// Where the jaws' frame is in the project while they are cut: the vise's body where the setup
+/// that holds the part has it.
+Frame softJawsPlacement(const Document& doc, const Setup& setup, const SoftJawsSpec& spec);
+
+} // namespace ocam::document

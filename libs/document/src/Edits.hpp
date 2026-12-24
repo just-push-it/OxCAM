@@ -59,6 +59,7 @@ Json setupRemove(Document& doc, const Json& args);
 Json setupDuplicate(Document& doc, const Json& args);
 Json setupMove(Document& doc, const Json& args);
 Json setupWorkholding(Document& doc, const Json& args);
+Json setupGenerateSoftJaws(Document& doc, const Json& args);
 
 Json toolAdd(Document& doc, const Json& args);
 Json toolSet(Document& doc, const Json& args);

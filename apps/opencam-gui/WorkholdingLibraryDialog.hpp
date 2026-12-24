@@ -256,6 +256,7 @@ private:
     QDoubleSpinBox* parallelIncrement_ = nullptr;
     QLineEdit* parallelThicknesses_ = nullptr; ///< Separated by commas, each in mm or its unit.
     QDoubleSpinBox* parallelLength_ = nullptr;
+    QCheckBox* softJaws_ = nullptr;
     QToolButton* advancedToggle_ = nullptr;
     QWidget* advanced_ = nullptr;
     QWidget* openingBar_ = nullptr;

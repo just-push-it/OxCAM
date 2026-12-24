@@ -40,6 +40,10 @@ public:
                                              const DovetailBlankSpec& spec) {
         return doc.setDovetailBlank(modelId, spec);
     }
+    static SoftJawsReport generateSoftJaws(Document& doc, const Uuid& setupId, CancelToken& cancel,
+                                           ProgressSink& progress) {
+        return doc.generateSoftJaws(setupId, cancel, progress);
+    }
     static Uuid addSetup(Document& doc, const std::optional<Uuid>& modelId) {
         return doc.addSetup(modelId);
     }

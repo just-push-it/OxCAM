@@ -1,0 +1,435 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The solids of soft jaws cut to a part (DL-0145), in the jaws' frame (SoftJaws.hpp).
+
+#include "ocam/document/SoftJaws.hpp"
+
+#include <ocam/cad/Features.hpp>
+#include <ocam/cad/Primitives.hpp>
+#include <ocam/cad/Section.hpp>
+#include <ocam/cad/SubShape.hpp>
+#include <ocam/cad/Tessellation.hpp>
+#include <ocam/foundation/Error.hpp>
+#include <ocam/geom2d/Clip.hpp>
+#include <ocam/geom2d/PathOps.hpp>
+
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <map>
+#include <vector>
+
+namespace ocam::document {
+namespace {
+
+using geom2d::Polyline;
+using geom2d::Region;
+using geom2d::Regions;
+
+constexpr double kChord = 2e-4;  ///< Arcs cut into chords for the 2D work [mm].
+constexpr double kFit = 1e-3;    ///< Arcs found again in an outline [mm].
+constexpr double kSame = 5e-3;   ///< Outlines nearer than this are one [mm].
+constexpr double kBeside = 1e-4; ///< A section just above or below a height [mm].
+constexpr double kOver = 1.0;    ///< How far a cut runs out past the blank's open sides [mm].
+constexpr double kFar = 1.0e4;
+const geom2d::ClipOptions kClip{kChord, geom2d::JoinStyle::Round, 2.0};
+
+Error userError(const std::string& message) {
+    return Error(ErrorCode::InvalidArgument, message);
+}
+
+/// The areas without what they have open inside: no jaw goes into a hole or pocket of the part.
+Regions filled(Regions r) {
+    for (Region& region : r) {
+        region.holes.clear();
+    }
+    return r.size() > 1 ? geom2d::unite(r, {}, kClip) : r;
+}
+
+/// Whether `a` reaches outside `grown`, by more than a sliver.
+bool reachesOutside(const Regions& a, const Regions& grown) {
+    return geom2d::totalArea(geom2d::subtract(a, grown, kClip)) > 1e-4;
+}
+
+geom2d::Aabb2 boundsOf(const Regions& regions) {
+    geom2d::Aabb2 box;
+    for (const Region& r : regions) {
+        box.extend(r.bounds());
+    }
+    return box;
+}
+
+/// Calls `take` with the piece of each triangle below `top`, from above.
+void forTrianglesBelow(const geom3d::Mesh& mesh, double top, bool facingDown,
+                       const std::function<void(const std::vector<Vec3>&)>& take) {
+    std::vector<Vec3> piece;
+    for (std::size_t t = 0; t < mesh.triangles.size(); ++t) {
+        if (facingDown && mesh.triangleNormal(t).z() > -1e-6) {
+            continue;
+        }
+        piece.clear();
+        for (std::size_t i = 0; i < 3; ++i) {
+            const Vec3& a = mesh.vertices[mesh.triangles[t][i]];
+            const Vec3& b = mesh.vertices[mesh.triangles[t][(i + 1) % 3]];
+            if (a.z() <= top) {
+                piece.push_back(a);
+            }
+            if ((a.z() <= top) != (b.z() <= top)) {
+                piece.push_back(a + (b - a) * ((top - a.z()) / (b.z() - a.z())));
+            }
+        }
+        if (!piece.empty()) {
+            take(piece);
+        }
+    }
+}
+
+/// The outlines of one part, seen from above, of what is below a height.
+class Shadow {
+public:
+    Shadow(const cad::Model& part, const CancelToken& cancel)
+        : part_(part), cancel_(cancel), mesh_(cad::tessellate(part, {0.002, 0.1})),
+          bottom_(part.info().bounds.min.z()) {
+        // An outline turns over where an edge is highest or lowest, or half way (a round bar
+        // lying down is widest level with its axis).
+        const int edges = cad::subShapeCount(part, cad::SubShapeType::Edge);
+        for (int e = 1; e <= edges; ++e) {
+            const auto [lo, hi] =
+                cad::subShapeExtent(part, cad::SubShapeType::Edge, e, Vec3::UnitZ());
+            for (const double z :
+                 {lo - kBeside, lo + kBeside, hi - kBeside, hi + kBeside, 0.5 * (lo + hi)}) {
+                heights_.push_back(z);
+            }
+        }
+        std::sort(heights_.begin(), heights_.end(), std::greater<>());
+    }
+
+    double bottom() const { return bottom_; }
+
+    Regions below(double top) const {
+        // Level sections: their lines and arcs are exact. One is added only where it reaches
+        // further than those before it.
+        Regions out = filled(cad::sectionAtZ(part_, top - kBeside, kChord));
+        Regions grown = geom2d::offset(out, kSame, kClip);
+        const auto add = [&](const Regions& r) {
+            if (reachesOutside(r, grown)) {
+                out = filled(geom2d::unite(out, r, kClip));
+                grown = geom2d::offset(out, kSame, kClip);
+            }
+        };
+        double last = std::numeric_limits<double>::infinity();
+        for (const double z : heights_) {
+            // Both sides of an edge, but not a hundred levels of a fine curve's edges: what is
+            // between them is in the triangles below.
+            const double gap = last - z;
+            if (z <= bottom_ || z >= top || gap < 1e-6 || (gap > 3e-4 && gap < 0.05)) {
+                continue;
+            }
+            cancel_.throwIfCancelled();
+            add(filled(cad::sectionAtZ(part_, z, kChord)));
+            last = z;
+        }
+        // What leans or bulges out between them: the triangles that look down.
+        Regions down;
+        forTrianglesBelow(mesh_, top, true, [&](const std::vector<Vec3>& piece) {
+            std::vector<Vec2> flat;
+            for (const Vec3& p : piece) {
+                flat.emplace_back(p.x(), p.y());
+            }
+            if (flat.size() < 3) {
+                return;
+            }
+            Polyline loop = Polyline::fromPoints(flat, true);
+            if (std::abs(loop.signedArea()) < 1e-9) {
+                return;
+            }
+            if (!loop.isCounterClockwise()) {
+                loop.reverse();
+            }
+            down.push_back({std::move(loop), {}});
+        });
+        cancel_.throwIfCancelled();
+        add(filled(geom2d::unite(down, {}, kClip)));
+        return out;
+    }
+
+private:
+    const cad::Model& part_;
+    const CancelToken& cancel_;
+    geom3d::Mesh mesh_;
+    double bottom_ = 0.0;
+    std::vector<double> heights_;
+};
+
+/// The area swept along X from `r` to `to`, for the jaw at `side`: what the jaw must leave clear
+/// to pull straight back from the part.
+Regions sweptToGap(const Regions& r, double to, double side) {
+    Regions quads = r;
+    for (const Region& region : r) {
+        const std::vector<Vec2> p = region.outer.discretize(kChord);
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            const Vec2& a = p[i];
+            const Vec2& b = p[(i + 1) % p.size()];
+            if (std::abs(a.y() - b.y()) < 1e-9 || side * (a.x() - to) <= 0.0 ||
+                side * (b.x() - to) <= 0.0) {
+                continue;
+            }
+            Polyline q = Polyline::fromPoints({a, b, {to, b.y()}, {to, a.y()}}, true);
+            if (!q.isCounterClockwise()) {
+                q.reverse();
+            }
+            quads.push_back({std::move(q), {}});
+        }
+    }
+    return filled(geom2d::unite(quads, {}, kClip));
+}
+
+/// The outline with its arcs found again.
+Regions withArcs(const Regions& r) {
+    Regions out;
+    for (const Region& region : r) {
+        out.push_back({geom2d::fitArcs(region.outer.discretize(kChord), true, kFit), {}});
+    }
+    return out;
+}
+
+/// The pocket with its upright inside corners relieved for a cutter of radius `r`: it runs on into
+/// each corner until its edge is at the corner's tip. Corners at the gap (`open`) are open.
+Regions relieved(const Regions& pocket, double r, double open, double side) {
+    const Regions centres = geom2d::offset(pocket, -r, kClip);
+    const Regions reach = geom2d::offset(centres, r + kSame, kClip);
+    Regions out = pocket;
+    for (const Region& corner : geom2d::subtract(pocket, reach, kClip)) {
+        Vec2 tip = Vec2::Zero();
+        Vec2 from = Vec2::Zero();
+        double furthest = -1.0;
+        for (const Vec2& p : corner.outer.discretize(kChord)) {
+            double nearest = std::numeric_limits<double>::infinity();
+            Vec2 at = p;
+            for (const Region& c : centres) {
+                if (const auto n = geom2d::closestPoint(c.outer, p); n.distance < nearest) {
+                    nearest = n.distance;
+                    at = n.point;
+                }
+            }
+            if (std::isfinite(nearest) && nearest > furthest) {
+                furthest = nearest;
+                tip = p;
+                from = at;
+            }
+        }
+        if (furthest <= 0.0 || side * (tip.x() - open) < 1e-3) {
+            continue;
+        }
+        const Vec2 end = tip + (from - tip).normalized() * r;
+        out = geom2d::unite(out, geom2d::sweep({{from, end}}, r, kClip), kClip);
+    }
+    return filled(out);
+}
+
+struct Pocket {
+    double floor = 0.0;
+    Regions area;
+};
+
+/// Whether an upright side of the part (as it stands against the jaw) lies on a wall of the
+/// jaw's pockets that faces the other jaw, between that pocket's floor and the jaw tops.
+bool holdsUpright(const cad::Model& part, const std::vector<Pocket>& pockets, double side,
+                  double open, double blankBottom, const CancelToken& cancel) {
+    constexpr double kTouch = 3e-3;  // off the wall [mm]
+    constexpr double kUpright = 0.4; // over this height [mm]
+    constexpr int kLevels = 3;
+    std::map<double, Regions> sections;
+    const auto sectionAt = [&](double z) -> const Regions& {
+        auto it = sections.find(z);
+        if (it == sections.end()) {
+            cancel.throwIfCancelled();
+            it = sections.emplace(z, cad::sectionAtZ(part, z, kChord)).first;
+        }
+        return it->second;
+    };
+    for (std::size_t k = 0; k < pockets.size(); ++k) {
+        // The wall's points, half a millimetre apart, where it faces the other jaw.
+        std::vector<Vec2> wall;
+        for (const Region& r : pockets[k].area) {
+            const std::vector<Vec2> p = r.outer.discretize(2e-3);
+            for (std::size_t i = 0; i < p.size(); ++i) {
+                const Vec2& a = p[i];
+                const Vec2 along = p[(i + 1) % p.size()] - a;
+                if (std::abs(along.y()) <= 0.1 * along.norm()) {
+                    continue;
+                }
+                const int n = std::max(1, static_cast<int>(along.norm() / 0.5));
+                for (int j = 0; j < n; ++j) {
+                    const Vec2 at = a + along * ((j + 0.5) / n);
+                    if (side * at.x() > side * open + 1e-6) {
+                        wall.push_back(at);
+                    }
+                }
+            }
+        }
+        const double from = std::max(pockets[k].floor, blankBottom);
+        const double to = k + 1 < pockets.size() ? pockets[k + 1].floor : 0.0;
+        if (to - from < 1e-3) {
+            continue;
+        }
+        // The deepest contact is as good as the highest: from the tops down.
+        const double height = std::min(kUpright, 0.8 * (to - from));
+        const double step = height / (kLevels - 1);
+        std::vector<int> run(wall.size(), 0);
+        for (double z = to - 0.1 * std::min(1.0, to - from); z > from; z -= step) {
+            const Regions& section = sectionAt(z);
+            for (std::size_t i = 0; i < wall.size(); ++i) {
+                const bool touches =
+                    std::any_of(section.begin(), section.end(), [&](const auto& r) {
+                        return geom2d::closestPoint(r.outer, wall[i]).distance <= kTouch;
+                    });
+                run[i] = touches ? run[i] + 1 : 0;
+                if (run[i] >= kLevels) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+geom3d::Aabb3 boundsBelow(const cad::Model& model, double top) {
+    geom3d::Aabb3 box;
+    forTrianglesBelow(cad::tessellate(model, {0.002, 0.1}), top, false,
+                      [&](const std::vector<Vec3>& piece) {
+                          for (const Vec3& p : piece) {
+                              box.extend(p);
+                          }
+                      });
+    return box;
+}
+
+std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, double clearance,
+                                      double relief, LengthUnit unit, const CancelToken& cancel,
+                                      ProgressSink& progress) {
+    if (clearance < 0.0 || relief < 0.0) {
+        throw userError("the soft jaws' clearance and corner relief are 0 or more");
+    }
+    if (!(gap > 2.0 * clearance)) {
+        throw userError(fmt::format(
+            "the soft jaws' gap must be more than twice the clearance ({}): the jaws would touch "
+            "each other before they hold the part",
+            lengthText(2.0 * clearance, unit)));
+    }
+    const Shadow shadow(in.part, cancel);
+    const double bottom = shadow.bottom();
+    if (!(bottom < -1e-6)) {
+        throw userError("the grip depth must be more than 0 for soft jaws");
+    }
+    std::array<geom3d::Aabb3, 2> boxes;
+    for (std::size_t j = 0; j < 2; ++j) {
+        boxes[j] = in.blanks[j].info().bounds;
+        if (bottom <= boxes[j].min.z() + 1e-6) {
+            throw userError(fmt::format(
+                "the pocket goes through the bottom of '{}': the grip depth "
+                "is {}, and the jaw is {} deep",
+                in.names[j], lengthText(-bottom, unit), lengthText(-boxes[j].min.z(), unit)));
+        }
+    }
+    // A floor under each flat that looks down, the lowest under the part's lowest point.
+    std::vector<double> floors{bottom};
+    for (const cad::PlanarFace& f : cad::findPlanarFaces(in.part)) {
+        if (!f.facingUp && f.height < -1e-6 && f.height > bottom + 1e-6) {
+            floors.push_back(f.height);
+        }
+    }
+    std::sort(floors.begin(), floors.end());
+    floors.erase(
+        std::unique(floors.begin(), floors.end(), [](double a, double b) { return b - a < 1e-6; }),
+        floors.end());
+    // The part's outline up to each next floor.
+    std::vector<Regions> outlines;
+    for (std::size_t i = 0; i < floors.size(); ++i) {
+        progress.report(0.6 * static_cast<double>(i) / static_cast<double>(floors.size()),
+                        "Part outline");
+        const Regions r = shadow.below(i + 1 < floors.size() ? floors[i + 1] - kBeside : 0.0);
+        outlines.push_back(clearance > 0.0 ? geom2d::offset(r, clearance, kClip) : r);
+    }
+
+    std::array<cad::Model, 2> out;
+    for (std::size_t j = 0; j < 2; ++j) {
+        cancel.throwIfCancelled();
+        progress.report(0.6 + 0.2 * static_cast<double>(j), "Jaws");
+        const double side = j == 0 ? -1.0 : 1.0;
+        const double open = side * gap / 2.0;
+        const double past = open - side * kOver;
+        const Regions half{{Polyline::rectangle({std::min(past, side * kFar), -kFar},
+                                                {std::max(past, side * kFar), kFar}),
+                            {}}};
+        std::vector<Pocket> pockets;
+        for (std::size_t i = 0; i < floors.size(); ++i) {
+            Regions r = geom2d::intersect(sweptToGap(outlines[i], past, side), half, kClip);
+            if (relief > 0.0 && !r.empty()) {
+                r = relieved(r, relief / 2.0, open, side);
+            }
+            if (!pockets.empty()) {
+                r = filled(geom2d::unite(r, pockets.back().area, kClip)); // open above a lower one
+            }
+            // Slivers past the gap's edge are no pocket.
+            const geom2d::Aabb2 box = boundsOf(r);
+            const double depth = r.empty() ? 0.0 : side * (side > 0 ? box.max.x() : box.min.x());
+            if (depth <= gap / 2.0 + 1e-6 ||
+                (!pockets.empty() &&
+                 !reachesOutside(r, geom2d::offset(pockets.back().area, kSame, kClip)))) {
+                continue; // nothing new at this height
+            }
+            pockets.push_back({floors[i], std::move(r)});
+        }
+        const std::string noHold = fmt::format(
+            "'{}' has no upright side of the part to hold below the jaw tops", in.names[j]);
+        if (pockets.empty()) {
+            throw userError(noHold);
+        }
+        const geom2d::Aabb2 widest = boundsOf(pockets.back().area);
+        if (widest.min.y() <= boxes[j].min.y() + 1e-6 ||
+            widest.max.y() >= boxes[j].max.y() - 1e-6) {
+            throw userError(fmt::format(
+                "the part reaches past the end of '{}': its pocket is {} wide, and the jaw is {}",
+                in.names[j], lengthText(widest.max.y() - widest.min.y(), unit),
+                lengthText(boxes[j].max.y() - boxes[j].min.y(), unit)));
+        }
+        const double deep = side * (side > 0 ? widest.max.x() : widest.min.x()) - gap / 2.0;
+        const double thick = side * (side > 0 ? boxes[j].max.x() : boxes[j].min.x()) - gap / 2.0;
+        if (deep >= thick - 1e-6) {
+            throw userError(fmt::format("the pocket goes through the back of '{}': it is {} deep, "
+                                        "and the jaw is {} thick",
+                                        in.names[j], lengthText(deep, unit),
+                                        lengthText(thick, unit)));
+        }
+        const double above = std::max(boxes[j].max.z(), 0.0) + kOver;
+        out[j] = in.blanks[j];
+        for (Pocket& p : pockets) {
+            cancel.throwIfCancelled();
+            p.area = withArcs(p.area);
+            for (const Region& r : p.area) {
+                out[j] = cad::subtracted(out[j], cad::regionSolid(r, p.floor, above));
+            }
+        }
+        if (out[j].info().solids != in.blanks[j].info().solids) {
+            throw userError(fmt::format("the pocket cuts '{}' in pieces", in.names[j]));
+        }
+        // The jaw is in by the clearance when it holds the part.
+        Transform3 against = Transform3::Identity();
+        against.translation() = Vec3(side * clearance, 0.0, 0.0);
+        if (!holdsUpright(clearance > 0.0 ? cad::transformed(in.part, against) : in.part, pockets,
+                          side, open, boxes[j].min.z(), cancel)) {
+            throw userError(noHold);
+        }
+    }
+    progress.report(1.0, "Jaws");
+    return out;
+}
+
+} // namespace ocam::document

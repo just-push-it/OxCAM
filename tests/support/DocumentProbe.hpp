@@ -44,6 +44,11 @@ public:
                                                 const document::DovetailBlankSpec& spec) {
         return doc_.setDovetailBlank(modelId, spec);
     }
+    document::SoftJawsReport generateSoftJaws(const Uuid& setupId) {
+        CancelToken cancel;
+        NullProgress progress;
+        return doc_.generateSoftJaws(setupId, cancel, progress);
+    }
     Uuid importModel(const std::filesystem::path& path, CancelToken& cancel,
                      ProgressSink& progress) {
         return doc_.importModel(path, cancel, progress);

@@ -171,6 +171,16 @@ Model compound(const std::vector<Model>& models) {
     return modelFromShape(all);
 }
 
+std::vector<Model> solidsOf(const Model& model) {
+    ShapeIndexMap map;
+    TopExp::MapShapes(model.impl().shape, TopAbs_SOLID, map);
+    std::vector<Model> out;
+    for (int i = 1; i <= map.Extent(); ++i) {
+        out.push_back(modelFromShape(map(i)));
+    }
+    return out;
+}
+
 Model transformed(const Model& model, const Transform3& xf) {
     gp_Trsf trsf;
     const Mat3& r = xf.linear();
