@@ -612,3 +612,34 @@ TEST_CASE("opening leaves an origin where the file has it", "[document][wcs][tur
     CHECK(Document::open(file).project().findSetup(m.setup)->wcs.origin == stored);
     std::filesystem::remove(file);
 }
+
+TEST_CASE("a copy of a setup and the setups after it keep their origins to the last bit",
+          "[document][wcs][turned]") {
+    // Measured again, an origin can come out a rounding step away (on a Mac it does), and with it
+    // every key of the setup.
+    Made m = setupAlong("block_pocket.step", Mat3::Identity());
+    const Uuid later = ::ocam::test::edit(m.doc).addSetup(m.part);
+    ::ocam::test::edit(m.doc).modify("own stock", [&](Project& p) {
+        p.findSetup(later)->stock = sized(StockKind::Box, StockSize::Part);
+    });
+    Project p = m.doc.project();
+    for (Setup& s : p.setups) {
+        REQUIRE(s.originFrom);
+        s.wcs.origin += Vec3(1e-12, -1e-12, 1e-12);
+    }
+    ::ocam::test::edit(m.doc).putProject(p);
+    const Vec3 first = p.findSetup(m.setup)->wcs.origin;
+    const Vec3 second = p.findSetup(later)->wcs.origin;
+    CHECK(first != *resolveWcsOrigin(m.doc, *m.doc.project().findSetup(m.setup)));
+
+    (void)commands::run(m.doc, "setup.duplicate", Json{{"setup", m.setup.toString()}});
+    const std::vector<Setup>& setups = m.doc.project().setups;
+    REQUIRE(setups.size() == 3);
+    REQUIRE(setups[2].id == later);
+    CHECK(setups[0].wcs.origin == first);
+    CHECK(setups[1].wcs.origin == first);
+    CHECK(setups[2].wcs.origin == second);
+    const std::string copy = setups[1].id.toString();
+    (void)commands::run(m.doc, "setup.remove", Json{{"setup", copy}});
+    CHECK(m.doc.project().findSetup(later)->wcs.origin == second);
+}

@@ -623,12 +623,21 @@ void Document::keepWcsOrigins(Project& next) {
             continue;
         }
         // Where it was measured before: an edit that moves nothing it is measured from leaves it
-        // exactly where it is, also one that an earlier version measured on a larger box (#554).
+        // exactly where it is, also one that an earlier version measured on a larger box (#554),
+        // also when a setup added or taken away before it changes its place in the list. A copy of
+        // a setup has the origin of the one it was made from.
+        const Setup* from = project_.findSetup(s.id);
+        const auto measuredAlike = [&](const Setup& other) {
+            return other.originFrom == s.originFrom && other.wcs == s.wcs;
+        };
+        if (!from) {
+            const auto it = std::ranges::find_if(project_.setups, measuredAlike);
+            from = it == project_.setups.end() ? nullptr : &*it;
+        }
         std::optional<Vec3> before;
-        if (sameSetup && !stockAgain[i] && project_.setups[i].originFrom == s.originFrom &&
-            project_.setups[i].wcs == s.wcs) {
+        if (from && !stockAgain[i] && measuredAlike(*from)) {
             try {
-                before = resolveWcsOrigin(*this, project_.setups[i]);
+                before = resolveWcsOrigin(*this, *from);
             } catch (const Error&) {
                 // measured now
             }
