@@ -43,13 +43,15 @@ earlier operations left (`left`) and which one the operation starts from (`stock
 - In front of the part, a height off a reference is the same distance off that reference's
   front along Z.
 
-**Rapids stay out of the stock.** A clearance or feed that is not the operation's own default is
-compared with the stock that is really there (`left`). One inside it is moved 1 mm out of it, with a
-warning naming both diameters. The operation's own default is off the stock by construction and is
-not compared, except between diameter limits, and for a finishing feed less than 1 mm off the part.
+**A height inside the stock is used as set** (ADR-0013). A clearance or feed that is not the operation's
+own default, or a finishing feed less than 1 mm off the part, is compared with the stock that is really
+there (`left`). One inside it is said in a warning, with both diameters, and the rapids go there. Only
+the moves from one plunge of a groove to the next stay above the stock, as far as the clearance lets
+them. In a bore between diameter limits, the operation's own default clearance is narrowed where the
+way in is narrower; one the user set is not.
 
-**No row is ignored.** An offset of 0 is used as set, and one inside the stock or the part is moved out
-with a warning. A stretch between diameter limits, and a finish without a Z front, start feeding where
+**No row is ignored.** An offset of 0 is used as set, and so is one inside the stock or the part, with a
+warning. A stretch between diameter limits, and a finish without a Z front, start feeding where
 the Feed says, its reference and Value included. Along Z a Value counts as its distance off the stock, on the radius. Pecks are
 counted from the stock when the Feed leaves less air than its offset.
 Compensation in control refuses a Feed on the part: it has no move to come on over.
@@ -90,16 +92,16 @@ None.
 
 - `[sim][lathe][turning][heights]`: grooves from the whole and the remaining stock, outside and in
   a bore; roughing and finishing between diameters, outside and inside, cut to the limit and not
-  past it; facing between two Z; a clearance off the part with the bar still standing. Each
-  toolpath is cut into the stock that is there and no rapid goes through it.
+  past it; facing between two Z. Each toolpath is cut into the stock that is there and no rapid goes
+  through it. A clearance off the part with the bar still standing is used as set, and warned of.
 - The same tag: roughing across Z on a faced, stepped part, with no rapid through the shoulder.
 - The same tag: every Clearance and Feed reference of every turning operation at several offsets, and
-  every limit at places in the metal. No two cut alike unless a warning says the height was moved, and
-  no rapid goes through the stock.
+  every limit at places in the metal. No two cut alike unless a warning says that feeding starts at the
+  clearance, and no rapid goes through the stock unless a warning says the height is inside it.
 - `[document][lathe][heights]`: an operation saved with a Clearance, a Z range and formulas opens
   with the same moves, and its formulas keep their values through the next edit.
 - Before and after, all operations of the lathe fixture projects as the version before saved them:
-  every toolpath but grooving's is the same, move for move.
+  every toolpath is the same, move for move, but grooving's and those of roughing across Z.
 - GUI `gui.turning_heights`, `gui.turning_heights_face`: the rows are on the Heights tab, Stock on
   Settings, and the earlier parameters are gone.
 

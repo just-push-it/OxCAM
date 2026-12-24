@@ -164,14 +164,12 @@ TEST_CASE("grooving starts from the whole or the remaining stock (#449)",
         p.common.feed = 14.0;
         CHECK(plungeStart(turnGroove(geometry(part, bar, left, false), p, b.context())) ==
               Approx(14.0));
-        // Inside the stock that stands there: out of it, said.
+        // Inside the stock that stands there: used as set, said.
         p.common.feed = 11.0;
         tp = turnGroove(geometry(part, bar, left, false), p, b.context());
-        CHECK(plungeStart(tp) > 12.3);
-        REQUIRE_FALSE(tp.warnings.empty());
+        CHECK(plungeStart(tp) == Approx(11.0));
+        REQUIRE(tp.warnings.size() == 1);
         CHECK_THAT(tp.warnings[0], ContainsSubstring("the Feed at Ø22.000 is inside the stock"));
-        LatheStock again(left);
-        CHECK(cut(again, b.tool, tp).empty());
         // Further out than the clearance: feeding starts there.
         p.common.feed = 30.0;
         tp = turnGroove(geometry(part, bar, left, false), p, b.context());
@@ -360,8 +358,7 @@ TEST_CASE("facing's heights read along Z (#449)", "[sim][lathe][turning][heights
                       ContainsSubstring("in front of the Z front"));
 }
 
-TEST_CASE("clearances of the user's never rapid through stock (#449)",
-          "[sim][lathe][turning][heights]") {
+TEST_CASE("a clearance inside the stock is used as set (#449)", "[sim][lathe][turning][heights]") {
     // Turned to Ø20.6 up to Z-29.7, the Ø40 bar behind it.
     TurnGeometry g{steppedShaft(), kBar};
     g.whole = kBar;
@@ -369,9 +366,11 @@ TEST_CASE("clearances of the user's never rapid through stock (#449)",
     TurnCommon c;
     c.clearanceFrom = TurnFrom::Part;
     c.clearance = 0.5;
-    const auto check = [&](Bench& b, const toolpath::Toolpath& tp) {
-        LatheStock stock(g.left);
-        CHECK(cut(stock, b.tool, tp).empty());
+    const auto check = [&](const toolpath::Toolpath& tp) {
+        // Ø31, where the Ø40 bar stands.
+        CHECK(std::any_of(tp.moves.begin(), tp.moves.end(), [](const toolpath::Move& m) {
+            return m.kind == toolpath::MoveKind::Rapid && std::abs(m.end.x() - 15.5) < 1e-9;
+        }));
         CHECK(std::any_of(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
             return w.find("the Clearance at") != std::string::npos;
         }));
@@ -380,15 +379,39 @@ TEST_CASE("clearances of the user's never rapid through stock (#449)",
     TurnRoughParams rough;
     rough.common = c;
     rough.depthOfCut = 2.0;
-    check(turning, turnRough(g, rough, turning.context()));
+    check(turnRough(g, rough, turning.context()));
     TurnFinishParams finish;
     finish.common = c;
-    check(turning, turnFinish(g, finish, turning.context()));
+    check(turnFinish(g, finish, turning.context()));
     Bench parting{insert(tooling::ToolType::PartingInsert)};
     TurnPartOffParams off;
     off.common = c;
     off.common.feedFrom = TurnFrom::Part;
-    check(parting, turnPartOff(g, off, parting.context()));
+    check(turnPartOff(g, off, parting.context()));
+    // An inside thread's, 1 mm into the wall of its Ø20 bore.
+    Bench threading{insert(tooling::ToolType::ThreadingInsert)};
+    TurnGeometry tube{rect(-60, 0, 10, 30), rect(-60, 0, 10, 30)};
+    tube.whole = tube.left = tube.stock;
+    TurnThreadParams thread;
+    thread.side = TurningSide::Inside;
+    thread.pitch = 1.5;
+    thread.length = 15.0;
+    thread.common.clearance = -1.0;
+    const auto tp = turnThread(tube, thread, threading.context());
+    CHECK(tp.moves.front().end.x() == Approx(11.0));
+    CHECK_THAT(tp.warnings.at(0), ContainsSubstring("the Clearance at Ø22.000 is inside"));
+}
+
+TEST_CASE("a finish starts feeding as close as its Clearance is set (#449)",
+          "[sim][lathe][turning][heights]") {
+    // 2 mm of the bar still in front of the part.
+    TurnGeometry g{steppedShaft(), rect(-80, 2, 0, 20)};
+    g.whole = g.left = g.stock;
+    Bench b{insert(tooling::ToolType::TurningInsert)};
+    TurnFinishParams p;
+    p.common.clearance = 0.5;
+    p.common.feed = 0.5;
+    CHECK(feedStart(turnFinish(g, p, b.context())).z() == Approx(0.5));
 }
 
 TEST_CASE("a blind bore's bottom is no stock in the way of the clearance (#449)",
@@ -399,9 +422,9 @@ TEST_CASE("a blind bore's bottom is no stock in the way of the clearance (#449)"
     g.stock = geom2d::subtract(rect(-60, 1, 0, 30), rect(-29.5, 2, -1, 8));
     g.whole = g.stock;
     g.left = g.stock;
-    const auto movedOut = [](const toolpath::Toolpath& tp) {
+    const auto inside = [](const toolpath::Toolpath& tp) {
         return std::any_of(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
-            return w.find("moved out") != std::string::npos;
+            return w.find("is inside the stock") != std::string::npos;
         });
     };
     TurnRoughParams rough;
@@ -410,18 +433,18 @@ TEST_CASE("a blind bore's bottom is no stock in the way of the clearance (#449)"
     const auto usual = turnRough(g, rough, b.context());
     rough.common.clearanceFrom = TurnFrom::Remaining;
     const auto left = turnRough(g, rough, b.context());
-    CHECK_FALSE(movedOut(left));
+    CHECK_FALSE(inside(left));
     CHECK(same(usual, left));
     // 5 mm a side off the Ø24 bore of the part, clear of the Ø16 it starts from.
     rough.common.clearanceFrom = TurnFrom::Part;
     rough.common.clearance = 5.0;
     const auto part = turnRough(g, rough, b.context());
-    CHECK_FALSE(movedOut(part));
+    CHECK_FALSE(inside(part));
     CHECK(part.moves.front().end.x() == Approx(7.0));
     TurnFinishParams finish;
     finish.side = TurningSide::Inside;
     finish.common.clearanceFrom = TurnFrom::Remaining;
-    CHECK_FALSE(movedOut(turnFinish(g, finish, b.context())));
+    CHECK_FALSE(inside(turnFinish(g, finish, b.context())));
 }
 
 TEST_CASE("the turning parameters' heights (#449)", "[sim][lathe][turning][heights]") {
@@ -730,10 +753,10 @@ TEST_CASE("no row of the Heights tab is ignored (#449)", "[sim][lathe][turning][
         {"turn_partoff", Json::object(), shaft, ToolType::PartingInsert, {}, 15.6},
         {"turn_soft_jaws", Json::object(), jaws, ToolType::TurningInsert, {}},
     };
-    // Said of the row: a height moved out of the stock or on to the Clearance.
-    const auto told = [](const Outcome& o, const std::string& name) {
+    // Said of the row: that it is in the stock, or that feeding starts at the Clearance.
+    const auto told = [](const Outcome& o, const std::string& name, const char* what) {
         return std::any_of(o.tp.warnings.begin(), o.tp.warnings.end(), [&](const std::string& w) {
-            return w.find("the " + name) != std::string::npos;
+            return w.find("the " + name) != std::string::npos && w.find(what) != std::string::npos;
         });
     };
     int checked = 0;
@@ -774,7 +797,8 @@ TEST_CASE("no row of the Heights tab is ignored (#449)", "[sim][lathe][turning][
                     }
                     ++cuts;
                     const std::string name = row == "feed" ? "Feed" : "Clearance";
-                    if (height && info.find("peck")) {
+                    const bool inStock = height && told(now, name, "is inside the stock");
+                    if (height && !inStock && info.find("peck")) {
                         values["peck"] = 0.7;
                         if (info.find("slow_distance")) {
                             values["slow_distance"] = 0.0;
@@ -788,7 +812,7 @@ TEST_CASE("no row of the Heights tab is ignored (#449)", "[sim][lathe][turning][
                     const bool asSet = bench.type == std::string("turn_thread") &&
                                        bench.base.contains("side") && from != "value" &&
                                        offset >= 0.0;
-                    if (height && !asSet) {
+                    if (height && !asSet && !inStock) {
                         const tooling::Tool tool = insert(bench.tool);
                         LatheStock stock(bench.g.left.empty() ? bench.g.whole : bench.g.left);
                         for (const Collision& c : cut(stock, tool, now.tp)) {
@@ -799,7 +823,8 @@ TEST_CASE("no row of the Heights tab is ignored (#449)", "[sim][lathe][turning][
                     for (const auto& [other, was] : seen) {
                         ++checked;
                         if (same(was.tp, now.tp) &&
-                            !(height && (told(now, name) || told(was, name)))) {
+                            !(height && (told(now, name, "outside the Clearance") ||
+                                         told(was, name, "outside the Clearance")))) {
                             FAIL_CHECK(named << ": " << row << " " << from << " " << offset
                                              << " cuts as " << other);
                         }
