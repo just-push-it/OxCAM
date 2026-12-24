@@ -224,6 +224,17 @@ int checkWorkholdingTree(const std::filesystem::path& folder, const QString& scr
     check(rows(all) && selected("Chuck 200 > Hard jaws", "Hard jaws"),
           "Save keeps the set selected where it was");
 
+    click("Chuck 160");
+    probe.rename(QStringLiteral("Chuck 165"));
+    check(answering(QMessageBox::Save, [&] { click("Chuck 200 > Hard jaws"); }) &&
+              selected("Chuck 200 > Hard jaws", "Hard jaws"),
+          "Save goes on to the set under the chuck it was clicked at");
+    click("Chuck 165");
+    probe.rename(QStringLiteral("Chuck 160"));
+    press("Save to library");
+    settle();
+    click("Chuck 200 > Hard jaws");
+
     // The interface name moves the set, and a chuck's moves the sets under it.
     type("Nothing takes it");
     press("Save to library");

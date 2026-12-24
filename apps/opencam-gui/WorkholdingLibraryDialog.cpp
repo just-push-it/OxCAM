@@ -1254,9 +1254,11 @@ bool WorkholdingLibraryDialog::selectItem(int row) {
     }
     if (dirty_) {
         const std::filesystem::path file = items_[static_cast<std::size_t>(row)].file;
+        const std::optional<Uuid> under = under_;
         if (!confirmDiscard()) {
             return false;
         }
+        under_ = under; // saving showed the one saved
         // Saving read the library again: the one asked for may have another index now.
         const auto it = std::find_if(items_.begin(), items_.end(),
                                      [&](const Item& item) { return item.file == file; });

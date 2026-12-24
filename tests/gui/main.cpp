@@ -7400,6 +7400,8 @@ bool startHubShows(const QWidget& hub, const QString& newer) {
 } // namespace
 
 int main(int argc, char** argv) {
+    // Qt's own file dialogs, which the checks can answer on every system.
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     ocam::gui::prepareApplication();
 
