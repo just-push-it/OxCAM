@@ -668,7 +668,7 @@ void WorkholdingLibraryDialog::buildUi() {
     machineForm->addRow(upLabel, upRow);
     machineForm->addRow(upWarningRow_);
     roleRow(machineForm, kMountRole, mount_);
-    roles_.back().label->setText(tr("Stands on"));
+    roles_.back().label->setText(tr("Mounting face"));
     topRow->addWidget(machineBox_, 2, Qt::AlignTop);
     editorLayout->addLayout(sections);
 

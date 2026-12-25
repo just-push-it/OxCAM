@@ -344,14 +344,14 @@ The editor's fields:
 | **Name**, **Description** | What the lists show. |
 | **Kind** | **Standard vise**, **Self-centring vise**, **Dovetail fixture**, **Plate or custom seat**, **Chuck**, **Collet chuck** or **Something else, set up by hand**. It decides which settings the editor shows and changes nothing a setup computes. |
 | **Set up with the wizard...** | Sets up the jaws, their motion and where the stock sits from a few questions (below). |
-| **What holds the stock** | The faces of the kind, each with a list of datums and a **Pick** button to click it on the model. A vise has its two jaw faces, **Jaw tops** and the **Bed** parallels stand on; a dovetail **Flank A**, **Flank B**, **Seat** and **Centre**; a plate **Seat face**, **Stock's X along** and **Stock point**; a chuck **Axis**, **Gripping face** and **Jaw front**; a collet **Bore axis**, **Bore face** and **Front**. |
+| **What holds the stock** | The faces of the kind, each with a list of datums and a **Pick** button to click it on the model. A vise has its two jaw faces, **Jaw tops** and the **Bed** parallels sit on; a dovetail **Flank A**, **Flank B**, **Seat** and **Centre**; a plate **Seat face**, **Stock's X along** and **Stock point**; a chuck **Axis**, **Gripping face** and **Jaw front**; a collet **Bore axis**, **Bore face** and **Front**. |
 | **Opening range** (**Diameters gripped** for a chuck or collet) | The smallest and largest opening the jaws take. |
 | **Grip depth** | How far the stock reaches below the jaw tops. A setup can change it. Hidden for a vise with parallels: each setup's choice gives it. |
 | **Parallel increment** | A vise: the step between your parallels' heights, such as `0.125in`. 0, the default, is a vise without parallels. Otherwise the vise needs its **Bed**, a thickness and a length before you can save it, and nothing that opens the vise may move the bed or the jaw tops up or down. |
 | **Parallel thicknesses** | The thicknesses you have, separated by commas: `0.125in, 0.25in`. A number without a unit is in the default unit. |
 | **Parallel length** | How long the parallels are, along the jaws. |
 | **Model axis up** | The axis of the STEP model that points up, out of the fixture towards the spindle. It is the model's axis: a vise drawn Y-up in its CAD system is **Model +Y**. **Pick** takes it from a face whose outward normal points up (the jaw tops), or from a straight edge or round face along up. **Flip** reverses it. |
-| **Stands on** | The datum the workholding sits on the machine by: its base's bottom, a zero-point pin. A setup can snap it onto the machine. |
+| **Mounting face** | The datum the workholding sits on the machine by: its base's bottom, a zero-point pin. A setup can snap it onto the machine. |
 
 When you pick an up direction that is off the model's axes, the editor asks whether to keep the
 exact direction or take the nearest axis. If up does not agree with the jaw tops, a warning says
@@ -385,7 +385,7 @@ For a standard vise:
    the two faces are not opposite each other.
 5. **Click the top of the jaws:** a face at the height of the jaw tops. The stock's bottom sits
    the grip depth below it, and up is this face's normal.
-6. **Click what it stands on:** the face it sits on the table with. **Skip** uses the bottom
+6. **Click the mounting face:** the face it sits on the table with. **Skip** uses the bottom
    centre of all the parts.
 7. **Name it and try it:** set **Opening range** (how far the jaws open, 0 to 150 mm by default)
    and **Grip depth** (5 mm by default), then move the **Opening** slider or tick **Close on a
@@ -422,7 +422,7 @@ centre, the tenon width defaults to twice the fixed flank's distance from the ce
 shoulder, which puts the stock's middle on the centre. A typed width overrides it.
 
 When the stock's middle is off the centre, the wizard's result and the setup page give the
-offset in mm.
+offset.
 
 ### Setting up a workholding by hand
 

@@ -482,7 +482,7 @@ void WorkholdingWizard::buildSteps() {
                       tr("The kind decides how the jaws move. The next questions ask you to click "
                          "the parts and faces in the view."),
                       false});
-    QString mount = tr("Click what it stands on");
+    QString mount = tr("Click the mounting face");
     QString mountHelp = tr("The face it sits on the machine table with: a setup can snap this "
                            "onto the machine. Skip to use the bottom centre of all the parts.");
     switch (answers_.type) {
