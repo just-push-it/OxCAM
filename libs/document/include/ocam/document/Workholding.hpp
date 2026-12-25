@@ -228,6 +228,16 @@ openingRange(const WorkholdingTemplate& workholding, const StockHolding& holding
 void setOpeningRange(WorkholdingTemplate& workholding, const StockHolding& holding, double smallest,
                      double largest);
 
+/// A vise saved before 0.6 whose jaw faces are not opposite each other: the wizard sent its moving
+/// jaw along the line between the faces' middles. A direction that is still exactly that line
+/// becomes square to the fixed jaw's face, and its travel range keeps the openings it had. Any
+/// other direction was typed and stays.
+void straightenJawTravel(WorkholdingTemplate& workholding);
+
+/// Whether a jaw holding's faces are not opposite each other at some opening: versions before 0.6
+/// then held the stock turned from the jaws. The cache keys say so (keyText).
+bool jawsHeldOffSquare(const WorkholdingTemplate& workholding);
+
 /// What boring soft jaws to fit took off a jaw, in the jaw part's own coordinates (DL-0069):
 /// about the line through `axisPoint` along `axisDirection` (the chuck's axis while it was
 /// bored), from `from` along it onwards, everything nearer the line than `radius` (a bore, for an

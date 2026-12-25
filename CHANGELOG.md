@@ -144,6 +144,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   parallels in it. Scripts set `parallel_height` and `parallel_thickness` with `setup.workholding`,
   and the setup sheet shows both next to the grip depth. Projects and workholdings saved by this
   version do not open in earlier ones
+- **A vise's moving jaw closes straight** (#569). It travels square to the fixed jaw's face, and the
+  stock sits flat against both jaws. Where the two picked faces were not opposite each other, the jaw
+  slid sideways as it closed and the stock was held at an angle to it. A vise saved like that opens
+  with a straight jaw and the same range of openings, and the operations of its setups need
+  regenerating, because the vise now stands elsewhere around the stock. A direction you typed in the
+  Workholding Library stays. Vises with opposite jaw faces are as they were
 - **The Workholding Library lists jaw sets under the chuck they fit** (#556), not among the vises and
   chucks. A set that fits two chucks is under both, and sets that fit none are at the end
 
