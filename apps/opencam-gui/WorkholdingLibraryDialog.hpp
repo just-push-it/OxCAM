@@ -18,6 +18,7 @@
 #pragma once
 
 #include "Units.hpp"
+#include "WorkholdingLengths.hpp"
 
 #include <ocam/cad/Model.hpp>
 #include <ocam/document/Workholding.hpp>
@@ -88,7 +89,7 @@ private:
     };
     /// Lengths are shown in the default unit (Preferences) and kept in mm.
     const LengthUnit unit_ = preferredUnit();
-    std::map<QString, double> exactLengths_; ///< What lengthText() wrote -> mm.
+    std::vector<LengthEntry> thicknesses_; ///< The parallels', as parallelThicknesses_ has them.
     enum class Pick { None, Datum, PointOnFace, Up, Role, Pins };
     /// A datum the kind's page asks for: a column of the first holding (or the mount).
     struct RoleRow {
@@ -153,22 +154,12 @@ private:
 
     // Holdings.
     void addHoldingRow(const document::StockHolding& holding);
-    /// Lengths in text (slot positions, parallels' thicknesses) [mm]: as shown in unit_, and as
-    /// read. One that was shown is read back exactly.
-    QString lengthText(double mm);
-    std::optional<double> lengthOf(const QString& text) const;
-    /// A slot position, "along" or "along:across" [mm]; nullopt when it is not one.
-    QString slotText(double along, double across);
-    std::optional<std::pair<double, double>> slotPosition(const QString& entry) const;
-    /// A parallel's thickness [mm] as typed; nullopt when it is not one.
-    std::optional<double> parallelThickness(const QString& entry) const;
     std::vector<document::StockHolding> editedHoldings() const;
     /// Whether the kind shown keeps the parallels' sizes: a vise, one set up by hand, or no kind
     /// chosen. They stay in the fields while the kind is another.
     bool takesParallelSizes() const;
-    /// What is typed in the holdings table and cannot be read, as issues: slot positions that
-    /// are not numbers (they are not in the edited holdings) and sizes that are not (they would
-    /// be 0 there).
+    /// The slot positions and parallels' thicknesses typed that cannot be read, as issues: they are
+    /// not in the edited package.
     QStringList unreadSlotPositions() const;
 
     // The simple part: the wizard, the opening range, the slider and the trial stock.
@@ -198,7 +189,7 @@ private:
     /// A locating pin clicked: its slot added to the first holding; the note to show.
     QString pickedPin(const document::WorkholdingPart& part, cad::SubShapeType type, int index);
     /// The pins table from the first holding's slot positions as typed.
-    void showPins(const QString& positions);
+    void showPins();
     /// The pins table edited: the first holding's slot positions follow.
     void pinsEdited();
     void openingRangeEdited();

@@ -98,36 +98,6 @@ LengthField* lengthNumber(LengthUnit unit, double min, double max, int mmDecimal
     return s;
 }
 
-/// A length as a table shows it, in `unit` without it, with `extra` more digits than usual.
-QString tableLength(double mm, LengthUnit unit, int extra = 0) {
-    if (unit == LengthUnit::Millimeter) {
-        return QString::number(mm, 'g', 10 + extra);
-    }
-    const double inches = mm / mmPer(unit);
-    if (inches != 0.0 && std::abs(inches) < 5e-7) {
-        return QString::number(inches, 'g', 6 + extra); // not 0
-    }
-    QString text = QString::number(inches, 'f', 6 + extra);
-    while (text.endsWith(QLatin1Char('0'))) {
-        text.chop(1);
-    }
-    if (text.endsWith(QLatin1Char('.'))) {
-        text.chop(1);
-    }
-    return text;
-}
-
-/// A length [mm] as typed, a number in `unit` or with its own; nullopt when it is not one.
-std::optional<double> typedLength(const QString& text, LengthUnit unit) {
-    const QString typed = text.trimmed();
-    const TypedValue v = readTypedValue(ss(typed), Quantity::Length, "mm", 9);
-    if (v.state != TypedState::Acceptable) {
-        return std::nullopt;
-    }
-    const bool bare = numberLength(ss(typed)) == ss(typed).size();
-    return bare ? v.value * mmPer(unit) : v.value;
-}
-
 // A number's cell keeps the number itself with the text that shows it: it is read back exactly
 // unless the text was changed.
 constexpr int kExact = Qt::UserRole;
@@ -156,18 +126,11 @@ QTableWidgetItem* lengthItem(double mm, LengthUnit unit) {
     return item;
 }
 
-/// The entries of a holding's slot positions: none for an empty cell, else what is between the
-/// commas (an empty one is an entry, and no position).
-QStringList slotPositionEntries(const QString& text) {
-    const QString typed = text.trimmed();
-    return typed.isEmpty() ? QStringList() : typed.split(QLatin1Char(','));
-}
-
 double cellNumber(const QTableWidget* t, int row, int col) {
     const QTableWidgetItem* item = t->item(row, col);
     return item ? exactOf(item).value_or(item->text().toDouble()) : 0.0;
 }
-/// A length's cell [mm]: 0 when it is empty or not a length.
+/// A length's cell [mm]: 0 when it is empty (settleLength() leaves nothing unread in it).
 double cellLength(const QTableWidget* t, int row, int col, LengthUnit unit) {
     const QTableWidgetItem* item = t->item(row, col);
     if (!item) {
@@ -176,14 +139,19 @@ double cellLength(const QTableWidget* t, int row, int col, LengthUnit unit) {
     const auto exact = exactOf(item);
     return exact ? *exact : typedLength(item->text(), unit).value_or(0.0);
 }
-/// Shows what was typed in a length's cell in `unit`, when it is a length.
+/// Shows what was typed in a length's cell in `unit`. What is not a length is refused: the cell
+/// goes back to the length it had. An empty one is 0.
 void settleLength(QTableWidgetItem* item, LengthUnit unit) {
     if (exactOf(item)) {
         return;
     }
-    if (const auto mm = typedLength(item->text(), unit)) {
-        const QSignalBlocker block(item->tableWidget());
+    const QSignalBlocker block(item->tableWidget());
+    if (item->text().trimmed().isEmpty()) {
+        showExact(item, 0.0, QString());
+    } else if (const auto mm = typedLength(item->text(), unit)) {
         showExact(item, *mm, tableLength(*mm, unit));
+    } else {
+        showExact(item, item->data(kExact).toDouble(), item->data(kExactText).toString());
     }
 }
 
@@ -241,6 +209,19 @@ enum HoldingColumn {
 /// The holding columns that are one length.
 constexpr int kHoldingLengths[] = {kGrip,      kDepth,       kTenon,      kFloorClearance,
                                    kSlotWidth, kMinDiameter, kMaxDiameter};
+
+/// A holding's slot positions, kept with the cell that shows them.
+QTableWidgetItem* slotsItem(const std::vector<LengthEntry>& entries) {
+    auto* item = new QTableWidgetItem(entriesText(entries));
+    item->setData(kExact, QVariant::fromValue(entries));
+    return item;
+}
+std::vector<LengthEntry> slotsOf(const QTableWidget* t, int row, LengthUnit unit) {
+    const QTableWidgetItem* item = t->item(row, kSlotAt);
+    return item ? readEntries(item->data(kExact).value<std::vector<LengthEntry>>(), item->text(),
+                              unit)
+                : std::vector<LengthEntry>();
+}
 
 /// The mount's row among the kind's datum rows (the others are holding columns).
 constexpr int kMountRole = -1;
@@ -568,8 +549,10 @@ void WorkholdingLibraryDialog::buildUi() {
         static_cast<UnitSpinBox*>(spin)->setTrailingZeros(false);
         connect(spin, &QDoubleSpinBox::valueChanged, this, &WorkholdingLibraryDialog::markDirty);
     }
-    connect(parallelThicknesses_, &QLineEdit::textEdited, this,
-            &WorkholdingLibraryDialog::markDirty);
+    connect(parallelThicknesses_, &QLineEdit::textEdited, this, [this](const QString& text) {
+        thicknesses_ = readEntries(thicknesses_, text, unit_);
+        markDirty();
+    });
     tenonWidth_ = holdingValue(kTenon,
                                tr("The tenon's width at the stock's shoulder. 0: between the "
                                   "flanks as they are modelled"),
@@ -1134,14 +1117,10 @@ void WorkholdingLibraryDialog::buildUi() {
             std::end(kHoldingLengths)) {
             settleLength(item, unit_);
         } else if (c == kSlotAt) {
-            QStringList entries = slotPositionEntries(item->text());
-            for (QString& entry : entries) {
-                if (const auto at = slotPosition(entry)) {
-                    entry = slotText(at->first, at->second);
-                }
-            }
+            const std::vector<LengthEntry> entries = slotsOf(holdings_, item->row(), unit_);
             const QSignalBlocker block(holdings_);
-            item->setText(entries.join(QStringLiteral(", ")));
+            item->setData(kExact, QVariant::fromValue(entries));
+            item->setText(entriesText(entries));
         }
         markDirty();
     });
@@ -1444,14 +1423,13 @@ void WorkholdingLibraryDialog::loadEditor(const Item& item) {
     }
     viewShown_.assign(partData_.size(), -1);
     datums_ = w.datums;
-    exactLengths_.clear();
     setMm(parallelIncrement_, w.parallels.increment);
     setMm(parallelLength_, w.parallels.length);
-    QStringList thicknesses;
+    thicknesses_.clear();
     for (const double t : w.parallels.thicknesses) {
-        thicknesses << lengthText(t) + lengthSuffix(unit_);
+        thicknesses_.push_back({tableLength(t, unit_) + lengthSuffix(unit_), std::pair{t, 0.0}});
     }
-    parallelThicknesses_->setText(thicknesses.join(QStringLiteral(", ")));
+    parallelThicknesses_->setText(entriesText(thicknesses_));
     {
         const QSignalBlocker block(holdings_);
         holdings_->setRowCount(0);
@@ -1493,9 +1471,10 @@ document::WorkholdingPackage WorkholdingLibraryDialog::editedPackage() const {
     if (takesParallelSizes()) {
         w.parallels.increment = mmOf(parallelIncrement_);
         w.parallels.length = mmOf(parallelLength_);
-        for (const QString& entry : slotPositionEntries(parallelThicknesses_->text())) {
-            if (const auto t = parallelThickness(entry)) {
-                w.parallels.thicknesses.push_back(*t);
+        for (const LengthEntry& entry :
+             readEntries(thicknesses_, parallelThicknesses_->text(), unit_)) {
+            if (isThickness(entry)) {
+                w.parallels.thicknesses.push_back(entry.mm->first);
             }
         }
     }
@@ -2002,9 +1981,7 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
     asRead_->setText(read);
     holdsForm_->setRowVisible(asRead_, !read.isEmpty());
     result_->setText(cut);
-    const QTableWidgetItem* slotsAt =
-        holdings_->rowCount() > 0 ? holdings_->item(0, kSlotAt) : nullptr;
-    showPins(slotsAt ? slotsAt->text() : QString());
+    showPins();
 
     // No kind yet (a file written before it was kept): ask. A jaw set is no fixture.
     QString note;
@@ -2027,37 +2004,33 @@ void WorkholdingLibraryDialog::setRoleDatum(int column, const QString& datum) {
     set(column);
 }
 
-void WorkholdingLibraryDialog::showPins(const QString& positions) {
+void WorkholdingLibraryDialog::showPins() {
     const QSignalBlocker block(pins_);
-    const QStringList entries = slotPositionEntries(positions);
+    const std::vector<LengthEntry> entries = slotsOf(holdings_, 0, unit_);
     pins_->setRowCount(static_cast<int>(entries.size()));
     for (int r = 0; r < static_cast<int>(entries.size()); ++r) {
-        const auto at = slotPosition(entries[r]);
-        // What is not a position is shown as typed, each part in its cell: the issues name it.
-        const QString typed = entries[r].trimmed();
-        const qsizetype colon = typed.indexOf(QLatin1Char(':'));
-        const QString cells[] = {at          ? lengthText(at->first)
-                                 : colon < 0 ? typed
-                                             : typed.left(colon).trimmed(),
-                                 at          ? lengthText(at->second)
-                                 : colon < 0 ? QString()
-                                             : typed.mid(colon + 1).trimmed(),
-                                 !at                 ? QString()
-                                 : at->second >= 0.0 ? tr("Flank B's side")
-                                                     : tr("Flank A's side")};
+        const LengthEntry& entry = entries[static_cast<std::size_t>(r)];
         for (int c = 0; c < 3; ++c) {
-            QTableWidgetItem* item = pins_->item(r, c);
-            if (!item) {
-                item = new QTableWidgetItem;
+            if (!pins_->item(r, c)) {
+                auto* item = new QTableWidgetItem;
                 if (c == 2) {
                     item->setFlags(Qt::ItemIsEnabled);
                 }
                 pins_->setItem(r, c, item);
             }
-            if (item->text() != cells[c]) {
-                item->setText(cells[c]);
-            }
         }
+        if (entry.mm) {
+            const auto [along, across] = *entry.mm;
+            showExact(pins_->item(r, 0), along, tableLength(along, unit_));
+            showExact(pins_->item(r, 1), across, tableLength(across, unit_));
+            pins_->item(r, 2)->setText(across >= 0.0 ? tr("Flank B's side") : tr("Flank A's side"));
+            continue;
+        }
+        // What is not a position is shown as typed, each part in its cell: the issues name it.
+        const qsizetype colon = entry.text.indexOf(QLatin1Char(':'));
+        pins_->item(r, 0)->setText(colon < 0 ? entry.text : entry.text.left(colon).trimmed());
+        pins_->item(r, 1)->setText(colon < 0 ? QString() : entry.text.mid(colon + 1).trimmed());
+        pins_->item(r, 2)->setText(QString());
     }
 }
 
@@ -2065,14 +2038,22 @@ void WorkholdingLibraryDialog::pinsEdited() {
     if (loading_ || holdings_->rowCount() == 0) {
         return;
     }
-    QStringList entries;
+    const auto lengthAt = [this](int r, int c) -> std::optional<double> {
+        const QTableWidgetItem* item = pins_->item(r, c);
+        if (!item) {
+            return std::nullopt;
+        }
+        const auto exact = exactOf(item);
+        return exact ? exact : typedLength(item->text(), unit_);
+    };
+    std::vector<LengthEntry> entries;
     for (int r = 0; r < pins_->rowCount(); ++r) {
         const QString along = pins_->item(r, 0) ? pins_->item(r, 0)->text().trimmed() : QString();
         const QString across = pins_->item(r, 1) ? pins_->item(r, 1)->text().trimmed() : QString();
-        const auto alongMm = lengthOf(along);
-        const auto acrossMm = lengthOf(across);
+        const auto alongMm = lengthAt(r, 0);
+        const auto acrossMm = lengthAt(r, 1);
         if (alongMm && (across.isEmpty() || acrossMm)) {
-            entries << slotText(*alongMm, acrossMm.value_or(0.0));
+            entries.push_back(slotEntry(*alongMm, acrossMm.value_or(0.0), unit_));
             continue;
         }
         // A cell is one number. What is not (nothing along, two numbers pasted into a cell) is
@@ -2086,8 +2067,8 @@ void WorkholdingLibraryDialog::pinsEdited() {
         };
         QString first = kept(along);
         QString second = kept(across);
-        const bool firstNumber = lengthOf(first).has_value();
-        const bool secondNumber = lengthOf(second).has_value();
+        const bool firstNumber = typedLength(first, unit_).has_value();
+        const bool secondNumber = typedLength(second, unit_).has_value();
         if (first.isEmpty()) {
             first = QStringLiteral("?");
         } else if (firstNumber && (second.isEmpty() || secondNumber)) {
@@ -2099,10 +2080,11 @@ void WorkholdingLibraryDialog::pinsEdited() {
                 first = QStringLiteral("? ") + first;
             }
         }
-        entries << (second.isEmpty() ? first : QStringLiteral("%1:%2").arg(first, second));
+        entries.push_back(
+            {second.isEmpty() ? first : QStringLiteral("%1:%2").arg(first, second), std::nullopt});
     }
     // The holding's cell is what is saved (and what says a position is not one).
-    holdings_->setItem(0, kSlotAt, new QTableWidgetItem(entries.join(QStringLiteral(", "))));
+    holdings_->setItem(0, kSlotAt, slotsItem(entries));
 }
 
 QString WorkholdingLibraryDialog::pickedForRole(const WorkholdingPart& part,
@@ -2264,13 +2246,11 @@ QString WorkholdingLibraryDialog::pickedPin(const WorkholdingPart& part, cad::Su
             const double r = std::round(v * 1e6) / 1e6;
             return r == 0.0 ? 0.0 : r;
         };
-        QString positions =
-            holdings_->item(0, kSlotAt) ? holdings_->item(0, kSlotAt)->text().trimmed() : QString();
-        positions += (positions.isEmpty() ? QString() : QStringLiteral(", ")) +
-                     slotText(rounded(along), rounded(across));
+        std::vector<LengthEntry> entries = slotsOf(holdings_, 0, unit_);
+        entries.push_back(slotEntry(rounded(along), rounded(across), unit_));
         {
             const QSignalBlocker block(holdings_);
-            holdings_->setItem(0, kSlotAt, new QTableWidgetItem(positions));
+            holdings_->setItem(0, kSlotAt, slotsItem(entries));
             holdings_->setItem(0, kSlotWidth, lengthItem(sized.slotWidth, unit_));
         }
         markDirty();
@@ -2980,12 +2960,12 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
     angles->setFlags(Qt::ItemIsEnabled);
     holdings_->setItem(r, kFlankAngles, angles);
     holdings_->setItem(r, kSlotWidth, lengthItem(h.slotWidth, unit_));
-    QStringList slotsAt;
+    std::vector<LengthEntry> slotsAt;
     for (std::size_t i = 0; i < h.slotOffsets.size(); ++i) {
         const double across = i < h.slotAcross.size() ? h.slotAcross[i] : 0.0;
-        slotsAt << slotText(h.slotOffsets[i], across);
+        slotsAt.push_back(slotEntry(h.slotOffsets[i], across, unit_));
     }
-    holdings_->setItem(r, kSlotAt, new QTableWidgetItem(slotsAt.join(QStringLiteral(", "))));
+    holdings_->setItem(r, kSlotAt, slotsItem(slotsAt));
     holdings_->setItem(r, kMinDiameter, lengthItem(h.minDiameter, unit_));
     holdings_->setItem(r, kMaxDiameter, lengthItem(h.maxDiameter, unit_));
     auto* anchor = new QComboBox;
@@ -3022,76 +3002,21 @@ bool WorkholdingLibraryDialog::takesParallelSizes() const {
            type == FixtureType::Custom;
 }
 
-QString WorkholdingLibraryDialog::lengthText(double mm) {
-    QString text = tableLength(mm, unit_);
-    for (int extra = 1; extra < 8; ++extra) {
-        const auto it = exactLengths_.find(text);
-        if (it == exactLengths_.end() || it->second == mm) {
-            break;
-        }
-        text = tableLength(mm, unit_, extra); // another length reads the same
-    }
-    exactLengths_[text] = mm;
-    return text;
-}
-
-std::optional<double> WorkholdingLibraryDialog::lengthOf(const QString& text) const {
-    QString typed = text.trimmed();
-    QString number = typed;
-    if (number.endsWith(lengthSuffix(unit_))) {
-        number.chop(lengthSuffix(unit_).size());
-    }
-    const auto it = exactLengths_.find(number);
-    return it != exactLengths_.end() ? std::optional(it->second) : typedLength(typed, unit_);
-}
-
-QString WorkholdingLibraryDialog::slotText(double along, double across) {
-    return across == 0.0 ? lengthText(along)
-                         : QStringLiteral("%1:%2").arg(lengthText(along), lengthText(across));
-}
-
-std::optional<std::pair<double, double>>
-WorkholdingLibraryDialog::slotPosition(const QString& entry) const {
-    const QStringList pair = entry.split(QLatin1Char(':'));
-    const auto along = lengthOf(pair.value(0));
-    const auto across = pair.size() < 2 ? std::optional(0.0) : lengthOf(pair.value(1));
-    if (!along || !across || pair.size() > 2) {
-        return std::nullopt;
-    }
-    return std::pair{*along, *across};
-}
-
-std::optional<double> WorkholdingLibraryDialog::parallelThickness(const QString& entry) const {
-    const auto mm = lengthOf(entry);
-    return mm && *mm > 0.0 ? mm : std::nullopt;
-}
-
 QStringList WorkholdingLibraryDialog::unreadSlotPositions() const {
     QStringList out;
-    for (const QString& entry : slotPositionEntries(parallelThicknesses_->text())) {
-        if (takesParallelSizes() && !parallelThickness(entry)) {
-            out << tr("'%1' is not a parallel's thickness").arg(entry.trimmed());
+    for (const LengthEntry& entry :
+         readEntries(thicknesses_, parallelThicknesses_->text(), unit_)) {
+        if (takesParallelSizes() && !isThickness(entry)) {
+            out << tr("'%1' is not a parallel's thickness").arg(entry.text);
         }
     }
     for (int r = 0; r < holdings_->rowCount(); ++r) {
-        const QTableWidgetItem* slotsAt = holdings_->item(r, kSlotAt);
         const QTableWidgetItem* name = holdings_->item(r, kHoldingName);
-        for (const QString& part : slotPositionEntries(slotsAt ? slotsAt->text() : QString())) {
-            if (!slotPosition(part)) {
+        for (const LengthEntry& entry : slotsOf(holdings_, r, unit_)) {
+            if (!entry.mm) {
                 out << tr("holding '%1': '%2' is not a slot position: a number, or two with a "
                           "colon between them")
-                           .arg(name ? name->text() : QString(), part.trimmed());
-            }
-        }
-        // A size that is not a number would be saved as 0: a tenon to the floor, no clearance.
-        for (const int c : kHoldingLengths) {
-            const QTableWidgetItem* cell = holdings_->item(r, c);
-            const QString text = cell ? cell->text().trimmed() : QString();
-            if (!text.isEmpty() && !exactOf(cell) && !typedLength(text, unit_)) {
-                const QTableWidgetItem* header = holdings_->horizontalHeaderItem(c);
-                out << tr("holding '%1': %2 '%3' is not a number")
-                           .arg(name ? name->text() : QString(),
-                                header ? header->text() : QString(), text);
+                           .arg(name ? name->text() : QString(), entry.text);
             }
         }
     }
@@ -3118,12 +3043,10 @@ std::vector<StockHolding> WorkholdingLibraryDialog::editedHoldings() const {
         h.tenonWidth = cellLength(holdings_, r, kTenon, unit_);
         h.floorClearance = cellLength(holdings_, r, kFloorClearance, unit_);
         h.slotWidth = cellLength(holdings_, r, kSlotWidth, unit_);
-        if (const QTableWidgetItem* slotsAt = holdings_->item(r, kSlotAt)) {
-            for (const QString& part : slotPositionEntries(slotsAt->text())) {
-                if (const auto at = slotPosition(part)) {
-                    h.slotOffsets.push_back(at->first);
-                    h.slotAcross.push_back(at->second);
-                }
+        for (const LengthEntry& entry : slotsOf(holdings_, r, unit_)) {
+            if (entry.mm) {
+                h.slotOffsets.push_back(entry.mm->first);
+                h.slotAcross.push_back(entry.mm->second);
             }
         }
         h.axis = comboText(holdings_, r, kAxis);

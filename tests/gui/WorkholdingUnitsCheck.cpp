@@ -4,6 +4,7 @@
 #include "WorkholdingUnitsCheck.hpp"
 
 #include "Units.hpp"
+#include "WorkholdingLengths.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingWizard.hpp"
 #include "probes/Probes.hpp"
@@ -212,6 +213,55 @@ int checkWorkholdingUnits(const std::filesystem::path& folder) {
                   shown().parallels.increment == vise.workholding.parallels.increment &&
                   shown().members == vise.workholding.members,
               "the sizes nobody typed are as they were" + in);
+        // Text a cell cannot read as a length: the length it had stays, and shows.
+        const double scale = inch ? 25.4 : 1.0;
+        const auto cell = [&](QTableWidget* table, int c, const char* text) {
+            table->item(0, c)->setText(QString::fromLatin1(text));
+            settle();
+            return table->item(0, c)->text();
+        };
+        const auto travel = [&] {
+            return shown().members.front().maxTravel;
+        };
+        const auto gripped = [&] {
+            return shown().holdings.front().gripDepth;
+        };
+        check(cell(members, most, "1e2") == "100" && std::abs(travel() - 100.0 * scale) < 1e-9 &&
+                  cell(holdings, grip, "1e1") == "10" && std::abs(gripped() - 10.0 * scale) < 1e-9,
+              "1e2 typed in a table" + in);
+        for (const char* text : {"rubbish", "1.2.3", "nan", "5 kg", "-"}) {
+            check(cell(members, most, text) == "100" && std::abs(travel() - 100.0 * scale) < 1e-9 &&
+                      cell(holdings, grip, text) == "10" &&
+                      std::abs(gripped() - 10.0 * scale) < 1e-9,
+                  std::string(text) + " typed in a table is refused" + in);
+        }
+        check(cell(members, most, "").isEmpty() && travel() == 0.0 &&
+                  cell(holdings, grip, "").isEmpty() && gripped() == 0.0,
+              "an empty cell is 0" + in);
+        // An exact size is its entry's, and only until that is edited.
+        const auto edit = [&](const QString& text) {
+            thicknesses->setText(text);
+            emit thicknesses->textEdited(text);
+            settle();
+            return shown().parallels.thicknesses;
+        };
+        const std::vector<double> had = vise.workholding.parallels.thicknesses;
+        const QString asOpened = thicknesses->text();
+        const QString second = asOpened.split(QStringLiteral(", ")).at(1);
+        const double typed = QString(second).chopped(3).toDouble() * scale;
+        check(typed != had[1] && edit(asOpened + QStringLiteral(", ") + second) ==
+                                     std::vector<double>{had[0], had[1], had[2], typed},
+              "a thickness typed like another is what was typed" + in);
+        edit(QStringLiteral("9 mm"));
+        check(edit(second) == std::vector<double>{typed},
+              "a thickness typed again is what was typed" + in);
+        setMm(length, 400.0 / 3.0);
+        const QString lengthShown = length->text();
+        type(length, QStringLiteral("9 mm"));
+        type(length, lengthShown);
+        check(shown().parallels.length != 400.0 / 3.0 &&
+                  std::abs(shown().parallels.length - 400.0 / 3.0) < 1e-4,
+              "a field's value typed again is what was typed" + in);
         probe.discard();
 
         check(probe.clickRow(QStringLiteral("Dovetail")), "the dovetail fixture is listed" + in);
