@@ -38,6 +38,15 @@ the computer. The program posts the profile, the simulation shows the nose's tru
 stock for a later operation uses the same (`latheStockBefore`). The checks at generation run against
 the programmed path, within a nose radius of the real one.
 
+**The two ends of the pass (#449).** `noseByControl` reads the program as the control does. G41/G42
+comes on along the lead-in and ends square to the next move, so the nose's centre starts on the Z the
+pass starts from. The path in the computer starts a nose radius in front of it. Where the user set that
+Z (Z front, or Z back when the tool runs away from the chuck), the simulation takes the start from the
+program. Closer to a shoulder than the nose radius, that start cuts into the shoulder, and the
+simulation shows it. A lathe's compensation stays on through the lead-out, up to the rapid. The lead-out
+goes straight off the part, an inside corner, so the nose stops a radius short of the Z the pass ends
+at, as in the computer: that end is right as it is.
+
 Rough and profile passes stay in the computer: nothing is gained from wear offsets on them.
 
 ## Correctness and tests

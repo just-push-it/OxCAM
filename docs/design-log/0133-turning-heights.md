@@ -74,6 +74,9 @@ one from before.
   cutting that stock anyway, would ignore the limit.
 - A Z back behind the part's end is cut to, up to the chuck. Past back end applies while Z back is
   not set.
+- The stock after a finish compensated in the control has the nose start at a limited Z front (Z back
+  away from the chuck) as the control starts it, which can show a cut into a shoulder closer than the
+  nose radius. The other end needs nothing (DL-0051).
 
 **Earlier files.** `clearance` c becomes a clearance and a feed offset of 2c (c along Z), with its
 formulas. A limited `z_range` becomes two values. Its passes used to stop at the part's end

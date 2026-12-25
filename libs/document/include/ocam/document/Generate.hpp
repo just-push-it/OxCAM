@@ -333,7 +333,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // toolpaths on floors at one height are the same (#510)
 // 85: turning's heights, limits and Stock are the operation's own; grooving starts from the whole
 // stock again unless its Stock is the remaining stock; roughing across Z no longer rapids through
-// the part's shoulders (#449)
+// the part's shoulders; the stock after a finish compensated in the control has its nose start at
+// a limited Z front as the control does (#449)
 inline constexpr int kToolpathRevision = 85;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
@@ -600,7 +601,8 @@ geom2d::Polyline latheCutter(const tooling::Tool& tool, const toolpath::Toolpath
 
 /// What a lathe operation's tool really does: its toolpath, or with nose compensation in the
 /// control (whose program is the profile) the same operation with it in the computer, which is the
-/// path the control makes of it.
+/// path the control makes of it, but for the start of a pass at a Z the user set
+/// (toolpath::noseByControl).
 toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const Operation& op,
                                 const toolpath::Toolpath& path, CancelToken& cancel,
                                 ProgressSink& progress);

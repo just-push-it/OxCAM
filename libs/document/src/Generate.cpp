@@ -5090,6 +5090,54 @@ toolpath::Toolpath toolpathInWcs(const toolpath::Toolpath& inFrame, const Operat
     return toolpath::transformed(inFrame, operationFrame(op));
 }
 
+namespace {
+
+/// `inComputer` with the start of its first pass, up to where the two run together, taken from
+/// `inControl`, the control's own path.
+toolpath::Toolpath startedAs(const toolpath::Toolpath& inControl, toolpath::Toolpath inComputer) {
+    constexpr double kTogether = 5e-3; // the offset's and the chords' tolerances
+    using toolpath::FeedClass;
+    // Where the first pass starts: the end of its last lead-in move.
+    const auto startOf = [](const toolpath::Toolpath& tp) {
+        const auto cut = std::find_if(tp.moves.begin(), tp.moves.end(), [](const auto& m) {
+            return m.kind == toolpath::MoveKind::Linear && m.feedClass == FeedClass::Cut;
+        });
+        return static_cast<std::size_t>(cut - tp.moves.begin());
+    };
+    const std::size_t a = startOf(inControl);
+    const std::size_t b = startOf(inComputer);
+    if (a == 0 || b == 0 || a == inControl.moves.size() || b == inComputer.moves.size()) {
+        return inComputer;
+    }
+    const auto isCut = [](const toolpath::Move& m) {
+        return m.feedClass == FeedClass::Cut;
+    };
+    for (std::size_t i = a - 1;
+         i < inControl.moves.size() && (i == a - 1 || isCut(inControl.moves[i])); ++i) {
+        const Vec3 at = inControl.moves[i].end;
+        for (std::size_t k = b; k < inComputer.moves.size() && isCut(inComputer.moves[k]); ++k) {
+            const Vec3 from = inComputer.moves[k - 1].end;
+            const Vec3 along = inComputer.moves[k].end - from;
+            const double length2 = along.squaredNorm();
+            const double t =
+                length2 > 0.0 ? std::clamp((at - from).dot(along) / length2, 0.0, 1.0) : 0.0;
+            if ((from + t * along - at).norm() > kTogether) {
+                continue;
+            }
+            std::vector<toolpath::Move> moves(inControl.moves.begin(),
+                                              inControl.moves.begin() +
+                                                  static_cast<std::ptrdiff_t>(i + 1));
+            moves.insert(moves.end(), inComputer.moves.begin() + static_cast<std::ptrdiff_t>(k),
+                         inComputer.moves.end());
+            inComputer.moves = std::move(moves);
+            return inComputer;
+        }
+    }
+    return inComputer;
+}
+
+} // namespace
+
 toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const Operation& op,
                                 const toolpath::Toolpath& path, CancelToken& cancel,
                                 ProgressSink& progress) {
@@ -5098,7 +5146,18 @@ toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const O
     }
     Operation asCut = op;
     asCut.parameters["compensation"] = "computer";
-    return generateToolpath(doc, setup, asCut, cancel, progress);
+    toolpath::Toolpath tp = generateToolpath(doc, setup, asCut, cancel, progress);
+    // Along the lead-out the compensation is still on, and holds the nose off that move: at Z back
+    // the control ends where the computer does. At a Z it starts from, it starts square to the
+    // pass, a nose radius further along (DL-0051).
+    const strategies::ParamReader r(*strategies::findStrategy(op.type), op.parameters);
+    const std::string start = r.choice("direction") == "away_from_chuck" ? "z_back" : "z_front";
+    const tooling::Tool* tool = op.toolId ? doc.project().tools.findTool(*op.toolId) : nullptr;
+    if (!tool || (r.choice(start + "_from") == "part" && r.number(start + "_offset") == 0.0)) {
+        return tp;
+    }
+    return startedAs(toolpath::noseByControl(path, tooling::turningShape(*tool).noseRadius),
+                     std::move(tp));
 }
 
 toolpath::Toolpath millCutPath(const toolpath::Toolpath& path, const tooling::Tool& tool) {
