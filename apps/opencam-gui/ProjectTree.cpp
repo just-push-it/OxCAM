@@ -84,6 +84,38 @@ QIcon patternIcon(document::PatternKind kind, const QColor& colour) {
     return QIcon(pixmap);
 }
 
+/// The eye on a model's line (#570): open while the 3D view shows the model, faint and crossed
+/// out while it is hidden.
+QIcon eyeIcon(bool hidden, QColor colour, qreal ratio) {
+    constexpr int kSize = 16;
+    QPixmap pixmap(QSize(kSize, kSize) * ratio);
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    QPainter p(&pixmap);
+    p.setRenderHint(QPainter::Antialiasing);
+    if (hidden) {
+        colour.setAlphaF(0.55F);
+    }
+    QPainterPath eye(QPointF(1.5, 8.0));
+    eye.quadTo(QPointF(8.0, 0.5), QPointF(14.5, 8.0));
+    eye.quadTo(QPointF(8.0, 15.5), QPointF(1.5, 8.0));
+    if (hidden) {
+        eye.moveTo(3.0, 13.5);
+        eye.lineTo(13.0, 2.5);
+    }
+    p.setPen(QPen(colour, 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawPath(eye);
+    if (!hidden) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(colour);
+        p.drawEllipse(QPointF(8.0, 8.0), 2.3, 2.3);
+    }
+    p.end();
+    QIcon icon(pixmap);
+    icon.addPixmap(pixmap, QIcon::Selected); // as drawn: the style would tint it
+    return icon;
+}
+
 /// A short length in a tool's unit: 0.5" or 12.7mm.
 QString shortLength(double mm, LengthUnit unit) {
     return unit == LengthUnit::Inch ? QString::number(mm / 25.4, 'g', 4) + QStringLiteral("\"")
@@ -179,11 +211,14 @@ bool isUnder(const QTreeWidgetItem* item, const QTreeWidgetItem* ancestor) {
 /// The editor of a name in its line (#322). It shows the name it is given, not the line's text
 /// (an operation's time, a setup's total), and hands the text typed back to `commit` instead of
 /// writing it into the line: the rename is a command, and the tree is rebuilt after it.
+/// It also draws the eye in front of a model's name (#570), in the text's colour of the moment.
 class NameDelegate : public QStyledItemDelegate {
 public:
     NameDelegate(QObject* parent, std::function<QString()> name,
-                 std::function<void(const QString&)> commit)
-        : QStyledItemDelegate(parent), name_(std::move(name)), commit_(std::move(commit)) {}
+                 std::function<void(const QString&)> commit,
+                 std::function<bool(const Uuid&)> modelHidden)
+        : QStyledItemDelegate(parent), name_(std::move(name)), commit_(std::move(commit)),
+          modelHidden_(std::move(modelHidden)) {}
 
     QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem& /*option*/,
                           const QModelIndex& /*index*/) const override {
@@ -208,6 +243,23 @@ public:
     }
 
 protected:
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
+        QStyledItemDelegate::initStyleOption(option, index);
+        if (static_cast<Selection::Kind>(index.data(kKindRole).toInt()) != Selection::Kind::Model) {
+            return;
+        }
+        const auto id = Uuid::parse(index.data(kIdRole).toString().toStdString());
+        const QStyle::State state = option->state;
+        const auto group = !state.testFlag(QStyle::State_Enabled) ? QPalette::Disabled
+                           : state.testFlag(QStyle::State_Active) ? QPalette::Active
+                                                                  : QPalette::Inactive;
+        const auto role =
+            state.testFlag(QStyle::State_Selected) ? QPalette::HighlightedText : QPalette::Text;
+        option->features |= QStyleOptionViewItem::HasDecoration;
+        option->icon = eyeIcon(id && modelHidden_(*id), option->palette.color(group, role),
+                               option->widget ? option->widget->devicePixelRatioF() : 1.0);
+    }
+
     bool eventFilter(QObject* object, QEvent* event) override {
         // Esc and Enter are the editor's, not the window's shortcuts (cancel a pick, end a
         // contour).
@@ -235,6 +287,7 @@ private:
     static constexpr const char* kFilled = "ocamNameFilled";
     std::function<QString()> name_;
     std::function<void(const QString&)> commit_;
+    std::function<bool(const Uuid&)> modelHidden_;
 };
 
 } // namespace
@@ -280,7 +333,8 @@ ProjectTree::ProjectTree(QWidget* parent) : QTreeWidget(parent) {
                    QMetaObject::invokeMethod(
                        this, [this, item = renaming_, name] { emit renameRequested(item, name); },
                        Qt::QueuedConnection);
-               }));
+               },
+               [this](const Uuid& model) { return modelHidden_ && modelHidden_(model); }));
     setContextMenuPolicy(Qt::CustomContextMenu);
     connect(this, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
         QTreeWidgetItem* item = itemAt(pos);
@@ -326,6 +380,10 @@ void ProjectTree::setOperationState(std::function<OperationState(const Uuid&)> s
 
 void ProjectTree::setStockState(std::function<StockState(const Uuid&)> state) {
     stock_ = std::move(state);
+}
+
+void ProjectTree::setModelHidden(std::function<bool(const Uuid&)> hidden) {
+    modelHidden_ = std::move(hidden);
 }
 
 void ProjectTree::setOperationInfo(std::function<OperationInfo(const Uuid&)> info) {
@@ -875,7 +933,67 @@ void ProjectTree::requestDrop(const DropTarget& target) {
         Qt::QueuedConnection);
 }
 
+QRect ProjectTree::eyeRect(const QTreeWidgetItem* item) const {
+    QStyleOptionViewItem option;
+    initViewItemOption(&option);
+    const int margin = style()->pixelMetric(QStyle::PM_FocusFrameHMargin, &option, this) + 1;
+    QRect rect = visualItemRect(item);
+    rect.setWidth(option.decorationSize.width() + 2 * margin);
+    return rect;
+}
+
+std::optional<Uuid> ProjectTree::eyeAt(const QPoint& pos) const {
+    const QTreeWidgetItem* item = itemAt(pos);
+    if (!item || kindOf(item) != Selection::Kind::Model || !eyeRect(item).contains(pos)) {
+        return std::nullopt;
+    }
+    return idOf(item);
+}
+
+bool ProjectTree::isEyeClick(bool press, Qt::MouseButton button, const QPointF& globalPos) const {
+    if (button != Qt::LeftButton) {
+        return false;
+    }
+    return press ? eyeAt(viewport()->mapFromGlobal(globalPos).toPoint()).has_value() : eyePressed_;
+}
+
+bool ProjectTree::pressEye(QMouseEvent* event) {
+    const std::optional<Uuid> model =
+        event->button() == Qt::LeftButton ? eyeAt(event->position().toPoint()) : std::nullopt;
+    if (!model) {
+        return false;
+    }
+    eyePressed_ = true;
+    event->accept();
+    emit modelEyeClicked(*model);
+    return true;
+}
+
+void ProjectTree::mousePressEvent(QMouseEvent* event) {
+    if (!pressEye(event)) {
+        QTreeWidget::mousePressEvent(event);
+    }
+}
+
+void ProjectTree::mouseMoveEvent(QMouseEvent* event) {
+    if (!eyePressed_) {
+        QTreeWidget::mouseMoveEvent(event);
+    }
+}
+
+void ProjectTree::mouseReleaseEvent(QMouseEvent* event) {
+    if (eyePressed_ && event->button() == Qt::LeftButton) {
+        eyePressed_ = false;
+        event->accept();
+        return;
+    }
+    QTreeWidget::mouseReleaseEvent(event);
+}
+
 void ProjectTree::mouseDoubleClickEvent(QMouseEvent* event) {
+    if (pressEye(event)) {
+        return; // two quick clicks: hidden and shown again
+    }
     const QPoint pos = event->position().toPoint();
     QTreeWidgetItem* item = event->button() == Qt::LeftButton ? itemAt(pos) : nullptr;
     // The arrow sits in the indentation, left of the line itself; there the double-click still

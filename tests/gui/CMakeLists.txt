@@ -77,6 +77,8 @@ ocam_add_executable(oxcam-gui-test
         SetupSheetCheck.hpp
         FormulaPlacesCheck.cpp
         FormulaPlacesCheck.hpp
+        ModelEyeCheck.cpp
+        ModelEyeCheck.hpp
         TreeRenameCheck.cpp
         TreeRenameCheck.hpp
         TreeStockCheck.cpp
@@ -1578,6 +1580,19 @@ add_test(NAME gui.tree_stock
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --tree-stock-test)
 set_tests_properties(gui.tree_stock PROPERTIES LABELS gui TIMEOUT 900)
+# The eye on a model's line in the project tree (#570): hides the model in the 3D view, its picks and
+# marks with it, and shows it again; the project, the input keys and the camera stay as they were.
+add_test(NAME gui.model_eye
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/model-eye-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/fixture_project.ocam
+            --model-eye-test ${OCAM_FIXTURE_DIR}/block_pocket.step)
+set_tests_properties(gui.model_eye PROPERTIES LABELS gui TIMEOUT 300)
+# The same for a part held in a vise from the library: the vise and the stock stay as they are.
+add_test(NAME gui.model_eye_vise
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/model-eye-vise-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/vise_project.ocam
+            --model-eye-test ${OCAM_FIXTURE_DIR}/block_pocket.step)
+set_tests_properties(gui.model_eye_vise PROPERTIES LABELS gui TIMEOUT 300)
 # F2 renames a project tree item in its line (#322): the editor holds the operation's name without
 # its time, Esc leaves it, Enter or leaving the editor renames it as one undo step "Rename".
 add_test(NAME gui.tree_rename
