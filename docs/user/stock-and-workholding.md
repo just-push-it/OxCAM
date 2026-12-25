@@ -147,7 +147,7 @@ operations start from the outline the earlier setup left.
 
 **Workholding: same as source setup** keeps the source setup's workholding, jaws and fixtures
 exactly where they closed there: the stock, the part and the workholding stay one clamped unit.
-Use it when the unit moves as one, for example a vise taken off the table and stood on a 4th
+Use it when the unit moves as one, for example a vise taken off the table and put on a 4th
 axis's faceplate. The setup's placement and machine stay its own. With it on, the
 **Workholding** and **Fixtures** sections say "From setup '...'", the fixture boxes cannot be
 changed here, and **Set up...** opens the source setup's workholding. Turn it off to give this
@@ -248,7 +248,7 @@ When the library's copy changes after the project took it, the setup page says "
 |---|---|
 | **Holding** | Where in the workholding the stock sits, for a workholding with several holdings (two vise stations, step jaws). |
 | **Up along** (**Chuck faces** for a chuck) | The direction out of the workholding towards the stock, along one of the stock's axes. **Stock +Z (the stock's top up)** holds the stock by its bottom. **Stock +X (a bar along X)** or **Stock -X (a bar along X)** holds a bar lying along X by one end, as on a 4th axis's faceplate. **Stock +Y**, **Stock -Y** and **Stock -Z** are the other directions. Not shown on a lathe. |
-| **Jaw position** | **Auto**: the jaws close on the stock. **Manual**: they stand at the **Opening** you type, the distance between the jaw faces (for a chuck, the diameter the jaws are open to). |
+| **Jaw position** | **Auto**: the jaws close on the stock. **Manual**: they go to the **Opening** you type, the distance between the jaw faces (for a chuck, the diameter the jaws are open to). |
 | **Grip depth** (**Grip length** for a chuck) | How far the stock reaches down into the jaws below their tops (into a chuck's jaws behind their front). It is the holding's own value until you change it. In a vise with parallels it shows what they leave, and you can't type it. |
 | **Parallels** | In a vise set up with parallels: **None**, for stock on the vise's bed, or the height of the two under the stock (below). |
 | **Parallel thickness** | With a height chosen: one of the vise's thicknesses. |
@@ -265,7 +265,7 @@ the rotary axis that turns it), the setup page gives the offset in mm. See
 [Which flank locates](#which-flank-locates).
 
 Members that do not close on the stock (a clamp that moves on its own) get a **travel** row each:
-where the member stands, from where it is modelled.
+the member's position, from where it is modelled.
 
 ### When the workholding cannot hold the stock
 
@@ -292,7 +292,7 @@ warning shows on each of the setup's operations.
 ### Parallels
 
 A vise with a **Parallel increment** in the library has **Parallels** in the setup's workholding
-window. Choose a height and OxCAM stands two parallels on the vise's bed under the stock, one
+window. Choose a height and OxCAM puts two parallels on the vise's bed under the stock, one
 flat against each jaw. The **Grip depth** is what is left between them and the jaw tops. With
 1.250 in from bed to jaw tops, 1.000 in parallels leave 0.250 in. The list goes up in steps of the
 increment to the tallest that is lower than the jaw tops.
@@ -559,10 +559,10 @@ With a jaw set on the chuck, **Holding the stock** in the setup's workholding wi
 |---|---|
 | **Part gripping** | **OD**: the jaws close on the stock's outside. **ID**: they open into a bore. |
 | **Step** | The step that grips. **Auto** takes the first that grips OD or ID as chosen. |
-| **Offset from stop face** | How far the stock's end stands out from the step's stop face; 0 is against it. Negative takes it in past the stop, as far as the jaws and the chuck let it: a bar that fits the chuck's bore goes through it, a bigger one stops on the chuck's body. |
+| **Offset from stop face** | How far the stock's end is from the step's stop face; 0 is against it. Negative takes it in past the stop, as far as the jaws and the chuck let it: a bar that fits the chuck's bore goes through it, a bigger one stops on the chuck's body. |
 
 The window then says where the jaws went: which step holds which diameter, and where master
-jaw 1 stands in its travel. If the setup page says "No jaws chosen for the chuck: Set
+jaw 1 is in its travel. If the setup page says "No jaws chosen for the chuck: Set
 up... chooses them.", choose them in **Jaw Selection**.
 
 ### Soft jaws
@@ -572,12 +572,12 @@ With a soft jaw set, **Holding the stock** sets the bore:
 | Field | What it does |
 |---|---|
 | **Clamps on** | The step the jaws clamp the boring ring or plug by. |
-| **Offset from bore floor** | How far the stock's end stands out from the bore's floor. The floor is a stop: to hold the stock deeper, bore the jaws deeper. |
+| **Offset from bore floor** | How far the stock's end is from the bore's floor. The floor is a stop: to hold the stock deeper, bore the jaws deeper. |
 | **Bore** | **From the held diameter** ticked: bored to the stock's diameter where the jaws hold it, plus **Clearance** (minus it for an ID grip). Off: a typed **Bore diameter**. |
 | **Bore depth** | How far back from the jaws' front they are bored. |
 | **Clamping while bored** | The diameter of the ring or plug the jaws clamp on their step while they are bored. |
 
-The window then adds what the jaws are bored to, how deep, and where master jaw 1 stands while
+The window then adds what the jaws are bored to, how deep, and the position of master jaw 1 while
 they are bored.
 
 The setup page has **Add the boring operation**, which puts a **Bore soft jaws** operation at

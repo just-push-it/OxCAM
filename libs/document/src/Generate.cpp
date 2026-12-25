@@ -1431,8 +1431,8 @@ double workholdingFace(const Document& doc, const Setup& setup, const Vec3& axis
     }
     const Vec3 up = workholdingUpInWcs(setup);
     if (std::abs(up.dot(axis)) < 0.99) {
-        throw userError("the setup's workholding does not stand along the rotary axis: measure "
-                        "the limit from the stock or the part");
+        throw userError("the setup's workholding is not lined up with the rotary axis: measure the "
+                        "limit from the stock or the part");
     }
     const cad::TessellationOptions coarse{0.05, 0.35};
     double reach = -std::numeric_limits<double>::infinity();

@@ -39,7 +39,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the faced surface for a finishing pass |
 | `#angle` | Pass angle | Settings | ° | Direction of the passes, measured from the X axis |
 | `#overrun` | Overrun past edge | Settings | mm or in | How far the tool edge travels past the stock outline, so the edges are faced cleanly |
@@ -49,7 +49,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#plunge_spacing` | Plunge spacing | Settings | mm or in | Along a row; the rows are a radial depth (ae) apart. While not set, half the tool diameter |
 | `#stock_to_leave_xy` | Radial stock to leave | Settings | mm or in | Material left on the walls for a later finishing operation |
 | `#stock_to_leave_z` | Axial stock to leave | Settings | mm or in | Material left on the floors for a later finishing operation |
@@ -59,7 +59,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#stock_to_leave_xy` | Radial stock to leave | Settings | mm or in | Material left on the walls for a later finishing operation |
 | `#stock_to_leave_z` | Axial stock to leave | Settings | mm or in | Material left on the floors for a later finishing operation |
 | `#ramp_angle` | Ramp angle | Settings | ° | Angle of the ramp or helix entry; the cutting preset's ramp angle when not set here |
@@ -74,7 +74,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#stock_to_leave_xy` | Radial stock to leave | Settings | mm or in | Material left on the wall; negative cuts past the outline |
 | `#stock_to_leave_z` | Axial stock to leave | Settings | mm or in | Material left on the floors for a later finishing operation |
 | `#passes` | Radial passes | Settings | whole number | Side-by-side passes that step in to the final wall (for heavy walls) |
@@ -110,7 +110,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#width` | Width | Settings | mm or in | The chamfer's width, horizontal; the angle is the tool's |
 | `#tip_offset` | Tip below the edge | Settings | mm or in | How far the tool tip goes below the chamfer's lower edge, so the flank cuts it rather than the fragile tip |
 | `#lead_radius` | Lead radius | Settings | mm or in | Radius of the arcs that lead on to and off the wall; 0 = straight on. While not set, it follows the tool's size |
@@ -124,7 +124,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#depth` | Depth | Settings | mm or in | How deep the tool tip goes below the selected edges (their lowest point), or below the surface when following it; 0 = on them |
 | `#offset` | Distance from line | Settings | mm or in | Gap between the tool's side and the line; negative takes the tool over it |
 | `#passes` | Radial passes | Settings | whole number | Passes farther from the line first, stepping in to it: a wider slot |
@@ -147,7 +147,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#pitch` | Pitch | Settings | mm or in | 0 = the pitch a multi-form thread mill is made for. A single-point thread mill needs it set, within the pitches it cuts |
 | `#major_diameter` | Major diameter | Settings | mm or in | 0 = internal: the hole's diameter + 1.0825 × pitch (a tap drill hole); external: the boss's diameter |
 | `#radial_depth` | Thread depth (radial) | Settings | mm or in | In place of the cutting value of this name. Depth of the thread form; 0 = 0.6134 × pitch external, 0.5413 × pitch internal. The tool's centre runs at the major radius minus the tool radius inside, and at the major radius minus this plus the tool radius outside |
@@ -159,7 +159,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#helix_pitch` | Helix pitch | Settings | mm or in | End mills: depth per turn |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the bore wall for a finishing pass |
 | `#breakthrough` | Breakthrough | Heights | mm or in | Extra depth past the bottom of through holes, while the Bottom height is measured from each hole's bottom, at it or below it. Blind holes and other Bottom heights go to the Bottom height only |
@@ -170,7 +170,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#depth` | Counterbore depth | Settings | mm or in | Height of the counterbore or spot face above the far side; the head's top (its widest part) stops there |
 | `#chamfer_width` | Chamfer width | Settings | mm or in | Across the far side, from the hole's edge |
 | `#shift` | Shift | Cutting | mm or in | How far the oriented bar moves off the hole's axis, away from its cutting edge, to pass the hole; while not set, half the difference between the head and the neck |
@@ -183,7 +183,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#depth` | Counterbore depth | Settings | mm or in | Height of the counterbore or spot face above the far side; the head's top (its widest part) stops there |
 | `#diameter` | Counterbore diameter | Settings | mm or in | The counterbore's diameter (a back-boring bar cuts its own) |
 | `#chamfer_width` | Chamfer width | Settings | mm or in | Across the far side, from the hole's edge |
@@ -196,7 +196,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#width` | Width | Settings | mm or in | Width of the break from one face to the other, held along the edge |
 | `#tip_offset` | Tip below the edge | Settings | mm or in | Chamfer mills: how far the tip goes below the break's lower edge, so the flank cuts it rather than the tip |
 | `#lead_length` | Lead line length | Settings | mm or in | Horizontal lead onto and off each edge, away from the part, where the tool is clear along it (else it comes straight down); while not set, a quarter of the tool diameter |
@@ -208,7 +208,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#stock_to_leave_xy` | Radial stock to leave | Settings | mm or in | Material left on the walls for a later finishing operation |
 | `#stock_to_leave_z` | Axial stock to leave | Settings | mm or in | Material left on the floors for a later finishing operation |
 | `#resolution` | Surface resolution | Settings | mm or in | Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size |
@@ -233,7 +233,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#scallop_height` | Scallop height | Settings | mm or in | Sets the stepover; 0 = the stepover is the cutting preset's radial depth (ae) |
 | `#angle` | Pass angle | Settings | ° | Direction of the passes, measured from the X axis |
 | `#sample_step` | Sample spacing | Settings | mm or in | Spacing of the points along each pass: smaller follows small details and takes longer; 0 = from the tool size |
@@ -251,7 +251,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#stock_to_leave_xy` | Radial stock to leave | Settings | mm or in | Material left on the walls for a later finishing operation |
 | `#stock_to_leave_z` | Axial stock to leave | Settings | mm or in | Material left on the floors for a later finishing operation |
 | `#max_slope` | Flat within | Settings | ° | Faces tilted at most this much from horizontal are flat |
@@ -269,7 +269,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the surface; negative cuts below it (an electrode's spark gap, say) |
 | `#resolution` | Surface resolution | Settings | mm or in | Spacing of the height map of the part the passes are computed on: smaller follows small details and takes longer; 0 = from the tool size |
 | `#boundary_offset` | Boundary offset | Geometry | mm or in | Moves the boundary out (positive) or in (negative) before the containment |
@@ -284,7 +284,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#scallop_height` | Scallop height | Settings | mm or in | Sets the step down between the passes from the wall's slope: steeper walls get larger steps, curved blends (fillets) as many as the scallop height needs |
 | `#max_step_down` | Largest step down | Settings | mm or in | Caps the step on steep walls; 0 = as the scallop height allows |
 | `#min_slope` | Shallowest wall | Settings | ° | Walls shallower than this do not set the step (leave them to flat or parallel finishing) |
@@ -304,7 +304,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#reference_diameter` | Reference tool diameter | Settings | mm or in | The larger tool that finished before: a pass runs wherever it touched two faces at once, in corners and fillets tighter than it. While not set, this operation's own tool (corners tighter than the tool) |
 | `#corner_angle` | Corner angle | Settings | ° | Least angle between the two faces the reference tool touches (between their directions at its two contact points) for a corner to get a pass |
 | `#offset_passes` | Offset passes each side | Settings | whole number | Extra passes beside the pencil pass on each side, a stepover apart along the surface, out to where the reference tool touched; none up walls steeper than 80° |
@@ -324,7 +324,7 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#live_c` | C held at | Settings | ° | On a lathe's face: where C stands while X, Y and Z move. Across the part the tool's direction sets it. |
+| `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#threshold_angle` | Steep from | Settings | ° | Surfaces steeper than this (from horizontal) get passes around the part at constant heights, shallower ones parallel passes |
 | `#overlap` | Overlap | Settings | mm or in | Width of the band, about the line where the slope crosses the threshold, that both kinds of passes cover, so no line is left between them |
 | `#steep_scallop` | Steep scallop height | Settings | mm or in | Spaces the constant-height passes by the wall's slope to leave this cusp; 0 = the cutting preset's axial depth (ap) apart |

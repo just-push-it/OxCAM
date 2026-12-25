@@ -1130,7 +1130,7 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
             index->setText(
                 tr("Along the spindle: C by the operation's holes or its Live tool axes"));
         }
-        index->setToolTip(tr("Where C stands for this operation"));
+        index->setToolTip(tr("C position for this operation"));
         form->addRow(tr("C axis"), index);
         return;
     }

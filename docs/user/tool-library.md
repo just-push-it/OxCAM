@@ -7,8 +7,8 @@ libraries. The start hub's **Tool libraries** button opens it too, and so do **P
 The list on the left has the project first (**This project**, with its tool count), then your
 libraries, the default one first and in bold, each with its tool count. Each library shows its
 folders under it. Click the project or a library to edit it on the right. The line at the bottom
-of the window says how the list shown stands, "12 tools, 3 holders, no problems." for example, or
-lists its problems in red.
+of the window sums up that whole library, or the project's tools: "12 tools, 3 holders, no
+problems." for example, or lists its problems in red. A filter does not change it.
 
 On Windows, with OxCAM installed by its installer, a double-click on a `.ocamtools` file adds the
 library to your list and opens the window on it.
@@ -292,7 +292,7 @@ reported under the sections. Changing a field below changes the designation to m
 | **Height**, **Width** | The shank's section. A boring bar has **Diameter**. |
 | **Length** | The length letter. With the custom letter, **Overall length** sets it. |
 | **Insert size** | The size symbol: the length of the insert's side in whole millimetres, which gives the inscribed circle. |
-| **Tip to back of shank (f)** | How far the tip stands from the back of the shank, measured across the shank. On a boring bar it is **Tip to bar's axis (f)**. The designation does not give it. OxCAM fills in the usual value for the size: check it against the holder's data sheet. |
+| **Tip to back of shank (f)** | The distance from the back of the shank to the tip, measured across the shank. On a boring bar it is **Tip to bar's axis (f)**. The designation does not give it. OxCAM fills in the usual value for the size: check it against the holder's data sheet. |
 
 #### Plain turning holders
 

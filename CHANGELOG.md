@@ -168,6 +168,7 @@ the GitHub release takes its notes from it, so every release needs its section b
   now in the tables too. The sizes themselves and the library's files don't change
 - **Mounting face** is the new name of **Stands on** in the Workholding Library, and the wizard's step is
   **Click the mounting face** (#571)
+- Labels, tooltips and messages say where things are and how far they stick out in plainer words
 - **A vise's moving jaw closes straight** (#569). It travels square to the fixed jaw's face, and the
   stock sits flat against both jaws. Where the two picked faces were not opposite each other, the jaw
   slid sideways as it closed and the stock was held at an angle to it. Saved projects

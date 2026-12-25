@@ -382,7 +382,7 @@ TEST_CASE("roughing across Z and turning a Z range", "[document][lathe][range]")
             o.parameters["z_front"] = -kEndLength - kFlangeLength;
             o.parameters["z_back"] = -kLength;
         });
-        CHECK_THROWS_WITH(generate(1), ContainsSubstring("where the tool comes from"));
+        CHECK_THROWS_WITH(generate(1), ContainsSubstring("where the tool comes in"));
     }
     SECTION("nonsense is refused") {
         ::ocam::test::edit(doc).modify("backwards", [&](Project& p) {
@@ -475,7 +475,7 @@ TEST_CASE("back turning with a left-hand tool", "[document][lathe][backturn]") {
         ::ocam::test::edit(doc).modify("deeper", [&](Project& p) {
             p.setups.front().operations[3].parameters["z_back"] = -kLength + 10.0;
         });
-        CHECK_THROWS_WITH(generate(3), ContainsSubstring("where the tool comes from"));
+        CHECK_THROWS_WITH(generate(3), ContainsSubstring("where the tool comes in"));
     }
 }
 
