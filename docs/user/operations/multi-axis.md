@@ -286,7 +286,7 @@ stepover is the cutting preset's **Radial depth (ae)** unless a **Scallop height
 
 | Tool axis | Fields shown | The axis |
 | --- | --- | --- |
-| **Lead / tilt to the surface normal** | **Lead angle** (0°), towards the feed direction, and **Tilt angle** (0°), to the left of the feed direction. Each from -89° to 89°. | Tilted from the surface normal by the two angles. With both at 0 the tool is along the normal. |
+| **Lead / tilt to the surface normal** | **Lead angle** (0°), towards the feed direction, and **Tilt angle** (0°), to the left of the feed direction. Each from -89° to 89°. | Tilted from the surface normal by the two angles. With both at 0 the tool points along the normal. |
 | **Fixed direction** | **Fixed: tilt from Z** (0°), the axis's angle from the WCS Z axis, and **Fixed: direction from X** (0°), the direction it leans towards, from the X axis. | One direction for the whole path. |
 | **Away from a point** | **Point X**, **Point Y**, **Point Z** (0 mm each), in the WCS. | Points from the point through the tool. |
 | **Towards a point** | **Point X**, **Point Y**, **Point Z** (0 mm each), in the WCS. | Points from the tool to the point. |

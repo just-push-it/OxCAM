@@ -500,7 +500,7 @@ With a soft jaw set, **Holding the stock** sets the bore:
 | **Bore depth** | How far back from the jaws' front they are bored. |
 | **Clamping while bored** | The diameter of the ring or plug the jaws clamp on their step while they are bored. |
 
-The window then adds what the jaws are bored to, how deep, and where master jaw 1 is while
+The window then adds what the jaws are bored to, how deep, and the position of master jaw 1 while
 they are bored.
 
 The setup page has **Add the boring operation**, which puts a **Bore soft jaws** operation at
