@@ -18,7 +18,9 @@ class MainWindow;
 /// hidden model can be selected in the tree, and stays hidden through edits. The setup's stock
 /// model (made of the model imported from `step`) stays drawn, without picks. Another document
 /// starts with every model shown. With `screenshot`, saves the window there with the fixture
-/// hidden. Returns the exit code: 0 when every check passed; each is printed.
+/// hidden. On a project whose first setup has a vise from the library (the vise project), checks
+/// instead that its eye hides the part and leaves the vise and the stock. Returns the exit code: 0
+/// when every check passed; each is printed.
 int checkModelEye(MainWindow& window, const QString& step, const QString& screenshot);
 
 } // namespace ocam::gui

@@ -11,6 +11,7 @@
 #include "probes/Probes.hpp"
 
 #include <ocam/document/Generate.hpp>
+#include <ocam/document/Workholding.hpp>
 
 #include <QAction>
 #include <QCoreApplication>
@@ -42,6 +43,59 @@ void settle(int ms = 300) {
     }
 }
 
+/// The part of a setup held in a vise from the workholding library: its eye hides the part, and the
+/// vise and the stock stay where they are.
+int checkInVise(MainWindow& window) {
+    MainWindowProbe probe(window);
+    OcctViewProbe shown(*probe.view());
+    ProjectTreeProbe tree(*probe.tree());
+    int failed = 0;
+    const auto expect = [&](bool ok, const std::string& what) {
+        std::printf("%s: %s\n", what.c_str(), ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const document::Setup& setup = probe.document()->project().setups.front();
+    const Uuid part = *setup.modelId;
+    probe.selectFirstSetup();
+    settle();
+    const auto viseDrawn = [&] {
+        const auto pose = document::shownWorkholdingPose(*probe.document(), setup);
+        int parts = 0;
+        for (const document::PosedPart& body : pose->parts) {
+            if (body.shown && !shown.drawsModel(body.id)) {
+                return false;
+            }
+            parts += body.shown ? 1 : 0;
+        }
+        return parts > 0;
+    };
+    const document::Project before = probe.document()->project();
+    expect(shown.drawsModel(part) && viseDrawn() && shown.drawsStockOverlay(),
+           "the part, its vise and the stock are drawn");
+    const auto box = shown.shownBox();
+    for (const bool hidden : {true, false}) {
+        const std::string when = hidden ? "hidden" : "shown again";
+        const auto eye = tree.eyePoint(part);
+        expect(eye.has_value(), when + ": the tree has the part's line");
+        if (eye) {
+            tree.click(*eye);
+        }
+        settle();
+        expect(shown.drawsModel(part) != hidden, when + ": the part");
+        expect(viseDrawn(), when + ": the vise is drawn");
+        expect(shown.drawsStockOverlay(), when + ": the stock is drawn");
+        const auto now = shown.shownBox();
+        expect(box && now && now->first.isApprox(box->first, 1e-9) &&
+                   now->second.isApprox(box->second, 1e-9),
+               when + ": the vise and the stock have not moved");
+        expect(probe.document()->project() == before, when + ": the project is unchanged");
+    }
+    std::printf("model eye test, in a vise: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 } // namespace
 
 int checkModelEye(MainWindow& window, const QString& step, const QString& screenshot) {
@@ -55,6 +109,10 @@ int checkModelEye(MainWindow& window, const QString& step, const QString& screen
         std::fflush(stdout);
         failed += ok ? 0 : 1;
     };
+    if (const auto& setups = probe.document()->project().setups;
+        !setups.empty() && setups.front().modelId && setups.front().workholding) {
+        return checkInVise(window);
+    }
     const Command* command = window.commands().find(QStringLiteral("view.showModel"));
     const document::Project& opened = probe.document()->project();
     if (!command || opened.setups.empty() || !opened.setups.front().modelId ||

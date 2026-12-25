@@ -1578,6 +1578,12 @@ add_test(NAME gui.model_eye
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/fixture_project.ocam
             --model-eye-test ${OCAM_FIXTURE_DIR}/block_pocket.step)
 set_tests_properties(gui.model_eye PROPERTIES LABELS gui TIMEOUT 300)
+# The same for a part held in a vise from the library: the vise and the stock stay as they are.
+add_test(NAME gui.model_eye_vise
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/model-eye-vise-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/vise_project.ocam
+            --model-eye-test ${OCAM_FIXTURE_DIR}/block_pocket.step)
+set_tests_properties(gui.model_eye_vise PROPERTIES LABELS gui TIMEOUT 300)
 # F2 renames a project tree item in its line (#322): the editor holds the operation's name without
 # its time, Esc leaves it, Enter or leaving the editor renames it as one undo step "Rename".
 add_test(NAME gui.tree_rename
