@@ -557,7 +557,7 @@ TEST_CASE("soft jaws are cut from the jaws alone where the vise's bodies have mo
     using ::ocam::test::JawsAre;
     // Bolts under the pocket, and bolts beside it.
     const double boltZ = GENERATE(15.0, 36.0);
-    const double rotation = GENERATE(90.0, 270.0);
+    const int rotation = GENERATE(90, 270);
     CAPTURE(boltZ, rotation);
     const WorkholdingPackage vise = ::ocam::test::softJawVise(JawsAre::InBodies, 55.0, boltZ);
     Held h(0.0, vise, ::ocam::test::softJawLever());
