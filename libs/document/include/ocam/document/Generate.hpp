@@ -361,11 +361,17 @@ struct EarlierSpindleSpeed {
 /// out: its Spindle speed stays 0, and generating it is refused, naming the field.
 std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, CancelToken& cancel);
 
-/// Where the Z range of a rough or finish turning operation of an earlier version ended, when its
-/// Z back is behind that: its passes went no further than Past back end behind the part (DL-0133).
-/// Document::open sets it, so the operation cuts what it did.
-std::optional<double> earlierZBack(const Document& doc, const Uuid& operationId,
-                                   CancelToken& cancel);
+/// Where the passes of an earlier version's rough or finish turning operation ended.
+struct EarlierZEnd {
+    bool front = false; ///< At its Z front: it runs away from the chuck. Else at its Z back.
+    double z = 0.0;
+    double past = 0.0; ///< How far that is past the part's end without Past back end [mm].
+};
+/// Set when the Z range of that operation goes further: its passes went no further than Past back
+/// end past the part, a finish's nose centre (DL-0133). Document::open sets it, so the operation
+/// cuts what it did.
+std::optional<EarlierZEnd> earlierZEnd(const Document& doc, const Uuid& operationId,
+                                       CancelToken& cancel);
 /// What a drilling operation of an earlier version has for "cycle" from reading its project until
 /// Document::open: it was Automatic, stored or by default. No operation of an open document has it.
 inline constexpr const char* kEarlierAutomaticCycle = "auto";

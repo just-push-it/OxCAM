@@ -1625,7 +1625,7 @@ void adoptOutlineSides(Project& p) {
 // rows of the Heights tab now (DL-0133), with their formulas. Formulas that read them by name go on
 // reading the row, or the value they read where there is no row for it: a Z range that was not
 // limited, a clearance left at its default.
-// `zRanges`: the operations that had a Z range (earlierZBack, at open).
+// `zRanges`: the operations that had a Z range (earlierZEnd, at open).
 void adoptTurningHeights(Project& p, std::vector<Uuid>* zRanges) {
     for (Setup& s : p.setups) {
         for (Operation& op : s.operations) {

@@ -306,30 +306,38 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
             e.rpm));
     }
     // And a turning operation's Z range ends where its passes did (DL-0133), a formula's too. What
-    // else reads the Z back goes on reading what it was.
+    // else reads that end goes on reading what it was.
     bool heldBack = false;
     for (const Uuid& id : earlierZRanges) {
-        const auto back = earlierZBack(doc, id, cancel);
-        if (!back) {
+        const auto end = earlierZEnd(doc, id, cancel);
+        if (!end) {
             continue;
         }
+        const std::string row = end->front ? "z_front_offset" : "z_back_offset";
         Operation& op = *doc.project_.findOperation(id);
-        const auto own = op.formulas.find("z_back_offset");
-        const std::string was = own != op.formulas.end()
-                                    ? "(" + own->second + ")"
-                                    : formulaLength(op.parameters.value("z_back_offset", 0.0),
-                                                    doc.project_.displayUnit);
+        const auto own = op.formulas.find(row);
+        const std::string was =
+            own != op.formulas.end()
+                ? "(" + own->second + ")"
+                : formulaLength(op.parameters.value(row, 0.0), doc.project_.displayUnit);
         for (auto& [key, text] : op.formulas) {
-            if (key != "z_back_offset") {
-                text = replaceInFormula(text, "z_back_offset", was);
+            if (key != row) {
+                text = replaceInFormula(text, row, was);
             }
         }
-        op.parameters["z_back_offset"] = *back;
+        op.parameters[row] = end->z;
         if (own != op.formulas.end()) {
-            const bool past =
-                op.formulas.contains("back_limit") || op.parameters.value("back_limit", 0.0) != 0.0;
-            own->second =
-                fmt::format("max({}, #part_min_z{})", own->second, past ? " - #back_limit" : "");
+            const std::string sign = end->front ? " + " : " - ";
+            std::string past;
+            if (op.formulas.contains("back_limit") ||
+                op.parameters.value("back_limit", 0.0) != 0.0) {
+                past = sign + "#back_limit";
+            }
+            if (end->past > 0.0) {
+                past += sign + formulaLength(end->past, doc.project_.displayUnit);
+            }
+            own->second = end->front ? fmt::format("min({}, #part_max_z{})", own->second, past)
+                                     : fmt::format("max({}, #part_min_z{})", own->second, past);
             heldBack = true;
         }
     }

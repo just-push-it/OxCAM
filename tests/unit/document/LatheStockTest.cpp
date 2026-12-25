@@ -879,6 +879,163 @@ TEST_CASE("turning operations of earlier versions open as they were (#449)",
     CHECK(past.parameters.at("z_back_offset").get<double>() == Approx(-kLength));
 }
 
+TEST_CASE("a Z range of an earlier version past the part's ends cuts what it did (#449)",
+          "[document][lathe][heights]") {
+    using Points =
+        std::vector<Vec2>; // where the feed moves end, radius and Z, from a build before DL-0133
+    CancelToken cancel;
+    NullProgress progress;
+    // The operations of `names`, the only ones left, saved as an earlier version did, and opened.
+    const auto opened = [&](const char* project, const std::vector<std::string>& names,
+                            const Json& range, const std::map<std::string, std::string>& formulas) {
+        Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / project);
+        ::ocam::test::edit(doc).modify("as saved before", [&](Project& p) {
+            Setup& s = p.setups.front();
+            // A bar to cut past the front, where that is the end.
+            s.stock.offsetTop = range.contains("direction") ? 3.0 : 0.0;
+            std::erase_if(s.operations, [&](const Operation& o) {
+                return std::find(names.begin(), names.end(), o.name) == names.end();
+            });
+            for (Operation& o : s.operations) {
+                o.parameters = range;
+                o.formulas = formulas;
+            }
+        });
+        const std::filesystem::path file =
+            std::filesystem::temp_directory_path() / "ocam_turning_ends_449.ocam";
+        doc.save(file);
+        Document old = Document::open(file);
+        std::filesystem::remove(file);
+        return old;
+    };
+    const auto feeds = [&](const Document& d, std::size_t k) {
+        const Setup& s = d.project().setups.front();
+        Points out;
+        for (const toolpath::Move& m :
+             generateToolpath(d, s, s.operations.at(k), cancel, progress).moves) {
+            if (m.kind != toolpath::MoveKind::Rapid) {
+                out.emplace_back(m.end.x(), m.end.z());
+            }
+        }
+        return out;
+    };
+    const auto check = [](const Points& now, const Points& before) {
+        REQUIRE(now.size() == before.size());
+        for (std::size_t i = 0; i < now.size(); ++i) {
+            INFO("feed " << i << ": " << now[i].transpose() << ", was " << before[i].transpose());
+            CHECK((now[i] - before[i]).norm() < 2e-4);
+        }
+    };
+    const auto furthest = [](const Points& p, bool front) {
+        double z = p.front().y();
+        for (const Vec2& q : p) {
+            z = front ? std::max(z, q.y()) : std::min(z, q.y());
+        }
+        return z;
+    };
+    const Json away{{"direction", "away_from_chuck"},
+                    {"z_range", "limited"},
+                    {"z_front", 10.0},
+                    {"z_back", -kLength}};
+    const std::vector<std::string> back{"Rough back", "Finish back"};
+    SECTION("away from the chuck, past the front") {
+        const Document old = opened("backturn_project.ocam", back, away, {});
+        check(feeds(old, 0),
+              {{19.6625, -35.2967}, {20.1625, -35.7967}, {18.325, -35.3},     {18.825, -35.8},
+               {16.9875, -35.3},    {17.4875, -35.8},    {15.65, -35.3},      {16.15, -35.8},
+               {14.3125, -35.3},    {14.8125, -35.8},    {12.975, -35.3},     {13.475, -35.8},
+               {11.6375, -35.3},    {12.1375, -35.8},    {10.3, -35.3},       {10.8, -35.8},
+               {10.1744, -60},      {10.2138, -59.9366}, {10.2462, -59.8692}, {10.2712, -59.7987},
+               {10.2886, -59.7259}, {10.2981, -59.6517}, {10.3, -59.6},       {10.3, -35.3},
+               {19.6, -35.3},       {19.6747, -35.296},  {19.7485, -35.2841}, {19.8207, -35.2643},
+               {19.8903, -35.237},  {19.9566, -35.2023}, {20.0189, -35.1608}, {20.0763, -35.1129},
+               {20.1284, -35.0592}, {20.1743, -35.0002}, {20.2138, -34.9366}, {20.2462, -34.8692},
+               {20.2712, -34.7987}, {20.2886, -34.7259}, {20.2981, -34.6517}, {20.3, -34.6},
+               {20.3, -24.6},       {20.296, -24.5253},  {18.1153, 0.4},      {22, 0.4}});
+        check(feeds(old, 1), {{9.6, -60},
+                              {9.6564, -59.996},
+                              {9.7117, -59.9841},
+                              {9.7647, -59.9645},
+                              {9.8144, -59.9377},
+                              {9.8599, -59.9041},
+                              {9.9002, -59.8644},
+                              {9.9344, -59.8194},
+                              {9.962, -59.7701},
+                              {9.9824, -59.7173},
+                              {9.9951, -59.6623},
+                              {10, -59.6059},
+                              {10, -35},
+                              {19.6, -35},
+                              {19.6564, -34.996},
+                              {19.7117, -34.9841},
+                              {19.7647, -34.9645},
+                              {19.8144, -34.9377},
+                              {19.8599, -34.9041},
+                              {19.9002, -34.8644},
+                              {19.9344, -34.8194},
+                              {19.962, -34.7701},
+                              {19.9824, -34.7173},
+                              {19.9951, -34.6623},
+                              {20, -34.6059},
+                              {20, -24.6},
+                              {19.996, -24.5436},
+                              {17.8137, 0.4},
+                              {22, 0.4}});
+    }
+    SECTION("towards it, past the back") {
+        const Document old =
+            opened("ranges_project.ocam", {"Finish to the flange"},
+                   Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -500.0}}, {});
+        check(feeds(old, 0), {{9.6, 0},
+                              {9.6564, -0.004},
+                              {9.7117, -0.0159},
+                              {9.7647, -0.0355},
+                              {9.8144, -0.0623},
+                              {9.8599, -0.0959},
+                              {9.9002, -0.1356},
+                              {9.9344, -0.1806},
+                              {9.962, -0.2299},
+                              {9.9824, -0.2827},
+                              {9.9951, -0.3377},
+                              {10, -0.3941},
+                              {10, -25},
+                              {19.6, -25},
+                              {19.6564, -25.004},
+                              {19.7117, -25.0159},
+                              {19.7647, -25.0355},
+                              {19.8144, -25.0623},
+                              {19.8599, -25.0959},
+                              {19.9002, -25.1356},
+                              {19.9344, -25.1806},
+                              {19.962, -25.2299},
+                              {19.9824, -25.2827},
+                              {19.9951, -25.3377},
+                              {20, -25.3941},
+                              {20, -35.4},
+                              {19.996, -35.4564},
+                              {17.8137, -60.4},
+                              {18.8137, -60.4}});
+    }
+    SECTION("a formula, and Past back end") {
+        Json past = away;
+        past["back_limit"] = 2.0;
+        Document old = opened("backturn_project.ocam", back, past, {{"z_front", "5 * 2"}});
+        for (int k = 0; k < 2; ++k) {
+            for (const std::size_t op : {0u, 1u}) {
+                CHECK(furthest(feeds(old, op), true) == Approx(2.4).margin(1e-3)); // as then
+                CHECK(furthest(feeds(old, op), false) == Approx(-kLength).margin(1e-3));
+            }
+            // An edit that evaluates every formula again.
+            ::ocam::test::edit(old).modify("touch", [](Project& p) {
+                p.setups.front().operations.front().parameters["retract"] = 0.75;
+            });
+        }
+        const Operation& finish = old.project().setups.front().operations[1];
+        CHECK(finish.formulas.at("z_front_offset") ==
+              "min(5 * 2, #part_max_z + #back_limit + 0.4)");
+    }
+}
+
 TEST_CASE("formulas of earlier turning operations keep what they read (#449)",
           "[document][lathe][heights]") {
     Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "ranges_project.ocam");

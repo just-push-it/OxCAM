@@ -53,7 +53,7 @@ the moves from one plunge of a groove to the next stay above the stock, as far a
 them. In a bore between diameter limits, the operation's own default clearance is narrowed where the
 way in is narrower; one the user set is not.
 
-**No row is ignored.** An offset of 0 is used as set, and so is one inside the stock or the part, with a
+**No row is ignored.** An offset of 0 is used as set, in front of a Z front too, and so is one inside the stock or the part, with a
 warning. A stretch between diameter limits, and a finish without a Z front, start feeding where
 the Feed says, its reference and Value included. Along Z a Value counts as its distance off the stock, on the radius. Pecks are
 counted from the stock when the Feed leaves less air than its offset.
@@ -76,10 +76,13 @@ one from before.
   not set.
 
 **Earlier files.** `clearance` c becomes a clearance and a feed offset of 2c (c along Z), with its
-formulas. A limited `z_range` becomes two values. Its passes used to stop at the part's back end
-whatever the Z back said, so on opening a Z back further than that is set to where they stopped. The
-part is needed for that, which is why it happens in `Document::open`. A Z back with a formula f that is
-past the end becomes `max(f, #part_min_z)`, less Past back end. Other formulas that read the old Z back,
+formulas. A limited `z_range` becomes two values. Its passes used to stop at the part's end
+whatever the range said: at its back, or at its front when they run away from the chuck, further by Past
+back end, and with the nose's centre there when a finish is compensated in the computer. On opening, a
+range that goes further is set to where they stopped. The part is needed for that, which is why it
+happens in `Document::open`. A Z back with a formula f that is past the end becomes
+`max(f, #part_min_z)`, less Past back end and that nose radius. A Z front becomes `min(f, #part_max_z)`,
+plus them. Other formulas that read the old value,
 the Z rows of a range that was not limited, or a clearance left at its default get the value (or
 formula) they read, since no row holds it any more.
 

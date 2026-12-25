@@ -5929,8 +5929,8 @@ std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, Cance
     return out;
 }
 
-std::optional<double> earlierZBack(const Document& doc, const Uuid& operationId,
-                                   CancelToken& cancel) {
+std::optional<EarlierZEnd> earlierZEnd(const Document& doc, const Uuid& operationId,
+                                       CancelToken& cancel) {
     const Setup* setup = nullptr;
     const Operation* op = doc.project().findOperation(operationId, &setup);
     if (!op || !setup) {
@@ -5943,9 +5943,20 @@ std::optional<double> earlierZBack(const Document& doc, const Uuid& operationId,
         for (const auto& region : lg.part) {
             pb.extend(region.bounds());
         }
-        const double end = pb.min.x() - r.number("back_limit");
-        return !lg.part.empty() && r.number("z_back_offset") < end ? std::optional(end)
-                                                                   : std::nullopt;
+        if (lg.part.empty()) {
+            return std::nullopt;
+        }
+        EarlierZEnd end;
+        end.front = r.choice("direction") == "away_from_chuck";
+        const tooling::Tool* tool =
+            op->toolId ? doc.project().tools.findTool(*op->toolId) : nullptr;
+        if (tool && op->type == "turn_finish" && r.choice("compensation") != "control") {
+            end.past = tooling::turningShape(*tool).noseRadius; // its centre ran to the end
+        }
+        const double past = r.number("back_limit") + end.past;
+        end.z = end.front ? pb.max.x() + past : pb.min.x() - past;
+        const double set = r.number(end.front ? "z_front_offset" : "z_back_offset");
+        return (end.front ? set > end.z : set < end.z) ? std::optional(end) : std::nullopt;
     } catch (const OperationCancelled&) {
         throw;
     } catch (const Error&) {

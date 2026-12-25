@@ -1054,7 +1054,14 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     // In front of the range, or of the stock: the rapids at zClear, the feeds from zFront.
     Height clearFront = inFront(clearance, p.common.clearance, g);
     sayInStock(clearFront, leftFront, "Clearance", shownAlong, tp);
-    const double zClear = fromHere ? rangeFront + clearance.gap : clearFront.at;
+    // A Value is a diameter: across it only.
+    const double off = clearance.from == TurnFrom::Value ? clearance.gap : clearance.set;
+    const double zClear = fromHere ? rangeFront + off : clearFront.at;
+    if (fromHere && off < 0.0) {
+        Height inRange = clearFront;
+        inRange.at = zClear;
+        sayRapidInStock(inRange, std::min(rangeFront, leftFront), "Clearance", shownAlong, tp);
+    }
     double zFront = zClear;
     if (!p.across) {
         // Along Z only how far off counts, a diameter's too.

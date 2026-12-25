@@ -499,6 +499,36 @@ TEST_CASE(
     }
 }
 
+TEST_CASE("roughing behind a Z front comes as close as its Clearance is set (#449)",
+          "[sim][lathe][turning][heights]") {
+    // The first step turned to size, the second not yet.
+    TurnGeometry g{steppedShaft(), kBar};
+    g.whole = kBar;
+    g.left = geom2d::unite(rect(-30, 0, 0, 10), rect(-80, -30, 0, 18));
+    Bench b{insert(tooling::ToolType::TurningInsert)};
+    TurnRoughParams p;
+    p.depthOfCut = 2.0;
+    p.zRange = TurnZRange{-30.0, -50.0};
+    p.across = GENERATE(false, true);
+    for (const double gap : {2.0, 1.0, 0.3, 0.0, -1.0}) {
+        INFO("across " << p.across << ", clearance " << gap);
+        p.common.clearance = gap;
+        const auto tp = turnRough(g, p, b.context());
+        // In front of the bar, then where the passes come down.
+        REQUIRE(tp.moves.size() > 2);
+        CHECK(tp.moves[1].kind == toolpath::MoveKind::Rapid);
+        CHECK(tp.moves[1].end.z() == Approx(-30.0 + gap));
+        CHECK(std::any_of(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+                  return w == "the Clearance at Z-31.000 is inside the stock, which sticks out to "
+                              "Z-30.000";
+              }) == (gap < 0.0));
+        LatheStock stock(g.left);
+        const bool clear = cut(stock, b.tool, tp).empty();
+        CHECK((clear || gap < 0.0));
+        CHECK((!clear || gap >= 0.0 || p.across)); // across Z it comes down where it cuts
+    }
+}
+
 TEST_CASE("a finish starts feeding as close as its Clearance is set (#449)",
           "[sim][lathe][turning][heights]") {
     // 2 mm of the bar still in front of the part.

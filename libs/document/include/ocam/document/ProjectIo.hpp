@@ -52,7 +52,7 @@ Sketch sketchFromJson(const Json& json);
 /// Throws ocam::Error (Parse / Unsupported). `notes`, when given, gets what reading an older
 /// file changed that the user should check, one sentence each (an operation that now cuts
 /// otherwise, say): said once, as the file is opened. `earlierZRanges`, when given, gets the
-/// turning operations whose Z range an older file limited (earlierZBack).
+/// turning operations whose Z range an older file limited (earlierZEnd).
 Project projectFromJson(Json doc, std::string_view sourceName = "project.json",
                         std::vector<std::string>* notes = nullptr,
                         std::vector<Uuid>* earlierZRanges = nullptr);
