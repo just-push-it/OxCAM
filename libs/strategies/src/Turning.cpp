@@ -710,10 +710,10 @@ void requireClearInFront(const TurnGeometry& g, const std::optional<TurnZRange>&
         return;
     }
     if (!geom2d::intersect(left, {{geom2d::Polyline::rectangle(lo, hi), {}}}, {1e-3}).empty()) {
-        throw Error(ErrorCode::InvalidArgument,
-                    fmt::format("stock is left where the tool comes in, next to the Z range at "
-                                "Z{:.3f}: machine it first, or start the range further along",
-                                g.zSign * rangeFront));
+        throw StockInFront(
+            fmt::format("stock is left where the tool comes in, next to the Z range at "
+                        "Z{:.3f}: machine it first, or start the range further along",
+                        g.zSign * rangeFront));
     }
 }
 

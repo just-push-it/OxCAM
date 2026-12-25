@@ -5163,10 +5163,7 @@ toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const O
         toolpath::noseByControl(path, tooling::turningShape(*tool).noseRadius);
     try {
         return startedAs(inControl, inComputer());
-    } catch (const Error& e) {
-        if (e.code() != ErrorCode::InvalidArgument) {
-            throw;
-        }
+    } catch (const strategies::StockInFront&) {
         // The computer's path starts lower on a slope or an edge, where that is refused.
         return inControl;
     }

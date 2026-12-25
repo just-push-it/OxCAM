@@ -546,6 +546,27 @@ TEST_CASE("nose compensation in the control", "[document][lathe][noseComp]") {
         REQUIRE(sim.comparison);
         CHECK_FALSE(sim.comparison->hasGouges());
     }
+    SECTION("from a limited Z too, what refuses its cut is not passed over") {
+        ::ocam::test::edit(doc).modify("range", [&](Project& p) {
+            p.setups.front().operations[2].parameters.update(
+                Json{{"z_front_from", "value"}, {"z_front_offset", 0.0}});
+        });
+        const toolpath::Toolpath limited =
+            generateToolpath(doc, *doc.project().findSetup(id), finish(), cancel, progress);
+        CHECK_NOTHROW(
+            latheCutPath(doc, *doc.project().findSetup(id), finish(), limited, cancel, progress));
+        ::ocam::test::edit(doc).modify("a left-hand tool of its own", [&](Project& p) {
+            tooling::Tool left = p.tools.tools[0];
+            left.id = Uuid::generate();
+            left.number = 9;
+            left.insert.hand = "L";
+            p.tools.tools.push_back(left);
+            p.setups.front().operations[2].toolId = left.id;
+        });
+        CHECK_THROWS_WITH(
+            latheCutPath(doc, *doc.project().findSetup(id), finish(), limited, cancel, progress),
+            ContainsSubstring("left-hand"));
+    }
     SECTION("the tool's tip orientation has to fit the cut") {
         ::ocam::test::edit(doc).modify(
             "tip", [&](Project& p) { p.tools.tools[0].insert.orientation = 2; });
