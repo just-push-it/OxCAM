@@ -44,6 +44,7 @@ class QLineEdit;
 class QMenu;
 class QMessageBox;
 class QPushButton;
+class QTableWidget;
 class QToolButton;
 class QTreeWidgetItem;
 class QWidget;
@@ -506,6 +507,10 @@ public:
     /// "Read from the model: ..." under the datum rows, and "Stock is cut to ...".
     QString asReadText() const;
     QString resultText() const;
+    /// The tables of all members and holdings, and the opening beside its slider.
+    QTableWidget* membersTable() const;
+    QTableWidget* holdingsTable() const;
+    QString openingText() const;
     /// Whether the vise's own Grip depth field is shown, and whether Save can be pressed.
     bool gripDepthShown() const;
     bool canSave() const;
@@ -532,6 +537,11 @@ public:
     void setTrialStock(const std::optional<Vec3>& size);
     QString stepTitle() const;
     QString problemText() const;
+    /// Fields of the last page, and the opening beside its slider.
+    QDoubleSpinBox* largestOpening() const;
+    QDoubleSpinBox* gripDepth() const;
+    QDoubleSpinBox* tenonDepth() const;
+    QString openingText() const;
     /// The dialog with its 3D view drawn in.
     QImage snapshot();
 

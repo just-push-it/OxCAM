@@ -14930,7 +14930,7 @@ It cannot be evaluated: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Stands on</source>
+        <source>Mounting face</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -16255,7 +16255,7 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Click what it stands on</source>
+        <source>Click the mounting face</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

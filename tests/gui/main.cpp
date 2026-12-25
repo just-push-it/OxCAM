@@ -430,6 +430,9 @@
 //   --workholding-tree-test <png>  with --workholding-folder <dir> holding copies of the test chuck
 //                                 and vise: the library's list, jaw sets under the chucks they
 //                                 fit (#556) (WorkholdingTreeCheck)
+//   --workholding-units-test       with --workholding-folder <dir> holding copies of the test vise
+//                                 and dovetail fixture: the library's lengths in the default unit,
+//                                 none changed by opening it (#571) (WorkholdingUnitsCheck)
 //   --workholding-editor-test <png>  with --workholding-step of a dovetail fixture with a pin:
 //                                 the workholding editor's page for a kind of workholding
 //   --wizard-dovetail-test <png>  with --workholding-step of a dovetail fixture with a pin: the
@@ -566,6 +569,7 @@
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
 #include "WorkholdingTreeCheck.hpp"
+#include "WorkholdingUnitsCheck.hpp"
 #include "WorkholdingWizard.hpp"
 #include "WrappedPickCheck.hpp"
 #include "probes/Probes.hpp"
@@ -8385,6 +8389,12 @@ int main(int argc, char** argv) {
                        "and save the dialog to <file>."),
         QStringLiteral("file"));
     parser.addOption(workholdingTreeTest);
+    const QCommandLineOption workholdingUnitsTest(
+        QStringLiteral("workholding-units-test"),
+        QStringLiteral("With --workholding-folder <dir> holding copies of vise.ocamhold and "
+                       "dovetail.ocamhold: check the library shows their lengths in the default "
+                       "unit, takes values in either, and changes none by opening."));
+    parser.addOption(workholdingUnitsTest);
     const QCommandLineOption wcsPickTest(
         QStringLiteral("wcs-pick-test"),
         QStringLiteral("With --smoke-test and --select-setup: set the setup's WCS origin from a "
@@ -9356,6 +9366,15 @@ int main(int argc, char** argv) {
             });
             QApplication::exec();
             return code;
+        } catch (const ocam::Error& e) {
+            std::fprintf(stderr, "%s\n", e.what());
+            return 3;
+        }
+    }
+    if (parser.isSet(workholdingUnitsTest)) {
+        try {
+            return ocam::gui::checkWorkholdingUnits(
+                std::filesystem::path(parser.value(workholdingFolder).toStdU16String()));
         } catch (const ocam::Error& e) {
             std::fprintf(stderr, "%s\n", e.what());
             return 3;

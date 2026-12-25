@@ -148,6 +148,8 @@ add_library(oxcam_gui_lib STATIC
     ViewColors.hpp
     WheelGuard.cpp
     WheelGuard.hpp
+    WorkholdingLengths.cpp
+    WorkholdingLengths.hpp
     WorkholdingLibrary.cpp
     WorkholdingLibrary.hpp
     WorkholdingLibraryDialog.cpp
