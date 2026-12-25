@@ -1408,7 +1408,11 @@ Uuid Document::addSetup(const std::optional<Uuid>& modelId,
     }
     // The stock along the axes of the setup it comes from, else along the part's own axes, the WCS
     // along the stock (DL-0103).
-    setup.stockAxes = stockAxesToStartWith(project_, given ? given(setup) : setup);
+    const Setup asGiven = given ? given(setup) : setup;
+    if (findMachineFor(project_, asGiven)) {
+        setup.machine = asGiven.machine; // from the start: on a lathe the axes would be dropped
+    }
+    setup.stockAxes = stockAxesToStartWith(project_, asGiven);
     setOrientation(setup, WcsOrientation{});
     Project probe = project_;
     probe.setups.push_back(setup);

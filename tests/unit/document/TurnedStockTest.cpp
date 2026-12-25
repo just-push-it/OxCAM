@@ -776,6 +776,13 @@ TEST_CASE("a setup added after another starts with its stock axes",
         CHECK(after.wcs.xAxis == Vec3::UnitX());
         CHECK(after.wcs.zAxis == Vec3::UnitZ());
         CHECK(after.originFrom->from == OriginFrom::PartBox);
+        // Back on the mill, from the first setup: its axes and picks, the mill's origin.
+        const Setup onMill =
+            add(Json{{"machine", first.machine},
+                     {"stock", {{"shape", "from_setup"}, {"source_setup", m.setup.toString()}}}});
+        CHECK(onMill.stockAxes == first.stockAxes);
+        CHECK(near(onMill.wcs.origin, first.wcs.origin));
+        CHECK_THROWS(cmd::run(m.doc, "setup.add", Json{{"machine", "no-such-machine"}}));
     }
     SECTION("switching a setup to stock from an earlier one leaves its axes") {
         const Setup second = add(Json{{"stock", {{"shape", "box"}, {"size", "part"}}}});
