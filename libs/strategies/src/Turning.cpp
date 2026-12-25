@@ -733,6 +733,35 @@ std::vector<Vec2> fromFront(std::vector<Vec2> centre, double front) {
     return out;
 }
 
+/// The start of a pass that the control compensates: the points of `profile` (from the front back)
+/// from where the nose's centre is at `front` to where the profile reaches `until`, that one left
+/// out. The control sets the nose square to the first move, so that has to be a stretch it fits on
+/// there, no deeper than `least`, the centre's radius at `front` clear of the part. It is drawn
+/// out to the front where the profile does not go on straight. `dir`: 1 outside, -1 in a bore.
+std::vector<Vec2> controlStart(const std::vector<Vec2>& profile, double front, double until,
+                               double least, double rn, double dir) {
+    constexpr double kFits = 5e-3; // the offset's and the chords' tolerances
+    for (std::size_t k = 0; k + 1 < profile.size(); ++k) {
+        const Vec2& a = profile[k];
+        const Vec2& b = profile[k + 1];
+        const Vec2 along = (b - a).normalized();
+        const Vec2 square = dir * Vec2(along.y(), -along.x());
+        if (!(along.x() < -1e-9) || b.x() + rn * square.x() > front + 1e-9) {
+            continue;
+        }
+        const Vec2 start = a + (front - rn * square.x() - a.x()) / along.x() * along;
+        if (dir * (start.y() + rn * square.y() - least) < -kFits) {
+            continue;
+        }
+        std::vector<Vec2> out{start};
+        for (std::size_t j = k + 1; j < profile.size() && profile[j].x() > until + 1e-9; ++j) {
+            out.push_back(profile[j]);
+        }
+        return out;
+    }
+    return {};
+}
+
 } // namespace
 
 namespace {
@@ -801,6 +830,13 @@ struct RunHeights {
     bool clearSet = false; ///< The user set the diameter of the rapids: a bore's is not narrowed.
 };
 
+/// How the tool comes in to a pass that starts a nose radius further out for the control's
+/// compensation (controlStart): as if it started here, then straight on to the start.
+struct ComesInTo {
+    Vec2 at = Vec2::Zero();
+    bool upWall = false; ///< From here the profile goes up a wall.
+};
+
 /// Where the control's compensation comes on it needs a feed move to do it over.
 void requireRoomForCompensation(const toolpath::Toolpath& tp, const Vec2& from, const Vec2& to) {
     if (tp.compensation != toolpath::Compensation::None && (from - to).norm() < 1e-6) {
@@ -814,10 +850,12 @@ void requireRoomForCompensation(const toolpath::Toolpath& tp, const Vec2& from, 
 /// stock left there, along it, and off again.
 void followRun(toolpath::PathBuilder& b, const Context& ctx, const TurnGeometry& g,
                const tooling::TurningShape& shape, bool od, const std::vector<Vec2>& run,
-               const RunHeights& h, const TurnLimits& limits, toolpath::Toolpath& tp) {
+               const RunHeights& h, const TurnLimits& limits, toolpath::Toolpath& tp,
+               const std::optional<ComesInTo>& comesInTo = std::nullopt) {
     const auto [backmost, frontmost] = std::minmax_element(
         run.begin(), run.end(), [](const Vec2& p, const Vec2& q) { return p.x() < q.x(); });
-    requireNoneOutside(g, limits, od, backmost->x(), frontmost->x(), kLeastGap);
+    requireNoneOutside(g, limits, od, backmost->x(), comesInTo ? comesInTo->at.x() : frontmost->x(),
+                       kLeastGap);
     const double dir = od ? 1.0 : -1.0;
     const LoopSet left = loopsOf(leftOf(g).empty() ? g.part : leftOf(g));
     const double front = boundsOf(leftOf(g).empty() ? g.part : leftOf(g)).max.x();
@@ -833,9 +871,9 @@ void followRun(toolpath::PathBuilder& b, const Context& ctx, const TurnGeometry&
         const double narrowest = lowestIn(left, z, std::max(front, z + 1e-3));
         return std::max(0.0, std::min(h.clearRadius, narrowest - h.gap));
     };
-    const Vec2 s = run.front();
+    const Vec2 s = comesInTo ? comesInTo->at : run.front();
     // Up a wall from its foot the front is open; otherwise straight down on to the start.
-    const bool open = dir * (run[1].y() - s.y()) > 1e-9;
+    const bool open = comesInTo ? comesInTo->upWall : dir * (run[1].y() - s.y()) > 1e-9;
     const double x = open ? s.x() + h.gap : s.x();
     const double z0 = x - reachBehind(shape) - 1e-3;
     const double z1 = x + ahead + 1e-3;
@@ -862,10 +900,10 @@ void followRun(toolpath::PathBuilder& b, const Context& ctx, const TurnGeometry&
     b.rapid(at(std::max(h.clearZ, b.position().z()), in));
     b.rapid(at(x, in));
     b.rapid(at(x, from));
-    if (dir * (from - off) > 1e-9) {
+    if (!comesInTo && dir * (from - off) > 1e-9) {
         b.feed(at(x, off), FeedClass::LeadIn, ctx.feeds.lead);
     }
-    b.feed(at(s.x(), s.y()), FeedClass::LeadIn, ctx.feeds.lead);
+    b.feed(at(run.front().x(), run.front().y()), FeedClass::LeadIn, ctx.feeds.lead);
     for (std::size_t k = 1; k < run.size(); ++k) {
         b.feed(at(run[k].x(), run[k].y()), FeedClass::Cut, ctx.feeds.cut);
     }
@@ -1371,6 +1409,7 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     std::erase_if(centre, [&](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
     // A Z back is the user's: the pass runs to it whatever stock is there. The full part stops
     // where the stock ends.
+    const std::vector<Vec2> profile = centre;
     if (fromHere) {
         centre = fromFront(std::move(centre), rangeFront + offset);
     }
@@ -1387,6 +1426,43 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     }
     prog = simplify2(prog, 1e-4);
     auto [clearance, feedAt] = across(prog.front().y());
+    Vec2 s = prog.front();
+    const double inFrontOf = s.y();
+    std::optional<ComesInTo> comesInTo;
+    if (p.inControl && fromHere) {
+        // The nose starts a nose radius in front of the range, as in the computer, clear of a
+        // shoulder close to it (DL-0051). The rapids stay as they are without that.
+        std::vector<Vec2> nose = noseCentrePath(g.part, p.stockToLeave, rn, shape.trailingAngle,
+                                                zBack + rn, p.side, shape.leadAngle);
+        std::erase_if(nose, [&](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
+        // A shoulder at the front is in front of it, its rounding aside.
+        nose = fromFront(std::move(nose), rangeFront + rn + 1e-4);
+        std::vector<Vec2> start;
+        if (!nose.empty()) {
+            const double least = nose.front().y();
+            // Straight on from the front's own stretch where that is clear, or else on the profile
+            // in front of it.
+            const auto from = [&](const std::vector<Vec2>& along) {
+                return controlStart(along, rangeFront + rn, s.x(), least, rn, dir);
+            };
+            start = from({prog[0], prog[1]});
+            if (start.empty()) {
+                start = simplify2(from(profile), 1e-4);
+            }
+            if (!start.empty()) {
+                s.y() = dir * std::max(dir * s.y(), dir * least - rn);
+            }
+        }
+        if (!start.empty() && (start.back() - prog.front()).norm() > 1e-6) {
+            comesInTo = ComesInTo{s, dir * (prog[1].y() - prog.front().y()) > 1e-9};
+            const Vec2 on = (prog[1] - start.back()).normalized();
+            const Vec2 off = prog.front() - start.back();
+            if (std::abs(on.x() * off.y() - on.y() * off.x()) < 1e-6) {
+                prog.erase(prog.begin()); // straight on
+            }
+            prog.insert(prog.begin(), start.begin(), start.end());
+        }
+    }
     const double clear = clearance.gap;
     const double lead = feedAt.from == TurnFrom::Value ? kLeastGap : feedAt.gap;
     const auto shownR = [](double r) {
@@ -1405,8 +1481,7 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     sayInStock(clearFront, leftFront, "Clearance", shownAlong, tp);
     // In a bore it is crossed in front of the pass, and between limits along it, short of the
     // bottom of a blind one.
-    const double crossed =
-        p.limits.any() ? std::min(prog.back().x() + kLeastGap, prog.front().x()) : prog.front().x();
+    const double crossed = p.limits.any() ? std::min(prog.back().x() + kLeastGap, s.x()) : s.x();
     const double stands =
         od ? boundsOf(leftStock).max.y()
            : -lowestIn(leftLoops, crossed, std::max(leftFront, crossed + kLeastGap));
@@ -1418,10 +1493,9 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         tp.compensation = od ? toolpath::Compensation::Right : toolpath::Compensation::Left;
     }
     toolpath::PathBuilder b(tp);
-    const Vec2 s = prog.front();
     if (fromHere) {
         // Past whatever stands in front of the range, and down on to it from off the surface.
-        requireClearInFront(g, p.zRange, s.x(), s.y(), std::max(clear, lead), od);
+        requireClearInFront(g, p.zRange, s.x(), inFrontOf, std::max(clear, lead), od);
         b.rapid(at(clearFront.at, rSafe));
     }
     if (p.limits.any()) {
@@ -1433,7 +1507,8 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         }
         for (const std::vector<Vec2>& run : runs) {
             followRun(b, ctx, g, shape, od, run,
-                      {rSafe, clearFront.at, lead, feedAt, clearance.own}, p.limits, tp);
+                      {rSafe, clearFront.at, lead, feedAt, clearance.own}, p.limits, tp,
+                      run.front() == prog.front() ? comesInTo : std::nullopt);
         }
         b.rapid(tp.start);
         return tp;
@@ -1503,12 +1578,12 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     b.rapid(at(zFeed, rSafe));
     // Compensation comes on over a move across the radius too.
     b.rapid(at(zFeed, dir * rFeed));
-    if (rFeed > dir * s.y() + lead + 1e-9 || zFeed > s.x() + lead + 1e-9) {
+    if (!comesInTo && (rFeed > dir * s.y() + lead + 1e-9 || zFeed > s.x() + lead + 1e-9)) {
         b.feed(at(s.x() + lead,
                   std::abs(dir * rFeed - s.y()) > lead ? s.y() + dir * lead : dir * rFeed),
                FeedClass::LeadIn, ctx.feeds.lead);
     }
-    b.feed(at(s.x(), s.y()), FeedClass::LeadIn, ctx.feeds.lead);
+    b.feed(at(prog.front().x(), prog.front().y()), FeedClass::LeadIn, ctx.feeds.lead);
     for (std::size_t k = 1; k < prog.size(); ++k) {
         b.feed(at(prog[k].x(), prog[k].y()), FeedClass::Cut, ctx.feeds.cut);
     }
