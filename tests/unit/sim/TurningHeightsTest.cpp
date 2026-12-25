@@ -284,7 +284,7 @@ TEST_CASE("rough turning between diameters (#449)", "[sim][lathe][turning][heigh
         CHECK(cut(again, b.tool, whole).empty());
         g.left = kBar;
         CHECK_THROWS_WITH(turnRough(g, p, b.context()),
-                          ContainsSubstring("stands outside the Outer limit"));
+                          ContainsSubstring("stock is left outside the Outer limit"));
     }
     SECTION("a bore, outwards") {
         p.side = TurningSide::Inside;
@@ -297,7 +297,7 @@ TEST_CASE("rough turning between diameters (#449)", "[sim][lathe][turning][heigh
         CHECK(cut(stock, b.tool, tp).empty());
         p.limits = {.outer = std::nullopt, .inner = 12.0};
         CHECK_THROWS_WITH(turnRough({steppedBore(), kTube}, p, b.context()),
-                          ContainsSubstring("stands inside the Inner limit"));
+                          ContainsSubstring("stock is left inside the Inner limit"));
     }
     SECTION("only a Z back, behind the part's end, is cut as set") {
         p.zRange = TurnZRange{std::nullopt, -70.0};
@@ -328,7 +328,7 @@ TEST_CASE("finish turning between diameters (#449)", "[sim][lathe][turning][heig
         CHECK(cut(c, b.tool, small).empty());
         // Under the bar, with the Ø20 still in it: refused.
         CHECK_THROWS_WITH(turnFinish({steppedShaft(), kBar}, p, b.context()),
-                          ContainsSubstring("stands outside the Outer limit"));
+                          ContainsSubstring("stock is left outside the Outer limit"));
     }
     SECTION("inside") {
         p.side = TurningSide::Inside;
@@ -419,7 +419,7 @@ TEST_CASE("a default height that goes through the stock is said too (#449)",
     TurnFinishParams p;
     SECTION("outside, 3 mm of the bar in front of the part") {
         CHECK(says(turnFinish(geometry(steppedShaft(), rect(-80, 3, 0, 20)), p, b.context()),
-                   "the Feed at Z1.000 is inside the stock, which stands to Z3.000"));
+                   "the Feed at Z1.000 is inside the stock, which sticks out to Z3.000"));
         CHECK(turnFinish(geometry(steppedShaft(), rect(-80, 0.5, 0, 20)), p, b.context())
                   .warnings.empty());
     }
@@ -433,7 +433,69 @@ TEST_CASE("a default height that goes through the stock is said too (#449)",
         p.zRange = TurnZRange{-30.0, -40.0};
         const Regions stepped = geom2d::unite(rect(-60, -10, 10, 30), rect(-10, 0, 7, 30));
         CHECK(says(turnFinish(geometry(tube, stepped), p, b.context()),
-                   "the Clearance at Ø18.000 is inside the stock, which stands to Ø14.000"));
+                   "the Clearance at Ø18.000 is inside the stock, which sticks out to Ø14.000"));
+    }
+}
+
+TEST_CASE(
+    "a bar that sticks out in front of the part is said where the rapids go through it (#449)",
+    "[sim][lathe][turning][heights]") {
+    const auto geometry = [](const Regions& part, const Regions& stock) {
+        TurnGeometry g{part, stock};
+        g.whole = g.left = stock;
+        return g;
+    };
+    // What a toolpath says of rapids through the stock, and whether they do go through it.
+    const auto check = [](Bench& b, const toolpath::Toolpath& tp, const Regions& bar,
+                          const std::string& said) {
+        LatheStock stock(bar);
+        CHECK(cut(stock, b.tool, tp).empty() == said.empty());
+        std::vector<std::string> about;
+        for (const std::string& w : tp.warnings) {
+            if (w.find("which sticks out to") != std::string::npos) {
+                about.push_back(w);
+            }
+        }
+        CHECK(about == (said.empty() ? std::vector<std::string>{} : std::vector{said}));
+    };
+    const Regions tube = geom2d::subtract(rect(-40, 0, 10, 20), rect(-25, -19, 9, 13));
+    SECTION("Rough's profile pass") {
+        Bench b{insert(tooling::ToolType::TurningInsert)};
+        TurnRoughParams p;
+        p.across = GENERATE(false, true);
+        CAPTURE(p.across);
+        p.stockToLeave = 0.3;
+        p.backLimit = 1.0;
+        // The passes leave a core in front of the part, wider than the profile starts at.
+        const Regions part =
+            geom2d::unite({{Polyline::fromPoints({{-1, 0}, {0, 0}, {0, 9}, {-1, 13}}, true), {}}},
+                          geom2d::unite(rect(-30, -1, 0, 13), rect(-60, -30, 0, 15)));
+        const Regions proud = rect(-80, 4, 0, 20);
+        const Regions flush = rect(-80, 0, 0, 20);
+        check(b, turnRough(geometry(part, proud), p, b.context()), proud,
+              "the Feed at Z1.300 is inside the stock, which sticks out to Z4.000");
+        check(b, turnRough(geometry(part, flush), p, b.context()), flush, "");
+    }
+    SECTION("a thread's run-up") {
+        Bench b{insert(tooling::ToolType::ThreadingInsert)};
+        TurnThreadParams p;
+        p.pitch = 1.5;
+        p.length = 15.0;
+        const Regions rod = rect(-60, 0, 0, 10);
+        const Regions proud = rect(-60, 6, 0, 10);
+        check(b, turnThread(geometry(rod, proud), p, b.context()), proud,
+              "the run-up at Z4.500 goes through the stock, which sticks out to Z6.000");
+        check(b, turnThread(geometry(rod, rod), p, b.context()), rod, "");
+    }
+    SECTION("an inside groove's way in") {
+        Bench b{insert(tooling::ToolType::GroovingInsert)};
+        TurnGrooveParams p;
+        p.side = TurningSide::Inside;
+        const Regions proud = rect(-40, 3, 10, 20);
+        const Regions flush = rect(-40, 0, 10, 20);
+        check(b, turnGroove(geometry(tube, proud), p, b.context()), proud,
+              "the Clearance at Z1.000 is inside the stock, which sticks out to Z3.000");
+        check(b, turnGroove(geometry(tube, flush), p, b.context()), flush, "");
     }
 }
 
@@ -493,7 +555,8 @@ TEST_CASE("the turning parameters' heights (#449)", "[sim][lathe][turning][heigh
             CHECK_FALSE(l.radii.any());
             const std::string_view id = type;
             CHECK(turnWorksOnStockLeft(type, Json::object()) == (id == "turn_finish"));
-            CHECK(turnReadsStockLeft(type, Json::object()) == (id == "turn_finish"));
+            CHECK(turnReadsStockLeft(type, Json::object()) ==
+                  (id == "turn_finish" || id == "turn_rough" || id == "turn_thread"));
         }
         CHECK(turnReadsStockLeft("turn_groove", Json{{"side", "inside"}}));
         CHECK(turnWorksOnStockLeft("turn_groove", Json{{"stock", "remaining"}}));

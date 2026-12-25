@@ -141,7 +141,7 @@ stock.
 To take only the skin off a bar and leave the rest for the next operation, set **Inner limit** to
 **Stock** with -0.25. In a bore, set **Outer limit** to **Stock** with 0.25.
 
-A limit is cut as set, also behind the part's back end. Generation refuses when stock still stands
+A limit is cut as set, also behind the part's back end. Generation refuses when stock is still left
 outside the outer limit where the tool has to go (inside the inner limit, in a bore): machine that
 stock first. A clearance or feed inside stock that is still there is used as it is, with a warning:
 the tool goes into that stock at rapid. A feed set further out than the clearance starts at the

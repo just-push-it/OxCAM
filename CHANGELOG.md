@@ -100,6 +100,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Fixed: roughing with passes across Z could rapid through the part** (#449). After its last pass the
   tool went straight to the start of the profile pass, through any shoulder between them. It now goes
   back in front of the part first
+- **A warning where the tool rapids through stock that is left** (#449). Roughing, finishing, inside
+  grooves and threads say so when a bar still sticks out in front of the part where they come in, or a
+  bore is narrower than the **Clearance**. The moves are the same as before
 
 ### Stock
 

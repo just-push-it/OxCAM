@@ -357,7 +357,7 @@ void sayInStock(const Height& h, double top, const char* name,
     }
     const std::string where = shown(h.at);
     const std::string start = fmt::format("the {} at {}", name, where.front() == 'Z' ? "Z" : "Ø");
-    const std::string inside = " is inside the stock, which stands to ";
+    const std::string inside = " is inside the stock, which sticks out to ";
     // Once a height: where it stands varies from pass to pass.
     if (std::none_of(tp.warnings.begin(), tp.warnings.end(), [&](const std::string& w) {
             return w.starts_with(start) && w.find(inside) != std::string::npos;
@@ -374,6 +374,7 @@ void sayRapidInStock(Height h, double top, const char* name,
 }
 
 /// Defined further down.
+Regions sweptBy(const geom2d::Polyline& outline, const std::vector<std::vector<Vec2>>& sweeps);
 std::optional<double> insertMeets(const Regions& obstacles, const geom2d::Polyline& outline,
                                   const std::vector<std::vector<Vec2>>& sweeps, double from);
 
@@ -420,7 +421,7 @@ void requireNoneOutside(const TurnGeometry& g, const TurnLimits& limits, bool od
             continue;
         }
         throw Error(ErrorCode::InvalidArgument,
-                    fmt::format("stock stands {} (Ø{:.3f}) from Z{:.3f} to Z{:.3f}, to Ø{:.3f}: "
+                    fmt::format("stock is left {} (Ø{:.3f}) from Z{:.3f} to Z{:.3f}, to Ø{:.3f}: "
                                 "machine it first, or {} the limit",
                                 od ? "outside the Outer limit" : "inside the Inner limit",
                                 2.0 * *limit, g.zSign * b.max.x(), g.zSign * b.min.x(),
@@ -909,7 +910,7 @@ toolpath::Toolpath turnFace(const TurnGeometry& g, const TurnFaceParams& p, cons
     sayInStock(clearance, leftFront, "Clearance", [&](double z) { return shownZ(g, z); }, tp);
     if (p.front && leftFront > *p.front + 0.01) {
         throw Error(ErrorCode::InvalidArgument,
-                    fmt::format("stock stands in front of the Z front (Z{:.3f}, to Z{:.3f}): "
+                    fmt::format("stock sticks out in front of the Z front (Z{:.3f}, to Z{:.3f}): "
                                 "machine it first, or move the Z front out",
                                 *p.front, leftFront));
     }
@@ -1262,6 +1263,26 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
             }
         } else if (!prog.empty()) {
             const Vec2 s = prog.front();
+            if (leftFront > s.x() + clear) {
+                // What the passes leave of stock that sticks out in front of the part.
+                std::vector<std::vector<Vec2>> cuts;
+                Vec3 from = tp.start;
+                for (const toolpath::Move& m : tp.moves) {
+                    if (m.kind != toolpath::MoveKind::Rapid) {
+                        cuts.push_back({{from.z(), from.x()}, {m.end.z(), m.end.x()}});
+                    }
+                    from = m.end;
+                }
+                const Regions still = geom2d::offset(
+                    geom2d::subtract(leftOf(g), sweptBy(shape.outline, cuts), clip), -0.01, clip);
+                const double in = s.y() + dir * clear;
+                if (insertMeets(still, shape.outline, {{{zClear, in}, {s.x() + clear, in}}},
+                                zClear)) {
+                    Height start = feedAt;
+                    start.at = s.x() + clear;
+                    sayRapidInStock(start, leftFront, "Feed", shownAlong, tp);
+                }
+            }
             b.rapid(at(zClear, s.y() + dir * clear));
             b.rapid(at(s.x() + clear, s.y() + dir * clear));
             b.feed(at(s.x(), s.y()), FeedClass::LeadIn, ctx.feeds.lead);
@@ -1590,7 +1611,7 @@ toolpath::Toolpath faceGrooves(const TurnGeometry& g, const TurnGrooveParams& p,
     const double zBack = p.zRange ? p.zRange->back.value_or(-kInf) : -kInf;
     if (leftFront > zFront + 0.01) {
         throw Error(ErrorCode::InvalidArgument,
-                    fmt::format("stock stands in front of the Z front (Z{:.3f}, to Z{:.3f}): "
+                    fmt::format("stock sticks out in front of the Z front (Z{:.3f}, to Z{:.3f}): "
                                 "machine it first, or move the Z front out",
                                 zFront, leftFront));
     }
@@ -1776,6 +1797,14 @@ toolpath::Toolpath turnGroove(const TurnGeometry& g, const TurnGrooveParams& p,
         return feedWithin(h.at, rSafe, shown, tp);
     };
     const double zClear = pb.max.x() + clearance.gap;
+    if (!od && insertMeets(leftStock, shape.outline,
+                           {{{tp.start.z(), tp.start.x()}, {zClear, dir * rSafe}}}, zClear)) {
+        Height front = clearance;
+        front.at = zClear;
+        sayRapidInStock(
+            front, boundsOf(leftStock).max.x(), "Clearance", [&](double z) { return shownZ(g, z); },
+            tp);
+    }
     bool any = false;
     toolpath::PathBuilder b(tp);
     b.rapid(at(zClear, dir * rSafe));
@@ -1911,14 +1940,9 @@ std::vector<Vec2> hullOf(std::vector<Vec2> pts) {
     return h;
 }
 
-/// Where an insert of `outline`, its nose moved straight between the places of each of `sweeps`,
-/// first meets `obstacles`: the Z of the obstacle it meets nearest to `from` along Z.
-std::optional<double> insertMeets(const Regions& obstacles, const geom2d::Polyline& outline,
-                                  const std::vector<std::vector<Vec2>>& sweeps, double from) {
-    if (obstacles.empty()) {
-        return std::nullopt;
-    }
-    const geom2d::ClipOptions clip{1e-3};
+/// What an insert of `outline` covers, its nose moved straight between the places of each of
+/// `sweeps`.
+Regions sweptBy(const geom2d::Polyline& outline, const std::vector<std::vector<Vec2>>& sweeps) {
     const std::vector<Vec2> shape = outline.discretize(1e-3);
     Regions swept;
     for (const std::vector<Vec2>& places : sweeps) {
@@ -1933,6 +1957,18 @@ std::optional<double> insertMeets(const Regions& obstacles, const geom2d::Polyli
             swept.push_back({geom2d::Polyline::fromPoints(hull, true), {}});
         }
     }
+    return swept;
+}
+
+/// Where an insert of `outline`, moved like that, first meets `obstacles`: the Z of the obstacle
+/// it meets nearest to `from` along Z.
+std::optional<double> insertMeets(const Regions& obstacles, const geom2d::Polyline& outline,
+                                  const std::vector<std::vector<Vec2>>& sweeps, double from) {
+    if (obstacles.empty()) {
+        return std::nullopt;
+    }
+    const geom2d::ClipOptions clip{1e-3};
+    const Regions swept = sweptBy(outline, sweeps);
     std::optional<double> nearest;
     for (const geom2d::Region& r : obstacles) {
         // Touching is not meeting: the insert may run up to a face.
@@ -2059,6 +2095,7 @@ toolpath::Toolpath turnThread(const TurnGeometry& g, const TurnThreadParams& p,
     const auto taperAt = [&](double z) {
         return slope * (zFront - z);
     };
+    bool crosses = false;
     // The run-up must be in air, which is above the cut's floor outside and below it inside.
     for (const double z :
          {from + along * 0.25 * leadIn, from + along * 0.5 * leadIn, from + along * leadIn}) {
@@ -2070,6 +2107,7 @@ toolpath::Toolpath turnThread(const TurnGeometry& g, const TurnThreadParams& p,
                                         "needs a relief groove behind it"
                                       : "the thread run-up crosses material: start the thread at "
                                         "the front or after a relief groove");
+            crosses = true;
             break;
         }
     }
@@ -2119,6 +2157,27 @@ toolpath::Toolpath turnThread(const TurnGeometry& g, const TurnThreadParams& p,
                             {{zRun, rSafe}, {to + along * kLeastGap, rSafe}}},
                            zRun)) {
         sayRapidInStock(clearance, standing(leftOf(g)), "Clearance", shownR, tp);
+    }
+    if (!crosses) {
+        std::vector<std::vector<Vec2>> ways; // down to each start's run-up
+        for (int start = 0; start < p.starts; ++start) {
+            const double z = zRun + along * pitch * start;
+            ways.push_back({{z, rSafe}, {z, crest - dir * depth + taperAt(z)}});
+        }
+        if (!od) {
+            ways.push_back({{tp.start.z(), tp.start.x()}, {zRun, rSafe}});
+        }
+        const geom2d::Polyline outline = tooling::turningShape(ctx.tool, p.side).outline;
+        if (insertMeets(leftOf(g), outline, ways, zRun)) {
+            const double leftFront = boundsOf(leftOf(g)).max.x();
+            const LoopSet left = loopsOf(leftOf(g));
+            const double z0 = std::min(zRun, zRun + along * pitch * (p.starts - 1)) - pitch;
+            const double z1 = std::max(zRun, zRun + along * pitch * (p.starts - 1)) + pitch;
+            tp.warnings.push_back(fmt::format(
+                "the run-up at {} goes through the stock, which sticks out to {}", shownZ(g, zRun),
+                zRun > pb.max.x() ? shownZ(g, leftFront)
+                                  : shownR(od ? highestIn(left, z0, z1) : lowestIn(left, z0, z1))));
+        }
     }
     if (into == kInf) {
         // The nose path may stop short while the insert does not: its flanks widen away from the
@@ -2465,8 +2524,10 @@ bool turnReadsStockLeft(std::string_view operationType, const Json& values) {
         return false;
     }
     const ParamReader r(*info, values);
-    // Finishing comes in close to the part; a groove's pecks in a bore count from what is left.
-    if (operationType == "turn_finish" ||
+    // Finishing, a rough's profile pass and a thread's run-up come in close to the part, and say so
+    // where a bar still sticks out there; a groove's pecks in a bore count from what is left.
+    if (operationType == "turn_finish" || operationType == "turn_rough" ||
+        operationType == "turn_thread" ||
         (operationType == "turn_groove" && r.choice("side") == "inside") ||
         turnWorksOnStockLeft(operationType, values)) {
         return true;

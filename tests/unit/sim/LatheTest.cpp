@@ -243,7 +243,9 @@ TEST_CASE("face, rough and finish turning bring a bar to the part", "[sim][lathe
     strategies::TurnRoughParams rough;
     rough.depthOfCut = 2.0;
     rough.stockToLeave = 0.3;
-    const auto roughed = strategies::turnRough(g, rough, b.context());
+    strategies::TurnGeometry afterFacing = g;
+    afterFacing.left = stock.profile();
+    const auto roughed = strategies::turnRough(afterFacing, rough, b.context());
     CHECK(roughed.warnings.empty());
     run(stock, b.tool, roughed);
     auto [gouge, excess] = deviation(stock, part);

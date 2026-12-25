@@ -543,7 +543,8 @@ TEST_CASE("a part bored from solid bar comes out to size", "[document][lathe][ho
         REQUIRE(final);
         CHECK(final->volume() == Approx(fixtures::bored::kVolume).epsilon(0.01));
     }
-    SECTION("an earlier hole changes a later turning operation; an earlier turning one does not") {
+    SECTION("an earlier hole changes a later turning operation; an earlier turning one only those "
+            "that read what it left") {
         const auto before = f.generate(inside);
         const std::string key =
             toolpathInputKey(f.doc, *f.doc.project().findSetup(f.setupId), f.op(inside));
@@ -557,13 +558,24 @@ TEST_CASE("a part bored from solid bar comes out to size", "[document][lathe][ho
                                            f.op(inside), f.cancel, f.progress);
         CHECK(after.moves.size() > before.moves.size());
 
-        const std::string again =
-            toolpathInputKey(f.doc, *f.doc.project().findSetup(f.setupId), f.op(inside));
+        const Uuid groove = f.add("turn_groove", 0); // from the whole stock
+        const auto keyOf = [&](const Uuid& id) {
+            return toolpathInputKey(f.doc, *f.doc.project().findSetup(f.setupId), f.op(id));
+        };
+        const std::string rough = keyOf(inside);
+        const std::string grooving = keyOf(groove);
         ::ocam::test::edit(f.doc).modify("rename", [&](Project& p) {
             p.findSetup(f.setupId)->operations.front().parameters["stock_to_leave"] = 0.1;
         });
-        CHECK(toolpathInputKey(f.doc, *f.doc.project().findSetup(f.setupId), f.op(inside)) ==
-              again);
+        // Roughing says where a bar still sticks out (#449): its moves are the same.
+        CHECK(keyOf(inside) != rough);
+        CHECK(keyOf(groove) == grooving);
+        const auto same = *cachedToolpath(f.doc, *f.doc.project().findSetup(f.setupId),
+                                          f.op(inside), f.cancel, f.progress);
+        REQUIRE(same.moves.size() == after.moves.size());
+        for (std::size_t i = 0; i < same.moves.size(); ++i) {
+            CHECK((same.moves[i].end - after.moves[i].end).norm() < 1e-9);
+        }
     }
 }
 
