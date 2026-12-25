@@ -340,7 +340,8 @@ Use the vise in the setup that holds the finished side of the part. Its workhold
 
 The setup that holds the part shows the finished jaws in the vise, and toolpaths and collision checks
 keep clear of them, also when you [hide them](main-window.md#hiding-a-model) with the eye of the
-jaws' model. One Undo takes everything back.
+jaws' model. With a clearance, the moving jaw is not where it was cut, and you can pick only the WCS
+origin and axes on it. One Undo takes everything back.
 
 A 2D pocket on the two floors leaves a wedge in each corner where the pocket meets the gap (2.8 x 2.8 mm
 with a 6 mm cutter at a square end), and the part does not seat until they are gone. Follow the pocket
@@ -374,6 +375,8 @@ The jaws are not generated, and OxCAM says why, when:
 - the pocket reaches a bolt in a jaw. OxCAM gives the deepest grip depth that keeps clear of it, when
   there is one
 - a jaw and the vise's body are one solid
+- a clearance is set and a jaw slides along the part as it closes, because its travel in the library is
+  not square to the jaws
 
 What it does not do:
 

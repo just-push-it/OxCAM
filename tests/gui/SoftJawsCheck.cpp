@@ -60,7 +60,7 @@ int checkJawsInView(MainWindowProbe& main, const Uuid& holds, const Uuid& cuts,
         failed += ok ? 0 : 1;
     };
     const doc::Document& document = *main.document();
-    const doc::Setup& setup = *document.project().findSetup(holds);
+    const doc::Setup setup = *document.project().findSetup(holds);
     const Uuid jaws = *setup.workholding->softJaws->model;
     const Uuid blanks = *setup.workholding->softJaws->blanks;
     const double clearance = setup.workholding->softJaws->clearance;
@@ -98,21 +98,37 @@ int checkJawsInView(MainWindowProbe& main, const Uuid& holds, const Uuid& cuts,
           "the jaws are drawn in the vise, not also where they were cut");
     using T = cad::SubShapeType;
     const cad::Model& whole = *document.model(jaws);
+    const auto pose = doc::shownWorkholdingPose(document, setup);
+    const auto held = [&](const char* name) -> const doc::PosedPart& {
+        return *std::ranges::find_if(pose->parts, [&](const doc::PosedPart& p) {
+            return p.jawSide != 0 && p.name.starts_with(name);
+        });
+    };
+    const cad::Model& moving = *doc::posedPartModel(document, held("Moving"));
+    const auto onMoving = [&](T type, int index) {
+        return cad::subShapeIn(whole, type, index, moving) > 0;
+    };
     for (const T type : {T::Face, T::Edge}) {
         const int n = cad::subShapeCount(whole, type);
         int same = 0;
+        int away = 0; // on the moving jaw while it is held off where it was cut
         std::vector<OcctView::PickedShape> all;
         for (int i = 1; i <= n; ++i) {
             all.push_back({jaws, type, i});
             view.selectShapes({all.back()});
             const auto got = view.selectedShapes();
+            if (clearance > 0.0 && onMoving(type, i)) {
+                away += got.empty() ? 1 : 0;
+                continue;
+            }
             same +=
                 got.size() == 1 && got[0].model == jaws && got[0].type == type && got[0].index == i
                     ? 1
                     : 0;
         }
         view.selectShapes({});
-        check(n > 0 && same == n, "each face and edge of the model is selected as itself");
+        check(same > 0 && same + away == n && (away > 0) == (clearance > 0.0),
+              "each face and edge is selected as itself, none on a jaw that moved");
         view.markShapes(all);
         check(shown.markedShapes() == static_cast<std::size_t>(n), "and marked");
         view.markShapes({});
@@ -137,8 +153,7 @@ int checkJawsInView(MainWindowProbe& main, const Uuid& holds, const Uuid& cuts,
                     document.project().findModel(jaws)->placement.toParent();
                 const double off = std::abs(
                     (*hit - toProject * face.point).dot(toProject.linear() * face.direction));
-                // The moving jaw closed by twice the clearance from where it was cut.
-                (off < 2.0 * clearance + 0.01 ? right : wrong) += 1;
+                (off < 0.01 ? right : wrong) += 1;
             }
         }
         view.selectShapes({});
@@ -146,7 +161,56 @@ int checkJawsInView(MainWindowProbe& main, const Uuid& holds, const Uuid& cuts,
     };
     const auto [right, wrong] = clickAcross();
     std::printf("%d clicks on the jaws gave the face there, %d another\n", right, wrong);
-    check(right > 0 && wrong == 0, "a click on a jaw picks the model's face as it was cut");
+    check(right > 0 && wrong == 0, "a click on a jaw picks the model's face where it is seen");
+
+    // A zero picked on each jaw is on the jaw as it is drawn.
+    for (const char* name : {"Fixed", "Moving"}) {
+        const doc::PosedPart& jaw = held(name);
+        const Transform3 drawn = setup.wcs.toParent() * jaw.toWcs;
+        const geom3d::Aabb3 box = doc::posedPartModel(document, jaw)->info().bounds;
+        view.fitAll();
+        for (auto* from : main.propertyPanel()->findChildren<QComboBox*>()) {
+            if (const int point = from->findText(QStringLiteral("Picked point")); point >= 0) {
+                from->setCurrentIndex(point);
+                break;
+            }
+        }
+        settle();
+        auto* pick =
+            main.propertyPanel()->findChild<QPushButton*>(QStringLiteral("setupWcsPickOrigin"));
+        check(pick != nullptr, "the setup's page has Pick for the zero");
+        if (!pick) {
+            break;
+        }
+        pick->click();
+        settle();
+        // On its top, near its end.
+        const QPoint top =
+            shown.widgetPoint(drawn * Vec3(box.center().x(), box.max.y() - 6.0, box.max.z()));
+        const QString clicked = shown.pickAt(top);
+        emit view.selectionChanged(clicked); // as a click in the view does
+        settle();
+        const doc::Setup& now = *document.project().findSetup(holds);
+        const auto& from = now.originFrom;
+        const bool picked = from && from->point && from->point->modelId == jaws;
+        check(picked && onMoving(from->point->type, from->point->index) ==
+                            (std::string(name) == "Moving"),
+              std::string(name) + " jaw: the zero is picked on it");
+        if (picked) {
+            const Vec3 at =
+                drawn * cad::subShapeGeometry(whole, from->point->type, from->point->index).point;
+            check((now.wcs.origin - at).norm() < 1e-6,
+                  std::string(name) + " jaw: the zero is where the jaw is drawn");
+        }
+        main.propertyPanel()->cancelPick();
+        while (document.project() != before && document.canUndo()) {
+            const_cast<doc::Document*>(main.document())->undo();
+        }
+        settle();
+    }
+    main.selectSetup(holds);
+    settle();
+    check(document.project() == before, "undone: the project is as before");
 
     const doc::Operation& pocket = document.project().findSetup(cuts)->operations.front();
     const std::string key = doc::toolpathInputKey(document, setup, pocket);

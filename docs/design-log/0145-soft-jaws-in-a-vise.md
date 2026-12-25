@@ -22,7 +22,9 @@ setup, stock and zero made by hand (#558).
   the body and the bolts in one file. The rest of the file stays in the pose of both setups, drawn and
   checked (`PosedPart::withoutSolid`). In the setup that holds the part, the view draws the finished jaws once, where the vise holds them, and
   not their model where it was cut. The model's eye hides them there, and a pick on them is the model's
-  face as cut (`SceneModel::of`). A vise has soft jaws or parallels, not both: soft jaws give the part
+  face (`SceneModel::of`). A clearance closes the moving jaw off where it was cut. A WCS origin on it is
+  where the vise holds it (`originReference`). Everything else picked on a model is where the model is, so
+  the jaw takes no other picks while it is off its model. A vise has soft jaws or parallels, not both: soft jaws give the part
   its floor. The vise closes square to the first jaw's face, as every vise does (DL-0146).
 - **The setup** (project format 13) has `soft_jaws`: gap, clearance, corner relief and, once generated, the
   jaws' model. The finished jaws' model keeps what it was cut from: the part and where it was in the jaws,
@@ -42,7 +44,8 @@ setup, stock and zero made by hand (#558).
   where it was cut by the clearance. The vise's body is in the same place in both setups, and the new
   setup's zero is the part setup's. Its stock goes through the stored stock of DL-0143. A member may have a
   direction typed in the library that is not square to the jaws (DL-0146). The finished jaw then goes along
-  the jaws with it as the vise closes from the gap onto the part.
+  the jaws with it as the vise closes from the gap onto the part. The pocket has no room for that, so with a
+  clearance such jaws are not generated.
 - **Out of date.** The jaws never change on their own. What they were cut from is compared with what they
   would be cut from now; when it differs the vise keeps its place and the pose has a warning, which the
   setup page shows and every toolpath of the setup carries. Generating again replaces both models in one

@@ -71,12 +71,19 @@ ProjectScene projectScene(const document::Document& doc, const ProjectSceneOptio
                                                     ? std::optional<std::uint32_t>(0xD03A2Fu)
                                                     : std::nullopt});
                         // A finished soft jaw is one of the project's models: drawn where the
-                        // vise holds it, not also where it was cut, and picked as that model.
+                        // vise holds it, not also where it was cut, and picked as that model. One
+                        // held off where it was cut takes picks for the WCS only: a position
+                        // picked on the model for anything else is where it was cut.
                         const cad::Model* jaws =
                             body.jawsModel ? doc.model(*body.jawsModel) : nullptr;
                         if (jaws) {
                             scene.models.back().of = {*body.jawsModel, *jaws};
-                            scene.models.back().selectable = true;
+                            const Transform3 cut =
+                                project.findModel(*body.jawsModel)->placement.toParent();
+                            const Transform3& held = scene.models.back().placement;
+                            scene.models.back().selectable =
+                                options.workholdingPickable ||
+                                (cut.inverse() * held).isApprox(Transform3::Identity(), 1e-6);
                             std::erase_if(scene.models, [&](const SceneModel& shown) {
                                 return shown.id == *body.jawsModel;
                             });

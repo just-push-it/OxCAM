@@ -2052,13 +2052,18 @@ void checkParallels(const Project& p, const Setup& was, Setup& next, const Json&
 /// What setup.set makes of a vise's soft jaws (DL-0145): refused for a vise without them, and so
 /// are jaws that are not in the project. Another vise starts without the ones cut for this.
 void checkSoftJaws(const Project& p, const Setup& was, Setup& next, const Json& given,
-                   std::string_view command, const std::string& path) {
+                   const Json& givenFormulas, std::string_view command, const std::string& path,
+                   const std::string& formulasPath) {
     if (!next.workholding || workholdingSource(p, next)) {
         return;
     }
     SetupWorkholding& now = *next.workholding;
     const auto isGiven = [&](const char* key) {
         return given.is_object() && given.contains(key) && !given.at(key).is_null();
+    };
+    // A null resets the value: a change like any other.
+    const auto isNamed = [&](const char* key) {
+        return given.is_object() && given.contains(key);
     };
     const SetupWorkholding asked = now;
     startSoftJaws(was.workholding ? &*was.workholding : nullptr, now);
@@ -2101,6 +2106,8 @@ void checkSoftJaws(const Project& p, const Setup& was, Setup& next, const Json& 
     // Generated jaws stand as they were cut: a position for them would do nothing (ADR-0013).
     const SetupWorkholding& before = was.workholding ? *was.workholding : now;
     if (now.cutsJaws && now.cutsJaws == before.cutsJaws) {
+        constexpr const char* kThere = "the setup cuts the soft jaws, held in the vise as in the "
+                                       "setup that holds the part: change it there";
         const std::pair<const char*, bool> fields[] = {
             {"soft_jaws", now.softJaws.has_value()},
             {"grip_depth", now.gripDepth != before.gripDepth},
@@ -2108,19 +2115,23 @@ void checkSoftJaws(const Project& p, const Setup& was, Setup& next, const Json& 
             {"shift", now.shift != before.shift},
             {"up", now.up != before.up}};
         for (const auto& [key, changed] : fields) {
-            if (isGiven(key) && changed) {
-                refuse(command, path + "/" + key,
-                       "the setup cuts the soft jaws, held in the vise as in the setup that holds "
-                       "the part: change it there");
+            if (isNamed(key) && changed) {
+                refuse(command, path + "/" + key, kThere);
+            }
+        }
+        for (const char* key : {"workholding_grip_depth", "workholding_shift"}) {
+            if (givenFormulas.is_object() && givenFormulas.contains(key) &&
+                !givenFormulas.at(key).is_null()) {
+                refuse(command, formulasPath + "/" + key, kThere);
             }
         }
     }
     if (hasSoftJaws(*w, *h) && ((now.softJaws && now.softJaws->model) || now.cutsJaws)) {
-        if (isGiven("jaws") && now.jaws != before.jaws) {
+        if (isNamed("jaws") && now.jaws != before.jaws) {
             refuse(command, path + "/jaws",
                    "generated soft jaws stay where they were cut: change soft_jaws/gap instead");
         }
-        if (isGiven("opening") && now.opening != before.opening) {
+        if (isNamed("opening") && now.opening != before.opening) {
             refuse(command, path + "/opening",
                    "generated soft jaws stay where they were cut: change soft_jaws/gap instead");
         }
@@ -2175,9 +2186,9 @@ Json setSetup(Document& doc, const Json& args, std::string_view command) {
         checkParallels(p, setup, next, patch.value("workholding", Json::object()), givenFormulas,
                        command, fieldsPath + "/workholding", formulasPath);
     }
-    if (patch.contains("workholding")) {
-        checkSoftJaws(p, setup, next, patch.at("workholding"), command,
-                      fieldsPath + "/workholding");
+    if (patch.contains("workholding") || givenFormulas.is_object()) {
+        checkSoftJaws(p, setup, next, patch.value("workholding", Json::object()), givenFormulas,
+                      command, fieldsPath + "/workholding", formulasPath);
     }
     if (next.machine != setup.machine) {
         Project probe = p;

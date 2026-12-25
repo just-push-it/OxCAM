@@ -4061,11 +4061,18 @@ const cad::Model* posedPartModel(const Document& doc, const PosedPart& part) {
         return body.get();
     }
     if (model && part.jawSide != 0) {
-        // Made once per file and jaw.
+        // Made once per model read and jaw: its faces are found in the model by what they are, and
+        // the same file read again (a project opened again) has others. The model is kept with
+        // it, so that its address stays its own.
+        struct Jaw {
+            cad::Model of;
+            std::unique_ptr<const cad::Model> solids;
+        };
         static std::mutex jawLock;
-        static std::map<std::pair<std::string, int>, std::unique_ptr<const cad::Model>> jaws;
+        static std::map<std::pair<const void*, int>, Jaw> jaws;
         const std::lock_guard<std::mutex> guard(jawLock);
-        auto& jaw = jaws[{part.sha256, part.jawSide}];
+        auto& [of, jaw] = jaws[{&model->impl(), part.jawSide}];
+        of = *model;
         if (!jaw) {
             std::vector<cad::Model> solids = cad::solidsOf(*model);
             std::erase_if(solids, [&](const cad::Model& s) {

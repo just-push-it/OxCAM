@@ -475,10 +475,38 @@ geom3d::Aabb3 workBox(const Document& doc, const Setup& setup, OriginFrom from, 
     return box;
 }
 
+namespace {
+
+/// The point picked for a setup's WCS origin, project frame: on a finished soft jaw that holds the
+/// setup's part, where the vise holds the jaw (DL-0145), which can be off where it was cut.
+Vec3 originPoint(const Document& doc, const Setup& setup, const ShapeRef& shape) {
+    const auto [model, index] = resolve(doc, shape);
+    const Vec3 cut = pointOfShape(doc, shape);
+    std::optional<WorkholdingPose> pose;
+    try {
+        pose = shownWorkholdingPose(doc, setup);
+    } catch (const Error&) {
+        // not placed: the view shows the model where it was cut
+    }
+    for (const PosedPart& part : pose ? pose->parts : std::vector<PosedPart>()) {
+        const cad::Model* jaw =
+            part.jawsModel == shape.modelId ? posedPartModel(doc, part) : nullptr;
+        if (jaw && cad::subShapeIn(*model, shape.type, index, *jaw) > 0) {
+            const Vec3 held = setup.wcs.toParent() *
+                              (part.toWcs * cad::datumGeometry(*model, shape.type, index).point);
+            // Where it was cut, to the last digit, when the vise holds it there.
+            return (held - cut).norm() > 1e-6 ? held : cut;
+        }
+    }
+    return cut;
+}
+
+} // namespace
+
 Vec3 originReference(const Document& doc, const Setup& setup, const WcsOrigin& origin) {
     if (origin.from == OriginFrom::Point) {
         if (origin.point) {
-            return pointOfShape(doc, *origin.point);
+            return originPoint(doc, setup, *origin.point);
         }
         if (origin.workholdingPoint) {
             return workholdingPoint(doc, setup, *origin.workholdingPoint).point;

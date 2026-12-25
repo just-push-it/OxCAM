@@ -284,6 +284,22 @@ SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& 
             others += fmt::format("|{:.6f}", v + 0.0);
         }
     }
+    // The pocket has room for the jaw to come straight in by the clearance, not to slide along it.
+    const WorkholdingPose closed =
+        poseInJaws(w, h, setup.workholding->travel, out.spec.gap - 2.0 * out.spec.clearance);
+    for (const PosedPart& part : vise.parts) {
+        for (const PosedPart& in : closed.parts) {
+            const double slide = in.toWcs.translation().y() - part.toWcs.translation().y();
+            if (in.id == part.id && (part.id == parts[0]->id || part.id == parts[1]->id) &&
+                std::abs(slide) > 0.01) {
+                throw userError(fmt::format(
+                    "'{}' slides {} along the jaws as it closes by the clearance, so its pocket "
+                    "would cut into the part: make its travel square to the jaws in the "
+                    "workholding library, or set the soft jaws' clearance to 0",
+                    part.name, lengthText(std::abs(slide), p.displayUnit)));
+            }
+        }
+    }
     // The last ones made are kept: a window makes them on a worker, then runs the command.
     static std::mutex lock;
     static std::optional<SoftJawFiles> last;

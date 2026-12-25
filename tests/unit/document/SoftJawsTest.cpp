@@ -650,6 +650,15 @@ TEST_CASE("generated soft jaws stay where they are on their members as the vise 
         straightenJawTravel(vise.workholding);
     }
     Held h(0.5, vise, ::ocam::test::softJawLever());
+    if (longer > 0.0 && !straight) {
+        // The jaw would slide along the part it is cut to; with no clearance it does not move.
+        CHECK_THROWS_MATCHES(
+            h.generate(), Error,
+            MessageMatches(ContainsSubstring("'Moving soft jaw' slides 0.167 mm")));
+        h.change([](Setup& s) { s.workholding->softJaws->clearance = 0.0; });
+        CHECK_NOTHROW(h.generate());
+        return;
+    }
     const SoftJawsReport made = h.generate();
     const Setup& cuts = *h.doc.project().findSetup(made.setup);
     const auto cutting = setupWorkholdingPose(h.doc, cuts);
@@ -664,7 +673,89 @@ TEST_CASE("generated soft jaws stay where they are on their members as the vise 
     }
     const Vec3 closed = partNamed(*holding, "Fixed soft jaw").toWcs.inverse() *
                         partNamed(*holding, "Moving soft jaw").toWcs.translation();
-    CHECK((closed - Vec3(-1.0, straight ? 0.0 : longer / 120.0, 0.0)).norm() < 1e-9);
+    CHECK((closed - Vec3(-1.0, 0.0, 0.0)).norm() < 1e-9);
+}
+
+TEST_CASE("a zero picked on a generated soft jaw is where the vise holds the jaw",
+          "[document][softjaws][wcs]") {
+    const bool moving = GENERATE(false, true);
+    CAPTURE(moving);
+    Held h(0.0, ::ocam::test::softJawVise(), ::ocam::test::softJawLever());
+    const Uuid jaws = h.generate().model;
+    using T = cad::SubShapeType;
+    // The jaw's back, which stays the same face whatever the clearance.
+    const auto back = [&] {
+        const cad::Model& m = *h.doc.model(jaws);
+        for (int f = 1; f <= cad::subShapeCount(m, T::Face); ++f) {
+            const auto g = cad::subShapeGeometry(m, T::Face, f);
+            const double side = moving ? 1.0 : -1.0;
+            if (g.kind == cad::SubShapeGeometry::Kind::Plane && g.direction.x() * side > 0.999 &&
+                std::abs(g.point.x() -
+                         (side > 0 ? m.info().bounds.max.x() : m.info().bounds.min.x())) < 1e-6) {
+                return f;
+            }
+        }
+        return 0;
+    };
+    const int face = back();
+    REQUIRE(face > 0);
+    // Where it was cut, and the way to the other jaw, project frame.
+    const auto cut = [&] {
+        const Transform3 at = h.doc.project().findModel(jaws)->placement.toParent();
+        return Vec3(at * cad::subShapeGeometry(*h.doc.model(jaws), T::Face, back()).point);
+    };
+    const auto inward = [&] {
+        const Transform3 at = h.doc.project().findModel(jaws)->placement.toParent();
+        return Vec3(at.linear() * Vec3(moving ? -1.0 : 1.0, 0.0, 0.0));
+    };
+    h.change([&](Setup& s) {
+        WcsOrigin o;
+        o.from = OriginFrom::Point;
+        o.point =
+            ShapeRef{jaws, T::Face, face, cad::signatureOf(*h.doc.model(jaws), T::Face, face)};
+        s.originFrom = o;
+    });
+    CHECK((h.holds().wcs.origin - cut()).norm() < 1e-9);
+    const Vec3 first = h.holds().wcs.origin;
+
+    // The clearance alone changes nothing until the jaws are generated again. Then the moving jaw
+    // closes by twice the clearance from where it was cut, and the zero goes with it.
+    h.change([](Setup& s) { s.workholding->softJaws->clearance = 0.5; });
+    CHECK(h.holds().wcs.origin == first);
+    CHECK(h.generate().model == jaws);
+    CHECK((h.holds().wcs.origin - (cut() + (moving ? 1.0 : 0.0) * inward())).norm() < 1e-6);
+
+    h.change([](Setup& s) { s.workholding->softJaws->clearance = 0.0; });
+    h.generate();
+    CHECK((h.holds().wcs.origin - cut()).norm() < 1e-6);
+    CHECK((h.holds().wcs.origin - first).norm() < 1e-6);
+}
+
+TEST_CASE("a finished soft jaw is of the project's own model each time a project is opened",
+          "[document][softjaws]") {
+    Held h;
+    const Uuid jaws = h.generate().model;
+    const auto check = [&](const Document& doc) {
+        const auto pose = shownWorkholdingPose(doc, *doc.project().findSetup(h.setup));
+        const cad::Model& whole = *doc.model(jaws);
+        int found = 0;
+        for (const PosedPart& p : pose->parts) {
+            const cad::Model* jaw = p.jawSide != 0 ? posedPartModel(doc, p) : nullptr;
+            const int n = jaw ? cad::subShapeCount(*jaw, cad::SubShapeType::Face) : 0;
+            for (int f = 1; f <= n; ++f) {
+                found += cad::subShapeIn(*jaw, cad::SubShapeType::Face, f, whole) > 0 ? 1 : 0;
+            }
+        }
+        CHECK(found == cad::subShapeCount(whole, cad::SubShapeType::Face));
+    };
+    check(h.doc);
+    const auto file = std::filesystem::temp_directory_path() / "soft_jaws_opened_again.ocam";
+    h.doc.save(file);
+    for (int opened = 0; opened < 2; ++opened) {
+        check(Document::open(file));
+    }
+    check(h.doc);
+    std::filesystem::remove(file);
 }
 
 TEST_CASE("the parts of a vise with generated soft jaws that stop at their limit are marked",
@@ -859,6 +950,21 @@ TEST_CASE("soft jaws by commands", "[document][softjaws][commands]") {
     CHECK_THAT(refusal("setup.workholding",
                        {{"setup", setup}, {"fields", {{"jaws", "opening"}, {"opening", 20.0}}}}),
                ContainsSubstring("stay where they were cut"));
+    // The setup that cuts them has no place of its own for the vise: not by a value, a reset or a
+    // formula.
+    const std::string cuts = made.at("setup").at("id");
+    ::ocam::test::edit(doc).modify(
+        "shift", [&](Project& p) { p.findSetup(*Uuid::parse(cuts))->workholding->shift = 10.0; });
+    for (const Json& shift : {Json(5.0), Json(nullptr)}) {
+        CHECK_THAT(refusal("setup.set",
+                           {{"setup", cuts}, {"fields", {{"workholding", {{"shift", shift}}}}}}),
+                   ContainsSubstring("change it there"));
+    }
+    for (const char* key : {"workholding_shift", "workholding_grip_depth"}) {
+        CHECK_THAT(refusal("setup.set", {{"setup", cuts}, {"formulas", {{key, "10"}}}}),
+                   ContainsSubstring("change it there"));
+    }
+    (void)run("setup.set", {{"setup", setup}, {"formulas", {{"workholding_shift", "0"}}}});
     CHECK_THAT(refusal("setup.generate_soft_jaws", {{"setup", made.at("setup").at("id")}}),
                ContainsSubstring("the setup that holds the part"));
     CHECK_THAT(
