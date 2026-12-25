@@ -927,6 +927,96 @@ std::vector<StrategyInfo> buildStrategies() {
           length("stock_to_leave", "Stock to leave", 0.0, -1.0, 20.0, kLeaveSurface),
           length("resolution", "Surface resolution", 0.0, 0.0, 5.0, kResolution)}});
 
+    // The Stock and the Heights tab of the turning operations (DL-0133), each row what it is
+    // measured from and how far off it (with Value, where it is): diameters, along Z for facing,
+    // face grooves and the Z rows. Defaults that follow the operation: the clearance and the feed
+    // are off the stock it starts from, but finishing's feed, and the clearance inside finished
+    // and threaded bores, off the part.
+    auto turningHeights = [&](std::string_view id) {
+        std::vector<ParamDef> rows;
+        const bool jaws = id == "turn_soft_jaws"; // they are the stock: nothing cuts them before
+        const bool face = id == "turn_face";
+        const bool finish = id == "turn_finish";
+        const bool thread = id == "turn_thread";
+        const bool profile = id == "turn_rough" || finish || id == "turn_groove";
+        using Choices = std::vector<std::pair<std::string, std::string>>;
+        const auto row = [&](const std::string& key, const std::string& label, Choices from,
+                             const std::string& usual, double offset) {
+            rows.push_back(on(ParamPlace::Heights, choice((key + "_from").c_str(), label.c_str(),
+                                                          std::move(from), usual.c_str(), "")));
+            rows.push_back(on(ParamPlace::Heights,
+                              length((key + "_offset").c_str(), (label + " offset").c_str(), offset,
+                                     -10000.0, 10000.0, "")));
+        };
+        if (!jaws) {
+            ParamDef stock = choice("stock", "Stock",
+                                    {{"whole", "Whole stock"}, {"remaining", "Remaining stock"}},
+                                    finish ? "remaining" : "whole", "");
+            if (id == "turn_rough") {
+                stock.defaultFrom = [](const ParamReader& r) {
+                    const bool limited =
+                        r.choice("z_front_from") != "part" || r.number("z_front_offset") != 0.0 ||
+                        r.choice("z_back_from") != "part" || r.number("z_back_offset") != 0.0;
+                    return Json(limited ? "remaining" : "whole");
+                };
+            }
+            rows.push_back(std::move(stock));
+        }
+        Choices from{{"stock", "Stock"}, {"part", "Part"}};
+        if (!jaws) {
+            from.emplace_back("remaining", "Remaining stock");
+        }
+        from.emplace_back("value", "Value");
+        const std::string start = finish ? "remaining" : "stock";
+        const auto follows = [=](bool partInside) {
+            return [=](const ParamReader& r) {
+                if (partInside && r.choice("side") == "inside") {
+                    return Json("part");
+                }
+                return Json(r.choice("stock") == "remaining" ? "remaining" : "stock");
+            };
+        };
+        const auto faceGap = [](const ParamReader& r) {
+            return Json(r.choice("side") == "face" ? 1.0 : 2.0);
+        };
+        row("clearance", "Clearance", from, start, face ? 1.0 : 2.0);
+        if (!jaws) {
+            rows[rows.size() - 2].defaultFrom = follows(finish || thread);
+        }
+        if (id == "turn_groove") {
+            rows.back().defaultFrom = faceGap;
+        }
+        if (!face && !thread) {
+            row("feed", "Feed", from, finish ? "part" : start, 2.0);
+            if (!jaws && !finish) {
+                rows[rows.size() - 2].defaultFrom = follows(false);
+            }
+            if (id == "turn_groove") {
+                rows.back().defaultFrom = faceGap;
+            }
+        }
+        if (profile) {
+            const Choices limit{{"stock", "Stock"}, {"part", "Part"}, {"value", "Value"}};
+            // From the stock to the part: outside inwards, in a bore outwards.
+            const auto side = [](const char* outside, const char* inside) {
+                return [=](const ParamReader& r) {
+                    return Json(r.choice("side") == "inside" ? inside : outside);
+                };
+            };
+            row("outer", "Outer limit", limit, "stock", 0.0);
+            rows[rows.size() - 2].defaultFrom = side("stock", "part");
+            row("inner", "Inner limit", limit, "part", 0.0);
+            rows[rows.size() - 2].defaultFrom = side("part", "stock");
+            row("z_front", "Z front", {{"part", "Part front"}, {"value", "Value"}}, "part", 0.0);
+            row("z_back", "Z back", {{"part", "Part back"}, {"value", "Value"}}, "part", 0.0);
+        } else if (face) {
+            const Choices limit{{"stock", "Stock"}, {"part", "Part"}, {"value", "Value"}};
+            row("z_front", "Z front", limit, "stock", 0.0);
+            row("z_back", "Z back", limit, "part", 0.0);
+        }
+        return rows;
+    };
+
     // Turning (phase 8): common cutting data, then each operation's own parameters.
     auto turning = [&](const char* id, const char* label, std::vector<ParamDef> own) {
         // Surface speed and feed per revolution come from the insert's cutting preset; how the
@@ -972,8 +1062,8 @@ std::vector<StrategyInfo> buildStrategies() {
                                "css", {"on"}));
             own.push_back(when(std::move(rpm), "css", {"off"}));
         }
-        own.push_back(length("clearance", "Clearance", 1.0, 0.1, 50.0,
-                             "Air gap kept for approaches and retracts"));
+        const auto rows = turningHeights(id);
+        own.insert(own.end(), rows.begin(), rows.end());
         all.push_back({id, label, std::move(own)});
     };
     const std::vector<std::pair<std::string, std::string>> kSides{{"outside", "Outside (OD)"},
@@ -984,15 +1074,11 @@ std::vector<StrategyInfo> buildStrategies() {
                     "Material left on the face for a finishing pass"),
              length("overshoot", "Past the axis", 0.5, 0.0, 10.0,
                     "How far the facing passes go past the centreline, so no pip is left")});
-    const char* const kZRange =
-        "The whole profile, or only what lies between two Z heights of the setup's WCS";
     const char* const kTurnDirection =
         "Which way the passes run: towards the chuck, or away from it (back turning), which needs "
         "a left-hand or neutral tool and room to start behind what it cuts";
     const std::vector<std::pair<std::string, std::string>> kTurnDirections{
         {"towards_chuck", "Towards the chuck"}, {"away_from_chuck", "Away from the chuck"}};
-    const std::vector<std::pair<std::string, std::string>> kZRanges{{"whole", "Whole profile"},
-                                                                    {"limited", "Between two Z"}};
     turning("turn_rough", "Turning: rough",
             {choice("side", "Side", kSides, "outside", kTurnSide),
              choice("pattern", "Pattern",
@@ -1000,13 +1086,6 @@ std::vector<StrategyInfo> buildStrategies() {
                     "Level passes along the spindle axis, or radial ones stepping along it: for "
                     "parts wider than they are long"),
              choice("direction", "Direction", kTurnDirections, "towards_chuck", kTurnDirection),
-             choice("z_range", "Z range", kZRanges, "whole", kZRange),
-             when(length("z_front", "Z front", 0.0, -10000.0, 10000.0,
-                         "Where the range starts, towards the front of the part"),
-                  "z_range", {"limited"}),
-             when(length("z_back", "Z back", 0.0, -10000.0, 10000.0,
-                         "Where the range ends, towards the chuck"),
-                  "z_range", {"limited"}),
              length("stock_to_leave", "Stock to leave", 0.3, 0.0, 10.0,
                     "Material left on the profile for the finishing operation"),
              length("retract", "Pull-off", 0.5, 0.0, 10.0,
@@ -1047,13 +1126,6 @@ std::vector<StrategyInfo> buildStrategies() {
                     "set on the machine; the control needs the tool's nose radius and tip "
                     "orientation on its offset page"),
              choice("direction", "Direction", kTurnDirections, "towards_chuck", kTurnDirection),
-             choice("z_range", "Z range", kZRanges, "whole", kZRange),
-             when(length("z_front", "Z front", 0.0, -10000.0, 10000.0,
-                         "Where the range starts, towards the front of the part"),
-                  "z_range", {"limited"}),
-             when(length("z_back", "Z back", 0.0, -10000.0, 10000.0,
-                         "Where the range ends, towards the chuck"),
-                  "z_range", {"limited"}),
              length("stock_to_leave", "Stock to leave", 0.0, -1.0, 10.0,
                     "Material left on the profile; negative cuts under it"),
              length("back_limit", "Past back end", 0.0, 0.0, 100.0,
@@ -1646,7 +1718,8 @@ bool StrategyInfo::applies(const ParamDef& def, const Json& values) const {
     const Json* v = values.is_object() && values.contains(on->key) ? &values.at(on->key) : nullptr;
     switch (on->kind) {
     case ParamKind::Choice: {
-        const std::string value = v && v->is_string() ? v->get<std::string>() : on->defaultChoice;
+        const std::string value =
+            v && v->is_string() ? v->get<std::string>() : withDefaults(*on, values).defaultChoice;
         return std::find(def.onlyWhen.values.begin(), def.onlyWhen.values.end(), value) !=
                def.onlyWhen.values.end();
     }
@@ -1663,6 +1736,23 @@ bool StrategyInfo::applies(const ParamDef& def, const Json& values) const {
         return value > def.onlyWhen.above;
     }
     }
+}
+
+ParamDef StrategyInfo::withDefaults(const ParamDef& def, const Json& values) const {
+    ParamDef d = def;
+    if (d.defaultFrom) {
+        try {
+            const Json v = d.defaultFrom(ParamReader(*this, values));
+            if (v.is_string()) {
+                d.defaultChoice = v.get<std::string>();
+            } else if (v.is_number()) {
+                d.defaultValue = v.get<double>();
+            }
+        } catch (const Error&) {
+            // an invalid value it follows is refused where that is read
+        }
+    }
+    return d;
 }
 
 bool usesStockBefore(const StrategyInfo& info, const Json& values) {
@@ -1715,7 +1805,8 @@ bool ParamReader::isSet(std::string_view key) const {
 
 double ParamReader::number(std::string_view key) const {
     const ParamDef& d = def(key);
-    double v = d.defaultValue;
+    double v =
+        d.defaultFrom && !isSet(key) ? info_.withDefaults(d, values_).defaultValue : d.defaultValue;
     if (isSet(key)) {
         const Json& j = values_.at(std::string(key));
         if (!j.is_number()) {
@@ -1789,7 +1880,7 @@ bool ParamReader::flag(std::string_view key) const {
 std::string ParamReader::choice(std::string_view key) const {
     const ParamDef& d = def(key);
     if (!isSet(key)) {
-        return d.defaultChoice;
+        return d.defaultFrom ? info_.withDefaults(d, values_).defaultChoice : d.defaultChoice;
     }
     const Json& j = values_.at(std::string(key));
     const std::string v = j.is_string() ? j.get<std::string>() : std::string();

@@ -133,6 +133,8 @@ struct ParamCondition {
 /// past a hole's bottom the tool goes), or with the geometry (the machining boundary).
 enum class ParamPlace { Settings, Cutting, Heights, Geometry };
 
+class ParamReader;
+
 struct ParamDef {
     std::string key;
     std::string label;
@@ -152,6 +154,9 @@ struct ParamDef {
     std::function<double(const tooling::Tool&)> toolMax;
     /// Where the interface shows it (ParamPlace).
     ParamPlace place = ParamPlace::Settings;
+    /// The default where it follows the operation's other parameters (a choice's value or a
+    /// number); empty = `defaultChoice` or `defaultValue`. Read it with StrategyInfo::withDefaults.
+    std::function<Json(const ParamReader&)> defaultFrom = {};
     /// `toolDefault` where the operation's other parameters change it; empty = toolDefault.
     std::function<double(const tooling::Tool&, const Json& parameters)> toolDefaultWith;
 
@@ -193,6 +198,8 @@ struct StrategyInfo {
     const ParamDef* find(std::string_view key) const;
     /// Whether a parameter matters for these values (defaults where unset): its condition holds.
     bool applies(const ParamDef& def, const Json& values) const;
+    /// `def` with the default it has with these values (ParamDef::defaultFrom).
+    ParamDef withDefaults(const ParamDef& def, const Json& values) const;
 };
 
 /// The 2D operations (facing, 2D pocket, contour and trace) cut their depth at once unless this

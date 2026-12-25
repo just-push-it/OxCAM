@@ -84,6 +84,26 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **With In computer, a large vertical lead no longer cuts a thin island under it** (#545). It is made
   smaller until it is clear, or left out, with the usual warning
 
+### Turning
+
+- **Turning operations have a Heights tab** (#449). Set the diameter the tool rapids to
+  (**Clearance**) and where it starts feeding (**Feed**), measured from the stock, the part, the stock
+  earlier operations left, or as a value. **Outer limit** and **Inner limit** set the largest and
+  smallest diameter an operation cuts, for example rough only down to the stock's OD less 0.25.
+  **Clearance** moved here from the Settings tab and now reads on the diameter, and **Z range** became
+  the **Z front** and **Z back** rows. Your projects open with the values they had. A **Z back** past
+  the part's end opens at the end, where the passes stopped
+- **Choose whole or remaining stock** (#449) with **Stock** on a turning operation's Settings tab.
+  **Grooving starts from the whole stock again**, so on a part that is already turned it feeds in from
+  the bar's diameter. Set **Stock** to **Remaining stock** to start each plunge just off the turned
+  diameter, as 0.5 did
+- **Fixed: roughing with passes across Z could rapid through the part** (#449). After its last pass the
+  tool went straight to the start of the profile pass, through any shoulder between them. It now goes
+  back in front of the part first
+- **A warning where the tool rapids through stock that is left** (#449). Roughing, finishing, inside
+  grooves and threads say so when a bar still sticks out in front of the part where they come in, or a
+  bore is narrower than the **Clearance**. The moves are the same as before
+
 ### Stock
 
 - **Stock sized from a part drawn at an angle fits the part** (#554). With **Stock axes** picked along

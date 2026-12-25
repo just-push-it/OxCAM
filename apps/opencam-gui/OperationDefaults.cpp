@@ -4,6 +4,7 @@
 #include "OperationDefaults.hpp"
 
 #include <ocam/strategies/Common.hpp>
+#include <ocam/strategies/Turning.hpp>
 
 #include <QSettings>
 #include <algorithm>
@@ -110,6 +111,13 @@ std::vector<std::string> migrateOperationDefaults() {
                 values["smoothing"] = false;
                 setOperationDefaults(info.id, values);
             }
+        }
+    }
+    // Turning's Clearance and Z range are rows of its Heights tab now (DL-0133).
+    for (const strategies::StrategyInfo& info : strategies::strategies()) {
+        Json values = storedDefaults(info.id);
+        if (strategies::adoptTurningHeights(info.id, values)) {
+            setOperationDefaults(info.id, values);
         }
     }
     return dropBoundarySides();

@@ -331,7 +331,11 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // cut the part, and In computer checks its vertical lead arcs all along (#545, DL-0142)
 // 84: a 2D pocket takes floors at different heights and cuts each to its own, which it refused; its
 // toolpaths on floors at one height are the same (#510)
-inline constexpr int kToolpathRevision = 84;
+// 85: turning's heights, limits and Stock are the operation's own; grooving starts from the whole
+// stock again unless its Stock is the remaining stock; roughing across Z no longer rapids through
+// the part's shoulders; the stock after a finish compensated in the control has its nose start at
+// a limited Z front as the control does (#449)
+inline constexpr int kToolpathRevision = 85;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
@@ -358,6 +362,17 @@ struct EarlierSpindleSpeed {
 /// out: its Spindle speed stays 0, and generating it is refused, naming the field.
 std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, CancelToken& cancel);
 
+/// Where the passes of an earlier version's rough or finish turning operation ended.
+struct EarlierZEnd {
+    bool front = false; ///< At its Z front: it runs away from the chuck. Else at its Z back.
+    double z = 0.0;
+    double past = 0.0; ///< How far that is past the part's end without Past back end [mm].
+};
+/// Set when the Z range of that operation goes further: its passes went no further than Past back
+/// end past the part, a finish's nose centre (DL-0133). Document::open sets it, so the operation
+/// cuts what it did.
+std::optional<EarlierZEnd> earlierZEnd(const Document& doc, const Uuid& operationId,
+                                       CancelToken& cancel);
 /// What a drilling operation of an earlier version has for "cycle" from reading its project until
 /// Document::open: it was Automatic, stored or by default. No operation of an open document has it.
 inline constexpr const char* kEarlierAutomaticCycle = "auto";
@@ -586,7 +601,8 @@ geom2d::Polyline latheCutter(const tooling::Tool& tool, const toolpath::Toolpath
 
 /// What a lathe operation's tool really does: its toolpath, or with nose compensation in the
 /// control (whose program is the profile) the same operation with it in the computer, which is the
-/// path the control makes of it.
+/// path the control makes of it, but for the start of a pass at a Z the user set
+/// (toolpath::noseByControl).
 toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const Operation& op,
                                 const toolpath::Toolpath& path, CancelToken& cancel,
                                 ProgressSink& progress);

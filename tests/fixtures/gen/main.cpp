@@ -2282,12 +2282,16 @@ int main(int argc, char** argv) {
             op("Face", "turn_face", Json::object());
             op("Rough across to the flange", "turn_rough",
                Json{{"pattern", "across"},
-                    {"z_range", "limited"},
-                    {"z_front", 0.0},
-                    {"z_back", -kEndLength}},
+                    {"z_front_from", "value"},
+                    {"z_back_from", "value"},
+                    {"z_front_offset", 0.0},
+                    {"z_back_offset", -kEndLength}},
                stepDown(2.0));
             op("Finish to the flange", "turn_finish",
-               Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -kEndLength}});
+               Json{{"z_front_from", "value"},
+                    {"z_back_from", "value"},
+                    {"z_front_offset", 0.0},
+                    {"z_back_offset", -kEndLength}});
             p.tools.tools = {turn};
         });
         saveFixture(ranged, out / "ranges_project.ocam");
@@ -2334,10 +2338,14 @@ int main(int argc, char** argv) {
                 o.heights = document::defaultHeights(o);
                 s.operations.push_back(o);
             };
-            const Json front{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -kEndLength}};
-            const Json back{{"z_range", "limited"},
-                            {"z_front", -kEndLength - kFlangeLength},
-                            {"z_back", -kLength},
+            const Json front{{"z_front_from", "value"},
+                             {"z_back_from", "value"},
+                             {"z_front_offset", 0.0},
+                             {"z_back_offset", -kEndLength}};
+            const Json back{{"z_front_from", "value"},
+                            {"z_back_from", "value"},
+                            {"z_front_offset", -kEndLength - kFlangeLength},
+                            {"z_back_offset", -kLength},
                             {"direction", "away_from_chuck"}};
             op("Face", "turn_face", right, Json::object());
             op("Rough front", "turn_rough", right, front);

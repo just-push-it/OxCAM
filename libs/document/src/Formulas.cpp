@@ -18,6 +18,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -341,7 +342,10 @@ std::optional<double> cuttingValue(std::string_view field, const tooling::Cuttin
 std::optional<double> parameterValue(const Context& c, const Operation& op,
                                      const strategies::ParamDef& def, FieldQuantity q,
                                      LengthUnit unit) {
-    double stored = def.defaultValue; // in the parameter object's units
+    // In the parameter object's units.
+    double stored = def.defaultFrom && c.info
+                        ? c.info->withDefaults(def, op.parameters).defaultValue
+                        : def.defaultValue;
     if (op.parameters.is_object() && op.parameters.contains(def.key) &&
         op.parameters.at(def.key).is_number()) {
         stored = op.parameters.at(def.key).get<double>();
@@ -1688,6 +1692,36 @@ std::optional<double> projectVariableValue(std::string_view text, LengthUnit uni
     } catch (const Error&) {
         return std::nullopt;
     }
+}
+
+std::string replaceInFormula(std::string text, const std::string& name, const std::string& with) {
+    const std::string from = "#" + name;
+    // Names read in either case.
+    const auto sameLetter = [](char a, char b) {
+        return std::tolower(static_cast<unsigned char>(a)) ==
+               std::tolower(static_cast<unsigned char>(b));
+    };
+    for (std::size_t at = 0;;) {
+        const auto found = std::search(text.begin() + static_cast<std::ptrdiff_t>(at), text.end(),
+                                       from.begin(), from.end(), sameLetter);
+        if (found == text.end()) {
+            return text;
+        }
+        at = static_cast<std::size_t>(found - text.begin());
+        const std::size_t end = at + from.size();
+        if (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) ||
+                                  text[end] == '_' || text[end] == '.')) {
+            at = end; // a longer name
+            continue;
+        }
+        text.replace(at, from.size(), with);
+        at += with.size();
+    }
+}
+
+std::string formulaLength(double mm, LengthUnit unit) {
+    const double value = fromMm(mm, unit);
+    return value < 0.0 ? fmt::format("({:.10g})", value) : fmt::format("{:.10g}", value);
 }
 
 std::vector<FormulaVariable> projectVariables(const Project& project,

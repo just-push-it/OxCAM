@@ -217,6 +217,7 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
     ArchiveContents archive = readArchive(bytes, name);
 
     Document doc;
+    std::vector<Uuid> earlierZRanges;
     Json json = parseJson(archive.projectJson, name + "/project.json");
     // (A version that is not a number is refused just below.)
     const bool beforeWallStops = json.is_object() && json.contains("version") &&
@@ -225,7 +226,8 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
     const bool beforeStoredStock = json.is_object() && json.contains("version") &&
                                    json.at("version").is_number() &&
                                    json.at("version").get<double>() < 12.0;
-    doc.project_ = projectFromJson(std::move(json), name + "/project.json", &doc.openNotes_);
+    doc.project_ =
+        projectFromJson(std::move(json), name + "/project.json", &doc.openNotes_, &earlierZRanges);
 
     for (machine::Machine& m : doc.project_.machines) {
         machine::attachPartFiles(
@@ -303,6 +305,47 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
             "Spindle speed, on the operation's Cutting tab, set to that speed: {} rpm. Check it.",
             op->name, setup->name, e.diameter, e.atLimit ? ", at most its Spindle limit" : "",
             e.rpm));
+    }
+    // And a turning operation's Z range ends where its passes did (DL-0133), a formula's too. What
+    // else reads that end goes on reading what it was.
+    bool heldBack = false;
+    for (const Uuid& id : earlierZRanges) {
+        const auto end = earlierZEnd(doc, id, cancel);
+        if (!end) {
+            continue;
+        }
+        const std::string row = end->front ? "z_front_offset" : "z_back_offset";
+        Operation& op = *doc.project_.findOperation(id);
+        const auto own = op.formulas.find(row);
+        const std::string was =
+            own != op.formulas.end()
+                ? "(" + own->second + ")"
+                : formulaLength(op.parameters.value(row, 0.0), doc.project_.displayUnit);
+        for (auto& [key, text] : op.formulas) {
+            if (key != row) {
+                text = replaceInFormula(text, row, was);
+            }
+        }
+        op.parameters[row] = end->z;
+        if (own != op.formulas.end()) {
+            const std::string sign = end->front ? " + " : " - ";
+            std::string past;
+            if (op.formulas.contains("back_limit") ||
+                op.parameters.value("back_limit", 0.0) != 0.0) {
+                past = sign + "#back_limit";
+            }
+            if (end->past > 0.0) {
+                past += sign + formulaLength(end->past, doc.project_.displayUnit);
+            }
+            own->second = end->front ? fmt::format("min({}, #part_max_z{})", own->second, past)
+                                     : fmt::format("max({}, #part_min_z{})", own->second, past);
+            heldBack = true;
+        }
+    }
+    if (heldBack) {
+        Project next = doc.project_;
+        doc.settleFormulas(next, doc.project_);
+        doc.project_ = std::move(next);
     }
     // Files of earlier versions: a drilling operation whose cycle was Automatic gets the cycle that
     // chose, in its field (DL-0141). One after the other: a lathe's hole starts at the stock the

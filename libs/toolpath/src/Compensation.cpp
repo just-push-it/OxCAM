@@ -108,8 +108,9 @@ std::optional<Vec2> crossing(const Piece& a, const Vec2& onA, const Piece& b, co
                                      [&](const Vec2& p) { return (p - corner).squaredNorm(); });
 }
 
-/// `path` with the tool along +Z, compensated.
-Toolpath compensatedInPlan(const Toolpath& path, double radius) {
+/// `path` with the tool along +Z, compensated. `untilRapid`: the offset stays on along a lead-out,
+/// up to the rapid.
+Toolpath compensatedInPlan(const Toolpath& path, double radius, bool untilRapid = false) {
     const double side = path.compensation == Compensation::Left ? 1.0 : -1.0;
     Toolpath out = path;
     out.compensation = Compensation::None;
@@ -208,7 +209,7 @@ Toolpath compensatedInPlan(const Toolpath& path, double radius) {
             continue;
         }
 
-        if (m.kind == MoveKind::Linear && !m.ofArc &&
+        if (!untilRapid && m.kind == MoveKind::Linear && !m.ofArc &&
             compensationEnds(programmed, m.end, m.feedClass)) {
             // G40 on the lead-out line: the offset comes off along it.
             on = false;
@@ -313,6 +314,51 @@ Toolpath compensatedByControl(const Toolpath& path, double radius) {
     Transform3 upright = Transform3::Identity();
     upright.linear() = Eigen::Quaterniond::FromTwoVectors(axis, Vec3::UnitZ()).toRotationMatrix();
     return transformed(compensatedInPlan(transformed(path, upright), radius), upright.inverse());
+}
+
+Toolpath noseByControl(const Toolpath& path, double radius) {
+    if (path.compensation == Compensation::None || !path.isTurning() || path.moves.empty()) {
+        return path;
+    }
+    // The lathe plane as the plan: Z along X, the radius along Y.
+    Toolpath plan = path;
+    plan.tipQuadrant = 0;
+    plan.start = Vec3(path.start.z(), path.start.x(), 0.0);
+    for (Move& m : plan.moves) {
+        m.end = Vec3(m.end.z(), m.end.x(), 0.0);
+    }
+    const Toolpath nose = compensatedInPlan(plan, radius, true);
+    // The compensated moves are the nose's centre: back to the tip a turning toolpath holds.
+    const Vec2 tip((path.tipQuadrant == 1 || path.tipQuadrant == 4 ? -radius : radius),
+                   (path.tipQuadrant == 1 || path.tipQuadrant == 2 ? -radius : radius));
+    Toolpath out = nose;
+    out.tipQuadrant = path.tipQuadrant;
+    out.start = path.start;
+    out.moves.clear();
+    Vec3 from = nose.start;
+    for (const Move& m : nose.moves) {
+        const bool feeds = m.kind == MoveKind::Linear || m.isArc();
+        // A nose rolled round a corner, as chords.
+        const double sweep = m.isArc() ? arcSweep(from, m) : 0.0;
+        const int chords = m.isArc() ? 1 + static_cast<int>(std::abs(sweep) / 0.05) : 1;
+        for (int k = 1; k <= chords; ++k) {
+            Move moved = m;
+            Vec2 at = m.end.head<2>();
+            if (k < chords) {
+                const Vec2 centre = m.center.head<2>();
+                at = centre + Eigen::Rotation2Dd(sweep * k / chords) * (from.head<2>() - centre);
+            }
+            at -= feeds ? tip : Vec2::Zero();
+            moved.end = Vec3(at.y(), 0.0, at.x());
+            if (m.isArc()) {
+                moved.kind = MoveKind::Linear;
+                moved.center = Vec3::Zero();
+            }
+            out.moves.push_back(moved);
+        }
+        from = m.end;
+    }
+    return out;
 }
 
 } // namespace ocam::toolpath

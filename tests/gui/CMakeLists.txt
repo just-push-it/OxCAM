@@ -236,6 +236,23 @@ add_test(NAME gui.lathe_simulation_insert
             --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_simulation_insert.png)
 set_tests_properties(gui.lathe_simulation_insert PROPERTIES LABELS gui TIMEOUT 300)
 # Drilling on the spindle axis: the drill mid-hole, then the part bored from solid.
+# Turning's Heights tab and Stock (#449), the offsets under their references as on a mill.
+add_test(NAME gui.turning_heights
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/grooved_project.ocam --select-operation 1
+            --panel-tab heights --set-choice inner_from=stock
+            --expect-params
+            clearance_from@heights,clearance_offset@heights,feed_from@heights,feed_offset@heights,outer_from@heights,outer_offset@heights,inner_from@heights,inner_offset@heights,z_front_from@heights,z_front_offset@heights,z_back_from@heights,z_back_offset@heights,stock@settings
+            --expect-no-params clearance,z_range,z_front,z_back)
+# Facing's rows read along Z: no feed and no diameters.
+add_test(NAME gui.turning_heights_face
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/grooved_project.ocam --select-operation 0
+            --panel-tab heights
+            --expect-params clearance_from@heights,z_front_from@heights,z_back_from@heights,stock@settings
+            --expect-no-params feed_from,outer_from,inner_from)
+set_tests_properties(gui.turning_heights gui.turning_heights_face PROPERTIES LABELS gui TIMEOUT 300)
+
 add_test(NAME gui.lathe_simulation_drill
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/bored_project.ocam --sim-position 1:6

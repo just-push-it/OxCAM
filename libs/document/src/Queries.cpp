@@ -408,7 +408,8 @@ Json parametersJson(const Operation& op, const tooling::Tool* tool,
     }
     const Json values = op.parameters.is_object() ? op.parameters : Json::object();
     const strategies::ParamReader reader(*info, values);
-    for (const strategies::ParamDef& d : info->params) {
+    for (const strategies::ParamDef& def : info->params) {
+        const strategies::ParamDef d = info->withDefaults(def, values);
         Json j{{"key", d.key},
                {"label", d.label},
                {"kind", paramKindName(d.kind)},

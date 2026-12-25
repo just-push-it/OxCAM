@@ -164,9 +164,8 @@ std::map<std::string, std::vector<SettingsGroup>, std::less<>> buildLayouts() {
         l[id] = {plain(probe)};
     }
     // Turning.
-    const Keys turning = {"side",    "pattern",      "compensation", "direction",
-                          "z_range", "z_front",      "z_back",       "stock_to_leave",
-                          "retract", "profile_pass", "back_limit",   "clearance"};
+    const Keys turning = {"side",           "pattern", "compensation", "direction", "stock",
+                          "stock_to_leave", "retract", "profile_pass", "back_limit"};
     for (const char* id : {"turn_rough", "turn_finish", "turn_soft_jaws"}) {
         l[id] = {plain(turning)};
     }
@@ -174,7 +173,7 @@ std::map<std::string, std::vector<SettingsGroup>, std::less<>> buildLayouts() {
                          kThread,
                          {"side", "hand", "pitch", "starts", "major_diameter", "depth", "taper"}},
                         {"position", kPosition, {"start_offset", "length", "lead_in"}},
-                        passes({"passes", "spring_passes", "clearance"})};
+                        passes({"passes", "spring_passes", "stock"})};
     return l;
 }
 

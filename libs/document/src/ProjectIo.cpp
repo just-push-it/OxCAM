@@ -16,6 +16,7 @@
 #include <ocam/foundation/Sha256.hpp>
 #include <ocam/foundation/Units.hpp>
 #include <ocam/strategies/Strategies.hpp>
+#include <ocam/strategies/Turning.hpp>
 
 #include <fmt/format.h>
 #include <miniz.h>
@@ -1662,6 +1663,72 @@ void adoptOutlineSides(Project& p) {
     }
 }
 
+// Turning kept one Clearance, the air gap to each side, and a Z range with two heights; they are
+// rows of the Heights tab now (DL-0133), with their formulas. Formulas that read them by name go on
+// reading the row, or the value they read where there is no row for it: a Z range that was not
+// limited, a clearance left at its default.
+// `zRanges`: the operations that had a Z range (earlierZEnd, at open).
+void adoptTurningHeights(Project& p, std::vector<Uuid>* zRanges) {
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            if (op.type.rfind("turn_", 0) != 0 || !op.parameters.is_object()) {
+                continue;
+            }
+            if (zRanges && op.parameters.value("z_range", Json()) == Json("limited")) {
+                zRanges->push_back(op.id);
+            }
+            const std::map<std::string, std::string> before = op.formulas;
+            const Json saved = op.parameters;
+            std::map<std::string, std::string> names; // what formulas read for the old parameters
+            const bool changed = strategies::adoptTurningHeights(
+                op.type, op.parameters,
+                [&](const std::string& from, const std::string& to, double factor) {
+                    const auto old = before.find(from);
+                    if (to.empty()) {
+                        op.formulas.erase(from);
+                        return;
+                    }
+                    if (old != before.end()) {
+                        op.formulas[to] = factor == 1.0
+                                              ? old->second
+                                              : fmt::format("({}) * {:g}", old->second, factor);
+                    }
+                    names.emplace(from, factor == 1.0 ? "#" + to
+                                                      : fmt::format("(#{} / {:g})", to, factor));
+                });
+            std::vector<std::pair<std::string, double>> earlier{{"clearance", 1.0}};
+            if (op.type == "turn_rough" || op.type == "turn_finish") {
+                earlier.insert(earlier.end(), {{"z_front", 0.0}, {"z_back", 0.0}});
+            }
+            for (const auto& [name, usual] : earlier) {
+                // One of the project's own by that name, in a file that has the rows already.
+                const bool own = !changed && std::any_of(p.variables.begin(), p.variables.end(),
+                                                         [&key = name](const ProjectVariable& v) {
+                                                             return v.name == key;
+                                                         });
+                if (own || names.contains(name)) {
+                    continue;
+                }
+                const auto formula = before.find(name);
+                const Json value = saved.value(name, Json());
+                names.emplace(name,
+                              formula != before.end()
+                                  ? fmt::format("({})", formula->second)
+                                  : formulaLength(value.is_number() ? value.get<double>() : usual,
+                                                  p.displayUnit));
+            }
+            // More than once: a formula put in for a name may read another.
+            for (int pass = 0; pass < 3; ++pass) {
+                for (auto& [key, text] : op.formulas) {
+                    for (const auto& [from, to] : names) {
+                        text = replaceInFormula(text, from, to);
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Drilling, tapping and boring on a lathe chose what turns themselves: first with "drive"
 // ("spindle", the default, or "live"), then with their own Live tool ("live_tool"). Live or
 // static is the tool's own setting now (DL-0097, #278), and both go. An operation on a lathe
@@ -2210,7 +2277,8 @@ Json toJson(const Project& project) {
     return doc;
 }
 
-Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::string>* notes) {
+Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::string>* notes,
+                        std::vector<Uuid>* earlierZRanges) {
     // Saved before presets had a Link feed (tool library version 7, #331): noteZeroLinkFeeds.
     // (A version that is not a number is left to the upgrade and the schema to refuse.)
     bool beforeLinkFeed = false;
@@ -2351,6 +2419,7 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
             adoptControlLeadRadius(p);
         }
         adoptOutlineSides(p);
+        adoptTurningHeights(p, earlierZRanges);
         adoptBackBoreMethods(p);
         adoptLiveTool(p, notes);
         if (beforeLinkFeed && notes) {

@@ -19,11 +19,15 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <filesystem>
+#include <limits>
 #include <numbers>
+#include <sstream>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -379,14 +383,14 @@ TEST_CASE("roughing across Z and turning a Z range", "[document][lathe][range]")
         ::ocam::test::edit(doc).modify("behind the flange", [&](Project& p) {
             Operation& o = p.setups.front().operations[1];
             o.parameters["pattern"] = "along";
-            o.parameters["z_front"] = -kEndLength - kFlangeLength;
-            o.parameters["z_back"] = -kLength;
+            o.parameters["z_front_offset"] = -kEndLength - kFlangeLength;
+            o.parameters["z_back_offset"] = -kLength;
         });
         CHECK_THROWS_WITH(generate(1), ContainsSubstring("where the tool comes in"));
     }
     SECTION("nonsense is refused") {
         ::ocam::test::edit(doc).modify("backwards", [&](Project& p) {
-            p.setups.front().operations[1].parameters["z_back"] = 5.0;
+            p.setups.front().operations[1].parameters["z_back_offset"] = 5.0;
         });
         CHECK_THROWS_WITH(generate(1), ContainsSubstring("must be in front of its back"));
     }
@@ -473,7 +477,7 @@ TEST_CASE("back turning with a left-hand tool", "[document][lathe][backturn]") {
     }
     SECTION("from behind with stock still there, it is refused") {
         ::ocam::test::edit(doc).modify("deeper", [&](Project& p) {
-            p.setups.front().operations[3].parameters["z_back"] = -kLength + 10.0;
+            p.setups.front().operations[3].parameters["z_back_offset"] = -kLength + 10.0;
         });
         CHECK_THROWS_WITH(generate(3), ContainsSubstring("where the tool comes in"));
     }
@@ -547,6 +551,226 @@ TEST_CASE("nose compensation in the control", "[document][lathe][noseComp]") {
             generateToolpath(doc, *doc.project().findSetup(id), finish(), cancel, progress),
             ContainsSubstring("tip orientation 3"));
     }
+}
+
+namespace {
+
+/// What the control makes of the posted finish `name`: the nose's centre [Z, radius] at the end of
+/// every compensated block, and the block's feed points it goes by. Its own reading of the program:
+/// G41/G42 comes on square to the next block, an inside corner stops where both offset lines cross,
+/// an outside one is rolled round, and G40 takes the offset off.
+struct PostedNose {
+    Vec2 from = Vec2::Zero(); ///< Programmed, before compensation comes on.
+    std::vector<Vec2> centre;
+    std::vector<Vec2> blocks;
+};
+PostedNose postedNose(const std::string& gcode, const std::string& name, double nose) {
+    PostedNose out;
+    std::istringstream lines(gcode.substr(gcode.find("(" + name + ")")));
+    Vec2 at = Vec2::Zero();
+    double side = 0.0; // of travel: 1 left, -1 right
+    for (std::string line; std::getline(lines, line);) {
+        if (line.find('(') != std::string::npos) {
+            continue;
+        }
+        std::istringstream words(line);
+        Vec2 to = at;
+        for (std::string w; words >> w;) {
+            if (w == "G41" || w == "G42") {
+                side = w == "G41" ? 1.0 : -1.0;
+                out.from = at;
+            } else if (w == "G40" && side != 0.0) {
+                side = 0.0;
+                lines.setstate(std::ios::eofbit);
+            } else if (w.front() == 'X') {
+                to.y() = std::stod(w.substr(1)) / 2.0;
+            } else if (w.front() == 'Z') {
+                to.x() = std::stod(w.substr(1));
+            }
+        }
+        if (side != 0.0 && (to - at).norm() > 1e-9) {
+            out.blocks.push_back(to);
+            out.centre.push_back(Vec2(side, 0.0)); // the side, until the next block is known
+        }
+        at = to;
+    }
+    REQUIRE(out.blocks.size() >= 3);
+    side = out.centre.front().x();
+    out.centre.clear();
+    const auto off = [&](std::size_t i) { // square to block i, on the tool's side
+        const Vec2 d = (out.blocks[i] - (i ? out.blocks[i - 1] : out.from)).normalized();
+        return Vec2(side * nose * Vec2(-d.y(), d.x()));
+    };
+    for (std::size_t i = 0; i < out.blocks.size(); ++i) {
+        const Vec2& p = out.blocks[i];
+        if (i + 1 == out.blocks.size()) {
+            out.centre.push_back(p + off(i));
+            break;
+        }
+        const Vec2 b = off(i + 1);
+        if (i == 0) {
+            out.centre.push_back(p + b);
+            continue;
+        }
+        const Vec2 a = off(i);
+        const double turn = std::atan2(a.x() * b.y() - a.y() * b.x(), a.dot(b));
+        if (side * turn > 0.0) {
+            out.centre.push_back(p + (a + b) / (1.0 + a.dot(b) / (nose * nose)));
+        } else {
+            for (int k = 0; k <= 20; ++k) {
+                out.centre.push_back(p + Eigen::Rotation2Dd(turn * k / 20.0) * a);
+            }
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("a finish compensated in the control leaves the stock its program does (#449)",
+          "[document][lathe][noseComp][heights]") {
+    struct Case {
+        const char* what;
+        const char* project;
+        std::vector<std::string> before; // left in front of it, down to size
+        const char* finish;
+        const char* posted; // its name in the program
+        double front, back;
+        double startsAt; // the nose's centre at the start of the pass
+        double endsAt;   // and at its end
+    };
+    // The pass starts a nose radius (0.4 mm) further along than one compensated in the computer:
+    // its centre on the Z it starts from. At its other end the lead-out is still compensated, an
+    // inside corner: the nose stays off that Z.
+    const auto [what, project, before, name, posted, front, back, startsAt, endsAt] = GENERATE(
+        Case{"outside", "shaft_project.ocam", {"Rough"}, "Finish", "FINISH", -40, -60, -40, -59.6},
+        // Closer to a shoulder than the nose radius, the start cuts into it.
+        Case{"outside, close to a shoulder",
+             "shaft_project.ocam",
+             {"Rough"},
+             "Finish",
+             "FINISH",
+             -29.75,
+             -60,
+             -29.75,
+             -59.6},
+        Case{"inside",
+             "bored_project.ocam",
+             {"Drill", "Rough inside"},
+             "Finish inside",
+             "FINISH INSIDE",
+             -10,
+             -30,
+             -10,
+             -29.6},
+        Case{"away from the chuck",
+             "backturn_project.ocam",
+             {"Rough front", "Rough back"},
+             "Finish back",
+             "FINISH BACK",
+             -40,
+             -50,
+             -50,
+             -40.4},
+        Case{"away from the chuck, close to a shoulder",
+             "backturn_project.ocam",
+             {"Rough front", "Rough back"},
+             "Finish back",
+             "FINISH BACK",
+             -27,
+             -35.25,
+             -35.25,
+             -27.4});
+    INFO(what);
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / project);
+    ::ocam::test::edit(doc).modify("in control", [&](Project& p) {
+        Setup& s = p.setups.front();
+        std::erase_if(s.operations, [&](const Operation& o) {
+            return o.name != name && std::ranges::find(before, o.name) == before.end();
+        });
+        s.stock.offsetTop = 0.0;
+        // Finished in the computer first, a hair under size: a pass may start where nothing sticks
+        // out in front of it.
+        Operation first = s.operations.back();
+        first.id = Uuid::generate();
+        first.name = "First";
+        first.parameters["stock_to_leave"] = -0.02;
+        tooling::Tool small = *p.tools.findTool(*first.toolId);
+        small.id = Uuid::generate();
+        small.number = 9;
+        small.insert.noseRadius = 0.2; // closer into a shoulder's foot than the finish gets
+        first.toolId = small.id;
+        p.tools.tools.push_back(small);
+        s.operations.insert(s.operations.end() - 1, first);
+        Operation& o = s.operations.back();
+        o.parameters.update(Json{{"compensation", "control"},
+                                 {"z_front_from", "value"},
+                                 {"z_front_offset", front},
+                                 {"z_back_from", "value"},
+                                 {"z_back_offset", back}});
+        p.tools.findTool(*o.toolId)->insert.orientation =
+            o.parameters.value("direction", "") == "away_from_chuck" ? 4
+            : o.parameters.value("side", "") == "inside"             ? 2
+                                                                     : 3;
+    });
+    const Setup& setup = doc.project().setups.front();
+    const machine::Machine& machine = machineFor(doc.project(), setup);
+    const PostOutput out =
+        postSetup(doc, setup.id, machine, defaultPostFor(machine), cancel, progress);
+    INFO((out.errors.empty() ? std::string() : out.errors.front()));
+    REQUIRE(out.ok());
+    INFO(out.gcode);
+    constexpr double kNose = 0.4;
+    const PostedNose nose = postedNose(out.gcode, posted, kNose);
+    CHECK(nose.centre.front().x() == Approx(startsAt).margin(1e-3));
+    CHECK(nose.centre[nose.centre.size() - 2].x() == Approx(endsAt).margin(1e-3));
+
+    const SetupSimulation sim = simulateSetup(doc, setup.id, {}, cancel, progress);
+    REQUIRE(sim.operations.size() >= 2);
+    const auto& op = sim.operations.back();
+    INFO(op.error);
+    REQUIRE(op.error.empty());
+    // The tip a turning toolpath holds, from the nose's centre.
+    const int q = op.toolpath.tipQuadrant;
+    const Vec2 tip(q == 1 || q == 4 ? -kNose : kNose, q == 1 || q == 2 ? -kNose : kNose);
+    toolpath::Toolpath byControl = op.toolpath;
+    byControl.moves.clear();
+    const auto go = [&](const Vec2& to, toolpath::MoveKind kind) {
+        toolpath::Move m;
+        m.kind = kind;
+        m.feedClass = kind == toolpath::MoveKind::Rapid ? toolpath::FeedClass::Rapid
+                                                        : toolpath::FeedClass::Cut;
+        m.end = Vec3(to.y(), 0.0, to.x());
+        byControl.moves.push_back(m);
+    };
+    for (const toolpath::Move& m : op.toolpath.moves) { // in to where it comes on
+        if (m.kind != toolpath::MoveKind::Rapid) {
+            break;
+        }
+        go(Vec2(m.end.z(), m.end.x()), m.kind);
+    }
+    REQUIRE_FALSE(byControl.moves.empty());
+    CHECK(byControl.moves.back().end.z() == Approx(nose.from.x()).margin(1e-3));
+    CHECK(byControl.moves.back().end.x() == Approx(nose.from.y()).margin(1e-3));
+    for (const Vec2& c : nose.centre) {
+        go(c - tip, toolpath::MoveKind::Linear);
+    }
+    const auto cut = std::ranges::find_if(op.toolpath.moves, [](const toolpath::Move& m) {
+        return m.feedClass == toolpath::FeedClass::Cut;
+    });
+    REQUIRE(cut != op.toolpath.moves.begin());
+    REQUIRE(cut != op.toolpath.moves.end());
+    CHECK(std::prev(cut)->end.z() + tip.x() == Approx(startsAt).margin(5e-3));
+
+    const auto& start = sim.operations[sim.operations.size() - 2].latheAfter;
+    REQUIRE(start);
+    REQUIRE(op.latheAfter);
+    sim::LatheStock expected = *start;
+    sim::simulateTurning(expected, op.insert, byControl, 0, std::numeric_limits<std::size_t>::max(),
+                         &cancel);
+    CHECK(op.latheAfter->volume() == Approx(expected.volume()).epsilon(1e-4));
 }
 
 TEST_CASE("a tailstock and a steady rest are kept clear of", "[document][lathe][supports]") {
@@ -826,4 +1050,285 @@ TEST_CASE("a lathe setup's stock from a model is its turned outline", "[document
                                      [&](Project& p) { p.setups.front().stock.model = partId; });
     CHECK_THROWS_WITH(latheGeometry(f.doc, f.first(), f.cancel),
                       ContainsSubstring("choose its stock model"));
+}
+
+TEST_CASE("turning operations of earlier versions open as they were (#449)",
+          "[document][lathe][heights]") {
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "ranges_project.ocam");
+    const auto generate = [&](const Document& d, std::size_t k) {
+        const Setup& s = d.project().setups.front();
+        return generateToolpath(d, s, s.operations[k], cancel, progress);
+    };
+    ::ocam::test::edit(doc).modify("wider", [&](Project& p) {
+        p.setups.front().operations[2].parameters["clearance_offset"] = 3.0;
+        p.setups.front().operations[2].parameters["feed_offset"] = 3.0;
+        p.setups.front().operations[1].parameters = Json{{"z_front_from", "value"},
+                                                         {"z_front_offset", 0.0},
+                                                         {"z_back_from", "value"},
+                                                         {"z_back_offset", -kLength}};
+    });
+    const toolpath::Toolpath now = generate(doc, 2);
+    ::ocam::test::edit(doc).modify("as saved before", [&](Project& p) {
+        Operation& range = p.setups.front().operations[2];
+        range.parameters = Json{
+            {"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -kEndLength}, {"clearance", 1.5}};
+        range.formulas = {{"clearance", "1 + 0.5"}, {"stock_to_leave", "#clearance - 1.5"}};
+        // Its passes stopped at the part's back end.
+        Operation& past = p.setups.front().operations[1];
+        past.parameters = Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -500.0}};
+        past.formulas.clear();
+    });
+    const std::filesystem::path file =
+        std::filesystem::temp_directory_path() / "ocam_turning_heights_449.ocam";
+    doc.save(file);
+    const Document old = Document::open(file);
+    std::filesystem::remove(file);
+    const Operation& op = old.project().setups.front().operations[2];
+    CHECK(op.parameters.at("clearance_offset") == Json(3.0));
+    CHECK(op.parameters.at("feed_offset") == Json(3.0));
+    CHECK(op.parameters.at("z_back_offset") == Json(-kEndLength));
+    CHECK_FALSE(op.parameters.contains("clearance"));
+    CHECK_FALSE(op.parameters.contains("z_range"));
+    CHECK(op.formulas.at("clearance_offset") == "(1 + 0.5) * 2");
+    CHECK(op.formulas.at("stock_to_leave") == "(#clearance_offset / 2) - 1.5");
+    CHECK(op.parameters.at("stock_to_leave").get<double>() == Approx(0.0).margin(1e-9));
+    const toolpath::Toolpath then = generate(old, 2);
+    REQUIRE(then.moves.size() == now.moves.size());
+    for (std::size_t k = 0; k < now.moves.size(); ++k) {
+        CHECK((then.moves[k].end - now.moves[k].end).norm() < 1e-9);
+    }
+    const Operation& past = old.project().setups.front().operations[1];
+    CHECK(past.parameters.at("z_back_offset").get<double>() == Approx(-kLength));
+}
+
+TEST_CASE("a Z range of an earlier version past the part's ends cuts what it did (#449)",
+          "[document][lathe][heights]") {
+    using Points =
+        std::vector<Vec2>; // where the feed moves end, radius and Z, from a build before DL-0133
+    CancelToken cancel;
+    NullProgress progress;
+    // The operations of `names`, the only ones left, saved as an earlier version did, and opened.
+    const auto opened = [&](const char* project, const std::vector<std::string>& names,
+                            const Json& range, const std::map<std::string, std::string>& formulas) {
+        Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / project);
+        ::ocam::test::edit(doc).modify("as saved before", [&](Project& p) {
+            Setup& s = p.setups.front();
+            // A bar to cut past the front, where that is the end.
+            s.stock.offsetTop = range.contains("direction") ? 3.0 : 0.0;
+            std::erase_if(s.operations, [&](const Operation& o) {
+                return std::find(names.begin(), names.end(), o.name) == names.end();
+            });
+            for (Operation& o : s.operations) {
+                o.parameters = range;
+                o.formulas = formulas;
+            }
+        });
+        const std::filesystem::path file =
+            std::filesystem::temp_directory_path() / "ocam_turning_ends_449.ocam";
+        doc.save(file);
+        Document old = Document::open(file);
+        std::filesystem::remove(file);
+        return old;
+    };
+    const auto feeds = [&](const Document& d, std::size_t k) {
+        const Setup& s = d.project().setups.front();
+        Points out;
+        for (const toolpath::Move& m :
+             generateToolpath(d, s, s.operations.at(k), cancel, progress).moves) {
+            if (m.kind != toolpath::MoveKind::Rapid) {
+                out.emplace_back(m.end.x(), m.end.z());
+            }
+        }
+        return out;
+    };
+    const auto check = [](const Points& now, const Points& before) {
+        REQUIRE(now.size() == before.size());
+        for (std::size_t i = 0; i < now.size(); ++i) {
+            INFO("feed " << i << ": " << now[i].transpose() << ", was " << before[i].transpose());
+            CHECK((now[i] - before[i]).norm() < 2e-4);
+        }
+    };
+    const auto furthest = [](const Points& p, bool front) {
+        double z = p.front().y();
+        for (const Vec2& q : p) {
+            z = front ? std::max(z, q.y()) : std::min(z, q.y());
+        }
+        return z;
+    };
+    const Json away{{"direction", "away_from_chuck"},
+                    {"z_range", "limited"},
+                    {"z_front", 10.0},
+                    {"z_back", -kLength}};
+    const std::vector<std::string> back{"Rough back", "Finish back"};
+    SECTION("away from the chuck, past the front") {
+        const Document old = opened("backturn_project.ocam", back, away, {});
+        check(feeds(old, 0),
+              {{19.6625, -35.2967}, {20.1625, -35.7967}, {18.325, -35.3},     {18.825, -35.8},
+               {16.9875, -35.3},    {17.4875, -35.8},    {15.65, -35.3},      {16.15, -35.8},
+               {14.3125, -35.3},    {14.8125, -35.8},    {12.975, -35.3},     {13.475, -35.8},
+               {11.6375, -35.3},    {12.1375, -35.8},    {10.3, -35.3},       {10.8, -35.8},
+               {10.1744, -60},      {10.2138, -59.9366}, {10.2462, -59.8692}, {10.2712, -59.7987},
+               {10.2886, -59.7259}, {10.2981, -59.6517}, {10.3, -59.6},       {10.3, -35.3},
+               {19.6, -35.3},       {19.6747, -35.296},  {19.7485, -35.2841}, {19.8207, -35.2643},
+               {19.8903, -35.237},  {19.9566, -35.2023}, {20.0189, -35.1608}, {20.0763, -35.1129},
+               {20.1284, -35.0592}, {20.1743, -35.0002}, {20.2138, -34.9366}, {20.2462, -34.8692},
+               {20.2712, -34.7987}, {20.2886, -34.7259}, {20.2981, -34.6517}, {20.3, -34.6},
+               {20.3, -24.6},       {20.296, -24.5253},  {18.1153, 0.4},      {22, 0.4}});
+        check(feeds(old, 1), {{9.6, -60},
+                              {9.6564, -59.996},
+                              {9.7117, -59.9841},
+                              {9.7647, -59.9645},
+                              {9.8144, -59.9377},
+                              {9.8599, -59.9041},
+                              {9.9002, -59.8644},
+                              {9.9344, -59.8194},
+                              {9.962, -59.7701},
+                              {9.9824, -59.7173},
+                              {9.9951, -59.6623},
+                              {10, -59.6059},
+                              {10, -35},
+                              {19.6, -35},
+                              {19.6564, -34.996},
+                              {19.7117, -34.9841},
+                              {19.7647, -34.9645},
+                              {19.8144, -34.9377},
+                              {19.8599, -34.9041},
+                              {19.9002, -34.8644},
+                              {19.9344, -34.8194},
+                              {19.962, -34.7701},
+                              {19.9824, -34.7173},
+                              {19.9951, -34.6623},
+                              {20, -34.6059},
+                              {20, -24.6},
+                              {19.996, -24.5436},
+                              {17.8137, 0.4},
+                              {22, 0.4}});
+    }
+    SECTION("towards it, past the back") {
+        const Document old =
+            opened("ranges_project.ocam", {"Finish to the flange"},
+                   Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -500.0}}, {});
+        check(feeds(old, 0), {{9.6, 0},
+                              {9.6564, -0.004},
+                              {9.7117, -0.0159},
+                              {9.7647, -0.0355},
+                              {9.8144, -0.0623},
+                              {9.8599, -0.0959},
+                              {9.9002, -0.1356},
+                              {9.9344, -0.1806},
+                              {9.962, -0.2299},
+                              {9.9824, -0.2827},
+                              {9.9951, -0.3377},
+                              {10, -0.3941},
+                              {10, -25},
+                              {19.6, -25},
+                              {19.6564, -25.004},
+                              {19.7117, -25.0159},
+                              {19.7647, -25.0355},
+                              {19.8144, -25.0623},
+                              {19.8599, -25.0959},
+                              {19.9002, -25.1356},
+                              {19.9344, -25.1806},
+                              {19.962, -25.2299},
+                              {19.9824, -25.2827},
+                              {19.9951, -25.3377},
+                              {20, -25.3941},
+                              {20, -35.4},
+                              {19.996, -35.4564},
+                              {17.8137, -60.4},
+                              {18.8137, -60.4}});
+    }
+    SECTION("a formula, and Past back end") {
+        Json past = away;
+        past["back_limit"] = 2.0;
+        Document old = opened("backturn_project.ocam", back, past, {{"z_front", "5 * 2"}});
+        for (int k = 0; k < 2; ++k) {
+            for (const std::size_t op : {0u, 1u}) {
+                CHECK(furthest(feeds(old, op), true) == Approx(2.4).margin(1e-3)); // as then
+                CHECK(furthest(feeds(old, op), false) == Approx(-kLength).margin(1e-3));
+            }
+            // An edit that evaluates every formula again.
+            ::ocam::test::edit(old).modify("touch", [](Project& p) {
+                p.setups.front().operations.front().parameters["retract"] = 0.75;
+            });
+        }
+        const Operation& finish = old.project().setups.front().operations[1];
+        CHECK(finish.formulas.at("z_front_offset") ==
+              "min(5 * 2, #part_max_z + #back_limit + 0.4)");
+    }
+}
+
+TEST_CASE("formulas of earlier turning operations keep what they read (#449)",
+          "[document][lathe][heights]") {
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "ranges_project.ocam");
+    // Saved as an earlier version did, and opened.
+    const auto opened = [&](const Json& parameters, std::map<std::string, std::string> formulas) {
+        ::ocam::test::edit(doc).modify("as saved before", [&](Project& p) {
+            Operation& op = p.setups.front().operations[1];
+            op.parameters = parameters;
+            op.formulas = std::move(formulas);
+        });
+        const std::filesystem::path file =
+            std::filesystem::temp_directory_path() / "ocam_turning_formulas_449.ocam";
+        doc.save(file);
+        Document old = Document::open(file);
+        std::filesystem::remove(file);
+        return old;
+    };
+    const auto value = [](const Document& d, const char* key) {
+        return d.project().setups.front().operations[1].parameters.at(key).get<double>();
+    };
+    // An edit that evaluates every formula again.
+    const auto touch = [](Document& d) {
+        ::ocam::test::edit(d).modify("touch", [](Project& p) {
+            p.setups.front().operations[1].parameters["retract"] = 0.75;
+        });
+    };
+    SECTION("a Z back of a formula past the part's end stops at the end") {
+        Document old =
+            opened(Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -500.0}},
+                   {{"z_back", "-250 * 2"}, {"stock_to_leave", "0.3 + (#z_back + 500) / 100"}});
+        for (int k = 0; k < 2; ++k) {
+            CHECK(value(old, "z_back_offset") == Approx(-kLength).margin(1e-3));
+            CHECK(value(old, "stock_to_leave") == Approx(0.3));
+            touch(old);
+        }
+    }
+    SECTION("a formula that reads a Z back past the end goes on reading it") {
+        Document old = opened(Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -500.0}},
+                              {{"stock_to_leave", "0.3 + (#z_back + 500) / 100"}});
+        for (int k = 0; k < 2; ++k) {
+            CHECK(value(old, "z_back_offset") == Approx(-kLength));
+            CHECK(value(old, "stock_to_leave") == Approx(0.3));
+            touch(old);
+        }
+    }
+    SECTION("names in capitals are the same names") {
+        Document old = opened(Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -500.0}},
+                              {{"stock_to_leave", "0.3 + (#Z_BACK + 500) / 100 + #Clearance - 1"}});
+        for (int k = 0; k < 2; ++k) {
+            CHECK(value(old, "z_back_offset") == Approx(-kLength));
+            CHECK(value(old, "stock_to_leave") == Approx(0.3));
+            touch(old);
+        }
+    }
+    SECTION("a Z back within the part keeps its formula as it is") {
+        const Document old =
+            opened(Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -10.0}},
+                   {{"z_back", "-5 * 2"}});
+        CHECK(old.project().setups.front().operations[1].formulas.at("z_back_offset") == "-5 * 2");
+    }
+    SECTION("a Z range that was not limited and a clearance never set have a value") {
+        Document old = opened(
+            Json{
+                {"z_range", "whole"}, {"z_front", -1.0}, {"z_back", -3.0}, {"stock_to_leave", 0.3}},
+            {{"z_front", "0 - 1"}, {"stock_to_leave", "(#z_front - #z_back + #clearance) / 10"}});
+        touch(old);
+        const Operation& op = old.project().setups.front().operations[1];
+        CHECK(op.formulas.size() == 1);
+        CHECK(op.formulas.at("stock_to_leave") == "((0 - 1) - (-3) + 1) / 10");
+        CHECK(value(old, "stock_to_leave") == Approx(0.3));
+    }
 }

@@ -605,7 +605,7 @@ A quill out further than the machine's goes is said under the fields, in red, wi
 set. OxCAM never shortens it for you.
 
 **Steady rest** is a set of jaws around the work at one height, kept clear of like a fixture:
-passes stop in front of it. What lies behind it is for another setup or Z range.
+passes stop in front of it. What lies behind it is for another setup or operation.
 
 | Field | Default | What it is |
 |---|---|---|

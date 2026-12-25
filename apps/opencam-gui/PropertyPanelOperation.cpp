@@ -1152,9 +1152,13 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                     });
                 };
             }
-            QWidget* editor = createParamEditor(def, current, unit_, changed, selectedTool,
-                                                formula ? &*formula : nullptr);
+            QWidget* editor =
+                createParamEditor(info->withDefaults(def, op.parameters), current, unit_, changed,
+                                  selectedTool, formula ? &*formula : nullptr);
             editor->setObjectName(QStringLiteral("param_") + QString::fromStdString(key));
+            // A turning height's offset goes under its reference, as milling's (#449).
+            const bool offset =
+                op.type.rfind("turn_", 0) == 0 && tab == heights && key.ends_with("_offset");
             if (tab == cutting && key == "spindle_rpm") {
                 QWidget* speed = constantRpmCuttingSpeed(def);
                 if (spindleRow >= 0) {
@@ -1181,7 +1185,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             } else if (tab == heights && isCollisionParam(key)) {
                 collisionRows.push_back({key, trStrategy(def.label), editor});
             } else {
-                tab->addRow(trStrategy(def.label), editor);
+                tab->addRow(offset ? QString() : trStrategy(def.label), editor);
             }
             if (boundary && key == strategies::kBoundaryKey &&
                 strategies::selectsGeometry(*info, op.parameters)) {

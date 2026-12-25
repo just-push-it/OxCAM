@@ -3929,14 +3929,18 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                            ctx.chordTolerance,
                            cancel,
                            progress};
-        // The bores of earlier hole operations; otherwise the stock stays the setup's, which sets
-        // roughing's passes' start and approach. Finishing, grooving and a Z range work on what
-        // the earlier operations left: what is left to cut, and where it stands.
-        strategies::TurnGeometry tg{
-            lg.part,
-            latheStockBefore(doc, owner, lg.stock, op.id,
-                             !strategies::turnWorksOnStockLeft(op.type, op.parameters), cancel)
-                .profile()};
+        // What the operation starts from (its Stock, DL-0133): the setup's stock with the bores of
+        // earlier hole operations, or what every earlier operation left. The heights are measured
+        // from either.
+        strategies::TurnGeometry tg{lg.part, {}};
+        tg.whole = latheStockBefore(doc, owner, lg.stock, op.id, true, cancel).profile();
+        if (strategies::turnReadsStockLeft(op.type, op.parameters)) {
+            tg.left = latheStockBefore(doc, owner, lg.stock, op.id, false, cancel).profile();
+        }
+        tg.startsFromLeft = strategies::turnWorksOnStockLeft(op.type, op.parameters);
+        tg.stock = tg.startsFromLeft ? tg.left : tg.whole;
+        const strategies::TurnPlacedLimits limits =
+            strategies::turnLimits(op.type, op.parameters, tg);
         // The chuck (fixtures and workholding turning with the spindle, else the machine's own
         // chuck holding the work, #327, grown by the clearance):
         // outside passes stop in front of what is behind the part's front, by the insert's
@@ -3985,16 +3989,29 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                            "clamping {:.3f} mm: load that first",
                                            b.diameter, b.depth, b.clampDiameter));
         } else if (op.type == "turn_face") {
-            tp = strategies::turnFace(tg, strategies::turnFaceParams(op.parameters, preset), tctx);
+            strategies::TurnFaceParams params = strategies::turnFaceParams(op.parameters, preset);
+            if (limits.zRange) {
+                params.front = limits.zRange->front;
+                params.back = limits.zRange->back;
+            }
+            tp = strategies::turnFace(tg, params, tctx);
         } else if (op.type == "turn_rough") {
-            tp =
-                strategies::turnRough(tg, strategies::turnRoughParams(op.parameters, preset), tctx);
+            strategies::TurnRoughParams params = strategies::turnRoughParams(op.parameters, preset);
+            params.zRange = limits.zRange;
+            params.limits = limits.radii;
+            tp = strategies::turnRough(tg, params, tctx);
         } else if (op.type == "turn_finish") {
-            tp = strategies::turnFinish(tg, strategies::turnFinishParams(op.parameters, preset),
-                                        tctx);
+            strategies::TurnFinishParams params =
+                strategies::turnFinishParams(op.parameters, preset);
+            params.zRange = limits.zRange;
+            params.limits = limits.radii;
+            tp = strategies::turnFinish(tg, params, tctx);
         } else if (op.type == "turn_groove") {
-            tp = strategies::turnGroove(tg, strategies::turnGrooveParams(op.parameters, preset),
-                                        tctx);
+            strategies::TurnGrooveParams params =
+                strategies::turnGrooveParams(op.parameters, preset);
+            params.zRange = limits.zRange;
+            params.limits = limits.radii;
+            tp = strategies::turnGroove(tg, params, tctx);
         } else if (op.type == "turn_thread") {
             tp = strategies::turnThread(tg, strategies::turnThreadParams(op.parameters, preset),
                                         tctx);
@@ -5074,6 +5091,54 @@ toolpath::Toolpath toolpathInWcs(const toolpath::Toolpath& inFrame, const Operat
     return toolpath::transformed(inFrame, operationFrame(op));
 }
 
+namespace {
+
+/// `inComputer` with the start of its first pass, up to where the two run together, taken from
+/// `inControl`, the control's own path.
+toolpath::Toolpath startedAs(const toolpath::Toolpath& inControl, toolpath::Toolpath inComputer) {
+    constexpr double kTogether = 5e-3; // the offset's and the chords' tolerances
+    using toolpath::FeedClass;
+    // Where the first pass starts: the end of its last lead-in move.
+    const auto startOf = [](const toolpath::Toolpath& tp) {
+        const auto cut = std::find_if(tp.moves.begin(), tp.moves.end(), [](const auto& m) {
+            return m.kind == toolpath::MoveKind::Linear && m.feedClass == FeedClass::Cut;
+        });
+        return static_cast<std::size_t>(cut - tp.moves.begin());
+    };
+    const std::size_t a = startOf(inControl);
+    const std::size_t b = startOf(inComputer);
+    if (a == 0 || b == 0 || a == inControl.moves.size() || b == inComputer.moves.size()) {
+        return inComputer;
+    }
+    const auto isCut = [](const toolpath::Move& m) {
+        return m.feedClass == FeedClass::Cut;
+    };
+    for (std::size_t i = a - 1;
+         i < inControl.moves.size() && (i == a - 1 || isCut(inControl.moves[i])); ++i) {
+        const Vec3 at = inControl.moves[i].end;
+        for (std::size_t k = b; k < inComputer.moves.size() && isCut(inComputer.moves[k]); ++k) {
+            const Vec3 from = inComputer.moves[k - 1].end;
+            const Vec3 along = inComputer.moves[k].end - from;
+            const double length2 = along.squaredNorm();
+            const double t =
+                length2 > 0.0 ? std::clamp((at - from).dot(along) / length2, 0.0, 1.0) : 0.0;
+            if ((from + t * along - at).norm() > kTogether) {
+                continue;
+            }
+            std::vector<toolpath::Move> moves(inControl.moves.begin(),
+                                              inControl.moves.begin() +
+                                                  static_cast<std::ptrdiff_t>(i + 1));
+            moves.insert(moves.end(), inComputer.moves.begin() + static_cast<std::ptrdiff_t>(k),
+                         inComputer.moves.end());
+            inComputer.moves = std::move(moves);
+            return inComputer;
+        }
+    }
+    return inComputer;
+}
+
+} // namespace
+
 toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const Operation& op,
                                 const toolpath::Toolpath& path, CancelToken& cancel,
                                 ProgressSink& progress) {
@@ -5082,7 +5147,18 @@ toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const O
     }
     Operation asCut = op;
     asCut.parameters["compensation"] = "computer";
-    return generateToolpath(doc, setup, asCut, cancel, progress);
+    toolpath::Toolpath tp = generateToolpath(doc, setup, asCut, cancel, progress);
+    // Along the lead-out the compensation is still on, and holds the nose off that move: at Z back
+    // the control ends where the computer does. At a Z it starts from, it starts square to the
+    // pass, a nose radius further along (DL-0051).
+    const strategies::ParamReader r(*strategies::findStrategy(op.type), op.parameters);
+    const std::string start = r.choice("direction") == "away_from_chuck" ? "z_back" : "z_front";
+    const tooling::Tool* tool = op.toolId ? doc.project().tools.findTool(*op.toolId) : nullptr;
+    if (!tool || (r.choice(start + "_from") == "part" && r.number(start + "_offset") == 0.0)) {
+        return tp;
+    }
+    return startedAs(toolpath::noseByControl(path, tooling::turningShape(*tool).noseRadius),
+                     std::move(tp));
 }
 
 toolpath::Toolpath millCutPath(const toolpath::Toolpath& path, const tooling::Tool& tool) {
@@ -5913,6 +5989,41 @@ std::vector<EarlierSpindleSpeed> earlierSpindleSpeeds(const Document& doc, Cance
     return out;
 }
 
+std::optional<EarlierZEnd> earlierZEnd(const Document& doc, const Uuid& operationId,
+                                       CancelToken& cancel) {
+    const Setup* setup = nullptr;
+    const Operation* op = doc.project().findOperation(operationId, &setup);
+    if (!op || !setup) {
+        return std::nullopt;
+    }
+    try {
+        const strategies::ParamReader r(*strategies::findStrategy(op->type), op->parameters);
+        const LatheGeometry lg = latheGeometry(doc, operationSetup(*setup, *op), cancel);
+        geom2d::Aabb2 pb;
+        for (const auto& region : lg.part) {
+            pb.extend(region.bounds());
+        }
+        if (lg.part.empty()) {
+            return std::nullopt;
+        }
+        EarlierZEnd end;
+        end.front = r.choice("direction") == "away_from_chuck";
+        const tooling::Tool* tool =
+            op->toolId ? doc.project().tools.findTool(*op->toolId) : nullptr;
+        if (tool && op->type == "turn_finish" && r.choice("compensation") != "control") {
+            end.past = tooling::turningShape(*tool).noseRadius; // its centre ran to the end
+        }
+        const double past = r.number("back_limit") + end.past;
+        end.z = end.front ? pb.max.x() + past : pb.min.x() - past;
+        const double set = r.number(end.front ? "z_front_offset" : "z_back_offset");
+        return (end.front ? set > end.z : set < end.z) ? std::optional(end) : std::nullopt;
+    } catch (const OperationCancelled&) {
+        throw;
+    } catch (const Error&) {
+        return std::nullopt; // generating it says why
+    }
+}
+
 std::optional<EarlierDrillCycle> earlierDrillCycle(const Document& doc, const Setup& owner,
                                                    const Operation& op, CancelToken& cancel) {
     if (op.type != "drill" || !op.parameters.is_object() ||
@@ -6044,8 +6155,8 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         }
     }
     // Rest machining depends on every earlier operation of the setup (and their tools). So do
-    // holes, wrapped operations, finishing, grooving and turning with a Z range on a lathe, which
-    // work on the stock the earlier operations leave; other turning depends on the earlier holes
+    // holes, wrapped operations and turning that starts from the remaining stock or has a height or
+    // a limit checked against it (turnReadsStockLeft); other turning depends on the earlier holes
     // (latheStockBefore).
     const bool rest = restRequested(op);
     // Asked for what is shown as well: without a machine, generating is what refuses.
@@ -6059,7 +6170,7 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             }
             if (rest || isHoleOperation(op.type) || isWrapped(op.type) ||
                 isHoleOperation(other.type) ||
-                strategies::turnWorksOnStockLeft(op.type, op.parameters) || op.type == "bar_pull" ||
+                strategies::turnReadsStockLeft(op.type, op.parameters) || op.type == "bar_pull" ||
                 other.type == "bar_pull") {
                 ops.push_back(other);
             }

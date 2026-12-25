@@ -30,4 +30,9 @@ bool compensationEnds(const Vec3& from, const Vec3& to, FeedClass feedClass);
 /// document::latheCutPath's), comes back as it is.
 Toolpath compensatedByControl(const Toolpath& path, double radius);
 
+/// The same of a turning program and its nose radius: the tip's path. Compensation comes on along
+/// the first feed move, square to the next one, and stays on through the lead-out up to the rapid,
+/// as post::lower writes a lathe's G41/G42 and G40 (DL-0051).
+Toolpath noseByControl(const Toolpath& path, double radius);
+
 } // namespace ocam::toolpath

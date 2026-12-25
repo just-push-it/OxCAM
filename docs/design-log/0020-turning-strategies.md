@@ -81,9 +81,9 @@ reaches C. A level exactly on the allowance is kept by testing just off the boun
 front of the part's front face is left to facing. Levels with no material between them and the
 previous level are skipped.
 
-**Against the stock that is there (#385, #393, #394).** Finishing and grooving get the stock the
-earlier operations left (`turnWorksOnStockLeft`), as a Z range already did; roughing keeps the
-setup's stock with the earlier holes.
+**Against the stock that is there (#385, #393, #394).** Which stock an operation starts from is its
+Stock setting (DL-0133): the setup's with the earlier holes, or what the earlier operations left
+(`turnWorksOnStockLeft`).
 
 - *Exits.* An outside pass that ends at programmed point e looks at the stock behind it, over the
   insert's reach behind its programmed point up to e (`stockBehind`). Where that stock stands
@@ -111,7 +111,7 @@ setup's stock with the earlier holes.
   holding a disc wider than 1 mm ("rough it first"). The maintainer decided finishing should not
   have this warning; it is gone, not reworded. Roughing still says where it leaves stock thicker
   than its depth of cut.
-- *Grooving.* Each plunge starts at the clearance above the highest stock under the insert's
+- *Grooving,* with Remaining stock (DL-0133). Each plunge starts at the clearance above the highest stock under the insert's
   width; the tool moves between a groove's plunges at the clearance above the highest stock
   over the groove, and between grooves at the bar's radius as before.
 
