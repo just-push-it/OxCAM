@@ -70,6 +70,17 @@ ProjectScene projectScene(const document::Document& doc, const ProjectSceneOptio
                                                 body.outOfReach
                                                     ? std::optional<std::uint32_t>(0xD03A2Fu)
                                                     : std::nullopt});
+                        // A finished soft jaw is one of the project's models: drawn where the
+                        // vise holds it, not also where it was cut, and picked as that model.
+                        const cad::Model* jaws =
+                            body.jawsModel ? doc.model(*body.jawsModel) : nullptr;
+                        if (jaws) {
+                            scene.models.back().of = {*body.jawsModel, *jaws};
+                            scene.models.back().selectable = true;
+                            std::erase_if(scene.models, [&](const SceneModel& shown) {
+                                return shown.id == *body.jawsModel;
+                            });
+                        }
                     }
                 }
             }

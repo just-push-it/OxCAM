@@ -52,6 +52,13 @@ struct SceneModel {
     /// The user hid it (#570): not drawn and not picked, but still one of the scene's models, so
     /// showing it again does not fit the view anew.
     bool hidden = false;
+    /// The project's model it is some solids of, drawn where they are held (a finished soft jaw in
+    /// its vise, DL-0145): picks and marks on it are that model's.
+    struct Of {
+        Uuid model;
+        cad::Model whole;
+    };
+    std::optional<Of> of;
 };
 
 /// A toolpath in the scene.
@@ -303,7 +310,12 @@ public:
         std::optional<std::uint32_t> colour;
         bool stock = false;
         bool hidden = false;
+        std::optional<SceneModel::Of> of;
     };
+    /// A project model's face, edge or vertex as the model that draws it has it: the same, or on
+    /// the shown solid of that model (SceneModel::of). shapeInProject is the other way round.
+    MarkedShape shapeAsShown(const MarkedShape& shape) const;
+    MarkedShape shapeInProject(const MarkedShape& shape) const;
     const std::map<Uuid, ShownModel>& models() const noexcept { return shown_; }
     /// The index of the machine part (MachineScene::parts) a picked presentation draws; -1 for
     /// anything else.

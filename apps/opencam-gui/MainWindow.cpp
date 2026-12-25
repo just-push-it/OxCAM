@@ -1532,7 +1532,7 @@ void MainWindow::refreshView() {
     options.workholdingPickable = workholdingPickable_;
     view::ProjectScene scene = view::projectScene(*doc_, options);
     for (view::SceneModel& m : scene.models) {
-        if (!hiddenModels_.contains(m.id)) {
+        if (!hiddenModels_.contains(m.of ? m.of->model : m.id)) {
             continue;
         }
         // The setup's stock is Show Stock's to show or hide: hidden as a model, it takes no picks.

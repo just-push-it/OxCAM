@@ -270,6 +270,7 @@ struct PosedPart {
     /// A finished soft jaw (DL-0145), a solid of the file `sha256`: the one at -X of its middle
     /// (-1) or at +X (1); 0: the whole file.
     int jawSide = 0;
+    std::optional<Uuid> jawsModel; ///< The project's model it is a jaw of, with jawSide.
     /// The vise's body a soft jaw is bolted to (DL-0145): the file without this solid (1-based),
     /// the jaw; 0: the whole file.
     int withoutSolid = 0;

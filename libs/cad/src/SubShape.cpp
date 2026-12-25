@@ -256,6 +256,11 @@ TopoDS_Shape subShapesCompound(const Model& model,
     return any ? TopoDS_Shape(compound) : TopoDS_Shape();
 }
 
+int subShapeIn(const Model& from, SubShapeType type, int index, const Model& to) {
+    const ShapeIndexMap map = mapOf(from, type);
+    return index < 1 || index > map.Extent() ? 0 : mapOf(to, type).FindIndex(map(index));
+}
+
 int solidOf(const Model& model, SubShapeType type, int index) {
     const ShapeIndexMap map = mapOf(model, type);
     if (index < 1 || index > map.Extent()) {

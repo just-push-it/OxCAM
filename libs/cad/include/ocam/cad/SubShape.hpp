@@ -61,6 +61,10 @@ SubShapeGeometry subShapeGeometry(const Model& model, SubShapeType type, int ind
 /// or in more than one.
 int solidOf(const Model& model, SubShapeType type, int index);
 
+/// The index in `to` of the sub-shape at a 1-based index of `from`, when the two share solids
+/// (solidsOf, compound); 0 when `to` does not have it.
+int subShapeIn(const Model& from, SubShapeType type, int index, const Model& to);
+
 /// Number of distinct faces or edges (indices are 1-based, in TopExp map order).
 int subShapeCount(const Model& model, SubShapeType type);
 

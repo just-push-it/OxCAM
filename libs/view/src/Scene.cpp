@@ -238,7 +238,7 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
             }
             const auto added =
                 shown_.emplace(m.id, ShownModel{m.model, m.placement, ais, m.fixture, m.selectable,
-                                                m.colour, m.stock, m.hidden});
+                                                m.colour, m.stock, m.hidden, m.of});
             (void)showOrErase(added.first->second);
         } else {
             if (!it->second.placement.isApprox(m.placement)) {
@@ -255,6 +255,7 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
                                    false);
             }
             it->second.hidden = m.hidden;
+            it->second.of = m.of;
             (void)showOrErase(it->second);
         }
     }
@@ -763,6 +764,31 @@ void Scene::placeModels() {
     }
 }
 
+MarkedShape Scene::shapeAsShown(const MarkedShape& shape) const {
+    if (shown_.contains(shape.model)) {
+        return shape;
+    }
+    for (const auto& [id, shown] : shown_) {
+        if (shown.of && shown.of->model == shape.model) {
+            if (const int index =
+                    cad::subShapeIn(shown.of->whole, shape.type, shape.index, shown.model)) {
+                return {id, shape.type, index};
+            }
+        }
+    }
+    return shape;
+}
+
+MarkedShape Scene::shapeInProject(const MarkedShape& shape) const {
+    const auto it = shown_.find(shape.model);
+    if (it == shown_.end() || !it->second.of) {
+        return shape;
+    }
+    const SceneModel::Of& of = *it->second.of;
+    return {of.model, shape.type,
+            cad::subShapeIn(it->second.model, shape.type, shape.index, of.whole)};
+}
+
 void Scene::setMarkedShapes(const std::vector<MarkedShape>& shapes) {
     if (shapes == marked_) {
         return;
@@ -880,9 +906,10 @@ void Scene::showMarks() {
 
 void Scene::drawShapes(const std::vector<MarkedShape>& shapes, std::uint32_t rgb,
                        std::map<Uuid, std::pair<occ::handle<AIS_Shape>, std::size_t>>& out) {
-    std::map<Uuid, std::vector<const MarkedShape*>> byModel;
+    std::map<Uuid, std::vector<MarkedShape>> byModel;
     for (const MarkedShape& m : shapes) {
-        byModel[m.model].push_back(&m);
+        const MarkedShape shown = shapeAsShown(m);
+        byModel[shown.model].push_back(shown);
     }
     const Quantity_Color colour = quantity(rgb);
     for (const auto& [id, marks] : byModel) {
@@ -892,8 +919,8 @@ void Scene::drawShapes(const std::vector<MarkedShape>& shapes, std::uint32_t rgb
         }
         std::vector<std::pair<cad::SubShapeType, int>> refs;
         refs.reserve(marks.size());
-        for (const MarkedShape* m : marks) {
-            refs.emplace_back(m->type, m->index);
+        for (const MarkedShape& m : marks) {
+            refs.emplace_back(m.type, m.index);
         }
         // cad builds the compound: view includes no OpenCASCADE modelling (ModuleGraph.cmake).
         const TopoDS_Shape compound = cad::subShapesCompound(it->second.model, refs);

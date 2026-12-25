@@ -20,7 +20,9 @@ setup, stock and zero made by hand (#558).
 - **The vise** (workholding format 7) has `soft_jaws`: its two jaws are blanks. Each jaw face must be a
   picked datum. The solid that has the face is the blank (`softJawSolid`): vise files usually have the jaw,
   the body and the bolts in one file. The rest of the file stays in the pose of both setups, drawn and
-  checked (`PosedPart::withoutSolid`). A vise has soft jaws or parallels, not both: soft jaws give the part
+  checked (`PosedPart::withoutSolid`). In the setup that holds the part, the view draws the finished jaws once, where the vise holds them, and
+  not their model where it was cut. The model's eye hides them there, and a pick on them is the model's
+  face as cut (`SceneModel::of`). A vise has soft jaws or parallels, not both: soft jaws give the part
   its floor. The vise closes square to the first jaw's face, as every vise does (DL-0146).
 - **The setup** (project format 13) has `soft_jaws`: gap, clearance, corner relief and, once generated, the
   jaws' model. The finished jaws' model keeps what it was cut from: the part and where it was in the jaws,

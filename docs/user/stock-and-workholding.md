@@ -338,8 +338,9 @@ Use the vise in the setup that holds the finished side of the part. Its workhold
   the gap. When you generate, its zero is at the same place in the vise as the part's setup's. It has
   no operations: add them as for any other part
 
-The setup that holds the part shows the finished jaws, and toolpaths and collision checks keep clear
-of them. One Undo takes everything back.
+The setup that holds the part shows the finished jaws in the vise, and toolpaths and collision checks
+keep clear of them, also when you [hide them](main-window.md#hiding-a-model) with the eye of the
+jaws' model. One Undo takes everything back.
 
 A 2D pocket on the two floors leaves a wedge in each corner where the pocket meets the gap (2.8 x 2.8 mm
 with a 6 mm cutter at a square end), and the part does not seat until they are gone. Follow the pocket

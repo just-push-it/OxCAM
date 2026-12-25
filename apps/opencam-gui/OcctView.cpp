@@ -405,7 +405,9 @@ void OcctView::selectShapes(const std::vector<PickedShape>& shapes) {
         return;
     }
     context_->ClearSelected(false);
-    for (const PickedShape& wanted : shapes) {
+    for (const PickedShape& shape : shapes) {
+        const view::MarkedShape wanted =
+            scene_->shapeAsShown({shape.model, shape.type, shape.index});
         const auto it = scene_->models().find(wanted.model);
         if (it == scene_->models().end() || it->second.hidden) {
             continue;
@@ -472,13 +474,14 @@ occ::handle<SelectMgr_EntityOwner> OcctView::edgeOwner(const Uuid& model, int in
     if (!scene_) {
         return {};
     }
-    const auto it = scene_->models().find(model);
+    const view::MarkedShape edge = scene_->shapeAsShown({model, cad::SubShapeType::Edge, index});
+    const auto it = scene_->models().find(edge.model);
     if (it == scene_->models().end()) {
         return {};
     }
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
     TopExp::MapShapes(cad::occtShape(it->second.model), TopAbs_EDGE, edges);
-    if (index < 1 || index > edges.Extent()) {
+    if (edge.index < 1 || edge.index > edges.Extent()) {
         return {};
     }
     const occ::handle<SelectMgr_Selection>& selection =
@@ -488,7 +491,7 @@ occ::handle<SelectMgr_EntityOwner> OcctView::edgeOwner(const Uuid& model, int in
     }
     for (const auto& entity : selection->Entities()) {
         const auto owner = occ::down_cast<StdSelect_BRepOwner>(entity->BaseSensitive()->OwnerId());
-        if (owner && owner->Shape().TShape() == edges(index).TShape()) {
+        if (owner && owner->Shape().TShape() == edges(edge.index).TShape()) {
             return occ::handle<SelectMgr_EntityOwner>(owner);
         }
     }
@@ -544,7 +547,9 @@ void OcctView::updateOutlineHover() {
                 TopExp::MapShapes(cad::occtShape(shown.model), TopAbs_EDGE, edges);
                 for (int i = 1; i <= edges.Extent(); ++i) {
                     if (edges(i).TShape() == owner->Shape().TShape()) {
-                        key = {id, i};
+                        const view::MarkedShape edge =
+                            scene_->shapeInProject({id, cad::SubShapeType::Edge, i});
+                        key = {edge.model, edge.index};
                         break;
                     }
                 }
@@ -644,11 +649,13 @@ std::vector<OcctView::PickedShape> OcctView::selectedShapes() const {
             TopExp::MapShapes(cad::occtShape(shown.model), kind, shapes);
             for (int i = 1; i <= shapes.Extent(); ++i) {
                 if (shapes(i).TShape() == picked.TShape()) {
-                    result.push_back({id,
-                                      kind == TopAbs_FACE   ? cad::SubShapeType::Face
-                                      : kind == TopAbs_EDGE ? cad::SubShapeType::Edge
-                                                            : cad::SubShapeType::Vertex,
-                                      i});
+                    const view::MarkedShape shape =
+                        scene_->shapeInProject({id,
+                                                kind == TopAbs_FACE   ? cad::SubShapeType::Face
+                                                : kind == TopAbs_EDGE ? cad::SubShapeType::Edge
+                                                                      : cad::SubShapeType::Vertex,
+                                                i});
+                    result.push_back({shape.model, shape.type, shape.index});
                     break;
                 }
             }

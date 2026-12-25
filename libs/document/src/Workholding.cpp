@@ -3319,6 +3319,7 @@ std::optional<WorkholdingPose> posedWithSoftJaws(const Document& doc, const Setu
         }
         jaw->sha256 = jaws->sha256;
         jaw->jawSide = j == 0 ? -1 : 1;
+        jaw->jawsModel = jaws->id;
         // In from where it was cut, with the face it was cut on, and along the jaws as its member
         // goes: a direction typed in the library need not be square to them.
         Vec3 in = Vec3::Zero();
