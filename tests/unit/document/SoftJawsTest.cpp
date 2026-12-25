@@ -926,6 +926,32 @@ TEST_CASE("changed soft jaws stay as they were cut until generated again", "[doc
         h.doc.undo();
         CHECK(h.doc.project() == was);
     }
+    SECTION("the same settings, cut otherwise by an earlier version") {
+        const double volume = h.doc.model(made.model)->info().volume;
+        const auto spec = h.doc.project().findModel(made.model)->softJaws;
+        const SoftJaws settings = *h.holds().workholding->softJaws;
+        h.change([](Setup& s) { s.workholding->softJaws->relief = 6.0; });
+        h.generate();
+        REQUIRE(std::abs(h.doc.model(made.model)->info().volume - volume) > 1.0);
+        ::ocam::test::edit(h.doc).modify("as saved", [&](Project& p) {
+            for (ModelEntry& m : p.models) {
+                if (m.id == made.model) {
+                    m.softJaws = spec;
+                }
+            }
+            p.findSetup(h.setup)->workholding->softJaws = settings;
+        });
+        REQUIRE_FALSE(softJawsOutOfDate(h.doc, h.holds()));
+
+        const SoftJawsReport again = h.generate();
+        CHECK(again.model == made.model);
+        CHECK(again.picks.broken.empty());
+        CHECK(std::abs(h.doc.model(made.model)->info().volume - volume) < 1e-3);
+        // Generated once more, nothing changes.
+        const Project was = h.doc.project();
+        h.generate();
+        CHECK(h.doc.project() == was);
+    }
     SECTION("a setting set back is up to date again") {
         h.change([](Setup& s) { s.workholding->softJaws->relief = 6.0; });
         CHECK(softJawsOutOfDate(h.doc, h.holds()));

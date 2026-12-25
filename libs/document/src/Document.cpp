@@ -1078,6 +1078,21 @@ ImportedModel blankFile(const std::string& name, const DovetailBlankSpec& spec) 
     return m;
 }
 
+/// Whether two models are of one shape, as far as their sizes tell.
+bool sameShape(const cad::Model* a, const cad::Model& b) {
+    if (!a) {
+        return false;
+    }
+    const cad::ModelInfo& x = a->info();
+    const cad::ModelInfo& y = b.info();
+    return x.solids == y.solids && x.faces == y.faces && x.edges == y.edges &&
+           (x.bounds.min - y.bounds.min).norm() < 1e-6 &&
+           (x.bounds.max - y.bounds.max).norm() < 1e-6 &&
+           (x.centreOfMass - y.centreOfMass).norm() < 1e-6 &&
+           std::abs(x.volume - y.volume) < 1e-6 * std::abs(y.volume) &&
+           std::abs(x.surfaceArea - y.surfaceArea) < 1e-6 * y.surfaceArea;
+}
+
 } // namespace
 
 Uuid Document::addDovetailBlank(const std::string& name, const DovetailBlankSpec& spec,
@@ -1171,7 +1186,9 @@ SoftJawsReport Document::generateSoftJaws(const Uuid& setupId, CancelToken& canc
     // Copies of the old B-reps: the cache may grow below.
     const auto make = [&](const ModelEntry* was, ImportedModel& file) {
         Made made;
-        if (was && same && was->sourcePath.empty()) { // else a file the user put in its place
+        // Else a file the user put in its place, or one an earlier version of OxCAM cut otherwise.
+        if (was && same && was->sourcePath.empty() &&
+            sameShape(modelData(was->sha256), file.model)) {
             made.entry = *was;
         } else {
             const cad::Model before =

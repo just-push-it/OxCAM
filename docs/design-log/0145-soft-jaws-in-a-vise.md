@@ -48,6 +48,8 @@ setup, stock and zero made by hand (#558).
 - **One wall.** A lower outline takes the lines and arcs of the one above where it runs along it, and what is
   cut out of a jaw is one body with its steps. Two walls fitted on their own can be a thousandth of a
   millimetre apart, and with a clearance the cut then left needles and missing pieces.
+- **Generated again with the same settings**, the jaws keep their file only if they come out the same shape.
+  Jaws that an earlier version cut otherwise are made again.
 - **Corner relief** opens inside corners sharper than the cutter's radius with a circle of that diameter
   that touches the corner's tip. What is too narrow for the cutter is widened to it. The circle is exactly
   the cutter's size. The 2D pocket then stops up to 0.3 mm short of the tip, in its toolpath and not only in
