@@ -7,8 +7,10 @@
 #include "SoftJawVise.hpp"
 #include "TestProject.hpp"
 
+#include <ocam/cad/Features.hpp>
 #include <ocam/cad/Primitives.hpp>
 #include <ocam/cad/SubShape.hpp>
+#include <ocam/cad/Tessellation.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/ProjectIo.hpp>
@@ -74,6 +76,29 @@ cad::Model roundedBlock(double g) {
 
 cad::Model angledPlate(double g) {
     return polygon({{-20, -35}, {20, -35}, {20, 5}, {2, 35}, {-20, 35}}, -g, 12 - g);
+}
+
+/// A plate with a 3 mm chamfer along one side and across one end of its underside, and a 3 mm
+/// round along the other side. The other end is a step 5 mm up with a chamfer of its own. A
+/// recess in the underside, 0.8 mm deep, opens through a 1 mm notch across the side's chamfer.
+cad::Model chamferedPlate(double g) {
+    cad::Model m = cad::boxSolid({-20, -30, -g}, {40, 60, 20});
+    m = cad::subtracted(m, cad::boxSolid({-30, 18, -g - 1}, {60, 20, 6}));
+    const auto chamfer = [&](const Vec3& at, const Vec3& in, const Vec3& along, double size) {
+        // The corner under the edge, 1 mm outside the plate as well.
+        const Vec3 out = at - in - Vec3::UnitZ();
+        const std::vector<Vec3> corner{out, out + (size + 2) * in,
+                                       out + (size + 2) * Vec3::UnitZ()};
+        m = cad::subtracted(m, cad::prismSolid(corner, along));
+    };
+    chamfer({-20, -40, -g}, Vec3::UnitX(), {0, 80, 0}, 3);
+    chamfer({-30, -30, -g}, Vec3::UnitY(), {60, 0, 0}, 3);
+    chamfer({-30, 30, 5 - g}, -Vec3::UnitY(), {60, 0, 0}, 1);
+    m = cad::subtracted(
+        m, cad::subtracted(cad::boxSolid({17, -31, -g - 1}, {4, 62, 4}),
+                           cad::cylinderSolid({17, -32, 3 - g}, Vec3::UnitY(), 3, 64)));
+    m = cad::subtracted(m, cad::boxSolid({-8, -10, -g - 1}, {16, 20, 1.8}));
+    return cad::subtracted(m, cad::boxSolid({-21, 4, -g - 1}, {20, 1, 1.8}));
 }
 
 /// A round flange over a 26 mm hub 4 mm high, bored through.
@@ -203,7 +228,8 @@ TEST_CASE("soft jaws fit the part, let it out and pull straight back", "[documen
             CHECK(overlap(jaws[j], moved(c.part, {side * (0.05 + c.clearance), 0, 0})) > 0.5);
             // (The bar's lowest line is over the gap: 0.11 mm down it is on the floors.)
             const double down = c.grip == 13.0 ? 0.2 : 0.05;
-            CHECK(overlap(jaws[j], moved(c.part, {0, 0, -down})) > 0.5);
+            // (Off the walls by a hair: a cut between walls that touch can fail.)
+            CHECK(overlap(jaws[j], moved(c.part, {-side * 0.005, 0, -down})) > 0.5);
         }
     }
 }
@@ -219,6 +245,53 @@ TEST_CASE("soft jaws rest the part on each flat that looks down", "[document][so
     CHECK(std::abs(depthAt({10, 0}) - 8.0) < 1e-3);
     CHECK(std::abs(depthAt({4, 0}) - 8.0) < 1e-3); // no jaw in the bore
     CHECK(std::abs(depthAt({33, 0})) < 1e-3);      // the jaw's top
+}
+
+TEST_CASE("soft jaws go straight down past the part's chamfers, rounds and narrow notches",
+          "[document][softjaws]") {
+    constexpr double kGap = 3.0;
+    constexpr double kGrip = 9.0;
+    const double turned = GENERATE(0.0, 90.0, 180.0, 270.0);
+    const double clearance = GENERATE(0.0, 0.1);
+    const double relief = GENERATE(0.0, 4.0);
+    CAPTURE(turned, clearance, relief);
+    Transform3 turn = Transform3::Identity();
+    turn.linear() =
+        Eigen::AngleAxisd(turned * std::numbers::pi / 180.0, Vec3::UnitZ()).toRotationMatrix();
+    const cad::Model part = cad::transformed(chamferedPlate(kGrip), turn);
+    const auto jaws = cut(between(part, kGap), kGap, clearance, relief);
+    bool step = false;
+    for (std::size_t j = 0; j < 2; ++j) {
+        INFO("jaw " << j);
+        const double side = j == 0 ? -1.0 : 1.0;
+        // A floor under the plate and one under its step: no ledge at the recess's depth, and none
+        // where the chamfers and the round end.
+        for (const cad::PlanarFace& f : cad::findPlanarFaces(jaws[j])) {
+            if (f.facingUp && f.height < -1e-6) {
+                INFO("floor at " << f.height);
+                CHECK((std::abs(f.height + kGrip) < 1e-6 || std::abs(f.height + 4.0) < 1e-6));
+                step = step || std::abs(f.height + 4.0) < 1e-6;
+            }
+        }
+        // Closed, with no needles.
+        const geom3d::Mesh mesh = cad::tessellate(jaws[j], {0.002, 0.1});
+        CHECK(mesh.isClosed());
+        CHECK(std::abs(mesh.signedVolume() - jaws[j].info().volume) < 1.0);
+        for (const geom3d::Mesh& face : cad::tessellateEachFace(jaws[j], {0.002, 0.1})) {
+            const Vec3 size = face.bounds().max - face.bounds().min;
+            INFO("face " << size.transpose());
+            CHECK(face.surfaceArea() > 0.02 * size.norm());
+        }
+        for (const double back : {0.01, 1.0, 5.0}) {
+            CHECK(overlap(moved(jaws[j], {side * back, 0, 0}), part) < 0.05);
+        }
+        for (const double up : {0.05, 3.0}) {
+            CHECK(overlap(moved(jaws[j], {side * 0.01, 0, 0}), moved(part, {0, 0, up})) < 0.05);
+        }
+        CHECK(overlap(jaws[j], moved(part, {side * (0.05 + clearance), 0, 0})) > 0.5);
+        CHECK(overlap(jaws[j], moved(part, {0, 0, -0.05})) > 0.5);
+    }
+    CHECK(step);
 }
 
 TEST_CASE("corner relief lets the cutter's edge reach the corner", "[document][softjaws]") {

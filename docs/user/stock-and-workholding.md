@@ -351,9 +351,10 @@ relieved corner. If the part has square corners, set **Corner relief** to the cu
 you generate.
 
 The pocket has upright walls and flat floors. Its outline is everything of the part below the jaw
-tops, seen from above, and each flat of the part that faces down gets a floor of its own. The jaws
-do not go into holes, pockets or side grooves, and where the part would trap a jaw it is cleared so
-that both jaws pull straight back.
+tops, seen from above, and each flat of the part that faces down gets a floor of its own. Where the
+part has a chamfer or a round at its bottom edge, the wall goes straight down past it to the floor.
+The jaws do not go into holes, pockets, side grooves or notches in the underside up to 3 mm wide, and
+where the part would trap a jaw it is cleared so that both jaws pull straight back.
 
 When you change the part, the grip depth, the gap, the clearance or the corner relief, the jaws and
 the vise stay as they were cut. The setup and its operations warn that the soft jaws are out of date

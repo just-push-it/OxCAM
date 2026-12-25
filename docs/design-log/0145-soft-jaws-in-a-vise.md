@@ -36,6 +36,18 @@ setup, stock and zero made by hand (#558).
   Seen from above, the part's outline over the floor of each level is one 2D region without its holes. Each
   region is offset by the clearance, extended toward the gap so that the jaw pulls straight back, given
   corner relief, and cut out of the blank as an upright prism. Arcs found in the outline stay arcs.
+- **Floors.** A flat that faces down has a floor when some of it is outside the outline of what is below it.
+  The ceiling of a recess in the underside has none, as no jaw goes in there. A face that slopes belongs to
+  the floor under its foot, found by going down over the faces next to it: a chamfer that starts at the
+  bottom is all in the lowest outline, so another flat part way up it leaves no ledge. A chamfer on a flange
+  starts at the flange's flat and belongs to that floor.
+- **Notches.** A recess can open to the side through a notch in the underside. The pocket goes straight past
+  one up to 3 mm wide: the jaw left in it is found by shrinking and growing the jaw's outline by half
+  of that. A slot that goes all the way up to the jaw tops is not touched, as walls too thin to hold are
+  left to the user.
+- **One wall.** A lower outline takes the lines and arcs of the one above where it runs along it, and what is
+  cut out of a jaw is one body with its steps. Two walls fitted on their own can be a thousandth of a
+  millimetre apart, and with a clearance the cut then left needles and missing pieces.
 - **Corner relief** opens inside corners sharper than the cutter's radius with a circle of that diameter
   that touches the corner's tip. What is too narrow for the cutter is widened to it. The circle is exactly
   the cutter's size. The 2D pocket then stops up to 0.3 mm short of the tip, in its toolpath and not only in
@@ -72,7 +84,9 @@ setup, stock and zero made by hand (#558).
 
 - **`SoftJawsTest`:** eleven combinations of parts and settings. The finished jaws do not overlap the part
   where it sits, while it is lifted out or while a jaw pulls back; and they do as soon as the part moves
-  0.05 mm into a wall or a floor. Floors under a hub and its flange; the relief against a cutter; each
+  0.05 mm into a wall or a floor. Floors under a hub and its flange; a plate with chamfers, a round, a step
+  and a recess with a notch across the chamfer, in four directions with and without clearance and relief: no
+  ledge, no needles, closed; the relief against a cutter; each
   refusal; generating, undo, saving and opening; each change that puts them out of date; generating again
   with a pick followed; the commands; soft jaws with parallels refused; a 2D contour's toolpath reaching the
   relieved corners and the ends of the walls at the gap; corners of parts and tabs narrower than the cutter.
