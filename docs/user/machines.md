@@ -220,7 +220,7 @@ A block also has:
 | Field | What it does |
 |---|---|
 | **Turned on the seat** | Turns the block about its seat, when the points do not say which way is towards the work |
-| **Tool sticks out** | How far a tool's tip stands beyond the tool mount, unless a setup says otherwise (its **Stickout**) |
+| **Tool sticks out** | How far the tool tip sticks out past the tool mount, unless a setup says otherwise (its **Stickout**) |
 | **Tool shank** | **Square**, **Round** or **Square or round**: the shank it holds. A tool with the other kind is reported. |
 | **Square shank size**, **Round bore** | With **States its size** ticked, the shank it takes or its bore. A holder of another square size, or a round shank larger than the bore, is reported. |
 | **Driven (live) tool holder** | A milling unit that turns its tool. A live tool in a static holder, or a static tool in a driven one, is reported. |

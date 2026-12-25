@@ -907,8 +907,8 @@ void WorkholdingSetupDialog::fillPlacement() {
         jaws->setCurrentIndex(jaws->findData(static_cast<int>(w.jaws)));
         jaws->setToolTip(dovetail ? tr("The width of the stock's dovetail tenon at its shoulder; "
                                        "the moving flank closes on it")
-                                  : tr("Auto: the jaws close on the stock. Manual: they stand "
-                                       "at the opening you type."));
+                                  : tr("Auto: the jaws close on the stock. Manual: they go to the "
+                                       "opening you type."));
         connect(jaws, &QComboBox::currentIndexChanged, this, [this, jaws] {
             const auto setting = static_cast<JawSetting>(jaws->currentData().toInt());
             // A typed opening starts from the opening the members have now.
@@ -1077,12 +1077,12 @@ void WorkholdingSetupDialog::fillPlacement() {
         auto* offset = new LengthSpinBox(w.stopOffset, unit_, soft ? 0.0 : -100000.0);
         offset->setObjectName(QStringLiteral("setupJawStopOffset"));
         offset->setToolTip(
-            soft ? tr("How far the stock's end stands out from the bore's floor: 0 against it. "
-                      "The floor is a stop: to hold the stock deeper, bore the jaws deeper")
-                 : tr("How far the stock's end stands out from the step's stop face: 0 against "
-                      "it. Negative: that far in past the stop, deeper into the jaws and the "
-                      "chuck, as far as they let it (the chuck's body, unless the stock fits "
-                      "through its bore)"));
+            soft ? tr("How far the stock's end is from the bore's floor: 0 against it. The floor "
+                      "is a stop: to hold the stock deeper, bore the jaws deeper")
+                 : tr("How far the stock's end is from the step's stop face: 0 against it. "
+                      "Negative: that far in past the stop, deeper into the jaws and the chuck, as "
+                      "far as they let it (the chuck's body, unless the stock fits through its "
+                      "bore)"));
         connect(offset, &LengthSpinBox::mmChanged, this, [this](double v) {
             place("Change offset from stop", [&](SetupWorkholding& h) { h.stopOffset = v; });
         });
@@ -1182,7 +1182,7 @@ void WorkholdingSetupDialog::fillPlacement() {
             const auto it = w.travel.find(m.name);
             const double at = it == w.travel.end() ? 0.0 : it->second;
             auto* travel = new LengthSpinBox(at, unit_, m.minTravel, m.maxTravel);
-            travel->setToolTip(tr("Where this member stands, from where it is modelled"));
+            travel->setToolTip(tr("This member's position, from where it is modelled"));
             const std::string name = m.name;
             connect(travel, &LengthSpinBox::mmChanged, this, [this, name](double v) {
                 place("Move " + name, [&](SetupWorkholding& h) { h.travel[name] = v; });

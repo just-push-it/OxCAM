@@ -205,8 +205,8 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
           overwriteArg(),
           arg("setup", T::String, false, "The setup (id or name; default: the first)."),
           arg("view", T::String, false,
-              "iso (default), top, bottom, front, back, left or right, as the setup's machine "
-              "stands."),
+              "iso (default), top, bottom, front, back, left or right, relative to the setup's "
+              "machine."),
           arg("width", T::Integer, false, "Width in pixels, 16 to 4096 (default 1200)."),
           arg("height", T::Integer, false, "Height in pixels, 16 to 4096 (default 800)."),
           arg("part", T::Boolean, false, "Show the part (default true)."),

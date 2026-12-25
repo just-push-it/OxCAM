@@ -165,8 +165,8 @@ LatheFittingsDialog::LatheFittingsDialog(QWidget* parent) : QDialog(parent) {
     seatTurn_->setToolTip(tr("Turns the block about its seat, when the points do not say which way "
                              "is towards the work"));
     overhang_ = number(0.0, 2000.0, Quantity::Length, lengthUnitText(LengthUnit::Millimeter));
-    overhang_->setToolTip(tr("How far a tool's tip stands beyond the tool mount, unless a setup "
-                             "says otherwise"));
+    overhang_->setToolTip(
+        tr("How far the tool tip sticks out past the tool mount, unless a setup says otherwise"));
     takes_ = new QComboBox;
     takes_->setObjectName(QStringLiteral("fittingTakes"));
     // In the order of LatheFitting::Takes.

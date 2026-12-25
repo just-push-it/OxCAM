@@ -146,7 +146,7 @@ with `--option name=value` on the command line.
 | X | A diameter (Parameter 55 = 0, CNC12's default), or a radius with the *X* option set to `radius` (Parameter 55 = 1). I is a radius either way | LM 9.3.2, 11.7.46 |
 | Arcs and nose compensation | G2/G3 and G41/G42 as CNC12 asks: as seen on a lathe with the tool post at the rear, which is how OxCAM's X/Z coordinates give them | LM 9.3, 9.15 |
 | Spindle | `G97 S<rpm> M3`; constant surface speed `G50 S<max rpm>`, `G96 S<m/min or ft/min> M3`; `M5` | LM 9.16, 9.36, 10.6-10.8 |
-| Feeds | `G99` per revolution; `G98` per minute while the spindle stands (a bar pull) or a driven tool turns | LM 9.37, 9.38 |
+| Feeds | `G99` per revolution; `G98` per minute while the spindle is stopped (a bar pull) or a driven tool turns | LM 9.37, 9.38 |
 | Work offsets | `G54`-`G59`, `G54 P1`-`G54 P12` (option) | LM 9.19 |
 | Threads | One `G32 X Z F<lead>` per pass, as OxCAM cuts them (the G76 and G92 cycles are not used) | LM 9.13 |
 | Coolant | As on the mill | LM 10.10-10.12 |

@@ -1597,10 +1597,10 @@ void MachineLibraryDialog::buildLatheLayoutUi(QFormLayout* latheForm) {
            [](L& l) -> double& { return l.turret.blockRadius; });
     number(
         tr("Block seat across"),
-        tr("Where a tooling block seats on a station, sideways: along the working station's Y "
-           "from the index line's plane, for a turret whose station faces are shifted off the line "
+        tr("Where a tooling block seats on a station, sideways: along the working station's Y from "
+           "the index line's plane, for a turret whose station faces are shifted off the line "
            "through its centre (its centre off the spindle's plane). Turned with the station. A "
-           "tool without a block stands as far sideways."),
+           "tool without a block is offset sideways by the same amount."),
         [](L& l) -> double& { return l.turret.blockAcross; }, any);
     number(
         tr("Block seat along Z"),
@@ -1684,7 +1684,7 @@ void MachineLibraryDialog::buildLatheLayoutUi(QFormLayout* latheForm) {
         tr("Where a setup's workholding seats on the spindle: its back this far along Z from the "
            "nose (the front of a back plate), on the spindle's axis, turning with C. Chucks come "
            "from the workholding library, so another chuck is another setup choice. The chuck "
-           "below stands here too."),
+           "below goes here too."),
         [](L& l) -> double& { return l.workholdingMount; }, any);
     number(tr("Chuck diameter"), tr("For setups with no chuck of their own"),
            [](L& l) -> double& { return l.chuckDiameter; });
