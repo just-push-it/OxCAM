@@ -749,6 +749,41 @@ TEST_CASE("generated soft jaws stay where they are on their members as the vise 
     CHECK((closed - Vec3(-1.0, 0.0, 0.0)).norm() < 1e-9);
 }
 
+TEST_CASE("generated soft jaws are out of date when their vise closes another way",
+          "[document][softjaws]") {
+    // The vise's file has the jaws at the gap, where another way to close does not move them.
+    Held h(0.5, ::ocam::test::softJawVise(::ocam::test::JawsAre::OwnModels, 55.0, 15.0, 0.0, 3.0),
+           ::ocam::test::softJawLever());
+    h.generate();
+    REQUIRE_FALSE(softJawsOutOfDate(h.doc, h.holds()));
+    const auto closing = [&](const Vec3& direction) {
+        ::ocam::test::edit(h.doc).modify("direction", [&](Project& p) {
+            p.workholdings.front().members.front().direction = direction.normalized();
+        });
+    };
+    SECTION("along the jaws") {
+        closing({0.05, 1.0, 0.0});
+        CHECK(softJawsOutOfDate(h.doc, h.holds()));
+        CHECK(setupWorkholdingPose(h.doc, h.holds())->warnings.size() == 1);
+        CHECK_THROWS_MATCHES(
+            h.generate(), Error,
+            MessageMatches(ContainsSubstring("'Moving soft jaw' slides 0.050 mm along")));
+    }
+    SECTION("up or down") {
+        const double up = GENERATE(-0.05, 0.05);
+        closing({0.0, 1.0, up}); // it closes the other way
+        CHECK(softJawsOutOfDate(h.doc, h.holds()));
+        CHECK_THROWS_MATCHES(
+            h.generate(), Error,
+            MessageMatches(ContainsSubstring(up < 0.0 ? "'Moving soft jaw' goes up 0.050 mm"
+                                                      : "'Moving soft jaw' goes down 0.050 mm")));
+        // Without a clearance it does not move.
+        h.change([](Setup& s) { s.workholding->softJaws->clearance = 0.0; });
+        CHECK_NOTHROW(h.generate());
+        CHECK_FALSE(softJawsOutOfDate(h.doc, h.holds()));
+    }
+}
+
 TEST_CASE("a zero picked on a generated soft jaw is where the vise holds the jaw",
           "[document][softjaws][wcs]") {
     const bool moving = GENERATE(false, true);
@@ -828,6 +863,17 @@ TEST_CASE("a finished soft jaw is of the project's own model each time a project
         check(Document::open(file));
     }
     check(h.doc);
+    // A closed project's jaws are let go the next time any are asked for; an open one's stay.
+    const auto jawOf = [&](const Document& doc) {
+        const auto pose = shownWorkholdingPose(doc, *doc.project().findSetup(h.setup));
+        return *posedPartModel(doc, partNamed(*pose, "Moving soft jaw"));
+    };
+    const cad::Model open = jawOf(h.doc);
+    const cad::Model closed = jawOf(Document::open(file));
+    CHECK(closed.isShared());
+    check(h.doc);
+    CHECK_FALSE(closed.isShared());
+    CHECK(open.isShared());
     std::filesystem::remove(file);
 }
 

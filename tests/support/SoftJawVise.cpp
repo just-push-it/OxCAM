@@ -35,19 +35,20 @@ WorkholdingDatum faceDatum(const std::string& name, const WorkholdingPart& part,
 
 } // namespace
 
-WorkholdingPackage softJawVise(JawsAre jaws, double boltX, double boltZ, double longer) {
+WorkholdingPackage softJawVise(JawsAre jaws, double boltX, double boltZ, double longer,
+                               double apart) {
     WorkholdingPackage pkg;
     WorkholdingTemplate& w = pkg.workholding;
     w.name = "Vise with soft jaws";
     w.type = FixtureType::Vise;
     WorkholdingMember moving;
     moving.name = "Moving jaw";
-    moving.direction = Vec3(0.5 * longer, 60.0, 0.0).normalized();
-    moving.minTravel = -60.0;
-    moving.maxTravel = 90.0;
+    moving.direction = Vec3(0.5 * longer, apart, 0.0).normalized();
+    moving.minTravel = -apart;
+    moving.maxTravel = 150.0 - apart;
     w.members.push_back(moving);
     cad::Model fixedJaw = cad::boxSolid({-75, -25, 0}, {150, 25, 45});
-    cad::Model movingJaw = cad::boxSolid({-75, 60, 0}, {150 + longer, 25, 45});
+    cad::Model movingJaw = cad::boxSolid({-75, apart, 0}, {150 + longer, 25, 45});
     const auto add = [&](const char* name, const cad::Model& model, const std::string& member,
                          std::uint32_t colour) {
         addWorkholdingPart(pkg, name, model);
@@ -57,7 +58,7 @@ WorkholdingPackage softJawVise(JawsAre jaws, double boltX, double boltZ, double 
     };
     const cad::Model base = cad::boxSolid({-75, -70, -60}, {150, 300, 60});
     const cad::Model fixedBody = cad::boxSolid({-75, -70, 0}, {150, 45, 42});
-    const cad::Model movingBody = cad::boxSolid({-75, 85, 0}, {150, 45, 42});
+    const cad::Model movingBody = cad::boxSolid({-75, apart + 25.0, 0}, {150, 45, 42});
     WorkholdingPart a;
     WorkholdingPart b;
     if (jaws == JawsAre::OwnModels) {
@@ -87,13 +88,13 @@ WorkholdingPackage softJawVise(JawsAre jaws, double boltX, double boltZ, double 
                                                           into * Vec3::UnitY(), 4 + play, 16.0)};
             };
             const auto [holeA, shankHoleA] = bolt(0.0, -1.0, 0.5);
-            const auto [holeB, shankHoleB] = bolt(60.0, 1.0, 0.5);
+            const auto [holeB, shankHoleB] = bolt(apart, 1.0, 0.5);
             fixedJaw = cad::subtracted(cad::subtracted(fixedJaw, holeA), shankHoleA);
             movingJaw = cad::subtracted(cad::subtracted(movingJaw, holeB), shankHoleB);
             fixed.push_back(bolt(0.0, -1.0, 0.0).first);
             fixed.push_back(bolt(0.0, -1.0, 0.0).second);
-            movingOnes.push_back(bolt(60.0, 1.0, 0.0).first);
-            movingOnes.push_back(bolt(60.0, 1.0, 0.0).second);
+            movingOnes.push_back(bolt(apart, 1.0, 0.0).first);
+            movingOnes.push_back(bolt(apart, 1.0, 0.0).second);
         }
         fixed.insert(fixed.begin() + 2, fixedJaw);
         movingOnes.insert(movingOnes.begin(), movingJaw);
@@ -103,7 +104,7 @@ WorkholdingPackage softJawVise(JawsAre jaws, double boltX, double boltZ, double 
         b = add("Moving jaw body", movingJaw, moving.name, 0x6B7684);
     }
     w.datums = {faceDatum("Fixed jaw face", a, fixedJaw, Vec3::UnitY(), 0.0),
-                faceDatum("Moving jaw face", b, movingJaw, -Vec3::UnitY(), -60.0),
+                faceDatum("Moving jaw face", b, movingJaw, -Vec3::UnitY(), -apart),
                 faceDatum("Jaw tops", a, fixedJaw, Vec3::UnitZ(), 45.0)};
     StockHolding h;
     h.name = "Jaws";

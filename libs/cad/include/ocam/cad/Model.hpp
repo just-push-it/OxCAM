@@ -73,6 +73,8 @@ public:
     Model() = default;
 
     bool isNull() const noexcept { return !impl_; }
+    /// Whether another Model is a handle to this same shape.
+    bool isShared() const noexcept { return impl_.use_count() > 1; }
 
     struct Impl;
     explicit Model(std::shared_ptr<const Impl> impl) noexcept : impl_(std::move(impl)) {}

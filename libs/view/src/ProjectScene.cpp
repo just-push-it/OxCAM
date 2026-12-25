@@ -64,6 +64,9 @@ ProjectScene projectScene(const document::Document& doc, const ProjectSceneOptio
                     if (!body.shown) {
                         continue;
                     }
+                    if (all && body.jawsModel && doc.model(*body.jawsModel)) {
+                        continue; // on a model's page, where its placement has it: added above
+                    }
                     if (const cad::Model* m = document::posedPartModel(doc, body)) {
                         scene.models.push_back({body.id, *m, wcsToProject * body.toWcs, true,
                                                 options.workholdingPickable,

@@ -376,8 +376,8 @@ The jaws are not generated, and OxCAM says why, when:
 - the pocket reaches a bolt in a jaw. OxCAM gives the deepest grip depth that keeps clear of it, when
   there is one
 - a jaw and the vise's body are one solid
-- a clearance is set and a jaw slides along the part as it closes, because its travel in the library is
-  not square to the jaws
+- a clearance is set and a jaw slides along the part, or goes up or down, as it closes, because its
+  travel in the library is not square to the jaws and level with their tops
 
 What it does not do:
 

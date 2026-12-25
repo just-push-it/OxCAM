@@ -21,6 +21,7 @@
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Progress.hpp>
+#include <ocam/view/ProjectScene.hpp>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -472,6 +473,19 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     (void)::ocam::test::edit(*document).generateSoftJaws(setupId);
     settle();
     failed += checkJawsInView(main, setupId, cuts, "0.5 mm clearance");
+    // A model's page: where the model is placed, as every model there.
+    view::ProjectSceneOptions page;
+    page.setup = setupId;
+    page.allModels = true;
+    const view::ProjectScene scene = view::projectScene(*document, page);
+    const Transform3 cut = document->project().findModel(jaws)->placement.toParent();
+    check(std::count_if(scene.models.begin(), scene.models.end(),
+                        [&](const view::SceneModel& m) {
+                            return m.id == jaws && m.selectable && m.placement.isApprox(cut);
+                        }) == 1 &&
+              std::none_of(scene.models.begin(), scene.models.end(),
+                           [](const view::SceneModel& m) { return m.of.has_value(); }),
+          "a model's page has the jaws once, where they were cut");
     std::printf("soft jaws test: %s\n", failed == 0 ? "all ok" : "FAILED");
     return failed == 0 ? 0 : 17;
 }
