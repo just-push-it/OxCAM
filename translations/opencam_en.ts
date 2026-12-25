@@ -387,7 +387,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>On a lathe&apos;s face: where C stands while X, Y and Z move. Across the part the tool&apos;s direction sets it.</source>
+        <source>On a lathe&apos;s face: the C position while X, Y and Z move. Across the part the tool&apos;s direction sets it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -863,7 +863,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The direction of the shift, away from the bar&apos;s cutting edge as it stands at the spindle orientation angle</source>
+        <source>The direction of the shift, away from the bar&apos;s cutting edge at the spindle orientation angle</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3813,7 +3813,7 @@ Once allowed, AI agents can read the project open here, change it (each change i
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>How far a tool&apos;s tip stands beyond the tool mount, unless a setup says otherwise</source>
+        <source>How far the tool tip sticks out past the tool mount, unless a setup says otherwise</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -4878,7 +4878,7 @@ Once allowed, AI agents can read the project open here, change it (each change i
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Where a tooling block seats on a station, sideways: along the working station&apos;s Y from the index line&apos;s plane, for a turret whose station faces are shifted off the line through its centre (its centre off the spindle&apos;s plane). Turned with the station. A tool without a block stands as far sideways.</source>
+        <source>Where a tooling block seats on a station, sideways: along the working station&apos;s Y from the index line&apos;s plane, for a turret whose station faces are shifted off the line through its centre (its centre off the spindle&apos;s plane). Turned with the station. A tool without a block is offset sideways by the same amount.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -4954,7 +4954,7 @@ Once allowed, AI agents can read the project open here, change it (each change i
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Where a setup&apos;s workholding seats on the spindle: its back this far along Z from the nose (the front of a back plate), on the spindle&apos;s axis, turning with C. Chucks come from the workholding library, so another chuck is another setup choice. The chuck below stands here too.</source>
+        <source>Where a setup&apos;s workholding seats on the spindle: its back this far along Z from the nose (the front of a back plate), on the spindle&apos;s axis, turning with C. Chucks come from the workholding library, so another chuck is another setup choice. The chuck below goes here too.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10239,7 +10239,7 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Where C stands for this operation</source>
+        <source>C position for this operation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10354,7 +10354,7 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>How far the tool&apos;s tip stands out beyond the block&apos;s tool mount, along the tool: for a turning holder, from the face its shank comes out of to the tip. The block holds the tool %1 the spindle.</source>
+        <source>How far the tool tip sticks out past the block&apos;s tool mount, along the tool: for a turning holder, from the face its shank comes out of to the tip. The block holds the tool %1 the spindle.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -13633,7 +13633,7 @@ Delete it permanently? This cannot be undone.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Dimension f: how far the tool&apos;s tip stands from the back of the shank, measured across the shank; on a bar, from the bar&apos;s axis</source>
+        <source>Dimension f: the distance from the back of the shank to the tool tip, measured across the shank; on a bar, from the bar&apos;s axis</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -13781,7 +13781,7 @@ Delete it permanently? This cannot be undone.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Dimension f: how far the tool&apos;s tip stands from the back of the shank, measured across the shank; on a boring bar, from the bar&apos;s axis. The designation does not give it: this is the usual value for the size, to check against the holder&apos;s data sheet.</source>
+        <source>Dimension f: the distance from the back of the shank to the tool tip, measured across the shank; on a boring bar, from the bar&apos;s axis. The designation does not give it: this is the usual value for the size, to check against the holder&apos;s data sheet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -15824,7 +15824,7 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Auto: the jaws close on the stock. Manual: they stand at the opening you type.</source>
+        <source>Auto: the jaws close on the stock. Manual: they go to the opening you type.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -15936,11 +15936,11 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>How far the stock&apos;s end stands out from the bore&apos;s floor: 0 against it. The floor is a stop: to hold the stock deeper, bore the jaws deeper</source>
+        <source>How far the stock&apos;s end is from the bore&apos;s floor: 0 against it. The floor is a stop: to hold the stock deeper, bore the jaws deeper</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>How far the stock&apos;s end stands out from the step&apos;s stop face: 0 against it. Negative: that far in past the stop, deeper into the jaws and the chuck, as far as they let it (the chuck&apos;s body, unless the stock fits through its bore)</source>
+        <source>How far the stock&apos;s end is from the step&apos;s stop face: 0 against it. Negative: that far in past the stop, deeper into the jaws and the chuck, as far as they let it (the chuck&apos;s body, unless the stock fits through its bore)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -15996,7 +15996,7 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Where this member stands, from where it is modelled</source>
+        <source>This member&apos;s position, from where it is modelled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -16347,7 +16347,7 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>A locating pin stands up from the fixture: click the round side of an upright pin.</source>
+        <source>A locating pin sticks up from the fixture: click the round side of an upright pin.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -16399,7 +16399,7 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The round side of every pin that stands between the flanks and locates the stock along the dovetail. The tenon gets a slot for each, open through the side of the stock the pin is nearer. Click a pin again to take it out, then press Next. Skip when the fixture has no pin.</source>
+        <source>The round side of every pin between the flanks that locates the stock along the dovetail. The tenon gets a slot for each, open through the side of the stock the pin is nearer. Click a pin again to take it out, then press Next. Skip when the fixture has no pin.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -16431,7 +16431,7 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The chuck body&apos;s outside or its bore: the stock is held on its axis (a lathe&apos;s spindle axis; on a mill, the axis the bar stands up along, or lies along on a 4th axis).</source>
+        <source>The chuck body&apos;s outside or its bore: the stock is held on its axis (a lathe&apos;s spindle axis; on a mill, the bar&apos;s axis, upright or along a 4th axis).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

@@ -71,7 +71,7 @@ In the PDF, a `<header>` element is printed at the top of every page up to the n
 Each one after the first starts a new page. Put it straight in the `<body>` or a `<div>`, not in a
 table. The sheet's `<style>` applies to what is inside it: a rule for `header` itself, or for an
 element around it, does not. If one takes more than half a page, they are all printed once, where
-they stand. In the HTML file a `<header>` is shown where it stands.
+they are. In the HTML file a `<header>` is shown where it is.
 
 In a table that is not inside another one, a page break does not split a row that takes, with the
 `<thead>`, up to 90% of a page. Cells that span rows are not kept whole. A table whose `<thead>`

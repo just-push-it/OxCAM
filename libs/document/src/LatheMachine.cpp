@@ -316,9 +316,8 @@ TurretLoad turretLoad(const Document& doc, const Setup& setup, const machine::Ma
             s.faceDown = (sub ? -up.y() : up.y()) < 0.0;
             if (std::abs(s.tipPoint.y()) > 0.01 && !machine.hasYAxis()) {
                 load.problems.push_back(
-                    fmt::format("'{}' stands {:.3f} mm off the spindle's centre height in its "
-                                "block, and machine "
-                                "'{}' has no Y axis: check the block's tool mount",
+                    fmt::format("'{}' is {:.3f} mm off the spindle's centre height in its block, "
+                                "and machine '{}' has no Y axis: check the block's tool mount",
                                 tool.name, s.tipPoint.y(), machine.name));
             }
             // What the block takes, where the tool says what it is.

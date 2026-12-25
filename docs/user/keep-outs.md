@@ -58,7 +58,7 @@ Every other 3-axis operation is cut back after it is planned:
 - Drilling cycles whose hole the tool cannot reach are left out.
 
 No warning says a toolpath was trimmed. Look at the toolpath in the view, and run the
-[simulation](simulation.md) to see what material is left standing next to a clamp or a jaw.
+[simulation](simulation.md) to see what material is left next to a clamp or a jaw.
 
 ### Toolpaths that cannot go around
 

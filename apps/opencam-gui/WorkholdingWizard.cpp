@@ -534,11 +534,10 @@ void WorkholdingWizard::buildSteps() {
                           tr("The face the stock's shoulder sits on, at the top of the flanks."),
                           false});
         steps_.push_back({Ask::Face, Slot::Pins, tr("Click each locating pin"),
-                          tr("The round side of every pin that stands between the flanks and "
-                             "locates the stock along the dovetail. The tenon gets a slot for "
-                             "each, open through the side of the stock the pin is nearer. Click "
-                             "a pin again to take it out, then press Next. Skip when the fixture "
-                             "has no pin."),
+                          tr("The round side of every pin between the flanks that locates the "
+                             "stock along the dovetail. The tenon gets a slot for each, open "
+                             "through the side of the stock the pin is nearer. Click a pin again "
+                             "to take it out, then press Next. Skip when the fixture has no pin."),
                           true});
         steps_.push_back({Ask::Face, Slot::Centre, tr("Click the fixture's centre"),
                           tr("A bore, a pin or the mount circle the fixture is centred on. Skip "
@@ -559,11 +558,11 @@ void WorkholdingWizard::buildSteps() {
                              "take one out), then press Next. Parts at the same angle about the "
                              "axis move as one jaw; all the jaws move together."),
                           false});
-        steps_.push_back({Ask::Face, Slot::Axis, tr("Click a round face on the chuck's axis"),
-                          tr("The chuck body's outside or its bore: the stock is held on its "
-                             "axis (a lathe's spindle axis; on a mill, the axis the bar stands up "
-                             "along, or lies along on a 4th axis)."),
-                          false});
+        steps_.push_back(
+            {Ask::Face, Slot::Axis, tr("Click a round face on the chuck's axis"),
+             tr("The chuck body's outside or its bore: the stock is held on its axis (a lathe's "
+                "spindle axis; on a mill, the bar's axis, upright or along a 4th axis)."),
+             false});
         steps_.push_back({Ask::Face, Slot::FaceA, tr("Click a jaw's gripping face"),
                           tr("The face of one jaw that touches the stock: its distance from the "
                              "axis is the radius gripped."),
@@ -993,8 +992,8 @@ void WorkholdingWizard::answerShape(const WorkholdingPart& part, cad::SubShapeTy
                         cad::subShapeGeometry(*seatModel, answers_.top->type, answers_.top->index);
                     if (seat.kind == cad::SubShapeGeometry::Kind::Plane &&
                         std::abs(clicked->direction.dot(seat.direction)) < 1.0 - 1e-6) {
-                        problem_->setText(tr("A locating pin stands up from the fixture: click "
-                                             "the round side of an upright pin."));
+                        problem_->setText(tr("A locating pin sticks up from the fixture: click the "
+                                             "round side of an upright pin."));
                         return;
                     }
                 }

@@ -139,7 +139,7 @@ post therefore never writes them.
 ### Probing
 
 MASSO's G-code probing finds the centre of a bore from inside (`G38.7`, which touches in X and
-in Y) and writes a work offset from where the probe then stands (`G10 L2.1 P<n>`, or
+in Y) and writes a work offset from where the probe then is (`G10 L2.1 P<n>`, or
 `G10 L20.1 P<n>` for an extended offset). The post writes a probing operation that sets a work
 offset's X, Y or XY from a bore whose nominal centre is at 0 on those axes, then raises the probe
 straight up out of it:

@@ -231,7 +231,7 @@ Selecting an operation leaves the view where it is. **Double-click** an operatio
 tree to turn the view to an isometric view with the operation's tool axis up. An operation on the
 side of the part on a 4th axis is then seen from the tool's side. Changing the selected
 operation's orientation turns the view to its new tool axis. Selecting an operation in a setup
-on a machine that stands differently from the last one also turns the view to it. While a
+on a machine with a different orientation from the last one also turns the view to it. While a
 simulation is open, selecting or double-clicking an operation leaves the view where it is.
 
 ### Hiding a model

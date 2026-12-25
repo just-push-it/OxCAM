@@ -162,7 +162,7 @@ view shows the two limits as rings around the part, each labelled with its name 
 
 !!! warning
     An Open Back lets the tool run out past the part towards the chuck or faceplate. Keep the
-    Back at a Stop unless the part stands well clear of the workholding.
+    Back at a Stop unless the part is well clear of the workholding.
 
 ## Heights on a wrapped operation
 
@@ -286,7 +286,7 @@ stepover is the cutting preset's **Radial depth (ae)** unless a **Scallop height
 
 | Tool axis | Fields shown | The axis |
 | --- | --- | --- |
-| **Lead / tilt to the surface normal** | **Lead angle** (0°), towards the feed direction, and **Tilt angle** (0°), to the left of the feed direction. Each from -89° to 89°. | Tilted from the surface normal by the two angles. With both at 0 the tool stands on the normal. |
+| **Lead / tilt to the surface normal** | **Lead angle** (0°), towards the feed direction, and **Tilt angle** (0°), to the left of the feed direction. Each from -89° to 89°. | Tilted from the surface normal by the two angles. With both at 0 the tool points along the normal. |
 | **Fixed direction** | **Fixed: tilt from Z** (0°), the axis's angle from the WCS Z axis, and **Fixed: direction from X** (0°), the direction it leans towards, from the X axis. | One direction for the whole path. |
 | **Away from a point** | **Point X**, **Point Y**, **Point Z** (0 mm each), in the WCS. | Points from the point through the tool. |
 | **Towards a point** | **Point X**, **Point Y**, **Point Z** (0 mm each), in the WCS. | Points from the tool to the point. |
@@ -325,6 +325,6 @@ of at least the tool radius), walls that meet in a knife edge, a wall that leans
 **Largest tilt from Z**, and walls that twist more than **Ruling tolerance** allows. Each
 message gives the place.
 
-It warns when the walls stand higher than the tool's flute length, when the walls are twisted
-within the tolerance (with how far the tool stands off and cuts in), and when the tool's end
+It warns when the walls are taller than the tool's flute length, when the walls are twisted
+within the tolerance (with how much extra the tool leaves on them and how far it cuts in), and when the tool's end
 cuts into the part or its shank comes within **Shank clearance**.
