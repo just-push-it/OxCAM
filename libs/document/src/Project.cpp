@@ -756,7 +756,7 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
             const WorkholdingDatum* b = findDatum(h.faceB);
             if (h.kind == HoldingKind::Jaws && a && b &&
                 (!a->part || !b->part || *a->part == *b->part)) {
-                issues.emplace_back("soft jaws need each jaw face picked on that jaw's own model");
+                issues.emplace_back("soft jaws need each jaw face picked on that jaw");
                 break;
             }
         }

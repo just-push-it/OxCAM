@@ -10,6 +10,7 @@
 #include <ocam/foundation/Progress.hpp>
 #include <ocam/foundation/Sha256.hpp>
 
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -18,13 +19,14 @@ namespace {
 
 using namespace document;
 
-/// The datum of the part's flat face that looks along `normal`.
+/// The datum of the part's flat face that looks along `normal`, `at` along it.
 WorkholdingDatum faceDatum(const std::string& name, const WorkholdingPart& part,
-                           const cad::Model& model, const Vec3& normal) {
+                           const cad::Model& model, const Vec3& normal, double at) {
     using T = cad::SubShapeType;
     for (int f = 1; f <= cad::subShapeCount(model, T::Face); ++f) {
         const auto g = cad::subShapeGeometry(model, T::Face, f);
-        if (g.kind == cad::SubShapeGeometry::Kind::Plane && g.direction.isApprox(normal, 1e-6)) {
+        if (g.kind == cad::SubShapeGeometry::Kind::Plane && g.direction.isApprox(normal, 1e-6) &&
+            std::abs(g.point.dot(normal) - at) < 1e-6) {
             return pickedDatum(name, part, model, T::Face, f);
         }
     }
@@ -33,7 +35,7 @@ WorkholdingDatum faceDatum(const std::string& name, const WorkholdingPart& part,
 
 } // namespace
 
-WorkholdingPackage softJawVise() {
+WorkholdingPackage softJawVise(JawsAre jaws, double boltX, double boltZ) {
     WorkholdingPackage pkg;
     WorkholdingTemplate& w = pkg.workholding;
     w.name = "Vise with soft jaws";
@@ -44,8 +46,8 @@ WorkholdingPackage softJawVise() {
     moving.minTravel = -60.0;
     moving.maxTravel = 90.0;
     w.members.push_back(moving);
-    const cad::Model fixedJaw = cad::boxSolid({-75, -25, 0}, {150, 25, 45});
-    const cad::Model movingJaw = cad::boxSolid({-75, 60, 0}, {150, 25, 45});
+    cad::Model fixedJaw = cad::boxSolid({-75, -25, 0}, {150, 25, 45});
+    cad::Model movingJaw = cad::boxSolid({-75, 60, 0}, {150, 25, 45});
     const auto add = [&](const char* name, const cad::Model& model, const std::string& member,
                          std::uint32_t colour) {
         addWorkholdingPart(pkg, name, model);
@@ -53,14 +55,56 @@ WorkholdingPackage softJawVise() {
         w.parts.back().colour = colour;
         return w.parts.back();
     };
-    add("Base", cad::boxSolid({-75, -70, -60}, {150, 300, 60}), "", 0x5A6470);
-    add("Fixed body", cad::boxSolid({-75, -70, 0}, {150, 45, 42}), "", 0x5A6470);
-    add("Moving body", cad::boxSolid({-75, 85, 0}, {150, 45, 42}), moving.name, 0x6B7684);
-    const WorkholdingPart a = add("Fixed soft jaw", fixedJaw, "", 0xB8C4D0);
-    const WorkholdingPart b = add("Moving soft jaw", movingJaw, moving.name, 0xB8C4D0);
-    w.datums = {faceDatum("Fixed jaw face", a, fixedJaw, Vec3::UnitY()),
-                faceDatum("Moving jaw face", b, movingJaw, -Vec3::UnitY()),
-                faceDatum("Jaw tops", a, fixedJaw, Vec3::UnitZ())};
+    const cad::Model base = cad::boxSolid({-75, -70, -60}, {150, 300, 60});
+    const cad::Model fixedBody = cad::boxSolid({-75, -70, 0}, {150, 45, 42});
+    const cad::Model movingBody = cad::boxSolid({-75, 85, 0}, {150, 45, 42});
+    WorkholdingPart a;
+    WorkholdingPart b;
+    if (jaws == JawsAre::OwnModels) {
+        add("Base", base, "", 0x5A6470);
+        add("Fixed body", fixedBody, "", 0x5A6470);
+        add("Moving body", movingBody, moving.name, 0x6B7684);
+        a = add("Fixed soft jaw", fixedJaw, "", 0xB8C4D0);
+        b = add("Moving soft jaw", movingJaw, moving.name, 0xB8C4D0);
+    } else if (jaws == JawsAre::OneSolid) {
+        // An L: its base runs under the gap.
+        const std::vector<Vec3> side{{-75, -70, -60}, {-75, 230, -60}, {-75, 230, 0},
+                                     {-75, 0, 0},     {-75, 0, 45},    {-75, -70, 45}};
+        fixedJaw = cad::prismSolid(side, {150, 0, 0});
+        a = add("Vise body", fixedJaw, "", 0x5A6470);
+        b = add("Moving soft jaw", movingJaw, moving.name, 0xB8C4D0);
+    } else {
+        // The moving jaw's slide runs in the base, on past the middle of the gap.
+        std::vector<cad::Model> fixed{
+            cad::subtracted(base, cad::boxSolid({-20.5, -20, -12.5}, {41, 260, 20})), fixedBody};
+        std::vector<cad::Model> movingOnes{cad::boxSolid({-20, 20, -12}, {40, 110, 12}),
+                                           movingBody};
+        for (const double x : {-boltX, boltX}) {
+            const auto bolt = [&](double face, double into, double play) {
+                const cad::Model head = cad::cylinderSolid({x, face, boltZ}, into * Vec3::UnitY(),
+                                                           6.5 + play, 9.0 + play);
+                return std::pair{head, cad::cylinderSolid({x, face + into * 9.0, boltZ},
+                                                          into * Vec3::UnitY(), 4 + play, 16.0)};
+            };
+            const auto [holeA, shankHoleA] = bolt(0.0, -1.0, 0.5);
+            const auto [holeB, shankHoleB] = bolt(60.0, 1.0, 0.5);
+            fixedJaw = cad::subtracted(cad::subtracted(fixedJaw, holeA), shankHoleA);
+            movingJaw = cad::subtracted(cad::subtracted(movingJaw, holeB), shankHoleB);
+            fixed.push_back(bolt(0.0, -1.0, 0.0).first);
+            fixed.push_back(bolt(0.0, -1.0, 0.0).second);
+            movingOnes.push_back(bolt(60.0, 1.0, 0.0).first);
+            movingOnes.push_back(bolt(60.0, 1.0, 0.0).second);
+        }
+        fixed.insert(fixed.begin() + 2, fixedJaw);
+        movingOnes.insert(movingOnes.begin(), movingJaw);
+        fixedJaw = cad::compound(fixed);
+        movingJaw = cad::compound(movingOnes);
+        a = add("Fixed jaw body", fixedJaw, "", 0x5A6470);
+        b = add("Moving jaw body", movingJaw, moving.name, 0x6B7684);
+    }
+    w.datums = {faceDatum("Fixed jaw face", a, fixedJaw, Vec3::UnitY(), 0.0),
+                faceDatum("Moving jaw face", b, movingJaw, -Vec3::UnitY(), -60.0),
+                faceDatum("Jaw tops", a, fixedJaw, Vec3::UnitZ(), 45.0)};
     StockHolding h;
     h.name = "Jaws";
     h.kind = HoldingKind::Jaws;
@@ -95,6 +139,30 @@ cad::Model softJawPart() {
         part = cad::subtracted(part, cad::cylinderSolid({x, 0, -1}, Vec3::UnitZ(), 5, 30));
     }
     return part;
+}
+
+cad::Model softJawLever() {
+    const double r1 = 18.0, r2 = 11.0, x1 = -28.0, x2 = 32.0;
+    // The sides touch both bosses.
+    const double s = (r1 - r2) / (x2 - x1);
+    const double c = std::sqrt(1.0 - s * s);
+    const std::vector<Vec3> arm{{x1 + r1 * s, -r1 * c, -1},
+                                {x2 + r2 * s, -r2 * c, -1},
+                                {x2 + r2 * s, r2 * c, -1},
+                                {x1 + r1 * s, r1 * c, -1}};
+    const auto boss = [](double x, double r) {
+        return cad::cylinderSolid({x, 0, -1}, Vec3::UnitZ(), r, 30);
+    };
+    const auto without = [&](cad::Model block, bool withArm) {
+        if (withArm) {
+            block = cad::subtracted(block, cad::prismSolid(arm, {0, 0, 30}));
+        }
+        return cad::subtracted(cad::subtracted(block, boss(x1, r1)), boss(x2, r2));
+    };
+    cad::Model lever = cad::boxSolid({-50, -22, 0}, {98, 44, 16});
+    lever = cad::subtracted(lever, without(cad::boxSolid({-60, -30, -1}, {120, 60, 13}), true));
+    lever = cad::subtracted(lever, without(cad::boxSolid({-60, -30, 12}, {120, 60, 10}), false));
+    return cad::subtracted(cad::subtracted(lever, boss(x1, 8)), boss(x2, 4));
 }
 
 ImportedModel imported(const std::string& name, const cad::Model& model) {

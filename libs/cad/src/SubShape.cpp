@@ -256,6 +256,27 @@ TopoDS_Shape subShapesCompound(const Model& model,
     return any ? TopoDS_Shape(compound) : TopoDS_Shape();
 }
 
+int solidOf(const Model& model, SubShapeType type, int index) {
+    const ShapeIndexMap map = mapOf(model, type);
+    if (index < 1 || index > map.Extent()) {
+        return 0;
+    }
+    ShapeIndexMap solids;
+    TopExp::MapShapes(model.impl().shape, TopAbs_SOLID, solids);
+    int found = 0;
+    for (int i = 1; i <= solids.Extent(); ++i) {
+        ShapeIndexMap own;
+        TopExp::MapShapes(solids(i), map(index).ShapeType(), own);
+        if (own.Contains(map(index))) {
+            if (found != 0) {
+                return 0;
+            }
+            found = i;
+        }
+    }
+    return found;
+}
+
 int subShapeCount(const Model& model, SubShapeType type) {
     return mapOf(model, type).Extent();
 }

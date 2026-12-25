@@ -483,8 +483,8 @@ const std::string& drivingFace(const StockHolding& h) {
     return h.kind == HoldingKind::Chuck ? h.faceA : h.faceB;
 }
 
-/// A jaw or dovetail holding's X axis: across the gap from face A to face B, square to up. A
-/// chuck's: from its axis towards face A.
+/// A jaw or dovetail holding's X axis: across the gap from face A to face B, square to up; a
+/// dovetail's and soft jaws' square to face A. A chuck's: from its axis towards face A.
 Vec3 holdingAxis(const WorkholdingTemplate& w, const StockHolding& h,
                  const std::map<std::string, double>& travel) {
     if (h.kind == HoldingKind::Chuck) {
@@ -495,9 +495,10 @@ Vec3 holdingAxis(const WorkholdingTemplate& w, const StockHolding& h,
     const DatumValue pb = datumAt(w, h.faceB, travel);
     Vec3 d = pb.point - pa.point;
     d -= d.dot(up) * up;
-    if (h.kind == HoldingKind::Dovetail) {
+    if (h.kind == HoldingKind::Dovetail || w.softJaws) {
         // Square to flank A's plane, not along the line between the flanks' middles: a flank
-        // shorter than the other along the dovetail has its middle elsewhere along it.
+        // shorter than the other along the dovetail has its middle elsewhere along it. So may a
+        // soft jaw's face with a step or a hole at one end, and its gap is small.
         Vec3 n = pa.direction - pa.direction.dot(up) * up;
         if (n.norm() > 1e-6) {
             n.normalize();
@@ -2851,6 +2852,38 @@ std::array<const WorkholdingPart*, 2> softJawParts(const WorkholdingTemplate& w,
     return {partOf(h.faceA), partOf(h.faceB)};
 }
 
+int softJawSolid(const Document& doc, const WorkholdingTemplate& w, const std::string& face) {
+    const WorkholdingDatum* d = w.findDatum(face);
+    const WorkholdingPart* part = d && d->part ? w.findPart(*d->part) : nullptr;
+    if (!part) {
+        throw userError("soft jaws need each jaw face picked on that jaw");
+    }
+    const cad::Model* model = doc.modelData(part->sha256);
+    if (!model) {
+        throw userError(fmt::format("the model of '{}' is not loaded", part->name));
+    }
+    // Worked out once per file and pick.
+    static std::mutex lock;
+    static std::map<std::string, int> known;
+    const Vec3& at = d->signature.centroid;
+    const std::string key =
+        fmt::format("{}|{}|{}|{:.6f},{:.6f},{:.6f}", part->sha256, static_cast<int>(d->type),
+                    d->index, at.x(), at.y(), at.z());
+    const std::lock_guard<std::mutex> guard(lock);
+    auto it = known.find(key);
+    if (it == known.end()) {
+        const auto index = cad::matchSubShape(*model, d->type, d->signature, d->index);
+        const int solid = index ? cad::solidOf(*model, d->type, *index) : 0;
+        it = known.emplace(key, solid == 0 ? -1 : model->info().solids == 1 ? 0 : solid).first;
+    }
+    if (it->second < 0) {
+        throw userError(
+            fmt::format("soft jaws need each jaw as a solid of its own, and the jaw of '{}' is not",
+                        part->name));
+    }
+    return it->second;
+}
+
 WorkholdingPose poseInJaws(const WorkholdingTemplate& w, const StockHolding& h,
                            const std::map<std::string, double>& own, double opening) {
     WorkholdingPose out;
@@ -3068,22 +3101,43 @@ std::optional<WorkholdingPose> posedWithSoftJaws(const Document& doc, const Setu
     const auto isBlank = [&](const PosedPart& p, std::size_t j) {
         return blanks[j] && p.id == blanks[j]->id;
     };
-    if (sw.cutsJaws) {
-        std::erase_if(pose.parts,
-                      [&](const PosedPart& p) { return isBlank(p, 0) || isBlank(p, 1); });
-    }
-    for (PosedPart& p : pose.parts) {
-        for (std::size_t j = 0; j < blanks.size(); ++j) {
-            if (isBlank(p, j)) {
-                p.sha256 = jaws->sha256;
-                p.jawSide = j == 0 ? -1 : 1;
-                // In from where it was cut, with the face it was cut on.
-                p.toWcs = Transform3::Identity();
-                p.toWcs.translation().x() = -p.jawSide * 0.5 * (spec.gap - pose.opening);
+    std::vector<PosedPart> bodies;
+    for (std::size_t j = 0; j < blanks.size(); ++j) {
+        const auto jaw = std::find_if(pose.parts.begin(), pose.parts.end(),
+                                      [&](const PosedPart& p) { return isBlank(p, j); });
+        if (jaw == pose.parts.end()) {
+            continue;
+        }
+        int solid = spec.blanks[j].solid; // the one that was cut, whatever is picked by now
+        if (jaw->sha256 != spec.blanks[j].sha256) {
+            try {
+                solid = softJawSolid(doc, w, j == 0 ? h->faceA : h->faceB);
+            } catch (const Error&) {
+                // the vise was changed: out of date, said below
             }
         }
+        if (solid > 0) { // the rest of the vise's body stays
+            bodies.push_back(*jaw);
+            bodies.back().withoutSolid = solid;
+            bodies.back().toWcs = toWcs * jaw->toWcs;
+            Uuid::Bytes other = jaw->id.bytes(); // views keep their models by id
+            other[15] = static_cast<std::uint8_t>(other[15] ^ 0x80);
+            jaw->id = Uuid(other);
+        }
+        if (sw.cutsJaws) {
+            pose.parts.erase(jaw);
+            continue;
+        }
+        jaw->sha256 = jaws->sha256;
+        jaw->jawSide = j == 0 ? -1 : 1;
+        // In from where it was cut, with the face it was cut on.
+        jaw->toWcs = Transform3::Identity();
+        jaw->toWcs.translation().x() = -jaw->jawSide * 0.5 * (spec.gap - pose.opening);
+    }
+    for (PosedPart& p : pose.parts) {
         p.toWcs = toWcs * p.toWcs;
     }
+    pose.parts.insert(pose.parts.end(), bodies.begin(), bodies.end());
     pose.templateToWcs = toWcs * pose.templateToWcs;
     pose.mount = toWcs * pose.mount;
     if (softJawsOutOfDate(doc, setup)) {
@@ -3282,7 +3336,7 @@ std::shared_ptr<const geom3d::Mesh> partMesh(const Document& doc, const PosedPar
     static std::mutex lock;
     static std::map<std::string, std::shared_ptr<const geom3d::Mesh>> made;
     const std::lock_guard<std::mutex> guard(lock);
-    auto& mesh = made[part.sha256];
+    auto& mesh = made[fmt::format("{}|{}", part.sha256, part.withoutSolid)];
     if (!mesh) {
         mesh = std::make_shared<const geom3d::Mesh>(cad::tessellate(*model, fine));
     }
@@ -3797,6 +3851,17 @@ const cad::Model* posedPartModel(const Document& doc, const PosedPart& part) {
         return model.get();
     }
     const cad::Model* model = doc.modelData(part.sha256);
+    if (model && part.withoutSolid > 0) {
+        // Made once per file and jaw.
+        static std::mutex bodyLock;
+        static std::map<std::pair<std::string, int>, std::unique_ptr<const cad::Model>> bodies;
+        const std::lock_guard<std::mutex> guard(bodyLock);
+        auto& body = bodies[{part.sha256, part.withoutSolid}];
+        if (!body) {
+            body = std::make_unique<const cad::Model>(cad::withoutSolid(*model, part.withoutSolid));
+        }
+        return body.get();
+    }
     if (model && part.jawSide != 0) {
         // Made once per file and jaw.
         static std::mutex jawLock;

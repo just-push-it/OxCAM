@@ -431,11 +431,16 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
     std::array<geom3d::Aabb3, 2> boxes;
     for (std::size_t j = 0; j < 2; ++j) {
         boxes[j] = in.blanks[j].info().bounds;
-        if (bottom <= boxes[j].min.z() + 1e-6) {
+        // Past the middle of the gap it is also what the other jaw stands on.
+        if (j == 0 ? boxes[j].max.x() > 1e-3 : boxes[j].min.x() < -1e-3) {
             throw userError(fmt::format(
-                "the pocket goes through the bottom of '{}': the grip depth "
-                "is {}, and the jaw is {} deep",
-                in.names[j], lengthText(-bottom, unit), lengthText(-boxes[j].min.z(), unit)));
+                "soft jaws need each jaw as a solid of its own, and {} is not", in.names[j]));
+        }
+        if (bottom <= boxes[j].min.z() + 1e-6) {
+            throw userError(fmt::format("the pocket goes through the bottom of {}: the grip depth "
+                                        "is {}, and the jaw is {} deep",
+                                        in.names[j], lengthText(-bottom, unit),
+                                        lengthText(-boxes[j].min.z(), unit)));
         }
     }
     // A floor under each flat that looks down, the lowest under the part's lowest point.
@@ -483,7 +488,7 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
                     whole.empty() ? whole : relieved(whole, relief / 2.0, open, side, cancel);
                 if (!made) {
                     throw userError(fmt::format(
-                        "the corners of the pocket in '{}' cannot be relieved for a cutter of {}",
+                        "the corners of the pocket in {} cannot be relieved for a cutter of {}",
                         in.names[j], lengthText(relief, unit)));
                 }
                 r = geom2d::intersect(*made, half, kClip);
@@ -504,7 +509,7 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
             pockets.push_back({floors[i], std::move(r)});
         }
         const std::string noHold = fmt::format(
-            "'{}' has no upright side of the part to hold below the jaw tops", in.names[j]);
+            "{} has no upright side of the part to hold below the jaw tops", in.names[j]);
         if (pockets.empty()) {
             throw userError(noHold);
         }
@@ -512,14 +517,14 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
         if (widest.min.y() <= boxes[j].min.y() + 1e-6 ||
             widest.max.y() >= boxes[j].max.y() - 1e-6) {
             throw userError(fmt::format(
-                "the part reaches past the end of '{}': its pocket is {} wide, and the jaw is {}",
+                "the part reaches past the end of {}: its pocket is {} wide, and the jaw is {}",
                 in.names[j], lengthText(widest.max.y() - widest.min.y(), unit),
                 lengthText(boxes[j].max.y() - boxes[j].min.y(), unit)));
         }
         const double deep = side * (side > 0 ? widest.max.x() : widest.min.x()) - gap / 2.0;
         const double thick = side * (side > 0 ? boxes[j].max.x() : boxes[j].min.x()) - gap / 2.0;
         if (deep >= thick - 1e-6) {
-            throw userError(fmt::format("the pocket goes through the back of '{}': it is {} deep, "
+            throw userError(fmt::format("the pocket goes through the back of {}: it is {} deep, "
                                         "and the jaw is {} thick",
                                         in.names[j], lengthText(deep, unit),
                                         lengthText(thick, unit)));
@@ -534,20 +539,20 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
             }
         }
         if (out[j].info().solids != in.blanks[j].info().solids) {
-            throw userError(fmt::format("the pocket cuts '{}' in pieces", in.names[j]));
+            throw userError(fmt::format("the pocket cuts {} in pieces", in.names[j]));
         }
         // The blank may be hollow below or behind.
         const geom3d::Mesh mesh = cad::tessellate(in.blanks[j], {0.002, 0.1});
         for (const Pocket& p : pockets) {
             if (opensBottom(mesh, p)) {
                 throw userError(fmt::format(
-                    "the pocket goes through the bottom of '{}', which is hollow below it",
+                    "the pocket goes through the bottom of {}, which is hollow below it",
                     in.names[j]));
             }
             if (opensBack(in.blanks[j], p, past, side, cancel)) {
-                throw userError(fmt::format(
-                    "the pocket goes through the back of '{}', which is hollow behind it",
-                    in.names[j]));
+                throw userError(
+                    fmt::format("the pocket goes through the back of {}, which is hollow behind it",
+                                in.names[j]));
             }
         }
         // The jaw is in by the clearance when it holds the part.

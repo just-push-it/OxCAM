@@ -26,6 +26,7 @@
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
 #include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopoDS_Compound.hxx>
 #include <mutex>
 #include <sstream>
@@ -179,6 +180,23 @@ std::vector<Model> solidsOf(const Model& model) {
         out.push_back(modelFromShape(map(i)));
     }
     return out;
+}
+
+Model withoutSolid(const Model& model, int index) {
+    ShapeIndexMap map;
+    TopExp::MapShapes(model.impl().shape, TopAbs_SOLID, map);
+    TopoDS_Compound rest;
+    BRep_Builder builder;
+    builder.MakeCompound(rest);
+    for (int i = 1; i <= map.Extent(); ++i) {
+        if (i != index) {
+            builder.Add(rest, map(i));
+        }
+    }
+    for (TopExp_Explorer e(model.impl().shape, TopAbs_FACE, TopAbs_SOLID); e.More(); e.Next()) {
+        builder.Add(rest, e.Current());
+    }
+    return modelFromShape(rest);
 }
 
 Model transformed(const Model& model, const Transform3& xf) {

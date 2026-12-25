@@ -2112,6 +2112,9 @@ Json toJson(const Project& project) {
             Json blanks = Json::array();
             for (const SoftJawsSpec::Blank& b : soft->blanks) {
                 blanks.push_back({{"sha256", b.sha256}, {"at", frameJson(b.at)}});
+                if (b.solid > 0) {
+                    blanks.back()["solid"] = b.solid;
+                }
             }
             Json jaws{{"part", soft->part},
                       {"part_at", frameJson(soft->partAt)},
@@ -2268,6 +2271,7 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
                 spec.partAt = frameFrom(j.at("part_at"));
                 for (std::size_t k = 0; k < spec.blanks.size(); ++k) {
                     spec.blanks[k].sha256 = j.at("blanks").at(k).at("sha256").get<std::string>();
+                    spec.blanks[k].solid = j.at("blanks").at(k).value("solid", 0);
                     spec.blanks[k].at = frameFrom(j.at("blanks").at(k).at("at"));
                 }
                 spec.gap = j.at("gap").get<double>();

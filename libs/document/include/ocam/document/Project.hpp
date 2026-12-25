@@ -99,7 +99,8 @@ struct DovetailBlankSpec {
 struct SoftJawsSpec {
     struct Blank {
         std::string sha256; ///< The jaw's file, a part of the vise.
-        Frame at;           ///< Its own coordinates in the jaws' frame.
+        int solid = 0;      ///< The jaw's solid in the file (1-based); 0: the whole file.
+        Frame at;           ///< The file's own coordinates in the jaws' frame.
         bool operator==(const Blank&) const = default;
     };
     std::string part; ///< The part's file (ModelEntry::sha256).

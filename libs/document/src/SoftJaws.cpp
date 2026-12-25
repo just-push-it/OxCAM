@@ -206,11 +206,12 @@ SoftJawsSpec softJawsWanted(const Document& doc, const Setup& setup) {
     for (std::size_t j = 0; j < 2; ++j) {
         for (const PosedPart& posed : open.parts) {
             if (jaws[j] && posed.id == jaws[j]->id) {
-                spec.blanks[j] = {posed.sha256, frameOf(posed.toWcs)};
+                spec.blanks[j] = {posed.sha256, softJawSolid(doc, *w, j == 0 ? h->faceA : h->faceB),
+                                  frameOf(posed.toWcs)};
             }
         }
         if (spec.blanks[j].sha256.empty()) {
-            throw userError("soft jaws need each jaw face picked on that jaw's own model");
+            throw userError("soft jaws need each jaw face picked on that jaw");
         }
     }
     return spec;
@@ -218,7 +219,7 @@ SoftJawsSpec softJawsWanted(const Document& doc, const Setup& setup) {
 
 bool sameSoftJaws(const SoftJawsSpec& a, const SoftJawsSpec& b) {
     const auto sameBlank = [](const SoftJawsSpec::Blank& x, const SoftJawsSpec::Blank& y) {
-        return x.sha256 == y.sha256 && near(x.at, y.at);
+        return x.sha256 == y.sha256 && x.solid == y.solid && near(x.at, y.at);
     };
     return a.part == b.part && near(a.partAt, b.partAt) && sameBlank(a.blanks[0], b.blanks[0]) &&
            sameBlank(a.blanks[1], b.blanks[1]) && near(a.gap, b.gap) &&
@@ -291,8 +292,12 @@ SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& 
         if (!blank) {
             throw userError(fmt::format("the model of '{}' is not loaded", parts[j]->name));
         }
-        in.blanks[j] = cad::transformed(*blank, out.spec.blanks[j].at.toParent());
-        in.names[j] = parts[j]->name;
+        const int solid = out.spec.blanks[j].solid;
+        in.blanks[j] = cad::transformed(
+            solid > 0 ? cad::solidsOf(*blank).at(static_cast<std::size_t>(solid - 1)) : *blank,
+            out.spec.blanks[j].at.toParent());
+        in.names[j] = solid > 0 ? fmt::format("the jaw of '{}'", parts[j]->name)
+                                : fmt::format("'{}'", parts[j]->name);
     }
     const std::array<cad::Model, 2> jaws = cutSoftJaws(
         in, out.spec.gap, out.spec.clearance, out.spec.relief, p.displayUnit, cancel, progress);

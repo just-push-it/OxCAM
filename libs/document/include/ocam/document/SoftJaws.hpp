@@ -27,7 +27,7 @@ namespace ocam::document {
 struct SoftJawBlanks {
     cad::Model part;
     std::array<cad::Model, 2> blanks;
-    std::array<std::string, 2> names; ///< Of the blanks, for messages.
+    std::array<std::string, 2> names; ///< Of the blanks, for messages: "'Fixed jaw'".
 };
 
 /// The two jaws cut to the part, the first one first, where the blanks are. The pocket is the

@@ -192,7 +192,7 @@
           "additionalProperties": { "type": "string", "minLength": 1 }
         },
         "soft_jaws": {
-          "description": "The model is generated, not imported (DL-0145): a vise's two soft jaws cut to a part, in the jaws' frame (X the way the vise closes, the first jaw at -X; Y along the jaws; Z up; the origin level with the jaw tops, in the middle of the gap). What they were made from: 'part', the part's file, with its coordinates at 'part_at' in the jaws' frame; the two 'blanks', files of the vise, each with its coordinates 'at' there; 'gap', 'clearance' and 'corner_relief' (mm) as the setup had them. 'blanks_model': the model of the two blanks, the stock they are cut from. 'setup_wcs': the WCS the setup that cuts them was given (project frame). The embedded file is what these values give.",
+          "description": "The model is generated, not imported (DL-0145): a vise's two soft jaws cut to a part, in the jaws' frame (X the way the vise closes, the first jaw at -X; Y along the jaws; Z up; the origin level with the jaw tops, in the middle of the gap). What they were made from: 'part', the part's file, with its coordinates at 'part_at' in the jaws' frame; the two 'blanks', files of the vise, each with its coordinates 'at' there and, when the file has other solids as well, the jaw's 'solid' in it (from 1); 'gap', 'clearance' and 'corner_relief' (mm) as the setup had them. 'blanks_model': the model of the two blanks, the stock they are cut from. 'setup_wcs': the WCS the setup that cuts them was given (project frame). The embedded file is what these values give.",
           "type": "object",
           "required": ["part", "part_at", "blanks", "gap"],
           "properties": {
@@ -207,6 +207,7 @@
                 "required": ["sha256", "at"],
                 "properties": {
                   "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                  "solid": { "type": "integer", "minimum": 1 },
                   "at": { "$ref": "#/definitions/frame" }
                 },
                 "additionalProperties": false

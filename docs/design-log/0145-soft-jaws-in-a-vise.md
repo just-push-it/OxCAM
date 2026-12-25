@@ -12,27 +12,30 @@
 
 ## Problem
 
-A second side is often held in soft jaws milled to the part. The jaws had to be modelled in CAD, and
-their setup, stock and zero made by hand (#558).
+A second side is often held in soft jaws milled to the part. The jaws had to be modelled in CAD, and their
+setup, stock and zero made by hand (#558).
 
 ## Approach
 
 - **The vise** (workholding format 7) has `soft_jaws`: its two jaws are blanks. Each jaw face must be a
-  datum picked on that jaw's own part. A vise has soft jaws or parallels, not both: soft jaws give the
-  part its floor.
+  picked datum. The solid that has the face is the blank (`softJawSolid`): vise files usually have the jaw,
+  the body and the bolts in one file. The rest of the file stays in the pose of both setups, drawn and
+  checked (`PosedPart::withoutSolid`). A vise has soft jaws or parallels, not both: soft jaws give the part
+  its floor. The vise closes square to the first jaw's face, as the faces' middles need not be opposite.
 - **The setup** (project format 13) has `soft_jaws`: gap, clearance, corner relief and, once generated, the
-  jaws' model. The finished jaws' model keeps what it was cut from: the part and where it was in the
-  jaws, both blanks, the three settings and the blanks' model. The setup that cuts them has `cuts_jaws`.
+  jaws' model. The finished jaws' model keeps what it was cut from: the part and where it was in the jaws,
+  both blanks (file and solid), the three settings and the blanks' model. The setup that cuts them has
+  `cuts_jaws`.
 - **The jaws' frame:** X along the closing direction, Z up, the origin on the jaw tops in the middle of the
   gap, which is the middle of the part's outline.
 - **The pocket.** The part below the jaw tops is cut into slabs at the heights where its outline changes.
-  Seen from above, the part's outline over the floor of each level is one 2D region without its holes.
-  Each region is offset by the clearance, extended toward the gap so that the jaw pulls straight back, given
+  Seen from above, the part's outline over the floor of each level is one 2D region without its holes. Each
+  region is offset by the clearance, extended toward the gap so that the jaw pulls straight back, given
   corner relief, and cut out of the blank as an upright prism. Arcs found in the outline stay arcs.
 - **Corner relief** opens inside corners sharper than the cutter's radius with a circle of that diameter
-  that touches the corner's tip. What is too narrow for the cutter is widened to it. The circle is
-  exactly the cutter's size. The 2D pocket then stops up to 0.3 mm short of the tip, in its toolpath and
-  not only in the simulation; a 2D contour on the floor's edges cuts the corner clean.
+  that touches the corner's tip. What is too narrow for the cutter is widened to it. The circle is exactly
+  the cutter's size. The 2D pocket then stops up to 0.3 mm short of the tip, in its toolpath and not only in
+  the simulation; a 2D contour on the floor's edges cuts the corner clean.
 - **Where things stand.** The part's setup has the finished jaws closed on the part: each has moved in from
   where it was cut by the clearance. The vise's body is in the same place in both setups, and the new
   setup's zero is the part setup's. Its stock goes through the stored stock of DL-0143.
@@ -41,9 +44,10 @@ their setup, stock and zero made by hand (#558).
   setup page shows and every toolpath of the setup carries. Generating again replaces both models in one
   undo step, with picks followed as for a dovetail blank (DL-0113).
 - **Settings are used or refused** (ADR-0013). Nothing is trimmed to fit: a part wider than the jaws, a
-  pocket through a blank's back or bottom, a blank cut in pieces, a jaw with nothing upright to hold and a gap
-  of no more than twice the clearance are refused with a message. Back and bottom are checked at each
-  place of the pocket, as a blank may be hollow behind or below.
+  pocket through a blank's back or bottom, a blank cut in pieces, a jaw with nothing upright to hold and a
+  gap of no more than twice the clearance are refused with a message. So is a jaw in one solid with the
+  body, known by the face not being on one solid or by the solid reaching past the middle of the gap. Back
+  and bottom are checked at each place of the pocket, as a blank may be hollow behind or below.
 
 ## Sources
 
@@ -54,12 +58,14 @@ their setup, stock and zero made by hand (#558).
 ## Correctness and tests
 
 - **`SoftJawsTest`:** eleven combinations of parts and settings. The finished jaws do not overlap the part
-  where it sits, while it is lifted out or while a jaw pulls back; and they do as soon as the part moves 0.05 mm
-  into a wall or a floor. Floors under a hub and its flange; the relief against a cutter; each refusal;
-  generating, undo, saving and opening; each change that puts them out of date; generating again with a
-  pick followed; the commands; soft jaws with parallels refused; a 2D contour's toolpath reaching the
-  relieved corners and the ends of the walls at the gap; corners of parts and tabs narrower than the
-  cutter.
+  where it sits, while it is lifted out or while a jaw pulls back; and they do as soon as the part moves
+  0.05 mm into a wall or a floor. Floors under a hub and its flange; the relief against a cutter; each
+  refusal; generating, undo, saving and opening; each change that puts them out of date; generating again
+  with a pick followed; the commands; soft jaws with parallels refused; a 2D contour's toolpath reaching the
+  relieved corners and the ends of the walls at the gap; corners of parts and tabs narrower than the cutter.
+- **Made-up vises:** jaws as models of their own; jaw plates, bolts and a slide in the two bodies, with the
+  bolts clear of the pocket and in it (nothing overlaps in either setup); and a jaw in one solid with the
+  body.
 - **`LegacyFormatTest`:** a version 12 project and a version 6 vise open, and write nothing about soft jaws.
 - **`gui.soft_jaws`:** both windows.
 
@@ -68,7 +74,9 @@ their setup, stock and zero made by hand (#558).
 - Walls are upright. A leaning side is held at its widest.
 - The part's bottom edges are not relieved for a cutter's corner radius.
 - The gap is always in the middle of the part, and floors are always the part's own.
-- Stock left on the part, bolt holes right through the jaws and walls too thin to hold are not checked.
+- Stock left on the part, bolt holes right through the jaws and walls too thin to hold are not checked. Nor
+  are bolts that stand in the pocket: they stay in the vise, so the cutter avoids them.
+- A jaw in one solid with a slide that ends short of the middle of the gap is taken as the jaw.
 - One part in each pair of jaws. No operations are made.
-- The 2D pocket treats a floor's edge at the gap as a wall and leaves a wedge at each end of it, inside
-  the part's outline. The manual says how to cut them with a 2D contour.
+- The 2D pocket treats a floor's edge at the gap as a wall and leaves a wedge at each end of it, inside the
+  part's outline. The manual says how to cut them with a 2D contour.

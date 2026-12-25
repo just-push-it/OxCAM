@@ -141,7 +141,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   and the setup sheet shows both next to the grip depth. Projects and workholdings saved by this
   version do not open in earlier ones
 - **Soft jaws for a vise, cut to your part** (#558). In the Workholding Library, tick **Soft jaws** on a
-  vise whose jaws are the uncut blanks. A setup that uses it has **Generate soft jaws**, which cuts the
+  vise whose jaws are the uncut blanks: models of their own, or solids in the vise's bodies. A setup
+  that uses it has **Generate soft jaws**, which cuts the
   part's shape into both jaws at that setup's grip depth. You get the finished jaws, the blanks, and a
   setup before this one to machine them in, with no operations. The part's setup shows the finished
   jaws, and collision checks include them. **Gap** is the space between the jaws while they are cut;

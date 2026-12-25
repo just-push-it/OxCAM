@@ -89,6 +89,10 @@ Model compound(const std::vector<Model>& models);
 /// The model's solids, each a model of its own, in the model's order.
 std::vector<Model> solidsOf(const Model& model);
 
+/// The model without its solid `index` (1-based, in solidsOf's order): the other solids and what
+/// is in no solid, each as it is.
+Model withoutSolid(const Model& model, int index);
+
 /// The model moved rigidly by `xf` (its geometry copied, so sub-shape numbering is kept).
 Model transformed(const Model& model, const Transform3& xf);
 

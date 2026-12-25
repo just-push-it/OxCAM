@@ -313,8 +313,9 @@ the grip depth works until then.
 ### Soft jaws in a vise
 
 OxCAM cuts the shape of your part into a vise's soft jaws. In the library, set the vise up with the
-uncut blanks as its two jaws and tick **Soft jaws**. Each jaw face has to be picked on that jaw's own
-model.
+uncut blanks as its two jaws and tick **Soft jaws**. A jaw can be a model of its own or part of one with
+the vise's body and bolts, as long as it is a solid of its own. The solid you pick a jaw face on is the
+blank; the rest stays in the vise.
 
 Use the vise in the setup that holds the finished side of the part. Its workholding window then has:
 
@@ -341,7 +342,8 @@ A 2D pocket on the two floors leaves a wedge in each corner where the pocket mee
 with a 6 mm cutter at a square end), and the part does not seat until they are gone. Follow the pocket
 with a 2D contour: pick each jaw's floor edges in **Open** mode, without the edge at the gap, and
 give both ends an extension of half the gap. The same contour clears a sliver the pocket can leave in a
-relieved corner. If the part has square corners, set **Corner relief** to the cutter's diameter before
+relieved corner. Bolts stay in the vise: where one stands in the pocket, **Avoid / trim** goes round it
+and leaves metal there without a warning, and **Fail** refuses the toolpath. If the part has square corners, set **Corner relief** to the cutter's diameter before
 you generate.
 
 The pocket has upright walls and flat floors. Its outline is everything of the part below the jaw
@@ -366,12 +368,14 @@ The jaws are not generated, and OxCAM says why, when:
   hole in the back or underside counts: the pocket may not break into it
 - the pocket cuts a jaw in pieces, or a jaw has no upright side of the part to hold
 - the gap is not more than twice the clearance
+- a jaw and the vise's body are one solid
 
 What it does not do:
 
 - Jaws are cut to the finished part. Stock that is still on it where the jaws grip is not checked
 - Sides of the part that lean are held by an upright wall at their widest
-- It does not look for bolt holes that go right through the jaws, or for walls too thin to hold
+- It does not look for walls too thin to hold, for bolt holes that go right through the jaws, or for the
+  bolts in them
 - A round underside whose lowest line is over the gap does not rest on the floors until it has sunk a
   little: a 20 mm bar over a 3 mm gap, 0.11 mm. Use a smaller gap, or measure
 - One part in each pair of jaws

@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -131,7 +132,7 @@ struct Size {
 SoftJawBlanks between(cad::Model part, double gap, const Size& b = {}) {
     SoftJawBlanks in;
     in.part = std::move(part);
-    in.names = {"Fixed jaw", "Moving jaw"};
+    in.names = {"'Fixed jaw'", "'Moving jaw'"};
     in.blanks = {
         cad::boxSolid({-gap / 2 - b.thickness, -b.width / 2, -b.height},
                       {b.thickness, b.width, b.height}),
@@ -307,13 +308,13 @@ struct Held {
     Uuid part;
     Uuid setup;
 
-    explicit Held(double clearance = 0.0) {
-        part = ::ocam::test::edit(doc).addImportedModel(
-            ::ocam::test::imported("Part", ::ocam::test::softJawPart()));
+    explicit Held(double clearance = 0.0,
+                  const WorkholdingPackage& vise = ::ocam::test::softJawVise(),
+                  const cad::Model& model = ::ocam::test::softJawPart()) {
+        part = ::ocam::test::edit(doc).addImportedModel(::ocam::test::imported("Part", model));
         setup = ::ocam::test::edit(doc).addSetup(part);
         CancelToken cancel;
         NullProgress progress;
-        const WorkholdingPackage vise = ::ocam::test::softJawVise();
         doc.useWorkholding(vise, importWorkholdingBodies(vise, cancel, progress), setup);
         change([&](Setup& s) {
             s.workholding->rotation = 90;
@@ -422,6 +423,163 @@ TEST_CASE("generating soft jaws adds the jaws, their blanks and a setup to cut t
     std::filesystem::remove(file);
     CHECK(opened.project() == h.doc.project());
     CHECK_FALSE(softJawsOutOfDate(opened, *opened.project().findSetup(h.setup)));
+}
+
+TEST_CASE("soft jaws are cut from the jaws alone where the vise's bodies have more",
+          "[document][softjaws]") {
+    using ::ocam::test::JawsAre;
+    // Bolts below the pocket, and bolts whose counterbores and heads it runs into.
+    const bool met = GENERATE(false, true);
+    const double rotation = GENERATE(90.0, 270.0);
+    CAPTURE(met, rotation);
+    const WorkholdingPackage vise =
+        ::ocam::test::softJawVise(JawsAre::InBodies, met ? 15.0 : 55.0, met ? 36.0 : 15.0);
+    Held h(0.0, vise, ::ocam::test::softJawLever());
+    Held plain(0.0, ::ocam::test::softJawVise(), ::ocam::test::softJawLever());
+    for (Held* each : {&h, &plain}) {
+        each->change([&](Setup& s) { s.workholding->rotation = rotation; });
+    }
+    const auto uncut = setupWorkholdingPose(h.doc, h.holds());
+    REQUIRE(uncut->parts.size() == 2);
+    // Closing along the part the pocket is deeper than the jaw, not than the vise's body.
+    h.change([](Setup& s) { s.workholding->rotation = 0; });
+    CHECK_THROWS_MATCHES(
+        h.generate(), Error,
+        MessageMatches(ContainsSubstring("the back of the jaw of 'Fixed jaw body'") &&
+                       ContainsSubstring("the jaw is 25.000 mm thick")));
+    h.change([&](Setup& s) { s.workholding->rotation = rotation; });
+    const SoftJawsReport made = h.generate();
+    const SoftJawsReport own = plain.generate();
+    CHECK(h.doc.project().validate().empty());
+
+    // The two jaws and nothing else of the vise.
+    const cad::Model& blanks = *h.doc.model(made.blanks);
+    const cad::Model& jaws = *h.doc.model(made.model);
+    CHECK(blanks.info().solids == 2);
+    CHECK(jaws.info().solids == 2);
+    const geom3d::Aabb3 box = plain.doc.model(own.blanks)->info().bounds;
+    CHECK((blanks.info().bounds.min - box.min).norm() < 1e-5);
+    CHECK((blanks.info().bounds.max - box.max).norm() < 1e-5);
+    CHECK(jaws.info().volume < blanks.info().volume - 100.0);
+
+    const auto cutting = setupWorkholdingPose(h.doc, *h.doc.project().findSetup(made.setup));
+    const auto holding = setupWorkholdingPose(h.doc, h.holds());
+    REQUIRE(cutting);
+    REQUIRE(holding);
+    CHECK(cutting->parts.size() == 2); // the bodies
+    REQUIRE(holding->parts.size() == 4);
+    CHECK(holding->warnings.empty());
+    for (const PosedPart& body : cutting->parts) {
+        INFO(body.name);
+        CHECK(body.withoutSolid > 0);
+        const cad::Model* rest = posedPartModel(h.doc, body);
+        REQUIRE(rest);
+        CHECK(rest->info().solids == 6);
+        // Everything but the jaw, which is the stock.
+        const cad::Model there = cad::transformed(*rest, body.toWcs);
+        CHECK(overlap(cad::transformed(
+                          blanks, h.doc.project().findSetup(made.setup)->wcs.toParent().inverse() *
+                                      h.doc.project().findModel(made.blanks)->placement.toParent()),
+                      there) < 1e-3);
+    }
+    std::set<Uuid> ids;
+    std::vector<cad::Model> shown;
+    for (const PosedPart& p : holding->parts) {
+        ids.insert(p.id);
+        shown.push_back(cad::transformed(*posedPartModel(h.doc, p), p.toWcs));
+    }
+    CHECK(ids.size() == 4);
+    for (std::size_t a = 0; a < shown.size(); ++a) {
+        for (std::size_t b = a + 1; b < shown.size(); ++b) {
+            CHECK(overlap(shown[a], shown[b]) < 1e-3); // nothing is there twice
+        }
+    }
+    // Both setups check for collisions with all of it.
+    CHECK(fixtureBodiesInWcs(h.doc, *h.doc.project().findSetup(made.setup)).size() == 2);
+    CHECK(fixtureBodiesInWcs(h.doc, h.holds()).size() == 4);
+
+    const auto file = std::filesystem::temp_directory_path() / "oxcam_test_soft_jaw_bodies.ocam";
+    h.doc.save(file);
+    const Document opened = Document::open(file);
+    std::filesystem::remove(file);
+    CHECK(opened.project() == h.doc.project());
+    CHECK_FALSE(softJawsOutOfDate(opened, *opened.project().findSetup(h.setup)));
+
+    // A bolt's face picked instead of the jaw's: out of date, and what was cut is still what is
+    // out.
+    const int cut = h.doc.project().findModel(made.model)->softJaws->blanks[0].solid;
+    ::ocam::test::edit(h.doc).modify("pick", [&](Project& p) {
+        WorkholdingTemplate& w = p.workholdings.front();
+        const WorkholdingPart body = w.parts.front();
+        const cad::Model& m = *h.doc.modelData(body.sha256);
+        for (int f = 1; f <= cad::subShapeCount(m, cad::SubShapeType::Face); ++f) {
+            const auto g = cad::subShapeGeometry(m, cad::SubShapeType::Face, f);
+            if (g.kind == cad::SubShapeGeometry::Kind::Plane && g.direction.y() > 0.999 &&
+                std::abs(g.point.y()) < 1e-6 &&
+                cad::solidOf(m, cad::SubShapeType::Face, f) != cut) {
+                *std::find_if(w.datums.begin(), w.datums.end(), [](const WorkholdingDatum& d) {
+                    return d.name == "Fixed jaw face";
+                }) = pickedDatum("Fixed jaw face", body, m, cad::SubShapeType::Face, f);
+            }
+        }
+    });
+    // The vise closes square to the face, however far off the other face's middle it is.
+    const Project& picked = h.doc.project();
+    CHECK(poseInJaws(picked.workholdings.front(), picked.workholdings.front().holdings.front(), {},
+                     3.0)
+              .templateToWcs.linear()
+              .isApprox(poseInJaws(vise.workholding, vise.workholding.holdings.front(), {}, 3.0)
+                            .templateToWcs.linear(),
+                        1e-9));
+    CHECK(softJawsOutOfDate(h.doc, h.holds()));
+    const auto stays = setupWorkholdingPose(h.doc, h.holds());
+    REQUIRE(stays->parts.size() == holding->parts.size());
+    for (std::size_t k = 0; k < stays->parts.size(); ++k) {
+        CHECK(stays->parts[k].withoutSolid == holding->parts[k].withoutSolid);
+    }
+    h.doc.undo();
+
+    // A bolt in the pocket stays in the vise: Fail refuses the toolpath, Avoid / trim goes round
+    // it.
+    const tooling::Tool mill = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    Operation op;
+    op.type = "pocket2d";
+    op.toolId = mill.id;
+    op.presetId = mill.presets.front().id;
+    op.heights = defaultHeights(op);
+    op.parameters["collision_detection"] = "fail";
+    using T = cad::SubShapeType;
+    for (int f = 1; f <= cad::subShapeCount(jaws, T::Face); ++f) {
+        const auto g = cad::subShapeGeometry(jaws, T::Face, f);
+        if (g.kind == cad::SubShapeGeometry::Kind::Plane && g.direction.z() > 0.999 &&
+            std::abs(g.point.z() + 6.0) < 1e-6) {
+            op.geometry.push_back({made.model, T::Face, f, cad::signatureOf(jaws, T::Face, f)});
+        }
+    }
+    REQUIRE(op.geometry.size() >= 2);
+    ::ocam::test::edit(h.doc).modify("pocket", [&](Project& p) {
+        p.tools.tools.push_back(mill);
+        p.findSetup(made.setup)->operations.push_back(op);
+    });
+    const Setup& cuts = *h.doc.project().findSetup(made.setup);
+    CancelToken cancel;
+    NullProgress progress;
+    if (met) {
+        CHECK_THROWS_MATCHES(
+            generateToolpath(h.doc, cuts, cuts.operations.front(), cancel, progress), Error,
+            MessageMatches(ContainsSubstring("to the workholding at move")));
+    } else {
+        CHECK_FALSE(
+            generateToolpath(h.doc, cuts, cuts.operations.front(), cancel, progress).moves.empty());
+    }
+}
+
+TEST_CASE("a jaw that is one solid with the vise's body is refused", "[document][softjaws]") {
+    Held h(0.0, ::ocam::test::softJawVise(::ocam::test::JawsAre::OneSolid));
+    const Project before = h.doc.project();
+    CHECK_THROWS_MATCHES(h.generate(), Error,
+                         MessageMatches(ContainsSubstring("a solid of its own")));
+    CHECK(h.doc.project() == before);
 }
 
 TEST_CASE("changed soft jaws stay as they were cut until generated again", "[document][softjaws]") {
@@ -805,7 +963,7 @@ TEST_CASE("a vise has soft jaws or parallels, not both", "[document][softjaws]")
     one.datums[1] = one.datums[0];
     one.datums[1].name = w.datums[1].name;
     REQUIRE_FALSE(one.validate().empty());
-    CHECK_THAT(one.validate().front(), ContainsSubstring("that jaw's own model"));
+    CHECK_THAT(one.validate().front(), ContainsSubstring("each jaw face picked on that jaw"));
     w.parallels = {3.175, {3.175}, 150.0};
     const auto issues = w.validate();
     CHECK(std::any_of(issues.begin(), issues.end(), [](const std::string& s) {

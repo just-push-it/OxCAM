@@ -57,7 +57,7 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     std::filesystem::create_directories(out);
     CancelToken cancel;
     NullProgress progress;
-    const doc::WorkholdingPackage vise = ::ocam::test::softJawVise();
+    const doc::WorkholdingPackage vise = ::ocam::test::softJawVise(::ocam::test::JawsAre::InBodies);
     const auto bodies = doc::importWorkholdingBodies(vise, cancel, progress);
 
     // The library's tick, on the same vise's parts.
@@ -98,11 +98,11 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
         p.name = "Soft jaws";
     });
     const Uuid part = ::ocam::test::edit(*document).addImportedModel(
-        ::ocam::test::imported("Part", ::ocam::test::softJawPart()));
+        ::ocam::test::imported("Lever", ::ocam::test::softJawLever()));
     const Uuid setupId = ::ocam::test::edit(*document).addSetup(part);
     document->useWorkholding(vise, bodies, setupId);
     ::ocam::test::edit(*document).modify("Vise", [&](doc::Project& p) {
-        p.findSetup(setupId)->name = "Part in soft jaws";
+        p.findSetup(setupId)->name = "Lever in soft jaws";
         p.findSetup(setupId)->workholding->rotation = 90;
     });
     settle();

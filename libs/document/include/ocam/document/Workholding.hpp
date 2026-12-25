@@ -259,6 +259,9 @@ struct PosedPart {
     /// A finished soft jaw (DL-0145), a solid of the file `sha256`: the one at -X of its middle
     /// (-1) or at +X (1); 0: the whole file.
     int jawSide = 0;
+    /// The vise's body a soft jaw is bolted to (DL-0145): the file without this solid (1-based),
+    /// the jaw; 0: the whole file.
+    int withoutSolid = 0;
     /// Its member stopped at the end of its travel, short of the stock
     /// (WorkholdingPose::outOfReach): drawn in an error colour.
     bool outOfReach = false;
@@ -380,6 +383,11 @@ void settleParallels(Project& project);
 
 // -- Soft jaws (DL-0145; what they are cut from: SoftJaws.hpp) ------------------------------------
 
+/// The solid of its part's file a jaw face (a datum's name) is on: the jaw itself, where the file
+/// has the vise's body and bolts as well (1-based); 0 when it is the file's only one. Throws
+/// Error(InvalidArgument) when no single solid has the face.
+int softJawSolid(const Document& doc, const WorkholdingTemplate& workholding,
+                 const std::string& face);
 /// The parts a jaw holding's faces A and B are picked on; null where one is not picked on a part.
 std::array<const WorkholdingPart*, 2> softJawParts(const WorkholdingTemplate& workholding,
                                                    const StockHolding& holding);
