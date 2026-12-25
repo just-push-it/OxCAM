@@ -144,6 +144,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   parallels in it. Scripts set `parallel_height` and `parallel_thickness` with `setup.workholding`,
   and the setup sheet shows both next to the grip depth. Projects and workholdings saved by this
   version do not open in earlier ones
+- **The Workholding Library shows lengths in your default units** (#571), the ones in Preferences: its
+  fields, tables and texts were always in mm. A value can be typed with either unit, now in the tables
+  too. The sizes themselves and the library's files don't change
 - **The Workholding Library lists jaw sets under the chuck they fit** (#556), not among the vises and
   chucks. A set that fits two chucks is under both, and sets that fit none are at the end
 

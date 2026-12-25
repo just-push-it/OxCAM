@@ -1174,6 +1174,18 @@ QString WorkholdingLibraryDialogProbe::upWarningText() const {
     return d_.seatUp_ ? d_.upWarning_->text() : QString();
 }
 
+QTableWidget* WorkholdingLibraryDialogProbe::membersTable() const {
+    return d_.members_;
+}
+
+QTableWidget* WorkholdingLibraryDialogProbe::holdingsTable() const {
+    return d_.holdings_;
+}
+
+QString WorkholdingLibraryDialogProbe::openingText() const {
+    return d_.openingValue_->text();
+}
+
 void WorkholdingLibraryDialogProbe::setType(document::FixtureType type) {
     d_.type_->setCurrentIndex(d_.type_->findData(static_cast<int>(type)));
 }

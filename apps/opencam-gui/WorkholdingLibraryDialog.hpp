@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include "Units.hpp"
+
 #include <ocam/cad/Model.hpp>
 #include <ocam/document/Workholding.hpp>
 
@@ -84,6 +86,9 @@ private:
         document::WorkholdingPackage package;
         std::filesystem::path file; ///< Empty until saved.
     };
+    /// Lengths are shown in the default unit (Preferences) and kept in mm.
+    const LengthUnit unit_ = preferredUnit();
+    std::map<QString, double> exactLengths_; ///< What lengthText() wrote -> mm.
     enum class Pick { None, Datum, PointOnFace, Up, Role, Pins };
     /// A datum the kind's page asks for: a column of the first holding (or the mount).
     struct RoleRow {
@@ -148,6 +153,15 @@ private:
 
     // Holdings.
     void addHoldingRow(const document::StockHolding& holding);
+    /// Lengths in text (slot positions, parallels' thicknesses) [mm]: as shown in unit_, and as
+    /// read. One that was shown is read back exactly.
+    QString lengthText(double mm);
+    std::optional<double> lengthOf(const QString& text) const;
+    /// A slot position, "along" or "along:across" [mm]; nullopt when it is not one.
+    QString slotText(double along, double across);
+    std::optional<std::pair<double, double>> slotPosition(const QString& entry) const;
+    /// A parallel's thickness [mm] as typed; nullopt when it is not one.
+    std::optional<double> parallelThickness(const QString& entry) const;
     std::vector<document::StockHolding> editedHoldings() const;
     /// Whether the kind shown keeps the parallels' sizes: a vise, one set up by hand, or no kind
     /// chosen. They stay in the fields while the kind is another.
@@ -254,7 +268,7 @@ private:
     QDoubleSpinBox* maxOpening_ = nullptr;
     QDoubleSpinBox* gripDepth_ = nullptr;
     QDoubleSpinBox* parallelIncrement_ = nullptr;
-    QLineEdit* parallelThicknesses_ = nullptr; ///< Separated by commas, each in mm or its unit.
+    QLineEdit* parallelThicknesses_ = nullptr; ///< Separated by commas, each with its unit.
     QDoubleSpinBox* parallelLength_ = nullptr;
     QToolButton* advancedToggle_ = nullptr;
     QWidget* advanced_ = nullptr;

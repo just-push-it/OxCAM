@@ -32,8 +32,10 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
@@ -45,7 +47,10 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <limits>
 #include <numbers>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -87,15 +92,132 @@ QDoubleSpinBox* number(double min, double max, int decimals = 3) {
     return s;
 }
 
-/// A length in mm: a value may be typed in any unit of length.
-QDoubleSpinBox* mmNumber(double min, double max, int decimals = 3) {
-    auto* s = new UnitSpinBox(Quantity::Length, lengthUnitText(LengthUnit::Millimeter));
-    setUpNumber(s, min, max, decimals);
-    return s;
+double mmPer(LengthUnit unit) {
+    return toMm(1.0, unit);
+}
+
+/// A length kept in mm and shown in `unit`: a value may be typed in any unit of length. What it is
+/// given stays exactly that until another value is entered, however many digits it shows.
+class LengthField : public UnitSpinBox {
+public:
+    LengthField(LengthUnit unit, double minMm, double maxMm, int mmDecimals, int inchDecimals)
+        : UnitSpinBox(Quantity::Length, lengthUnitText(unit)), factor_(mmPer(unit)) {
+        const bool inch = unit == LengthUnit::Inch;
+        setUpNumber(this, minMm / factor_, maxMm / factor_, inch ? inchDecimals : mmDecimals);
+        setSingleStep(inch ? 0.01 : 1.0);
+        setTrailingZeros(!inch);
+    }
+    void setMm(double mm) {
+        exact_ = mm;
+        // As the field rounds it: its own signal reads mm() already.
+        shown_ = std::clamp(QString::number(mm / factor_, 'f', decimals()).toDouble(), minimum(),
+                            maximum());
+        setValue(shown_);
+    }
+    double mm() const { return value() == shown_ ? exact_ : value() * factor_; }
+
+private:
+    double factor_;
+    double shown_ = std::numeric_limits<double>::quiet_NaN();
+    double exact_ = 0.0;
+};
+
+LengthField* lengthNumber(LengthUnit unit, double min, double max, int mmDecimals = 3,
+                          int inchDecimals = 6) {
+    return new LengthField(unit, min, max, mmDecimals, inchDecimals);
+}
+void setMm(QDoubleSpinBox* field, double mm) {
+    static_cast<LengthField*>(field)->setMm(mm);
+}
+double mmOf(const QDoubleSpinBox* field) {
+    return static_cast<const LengthField*>(field)->mm();
+}
+
+/// A length as a table shows it, in `unit` without it, with `extra` more digits than usual.
+QString tableLength(double mm, LengthUnit unit, int extra = 0) {
+    if (unit == LengthUnit::Millimeter) {
+        return QString::number(mm, 'g', 10 + extra);
+    }
+    const double inches = mm / mmPer(unit);
+    if (inches != 0.0 && std::abs(inches) < 5e-7) {
+        return QString::number(inches, 'g', 6 + extra); // not 0
+    }
+    QString text = QString::number(inches, 'f', 6 + extra);
+    while (text.endsWith(QLatin1Char('0'))) {
+        text.chop(1);
+    }
+    if (text.endsWith(QLatin1Char('.'))) {
+        text.chop(1);
+    }
+    return text;
+}
+
+/// A length [mm] as typed, a number in `unit` or with its own; nullopt when it is not one.
+std::optional<double> typedLength(const QString& text, LengthUnit unit) {
+    const QString typed = text.trimmed();
+    const TypedValue v = readTypedValue(ss(typed), Quantity::Length, "mm", 9);
+    if (v.state != TypedState::Acceptable) {
+        return std::nullopt;
+    }
+    const bool bare = numberLength(ss(typed)) == ss(typed).size();
+    return bare ? v.value * mmPer(unit) : v.value;
+}
+
+// A number's cell keeps the number itself with the text that shows it: it is read back exactly
+// unless the text was changed.
+constexpr int kExact = Qt::UserRole;
+constexpr int kExactText = Qt::UserRole + 1;
+
+void showExact(QTableWidgetItem* item, double v, const QString& text) {
+    item->setData(kExact, v);
+    item->setData(kExactText, text);
+    item->setText(text);
+}
+std::optional<double> exactOf(const QTableWidgetItem* item) {
+    const QVariant text = item->data(kExactText);
+    return text.isValid() && text.toString() == item->text()
+               ? std::optional(item->data(kExact).toDouble())
+               : std::nullopt;
 }
 
 QTableWidgetItem* numberItem(double v) {
-    return new QTableWidgetItem(QString::number(v, 'g', 10));
+    auto* item = new QTableWidgetItem;
+    showExact(item, v, QString::number(v, 'g', 10));
+    return item;
+}
+QTableWidgetItem* lengthItem(double mm, LengthUnit unit) {
+    auto* item = new QTableWidgetItem;
+    showExact(item, mm, tableLength(mm, unit));
+    return item;
+}
+
+/// The library's own messages give lengths in mm to three decimals: the same in `unit`.
+QString inUnit(const QString& message, LengthUnit unit) {
+    if (unit == LengthUnit::Millimeter) {
+        return message;
+    }
+    static const QRegularExpression lengths(
+        QStringLiteral("(-?\\d+\\.\\d{3})(?: to (-?\\d+\\.\\d{3}))? mm\\b"));
+    QString out;
+    qsizetype done = 0;
+    for (auto it = lengths.globalMatch(message); it.hasNext();) {
+        const QRegularExpressionMatch m = it.next();
+        out += message.mid(done, m.capturedStart() - done);
+        if (m.capturedLength(2) > 0) {
+            out += formatLength(m.captured(1).toDouble(), unit, false) + QStringLiteral(" to ") +
+                   formatLength(m.captured(2).toDouble(), unit);
+        } else {
+            out += formatLength(m.captured(1).toDouble(), unit);
+        }
+        done = m.capturedEnd();
+    }
+    return out + message.mid(done);
+}
+
+/// The opening beside its slider.
+QString openingText(double mm, LengthUnit unit) {
+    return QString::number(mm / mmPer(unit), 'f', unit == LengthUnit::Inch ? 3 : 1) +
+           lengthSuffix(unit);
 }
 
 /// The entries of a holding's slot positions: none for an empty cell, else what is between the
@@ -105,34 +227,34 @@ QStringList slotPositionEntries(const QString& text) {
     return typed.isEmpty() ? QStringList() : typed.split(QLatin1Char(','));
 }
 
-/// A slot position, "along" or "along:across"; nullopt when it is not one.
-std::optional<std::pair<double, double>> slotPosition(const QString& entry) {
-    const QStringList pair = entry.split(QLatin1Char(':'));
-    bool ok = false;
-    const double along = pair.value(0).trimmed().toDouble(&ok);
-    bool okAcross = pair.size() < 2;
-    const double across = pair.size() < 2 ? 0.0 : pair.value(1).trimmed().toDouble(&okAcross);
-    if (!ok || !okAcross || pair.size() > 2) {
-        return std::nullopt;
-    }
-    return std::pair{along, across};
-}
-
-/// A parallel's thickness [mm] as typed: a number, in mm or with its unit; nullopt when it is not.
-std::optional<double> parallelThickness(const QString& entry) {
-    const TypedValue v = readTypedValue(ss(entry.trimmed()), Quantity::Length, "mm", 6);
-    return v.state == TypedState::Acceptable && v.value > 0.0 ? std::optional(v.value)
-                                                              : std::nullopt;
-}
-
 double cellNumber(const QTableWidget* t, int row, int col) {
     const QTableWidgetItem* item = t->item(row, col);
-    return item ? item->text().toDouble() : 0.0;
+    return item ? exactOf(item).value_or(item->text().toDouble()) : 0.0;
+}
+/// A length's cell [mm]: 0 when it is empty or not a length.
+double cellLength(const QTableWidget* t, int row, int col, LengthUnit unit) {
+    const QTableWidgetItem* item = t->item(row, col);
+    if (!item) {
+        return 0.0;
+    }
+    const auto exact = exactOf(item);
+    return exact ? *exact : typedLength(item->text(), unit).value_or(0.0);
+}
+/// Shows what was typed in a length's cell in `unit`, when it is a length.
+void settleLength(QTableWidgetItem* item, LengthUnit unit) {
+    if (exactOf(item)) {
+        return;
+    }
+    if (const auto mm = typedLength(item->text(), unit)) {
+        const QSignalBlocker block(item->tableWidget());
+        showExact(item, *mm, tableLength(*mm, unit));
+    }
 }
 
-QString vecText(const Vec3& v) {
-    auto n = [](double x) {
-        const double r = std::round(x * 1000.0) / 1000.0;
+/// `scale`: what one of the numbers' steps, a decimal, is.
+QString vecText(const Vec3& v, double scale = 1000.0) {
+    auto n = [scale](double x) {
+        const double r = std::round(x * scale) / scale;
         return QString::number(r == 0.0 ? 0.0 : r, 'g', 8);
     };
     return QStringLiteral("%1, %2, %3").arg(n(v.x()), n(v.y()), n(v.z()));
@@ -180,6 +302,9 @@ enum HoldingColumn {
     kCentre,
     kBed
 };
+/// The holding columns that are one length.
+constexpr int kHoldingLengths[] = {kGrip,      kDepth,       kTenon,      kFloorClearance,
+                                   kSlotWidth, kMinDiameter, kMaxDiameter};
 
 /// The mount's row among the kind's datum rows (the others are holding columns).
 constexpr int kMountRole = -1;
@@ -293,8 +418,8 @@ void WorkholdingLibraryDialog::buildUi() {
                               QT_TR_NOOP("From the stock's bottom to its top")};
     const double sizeValues[] = {60, 100, 40};
     for (int k = 0; k < 3; ++k) {
-        trialSize_[k] = mmNumber(1, 1e5, 1);
-        trialSize_[k]->setValue(sizeValues[k]);
+        trialSize_[k] = lengthNumber(unit_, 1, 1e5, 1, 3);
+        setMm(trialSize_[k], sizeValues[k]);
         trialSize_[k]->setToolTip(tr(sizeTips[k]));
         trialLabel_[k] = new QLabel(tr(sizes[k]));
         openingLayout->addWidget(trialLabel_[k]);
@@ -462,17 +587,17 @@ void WorkholdingLibraryDialog::buildUi() {
 
     // A value of the first holding, kept in its table cell (the table is what is saved).
     auto holdingValue = [this](int column, const QString& tip, const QString& zero = QString()) {
-        QDoubleSpinBox* spin = mmNumber(0, 1e5);
+        QDoubleSpinBox* spin = lengthNumber(unit_, 0, 1e5);
         spin->setToolTip(tip);
         spin->setMinimumWidth(120); // room for what a 0 says
         if (!zero.isEmpty()) {
             spin->setSpecialValueText(zero);
         }
-        connect(spin, &QDoubleSpinBox::valueChanged, this, [this, column](double v) {
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [this, column, spin] {
             if (loading_ || holdings_->rowCount() == 0) {
                 return;
             }
-            holdings_->setItem(0, column, numberItem(v));
+            holdings_->setItem(0, column, lengthItem(mmOf(spin), unit_));
         });
         return spin;
     };
@@ -481,8 +606,8 @@ void WorkholdingLibraryDialog::buildUi() {
     rangeRow_ = new QWidget;
     auto* rangeLayout = new QHBoxLayout(rangeRow_);
     rangeLayout->setContentsMargins(0, 0, 0, 0);
-    minOpening_ = mmNumber(0, 1e5);
-    maxOpening_ = mmNumber(0, 1e5);
+    minOpening_ = lengthNumber(unit_, 0, 1e5);
+    maxOpening_ = lengthNumber(unit_, 0, 1e5);
     rangeLayout->addWidget(minOpening_);
     rangeLayout->addWidget(new QLabel(tr("to")));
     rangeLayout->addWidget(maxOpening_);
@@ -493,13 +618,13 @@ void WorkholdingLibraryDialog::buildUi() {
                                         "can change it)"));
     sizeForm_->addRow(tr("Grip depth"), gripDepth_);
     // Inch sizes to 1/64 in (0.396875 mm) stay what they are.
-    parallelIncrement_ = mmNumber(0, 1e4, 6);
+    parallelIncrement_ = lengthNumber(unit_, 0, 1e4, 6);
     parallelIncrement_->setObjectName(QStringLiteral("workholdingParallelIncrement"));
     sizeForm_->addRow(tr("Parallel increment"), parallelIncrement_);
     parallelThicknesses_ = new QLineEdit;
     parallelThicknesses_->setObjectName(QStringLiteral("workholdingParallelThicknesses"));
     sizeForm_->addRow(tr("Parallel thicknesses"), parallelThicknesses_);
-    parallelLength_ = mmNumber(0, 1e4, 6);
+    parallelLength_ = lengthNumber(unit_, 0, 1e4, 6);
     parallelLength_->setObjectName(QStringLiteral("workholdingParallelLength"));
     parallelLength_->setSpecialValueText(QStringLiteral(" "));
     sizeForm_->addRow(tr("Parallel length"), parallelLength_);
@@ -554,7 +679,7 @@ void WorkholdingLibraryDialog::buildUi() {
     pins_->verticalHeader()->hide();
     pins_->setMaximumHeight(120);
     pins_->setMinimumWidth(200);
-    pins_->setToolTip(tr("One row per round locating pin, in mm from the middle of the dovetail: "
+    pins_->setToolTip(tr("One row per round locating pin, from the middle of the dovetail: "
                          "along it, and across it towards flank B. The stock gets a slot per "
                          "pin: round about the pin, open through the nearer side."));
     pinsLayout->addWidget(pins_);
@@ -719,7 +844,7 @@ void WorkholdingLibraryDialog::buildUi() {
     auto* pointRow = new QHBoxLayout;
     auto* dirRow = new QHBoxLayout;
     for (int k = 0; k < 3; ++k) {
-        datumPoint_[k] = number(-1e5, 1e5);
+        datumPoint_[k] = lengthNumber(unit_, -1e5, 1e5);
         datumDirection_[k] = number(-1, 1, 6);
         datumDirection_[k]->setSingleStep(0.1);
         pointRow->addWidget(datumPoint_[k]);
@@ -732,7 +857,7 @@ void WorkholdingLibraryDialog::buildUi() {
     datumAlong_->addItem(tr("Y"), static_cast<int>(DatumAxis::Y));
     datumAlong_->addItem(tr("Z"), static_cast<int>(DatumAxis::Z));
     datumAlong_->addItem(tr("Its direction"), static_cast<int>(DatumAxis::Direction));
-    datumDistance_ = number(-1e5, 1e5);
+    datumDistance_ = lengthNumber(unit_, -1e5, 1e5);
     datumLayout_->addRow(tr("Name"), datumName_);
     datumLayout_->addRow(tr("Moves with"), datumMember_);
     datumLayout_->addRow(tr("Point"), pointRow);
@@ -916,7 +1041,12 @@ void WorkholdingLibraryDialog::buildUi() {
             &WorkholdingLibraryDialog::removeSelectedParts);
 
     // Members.
-    connect(members_, &QTableWidget::itemChanged, this, &WorkholdingLibraryDialog::membersEdited);
+    connect(members_, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
+        if (item->column() == kMin || item->column() == kMax) {
+            settleLength(item, unit_);
+        }
+        membersEdited();
+    });
     connect(addMember, &QPushButton::clicked, this, [this] {
         std::set<std::string> names(memberNames_.begin(), memberNames_.end());
         std::string name = tr("Moving jaw").toStdString();
@@ -1062,7 +1192,23 @@ void WorkholdingLibraryDialog::buildUi() {
             markDirty();
         }
     });
-    connect(holdings_, &QTableWidget::itemChanged, this, &WorkholdingLibraryDialog::markDirty);
+    connect(holdings_, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
+        const int c = item->column();
+        if (std::find(std::begin(kHoldingLengths), std::end(kHoldingLengths), c) !=
+            std::end(kHoldingLengths)) {
+            settleLength(item, unit_);
+        } else if (c == kSlotAt) {
+            QStringList entries = slotPositionEntries(item->text());
+            for (QString& entry : entries) {
+                if (const auto at = slotPosition(entry)) {
+                    entry = slotText(at->first, at->second);
+                }
+            }
+            const QSignalBlocker block(holdings_);
+            item->setText(entries.join(QStringLiteral(", ")));
+        }
+        markDirty();
+    });
 
     // The simple part.
     connect(advancedToggle_, &QToolButton::toggled, this, [this](bool on) { showAdvanced(on); });
@@ -1109,7 +1255,7 @@ void WorkholdingLibraryDialog::buildUi() {
                 cell->setCurrentIndex(cell->findData(static_cast<int>(kind)));
                 if (kind == HoldingKind::Dovetail) {
                     // Not another kind's depth: down to the floor, until one is typed.
-                    holdings_->setItem(0, kDepth, numberItem(0.0));
+                    holdings_->setItem(0, kDepth, lengthItem(0.0, unit_));
                 }
             }
         }
@@ -1123,13 +1269,13 @@ void WorkholdingLibraryDialog::buildUi() {
         }
         try {
             jogTravel_ = document::travelsForOpening(w, w.holdings.front(), v / 10.0, jogTravel_);
-            openingValue_->setText(tr("%1 mm").arg(v / 10.0, 0, 'f', 1));
+            openingValue_->setText(openingText(v / 10.0, unit_));
             for (const auto& [name, slider] : jog_) {
                 const QSignalBlocker block(slider);
                 slider->setValue(static_cast<int>(std::round(jogTravel_[name] * 10.0)));
             }
         } catch (const Error& e) {
-            pickNote_->setText(QString::fromUtf8(e.what()));
+            pickNote_->setText(inUnit(QString::fromUtf8(e.what()), unit_));
         }
         updatePreview();
     });
@@ -1362,11 +1508,12 @@ void WorkholdingLibraryDialog::loadEditor(const Item& item) {
     }
     viewShown_.assign(partData_.size(), -1);
     datums_ = w.datums;
-    parallelIncrement_->setValue(w.parallels.increment);
-    parallelLength_->setValue(w.parallels.length);
+    exactLengths_.clear();
+    setMm(parallelIncrement_, w.parallels.increment);
+    setMm(parallelLength_, w.parallels.length);
     QStringList thicknesses;
     for (const double t : w.parallels.thicknesses) {
-        thicknesses << tr("%1 mm").arg(QString::number(t, 'g', 10));
+        thicknesses << lengthText(t) + lengthSuffix(unit_);
     }
     parallelThicknesses_->setText(thicknesses.join(QStringLiteral(", ")));
     {
@@ -1408,8 +1555,8 @@ document::WorkholdingPackage WorkholdingLibraryDialog::editedPackage() const {
     w.type = shownType();
     w.up = shownUp();
     if (takesParallelSizes()) {
-        w.parallels.increment = parallelIncrement_->value();
-        w.parallels.length = parallelLength_->value();
+        w.parallels.increment = mmOf(parallelIncrement_);
+        w.parallels.length = mmOf(parallelLength_);
         for (const QString& entry : slotPositionEntries(parallelThicknesses_->text())) {
             if (const auto t = parallelThickness(entry)) {
                 w.parallels.thicknesses.push_back(*t);
@@ -1474,7 +1621,7 @@ void WorkholdingLibraryDialog::updateIssues() {
     const document::WorkholdingPackage pkg = editedPackage();
     QStringList issues;
     for (const auto& issue : pkg.workholding.validate()) {
-        issues << qs(issue);
+        issues << inUnit(qs(issue), unit_);
     }
     // Slot positions that are not numbers are not in the package: they stop Save and Use.
     const QStringList unread = unreadSlotPositions();
@@ -1499,9 +1646,9 @@ void WorkholdingLibraryDialog::updateIssues() {
                     // The tenon as it will be made, and the floor it stays clear of.
                     text += h.floorDepth > 0.0
                                 ? tr(", tenon %1 deep (floor %2)")
-                                      .arg(QString::number(t.depth, 'f', 3),
-                                           QString::number(h.floorDepth, 'f', 3))
-                                : tr(", tenon %1 deep").arg(QString::number(t.depth, 'f', 3));
+                                      .arg(formatLength(t.depth, unit_, false),
+                                           formatLength(h.floorDepth, unit_, false))
+                                : tr(", tenon %1 deep").arg(formatLength(t.depth, unit_, false));
                 } catch (const Error&) {
                     // Its flanks are not chosen yet, or do not lean over the tenon.
                 }
@@ -1710,12 +1857,12 @@ void WorkholdingLibraryDialog::refreshSimple() {
         collet ? std::optional(std::pair{h->minDiameter, h->maxDiameter}) : range;
     rangeRow_->setEnabled(shown.has_value());
     if (shown) {
-        minOpening_->setValue(shown->first);
-        maxOpening_->setValue(shown->second);
+        setMm(minOpening_, shown->first);
+        setMm(maxOpening_, shown->second);
     }
     gripDepth_->setEnabled(h && (h->kind == HoldingKind::Jaws || h->kind == HoldingKind::Chuck));
     if (h) {
-        gripDepth_->setValue(h->gripDepth);
+        setMm(gripDepth_, h->gripDepth);
     }
     openingBar_->setVisible(h != nullptr);
     // Nothing moves (a dovetail as modelled, a plate, a collet): no opening to set.
@@ -1732,7 +1879,7 @@ void WorkholdingLibraryDialog::refreshSimple() {
             const double now =
                 document::holdingOpening(w, *h, document::memberTravels(w, jogTravel_));
             opening_->setValue(static_cast<int>(std::round(now * 10.0)));
-            openingValue_->setText(tr("%1 mm").arg(now, 0, 'f', 1));
+            openingValue_->setText(openingText(now, unit_));
         } catch (const Error&) {
             openingValue_->clear();
         }
@@ -1869,10 +2016,10 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
         const QSignalBlocker block(fixedFlank_);
         fixedFlank_->setCurrentIndex(
             std::max(0, fixedFlank_->findData(static_cast<int>(h->fixedFlank))));
-        tenonWidth_->setValue(h->tenonWidth);
-        tenonDepth_->setValue(h->depth);
-        floorClearance_->setValue(h->floorClearance);
-        slotWidth_->setValue(h->slotWidth);
+        setMm(tenonWidth_, h->tenonWidth);
+        setMm(tenonDepth_, h->depth);
+        setMm(floorClearance_, h->floorClearance);
+        setMm(slotWidth_, h->slotWidth);
     }
     // What moves, said in a line: the parts table and the members table set it.
     QStringList moving;
@@ -1888,8 +2035,8 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
     QString read;
     QString cut;
     if (dovetail && h) {
-        const auto mm = [](double v) {
-            return QString::number(v, 'f', 3);
+        const auto length = [this](double v) {
+            return formatLength(v, unit_);
         };
         const auto degrees = [](double a) {
             return QString::number(a * 180.0 / std::numbers::pi, 'f', 2);
@@ -1899,18 +2046,18 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
             read = tr("Read from the model: flanks at %1° and %2°")
                        .arg(degrees(t.angleA), degrees(t.angleB));
             if (h->floorDepth > 0.0) {
-                read += tr(", the floor %1 mm below the seat").arg(mm(h->floorDepth));
+                read += tr(", the floor %1 below the seat").arg(length(h->floorDepth));
             }
-            cut = tr("Stock is cut to a tenon %1 mm wide and %2 mm deep")
-                      .arg(mm(t.width), mm(t.depth));
+            cut = tr("Stock is cut to a tenon %1 wide and %2 deep")
+                      .arg(length(t.width), length(t.depth));
             if (!t.slotOffsets.empty()) {
-                cut += tr(", with a slot %1 mm wide, as deep as the tenon, at each pin")
-                           .arg(mm(t.slotWidth));
+                cut += tr(", with a slot %1 wide, as deep as the tenon, at each pin")
+                           .arg(length(t.slotWidth));
             }
             cut += QLatin1Char('.');
             if (const auto off = document::dovetailOffCentre(w, *h);
                 off && *off > document::kOffCentreTolerance) {
-                cut += tr(" The stock's middle is %1 mm off the centre.").arg(mm(*off));
+                cut += tr(" The stock's middle is %1 off the centre.").arg(length(*off));
             }
         } catch (const Error&) {
             // Its flanks are not chosen yet, or do not hold a tenon: the issues say which.
@@ -1953,10 +2100,10 @@ void WorkholdingLibraryDialog::showPins(const QString& positions) {
         // What is not a position is shown as typed, each part in its cell: the issues name it.
         const QString typed = entries[r].trimmed();
         const qsizetype colon = typed.indexOf(QLatin1Char(':'));
-        const QString cells[] = {at          ? QString::number(at->first, 'g', 10)
+        const QString cells[] = {at          ? lengthText(at->first)
                                  : colon < 0 ? typed
                                              : typed.left(colon).trimmed(),
-                                 at          ? QString::number(at->second, 'g', 10)
+                                 at          ? lengthText(at->second)
                                  : colon < 0 ? QString()
                                              : typed.mid(colon + 1).trimmed(),
                                  !at                 ? QString()
@@ -1986,14 +2133,10 @@ void WorkholdingLibraryDialog::pinsEdited() {
     for (int r = 0; r < pins_->rowCount(); ++r) {
         const QString along = pins_->item(r, 0) ? pins_->item(r, 0)->text().trimmed() : QString();
         const QString across = pins_->item(r, 1) ? pins_->item(r, 1)->text().trimmed() : QString();
-        bool number = false;
-        const double value = across.toDouble(&number);
-        bool alongNumber = false;
-        along.toDouble(&alongNumber);
-        if (alongNumber && (across.isEmpty() || number)) {
-            entries << (across.isEmpty() || value == 0.0
-                            ? along
-                            : QStringLiteral("%1:%2").arg(along, across));
+        const auto alongMm = lengthOf(along);
+        const auto acrossMm = lengthOf(across);
+        if (alongMm && (across.isEmpty() || acrossMm)) {
+            entries << slotText(*alongMm, acrossMm.value_or(0.0));
             continue;
         }
         // A cell is one number. What is not (nothing along, two numbers pasted into a cell) is
@@ -2007,10 +2150,8 @@ void WorkholdingLibraryDialog::pinsEdited() {
         };
         QString first = kept(along);
         QString second = kept(across);
-        bool firstNumber = false;
-        first.toDouble(&firstNumber);
-        bool secondNumber = false;
-        second.toDouble(&secondNumber);
+        const bool firstNumber = lengthOf(first).has_value();
+        const bool secondNumber = lengthOf(second).has_value();
         if (first.isEmpty()) {
             first = QStringLiteral("?");
         } else if (firstNumber && (second.isEmpty() || secondNumber)) {
@@ -2069,7 +2210,7 @@ QString WorkholdingLibraryDialog::pickedForRole(const WorkholdingPart& part,
             }
         }
     } catch (const Error& e) {
-        return QString::fromUtf8(e.what());
+        return inUnit(QString::fromUtf8(e.what()), unit_);
     }
     // A face that clamps or seats is flat; an axis is a round face's or a circular edge's.
     const bool flat = pickRole_ == kMountRole || pickRole_ == kBed ||
@@ -2183,26 +2324,24 @@ QString WorkholdingLibraryDialog::pickedPin(const WorkholdingPart& part, cad::Su
         StockHolding sized = h;
         document::setDovetailSlots(sized, pins, 0.0);
         sized.slotWidth = std::max(sized.slotWidth, h.slotWidth);
-        const auto text = [](double v) {
+        const auto rounded = [](double v) {
             const double r = std::round(v * 1e6) / 1e6;
-            return QString::number(r == 0.0 ? 0.0 : r, 'g', 10);
+            return r == 0.0 ? 0.0 : r;
         };
         QString positions =
             holdings_->item(0, kSlotAt) ? holdings_->item(0, kSlotAt)->text().trimmed() : QString();
-        positions +=
-            (positions.isEmpty() ? QString() : QStringLiteral(", ")) +
-            (std::abs(across) < 1e-9 ? text(along)
-                                     : QStringLiteral("%1:%2").arg(text(along), text(across)));
+        positions += (positions.isEmpty() ? QString() : QStringLiteral(", ")) +
+                     slotText(rounded(along), rounded(across));
         {
             const QSignalBlocker block(holdings_);
             holdings_->setItem(0, kSlotAt, new QTableWidgetItem(positions));
-            holdings_->setItem(0, kSlotWidth, numberItem(sized.slotWidth));
+            holdings_->setItem(0, kSlotWidth, lengthItem(sized.slotWidth, unit_));
         }
         markDirty();
         return tr("Pin added: its slot opens to %1.")
             .arg(across >= 0.0 ? tr("flank B's side") : tr("flank A's side"));
     } catch (const Error& e) {
-        return QString::fromUtf8(e.what());
+        return inUnit(QString::fromUtf8(e.what()), unit_);
     }
 }
 
@@ -2224,8 +2363,8 @@ void WorkholdingLibraryDialog::openingRangeEdited() {
         // A collet chuck: the diameters are the holding's (its table is what is saved).
         {
             const QSignalBlocker block(holdings_);
-            holdings_->setItem(0, kMinDiameter, numberItem(minOpening_->value()));
-            holdings_->setItem(0, kMaxDiameter, numberItem(maxOpening_->value()));
+            holdings_->setItem(0, kMinDiameter, lengthItem(mmOf(minOpening_), unit_));
+            holdings_->setItem(0, kMaxDiameter, lengthItem(mmOf(maxOpening_), unit_));
         }
         markDirty();
         refreshSimple();
@@ -2233,10 +2372,9 @@ void WorkholdingLibraryDialog::openingRangeEdited() {
         return;
     }
     try {
-        document::setOpeningRange(w, w.holdings.front(), minOpening_->value(),
-                                  maxOpening_->value());
+        document::setOpeningRange(w, w.holdings.front(), mmOf(minOpening_), mmOf(maxOpening_));
     } catch (const Error& e) {
-        pickNote_->setText(QString::fromUtf8(e.what()));
+        pickNote_->setText(inUnit(QString::fromUtf8(e.what()), unit_));
         return;
     }
     // The members' ranges follow (their table is what is saved).
@@ -2246,8 +2384,8 @@ void WorkholdingLibraryDialog::openingRangeEdited() {
             const std::string name =
                 members_->item(r, kMemberName) ? ss(members_->item(r, kMemberName)->text()) : "";
             if (const WorkholdingMember* m = w.findMember(name)) {
-                members_->setItem(r, kMin, numberItem(m->minTravel));
-                members_->setItem(r, kMax, numberItem(m->maxTravel));
+                members_->setItem(r, kMin, lengthItem(m->minTravel, unit_));
+                members_->setItem(r, kMax, lengthItem(m->maxTravel, unit_));
             }
         }
     }
@@ -2518,8 +2656,8 @@ void WorkholdingLibraryDialog::addMemberRow(const WorkholdingMember& m) {
     for (int k = 0; k < 3; ++k) {
         members_->setItem(r, kDirX + k, numberItem(m.direction[k]));
     }
-    members_->setItem(r, kMin, numberItem(m.minTravel));
-    members_->setItem(r, kMax, numberItem(m.maxTravel));
+    members_->setItem(r, kMin, lengthItem(m.minTravel, unit_));
+    members_->setItem(r, kMax, lengthItem(m.maxTravel, unit_));
     auto* linked = new QComboBox;
     linked->addItem(tr("(moves on its own)"), QString());
     for (const auto& name : memberNames_) {
@@ -2549,8 +2687,8 @@ std::vector<WorkholdingMember> WorkholdingLibraryDialog::editedMembers() const {
         if (m.direction.norm() > 1e-12) {
             m.direction.normalize();
         }
-        m.minTravel = cellNumber(members_, r, kMin);
-        m.maxTravel = cellNumber(members_, r, kMax);
+        m.minTravel = cellLength(members_, r, kMin, unit_);
+        m.maxTravel = cellLength(members_, r, kMax, unit_);
         m.linkedTo = comboText(members_, r, kLinked);
         m.ratio = cellNumber(members_, r, kRatio);
         out.push_back(std::move(m));
@@ -2676,7 +2814,8 @@ void WorkholdingLibraryDialog::refreshDatumTable() {
             break;
         case DatumKind::Offset:
             kind = tr("offset");
-            on = tr("%1 + %2 mm").arg(qs(d.from)).arg(d.distance);
+            on =
+                tr("%1 + %2").arg(qs(d.from), tableLength(d.distance, unit_) + lengthSuffix(unit_));
             break;
         case DatumKind::Midpoint:
             kind = tr("midpoint");
@@ -2687,10 +2826,10 @@ void WorkholdingLibraryDialog::refreshDatumTable() {
         QString direction;
         try {
             const auto v = document::datumAt(w, d.name, {});
-            point = vecText(v.point);
+            point = vecText(v.point / mmPer(unit_), unit_ == LengthUnit::Inch ? 10000.0 : 1000.0);
             direction = v.direction.isZero() ? tr("none") : vecText(v.direction);
         } catch (const Error& e) {
-            point = QString::fromUtf8(e.what());
+            point = inUnit(QString::fromUtf8(e.what()), unit_);
         }
         const QString cells[] = {qs(d.name), kind, on, point, direction};
         for (int c = 0; c < 5; ++c) {
@@ -2759,7 +2898,7 @@ void WorkholdingLibraryDialog::datumSelected() {
     for (int k = 0; k < 3; ++k) {
         const QSignalBlocker b1(datumPoint_[k]);
         const QSignalBlocker b2(datumDirection_[k]);
-        datumPoint_[k]->setValue(d.point[k]);
+        setMm(datumPoint_[k], d.point[k]);
         datumDirection_[k]->setValue(d.direction[k]);
     }
     {
@@ -2770,7 +2909,7 @@ void WorkholdingLibraryDialog::datumSelected() {
         datumFrom_->setCurrentIndex(std::max(0, datumFrom_->findData(qs(d.from))));
         datumTo_->setCurrentIndex(std::max(0, datumTo_->findData(qs(d.to))));
         datumAlong_->setCurrentIndex(std::max(0, datumAlong_->findData(static_cast<int>(d.along))));
-        datumDistance_->setValue(d.distance);
+        setMm(datumDistance_, d.distance);
     }
     const bool typed = d.kind == DatumKind::Typed;
     const bool offset = d.kind == DatumKind::Offset;
@@ -2833,7 +2972,7 @@ void WorkholdingLibraryDialog::datumFormEdited() {
     if (d.kind == DatumKind::Typed) {
         d.member = datumMember_->currentData().toString().toStdString();
         for (int k = 0; k < 3; ++k) {
-            d.point[k] = datumPoint_[k]->value();
+            d.point[k] = mmOf(datumPoint_[k]);
             d.direction[k] = datumDirection_[k]->value();
         }
     }
@@ -2845,7 +2984,7 @@ void WorkholdingLibraryDialog::datumFormEdited() {
     }
     if (d.kind == DatumKind::Offset) {
         d.along = static_cast<DatumAxis>(datumAlong_->currentData().toInt());
-        d.distance = datumDistance_->value();
+        d.distance = mmOf(datumDistance_);
     }
     refreshDatumTable();
     refreshDatumChoices();
@@ -2896,26 +3035,23 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
         }
         holdings_->setCellWidget(r, column, combo);
     }
-    holdings_->setItem(r, kGrip, numberItem(h.gripDepth));
-    holdings_->setItem(r, kDepth, numberItem(h.depth));
-    holdings_->setItem(r, kTenon, numberItem(h.tenonWidth));
-    holdings_->setItem(r, kFloorClearance, numberItem(h.floorClearance));
+    holdings_->setItem(r, kGrip, lengthItem(h.gripDepth, unit_));
+    holdings_->setItem(r, kDepth, lengthItem(h.depth, unit_));
+    holdings_->setItem(r, kTenon, lengthItem(h.tenonWidth, unit_));
+    holdings_->setItem(r, kFloorClearance, lengthItem(h.floorClearance, unit_));
     // Read from the flanks (updateIssues), not typed.
     auto* angles = new QTableWidgetItem;
     angles->setFlags(Qt::ItemIsEnabled);
     holdings_->setItem(r, kFlankAngles, angles);
-    holdings_->setItem(r, kSlotWidth, numberItem(h.slotWidth));
+    holdings_->setItem(r, kSlotWidth, lengthItem(h.slotWidth, unit_));
     QStringList slotsAt;
     for (std::size_t i = 0; i < h.slotOffsets.size(); ++i) {
         const double across = i < h.slotAcross.size() ? h.slotAcross[i] : 0.0;
-        slotsAt << (across == 0.0
-                        ? QString::number(h.slotOffsets[i], 'g', 10)
-                        : QStringLiteral("%1:%2").arg(QString::number(h.slotOffsets[i], 'g', 10),
-                                                      QString::number(across, 'g', 10)));
+        slotsAt << slotText(h.slotOffsets[i], across);
     }
     holdings_->setItem(r, kSlotAt, new QTableWidgetItem(slotsAt.join(QStringLiteral(", "))));
-    holdings_->setItem(r, kMinDiameter, numberItem(h.minDiameter));
-    holdings_->setItem(r, kMaxDiameter, numberItem(h.maxDiameter));
+    holdings_->setItem(r, kMinDiameter, lengthItem(h.minDiameter, unit_));
+    holdings_->setItem(r, kMaxDiameter, lengthItem(h.maxDiameter, unit_));
     auto* anchor = new QComboBox;
     for (int z = 0; z < 3; ++z) {
         for (int y = 0; y < 3; ++y) {
@@ -2950,6 +3086,50 @@ bool WorkholdingLibraryDialog::takesParallelSizes() const {
            type == FixtureType::Custom;
 }
 
+QString WorkholdingLibraryDialog::lengthText(double mm) {
+    QString text = tableLength(mm, unit_);
+    for (int extra = 1; extra < 8; ++extra) {
+        const auto it = exactLengths_.find(text);
+        if (it == exactLengths_.end() || it->second == mm) {
+            break;
+        }
+        text = tableLength(mm, unit_, extra); // another length reads the same
+    }
+    exactLengths_[text] = mm;
+    return text;
+}
+
+std::optional<double> WorkholdingLibraryDialog::lengthOf(const QString& text) const {
+    QString typed = text.trimmed();
+    QString number = typed;
+    if (number.endsWith(lengthSuffix(unit_))) {
+        number.chop(lengthSuffix(unit_).size());
+    }
+    const auto it = exactLengths_.find(number);
+    return it != exactLengths_.end() ? std::optional(it->second) : typedLength(typed, unit_);
+}
+
+QString WorkholdingLibraryDialog::slotText(double along, double across) {
+    return across == 0.0 ? lengthText(along)
+                         : QStringLiteral("%1:%2").arg(lengthText(along), lengthText(across));
+}
+
+std::optional<std::pair<double, double>>
+WorkholdingLibraryDialog::slotPosition(const QString& entry) const {
+    const QStringList pair = entry.split(QLatin1Char(':'));
+    const auto along = lengthOf(pair.value(0));
+    const auto across = pair.size() < 2 ? std::optional(0.0) : lengthOf(pair.value(1));
+    if (!along || !across || pair.size() > 2) {
+        return std::nullopt;
+    }
+    return std::pair{*along, *across};
+}
+
+std::optional<double> WorkholdingLibraryDialog::parallelThickness(const QString& entry) const {
+    const auto mm = lengthOf(entry);
+    return mm && *mm > 0.0 ? mm : std::nullopt;
+}
+
 QStringList WorkholdingLibraryDialog::unreadSlotPositions() const {
     QStringList out;
     for (const QString& entry : slotPositionEntries(parallelThicknesses_->text())) {
@@ -2968,15 +3148,10 @@ QStringList WorkholdingLibraryDialog::unreadSlotPositions() const {
             }
         }
         // A size that is not a number would be saved as 0: a tenon to the floor, no clearance.
-        for (const int c :
-             {kGrip, kDepth, kTenon, kFloorClearance, kSlotWidth, kMinDiameter, kMaxDiameter}) {
+        for (const int c : kHoldingLengths) {
             const QTableWidgetItem* cell = holdings_->item(r, c);
             const QString text = cell ? cell->text().trimmed() : QString();
-            bool number = true;
-            if (!text.isEmpty()) {
-                text.toDouble(&number);
-            }
-            if (!number) {
+            if (!text.isEmpty() && !exactOf(cell) && !typedLength(text, unit_)) {
                 const QTableWidgetItem* header = holdings_->horizontalHeaderItem(c);
                 out << tr("holding '%1': %2 '%3' is not a number")
                            .arg(name ? name->text() : QString(),
@@ -3002,11 +3177,11 @@ std::vector<StockHolding> WorkholdingLibraryDialog::editedHoldings() const {
         h.faceB = comboText(holdings_, r, kFaceB);
         h.seat = comboText(holdings_, r, kSeat);
         h.xDatum = comboText(holdings_, r, kXDatum);
-        h.gripDepth = cellNumber(holdings_, r, kGrip);
-        h.depth = cellNumber(holdings_, r, kDepth);
-        h.tenonWidth = cellNumber(holdings_, r, kTenon);
-        h.floorClearance = cellNumber(holdings_, r, kFloorClearance);
-        h.slotWidth = cellNumber(holdings_, r, kSlotWidth);
+        h.gripDepth = cellLength(holdings_, r, kGrip, unit_);
+        h.depth = cellLength(holdings_, r, kDepth, unit_);
+        h.tenonWidth = cellLength(holdings_, r, kTenon, unit_);
+        h.floorClearance = cellLength(holdings_, r, kFloorClearance, unit_);
+        h.slotWidth = cellLength(holdings_, r, kSlotWidth, unit_);
         if (const QTableWidgetItem* slotsAt = holdings_->item(r, kSlotAt)) {
             for (const QString& part : slotPositionEntries(slotsAt->text())) {
                 if (const auto at = slotPosition(part)) {
@@ -3016,8 +3191,8 @@ std::vector<StockHolding> WorkholdingLibraryDialog::editedHoldings() const {
             }
         }
         h.axis = comboText(holdings_, r, kAxis);
-        h.minDiameter = cellNumber(holdings_, r, kMinDiameter);
-        h.maxDiameter = cellNumber(holdings_, r, kMaxDiameter);
+        h.minDiameter = cellLength(holdings_, r, kMinDiameter, unit_);
+        h.maxDiameter = cellLength(holdings_, r, kMaxDiameter, unit_);
         if (const auto* anchor =
                 qobject_cast<const QComboBox*>(holdings_->cellWidget(r, kAnchor))) {
             const int i = anchor->currentData().toInt();
@@ -3129,7 +3304,7 @@ void WorkholdingLibraryDialog::previewPicked() {
         addDatum(d);
         pickNote_->setText(tr("Datum '%1' added.").arg(qs(d.name)));
     } catch (const Error& e) {
-        pickNote_->setText(QString::fromUtf8(e.what()));
+        pickNote_->setText(inUnit(QString::fromUtf8(e.what()), unit_));
     }
 }
 
@@ -3180,7 +3355,7 @@ QString WorkholdingLibraryDialog::applyUpPick(const WorkholdingPart& part, const
         shape = d.shape;
         direction = document::upFromDatum(d);
     } catch (const Error& e) {
-        return QString::fromUtf8(e.what());
+        return inUnit(QString::fromUtf8(e.what()), unit_);
     }
     if (!direction) {
         return tr("A vertex has no direction: click a face, or an edge along up.");
@@ -3285,21 +3460,22 @@ void WorkholdingLibraryDialog::updatePreview() {
         placement.templateId = w.id;
         // A chuck's stock is round, standing along its axis.
         const bool round = w.holdings.front().kind == HoldingKind::Chuck;
-        const double r = trialSize_[0]->value() / 2.0;
+        const Vec3 size(mmOf(trialSize_[0]), mmOf(trialSize_[1]), mmOf(trialSize_[2]));
+        const double r = size.x() / 2.0;
         const geom3d::Aabb3 stock =
-            round ? geom3d::Aabb3{Vec3(-r, -r, -trialSize_[2]->value()), Vec3(r, r, 0)}
-                  : geom3d::Aabb3{Vec3(0, 0, -trialSize_[2]->value()),
-                                  Vec3(trialSize_[0]->value(), trialSize_[1]->value(), 0)};
+            round ? geom3d::Aabb3{Vec3(-r, -r, -size.z()), Vec3(r, r, 0)}
+                  : geom3d::Aabb3{Vec3(0, 0, -size.z()), Vec3(size.x(), size.y(), 0)};
         try {
             const document::WorkholdingPose pose = document::poseWorkholding(w, placement, stock);
             travel = pose.travel;
             stockEdges = trialStockOutline(stock, round, pose.templateToWcs.inverse());
             if (w.holdings.front().kind != HoldingKind::Seat) {
-                openingValue_->setText(tr("%1 mm").arg(pose.opening, 0, 'f', 1));
+                openingValue_->setText(openingText(pose.opening, unit_));
             }
-            pickNote_->setText(pose.warnings.empty() ? QString() : qs(pose.warnings.front()));
+            pickNote_->setText(pose.warnings.empty() ? QString()
+                                                     : inUnit(qs(pose.warnings.front()), unit_));
         } catch (const Error& e) {
-            pickNote_->setText(QString::fromUtf8(e.what()));
+            pickNote_->setText(inUnit(QString::fromUtf8(e.what()), unit_));
         }
     }
     auto moved = [&](const std::string& member) {

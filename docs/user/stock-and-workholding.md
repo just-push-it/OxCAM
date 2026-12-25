@@ -348,7 +348,7 @@ The editor's fields:
 | **Opening range** (**Diameters gripped** for a chuck or collet) | The smallest and largest opening the jaws take. |
 | **Grip depth** | How far the stock reaches below the jaw tops. A setup can change it. Hidden for a vise with parallels: each setup's choice gives it. |
 | **Parallel increment** | A vise: the step between your parallels' heights, such as `0.125in`. 0, the default, is a vise without parallels. Otherwise the vise needs its **Bed**, a thickness and a length before you can save it, and nothing that opens the vise may move the bed or the jaw tops up or down. |
-| **Parallel thicknesses** | The thicknesses you have, separated by commas: `0.125in, 0.25in`. A number without a unit is in mm. |
+| **Parallel thicknesses** | The thicknesses you have, separated by commas: `0.125in, 0.25in`. A number without a unit is in the default unit. |
 | **Parallel length** | How long the parallels are, along the jaws. |
 | **Model axis up** | The axis of the STEP model that points up, out of the fixture towards the spindle. It is the model's axis: a vise drawn Y-up in its CAD system is **Model +Y**. **Pick** takes it from a face whose outward normal points up (the jaw tops), or from a straight edge or round face along up. **Flip** reverses it. |
 | **Stands on** | The datum the workholding sits on the machine by: its base's bottom, a zero-point pin. A setup can snap it onto the machine. |
