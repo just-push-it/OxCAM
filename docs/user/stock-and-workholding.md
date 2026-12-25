@@ -124,6 +124,9 @@ the WCS points along them unless it has picks of its own. Changing them turns th
 workholding on the part together; they stay as they are on the machine. A lathe has no **Stock
 axes**: its stock lies along the WCS, on the spindle axis.
 
+A setup you add starts with the **Stock axes** of the setup its stock comes from, picks included.
+If it is for another part, it takes the directions without the picks (**As set**).
+
 Stock sized from the part takes the part's size along these axes, whatever angle the part was
 drawn at. For a long part drawn at an angle, pick **X from** on one of its long edges.
 

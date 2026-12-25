@@ -95,6 +95,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   in the project. They are worked out again, with a WCS origin on the stock's or the part's box, when you
   change a stock setting, the stock axes or the part's placement. Projects from earlier versions open with the
   stock they had, and get the right size when you change one of those
+- **A setup you add keeps the stock axes of the setup its stock comes from** (#567), picks included. It
+  went back to **Part axes**, so a block turned in the first setup sat at an angle in the second
+  setup's vise. The WCS follows, with its origin on the same stock's top front left corner. Setups you
+  already have stay as they are
 
 ### Installing
 

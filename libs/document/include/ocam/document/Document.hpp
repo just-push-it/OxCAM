@@ -291,9 +291,11 @@ private:
 
     /// Adds a setup for a model with the WCS at the top of the stock, at its minimum-X /
     /// minimum-Y corner. The first setup's stock is a box offset from the part; a later one
-    /// carries on from the setup before it: its machine, its stock from what that setup left.
-    /// Returns the setup id.
-    Uuid addSetup(const std::optional<Uuid>& modelId);
+    /// carries on from the setup before it: its machine, its stock from what that setup left, along
+    /// the same stock axes. `given`: the setup as it will be with what is set on it right after
+    /// (setup.add's arguments), which decides the axes it starts with. Returns the setup id.
+    Uuid addSetup(const std::optional<Uuid>& modelId,
+                  const std::function<Setup(const Setup&)>& given = {});
 
     struct Step {
         std::string label;

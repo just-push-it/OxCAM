@@ -44,8 +44,9 @@ public:
                                            ProgressSink& progress) {
         return doc.generateSoftJaws(setupId, cancel, progress);
     }
-    static Uuid addSetup(Document& doc, const std::optional<Uuid>& modelId) {
-        return doc.addSetup(modelId);
+    static Uuid addSetup(Document& doc, const std::optional<Uuid>& modelId,
+                         const std::function<Setup(const Setup&)>& given = {}) {
+        return doc.addSetup(modelId, given);
     }
     /// The values formulas give `next`, settled as an edit of `baseline` settles them
     /// (applyChange's check).
