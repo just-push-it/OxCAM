@@ -5,6 +5,7 @@
 
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Stock.hpp"
+#include "ocam/document/Workholding.hpp"
 
 namespace ocam::document {
 
@@ -98,6 +99,12 @@ std::string keyText(const Project& subset) {
     pin("machines", kKeyMachineVersion);
     pin("fittings", kKeyFittingVersion);
     pin("workholdings", kKeyWorkholdingVersion);
+    // Held square to the jaws now (#569), with nothing in the project to say so.
+    for (std::size_t i = 0; i < subset.workholdings.size(); ++i) {
+        if (jawsHeldOffSquare(subset.workholdings[i])) {
+            j.at("workholdings").at(i)["square_to_jaws"] = true;
+        }
+    }
     return dumpJson(j);
 }
 
