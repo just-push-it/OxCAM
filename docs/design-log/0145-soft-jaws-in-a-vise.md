@@ -70,6 +70,23 @@ setup, stock and zero made by hand (#558).
   gap of no more than twice the clearance are refused with a message. So is a jaw in one solid with the
   body, known by the face not being on one solid or by the solid reaching past the middle of the gap. Back
   and bottom are checked at each place of the pocket, as a blank may be hollow behind or below.
+- **Stops** (#578, project format 14) are faces of the part, none by default. The fixed jaw is the one whose
+  face's member does not move as the vise closes; when both move it is the first. The jaw comes in by the
+  clearance to hold the part, so its pocket has the part's own outline, moved by the clearance towards the
+  jaw's back, along the stop. Only what the clearance opened beyond the face is filled in: the strip outside that outline
+  within twice the clearance of the face, carried on past the face's ends until it runs into the wall beside it. So
+  there is no notch where a flat end meets a round, and nothing of the part is ever covered. With no
+  clearance nothing is filled in. A stop is refused when it is not upright, has nothing below the jaw tops, faces
+  along the closing direction within 1 degree, or when no point of it is on a wall of the finished pocket.
+  A stop on a replaced model is followed or reported as every pick is (DL-0005); one that is not found is
+  kept, and generating asks for it to be picked again.
+- **A flat moving jaw** (#578) has at each floor a rectangle from the gap to the furthest the outline, with
+  its clearance, reaches between the jaw's ends, and out past both ends. Corner relief has nothing to do there, and
+  the part may be longer than the jaw. A flat of the part that reaches no further into the jaw than what
+  is below it, such as one that overhangs only at the ends, gets no floor there. The vise must have a jaw that stays put: with two that move, both set the part, and a
+  flat one is refused.
+- **What new jaws start with** (#578, workholding format 8). A vise may have its usual gap, clearance and
+  corner relief. A setup takes them when it first uses the vise.
 - **Bolts** (any other solid of the vise that is in the checks and stands in a jaw) may not be in a pocket,
   with 0.001 mm for contact. The refusal names the deepest grip depth that is clear: the pocket goes up by
   as much as the bolt reaches in, then the depth between that and the last one that reached is halved, as a
@@ -99,7 +116,13 @@ setup, stock and zero made by hand (#558).
   nothing overlapping in either setup; and a jaw in one solid with the body. With a longer moving jaw, whose
   face's middle is 10 mm further along, each finished jaw keeps its place on its member from the gap to the
   part.
-- **`LegacyFormatTest`:** a version 12 project and a version 6 vise open, and write nothing about soft jaws.
+- **`SoftJawStopsTest`:** four parts, each jaw as the fixed one, two clearances, with and without relief, a stop on
+  either end and on both, the moving jaw to shape and flat: neither jaw overlaps the part held, while closing or lifted;
+  moved 0.005 mm onto a stop it is in the jaw, and without one it has the clearance. A round part; each
+  refusal; a zero picked on the stop's wall, reopened and generated again; a replaced model with
+  the face renumbered and gone; a self-centring vise; the commands; the starting values.
+- **`LegacyFormatTest`:** a version 13 project with generated jaws and a version 7 vise open, the jaws up to
+  date and with no stop; a version 12 project and a version 6 vise open, and write nothing about soft jaws.
 - **`gui.soft_jaws`:** both windows.
 
 ## Known limitations

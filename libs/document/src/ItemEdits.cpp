@@ -965,6 +965,23 @@ Json setupWorkholding(Document& doc, const Json& args) {
         DocumentEditor::modify(doc, "Set up workholding",
                                [&](Project& p) { removeUnusedWorkholdings(p); });
     }
+    if (args.contains("stops")) {
+        const Setup& now = *doc.project().findSetup(setupId);
+        if (!now.workholding || !now.workholding->softJaws) {
+            refuse(command, "/stops", "the setup's vise has no soft jaws of its own to cut");
+        }
+        const std::vector<ShapeRef> stops = geometryRefs(doc, args.at("stops"), command, "/stops",
+                                                         now.workholding->softJaws->stops);
+        for (std::size_t i = 0; i < stops.size(); ++i) {
+            if (stops[i].type != cad::SubShapeType::Face || stops[i].modelId != now.modelId) {
+                refuse(command, fmt::format("/stops/{}", i),
+                       "a stop is a face of the setup's part");
+            }
+        }
+        DocumentEditor::modify(doc, "Set up workholding", [&](Project& p) {
+            p.findSetup(setupId)->workholding->softJaws->stops = stops;
+        });
+    }
     return queries::setupGet(doc, Json{{"setup", setupId.toString()}});
 }
 

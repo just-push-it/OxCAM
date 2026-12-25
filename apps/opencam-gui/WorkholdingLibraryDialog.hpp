@@ -262,6 +262,11 @@ private:
     QLineEdit* parallelThicknesses_ = nullptr; ///< Separated by commas, each with its unit.
     QDoubleSpinBox* parallelLength_ = nullptr;
     QCheckBox* softJaws_ = nullptr;
+    /// What soft jaws start with in a setup (#578); the gap is the vise's own once it is set.
+    QDoubleSpinBox* softJawGap_ = nullptr;
+    QDoubleSpinBox* softJawClearance_ = nullptr;
+    QDoubleSpinBox* softJawRelief_ = nullptr;
+    bool ownSoftJawGap_ = false;
     QToolButton* advancedToggle_ = nullptr;
     QWidget* advanced_ = nullptr;
     QWidget* openingBar_ = nullptr;

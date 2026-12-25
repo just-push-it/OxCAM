@@ -9,6 +9,7 @@
 #include "Units.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 
+#include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/SoftJaws.hpp>
@@ -30,9 +31,11 @@
 #include <QPushButton>
 #include <QSplitter>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <set>
@@ -207,6 +210,7 @@ WorkholdingSetupDialog::WorkholdingSetupDialog(const document::Document& doc, co
     connect(copies_, &QTreeWidget::itemSelectionChanged, this,
             &WorkholdingSetupDialog::copySelected);
     connect(fit, &QPushButton::clicked, this, [this] { preview_->fitAll(); });
+    connect(preview_, &OcctView::selectionChanged, this, [this] { stopClicked(); });
     connect(update_, &QPushButton::clicked, this, [this] {
         if (const QTreeWidgetItem* item = copies_->currentItem()) {
             updateCopy(item->text(0));
@@ -264,6 +268,7 @@ const WorkholdingPackage* WorkholdingSetupDialog::inLibrary(const Uuid& id) cons
 }
 
 void WorkholdingSetupDialog::rebuild() {
+    pickingStops_ = pickingStops_ && setup().workholding && setup().workholding->softJaws;
     filling_ = true;
     fillHoldings();
     fillJaws();
@@ -614,7 +619,18 @@ void WorkholdingSetupDialog::updatePreview() {
         const document::ModelEntry* entry = p.findModel(*s.modelId);
         const cad::Model* model = doc_.model(*s.modelId);
         if (entry && model) {
-            models.push_back({entry->id, *model, entry->placement.toParent(), false, false});
+            models.push_back(
+                {entry->id, *model, entry->placement.toParent(), false, pickingStops_});
+        }
+    }
+    std::vector<OcctView::PickedShape> stops;
+    if (pickingStops_ && s.workholding && s.workholding->softJaws) {
+        for (const document::ShapeRef& r : s.workholding->softJaws->stops) {
+            const cad::Model* model = doc_.model(r.modelId);
+            if (const auto index = model ? cad::matchSubShape(*model, r.type, r.signature, r.index)
+                                         : std::nullopt) {
+                stops.push_back({r.modelId, r.type, *index});
+            }
         }
     }
     problem_->clear();
@@ -634,8 +650,21 @@ void WorkholdingSetupDialog::updatePreview() {
         try {
             if (const auto pose = document::shownWorkholdingPose(doc_, s)) {
                 const Transform3 wcsToProject = s.wcs.toParent();
+                const document::StockHolding* holding =
+                    t ? document::holdingUsed(*t, *s.workholding) : nullptr;
+                const auto jaws =
+                    pickingStops_ && holding
+                        ? document::softJawParts(*t, *holding)
+                        : std::array<const document::WorkholdingPart*, 2>{nullptr, nullptr};
+                // The jaws, finished or not, would cover the faces to pick.
+                const auto isJaw = [&](const document::PosedPart& body) {
+                    return body.jawSide != 0 ||
+                           (body.withoutSolid == 0 &&
+                            std::any_of(jaws.begin(), jaws.end(),
+                                        [&](const auto* j) { return j && j->id == body.id; }));
+                };
                 for (const document::PosedPart& body : pose->parts) {
-                    if (!body.shown) {
+                    if (!body.shown || (pickingStops_ && isJaw(body))) {
                         continue;
                     }
                     if (const cad::Model* m = document::posedPartModel(doc_, body)) {
@@ -678,8 +707,10 @@ void WorkholdingSetupDialog::updatePreview() {
         isometric = m->standing().isometric;
     }
     const bool turned = preview_->setReferenceFrame(frame, standing, isometric);
+    preview_->setPicking(pickingStops_);
     preview_->setModels(models);
     preview_->setStock(doc_.stockShape(setupId_));
+    preview_->markShapes(stops);
     if (turned || !fitted_) {
         preview_->snapView(preview_->isometricView(), false);
         preview_->fitAll();
@@ -743,7 +774,7 @@ void WorkholdingSetupDialog::placeSoftBore(const std::function<void(document::So
     document::SoftBore b = s->workholding->softBore ? *s->workholding->softBore
                                                     : softDraft_.value_or(document::SoftBore{});
     apply(b);
-    // What the project file needs of a bore (project.v13.schema.json, soft_bore): a depth, a
+    // What the project file needs of a bore (project.v14.schema.json, soft_bore): a depth, a
     // clamping diameter and, when typed, a diameter, each more than 0.
     const bool complete =
         b.clampDiameter > 0.0 && b.depth > 0.0 && (!b.diameter || *b.diameter > 0.0);
@@ -830,7 +861,44 @@ const document::Document* WorkholdingSetupDialog::softJawsFrom() const noexcept 
     return softJawsFrom_ && w && w->softJaws && w->softJaws->model ? &*softJawsFrom_ : nullptr;
 }
 
-void WorkholdingSetupDialog::addSoftJaws(QFormLayout* form, const document::SoftJaws& soft) {
+void WorkholdingSetupDialog::pickStops(bool on) {
+    if (pickingStops_ != on) {
+        pickingStops_ = on;
+        rebuildLater();
+    }
+}
+
+void WorkholdingSetupDialog::stopClicked() {
+    const document::Setup& s = setup();
+    if (!pickingStops_ || !s.modelId || !s.workholding || !s.workholding->softJaws) {
+        return;
+    }
+    const cad::Model* model = doc_.model(*s.modelId);
+    for (const OcctView::PickedShape& shape : preview_->selectedShapes()) {
+        if (!model || shape.model != *s.modelId || shape.type != cad::SubShapeType::Face) {
+            continue;
+        }
+        document::ShapeRef face;
+        face.modelId = shape.model;
+        face.index = shape.index;
+        face.signature = cad::signatureOf(*model, face.type, face.index);
+        place("Pick soft jaw stop", [&](SetupWorkholding& h) {
+            auto& stops = h.softJaws->stops;
+            if (std::erase_if(stops, [&](const document::ShapeRef& r) {
+                    return r.modelId == face.modelId &&
+                           cad::matchSubShape(*model, r.type, r.signature, r.index) == face.index;
+                }) == 0) {
+                stops.push_back(face);
+            }
+        });
+        break;
+    }
+    preview_->selectShapes({});
+}
+
+void WorkholdingSetupDialog::addSoftJaws(QFormLayout* form, const WorkholdingTemplate& vise,
+                                         const document::StockHolding& holding,
+                                         const document::SoftJaws& soft) {
     const auto length = [&](const QString& label, const char* name, double value,
                             double document::SoftJaws::*field) {
         auto* spin = new LengthSpinBox(value, unit_, 0.0);
@@ -848,6 +916,52 @@ void WorkholdingSetupDialog::addSoftJaws(QFormLayout* form, const document::Soft
     length(tr("Clearance"), "setupSoftJawClearance", soft.clearance,
            &document::SoftJaws::clearance);
     length(tr("Corner relief"), "setupSoftJawRelief", soft.relief, &document::SoftJaws::relief);
+
+    QStringList faces;
+    for (const document::ShapeRef& r : soft.stops) {
+        faces << tr("Face %1").arg(r.index);
+    }
+    auto* pick = new QPushButton(faces.isEmpty() ? tr("Pick") : faces.join(QStringLiteral(", ")));
+    pick->setObjectName(QStringLiteral("setupSoftJawStops"));
+    pick->setCheckable(true);
+    pick->setChecked(pickingStops_);
+    connect(pick, &QPushButton::toggled, this, &WorkholdingSetupDialog::pickStops);
+    auto* clear = new QToolButton;
+    clear->setObjectName(QStringLiteral("setupSoftJawStopsClear"));
+    clear->setText(QStringLiteral("✕"));
+    clear->setAutoRaise(true);
+    clear->setAccessibleName(tr("Remove"));
+    clear->setVisible(!faces.isEmpty());
+    connect(clear, &QToolButton::clicked, this, [this] {
+        place("Remove soft jaw stops", [](SetupWorkholding& h) { h.softJaws->stops.clear(); });
+    });
+    auto* row = new QWidget;
+    auto* rowLayout = new QHBoxLayout(row);
+    rowLayout->setContentsMargins(0, 0, 0, 0);
+    rowLayout->addWidget(pick, 1);
+    rowLayout->addWidget(clear);
+    form->addRow(tr("Stops"), row);
+
+    // Both jaws of a self-centring vise set the part.
+    bool oneMoves = false;
+    try {
+        oneMoves = document::fixedSoftJaw(vise, holding).has_value();
+    } catch (const Error&) {
+        // It does not close: the problem line says so.
+    }
+    if (oneMoves || soft.flat) {
+        auto* moving = new QComboBox;
+        moving->setObjectName(QStringLiteral("setupSoftJawMoving"));
+        moving->addItem(tr("Part shape"), false);
+        moving->addItem(tr("Flat"), true);
+        moving->setCurrentIndex(soft.flat ? 1 : 0);
+        connect(moving, &QComboBox::currentIndexChanged, this, [this, moving] {
+            const bool flat = moving->currentData().toBool();
+            place("Change soft jaws", [&](SetupWorkholding& h) { h.softJaws->flat = flat; });
+        });
+        form->addRow(tr("Moving jaw"), moving);
+    }
+
     auto* generate = new QPushButton(tr("Generate soft jaws"));
     generate->setObjectName(QStringLiteral("setupGenerateSoftJaws"));
     connect(generate, &QPushButton::clicked, this, &WorkholdingSetupDialog::generateSoftJaws);
@@ -1052,8 +1166,8 @@ void WorkholdingSetupDialog::fillPlacement() {
         }
         form->addRow(chuck ? tr("Grip length") : tr("Grip depth"), grip);
     }
-    if (w.softJaws) {
-        addSoftJaws(form, *w.softJaws);
+    if (w.softJaws && holding) {
+        addSoftJaws(form, *t, *holding, *w.softJaws);
     }
     auto* along = new QComboBox;
     along->setObjectName(QStringLiteral("setupJawAlong"));

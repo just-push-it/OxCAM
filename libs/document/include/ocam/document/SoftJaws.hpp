@@ -34,6 +34,11 @@ struct SoftJawBlanks {
     std::vector<cad::Model> others;
     /// The part as it is held at another grip depth, to say which one keeps clear of a bolt.
     std::function<cad::Model(double grip)> partHeldAt;
+    /// Which jaw the vise does not move (0 or 1). Its wall has the part's own size at `stops`,
+    /// upright faces of the part (1-based); the other one is cut straight across when `flat`.
+    std::size_t fixed = 0;
+    std::vector<int> stops;
+    bool flat = false;
 };
 
 /// The two jaws cut to the part, the first one first, where the blanks are. The pocket is the
@@ -41,8 +46,9 @@ struct SoftJawBlanks {
 /// round, with a flat floor under each face of the part that looks down; walls are upright, and
 /// each jaw pulls straight back from the part. A pocket that one of `others` stands in is refused,
 /// with the deepest grip depth that keeps clear of it. `relief` is the diameter of the cutter its
-/// inside corners are relieved for (0: sharp). Throws Error(InvalidArgument) when such jaws cannot
-/// hold the part, saying why, and OperationCancelled.
+/// inside corners are relieved for (0: sharp). A flat jaw has one upright wall across at each
+/// floor, where the part is widest up to the next, and runs out at both ends. Throws
+/// Error(InvalidArgument) when such jaws cannot hold the part, saying why, and OperationCancelled.
 std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& blanks, double gap, double clearance,
                                       double relief, LengthUnit unit, const CancelToken& cancel,
                                       ProgressSink& progress);
@@ -54,8 +60,9 @@ geom3d::Aabb3 boundsBelow(const cad::Model& model, double top);
 
 /// Whether the holding's jaws are blanks to cut to the part.
 bool hasSoftJaws(const WorkholdingTemplate& workholding, const StockHolding& holding);
-/// What a setup starts with in such a vise: a gap of 3 mm, or 1/8 in in an inch project.
-SoftJaws startingSoftJaws(LengthUnit unit);
+/// What a setup starts with in such a vise: the vise's own gap, clearance and corner relief, or
+/// where it has none a gap of 3 mm, or 1/8 in in an inch project.
+SoftJaws startingSoftJaws(const WorkholdingTemplate& workholding, LengthUnit unit);
 /// After a setup's workholding was changed from `before` (null: it had none): jaws cut for another
 /// vise are not this one's.
 void startSoftJaws(const SetupWorkholding* before, SetupWorkholding& placement);

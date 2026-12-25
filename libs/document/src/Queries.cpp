@@ -759,7 +759,15 @@ Json softJawsJson(const Document& doc, const Setup& s) {
         return Json();
     }
     const SoftJaws& soft = *s.workholding->softJaws;
-    Json j{{"gap", soft.gap}, {"clearance", soft.clearance}, {"corner_relief", soft.relief}};
+    Json stops = Json::array();
+    for (const ShapeRef& r : soft.stops) {
+        stops.push_back(shapeRefJson(doc, r));
+    }
+    Json j{{"gap", soft.gap},
+           {"clearance", soft.clearance},
+           {"corner_relief", soft.relief},
+           {"stops", std::move(stops)},
+           {"moving_jaw", soft.flat ? "flat" : "part_shape"}};
     if (const ModelEntry* m = soft.model ? doc.project().findModel(*soft.model) : nullptr) {
         j["model"] = modelRefName(doc.project(), *m);
         j["out_of_date"] = softJawsOutOfDate(doc, s);

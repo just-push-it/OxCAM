@@ -109,6 +109,10 @@ struct SoftJawsSpec {
     double gap = 0.0;       ///< Between the jaws while they are cut [mm].
     double clearance = 0.0; ///< All round the part [mm].
     double relief = 0.0;    ///< The cutter diameter inside corners are relieved for [mm]; 0: sharp.
+    /// The faces of the part (1-based) the fixed jaw sets it by along the jaws, lowest first.
+    std::vector<int> stops;
+    bool flat = false; ///< The moving jaw is cut straight across, not to the part's shape.
+    int fixed = 0;     ///< With stops or flat: the blank that is the fixed jaw's (0 or 1).
     std::optional<Uuid> blanksModel; ///< The model of the two blanks, the stock.
     Frame setupWcs;                  ///< The WCS the setup that cuts them was given.
 
@@ -639,6 +643,11 @@ struct WorkholdingTemplate {
     /// A vise: its jaws, the parts the jaw faces are picked on, are blanks to cut to the part
     /// (DL-0145). Not together with parallels.
     bool softJaws = false;
+    /// What its soft jaws start with in a setup (#578) [mm]: the gap (unset: startingSoftJaws'
+    /// own), the clearance and the corner relief.
+    std::optional<double> softJawGap;
+    double softJawClearance = 0.0;
+    double softJawRelief = 0.0;
 
     const WorkholdingPart* findPart(const Uuid& id) const;
     const WorkholdingMember* findMember(std::string_view name) const;
@@ -681,6 +690,10 @@ struct SoftJaws {
     double gap = 0.0;       ///< Between the jaws while they are cut [mm].
     double clearance = 0.0; ///< All round the part [mm].
     double relief = 0.0;    ///< The cutter diameter inside corners are relieved for [mm]; 0: sharp.
+    /// Upright faces of the part that set it along the jaws (#578): the fixed jaw's wall has the
+    /// part's own size there, whatever the clearance.
+    std::vector<ShapeRef> stops;
+    bool flat = false; ///< The moving jaw is cut straight across, not to the part's shape (#578).
     /// The finished jaws (a model with ModelEntry::softJaws). Unset: not generated, and the vise
     /// closes on the stock as any other.
     std::optional<Uuid> model;

@@ -79,7 +79,11 @@ private:
     void addParallels(QFormLayout* form, const document::WorkholdingTemplate& vise,
                       const document::StockHolding& holding, const document::SetupWorkholding& w);
     /// A vise with soft jaws (DL-0145): how they are cut to the part, and Generate.
-    void addSoftJaws(QFormLayout* form, const document::SoftJaws& soft);
+    void addSoftJaws(QFormLayout* form, const document::WorkholdingTemplate& vise,
+                     const document::StockHolding& holding, const document::SoftJaws& soft);
+    /// Whether clicks in the preview pick stops of the soft jaws (#578): the jaws are not drawn.
+    void pickStops(bool on);
+    void stopClicked();
     void generateSoftJaws();
     /// Changes the soft jaws' bore. The project file needs its depth and clamping diameter (and a
     /// typed diameter) more than 0, so until they are the bore is kept here (softDraft_), shown in
@@ -105,6 +109,7 @@ private:
     bool filling_ = false;
     bool rebuildPending_ = false;
     bool fitted_ = false;
+    bool pickingStops_ = false;
     std::optional<document::SoftBore> softDraft_;
     std::optional<document::Document> softJawsFrom_;
 

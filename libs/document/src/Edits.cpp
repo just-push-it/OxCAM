@@ -1483,6 +1483,8 @@ Json modelResult(const Document& doc, const Uuid& id) {
         j["soft_jaws"] = {{"gap", soft->gap},
                           {"clearance", soft->clearance},
                           {"corner_relief", soft->relief},
+                          {"stops", soft->stops},
+                          {"moving_jaw", soft->flat ? "flat" : "part_shape"},
                           {"out_of_date", softJawsModelOutOfDate(doc, id)}};
     }
     queries::addModelFormulas(doc, m, j);
@@ -2093,6 +2095,15 @@ void checkSoftJaws(const Project& p, const Setup& was, Setup& next, const Json& 
     };
     check("soft_jaws", now.softJaws ? now.softJaws->model : std::nullopt);
     check("cuts_jaws", now.cutsJaws);
+    const bool wasFlat =
+        was.workholding && was.workholding->softJaws && was.workholding->softJaws->flat;
+    if (isGiven("soft_jaws") && now.softJaws && now.softJaws->flat && !wasFlat &&
+        !fixedSoftJaw(*w, *h)) {
+        refuse(command, path + "/soft_jaws/moving_jaw",
+               fmt::format("both jaws of '{}' move, and both set the part: they are cut to its "
+                           "shape",
+                           w->name));
+    }
     if (isGiven("soft_jaws") && now.softJaws) {
         const SoftJaws had =
             was.workholding && was.workholding->softJaws ? *was.workholding->softJaws : SoftJaws{};

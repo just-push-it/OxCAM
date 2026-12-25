@@ -40,7 +40,7 @@ class Document;
 /// collets (HoldingKind::Chuck). 4: jaw mounts on chucks and jaw sets (DL-0069). 5: a dovetail's
 /// fixed flank and centre (DL-0127). 6: a vise's bed and parallels (DL-0144).
 /// 7: a vise's soft jaws (DL-0145).
-inline constexpr int kWorkholdingVersion = 7;
+inline constexpr int kWorkholdingVersion = 8;
 const FormatSpec& workholdingFormat();
 const SchemaValidator& workholdingSchema();
 
@@ -403,6 +403,10 @@ int softJawSolid(const Document& doc, const WorkholdingTemplate& workholding,
 /// The parts a jaw holding's faces A and B are picked on; null where one is not picked on a part.
 std::array<const WorkholdingPart*, 2> softJawParts(const WorkholdingTemplate& workholding,
                                                    const StockHolding& holding);
+/// Which of the two (0 or 1) stays where it is as the vise closes; unset when both move, or when
+/// the vise does not close.
+std::optional<int> fixedSoftJaw(const WorkholdingTemplate& workholding,
+                                const StockHolding& holding);
 /// A jaw holding open to `opening`, its `templateToWcs` and parts in the jaws' frame (SoftJawsSpec)
 /// instead of a WCS. Beyond its reach it stands as far as it goes (WorkholdingPose::outOfReach).
 WorkholdingPose poseInJaws(const WorkholdingTemplate& workholding, const StockHolding& holding,

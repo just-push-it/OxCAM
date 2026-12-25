@@ -10,6 +10,7 @@
 #include "PropertyPanel.hpp"
 #include "SoftJawVise.hpp"
 #include "Units.hpp"
+#include "WorkholdingLengths.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
 #include "probes/Probes.hpp"
@@ -26,8 +27,12 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QImage>
+#include <QMessageBox>
 #include <QPushButton>
+#include <QTimer>
+#include <QToolButton>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -281,6 +286,31 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
         settle();
         check(library.editedPackage().workholding.softJaws, "ticked: the vise has soft jaws");
         save(probe.snapshot(), "library.png");
+        auto* clearance =
+            library.findChild<QDoubleSpinBox*>(QStringLiteral("workholdingSoftJawClearance"));
+        auto* relief =
+            library.findChild<QDoubleSpinBox*>(QStringLiteral("workholdingSoftJawRelief"));
+        auto* gap = library.findChild<QDoubleSpinBox*>(QStringLiteral("workholdingSoftJawGap"));
+        check(gap && clearance && relief && gap->isVisible() && mmOf(clearance) == 0.0 &&
+                  mmOf(relief) == 0.0 && !library.editedPackage().workholding.softJawGap,
+              "what they start with is OxCAM's own until it is typed");
+        if (gap && clearance && relief) {
+            setMm(clearance, 0.05);
+            setMm(relief, 6.0);
+            settle();
+            const doc::WorkholdingTemplate typed = library.editedPackage().workholding;
+            check(std::abs(typed.softJawClearance - 0.05) < 1e-9 &&
+                      std::abs(typed.softJawRelief - 6.0) < 1e-9 && !typed.softJawGap,
+                  "a typed clearance and relief are the vise's, and no gap");
+            setMm(gap, 5.0);
+            settle();
+            const auto own = library.editedPackage().workholding.softJawGap;
+            check(own && std::abs(*own - 5.0) < 1e-9, "a typed gap is the vise's");
+            tick->setChecked(false);
+            settle();
+            check(!gap->isVisible() && library.editedPackage().workholding.softJawClearance == 0.0,
+                  "without soft jaws the vise has none of them");
+        }
         probe.setType(doc::FixtureType::Seat);
         settle();
         check(!library.editedPackage().workholding.softJaws, "a plate has none");
@@ -473,6 +503,80 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     (void)::ocam::test::edit(*document).generateSoftJaws(setupId);
     settle();
     failed += checkJawsInView(main, setupId, cuts, "0.5 mm clearance");
+
+    // A stop picked in the window's view, and a flat moving jaw.
+    dialog = main.setUpWorkholding(setupId);
+    settle();
+    const auto stops = [&] {
+        return dialog->findChild<QPushButton*>(QStringLiteral("setupSoftJawStops"));
+    };
+    auto* moving = dialog->findChild<QComboBox*>(QStringLiteral("setupSoftJawMoving"));
+    check(stops() && !stops()->isChecked() && moving && moving->count() == 2 &&
+              moving->currentIndex() == 0,
+          "no stops, and the moving jaw has the part's shape");
+    if (!stops() || !moving) {
+        return 17;
+    }
+    moving->setCurrentIndex(1);
+    settle();
+    const cad::Model& lever = *document->model(part);
+    using T = cad::SubShapeType;
+    int end = 0;
+    for (int f = 1; f <= cad::subShapeCount(lever, T::Face); ++f) {
+        const auto g = cad::subShapeGeometry(lever, T::Face, f);
+        // The small boss's outside.
+        end = g.kind == cad::SubShapeGeometry::Kind::Cylinder && std::abs(g.radius - 11.0) < 1e-6
+                  ? f
+                  : end;
+    }
+    OcctView& preview = WorkholdingSetupDialogProbe(*dialog).preview();
+    const auto click = [&](int face) {
+        preview.selectShapes({{part, T::Face, face}});
+        emit preview.selectionChanged({});
+        settle();
+    };
+    click(end);
+    check(!dialog->findChild<QToolButton*>(QStringLiteral("setupSoftJawStopsClear"))
+               ->isVisibleTo(dialog),
+          "a click does nothing until Pick is pressed");
+    stops()->click();
+    settle();
+    click(end);
+    check(stops()->isChecked() && stops()->text() == QStringLiteral("Face %1").arg(end),
+          "the clicked face is a stop");
+    save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "stops.png");
+    click(end);
+    check(stops()->text() == QStringLiteral("Pick"), "clicked again it is not");
+    click(end);
+    stops()->click();
+    settle();
+    check(!stops()->isChecked() && WorkholdingSetupDialogProbe(*dialog).problemText().contains(
+                                       QStringLiteral("out of date")),
+          "the jaws are out of date");
+    check(press() && WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(),
+          "generated with a stop and a flat moving jaw");
+    save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "flat.png");
+    // The flat jaw has no more of the edges the contour was picked on: that is said.
+    bool said = false;
+    QTimer::singleShot(500, &window, [&said] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            said = true;
+            box->accept();
+        }
+    });
+    dialog->accept();
+    check(said, "OK says that faces picked on the jaws are gone");
+    settle();
+    const auto& kept = *setup().workholding->softJaws;
+    check(kept.flat && kept.stops.size() == 1 && kept.stops[0].index == end &&
+              !doc::softJawsOutOfDate(*document, setup()),
+          "OK keeps both, up to date");
+    ::ocam::test::edit(*document).modify("Clear", [&](doc::Project& p) {
+        p.findSetup(setupId)->workholding->softJaws->stops.clear();
+        p.findSetup(setupId)->workholding->softJaws->flat = false;
+    });
+    (void)::ocam::test::edit(*document).generateSoftJaws(setupId);
+    settle();
     // A model's page: where the model is placed, as every model there.
     view::ProjectSceneOptions page;
     page.setup = setupId;

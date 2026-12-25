@@ -28,7 +28,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV13;
+extern const std::string_view projectSchemaV14;
 }
 
 namespace ocam::document {
@@ -904,6 +904,16 @@ Json setupJson(const Setup& s) {
             if (soft->relief != 0.0) {
                 sj["corner_relief"] = soft->relief;
             }
+            if (!soft->stops.empty()) {
+                Json stops = Json::array();
+                for (const ShapeRef& r : soft->stops) {
+                    stops.push_back(shapeRefJson(r));
+                }
+                sj["stops"] = std::move(stops);
+            }
+            if (soft->flat) {
+                sj["moving_jaw"] = "flat";
+            }
             if (soft->model) {
                 sj["model"] = soft->model->toString();
             }
@@ -1111,6 +1121,10 @@ Setup setupFrom(const Json& j) {
             soft.gap = sj.at("gap").get<double>();
             soft.clearance = sj.value("clearance", soft.clearance);
             soft.relief = sj.value("corner_relief", soft.relief);
+            for (const Json& r : sj.value("stops", Json::array())) {
+                soft.stops.push_back(shapeRefFrom(r));
+            }
+            soft.flat = sj.value("moving_jaw", "part_shape") == "flat";
             if (sj.contains("model")) {
                 soft.model = uuidFrom(sj.at("model"));
             }
@@ -1987,6 +2001,10 @@ const FormatSpec& projectFormat() {
         // Version 13 adds soft jaws (DL-0145): a project without them says the same.
         s.migrations[12] = [](Json&) {
         };
+        // Version 14 adds soft jaws' stops and flat moving jaw (#578): jaws of version 13 have
+        // neither.
+        s.migrations[13] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -1994,12 +2012,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV13, "project.v13.schema.json"));
+        parseJson(embedded::projectSchemaV14, "project.v14.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV13, "project.v13.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV14, "project.v14.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));
@@ -2190,6 +2208,15 @@ Json toJson(const Project& project) {
                       {"clearance", soft->clearance},
                       {"corner_relief", soft->relief},
                       {"setup_wcs", frameJson(soft->setupWcs)}};
+            if (!soft->stops.empty()) {
+                jaws["stops"] = soft->stops;
+            }
+            if (soft->flat) {
+                jaws["moving_jaw"] = "flat";
+            }
+            if (soft->fixed != 0) {
+                jaws["fixed_jaw"] = soft->fixed;
+            }
             if (soft->blanksModel) {
                 jaws["blanks_model"] = soft->blanksModel->toString();
             }
@@ -2345,6 +2372,9 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
                 spec.gap = j.at("gap").get<double>();
                 spec.clearance = j.value("clearance", 0.0);
                 spec.relief = j.value("corner_relief", 0.0);
+                spec.stops = j.value("stops", spec.stops);
+                spec.flat = j.value("moving_jaw", "part_shape") == "flat";
+                spec.fixed = j.value("fixed_jaw", 0);
                 if (j.contains("blanks_model")) {
                     spec.blanksModel = uuidFrom(j.at("blanks_model"));
                 }

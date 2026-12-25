@@ -564,6 +564,8 @@ public:
     QString problemText() const;
     /// The dialog with its 3D view drawn in.
     QImage snapshot();
+    /// Its 3D view.
+    OcctView& preview();
 
 private:
     WorkholdingSetupDialog& d_;

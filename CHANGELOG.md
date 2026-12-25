@@ -183,6 +183,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   Walls are upright, and stock left on the part where the jaws grip is not checked. Scripts use
   `setup.generate_soft_jaws`, and `soft_jaws` with `setup.workholding`. Projects and workholdings saved
   by this version do not open in earlier ones
+- **Soft jaws can set the part along the vise, and the moving jaw can be flat** (#578). Pick **Stops** on
+  the part, normally one end: the fixed jaw's wall is exactly the part's size there, and the clearance
+  stays everywhere else. **Moving jaw** at **Flat** has one straight wall across. Without them the
+  jaws are cut as before. A vise in the library can hold the **Gap**, **Clearance** and **Corner relief**
+  its new soft jaws start with. Scripts use `stops` and `moving_jaw` with `setup.workholding`
 - **The Workholding Library and its wizard show lengths in your default units** (#571), the ones in
   Preferences: their fields, tables and texts were always in mm. A value can be typed with either unit,
   now in the tables too. The sizes themselves and the library's files don't change
