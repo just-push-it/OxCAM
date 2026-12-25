@@ -326,5 +326,5 @@ of at least the tool radius), walls that meet in a knife edge, a wall that leans
 message gives the place.
 
 It warns when the walls are taller than the tool's flute length, when the walls are twisted
-within the tolerance (with how far the tool misses them and cuts in), and when the tool's end
+within the tolerance (with how much extra the tool leaves on them and how far it cuts in), and when the tool's end
 cuts into the part or its shank comes within **Shank clearance**.

@@ -297,10 +297,11 @@ toolpath::Toolpath swarf(const geom3d::Mesh& part, const std::vector<RuledWall>&
     if (std::max(leaves, gouges) > p.tolerance) {
         throw Error(
             ErrorCode::InvalidArgument,
-            fmt::format("the walls twist too much for the tool: its side would {} {:.3f} mm "
-                        "(tolerance {:.3f} mm); use a smaller tool or a larger tolerance",
-                        gouges >= leaves ? "cut into them by" : "miss them by",
-                        std::max(leaves, gouges), p.tolerance));
+            fmt::format("the walls twist too much for the tool: its side would {} (tolerance "
+                        "{:.3f} mm); use a smaller tool or a larger tolerance",
+                        gouges >= leaves ? fmt::format("cut into them by {:.3f} mm", gouges)
+                                         : fmt::format("leave {:.3f} mm extra on them", leaves),
+                        p.tolerance));
     }
 
     // -- Moves --------------------------------------------------------------------------------
@@ -465,8 +466,9 @@ toolpath::Toolpath swarf(const geom3d::Mesh& part, const std::vector<RuledWall>&
     }
     if (std::max(leaves, gouges) > 1e-4) {
         tp.warnings.push_back(fmt::format(
-            "the walls are twisted: the side of the tool misses them by up to {:.4f} mm and cuts "
-            "into them by up to {:.4f} mm between the ends of the rulings (tolerance {:.3f} mm)",
+            "the walls are twisted: the side of the tool leaves up to {:.4f} mm extra on them and "
+            "cuts into them by up to {:.4f} mm between the ends of the rulings (tolerance {:.3f} "
+            "mm)",
             leaves, gouges, p.tolerance));
     }
     ctx.progress.report(1.0, "Swarf");
