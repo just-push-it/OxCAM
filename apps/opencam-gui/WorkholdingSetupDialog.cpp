@@ -711,6 +711,11 @@ void WorkholdingSetupDialog::updatePreview() {
     preview_->setModels(models);
     preview_->setStock(doc_.stockShape(setupId_));
     preview_->markShapes(stops);
+    std::vector<OcctView::PickedShape> refused;
+    if (pickingStops_ && s.modelId && refusedStop_) {
+        refused.push_back({*s.modelId, cad::SubShapeType::Face, *refusedStop_});
+    }
+    preview_->highlightShapes(refused);
     if (turned || !fitted_) {
         preview_->snapView(preview_->isometricView(), false);
         preview_->fitAll();
@@ -864,6 +869,7 @@ const document::Document* WorkholdingSetupDialog::softJawsFrom() const noexcept 
 void WorkholdingSetupDialog::pickStops(bool on) {
     if (pickingStops_ != on) {
         pickingStops_ = on;
+        refusedStop_.reset();
         rebuildLater();
     }
 }
@@ -882,6 +888,7 @@ void WorkholdingSetupDialog::stopClicked() {
         face.modelId = shape.model;
         face.index = shape.index;
         face.signature = cad::signatureOf(*model, face.type, face.index);
+        refusedStop_.reset();
         place("Pick soft jaw stop", [&](SetupWorkholding& h) {
             auto& stops = h.softJaws->stops;
             if (std::erase_if(stops, [&](const document::ShapeRef& r) {
@@ -933,6 +940,7 @@ void WorkholdingSetupDialog::addSoftJaws(QFormLayout* form, const WorkholdingTem
     clear->setAccessibleName(tr("Remove"));
     clear->setVisible(!faces.isEmpty());
     connect(clear, &QToolButton::clicked, this, [this] {
+        refusedStop_.reset();
         place("Remove soft jaw stops", [](SetupWorkholding& h) { h.softJaws->stops.clear(); });
     });
     auto* row = new QWidget;
@@ -971,11 +979,20 @@ void WorkholdingSetupDialog::addSoftJaws(QFormLayout* form, const WorkholdingTem
 void WorkholdingSetupDialog::generateSoftJaws() {
     const QString title = tr("Generate soft jaws");
     const document::Document from = doc_.snapshot();
+    refusedStop_.reset();
     // Cut on a worker; the command then finds them made.
     if (!runWithProgress(this, title, [&](CancelToken& cancel, ProgressSink& progress) {
-            (void)document::makeSoftJaws(from, *from.project().findSetup(setupId_), cancel,
-                                         progress);
+            try {
+                (void)document::makeSoftJaws(from, *from.project().findSetup(setupId_), cancel,
+                                             progress);
+            } catch (const document::SoftJawStopError& e) {
+                refusedStop_ = e.face();
+                throw;
+            }
         })) {
+        // The stop it is about is shown on the part, for another to be picked.
+        pickingStops_ = pickingStops_ || refusedStop_;
+        rebuildLater();
         return;
     }
     try {

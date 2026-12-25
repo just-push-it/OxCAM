@@ -77,7 +77,10 @@ setup, stock and zero made by hand (#558).
   within twice the clearance of the face, carried on past the face's ends until it runs into the wall beside it. So
   there is no notch where a flat end meets a round, and nothing of the part is ever covered. With no
   clearance nothing is filled in. A stop is refused when it is not upright, has nothing below the jaw tops, faces
-  along the closing direction within 1 degree, or when no point of it is on a wall of the finished pocket.
+  along the closing direction within 1 degree, or when the finished jaw has no wall against it: at
+  points 0.2 mm apart along it, one must be on a wall of the pocket where the cut jaw has material at a height the
+  face has too. So a notch or bolt hole in the blank that takes all of the wall is refused, and one that takes
+  part of it is not. The window then highlights the stop on the part, and picks.
   A stop on a replaced model is followed or reported as every pick is (DL-0005); one that is not found is
   kept, and generating asks for it to be picked again.
 - **A flat moving jaw** (#578) has at each floor a rectangle from the gap to the furthest the outline, with

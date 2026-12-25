@@ -547,6 +547,33 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "stops.png");
     click(end);
     check(stops()->text() == QStringLiteral("Pick"), "clicked again it is not");
+    // One that is refused is shown on the part, to pick another.
+    int top = 0;
+    for (int f = 1; f <= cad::subShapeCount(lever, T::Face) && top == 0; ++f) {
+        const auto g = cad::subShapeGeometry(lever, T::Face, f);
+        top = g.kind == cad::SubShapeGeometry::Kind::Plane && g.direction.z() > 0.99 ? f : 0;
+    }
+    click(top);
+    stops()->click();
+    settle();
+    QString refusal;
+    QTimer closer;
+    QObject::connect(&closer, &QTimer::timeout, &window, [&refusal] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            refusal = box->text();
+            box->accept();
+        }
+    });
+    closer.start(100);
+    dialog->findChild<QPushButton*>(QStringLiteral("setupGenerateSoftJaws"))->click();
+    closer.stop();
+    settle();
+    check(refusal.contains(QStringLiteral("not upright")) && stops()->isChecked() &&
+              WorkholdingSetupDialogProbe(*dialog).refusedStop() == top,
+          "the refused stop is shown on the part");
+    save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "refused.png");
+    click(top);
+    check(!WorkholdingSetupDialogProbe(*dialog).refusedStop(), "until the stops change");
     click(end);
     stops()->click();
     settle();

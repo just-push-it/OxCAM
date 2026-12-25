@@ -110,6 +110,7 @@ private:
     bool rebuildPending_ = false;
     bool fitted_ = false;
     bool pickingStops_ = false;
+    std::optional<int> refusedStop_; ///< The face the last refusal was about, until stops change.
     std::optional<document::SoftBore> softDraft_;
     std::optional<document::Document> softJawsFrom_;
 

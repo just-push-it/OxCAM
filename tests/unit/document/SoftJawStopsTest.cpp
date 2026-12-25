@@ -337,6 +337,61 @@ TEST_CASE("a stop that cannot set the part along the jaws is refused with the re
     CHECK(refusal(ell, tongue, 1).empty());
 }
 
+TEST_CASE("a round that the jaw's wall only runs past is no stop", "[document][softjaws][stops]") {
+    // Only the other jaw has the round corner's wall.
+    const std::vector<Vec3> outline{{-20, -30, -6}, {20, -30, -6}, {20, 30, -6},
+                                    {8, 30, -6},    {8, 10, -6},   {-20, 10, -6}};
+    const cad::Model square = cad::boxSolid({12, 22, -7}, {9, 9, 18});
+    const cad::Model part = cad::subtracted(
+        cad::prismSolid(outline, {0, 0, 16}),
+        cad::subtracted(square, cad::cylinderSolid({12, 22, -7}, Vec3::UnitZ(), 8, 18)));
+    int round = 0;
+    for (int f = 1; f <= cad::subShapeCount(part, T::Face); ++f) {
+        round =
+            cad::subShapeGeometry(part, T::Face, f).kind == cad::SubShapeGeometry::Kind::Cylinder
+                ? f
+                : round;
+    }
+    REQUIRE(round > 0);
+    SoftJawBlanks in = between(part, kGap);
+    in.stops = {round};
+    CHECK_THROWS_MATCHES(cut(in, kGap, 0.2), Error,
+                         MessageMatches(ContainsSubstring("no wall at the stop")));
+    in.fixed = 1;
+    CHECK_NOTHROW(cut(in, kGap, 0.2));
+}
+
+TEST_CASE("a stop needs some of its wall left in a jaw with a notch or hole there",
+          "[document][softjaws][stops]") {
+    const auto refusal = [](const cad::Model& part, const cad::Model& hollow, double clearance) {
+        SoftJawBlanks in = between(part, kGap);
+        in.blanks[0] = cad::subtracted(in.blanks[0], hollow);
+        in.stops = {faceOf(part, Vec3::UnitY())};
+        try {
+            (void)cut(in, kGap, clearance);
+        } catch (const Error& e) {
+            return std::string(e.what());
+        }
+        return std::string();
+    };
+    const double clearance = GENERATE(0.0, 0.0254, 0.5);
+    CAPTURE(clearance);
+    const cad::Model part = cad::boxSolid({-10, -10, -6}, {20, 20, 16});
+    // Open to the gap, past the part's end: all the way down, half way, and beside most of it.
+    CHECK_THAT(refusal(part, cad::boxSolid({-15, 9, -40}, {20, 3, 50}), clearance),
+               ContainsSubstring("no wall at the stop"));
+    CHECK(refusal(part, cad::boxSolid({-15, 9, -3}, {20, 3, 10}), clearance).empty());
+    CHECK(refusal(part, cad::boxSolid({-9, 9, -40}, {20, 3, 50}), clearance).empty());
+    // A bolt hole across the end, and one clear of it.
+    CHECK(
+        refusal(part, cad::cylinderSolid({-50, 10, -3}, Vec3::UnitX(), 2, 60), clearance).empty());
+    CHECK(
+        refusal(part, cad::cylinderSolid({-50, 40, -20}, Vec3::UnitX(), 2, 60), clearance).empty());
+    // The end of the upper step, with a notch there that leaves the wall of the lower one.
+    CHECK_THAT(refusal(stepped(), cad::boxSolid({-30, 29, -3}, {40, 12, 10}), clearance),
+               ContainsSubstring("no wall at the stop"));
+}
+
 namespace {
 
 struct Held {
@@ -463,6 +518,11 @@ TEST_CASE("a stop follows its face when the part's model is replaced, or is repo
         const auto r = replace(cad::cylinderSolid({30, 20, 0}, Vec3::UnitZ(), 20, 25));
         REQUIRE(r.broken.size() == 1);
         CHECK(r.broken[0].modelId == h.part);
+        const Json check = commands::query(h.doc, "project.check", Json::object());
+        REQUIRE(check.at("broken").size() == 1);
+        CHECK(check.at("broken")[0].at("setup").at("id") == h.setup.toString());
+        CHECK(check.at("broken")[0].at("what") == "soft_jaws/stops");
+        CHECK(check.at("ok") == false);
         CHECK(h.holds().workholding->softJaws->stops.size() == 1); // kept, to be picked again
         CHECK(softJawsOutOfDate(h.doc, h.holds()));
         CHECK_THROWS_MATCHES(h.generate(), Error,

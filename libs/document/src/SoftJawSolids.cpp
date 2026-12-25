@@ -23,6 +23,7 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace ocam::document {
@@ -747,13 +748,11 @@ struct Outlines {
     std::vector<Regions> sizes; ///< The part's own.
 };
 
-/// A stop's upright piece of the part, seen from above: the line it is, the way it faces, and the
-/// heights it reaches from and to.
+/// A stop's upright piece of the part: the line it is seen from above, and the way it faces.
 struct StopLine {
     Vec2 a, b;
     Vec2 out;
-    double low = 0.0;
-    double high = 0.0;
+    std::vector<Vec3> piece; ///< All of it.
 };
 using StopFace = std::vector<StopLine>;
 
@@ -768,9 +767,8 @@ std::vector<StopFace> stopFaces(const Shadow& shadow, const std::vector<int>& st
             upright = upright && std::abs(mesh.triangleNormal(t).z()) < 1e-3;
         }
         if (!upright) {
-            throw userError(fmt::format(
-                "the stop on face {} is not upright in the vise: pick an upright face of the part",
-                face));
+            throw SoftJawStopError(
+                "the stop is not upright in the vise: pick an upright face of the part", face);
         }
         StopFace lines;
         bool along = false;
@@ -785,7 +783,9 @@ std::vector<StopFace> stopFaces(const Shadow& shadow, const std::vector<int>& st
             forTrianglesBelow(one, -kBeside, false, [&](const std::vector<Vec3>& piece) {
                 StopLine line;
                 line.out = n;
-                line.low = line.high = piece.front().z();
+                line.piece = piece;
+                double low = piece.front().z();
+                double high = low;
                 double from = std::numeric_limits<double>::infinity();
                 double to = -from;
                 for (const Vec3& p : piece) {
@@ -798,24 +798,24 @@ std::vector<StopFace> stopFaces(const Shadow& shadow, const std::vector<int>& st
                         to = at;
                         line.b = p.head<2>();
                     }
-                    line.low = std::min(line.low, p.z());
-                    line.high = std::max(line.high, p.z());
+                    low = std::min(low, p.z());
+                    high = std::max(high, p.z());
                 }
-                if (to - from > 1e-6 && line.high - line.low > 1e-6) {
+                if (to - from > 1e-6 && high - low > 1e-6) {
                     lines.push_back(line);
                     along = along || std::abs(n.y()) > kAlong;
                 }
             });
         }
         if (lines.empty()) {
-            throw userError(fmt::format("the stop on face {} is above the jaw tops: pick a face "
-                                        "that reaches below them",
-                                        face));
+            throw SoftJawStopError(
+                "the stop is above the jaw tops: pick a face that reaches below them", face);
         }
         if (!along) {
-            throw userError(fmt::format("the stop on face {} faces straight across the jaws, where "
-                                        "the vise already sets the part: pick a face at its end",
-                                        face));
+            throw SoftJawStopError(
+                "the stop faces straight across the jaws, where the vise already "
+                "sets the part: pick a face at its end",
+                face);
         }
         out.push_back(std::move(lines));
     }
@@ -1139,26 +1139,65 @@ bool holdsFlat(const cad::Model& part, const std::vector<Pocket>& pockets, const
     return false;
 }
 
-/// Whether the jaw, in by the clearance, is up against the part somewhere on a stop.
+/// The heights from and to that an upright piece has at `s` along `way`; none: the first is more.
+std::pair<double, double> heightsAt(const std::vector<Vec3>& piece, const Vec2& way, double s) {
+    std::pair<double, double> out{kFar, -kFar};
+    for (std::size_t i = 0; i < piece.size(); ++i) {
+        const Vec3& a = piece[i];
+        const Vec3& b = piece[(i + 1) % piece.size()];
+        const double from = way.dot(a.head<2>()) - s;
+        const double to = way.dot(b.head<2>()) - s;
+        if ((from < 0.0) != (to < 0.0)) {
+            const double z = a.z() + (b.z() - a.z()) * from / (from - to);
+            out = {std::min(out.first, z), std::max(out.second, z)};
+        }
+    }
+    return out;
+}
+
+/// Whether the finished jaw, in by the clearance, is up against the part somewhere on a stop: on a
+/// wall of its pocket, where the blank has no notch or hole.
 bool reachesStop(const StopFace& stop, const std::vector<Pocket>& pockets, const SoftJawCut& jaw,
-                 double blankBottom) {
+                 const geom3d::Mesh& finished) {
     constexpr double kTouch = 3e-3; // off the wall [mm]
     const Vec2 in(jaw.side * jaw.clearance, 0.0);
+    std::vector<Vec3> corners(3);
+    // The jaw's wall at `at`, between two heights, that faces against `out`.
+    const auto walled = [&](const Vec2& at, const Vec2& out, double from, double to) {
+        const Vec2 way(-out.y(), out.x());
+        for (std::size_t t = 0; t < finished.triangles.size(); ++t) {
+            const Vec3 n = finished.triangleNormal(t);
+            for (std::size_t i = 0; i < 3; ++i) {
+                corners[i] = finished.vertices[finished.triangles[t][i]];
+            }
+            if (std::abs(n.z()) > 1e-3 || n.head<2>().dot(out) > -0.9 ||
+                std::abs(n.head<2>().dot(corners[0].head<2>() - at)) > kSame) {
+                continue;
+            }
+            const auto [low, high] = heightsAt(corners, way, way.dot(at));
+            if (std::min(high, to) - std::max(low, from) > 1e-3) {
+                return true;
+            }
+        }
+        return false;
+    };
     for (const StopLine& line : stop) {
         const double length = (line.b - line.a).norm();
         const int n = std::max(1, static_cast<int>(length / 0.2));
+        const Vec2 way = (line.b - line.a) / length;
         for (std::size_t k = 0; k < pockets.size(); ++k) {
-            const double from = std::max({pockets[k].floor, blankBottom, line.low});
-            const double to =
-                std::min(k + 1 < pockets.size() ? pockets[k + 1].floor : 0.0, line.high);
-            if (std::abs(line.out.y()) <= kAlong || to - from < 1e-3) {
+            if (std::abs(line.out.y()) <= kAlong) {
                 continue;
             }
             for (int i = 0; i < n; ++i) {
-                const Vec2 at = line.a + (line.b - line.a) * ((i + 0.5) / n) + in;
+                const Vec2 on = line.a + (line.b - line.a) * ((i + 0.5) / n);
+                const Vec2 at = on + in;
                 const Vec2 beyond = at + 0.02 * line.out;
-                if (jaw.side * at.x() <= jaw.gap / 2.0 || at.y() <= jaw.yFrom ||
-                    at.y() >= jaw.yTo) {
+                const auto [low, high] = heightsAt(line.piece, way, way.dot(on));
+                const double from = std::max(pockets[k].floor, low);
+                const double to =
+                    std::min(k + 1 < pockets.size() ? pockets[k + 1].floor : 0.0, high);
+                if (to - from < 1e-3 || jaw.side * at.x() <= jaw.gap / 2.0) {
                     continue;
                 }
                 bool touches = false;
@@ -1167,7 +1206,7 @@ bool reachesStop(const StopFace& stop, const std::vector<Pocket>& pockets, const
                     touches = touches || geom2d::closestPoint(r.outer, at).distance <= kTouch;
                     clear = clear || r.contains(beyond);
                 }
-                if (touches && !clear) {
+                if (touches && !clear && walled(at, line.out, from, to)) {
                     return true;
                 }
             }
@@ -1378,11 +1417,15 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
                         : !holdsUpright(held, pockets, side, open, boxes[j].min.z(), cancel)) {
             throw userError(noHold);
         }
-        for (std::size_t s = 0; s < how[j].stops.size(); ++s) {
-            if (!reachesStop(how[j].stops[s], pockets, how[j], boxes[j].min.z())) {
-                throw userError(fmt::format("{} has no wall at the stop on face {}: pick another "
-                                            "face of the part",
-                                            in.names[j], in.stops[s]));
+        if (!how[j].stops.empty()) {
+            const geom3d::Mesh cut = cad::tessellate(out[j], {0.002, 0.1});
+            for (std::size_t s = 0; s < how[j].stops.size(); ++s) {
+                if (!reachesStop(how[j].stops[s], pockets, how[j], cut)) {
+                    throw SoftJawStopError(
+                        fmt::format("{} has no wall at the stop: pick another face of the part",
+                                    in.names[j]),
+                        in.stops[s]);
+                }
             }
         }
     }

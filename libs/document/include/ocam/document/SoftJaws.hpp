@@ -12,6 +12,7 @@
 
 #include <ocam/cad/Model.hpp>
 #include <ocam/foundation/Cancel.hpp>
+#include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Progress.hpp>
 #include <ocam/foundation/Units.hpp>
 
@@ -39,6 +40,19 @@ struct SoftJawBlanks {
     std::size_t fixed = 0;
     std::vector<int> stops;
     bool flat = false;
+};
+
+/// A stop that cannot set the part along the jaws.
+class SoftJawStopError : public Error {
+public:
+    SoftJawStopError(const std::string& message, int face)
+        : Error(ErrorCode::InvalidArgument, message), face_(face) {}
+
+    /// The face of the part it is on (1-based).
+    int face() const noexcept { return face_; }
+
+private:
+    int face_;
 };
 
 /// The two jaws cut to the part, the first one first, where the blanks are. The pocket is the

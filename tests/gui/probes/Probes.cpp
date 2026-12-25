@@ -1425,6 +1425,10 @@ OcctView& WorkholdingSetupDialogProbe::preview() {
     return *d_.preview_;
 }
 
+std::optional<int> WorkholdingSetupDialogProbe::refusedStop() const {
+    return d_.refusedStop_;
+}
+
 QImage WorkholdingSetupDialogProbe::snapshot() {
     return grabWithView(d_, *d_.preview_);
 }

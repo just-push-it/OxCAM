@@ -946,6 +946,11 @@ Json projectCheck(const Document& doc, const Json& /*args*/) {
         if (s.originFrom && s.originFrom->point) {
             check(s, nullptr, "origin", *s.originFrom->point);
         }
+        if (s.workholding && s.workholding->softJaws) {
+            for (const ShapeRef& stop : s.workholding->softJaws->stops) {
+                check(s, nullptr, "soft_jaws/stops", stop);
+            }
+        }
         for (const Operation& op : s.operations) {
             for (const ShapeRef& ref : op.geometry) {
                 check(s, &op, "geometry", ref);

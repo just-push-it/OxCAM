@@ -1720,6 +1720,12 @@ Json setupGenerateSoftJaws(Document& doc, const Json& args) {
         CancelToken never;
         NullProgress quiet;
         made = DocumentEditor::generateSoftJaws(doc, id, never, quiet);
+    } catch (const SoftJawStopError& e) {
+        const Project& p = doc.project();
+        refuse(command, "/setup",
+               fmt::format("{} ({})", e.what(),
+                           geometryId(p, *p.findModel(*p.findSetup(id)->modelId),
+                                      GeometryKind::Face, e.face())));
     } catch (const Error& e) {
         if (e.code() != ErrorCode::InvalidArgument) {
             throw;

@@ -394,7 +394,8 @@ The jaws are not generated, and OxCAM says why, when:
 - a jaw and the vise's body are one solid
 - a stop is not upright, does not reach below the jaw tops, is not in the fixed jaw, or faces straight
   across the jaws, where the vise already sets the part. A slanted end that would trap the fixed jaw as it
-  opens can't be a stop either
+  opens can't be a stop either. Nor can a face where the blank has a notch or hole that leaves no wall
+  against it. OxCAM highlights the stop on the part
 - a stop's face is no longer on the part, for example after you replaced its model. Pick it again
 - a clearance is set and a jaw slides along the part, or goes up or down, as it closes, because its
   travel in the library is not square to the jaws and level with their tops
