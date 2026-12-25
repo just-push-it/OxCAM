@@ -407,7 +407,7 @@ void OcctView::selectShapes(const std::vector<PickedShape>& shapes) {
     context_->ClearSelected(false);
     for (const PickedShape& wanted : shapes) {
         const auto it = scene_->models().find(wanted.model);
-        if (it == scene_->models().end()) {
+        if (it == scene_->models().end() || it->second.hidden) {
             continue;
         }
         const TopAbs_ShapeEnum kind = wanted.type == cad::SubShapeType::Face   ? TopAbs_FACE

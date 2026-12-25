@@ -2271,6 +2271,10 @@ QString PropertyPanelProbe::pendingPick() const {
     return d_.pending_ ? d_.pending_->id : QString();
 }
 
+void PropertyPanelProbe::startGeometryPick(const Uuid& operation) {
+    d_.startGeometryPick(operation);
+}
+
 std::optional<Uuid> PropertyPanelProbe::geometryPicking() const {
     return d_.geometryPick_;
 }
@@ -2495,7 +2499,20 @@ std::optional<QPoint> ProjectTreeProbe::itemPoint(int kind, const Uuid& id) {
     }
     t_.scrollToItem(item);
     const QRect line = t_.visualItemRect(item);
-    return QPoint(line.left() + 12, line.center().y());
+    // Past a model's eye, which a click would toggle.
+    const int name = item->data(0, Qt::UserRole).toInt() == static_cast<int>(Selection::Kind::Model)
+                         ? t_.eyeRect(item).width()
+                         : 0;
+    return QPoint(line.left() + name + 12, line.center().y());
+}
+
+std::optional<QPoint> ProjectTreeProbe::eyePoint(const Uuid& model) {
+    QTreeWidgetItem* item = t_.findItem({Selection::Kind::Model, model, {}});
+    if (!item) {
+        return std::nullopt;
+    }
+    t_.scrollToItem(item);
+    return t_.eyeRect(item).center();
 }
 
 void ProjectTreeProbe::click(const QPoint& point, Qt::KeyboardModifiers modifiers) {

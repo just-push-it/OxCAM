@@ -343,6 +343,8 @@ public:
     /// Where an item's line shows (viewport pixels, on its name), scrolled into view; nullopt
     /// when the tree has no line for it.
     std::optional<QPoint> itemPoint(int kind, const Uuid& id);
+    /// The middle of the eye on a model's line (#570), scrolled into view.
+    std::optional<QPoint> eyePoint(const Uuid& model);
     /// A left click, and a double-click (its press, release, double-click and release), at a
     /// viewport point, as the mouse sends them; the click with keys held (Ctrl, Shift).
     void click(const QPoint& point, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
@@ -884,6 +886,8 @@ public:
     bool resetToPreset();
     /// The operation whose geometry is being picked (Select is down); none when none is.
     std::optional<Uuid> geometryPicking() const;
+    /// Starts it for the operation shown, as the Geometry tab's Select does.
+    void startGeometryPick(const Uuid& operation);
     /// The Geometry tab's spacing (#142), on the tab shown now: what is cramped. Its rows are
     /// apart; the list's Select, Remove and Clear are under it and apart from each other; the
     /// Contour mode's Closed and Open touch (one segmented control) and its Finish is under them

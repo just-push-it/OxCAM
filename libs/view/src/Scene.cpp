@@ -236,11 +236,10 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
             if (!m.fixture && !m.stock && modelsGhosted_) {
                 ghostModel(ais);
             }
-            if (m.stock ? stockModelsHidden_ : m.fixture ? fixturesHidden_ : modelsHidden_) {
-                context_->Erase(ais, false);
-            }
-            shown_.emplace(m.id, ShownModel{m.model, m.placement, ais, m.fixture, m.selectable,
-                                            m.colour, m.stock});
+            const auto added =
+                shown_.emplace(m.id, ShownModel{m.model, m.placement, ais, m.fixture, m.selectable,
+                                                m.colour, m.stock, m.hidden});
+            (void)showOrErase(added.first->second);
         } else {
             if (!it->second.placement.isApprox(m.placement)) {
                 it->second.placement = m.placement;
@@ -255,6 +254,8 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
                                             : quantity(m.fixture ? colors_.fixture : modelColor_),
                                    false);
             }
+            it->second.hidden = m.hidden;
+            (void)showOrErase(it->second);
         }
     }
     if (!marked_.empty() || !markPrs_.empty() || !highlighted_.empty() || !highlightPrs_.empty()) {
@@ -1169,6 +1170,29 @@ Transform3 Scene::handleMove() const {
     return fromTrsf(handleAnchor_->LocalTransformation());
 }
 
+bool Scene::drawn(const ShownModel& shown) const {
+    return !shown.hidden && !(shown.stock     ? stockModelsHidden_
+                              : shown.fixture ? fixturesHidden_
+                                              : modelsHidden_);
+}
+
+bool Scene::showOrErase(const ShownModel& shown) {
+    const bool draw = drawn(shown);
+    if (draw == context_->IsDisplayed(shown.ais)) {
+        return false;
+    }
+    if (!draw) {
+        context_->Erase(shown.ais, false);
+    } else if (shown.selectable) {
+        context_->Display(shown.ais, false);
+        activateSelection(shown.ais);
+    } else {
+        // No selection mode: workholding bodies are not project models to pick from.
+        context_->Display(shown.ais, AIS_Shaded, -1, false);
+    }
+    return true;
+}
+
 void Scene::applyModelVisibility() {
     if (marksHidden_ != simActive_) {
         marksHidden_ = simActive_;
@@ -1203,20 +1227,8 @@ void Scene::applyModelVisibility() {
     fixturesHidden_ = hideFixtures;
     stockModelsHidden_ = hideStock;
     bool changed = false; // a model shown or hidden: its marks and highlights go with it
-    for (auto& [id, shown] : shown_) {
-        if (shown.stock ? hideStock : shown.fixture ? hideFixtures : hideModels) {
-            changed = changed || context_->IsDisplayed(shown.ais);
-            context_->Erase(shown.ais, false);
-        } else if (!context_->IsDisplayed(shown.ais)) {
-            changed = true;
-            if (shown.selectable) {
-                context_->Display(shown.ais, false);
-                activateSelection(shown.ais);
-            } else {
-                // No selection mode: workholding bodies are not project models to pick from.
-                context_->Display(shown.ais, AIS_Shaded, -1, false);
-            }
-        }
+    for (const auto& [id, shown] : shown_) {
+        changed = showOrErase(shown) || changed;
     }
     if (changed && !simActive_) {
         showMarks(); // drawn only on models shown: those hidden lose theirs, those back get them
