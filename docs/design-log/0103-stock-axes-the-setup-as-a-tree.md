@@ -87,7 +87,10 @@ Lathes are left as they are: their WCS Z is the spindle axis.
 project is read, and on any change, a mill setup without them gets the WCS axes it has (as they
 were before the change), so nothing moves; its WCS orientation, picks and flips stay as they are,
 and from then on turn only the WCS. Setups made through a `Document` start with the stock along
-the part's own axes and the WCS along the stock. A `Project` handled without a `Document` (the
+the part's own axes and the WCS along the stock. One whose stock comes from an earlier setup starts
+with that setup's stock axes, picks included (#567); for another part, with their directions and no
+picks ("As set"), as the picks are on a part it does not have. Only adding a setup does this:
+choosing "From earlier setup" later leaves the axes as they are. A `Project` handled without a `Document` (the
 tests' fixtures, an agent's merge of a setup without the field) keeps the old meaning: unset is
 the WCS axes.
 

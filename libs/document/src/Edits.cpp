@@ -2171,7 +2171,24 @@ Json setupAdd(Document& doc, const Json& args) {
     } else if (!p.models.empty()) {
         model = p.models.front().id; // as the GUI's Add setup: the first model
     }
-    const Uuid id = DocumentEditor::addSetup(doc, model);
+    // The stock, machine and stock axes given decide whether it starts with an earlier setup's.
+    const Uuid id = DocumentEditor::addSetup(doc, model, [&](const Setup& added) {
+        const Json fields = args.value("fields", Json::object());
+        Json patch = Json::object();
+        for (const char* key : {"stock", "machine", "model"}) {
+            if (fields.contains(key)) {
+                patch[key] = fields.at(key);
+            }
+            if (args.contains(key) && std::string_view(key) != "model") {
+                patch[key] = args.at(key);
+            }
+        }
+        Setup next = patchedSetup(added, patch, "setup.set", "");
+        if (fields.contains("stock_axes")) {
+            next.stockAxes = StockAxes{};
+        }
+        return next;
+    });
     Json rest = args;
     rest.erase("model");
     if (!rest.empty()) {

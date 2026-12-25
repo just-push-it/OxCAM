@@ -1361,7 +1361,31 @@ std::optional<geom3d::Aabb3> Document::modelBounds(const Uuid& modelId, const Ma
     return out;
 }
 
-Uuid Document::addSetup(const std::optional<Uuid>& modelId) {
+namespace {
+
+/// The stock axes a setup added to `project` starts with: those of the setup its stock comes from,
+/// picks included (#567). For another part, their directions without the picks, which are on a part
+/// it does not have. Unset when its stock is its own, when it has axes already, and on a lathe.
+std::optional<StockAxes> stockAxesToStartWith(const Project& project, const Setup& setup) {
+    const Setup* from = setup.stock.kind == StockKind::FromSetup && setup.stock.sourceSetup
+                            ? project.findSetup(*setup.stock.sourceSetup)
+                            : nullptr;
+    const machine::Machine* machine = findMachineFor(project, setup);
+    if (!from || !from->stockAxes || setup.stockAxes || (machine && machine->isLathe())) {
+        return std::nullopt;
+    }
+    StockAxes axes = *from->stockAxes;
+    if (from->modelId != setup.modelId && axes.from &&
+        axes.from->mode != OrientationMode::Default) {
+        axes.from.reset();
+    }
+    return axes;
+}
+
+} // namespace
+
+Uuid Document::addSetup(const std::optional<Uuid>& modelId,
+                        const std::function<Setup(const Setup&)>& given) {
     Setup setup;
     setup.name = fmt::format("Setup {}", project_.setups.size() + 1);
     setup.modelId = modelId;
@@ -1382,6 +1406,14 @@ Uuid Document::addSetup(const std::optional<Uuid>& modelId) {
                                 StockPosition{StockSide::Min, 0.0},
                                 StockPosition{StockSide::Max, 0.0}};
     }
+    // The stock along the axes of the setup it comes from, else along the part's own axes, the WCS
+    // along the stock (DL-0103).
+    const Setup asGiven = given ? given(setup) : setup;
+    if (findMachineFor(project_, asGiven)) {
+        setup.machine = asGiven.machine; // from the start: on a lathe the axes would be dropped
+    }
+    setup.stockAxes = stockAxesToStartWith(project_, asGiven);
+    setOrientation(setup, WcsOrientation{});
     Project probe = project_;
     probe.setups.push_back(setup);
     const auto stock =
@@ -1391,10 +1423,9 @@ Uuid Document::addSetup(const std::optional<Uuid>& modelId) {
         const geom3d::Aabb3 b = stock->bounds();
         setup.wcs.origin = Vec3(b.min.x(), b.min.y(), b.max.z());
     }
-    // The stock along the part's own axes, the WCS along the stock (DL-0103), its origin kept at
-    // the machine's default: the stock box's top front left corner on a mill, on the spindle axis
-    // on a lathe (moved there when the setup is added, as every kept origin is).
-    setup.orientation = WcsOrientation{};
+    // The WCS origin is kept at the machine's default: the stock box's top front left corner on a
+    // mill, on the spindle axis on a lathe (moved there when the setup is added, as every kept
+    // origin is).
     setup.originFrom = defaultWcsOrigin(probe, setup);
     const Uuid id = setup.id;
     modify("Add " + setup.name, [&](Project& p) { p.setups.push_back(setup); });
