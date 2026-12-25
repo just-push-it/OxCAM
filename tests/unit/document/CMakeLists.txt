@@ -32,6 +32,7 @@ ocam_add_test(document
         InputKeysTest.cpp
         InsertTest.cpp
         InspectionTest.cpp
+        JawTravelTest.cpp
         LegacyFormatTest.cpp
         MachineImportTest.cpp
         MachineStepTest.cpp

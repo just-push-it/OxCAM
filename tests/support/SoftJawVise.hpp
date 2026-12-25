@@ -24,7 +24,7 @@ enum class JawsAre {
 /// Opens from 0 to 150 mm. A grip depth of 6 mm. With the jaws in the bodies each is bolted on
 /// from its face, the bolts at +/-`boltX`, `boltZ` up from the jaw's bottom. The moving jaw is
 /// `longer` at its +X end, so the middle of its face is half that further along than the fixed
-/// jaw's, and it closes on the line between the two middles, as the library has it.
+/// jaw's, and it closes on the line between the two middles, at a slant.
 document::WorkholdingPackage softJawVise(JawsAre jaws = JawsAre::OwnModels, double boltX = 55.0,
                                          double boltZ = 15.0, double longer = 0.0);
 

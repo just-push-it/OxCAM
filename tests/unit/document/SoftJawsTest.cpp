@@ -642,9 +642,14 @@ TEST_CASE("generated soft jaws stay where they are on their members as the vise 
           "[document][softjaws]") {
     // The faces' middles opposite each other, and 10 mm apart along the jaws.
     const double longer = GENERATE(0.0, 20.0);
-    CAPTURE(longer);
-    Held h(0.5, ::ocam::test::softJawVise(::ocam::test::JawsAre::OwnModels, 55.0, 15.0, longer),
-           ::ocam::test::softJawLever());
+    const bool straight = GENERATE(false, true); // as such a vise is read from its file
+    CAPTURE(longer, straight);
+    WorkholdingPackage vise =
+        ::ocam::test::softJawVise(::ocam::test::JawsAre::OwnModels, 55.0, 15.0, longer);
+    if (straight) {
+        straightenJawTravel(vise.workholding);
+    }
+    Held h(0.5, vise, ::ocam::test::softJawLever());
     const SoftJawsReport made = h.generate();
     const Setup& cuts = *h.doc.project().findSetup(made.setup);
     const auto cutting = setupWorkholdingPose(h.doc, cuts);
@@ -659,7 +664,7 @@ TEST_CASE("generated soft jaws stay where they are on their members as the vise 
     }
     const Vec3 closed = partNamed(*holding, "Fixed soft jaw").toWcs.inverse() *
                         partNamed(*holding, "Moving soft jaw").toWcs.translation();
-    CHECK((closed - Vec3(-1.0, longer / 120.0, 0.0)).norm() < 1e-9);
+    CHECK((closed - Vec3(-1.0, straight ? 0.0 : longer / 120.0, 0.0)).norm() < 1e-9);
 }
 
 TEST_CASE("the parts of a vise with generated soft jaws that stop at their limit are marked",

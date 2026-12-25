@@ -21,7 +21,7 @@ setup, stock and zero made by hand (#558).
   picked datum. The solid that has the face is the blank (`softJawSolid`): vise files usually have the jaw,
   the body and the bolts in one file. The rest of the file stays in the pose of both setups, drawn and
   checked (`PosedPart::withoutSolid`). A vise has soft jaws or parallels, not both: soft jaws give the part
-  its floor. The vise closes square to the first jaw's face, as the faces' middles need not be opposite.
+  its floor. The vise closes square to the first jaw's face, as every vise does (DL-0146).
 - **The setup** (project format 13) has `soft_jaws`: gap, clearance, corner relief and, once generated, the
   jaws' model. The finished jaws' model keeps what it was cut from: the part and where it was in the jaws,
   both blanks (file and solid), the three settings and the blanks' model. The setup that cuts them has
@@ -38,10 +38,9 @@ setup, stock and zero made by hand (#558).
   the simulation; a 2D contour on the floor's edges cuts the corner clean.
 - **Where things stand.** The part's setup has the finished jaws closed on the part: each has moved in from
   where it was cut by the clearance. The vise's body is in the same place in both setups, and the new
-  setup's zero is the part setup's. Its stock goes through the stored stock of DL-0143. A member of the vise
-  moves in the direction its vise file gives, which the library sets to the line between the middles of the
-  two faces. Where those are not opposite, the finished jaw goes along the jaws with its member, by that
-  line's share of the clearance.
+  setup's zero is the part setup's. Its stock goes through the stored stock of DL-0143. A member may have a
+  direction typed in the library that is not square to the jaws (DL-0146). The finished jaw then goes along
+  the jaws with it as the vise closes from the gap onto the part.
 - **Out of date.** The jaws never change on their own. What they were cut from is compared with what they
   would be cut from now; when it differs the vise keeps its place and the pose has a warning, which the
   setup page shows and every toolpath of the setup carries. Generating again replaces both models in one
@@ -88,8 +87,6 @@ setup, stock and zero made by hand (#558).
 - The gap is always in the middle of the part, and floors are always the part's own.
 - Stock left on the part, empty bolt holes right through the jaws and walls too thin to hold are not checked.
 - A jaw in one solid with a slide that ends short of the middle of the gap is taken as the jaw.
-- In a vise whose faces' middles are not opposite, the moving jaw's blank stands off along the jaws where it
-  is cut, as it does in any vise closed from where it was modelled: its direction is the vise file's.
 - One part in each pair of jaws. No operations are made.
 - The 2D pocket treats a floor's edge at the gap as a wall and leaves a wedge at each end of it, inside the
   part's outline. The manual says how to cut them with a 2D contour.

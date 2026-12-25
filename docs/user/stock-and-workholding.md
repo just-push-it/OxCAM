@@ -454,7 +454,8 @@ For a standard vise:
    anything that slides with it. They turn orange; click one again to take it out. Press
    **Next >**.
 3. **Click the fixed jaw's clamping face:** the stock's side rests against it.
-4. **Click the moving jaw's clamping face.**
+4. **Click the moving jaw's clamping face.** The jaw travels square to the fixed jaw's face, also when
+   the two faces are not opposite each other.
 5. **Click the top of the jaws:** a face at the height of the jaw tops. The stock's bottom sits
    the grip depth below it, and up is this face's normal.
 6. **Click what it stands on:** the face it sits on the table with. **Skip** uses the bottom

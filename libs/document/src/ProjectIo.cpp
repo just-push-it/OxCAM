@@ -2299,6 +2299,7 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         for (const Json& w : doc.value("workholdings", Json::array())) {
             p.workholdings.push_back(
                 workholdingFromJson(w, fmt::format("{} (workholding)", sourceName)));
+            straightenJawTravel(p.workholdings.back());
         }
         for (const Json& post : doc.value("posts", Json::array())) {
             p.posts.push_back(

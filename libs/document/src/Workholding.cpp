@@ -313,6 +313,31 @@ std::string movingMemberOf(const WorkholdingTemplate& w, std::string_view name, 
     return datumMember(w, name, depth);
 }
 
+/// The members that move a datum: all of those of the datums it is made from.
+void addMovingMembers(const WorkholdingTemplate& w, std::string_view name,
+                      std::set<std::string>& out, int depth = 0) {
+    const WorkholdingDatum* d = w.findDatum(name);
+    if (!d || depth > 64) {
+        return;
+    }
+    if (d->kind == DatumKind::Offset || d->kind == DatumKind::Midpoint) {
+        addMovingMembers(w, d->from, out, depth + 1);
+        if (d->kind == DatumKind::Midpoint) {
+            addMovingMembers(w, d->to, out, depth + 1);
+        }
+    } else if (const std::string member = datumMember(w, name); w.findMember(member)) {
+        out.insert(member);
+    }
+}
+
+/// The members that move the faces of a jaw or dovetail holding.
+std::set<std::string> faceMembers(const WorkholdingTemplate& w, const StockHolding& h) {
+    std::set<std::string> out;
+    addMovingMembers(w, h.faceA, out);
+    addMovingMembers(w, h.faceB, out);
+    return out;
+}
+
 DatumValue datumValue(const WorkholdingTemplate& w, std::string_view name,
                       const std::map<std::string, double>& travel, int depth) {
     if (depth > 64) {
@@ -483,8 +508,34 @@ const std::string& drivingFace(const StockHolding& h) {
     return h.kind == HoldingKind::Chuck ? h.faceA : h.faceB;
 }
 
-/// A jaw or dovetail holding's X axis: across the gap from face A to face B, square to up; a
-/// dovetail's and soft jaws' square to face A. A chuck's: from its axis towards face A.
+/// What a datum is, through the datums it is made from.
+DatumShape shapeOf(const WorkholdingTemplate& w, std::string_view name, int depth = 0) {
+    const WorkholdingDatum* d = w.findDatum(name);
+    if (!d || depth > 64) {
+        return DatumShape::Point;
+    }
+    const bool made = d->kind == DatumKind::Offset || d->kind == DatumKind::Midpoint;
+    return made ? shapeOf(w, d->from, depth + 1) : d->shape;
+}
+
+/// The way across a gap from face A, square to it and to up, on the side `line` (from A's middle
+/// to B's, square to up) points to. The line itself where the faces are opposite each other, or
+/// where A is no flat face to be square to.
+Vec3 squareAcross(const Vec3& normalA, DatumShape shapeA, const Vec3& line, const Vec3& up) {
+    const Vec3 along = line.normalized();
+    Vec3 n = normalA - normalA.dot(up) * up;
+    if (shapeA != DatumShape::Plane || n.norm() < kTol) {
+        return along;
+    }
+    n.normalize();
+    if (n.dot(line) < -kTol) {
+        n = -n;
+    }
+    return (n - along).norm() < kTol ? along : n;
+}
+
+/// A jaw or dovetail holding's X axis: across the gap from face A towards face B, square to face
+/// A and to up. A chuck's: from its axis towards face A.
 Vec3 holdingAxis(const WorkholdingTemplate& w, const StockHolding& h,
                  const std::map<std::string, double>& travel) {
     if (h.kind == HoldingKind::Chuck) {
@@ -495,10 +546,9 @@ Vec3 holdingAxis(const WorkholdingTemplate& w, const StockHolding& h,
     const DatumValue pb = datumAt(w, h.faceB, travel);
     Vec3 d = pb.point - pa.point;
     d -= d.dot(up) * up;
-    if (h.kind == HoldingKind::Dovetail || w.softJaws) {
+    if (h.kind == HoldingKind::Dovetail) {
         // Square to flank A's plane, not along the line between the flanks' middles: a flank
-        // shorter than the other along the dovetail has its middle elsewhere along it. So may a
-        // soft jaw's face with a step or a hole at one end, and its gap is small.
+        // shorter than the other along the dovetail has its middle elsewhere along it.
         Vec3 n = pa.direction - pa.direction.dot(up) * up;
         if (n.norm() > 1e-6) {
             n.normalize();
@@ -512,7 +562,9 @@ Vec3 holdingAxis(const WorkholdingTemplate& w, const StockHolding& h,
         throw userError(fmt::format("the faces '{}' and '{}' of '{}' have no gap across them",
                                     h.faceA, h.faceB, w.name));
     }
-    return d.normalized();
+    // Not along the line between the middles: jaw faces that are not opposite each other would
+    // turn the stock (#569).
+    return squareAcross(pa.direction, shapeOf(w, h.faceA), d, up);
 }
 
 /// Where a dovetail flank's plane crosses the seat plane, along the holding's X axis `aT`.
@@ -1281,6 +1333,7 @@ WorkholdingPackage readWorkholdingArchive(std::string_view bytes, std::string_vi
     WorkholdingPackage out;
     out.workholding = workholdingFromJson(
         parseJson(json, fmt::format("{}/workholding.json", sourceName)), sourceName);
+    straightenJawTravel(out.workholding);
     for (const WorkholdingPart& p : out.workholding.parts) {
         const auto it = files.find(p.sha256);
         if (it == files.end()) {
@@ -1682,8 +1735,7 @@ struct OpeningDrive {
     double hi = 0.0;
 };
 std::optional<OpeningDrive> openingDrive(const WorkholdingTemplate& w, const StockHolding& h,
-                                         const std::map<std::string, double>& own) {
-    const Vec3 aT = holdingAxis(w, h, memberTravels(w, own));
+                                         const std::map<std::string, double>& own, const Vec3& aT) {
     const OpeningFn opening = [&](const std::map<std::string, double>& t) {
         return openingWith(w, h, aT, t);
     };
@@ -1705,12 +1757,12 @@ std::optional<OpeningDrive> openingDrive(const WorkholdingTemplate& w, const Sto
     return out;
 }
 
-} // namespace
-
-std::optional<std::pair<double, double>> openingRange(const WorkholdingTemplate& w,
-                                                      const StockHolding& holding,
-                                                      const std::map<std::string, double>& own) {
-    const auto d = openingDrive(w, holding, own);
+/// The openings a holding's drive reaches, measured along `aT`.
+std::optional<std::pair<double, double>> openingRangeAlong(const WorkholdingTemplate& w,
+                                                           const StockHolding& holding,
+                                                           const std::map<std::string, double>& own,
+                                                           const Vec3& aT) {
+    const auto d = openingDrive(w, holding, own, aT);
     if (!d || d->hi < d->lo) {
         return std::nullopt;
     }
@@ -1719,9 +1771,138 @@ std::optional<std::pair<double, double>> openingRange(const WorkholdingTemplate&
     return std::pair{std::min(a, b), std::max(a, b)};
 }
 
+/// The line between the middles of a jaw or dovetail holding's faces as modelled, square to up,
+/// where it is not square to face A: the faces are not opposite each other.
+struct SlantedFaces {
+    Vec3 line = Vec3::UnitX();
+    Vec3 square = Vec3::UnitX();
+};
+std::optional<SlantedFaces> slantedFaces(const WorkholdingTemplate& w, const StockHolding& h) {
+    if (h.kind != HoldingKind::Jaws && h.kind != HoldingKind::Dovetail) {
+        return std::nullopt;
+    }
+    const Vec3 up = upOf(w);
+    const DatumValue a = datumAt(w, h.faceA, {});
+    Vec3 line = datumAt(w, h.faceB, {}).point - a.point;
+    line -= line.dot(up) * up;
+    if (line.norm() < kTol) {
+        return std::nullopt;
+    }
+    const Vec3 square = squareAcross(a.direction, shapeOf(w, h.faceA), line, up);
+    line.normalize();
+    if ((square - line).norm() < kTol) {
+        return std::nullopt;
+    }
+    return SlantedFaces{line, square};
+}
+
+} // namespace
+
+std::optional<std::pair<double, double>> openingRange(const WorkholdingTemplate& w,
+                                                      const StockHolding& holding,
+                                                      const std::map<std::string, double>& own) {
+    return openingRangeAlong(w, holding, own, holdingAxis(w, holding, memberTravels(w, own)));
+}
+
+bool jawsHeldOffSquare(const WorkholdingTemplate& w) {
+    return std::any_of(w.holdings.begin(), w.holdings.end(), [&](const StockHolding& h) {
+        if (h.kind != HoldingKind::Jaws) {
+            return false;
+        }
+        try {
+            if (slantedFaces(w, h)) {
+                return true;
+            }
+            // Opposite as modelled, but a jaw that travels at an angle leaves the other's middle.
+            const Vec3 up = upOf(w);
+            const Vec3 across = holdingAxis(w, h, memberTravels(w, {}));
+            const std::set<std::string> moving = faceMembers(w, h);
+            return std::any_of(moving.begin(), moving.end(), [&](const std::string& name) {
+                const WorkholdingMember* m = w.findMember(name);
+                const Vec3 along = m->direction - m->direction.dot(up) * up;
+                return along.cross(across).norm() > kTol;
+            });
+        } catch (const Error&) {
+            return false; // Its datums are broken: validate() names them.
+        }
+    });
+}
+
+void straightenJawTravel(WorkholdingTemplate& w) {
+    // The file keeps the directions to 10 digits at the least (the library's table).
+    constexpr double kSame = 1e-8;
+    // Finer than what tells a slanted line from a square one: once straight, always straight.
+    constexpr double kAgree = 0.5 * kTol;
+    // What each jaw pair asks of the members that move it, all from the values in the file: a
+    // member may move several pairs, and reading a file again must change nothing more.
+    std::map<std::string, std::vector<Vec3>> across; // the straight ways of its pairs
+    std::map<std::string, Vec3> straight;            // where a pair has it on the wizard's line
+    std::vector<std::pair<const StockHolding*, SlantedFaces>> slanted;
+    for (const StockHolding& h : w.holdings) {
+        if (h.kind != HoldingKind::Jaws && h.kind != HoldingKind::Dovetail) {
+            continue;
+        }
+        try {
+            const auto faces = slantedFaces(w, h);
+            const Vec3 square = faces ? faces->square : holdingAxis(w, h, {});
+            if (faces) {
+                slanted.emplace_back(&h, *faces);
+            }
+            for (const std::string& name : faceMembers(w, h)) {
+                across[name].push_back(square);
+                const Vec3 stored = w.findMember(name)->direction;
+                // The wizard's directions, both ways along the line. Any other was typed.
+                if (faces && (stored - faces->line).norm() < kSame) {
+                    straight.emplace(name, square);
+                } else if (faces && (stored + faces->line).norm() < kSame) {
+                    straight.emplace(name, Vec3(-square));
+                }
+            }
+        } catch (const Error&) {
+            // Its datums are broken: validate() names them.
+        }
+    }
+    // Pairs that do not agree on a member's straight way leave it as it is.
+    std::erase_if(straight, [&](const auto& member) {
+        const std::vector<Vec3>& ways = across.at(member.first);
+        return std::any_of(ways.begin(), ways.end(), [&](const Vec3& way) {
+            return std::min((way - member.second).norm(), (way + member.second).norm()) > kAgree;
+        });
+    });
+    if (straight.empty()) {
+        return;
+    }
+    WorkholdingTemplate fixed = w;
+    for (WorkholdingMember& m : fixed.members) {
+        if (const auto it = straight.find(m.name); it != straight.end()) {
+            m.direction = it->second;
+        }
+    }
+    // The openings the vise was set up with stay (the first pair's, where a member moves several);
+    // a jaw holding's were measured along the line.
+    std::set<std::string> ranged;
+    for (const auto& [h, faces] : slanted) {
+        try {
+            const std::set<std::string> moving = faceMembers(w, *h);
+            const Vec3 along = h->kind == HoldingKind::Jaws ? faces.line : faces.square;
+            const auto drive = openingDrive(w, *h, {}, along);
+            const auto range = openingRangeAlong(w, *h, {}, along);
+            if (drive && range &&
+                std::any_of(moving.begin(), moving.end(),
+                            [&](const std::string& name) { return straight.contains(name); }) &&
+                ranged.insert(drive->driver.member).second) {
+                setOpeningRange(fixed, *h, range->first, range->second);
+            }
+        } catch (const Error&) {
+            // Nothing opens it: no range to keep.
+        }
+    }
+    w.members = std::move(fixed.members);
+}
+
 void setOpeningRange(WorkholdingTemplate& w, const StockHolding& holding, double smallest,
                      double largest) {
-    const auto d = openingDrive(w, holding, {});
+    const auto d = openingDrive(w, holding, {}, holdingAxis(w, holding, memberTravels(w, {})));
     if (!d) {
         throw userError(fmt::format("no member of '{}' moves the faces of '{}': put the moving "
                                     "jaw's face on a moving part",
@@ -2022,7 +2203,7 @@ WorkholdingTemplate buildWorkholding(const WorkholdingAnswers& a,
         if (across.norm() < kTol) {
             throw userError("the two clamping faces have no gap between them across the jaws");
         }
-        across.normalize();
+        across = squareAcross(fa.direction, fa.shape, across, w.up);
         if (!a.moving.empty()) {
             w.members.push_back({kMoving, across, 0.0, 1.0, {}, 1.0});
         }
@@ -3139,8 +3320,7 @@ std::optional<WorkholdingPose> posedWithSoftJaws(const Document& doc, const Setu
         jaw->sha256 = jaws->sha256;
         jaw->jawSide = j == 0 ? -1 : 1;
         // In from where it was cut, with the face it was cut on, and along the jaws as its member
-        // goes: a member moves on the line between the middles of the two faces, which may be
-        // further along one jaw than along the other.
+        // goes: a direction typed in the library need not be square to them.
         Vec3 in = Vec3::Zero();
         for (const PosedPart& p : atGap.parts) {
             if (isBlank(p, j)) {
