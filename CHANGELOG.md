@@ -153,6 +153,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   window on **This project** with that tool and the operation's cutting preset selected. Your changes
   go into the project's copy of the tool, and the library it came from stays as it is
 
+### 3D view
+
+- **An eye on each model in the project tree hides it in the 3D view** (#570). Click it again to show
+  the model. A hidden model can't be picked in the view, so you can reach what is behind it.
+  Toolpaths, simulation and collision checks still use it. A model used as the setup's stock stays
+  drawn as the stock, which **View > Show Stock** hides. For a key that does the same to the
+  selected model, set **Show or Hide Model** in the preferences
+
 ### Workholding
 
 - **Parallels in a vise** (#557). In the Workholding Library, give a vise its **Bed**, a **Parallel
@@ -164,6 +172,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   parallels in it. Scripts set `parallel_height` and `parallel_thickness` with `setup.workholding`,
   and the setup sheet shows both next to the grip depth. Projects and workholdings saved by this
   version do not open in earlier ones
+- **The Workholding Library and its wizard show lengths in your default units** (#571), the ones in
+  Preferences: their fields, tables and texts were always in mm. A value can be typed with either unit,
+  now in the tables too. The sizes themselves and the library's files don't change
+- **Mounting face** is the new name of **Stands on** in the Workholding Library, and the wizard's step is
+  **Click the mounting face** (#571)
+- Labels, tooltips and messages say where things are and how far they stick out in plainer words
 - **A vise's moving jaw closes straight** (#569). It travels square to the fixed jaw's face, and the
   stock sits flat against both jaws. Where the two picked faces were not opposite each other, the jaw
   slid sideways as it closed and the stock was held at an angle to it. Saved projects

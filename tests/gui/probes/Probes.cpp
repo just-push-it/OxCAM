@@ -25,6 +25,7 @@
 #include "ToolProfileView.hpp"
 #include "TurretPreview.hpp"
 #include "Units.hpp"
+#include "WorkholdingLengths.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
 #include "WorkholdingWizard.hpp"
@@ -1118,7 +1119,7 @@ void WorkholdingLibraryDialogProbe::setTrialStock(const std::optional<Vec3>& siz
     if (size) {
         for (int k = 0; k < 3; ++k) {
             const QSignalBlocker block(d_.trialSize_[k]);
-            d_.trialSize_[k]->setValue((*size)[k]);
+            setMm(d_.trialSize_[k], (*size)[k]);
         }
     }
     d_.trial_->setChecked(size.has_value());
@@ -1172,6 +1173,18 @@ QString WorkholdingLibraryDialogProbe::pickUp(const std::string& partName, cad::
 
 QString WorkholdingLibraryDialogProbe::upWarningText() const {
     return d_.seatUp_ ? d_.upWarning_->text() : QString();
+}
+
+QTableWidget* WorkholdingLibraryDialogProbe::membersTable() const {
+    return d_.members_;
+}
+
+QTableWidget* WorkholdingLibraryDialogProbe::holdingsTable() const {
+    return d_.holdings_;
+}
+
+QString WorkholdingLibraryDialogProbe::openingText() const {
+    return d_.openingValue_->text();
 }
 
 void WorkholdingLibraryDialogProbe::setType(document::FixtureType type) {
@@ -1321,7 +1334,7 @@ void WorkholdingWizardProbe::setTrialStock(const std::optional<Vec3>& size) {
     if (size) {
         for (int k = 0; k < 3; ++k) {
             const QSignalBlocker block(d_.trialSize_[k]);
-            d_.trialSize_[k]->setValue((*size)[k]);
+            setMm(d_.trialSize_[k], (*size)[k]);
         }
     }
     d_.trial_->setChecked(size.has_value()); // rebuilds
@@ -1334,6 +1347,22 @@ QString WorkholdingWizardProbe::stepTitle() const {
 
 QString WorkholdingWizardProbe::problemText() const {
     return d_.problem_->text();
+}
+
+QDoubleSpinBox* WorkholdingWizardProbe::largestOpening() const {
+    return d_.maxOpening_;
+}
+
+QDoubleSpinBox* WorkholdingWizardProbe::gripDepth() const {
+    return d_.gripDepth_;
+}
+
+QDoubleSpinBox* WorkholdingWizardProbe::tenonDepth() const {
+    return d_.tenonDepth_;
+}
+
+QString WorkholdingWizardProbe::openingText() const {
+    return d_.openingValue_->text();
 }
 
 QImage WorkholdingWizardProbe::snapshot() {
@@ -2271,6 +2300,10 @@ QString PropertyPanelProbe::pendingPick() const {
     return d_.pending_ ? d_.pending_->id : QString();
 }
 
+void PropertyPanelProbe::startGeometryPick(const Uuid& operation) {
+    d_.startGeometryPick(operation);
+}
+
 std::optional<Uuid> PropertyPanelProbe::geometryPicking() const {
     return d_.geometryPick_;
 }
@@ -2495,7 +2528,20 @@ std::optional<QPoint> ProjectTreeProbe::itemPoint(int kind, const Uuid& id) {
     }
     t_.scrollToItem(item);
     const QRect line = t_.visualItemRect(item);
-    return QPoint(line.left() + 12, line.center().y());
+    // Past a model's eye, which a click would toggle.
+    const int name = item->data(0, Qt::UserRole).toInt() == static_cast<int>(Selection::Kind::Model)
+                         ? t_.eyeRect(item).width()
+                         : 0;
+    return QPoint(line.left() + name + 12, line.center().y());
+}
+
+std::optional<QPoint> ProjectTreeProbe::eyePoint(const Uuid& model) {
+    QTreeWidgetItem* item = t_.findItem({Selection::Kind::Model, model, {}});
+    if (!item) {
+        return std::nullopt;
+    }
+    t_.scrollToItem(item);
+    return t_.eyeRect(item).center();
 }
 
 void ProjectTreeProbe::click(const QPoint& point, Qt::KeyboardModifiers modifiers) {

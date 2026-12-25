@@ -1588,7 +1588,7 @@ DovetailPins dovetailPins(const WorkholdingTemplate& w, const StockHolding& hold
         if (!model || model->isNull()) {
             throw userError(fmt::format("a locating pin's part of '{}' is not loaded", w.name));
         }
-        const char* what = "a locating pin is picked by its round side: a cylinder standing up "
+        const char* what = "a locating pin is picked by its round side: a cylinder sticking up "
                            "from the fixture's floor";
         if (pick.type != cad::SubShapeType::Face) {
             throw userError(what);
@@ -1647,7 +1647,7 @@ void setDovetailSlots(StockHolding& holding, const DovetailPins& pins, double wi
     }
     // A slot is as deep as the tenon, so a pin stays below the seat (the stock's shoulder).
     if (pins.top < -kTol) {
-        throw userError(fmt::format("a locating pin stands {:.3f} mm above the seat: a slot is "
+        throw userError(fmt::format("a locating pin sticks up {:.3f} mm above the seat: a slot is "
                                     "as deep as the tenon, so the stock would not sit over it",
                                     -pins.top));
     }

@@ -2461,8 +2461,8 @@ void ToolLibraryDialog::buildStickHolderBox(QFormLayout* form) {
         return spin;
     };
     stickWidth_ = makeLength(tr("The shank's width, or the bar's diameter"));
-    stickF_ = makeLength(tr("Dimension f: how far the tool's tip stands from the back of the "
-                            "shank, measured across the shank; on a bar, from the bar's axis"));
+    stickF_ = makeLength(tr("Dimension f: the distance from the back of the shank to the tool tip, "
+                            "measured across the shank; on a bar, from the bar's axis"));
     stickLength_ = makeLength(tr("From the tip along the holder"));
     connect(stickType_, &QComboBox::currentIndexChanged, this,
             &ToolLibraryDialog::commitStickHolder);
@@ -2558,10 +2558,10 @@ void ToolLibraryDialog::buildIsoHolderBox() {
     isoSize_->setToolTip(tr("The insert's size symbol: the length of its side in whole "
                             "millimetres. It gives the inscribed circle."));
     isoF_ = makeSpin(false);
-    isoF_->setToolTip(tr("Dimension f: how far the tool's tip stands from the back of the shank, "
-                         "measured across the shank; on a boring bar, from the bar's axis. The "
-                         "designation does not give it: this is the usual value for the size, "
-                         "to check against the holder's data sheet."));
+    isoF_->setToolTip(
+        tr("Dimension f: the distance from the back of the shank to the tool tip, measured across "
+           "the shank; on a boring bar, from the bar's axis. The designation does not give it: "
+           "this is the usual value for the size, to check against the holder's data sheet."));
     isoForm_->addRow(tr("Designation"), isoDesignation_);
     isoForm_->addRow(tr("Holder"), isoType_);
     isoForm_->addRow(tr("Bar material"), isoBarType_);

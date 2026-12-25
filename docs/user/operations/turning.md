@@ -21,7 +21,7 @@ which a lathe runs on the spindle axis (see [Holes on a lathe](#holes-on-a-lathe
 
 The turning operations take no geometry: they work from the part's turned profile and the stock
 the earlier operations left. A part that is not round, with flats, lugs or a hex, is turned to the
-outline it sweeps as it turns, so nothing that stands out is turned away. A typical job on a Ø50 mm 6061 bar, on an XZ+C lathe:
+outline it sweeps as it turns, so nothing that sticks out is turned away. A typical job on a Ø50 mm 6061 bar, on an XZ+C lathe:
 
 1. **Face** with a CNMG 80° insert, 0.8 mm nose.
 2. **Rough** with the same insert, **Stock to leave** 0.3 mm.
@@ -195,8 +195,8 @@ not face: material in front of the part's front face is left to a **Face** opera
 | **Profile pass** | On | A last pass along the allowance that takes off the steps the level passes left. |
 
 A **Z front** and **Z back** with none of the part between them are refused. So is a **Z front**
-with stock standing next to it where the tool comes from: machine that stock first, or start
-further along.
+with stock left next to it where the tool comes in: machine that stock first, or start further
+along.
 
 Roughing leaves the stock its tool cannot reach from the front, such as stock behind a collar
 that the insert's trailing edge would meet, or a corner its leading edge stops short of.
@@ -227,7 +227,7 @@ refuses otherwise and says which.
 Over the whole profile the pass stops where the stock it starts from ends, such as at a hole drilled
 before it. With **Z back** set it runs to there.
 
-At the end of the pass, an outside tool that finishes against stock still standing behind the
+At the end of the pass, an outside tool that finishes against stock still left behind the
 part, such as the bar left for parting off, feeds up that stock's face until it is clear of it,
 then rapids away. A finished bore is left along Z, inside the narrowest diameter on
 the way out.

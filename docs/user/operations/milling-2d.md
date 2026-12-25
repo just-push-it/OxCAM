@@ -17,7 +17,7 @@ down its **Axial depth (ap)**, both changeable on the Cutting tab. An operation 
 On a lathe with a live tool, these operations also show **Live tool axes**. **C and X: polar
 interpolation**, the default, works on the part's face on any machine with a C axis. **Y axis:
 C held still** moves X, Y and Z on the face or across the part, and shows **C held at**
-(default 0°): where C stands while the tool works on the face. See [Turning](turning.md).
+(default 0°): the C position while the tool works on the face. See [Turning](turning.md).
 
 Every operation on this page has the **Collisions** settings on its Heights tab
 ([Heights](../operations.md#heights)).
@@ -273,7 +273,7 @@ defaults to the top of the stock, Bottom to the floor.
 | **Axial stock to leave** | 0 | Left on the floor. |
 
 Every plunge goes to the full depth at the **Plunge feed rate**, and the tool hops just above
-the stock top between plunges. A warning says when the spacing and ae leave material standing
+the stock top between plunges. A warning says when the spacing and ae leave material
 between the plunges. Follow it with a 2D contour or a 2D pocket to clean up the scallops on the
 walls.
 

@@ -12,7 +12,7 @@ says where they are kept.
 
 | Preference | Choices | Default | What it changes |
 | --- | --- | --- | --- |
-| **Default units** | **Millimetres**, **Inches** | **Millimetres** | The display unit of new projects and the unit of new tools. A project keeps its own **Display unit** on its page in the **Properties** panel, so this does not change projects you already have. The **Operation Defaults** and **Inspection Tolerances** tabs show lengths in this unit. |
+| **Default units** | **Millimetres**, **Inches** | **Millimetres** | The display unit of new projects and the unit of new tools. A project keeps its own **Display unit** on its page in the **Properties** panel, so this does not change projects you already have. The **Operation Defaults** and **Inspection Tolerances** tabs and the **Workholding Library** with its wizard show lengths in this unit. |
 | **Default tool library** | **(none)**, then each of your tool libraries | The library marked as default in the tool library window | The library listed first when you choose an operation's tool. Choosing **(none)** leaves the default as it is. **Libraries > Tool Libraries** manages the libraries: see [Tool library](tool-library.md). |
 | **Language** | **System default**, then each language OxCAM has a translation for | **System default** | The language of the menus, dialogs and tooltips. **System default** follows the system's language. Takes effect the next time OxCAM starts. |
 | **Theme** | **System (light or dark mode)**, **Light**, **Dark** | **System (light or dark mode)** | The colours of OxCAM's windows: as the system's light or dark mode, or always light or always dark. The 3D view keeps the colours of the **Colours** tab. Applies when you click **OK**. |

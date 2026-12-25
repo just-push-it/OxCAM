@@ -564,8 +564,8 @@ std::vector<StrategyInfo> buildStrategies() {
           on(ParamPlace::Cutting,
              when(choice("shift_direction", "Shift direction",
                          {{"x+", "+X"}, {"x-", "-X"}, {"y+", "+Y"}, {"y-", "-Y"}}, "x-",
-                         "The direction of the shift, away from the bar's cutting edge as it "
-                         "stands at the spindle orientation angle"),
+                         "The direction of the shift, away from the bar's cutting edge at the "
+                         "spindle orientation angle"),
                   "cycle", {"fine_bore"})),
           on(ParamPlace::Cutting,
              when({"orient_angle",
@@ -1477,7 +1477,7 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
             "machine with a C axis. The Y axis holds C still and moves X, Y "
             "and Z, on the face or across the part.");
         ParamDef heldC = when(angle("live_c", "C held at", 0.0, -360.0, 360.0,
-                                    "On a lathe's face: where C stands while X, Y and Z move. "
+                                    "On a lathe's face: the C position while X, Y and Z move. "
                                     "Across the part the tool's direction sets it."),
                               "live_axes", {"y"});
         // A bore's are shown with a live tool only (the panel asks its tool).

@@ -317,8 +317,8 @@ Json renderArgsSchema() {
           {"view",
            {{"type", "string"},
             {"enum", views},
-            {"description", "Where the camera looks from, as the setup's machine stands "
-                            "(default iso)"}}},
+            {"description",
+             "Where the camera looks from, relative to the setup's machine (default iso)"}}},
           {"width", {{"type", "integer"}, {"minimum", kMinSize}, {"maximum", kMaxSize}}},
           {"height", {{"type", "integer"}, {"minimum", kMinSize}, {"maximum", kMaxSize}}},
           {"style",

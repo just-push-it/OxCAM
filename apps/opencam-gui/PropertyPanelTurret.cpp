@@ -439,9 +439,9 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
                 // The tool's stickout: from the block's tool mount (on a holder, its mouth: the
                 // front face the tool comes out of) to the tip, along the tool.
                 const QString stickoutTip =
-                    tr("How far the tool's tip stands out beyond the block's tool mount, along "
-                       "the tool: for a turning holder, from the face its shank comes out of to "
-                       "the tip. The block holds the tool %1 the spindle.")
+                    tr("How far the tool tip sticks out past the block's tool mount, along the "
+                       "tool: for a turning holder, from the face its shank comes out of to the "
+                       "tip. The block holds the tool %1 the spindle.")
                         .arg(s.across ? tr("across") : tr("along"));
                 auto* stickoutLabel = new QLabel(tr("Stickout"));
                 stickoutLabel->setToolTip(stickoutTip);

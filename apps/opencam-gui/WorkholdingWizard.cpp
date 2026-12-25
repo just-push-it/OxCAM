@@ -5,6 +5,7 @@
 
 #include "OcctView.hpp"
 #include "Units.hpp"
+#include "WorkholdingLengths.hpp"
 
 #include <ocam/cad/Datum.hpp>
 #include <ocam/foundation/Cancel.hpp>
@@ -49,22 +50,21 @@ QString qs(const std::string& s) {
     return QString::fromStdString(s);
 }
 
-/// A length in mm: a value may be typed in any unit of length.
+/// A length in the default unit: a value may be typed in any unit of length.
 QDoubleSpinBox* length(double min, double max, double value) {
-    auto* s = new UnitSpinBox(Quantity::Length, lengthUnitText(LengthUnit::Millimeter));
-    s->setRange(min, max);
-    s->setDecimals(2);
-    s->setValue(value);
-    s->setKeyboardTracking(false);
+    auto* s = new LengthField(preferredUnit(), min, max, 2, 6);
+    s->setMm(value);
     return s;
 }
 
-QString vecText(const Vec3& v) {
-    auto n = [](double x) {
-        const double r = std::round(x * 100.0) / 100.0;
+/// A point [mm] in `unit`.
+QString pointText(const Vec3& mm, LengthUnit unit) {
+    const double scale = unit == LengthUnit::Inch ? 10000.0 : 100.0;
+    auto n = [&](double x) {
+        const double r = std::round(x / mmPer(unit) * scale) / scale;
         return QString::number(r == 0.0 ? 0.0 : r, 'g', 8);
     };
-    return QStringLiteral("(%1, %2, %3)").arg(n(v.x()), n(v.y()), n(v.z()));
+    return QStringLiteral("(%1, %2, %3)").arg(n(mm.x()), n(mm.y()), n(mm.z()));
 }
 
 } // namespace
@@ -326,10 +326,10 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
         }
         try {
             travel_ = document::travelsForOpening(*built_, built_->holdings.front(), v / 10.0);
-            openingValue_->setText(tr("%1 mm").arg(v / 10.0, 0, 'f', 1));
+            openingValue_->setText(openingText(v / 10.0, unit_));
             updateView();
         } catch (const Error& e) {
-            problem_->setText(QString::fromUtf8(e.what()));
+            problem_->setText(inUnit(QString::fromUtf8(e.what()), unit_));
         }
     });
 
@@ -399,7 +399,7 @@ void WorkholdingWizard::mergeParts(const std::vector<Uuid>& ids) {
                                                                   merged.name, cancel, progress));
         forgetParts(ids, merged.id);
     } catch (const Error& e) {
-        problem_->setText(QString::fromUtf8(e.what()));
+        problem_->setText(inUnit(QString::fromUtf8(e.what()), unit_));
     }
 }
 
@@ -482,7 +482,7 @@ void WorkholdingWizard::buildSteps() {
                       tr("The kind decides how the jaws move. The next questions ask you to click "
                          "the parts and faces in the view."),
                       false});
-    QString mount = tr("Click what it stands on");
+    QString mount = tr("Click the mounting face");
     QString mountHelp = tr("The face it sits on the machine table with: a setup can snap this "
                            "onto the machine. Skip to use the bottom centre of all the parts.");
     switch (answers_.type) {
@@ -534,11 +534,10 @@ void WorkholdingWizard::buildSteps() {
                           tr("The face the stock's shoulder sits on, at the top of the flanks."),
                           false});
         steps_.push_back({Ask::Face, Slot::Pins, tr("Click each locating pin"),
-                          tr("The round side of every pin that stands between the flanks and "
-                             "locates the stock along the dovetail. The tenon gets a slot for "
-                             "each, open through the side of the stock the pin is nearer. Click "
-                             "a pin again to take it out, then press Next. Skip when the fixture "
-                             "has no pin."),
+                          tr("The round side of every pin between the flanks that locates the "
+                             "stock along the dovetail. The tenon gets a slot for each, open "
+                             "through the side of the stock the pin is nearer. Click a pin again "
+                             "to take it out, then press Next. Skip when the fixture has no pin."),
                           true});
         steps_.push_back({Ask::Face, Slot::Centre, tr("Click the fixture's centre"),
                           tr("A bore, a pin or the mount circle the fixture is centred on. Skip "
@@ -559,11 +558,11 @@ void WorkholdingWizard::buildSteps() {
                              "take one out), then press Next. Parts at the same angle about the "
                              "axis move as one jaw; all the jaws move together."),
                           false});
-        steps_.push_back({Ask::Face, Slot::Axis, tr("Click a round face on the chuck's axis"),
-                          tr("The chuck body's outside or its bore: the stock is held on its "
-                             "axis (a lathe's spindle axis; on a mill, the axis the bar stands up "
-                             "along, or lies along on a 4th axis)."),
-                          false});
+        steps_.push_back(
+            {Ask::Face, Slot::Axis, tr("Click a round face on the chuck's axis"),
+             tr("The chuck body's outside or its bore: the stock is held on its axis (a lathe's "
+                "spindle axis; on a mill, the bar's axis, upright or along a 4th axis)."),
+             false});
         steps_.push_back({Ask::Face, Slot::FaceA, tr("Click a jaw's gripping face"),
                           tr("The face of one jaw that touches the stock: its distance from the "
                              "axis is the radius gripped."),
@@ -647,7 +646,8 @@ QString WorkholdingWizard::answerText(const Step& step) const {
                                : g.shape == cad::DatumGeometry::Shape::Axis ? "a round face"
                                : g.shape == cad::DatumGeometry::Shape::Line ? "a straight edge"
                                                                             : "a point";
-            return tr("Picked %1 of '%2' at %3").arg(tr(what), qs(part->name), vecText(g.point));
+            return tr("Picked %1 of '%2' at %3")
+                .arg(tr(what), qs(part->name), pointText(g.point, unit_));
         } catch (const Error&) {
             return {};
         }
@@ -992,8 +992,8 @@ void WorkholdingWizard::answerShape(const WorkholdingPart& part, cad::SubShapeTy
                         cad::subShapeGeometry(*seatModel, answers_.top->type, answers_.top->index);
                     if (seat.kind == cad::SubShapeGeometry::Kind::Plane &&
                         std::abs(clicked->direction.dot(seat.direction)) < 1.0 - 1e-6) {
-                        problem_->setText(tr("A locating pin stands up from the fixture: click "
-                                             "the round side of an upright pin."));
+                        problem_->setText(tr("A locating pin sticks up from the fixture: click the "
+                                             "round side of an upright pin."));
                         return;
                     }
                 }
@@ -1107,13 +1107,13 @@ void WorkholdingWizard::setFinishDefaults() {
             }
         }
         // A collet chuck: up to its bore as modelled (the user sets its collets' range).
-        minOpening_->setValue(0.0);
-        maxOpening_->setValue(answers_.type == FixtureType::Collet
-                                  ? std::ceil(gap)
-                                  : std::max(100.0, std::ceil(2.0 * gap / 10.0) * 10.0));
-        gripDepth_->setValue(answers_.type == FixtureType::Collet ? 20.0 : 15.0);
-        trialSize_[0]->setValue(std::round(gap * 10.0) / 10.0);
-        trialSize_[2]->setValue(80.0);
+        setMm(minOpening_, 0.0);
+        setMm(maxOpening_, answers_.type == FixtureType::Collet
+                               ? std::ceil(gap)
+                               : std::max(100.0, std::ceil(2.0 * gap / 10.0) * 10.0));
+        setMm(gripDepth_, answers_.type == FixtureType::Collet ? 20.0 : 15.0);
+        setMm(trialSize_[0], std::round(gap * 10.0) / 10.0);
+        setMm(trialSize_[2], 80.0);
         return;
     }
     if (a && b) {
@@ -1124,21 +1124,21 @@ void WorkholdingWizard::setFinishDefaults() {
         gap = std::max(1.0, d.norm());
     }
     const bool dovetail = answers_.type == FixtureType::Dovetail;
-    minOpening_->setValue(dovetail ? std::max(0.0, std::floor(gap - 10.0)) : 0.0);
-    maxOpening_->setValue(dovetail ? std::ceil(gap + 20.0)
-                                   : std::max(100.0, std::ceil(2.0 * gap / 10.0) * 10.0));
-    trialSize_[0]->setValue(std::round(gap));
+    setMm(minOpening_, dovetail ? std::max(0.0, std::floor(gap - 10.0)) : 0.0);
+    setMm(maxOpening_,
+          dovetail ? std::ceil(gap + 20.0) : std::max(100.0, std::ceil(2.0 * gap / 10.0) * 10.0));
+    setMm(trialSize_[0], std::round(gap));
 }
 
 void WorkholdingWizard::rebuild() {
     answers_.name = name_->text().trimmed().toStdString();
     answers_.description = description_->text().trimmed().toStdString();
-    answers_.minOpening = minOpening_->value();
-    answers_.maxOpening = maxOpening_->value();
-    answers_.gripDepth = gripDepth_->value();
-    answers_.tenonDepth = tenonDepth_->value();
-    answers_.floorClearance = floorClearance_->value();
-    answers_.slotWidth = slotWidth_->value();
+    answers_.minOpening = mmOf(minOpening_);
+    answers_.maxOpening = mmOf(maxOpening_);
+    answers_.gripDepth = mmOf(gripDepth_);
+    answers_.tenonDepth = mmOf(tenonDepth_);
+    answers_.floorClearance = mmOf(floorClearance_);
+    answers_.slotWidth = mmOf(slotWidth_);
     answers_.fixedFlank = static_cast<document::FixedFlank>(fixedFlank_->currentData().toInt());
     asRead_->clear();
     const QStringList anchor = anchor_->currentData().toString().split(QLatin1Char(','));
@@ -1210,31 +1210,32 @@ void WorkholdingWizard::rebuild() {
         if (h.kind == document::HoldingKind::Dovetail) {
             // Refuses a depth that reaches into the floor clearance.
             const document::DovetailTenon t = document::dovetailTenon(w, h);
-            const auto mm = [](double v) {
-                return QString::number(v, 'f', 3);
+            const auto length = [this](double v) {
+                return formatLength(v, unit_);
             };
             const auto degrees = [](double a) {
                 return QString::number(a * 180.0 / std::numbers::pi, 'f', 2);
             };
-            QString text = tr("A tenon %1 mm wide and %2 mm deep, its flanks at %3° and %4°")
-                               .arg(mm(t.width), mm(t.depth), degrees(t.angleA), degrees(t.angleB));
+            QString text =
+                tr("A tenon %1 wide and %2 deep, its flanks at %3° and %4°")
+                    .arg(length(t.width), length(t.depth), degrees(t.angleA), degrees(t.angleB));
             if (h.floorDepth > 0.0) {
-                text += tr(" (the floor is %1 mm below the seat)").arg(mm(h.floorDepth));
+                text += tr(" (the floor is %1 below the seat)").arg(length(h.floorDepth));
             }
             if (!t.slotOffsets.empty()) {
                 QStringList at;
                 for (std::size_t i = 0; i < t.slotOffsets.size(); ++i) {
-                    at << tr("%1 mm along, open to %2")
-                              .arg(mm(t.slotOffsets[i]), t.slotAcrossAt(i) >= 0.0
-                                                             ? tr("flank B's side")
-                                                             : tr("flank A's side"));
+                    at << tr("%1 along, open to %2")
+                              .arg(length(t.slotOffsets[i]), t.slotAcrossAt(i) >= 0.0
+                                                                 ? tr("flank B's side")
+                                                                 : tr("flank A's side"));
                 }
-                text += tr(". Slots for the pins, %1 mm wide and as deep as the tenon: %2")
-                            .arg(mm(t.slotWidth), at.join(QStringLiteral("; ")));
+                text += tr(". Slots for the pins, %1 wide and as deep as the tenon: %2")
+                            .arg(length(t.slotWidth), at.join(QStringLiteral("; ")));
             }
             if (const auto off = document::dovetailOffCentre(w, h);
                 off && *off > document::kOffCentreTolerance) {
-                text += tr(". The stock's middle is %1 mm off the centre").arg(mm(*off));
+                text += tr(". The stock's middle is %1 off the centre").arg(length(*off));
             }
             asRead_->setText(text);
         }
@@ -1242,7 +1243,7 @@ void WorkholdingWizard::rebuild() {
     } catch (const Error& e) {
         built_.reset();
         travel_.clear();
-        problem_->setText(QString::fromUtf8(e.what()));
+        problem_->setText(inUnit(QString::fromUtf8(e.what()), unit_));
         finish_->setEnabled(false);
         updateView();
         return;
@@ -1270,12 +1271,12 @@ void WorkholdingWizard::rebuild() {
                 const QSignalBlocker block(opening_);
                 opening_->setValue(static_cast<int>(std::round(pose.opening * 10.0)));
             }
-            openingValue_->setText(tr("%1 mm").arg(pose.opening, 0, 'f', 1));
+            openingValue_->setText(openingText(pose.opening, unit_));
             for (const auto& w : pose.warnings) {
-                problem_->setText(qs(w));
+                problem_->setText(inUnit(qs(w), unit_));
             }
         } catch (const Error& e) {
-            problem_->setText(QString::fromUtf8(e.what()));
+            problem_->setText(inUnit(QString::fromUtf8(e.what()), unit_));
         }
     } else if (range) {
         try {
@@ -1284,9 +1285,9 @@ void WorkholdingWizard::rebuild() {
             travel_ = document::travelsForOpening(*built_, h, v);
             const QSignalBlocker block(opening_);
             opening_->setValue(static_cast<int>(std::round(v * 10.0)));
-            openingValue_->setText(tr("%1 mm").arg(v, 0, 'f', 1));
+            openingValue_->setText(openingText(v, unit_));
         } catch (const Error& e) {
-            problem_->setText(QString::fromUtf8(e.what()));
+            problem_->setText(inUnit(QString::fromUtf8(e.what()), unit_));
         }
     } else {
         openingValue_->clear();
@@ -1443,11 +1444,10 @@ std::vector<std::pair<Vec3, Vec3>> trialStockOutline(const geom3d::Aabb3& stock,
 
 geom3d::Aabb3 WorkholdingWizard::trialStock() const {
     if (chuck()) {
-        const double r = trialSize_[0]->value() / 2.0;
-        return {Vec3(-r, -r, -trialSize_[2]->value()), Vec3(r, r, 0)};
+        const double r = mmOf(trialSize_[0]) / 2.0;
+        return {Vec3(-r, -r, -mmOf(trialSize_[2])), Vec3(r, r, 0)};
     }
-    return {Vec3(0, 0, -trialSize_[2]->value()),
-            Vec3(trialSize_[0]->value(), trialSize_[1]->value(), 0)};
+    return {Vec3(0, 0, -mmOf(trialSize_[2])), Vec3(mmOf(trialSize_[0]), mmOf(trialSize_[1]), 0)};
 }
 
 bool WorkholdingWizard::finish() {

@@ -729,7 +729,7 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
         if (std::none_of(holdings.begin(), holdings.end(), [](const StockHolding& h) {
                 return h.kind == HoldingKind::Jaws && !h.bed.empty();
             })) {
-            issues.emplace_back("parallels need the bed they stand on: choose it");
+            issues.emplace_back("parallels need the bed they sit on: choose it");
         }
         if (parallels.thicknesses.empty()) {
             issues.emplace_back("parallels need at least one thickness");

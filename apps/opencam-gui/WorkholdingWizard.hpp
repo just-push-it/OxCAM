@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "Units.hpp"
+
 #include <ocam/cad/Datum.hpp>
 #include <ocam/cad/Model.hpp>
 #include <ocam/document/Workholding.hpp>
@@ -127,6 +129,7 @@ private:
     QListWidget* parts_ = nullptr;
     QPushButton* removePart_ = nullptr;
     QPushButton* mergeParts_ = nullptr;
+    const LengthUnit unit_ = preferredUnit(); ///< What its lengths are shown in.
     QLabel* title_ = nullptr;
     QLabel* help_ = nullptr;
     QLabel* answer_ = nullptr;

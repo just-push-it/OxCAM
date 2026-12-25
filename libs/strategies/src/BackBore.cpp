@@ -529,8 +529,8 @@ StrategyInfo backBoreParameters() {
     direction.kind = ParamKind::Choice;
     direction.choices = {{"x+", "+X"}, {"x-", "-X"}, {"y+", "+Y"}, {"y-", "-Y"}};
     direction.defaultChoice = "x-";
-    direction.help = "The direction of the shift, away from the bar's cutting edge as it stands "
-                     "at the spindle orientation angle";
+    direction.help = "The direction of the shift, away from the bar's cutting edge at the spindle "
+                     "orientation angle";
     s.params.push_back(when(direction, "method", {"oriented"}));
 
     ParamDef orient;

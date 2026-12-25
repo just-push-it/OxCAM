@@ -302,8 +302,8 @@ Each station has a row:
   setup's operations uses, marked *(not used here)*; a tool an operation uses can only go to
   another station.
 
-A tool on a station has a second line. In a block it is **Stickout**, how far the tool's tip
-stands beyond the block's tool mount, with the resulting **Tip** position shown beside it. With
+A tool on a station has a second line. In a block it is **Stickout**, how far the tool tip
+sticks out past the block's tool mount, with the resulting **Tip** position shown beside it. With
 no block it is **Across** or **Along** (a shank across the spindle, or a bar or drill along it)
 and the tip's two distances from the turret's centre: towards the spindle, and along Z (negative
 is towards the chuck). **Reset** puts a tool back where the machine's turret or its block has

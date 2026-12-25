@@ -70,7 +70,7 @@ one from before.
 - A profile pass, and finishing, keep the stretches of the pass between the limits. Each
   stretch is entered across the radius from above the stock there, and left as a whole pass is.
 - Grooving keeps the insert between the Z limits and its floor above the inner limit.
-- A limit that would send the tool under stock standing outside it refuses. The alternative,
+- A limit that would send the tool under stock left outside it refuses. The alternative,
   cutting that stock anyway, would ignore the limit.
 - A Z back behind the part's end is cut to, up to the chuck. Past back end applies while Z back is
   not set.
@@ -102,7 +102,7 @@ None.
 - `[sim][lathe][turning][heights]`: grooves from the whole and the remaining stock, outside and in
   a bore; roughing and finishing between diameters, outside and inside, cut to the limit and not
   past it; facing between two Z. Each toolpath is cut into the stock that is there and no rapid goes
-  through it. A clearance off the part with the bar still standing is used as set, and warned of.
+  through it. A clearance off the part with the bar still there is used as set, and warned of.
 - The same tag: roughing across Z on a faced, stepped part, with no rapid through the shoulder.
 - The same tag: every Clearance and Feed reference of every turning operation at several offsets, and
   every limit at places in the metal. No two cut alike unless a warning says that feeding starts at the
@@ -118,5 +118,5 @@ None.
 
 - Facing has no Feed row and no diameter limits: it reads along Z only, and feeds from its
   clearance radius.
-- Stock standing outside a limit over 1 mm or less of a cut's length is taken for the skin on the
+- Stock left outside a limit over 1 mm or less of a cut's length is taken for the skin on the
   shoulder the cut ends at, and does not refuse.
