@@ -80,4 +80,44 @@ Model slotSolid(const Vec3& centre, const Vec3& toward, double width, double len
                               .Shape());
 }
 
+Model regionSolid(const geom2d::Region& region, double from, double to) {
+    const auto point = [from](const Vec2& p) {
+        return gp_Pnt(p.x(), p.y(), from);
+    };
+    const auto wire = [&](const geom2d::Polyline& loop) {
+        BRepBuilderAPI_MakeWire w;
+        const auto& v = loop.vertices();
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            const Vec2& a = v[i].p;
+            const Vec2& b = v[(i + 1) % v.size()].p;
+            if ((a - b).norm() < 1e-7) {
+                continue;
+            }
+            if (const auto arc = geom2d::arcFromBulge(a, b, v[i].bulge)) {
+                w.Add(BRepBuilderAPI_MakeEdge(
+                          GC_MakeArcOfCircle(point(a), point(arc->pointAt(0.5)), point(b)).Value())
+                          .Edge());
+            } else {
+                w.Add(BRepBuilderAPI_MakeEdge(point(a), point(b)).Edge());
+            }
+        }
+        if (!w.IsDone()) {
+            throw Error(ErrorCode::Internal, "an outline does not close");
+        }
+        return w.Wire();
+    };
+    BRepBuilderAPI_MakeFace face(wire(region.outer));
+    for (const geom2d::Polyline& hole : region.holes) {
+        geom2d::Polyline inside = hole;
+        if (inside.isCounterClockwise()) {
+            inside.reverse();
+        }
+        face.Add(wire(inside));
+    }
+    if (!face.IsDone()) {
+        throw Error(ErrorCode::Internal, "an outline makes no flat face");
+    }
+    return modelFromShape(BRepPrimAPI_MakePrism(face.Face(), gp_Vec(0.0, 0.0, to - from)).Shape());
+}
+
 } // namespace ocam::cad

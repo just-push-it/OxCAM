@@ -29,6 +29,7 @@
 #include <ocam/document/ModelPlacement.hpp>
 #include <ocam/document/Patterns.hpp>
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/document/SoftJaws.hpp>
 #include <ocam/document/Wcs.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -776,7 +777,14 @@ void PropertyPanel::buildModel(const document::ModelEntry& model) {
         });
     });
     form->addRow(tr("Name"), name);
-    if (!model.blank) {
+    // Soft jaws, or the blanks they are cut from (DL-0145).
+    const bool softJaws = model.softJaws.has_value();
+    const auto& models = doc_->project().models;
+    const bool softBlanks =
+        std::any_of(models.begin(), models.end(), [&](const document::ModelEntry& m) {
+            return m.softJaws && m.softJaws->blanksModel == id;
+        });
+    if (!model.blank && !softJaws && !softBlanks) {
         auto* source = new QLabel(qs(model.sourcePath));
         source->setWordWrap(true);
         source->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -784,7 +792,12 @@ void PropertyPanel::buildModel(const document::ModelEntry& model) {
     }
 
     // What the model is, read only: in a box, apart from the rows that are typed in.
-    auto* facts = new ResultBox(model.blank ? tr("Generated dovetail blank") : tr("Geometry"));
+    const bool outOfDate = (softJaws || softBlanks) && document::softJawsModelOutOfDate(*doc_, id);
+    auto* facts = new ResultBox(model.blank  ? tr("Generated dovetail blank")
+                                : outOfDate  ? tr("Generated soft jaws (out of date)")
+                                : softJaws   ? tr("Generated soft jaws")
+                                : softBlanks ? tr("Soft jaw blanks")
+                                             : tr("Geometry"));
     facts->setObjectName(QStringLiteral("modelFacts"));
     QStringList fixtureOf;
     QStringList stockOf;

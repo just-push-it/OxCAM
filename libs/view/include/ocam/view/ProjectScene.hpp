@@ -22,7 +22,7 @@ namespace ocam::view {
 struct ProjectSceneOptions {
     std::optional<Uuid> setup; ///< The current setup; none shows the models alone.
     /// Every model, to place one against any other (a model's page, DL-0096): other setups'
-    /// fixtures too, stock models drawn as stock.
+    /// fixtures too, stock models drawn as stock, finished soft jaws where they were cut.
     bool allModels = false;
     /// The selected operation: its own tool axis shows, if it has an orientation.
     std::optional<Uuid> operation;

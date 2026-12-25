@@ -313,6 +313,83 @@ A setup made before its vise had parallels stays as it was when you update the v
 is blank and its grip depth holds. It changes when you choose a height or **None**. A formula on
 the grip depth works until then.
 
+### Soft jaws in a vise
+
+OxCAM cuts the shape of your part into a vise's soft jaws. In the library, set the vise up with the
+uncut blanks as its two jaws and tick **Soft jaws**. A jaw can be a model of its own or part of one with
+the vise's body and bolts, as long as it is a solid of its own. The solid you pick a jaw face on is the
+blank; the rest stays in the vise.
+
+Use the vise in the setup that holds the finished side of the part. Its workholding window then has:
+
+| Field | What it does |
+|---|---|
+| **Grip depth** | From the jaw tops down to the lowest point of the part. |
+| **Gap** | Between the two jaws while they are cut: the thickness of the spacer you clamp. It is centred on the part. Starts at 1/8 in, or 3 mm in a metric project. |
+| **Clearance** | Added all round the part. 0: the pocket is the part's size. The jaws close by twice this from where they were cut. |
+| **Corner relief** | The diameter of the cutter whose radius the pocket's inside corners must make room for. A groove in the pocket narrower than the cutter is widened to it. 0: the corners are sharp, as on the part. |
+| **Generate soft jaws** | Cuts the jaws. |
+
+**Generate soft jaws**, then **OK**, adds three things to the project:
+
+- a model of the two finished jaws
+- a model of the two uncut blanks
+- a setup before this one to machine the jaws in. The blanks are its stock, in the same vise, open to
+  the gap. When you generate, its zero is at the same place in the vise as the part's setup's. It has
+  no operations: add them as for any other part
+
+The setup that holds the part shows the finished jaws in the vise, and toolpaths and collision checks
+keep clear of them, also when you [hide them](main-window.md#hiding-a-model) with the eye of the
+jaws' model. With a clearance, the moving jaw is not where it was cut, and you can pick only the WCS
+origin and axes on it. One Undo takes everything back.
+
+A 2D pocket on the two floors leaves a wedge in each corner where the pocket meets the gap (2.8 x 2.8 mm
+with a 6 mm cutter at a square end), and the part does not seat until they are gone. Follow the pocket
+with a 2D contour: pick each jaw's floor edges in **Open** mode, without the edge at the gap, and
+give both ends an extension of half the gap. The same contour clears a sliver the pocket can leave in a
+relieved corner. If the part has square corners, set **Corner relief** to the cutter's diameter before
+you generate.
+
+The pocket has upright walls and flat floors. Its outline is everything of the part below the jaw
+tops, seen from above, and each flat of the part that faces down gets a floor of its own. Where the
+part has a chamfer or a round at its bottom edge, the wall goes straight down past it to the floor.
+The jaws do not go into holes, pockets, side grooves or notches in the underside up to 3 mm wide, and
+where the part would trap a jaw it is cleared so that both jaws pull straight back.
+
+When you change the part, the grip depth, the gap, the clearance or the corner relief, the jaws and
+the vise stay as they were cut. The setup and its operations warn that the soft jaws are out of date
+until you press **Generate soft jaws** again. That replaces both models, and operations keep the
+faces and edges picked on them where they are still there; OxCAM says how many were not found.
+
+You can rename the models and the setup. If you delete the finished jaws, the blanks or the setup,
+generating makes what is missing again and uses the rest, so toolpaths in the setup that cuts the jaws
+stay. Deleting the finished jaws also removes them from those operations' geometry: pick it again.
+If you copied the part's setup, both copies use the same jaws. Generating in one then makes a pair of
+its own, with new blanks and a new setup, and leaves the other's alone.
+
+The jaws are not generated, and OxCAM says why, when:
+
+- the part is wider than a jaw, or the pocket goes through a jaw's back or bottom. A hollow or a blind
+  hole in the back or underside counts: the pocket may not break into it
+- the pocket cuts a jaw in pieces, or a jaw has no upright side of the part to hold
+- the gap is not more than twice the clearance
+- the pocket reaches a bolt in a jaw. OxCAM gives the deepest grip depth that keeps clear of it, when
+  there is one
+- a jaw and the vise's body are one solid
+- a clearance is set and a jaw slides along the part, or goes up or down, as it closes, because its
+  travel in the library is not square to the jaws and level with their tops
+
+What it does not do:
+
+- Jaws are cut to the finished part. Stock that is still on it where the jaws grip is not checked
+- Sides of the part that lean are held by an upright wall at their widest
+- It does not look for walls too thin to hold, or for empty bolt holes that go right through the jaws
+- A round underside whose lowest line is over the gap does not rest on the floors until it has sunk a
+  little: a 20 mm bar over a 3 mm gap, 0.11 mm. Use a smaller gap, or measure
+- One part in each pair of jaws
+
+A vise has soft jaws or parallels, not both.
+
 ### The workholding library
 
 **Libraries > Workholding Library** lists the workholdings in your library folder (the path is
@@ -350,6 +427,7 @@ The editor's fields:
 | **Parallel increment** | A vise: the step between your parallels' heights, such as `0.125in`. 0, the default, is a vise without parallels. Otherwise the vise needs its **Bed**, a thickness and a length before you can save it, and nothing that opens the vise may move the bed or the jaw tops up or down. |
 | **Parallel thicknesses** | The thicknesses you have, separated by commas: `0.125in, 0.25in`. A number without a unit is in the default unit. |
 | **Parallel length** | How long the parallels are, along the jaws. |
+| **Soft jaws** | A vise: its two jaws are blanks to cut to a part ([Soft jaws in a vise](#soft-jaws-in-a-vise)). |
 | **Model axis up** | The axis of the STEP model that points up, out of the fixture towards the spindle. It is the model's axis: a vise drawn Y-up in its CAD system is **Model +Y**. **Pick** takes it from a face whose outward normal points up (the jaw tops), or from a straight edge or round face along up. **Flip** reverses it. |
 | **Mounting face** | The datum the workholding sits on the machine by: its base's bottom, a zero-point pin. A setup can snap it onto the machine. |
 

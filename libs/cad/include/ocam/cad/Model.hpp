@@ -73,6 +73,8 @@ public:
     Model() = default;
 
     bool isNull() const noexcept { return !impl_; }
+    /// Whether another Model is a handle to this same shape.
+    bool isShared() const noexcept { return impl_.use_count() > 1; }
 
     struct Impl;
     explicit Model(std::shared_ptr<const Impl> impl) noexcept : impl_(std::move(impl)) {}
@@ -85,6 +87,13 @@ private:
 /// The models as one model (a compound of their shapes, each as it is). Null models are skipped;
 /// one model is returned as it is.
 Model compound(const std::vector<Model>& models);
+
+/// The model's solids, each a model of its own, in the model's order.
+std::vector<Model> solidsOf(const Model& model);
+
+/// The model without its solid `index` (1-based, in solidsOf's order): the other solids and what
+/// is in no solid, each as it is.
+Model withoutSolid(const Model& model, int index);
 
 /// The model moved rigidly by `xf` (its geometry copied, so sub-shape numbering is kept).
 Model transformed(const Model& model, const Transform3& xf);

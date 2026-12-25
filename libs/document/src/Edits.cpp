@@ -15,6 +15,7 @@
 #include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/SoftJaws.hpp"
 #include "ocam/document/Stock.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -1478,6 +1479,12 @@ Json modelResult(const Document& doc, const Uuid& id) {
         }
         j["dovetail_blank"] = std::move(blank);
     }
+    if (const auto& soft = m.softJaws) {
+        j["soft_jaws"] = {{"gap", soft->gap},
+                          {"clearance", soft->clearance},
+                          {"corner_relief", soft->relief},
+                          {"out_of_date", softJawsModelOutOfDate(doc, id)}};
+    }
     queries::addModelFormulas(doc, m, j);
     return j;
 }
@@ -1611,6 +1618,38 @@ Json modelReplace(Document& doc, const Json& args) {
     return result;
 }
 
+namespace {
+
+/// What became of the references picked on generated models made again, `before` the models as they
+/// were.
+void addPicks(const Document& doc, const std::vector<ModelEntry>& before,
+              const ModelReplacement& report, Json& result) {
+    const Project& p = doc.project();
+    const auto kindOf = [](cad::SubShapeType t) {
+        return t == cad::SubShapeType::Edge     ? GeometryKind::Edge
+               : t == cad::SubShapeType::Vertex ? GeometryKind::Vertex
+                                                : GeometryKind::Face;
+    };
+    const auto was = [&](const Uuid& id) -> const ModelEntry& {
+        return *std::find_if(before.begin(), before.end(),
+                             [&](const ModelEntry& m) { return m.id == id; });
+    };
+    Json moved = Json::array();
+    for (const ModelReplacement::Moved& m : report.moved) {
+        moved.push_back(Json{{"from", geometryId(p, was(m.model), kindOf(m.type), m.from)},
+                             {"to", geometryId(p, *p.findModel(m.model), kindOf(m.type), m.to)}});
+    }
+    Json broken = Json::array();
+    for (const ShapeRef& r : report.broken) {
+        broken.push_back(geometryId(p, was(r.modelId), kindOf(r.type), r.index));
+    }
+    result["kept"] = report.kept;
+    result["moved"] = std::move(moved);
+    result["broken"] = std::move(broken);
+}
+
+} // namespace
+
 Json modelAddDovetailBlank(Document& doc, const Json& args) {
     constexpr std::string_view command = "model.add_dovetail_blank";
     DovetailBlankSpec spec;
@@ -1664,27 +1703,31 @@ Json modelSetDovetailBlank(Document& doc, const Json& args) {
     DovetailBlankSpec spec = *entry.blank;
     readBlankArgs(spec, args);
     const ModelReplacement report = DocumentEditor::setDovetailBlank(doc, id, spec);
-    const Project& p = doc.project();
-    const ModelEntry& now = *p.findModel(id);
-    const auto kindOf = [](cad::SubShapeType t) {
-        return t == cad::SubShapeType::Edge     ? GeometryKind::Edge
-               : t == cad::SubShapeType::Vertex ? GeometryKind::Vertex
-                                                : GeometryKind::Face;
-    };
-    Json moved = Json::array();
-    for (const ModelReplacement::Moved& m : report.moved) {
-        moved.push_back(Json{{"from", geometryId(p, before, kindOf(m.type), m.from)},
-                             {"to", geometryId(p, now, kindOf(m.type), m.to)}});
-    }
-    Json broken = Json::array();
-    for (const ShapeRef& r : report.broken) {
-        broken.push_back(geometryId(p, before, kindOf(r.type), r.index));
-    }
     Json result = modelResult(doc, id);
     result["previous_revision"] = modelRevision(before);
-    result["kept"] = report.kept;
-    result["moved"] = moved;
-    result["broken"] = broken;
+    addPicks(doc, {before}, report, result);
+    return result;
+}
+
+Json setupGenerateSoftJaws(Document& doc, const Json& args) {
+    constexpr std::string_view command = "setup.generate_soft_jaws";
+    const Uuid id = findSetupArg(doc.project(), args.at("setup"), command, "/setup").id;
+    const std::vector<ModelEntry> before = doc.project().models;
+    SoftJawsReport made;
+    try {
+        CancelToken never;
+        NullProgress quiet;
+        made = DocumentEditor::generateSoftJaws(doc, id, never, quiet);
+    } catch (const Error& e) {
+        if (e.code() != ErrorCode::InvalidArgument) {
+            throw;
+        }
+        refuse(command, "/setup", e.what());
+    }
+    Json result{{"model", modelResult(doc, made.model)},
+                {"blanks", modelResult(doc, made.blanks)},
+                {"setup", setupResult(doc, made.setup)}};
+    addPicks(doc, before, made.picks, result);
     return result;
 }
 
@@ -2006,6 +2049,95 @@ void checkParallels(const Project& p, const Setup& was, Setup& next, const Json&
     }
 }
 
+/// What setup.set makes of a vise's soft jaws (DL-0145): refused for a vise without them, and so
+/// are jaws that are not in the project. Another vise starts without the ones cut for this.
+void checkSoftJaws(const Project& p, const Setup& was, Setup& next, const Json& given,
+                   const Json& givenFormulas, std::string_view command, const std::string& path,
+                   const std::string& formulasPath) {
+    if (!next.workholding || workholdingSource(p, next)) {
+        return;
+    }
+    SetupWorkholding& now = *next.workholding;
+    const auto isGiven = [&](const char* key) {
+        return given.is_object() && given.contains(key) && !given.at(key).is_null();
+    };
+    // A null resets the value: a change like any other.
+    const auto isNamed = [&](const char* key) {
+        return given.is_object() && given.contains(key);
+    };
+    const SetupWorkholding asked = now;
+    startSoftJaws(was.workholding ? &*was.workholding : nullptr, now);
+    if (isGiven("soft_jaws")) {
+        now.softJaws = asked.softJaws;
+    }
+    if (isGiven("cuts_jaws")) {
+        now.cutsJaws = asked.cutsJaws;
+    }
+    const WorkholdingTemplate* w = p.findWorkholding(now.templateId);
+    const StockHolding* h = w ? holdingUsed(*w, now) : nullptr;
+    if (!h) {
+        return; // said by the project's own checks
+    }
+    const auto check = [&](const char* key, const std::optional<Uuid>& model) {
+        if (!isGiven(key)) {
+            return;
+        }
+        if (!hasSoftJaws(*w, *h)) {
+            refuse(command, path + "/" + key, fmt::format("'{}' has no soft jaws", w->name));
+        }
+        const ModelEntry* jaws = model ? p.findModel(*model) : nullptr;
+        if (model && (!jaws || !jaws->softJaws)) {
+            refuse(command, path + "/" + key,
+                   "the model given is not generated soft jaws: use setup.generate_soft_jaws");
+        }
+    };
+    check("soft_jaws", now.softJaws ? now.softJaws->model : std::nullopt);
+    check("cuts_jaws", now.cutsJaws);
+    if (isGiven("soft_jaws") && now.softJaws) {
+        const SoftJaws had =
+            was.workholding && was.workholding->softJaws ? *was.workholding->softJaws : SoftJaws{};
+        // (Another vise's are cleared.)
+        if ((now.softJaws->blanks && now.softJaws->blanks != had.blanks) ||
+            (now.softJaws->cutIn && now.softJaws->cutIn != had.cutIn)) {
+            refuse(command, path + "/soft_jaws",
+                   "blanks and cut_in are set by setup.generate_soft_jaws");
+        }
+    }
+    // Generated jaws stand as they were cut: a position for them would do nothing (ADR-0013).
+    const SetupWorkholding& before = was.workholding ? *was.workholding : now;
+    if (now.cutsJaws && now.cutsJaws == before.cutsJaws) {
+        constexpr const char* kThere = "the setup cuts the soft jaws, held in the vise as in the "
+                                       "setup that holds the part: change it there";
+        const std::pair<const char*, bool> fields[] = {
+            {"soft_jaws", now.softJaws.has_value()},
+            {"grip_depth", now.gripDepth != before.gripDepth},
+            {"rotation", now.rotation != before.rotation},
+            {"shift", now.shift != before.shift},
+            {"up", now.up != before.up}};
+        for (const auto& [key, changed] : fields) {
+            if (isNamed(key) && changed) {
+                refuse(command, path + "/" + key, kThere);
+            }
+        }
+        for (const char* key : {"workholding_grip_depth", "workholding_shift"}) {
+            if (givenFormulas.is_object() && givenFormulas.contains(key) &&
+                !givenFormulas.at(key).is_null()) {
+                refuse(command, formulasPath + "/" + key, kThere);
+            }
+        }
+    }
+    if (hasSoftJaws(*w, *h) && ((now.softJaws && now.softJaws->model) || now.cutsJaws)) {
+        if (isNamed("jaws") && now.jaws != before.jaws) {
+            refuse(command, path + "/jaws",
+                   "generated soft jaws stay where they were cut: change soft_jaws/gap instead");
+        }
+        if (isNamed("opening") && now.opening != before.opening) {
+            refuse(command, path + "/opening",
+                   "generated soft jaws stay where they were cut: change soft_jaws/gap instead");
+        }
+    }
+}
+
 /// setup.set, and setup.stock (its stock alone) under its own name in errors.
 Json setSetup(Document& doc, const Json& args, std::string_view command) {
     const Project& p = doc.project();
@@ -2053,6 +2185,10 @@ Json setSetup(Document& doc, const Json& args, std::string_view command) {
     if (patch.contains("workholding") || givenFormulas.is_object()) {
         checkParallels(p, setup, next, patch.value("workholding", Json::object()), givenFormulas,
                        command, fieldsPath + "/workholding", formulasPath);
+    }
+    if (patch.contains("workholding") || givenFormulas.is_object()) {
+        checkSoftJaws(p, setup, next, patch.value("workholding", Json::object()), givenFormulas,
+                      command, fieldsPath + "/workholding", formulasPath);
     }
     if (next.machine != setup.machine) {
         Project probe = p;

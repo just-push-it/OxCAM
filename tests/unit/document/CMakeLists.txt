@@ -59,6 +59,7 @@ ocam_add_test(document
         SimulateTest.cpp
         SketchTest.cpp
         SwarfTest.cpp
+        SoftJawsTest.cpp
         SmoothStockBench.cpp
         StockDependentTest.cpp
         StockResumeBench.cpp

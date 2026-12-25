@@ -1454,7 +1454,11 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
     from->addItem(tr("Fixture box"), static_cast<int>(document::OriginFrom::FixtureBox));
     from->addItem(tr("Picked point"), static_cast<int>(document::OriginFrom::Point));
     if (!setup.originFrom) {
-        from->addItem(tr("As set (earlier version)"), -1);
+        // A setup that cuts soft jaws has the zero of the one that holds the part (DL-0145).
+        from->addItem(setup.workholding && setup.workholding->cutsJaws
+                          ? tr("As set")
+                          : tr("As set (earlier version)"),
+                      -1);
         from->setCurrentIndex(from->count() - 1);
     } else {
         from->setCurrentIndex(from->findData(static_cast<int>(setup.originFrom->from)));

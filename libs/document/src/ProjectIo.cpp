@@ -27,7 +27,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV12;
+extern const std::string_view projectSchemaV13;
 }
 
 namespace ocam::document {
@@ -895,6 +895,28 @@ Json setupJson(const Setup& s) {
         if (w->parallelThickness > 0.0) {
             wj["parallel_thickness"] = w->parallelThickness;
         }
+        if (const auto& soft = w->softJaws) {
+            Json sj{{"gap", soft->gap}};
+            if (soft->clearance != 0.0) {
+                sj["clearance"] = soft->clearance;
+            }
+            if (soft->relief != 0.0) {
+                sj["corner_relief"] = soft->relief;
+            }
+            if (soft->model) {
+                sj["model"] = soft->model->toString();
+            }
+            if (soft->blanks) {
+                sj["blanks"] = soft->blanks->toString();
+            }
+            if (soft->cutIn) {
+                sj["cut_in"] = soft->cutIn->toString();
+            }
+            wj["soft_jaws"] = std::move(sj);
+        }
+        if (w->cutsJaws) {
+            wj["cuts_jaws"] = w->cutsJaws->toString();
+        }
         if (!w->up.isApprox(Vec3::UnitZ(), 1e-12)) {
             wj["up"] = axisText(w->up);
         }
@@ -1082,6 +1104,26 @@ Setup setupFrom(const Json& j) {
             sw.parallelHeight = w.at("parallel_height").get<double>();
         }
         sw.parallelThickness = w.value("parallel_thickness", sw.parallelThickness);
+        if (w.contains("soft_jaws")) {
+            const Json& sj = w.at("soft_jaws");
+            SoftJaws soft;
+            soft.gap = sj.at("gap").get<double>();
+            soft.clearance = sj.value("clearance", soft.clearance);
+            soft.relief = sj.value("corner_relief", soft.relief);
+            if (sj.contains("model")) {
+                soft.model = uuidFrom(sj.at("model"));
+            }
+            if (sj.contains("blanks")) {
+                soft.blanks = uuidFrom(sj.at("blanks"));
+            }
+            if (sj.contains("cut_in")) {
+                soft.cutIn = uuidFrom(sj.at("cut_in"));
+            }
+            sw.softJaws = soft;
+        }
+        if (w.contains("cuts_jaws")) {
+            sw.cutsJaws = uuidFrom(w.at("cuts_jaws"));
+        }
         if (w.contains("up")) {
             sw.up = axisFromText(w.at("up").get<std::string>());
         }
@@ -1875,6 +1917,9 @@ const FormatSpec& projectFormat() {
         // earlier file the one it had: that takes the models.
         s.migrations[11] = [](Json&) {
         };
+        // Version 13 adds soft jaws (DL-0145): a project without them says the same.
+        s.migrations[12] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -1882,12 +1927,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV12, "project.v12.schema.json"));
+        parseJson(embedded::projectSchemaV13, "project.v13.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV12, "project.v12.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV13, "project.v13.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));
@@ -2063,6 +2108,26 @@ Json toJson(const Project& project) {
             }
             model["dovetail_blank"] = std::move(blank);
         }
+        if (const auto& soft = m.softJaws) {
+            Json blanks = Json::array();
+            for (const SoftJawsSpec::Blank& b : soft->blanks) {
+                blanks.push_back({{"sha256", b.sha256}, {"at", frameJson(b.at)}});
+                if (b.solid > 0) {
+                    blanks.back()["solid"] = b.solid;
+                }
+            }
+            Json jaws{{"part", soft->part},
+                      {"part_at", frameJson(soft->partAt)},
+                      {"blanks", std::move(blanks)},
+                      {"gap", soft->gap},
+                      {"clearance", soft->clearance},
+                      {"corner_relief", soft->relief},
+                      {"setup_wcs", frameJson(soft->setupWcs)}};
+            if (soft->blanksModel) {
+                jaws["blanks_model"] = soft->blanksModel->toString();
+            }
+            model["soft_jaws"] = std::move(jaws);
+        }
         models.push_back(std::move(model));
     }
     Json setups = Json::array();
@@ -2198,6 +2263,27 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
                 spec.tenon.slotOffsets = b.value("slot_offsets", std::vector<double>{});
                 spec.tenon.slotAcross = b.value("slot_across", std::vector<double>{});
                 e.blank = std::move(spec);
+            }
+            if (m.contains("soft_jaws")) {
+                const Json& j = m.at("soft_jaws");
+                SoftJawsSpec spec;
+                spec.part = j.at("part").get<std::string>();
+                spec.partAt = frameFrom(j.at("part_at"));
+                for (std::size_t k = 0; k < spec.blanks.size(); ++k) {
+                    spec.blanks[k].sha256 = j.at("blanks").at(k).at("sha256").get<std::string>();
+                    spec.blanks[k].solid = j.at("blanks").at(k).value("solid", 0);
+                    spec.blanks[k].at = frameFrom(j.at("blanks").at(k).at("at"));
+                }
+                spec.gap = j.at("gap").get<double>();
+                spec.clearance = j.value("clearance", 0.0);
+                spec.relief = j.value("corner_relief", 0.0);
+                if (j.contains("blanks_model")) {
+                    spec.blanksModel = uuidFrom(j.at("blanks_model"));
+                }
+                if (j.contains("setup_wcs")) {
+                    spec.setupWcs = frameFrom(j.at("setup_wcs"));
+                }
+                e.softJaws = std::move(spec);
             }
             p.models.push_back(std::move(e));
         }

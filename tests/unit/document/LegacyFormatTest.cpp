@@ -117,6 +117,24 @@ TEST_CASE("version 5 workholding templates open", "[document][io][legacy]") {
     CHECK_FALSE(written.at("holdings").at(0).contains("bed"));
 }
 
+TEST_CASE("a version 12 project and its version 6 vise open", "[document][io][legacy]") {
+    // As saved before soft jaws (#558); never regenerate them.
+    const auto dir = std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures";
+    const WorkholdingTemplate vise =
+        loadWorkholdingFile(dir / "workholding-v6/vise.ocamhold").workholding;
+    CHECK(vise.validate().empty());
+    CHECK_FALSE(vise.softJaws);
+    CHECK(toJson(vise).at("version") == kWorkholdingVersion);
+    CHECK_FALSE(toJson(vise).contains("soft_jaws"));
+
+    const Document doc = Document::open(dir / "project-v12/vise_project.ocam");
+    CHECK_FALSE(doc.isModified());
+    CHECK(doc.openNotes().empty());
+    REQUIRE(doc.project().setups.front().workholding);
+    CHECK_FALSE(doc.project().setups.front().workholding->softJaws);
+    CHECK(toJson(doc.project()).dump().find("soft_jaws") == std::string::npos);
+}
+
 TEST_CASE("an OpenCAM tool library and machine load", "[document][io][legacy]") {
     const auto library = tooling::loadToolLibrary(frozen("sample-metric.ocamtools"));
     CHECK_FALSE(library.tools.empty());

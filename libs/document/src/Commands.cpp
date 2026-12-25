@@ -317,7 +317,7 @@ void addEdits(std::vector<Entry>& r) {
             "How far toolpaths keep from fixtures [mm]."),
         arg("stock", ArgType::Object, false,
             "The stock, merged into the setup's (the project file's stock object, schemas/"
-            "project.v12.schema.json): e.g. {\"shape\": \"box\", \"size\": \"offset_from_part\", "
+            "project.v13.schema.json): e.g. {\"shape\": \"box\", \"size\": \"offset_from_part\", "
             "\"offset_side\": 2, \"offset_top\": 1}."),
         arg("formulas", ArgType::Object, false,
             "Formulas of the setup's numeric fields (DL-0126), {key: formula}, merged in (null "
@@ -392,8 +392,23 @@ void addEdits(std::vector<Entry>& r) {
                  "Fields of the setup's workholding as the project file has them, merged in. In a "
                  "vise that takes parallels, parallel_height (mm, a multiple of its increment; 0 = "
                  "none) and parallel_thickness (mm, one of its) give the grip depth, and "
-                 "grip_depth is refused.")},
+                 "grip_depth is refused. In a vise with soft jaws, soft_jaws is how they are cut: "
+                 "gap (mm between the jaws while they are cut), clearance (mm all round the part) "
+                 "and corner_relief (the diameter in mm of the cutter their inside corners are "
+                 "relieved for; 0 = sharp). setup.generate_soft_jaws cuts them.")},
             e::setupWorkholding);
+    addEdit(
+        r, "setup.generate_soft_jaws", "Generate soft jaws",
+        "Cuts the part's shape into the soft jaws of the setup's vise (DL-0145), at its grip "
+        "depth and with its soft_jaws settings (setup.workholding). The finished jaws and "
+        "their blanks become models, the setup holds the part in the finished jaws, and a new "
+        "setup before it, without operations, has the blanks as its stock and the jaws as its "
+        "part. When the part, the grip depth, the blanks or a setting changes, the jaws stay "
+        "as they were cut and are out of date (out_of_date) until this is run again: it makes "
+        "them again in place, and the result lists what was picked on them that moved and "
+        "that was not found (broken).",
+        {arg("setup", ArgType::String, true, "The setup that holds the part (id or unique name).")},
+        e::setupGenerateSoftJaws);
 
     addEdit(r, "tool.add", "Add tool",
             "Adds a tool to the project as the GUI's New tool does: its starting sizes and a "

@@ -1,0 +1,493 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "SoftJawsCheck.hpp"
+
+#include "DocumentProbe.hpp"
+#include "MainWindow.hpp"
+#include "OcctView.hpp"
+#include "ProjectTree.hpp"
+#include "PropertyPanel.hpp"
+#include "SoftJawVise.hpp"
+#include "Units.hpp"
+#include "WorkholdingLibraryDialog.hpp"
+#include "WorkholdingSetupDialog.hpp"
+#include "probes/Probes.hpp"
+
+#include <ocam/cad/SubShape.hpp>
+#include <ocam/document/Document.hpp>
+#include <ocam/document/Generate.hpp>
+#include <ocam/document/SoftJaws.hpp>
+#include <ocam/document/Workholding.hpp>
+#include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Progress.hpp>
+#include <ocam/view/ProjectScene.hpp>
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QImage>
+#include <QPushButton>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace ocam::gui {
+namespace {
+
+using test::MainWindowProbe;
+using test::WorkholdingLibraryDialogProbe;
+using test::WorkholdingSetupDialogProbe;
+
+void settle() {
+    for (int i = 0; i < 5; ++i) {
+        QApplication::processEvents();
+    }
+}
+
+/// The finished jaws in the 3D view (DL-0145): drawn once, where the vise holds them, hidden by
+/// their model's eye and picked as that model. In the setup that cuts them, the model and its
+/// blanks as any model and stock.
+int checkJawsInView(MainWindowProbe& main, const Uuid& holds, const Uuid& cuts,
+                    const std::string& when) {
+    namespace doc = document;
+    int failed = 0;
+    const auto check = [&](bool ok, const std::string& what) {
+        std::printf("%s: %s: %s\n", ok ? "ok" : "FAILED", when.c_str(), what.c_str());
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const doc::Document& document = *main.document();
+    const doc::Setup setup = *document.project().findSetup(holds);
+    const Uuid jaws = *setup.workholding->softJaws->model;
+    const Uuid blanks = *setup.workholding->softJaws->blanks;
+    const double clearance = setup.workholding->softJaws->clearance;
+    OcctView& view = *main.view();
+    test::OcctViewProbe shown(view);
+    test::ProjectTreeProbe tree(*main.tree());
+    const auto clickEye = [&](const Uuid& model) {
+        const auto at = tree.eyePoint(model);
+        check(at.has_value(), "the tree has the model's line");
+        if (at) {
+            tree.click(*at);
+        }
+        settle();
+    };
+    // How many of the vise's finished jaws are drawn, and whether all the rest of it is.
+    const auto vise = [&](const Uuid& of) {
+        const auto pose = doc::shownWorkholdingPose(document, *document.project().findSetup(of));
+        int finished = 0;
+        bool rest = true;
+        for (const doc::PosedPart& p : pose->parts) {
+            if (p.jawSide != 0) {
+                finished += shown.drawsModel(p.id) ? 1 : 0;
+            } else if (p.shown) {
+                rest = rest && shown.drawsModel(p.id);
+            }
+        }
+        return std::pair(finished, rest);
+    };
+    using Seen = std::pair<int, bool>;
+
+    main.selectSetup(holds);
+    settle();
+    const doc::Project before = document.project();
+    check(vise(holds) == Seen(2, true) && !shown.showsModel(jaws),
+          "the jaws are drawn in the vise, not also where they were cut");
+    using T = cad::SubShapeType;
+    const cad::Model& whole = *document.model(jaws);
+    const auto pose = doc::shownWorkholdingPose(document, setup);
+    const auto held = [&](const char* name) -> const doc::PosedPart& {
+        return *std::ranges::find_if(pose->parts, [&](const doc::PosedPart& p) {
+            return p.jawSide != 0 && p.name.starts_with(name);
+        });
+    };
+    const cad::Model& moving = *doc::posedPartModel(document, held("Moving"));
+    const auto onMoving = [&](T type, int index) {
+        return cad::subShapeIn(whole, type, index, moving) > 0;
+    };
+    for (const T type : {T::Face, T::Edge}) {
+        const int n = cad::subShapeCount(whole, type);
+        int same = 0;
+        int away = 0; // on the moving jaw while it is held off where it was cut
+        std::vector<OcctView::PickedShape> all;
+        for (int i = 1; i <= n; ++i) {
+            all.push_back({jaws, type, i});
+            view.selectShapes({all.back()});
+            const auto got = view.selectedShapes();
+            if (clearance > 0.0 && onMoving(type, i)) {
+                away += got.empty() ? 1 : 0;
+                continue;
+            }
+            same +=
+                got.size() == 1 && got[0].model == jaws && got[0].type == type && got[0].index == i
+                    ? 1
+                    : 0;
+        }
+        view.selectShapes({});
+        check(same > 0 && same + away == n && (away > 0) == (clearance > 0.0),
+              "each face and edge is selected as itself, none on a jaw that moved");
+        view.markShapes(all);
+        check(shown.markedShapes() == static_cast<std::size_t>(n), "and marked");
+        view.markShapes({});
+    }
+    const auto clickAcross = [&] {
+        int right = 0;
+        int wrong = 0;
+        for (int x = 3; x < 18; ++x) {
+            for (int y = 3; y < 18; ++y) {
+                const QPoint at(view.width() * x / 20, view.height() * y / 20);
+                shown.pickAt(at);
+                const auto picks = view.selectedShapes();
+                if (picks.size() != 1 || picks[0].model != jaws || picks[0].type != T::Face) {
+                    continue;
+                }
+                const auto face = cad::subShapeGeometry(whole, T::Face, picks[0].index);
+                const auto hit = shown.surfacePoint(at);
+                if (face.kind != cad::SubShapeGeometry::Kind::Plane || !hit) {
+                    continue;
+                }
+                const Transform3 toProject =
+                    document.project().findModel(jaws)->placement.toParent();
+                const double off = std::abs(
+                    (*hit - toProject * face.point).dot(toProject.linear() * face.direction));
+                (off < 0.01 ? right : wrong) += 1;
+            }
+        }
+        view.selectShapes({});
+        return std::pair(right, wrong);
+    };
+    const auto [right, wrong] = clickAcross();
+    std::printf("%d clicks on the jaws gave the face there, %d another\n", right, wrong);
+    check(right > 0 && wrong == 0, "a click on a jaw picks the model's face where it is seen");
+
+    // A zero picked on each jaw is on the jaw as it is drawn.
+    for (const char* name : {"Fixed", "Moving"}) {
+        const doc::PosedPart& jaw = held(name);
+        const Transform3 drawn = setup.wcs.toParent() * jaw.toWcs;
+        const geom3d::Aabb3 box = doc::posedPartModel(document, jaw)->info().bounds;
+        view.fitAll();
+        for (auto* from : main.propertyPanel()->findChildren<QComboBox*>()) {
+            if (const int point = from->findText(QStringLiteral("Picked point")); point >= 0) {
+                from->setCurrentIndex(point);
+                break;
+            }
+        }
+        settle();
+        auto* pick =
+            main.propertyPanel()->findChild<QPushButton*>(QStringLiteral("setupWcsPickOrigin"));
+        check(pick != nullptr, "the setup's page has Pick for the zero");
+        if (!pick) {
+            break;
+        }
+        pick->click();
+        settle();
+        // On its top, near its end.
+        const QPoint top =
+            shown.widgetPoint(drawn * Vec3(box.center().x(), box.max.y() - 6.0, box.max.z()));
+        const QString clicked = shown.pickAt(top);
+        emit view.selectionChanged(clicked); // as a click in the view does
+        settle();
+        const doc::Setup& now = *document.project().findSetup(holds);
+        const auto& from = now.originFrom;
+        const bool picked = from && from->point && from->point->modelId == jaws;
+        check(picked && onMoving(from->point->type, from->point->index) ==
+                            (std::string(name) == "Moving"),
+              std::string(name) + " jaw: the zero is picked on it");
+        if (picked) {
+            const Vec3 at =
+                drawn * cad::subShapeGeometry(whole, from->point->type, from->point->index).point;
+            check((now.wcs.origin - at).norm() < 1e-6,
+                  std::string(name) + " jaw: the zero is where the jaw is drawn");
+        }
+        main.propertyPanel()->cancelPick();
+        while (document.project() != before && document.canUndo()) {
+            const_cast<doc::Document*>(main.document())->undo();
+        }
+        settle();
+    }
+    main.selectSetup(holds);
+    settle();
+    check(document.project() == before, "undone: the project is as before");
+
+    const doc::Operation& pocket = document.project().findSetup(cuts)->operations.front();
+    const std::string key = doc::toolpathInputKey(document, setup, pocket);
+    clickEye(jaws);
+    check(vise(holds) == Seen(0, true), "their eye hides the jaws, and nothing else of the vise");
+    check(clickAcross() == std::pair(0, 0), "hidden: no click picks them");
+    check(document.project() == before && doc::toolpathInputKey(document, setup, pocket) == key,
+          "hidden: the project and a toolpath's input key are the same");
+    clickEye(blanks);
+    clickEye(jaws);
+    check(vise(holds) == Seen(2, true), "clicked again: the jaws are back");
+    check(!shown.showsModel(blanks), "the blanks are not in this setup");
+    clickEye(blanks);
+
+    main.selectSetup(cuts);
+    settle();
+    check(vise(cuts) == Seen(0, true) && shown.drawsModel(jaws) && shown.showsAsStock(blanks),
+          "the setup that cuts them: the model in its blanks");
+    clickEye(jaws);
+    check(!shown.drawsModel(jaws) && shown.drawsModel(blanks), "its eye hides the finished shape");
+    clickEye(jaws);
+    clickEye(blanks);
+    check(shown.drawsModel(jaws) && shown.drawsModel(blanks), "the blanks stay, as stock does");
+    clickEye(blanks);
+    return failed;
+}
+
+} // namespace
+
+int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
+    namespace doc = document;
+    int failed = 0;
+    const auto check = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto save = [&](const QImage& image, const char* name) {
+        check(image.save(QString::fromStdU16String((out / name).u16string())), name);
+    };
+    std::filesystem::create_directories(out);
+    CancelToken cancel;
+    NullProgress progress;
+    const doc::WorkholdingPackage vise = ::ocam::test::softJawVise(::ocam::test::JawsAre::InBodies);
+    const auto bodies = doc::importWorkholdingBodies(vise, cancel, progress);
+
+    // The library's tick, on the same vise's parts.
+    {
+        std::vector<doc::SolidPart> parts;
+        for (const doc::WorkholdingPart& p : vise.workholding.parts) {
+            parts.push_back({p.name, bodies.at(p.sha256), p.colour});
+        }
+        WorkholdingLibraryDialog library;
+        library.resize(1500, 1000);
+        library.show();
+        WorkholdingLibraryDialogProbe probe(library);
+        probe.newFromParts("Vise with soft jaws", parts);
+        probe.setType(doc::FixtureType::Vise);
+        settle();
+        auto* tick = library.findChild<QCheckBox*>(QStringLiteral("workholdingSoftJaws"));
+        check(tick && !tick->isChecked() && !library.editedPackage().workholding.softJaws,
+              "Soft jaws is off by default");
+        if (!tick) {
+            return 17;
+        }
+        tick->setChecked(true);
+        settle();
+        check(library.editedPackage().workholding.softJaws, "ticked: the vise has soft jaws");
+        save(probe.snapshot(), "library.png");
+        probe.setType(doc::FixtureType::Seat);
+        settle();
+        check(!library.editedPackage().workholding.softJaws, "a plate has none");
+        probe.discard();
+    }
+
+    // The part, and a setup that holds it in the vise.
+    MainWindowProbe main(window);
+    auto* document = const_cast<doc::Document*>(main.document());
+    ::ocam::test::edit(*document).modify("Empty", [&](doc::Project& p) {
+        p.setups.clear();
+        p.models.clear();
+        p.name = "Soft jaws";
+    });
+    const Uuid part = ::ocam::test::edit(*document).addImportedModel(
+        ::ocam::test::imported("Lever", ::ocam::test::softJawLever()));
+    const Uuid setupId = ::ocam::test::edit(*document).addSetup(part);
+    document->useWorkholding(vise, bodies, setupId);
+    ::ocam::test::edit(*document).modify("Vise", [&](doc::Project& p) {
+        p.findSetup(setupId)->name = "Lever in soft jaws";
+        p.findSetup(setupId)->workholding->rotation = 90;
+    });
+    settle();
+    document->save(out / "before.ocam");
+
+    WorkholdingSetupDialog* dialog = main.setUpWorkholding(setupId);
+    settle();
+    if (!dialog) {
+        std::printf("no workholding dialog\n");
+        return 2;
+    }
+    const auto field = [&](const char* name) {
+        return dialog->findChild<LengthSpinBox*>(QString::fromLatin1(name));
+    };
+    const auto press = [&] {
+        auto* button = dialog->findChild<QPushButton*>(QStringLiteral("setupGenerateSoftJaws"));
+        if (button) {
+            button->click();
+        }
+        settle();
+        return button != nullptr;
+    };
+    check(field("setupSoftJawGap") && field("setupSoftJawClearance") &&
+              field("setupSoftJawRelief") && field("setupSoftJawClearance")->mm() == 0.0 &&
+              field("setupSoftJawRelief")->mm() == 0.0,
+          "Gap, Clearance and Corner relief, the last two at 0");
+    check(dialog->findChild<QComboBox*>(QStringLiteral("setupJawPosition")) != nullptr,
+          "Jaw position until the jaws are generated");
+    save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "before.png");
+    if (field("setupSoftJawRelief")) {
+        field("setupSoftJawRelief")->setValue(6.0);
+        settle();
+    }
+    check(press(), "Generate soft jaws is pressed");
+    check(!dialog->findChild<QComboBox*>(QStringLiteral("setupJawPosition")),
+          "no Jaw position with generated jaws");
+    check(WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(), "nothing is said");
+    save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "setup.png");
+    check(document->project().models.size() == 1, "the project has them only with OK");
+    dialog->accept();
+    settle();
+
+    const auto setup = [&]() -> const doc::Setup& {
+        return *document->project().findSetup(setupId);
+    };
+    check(document->project().models.size() == 3 && document->project().setups.size() == 2 &&
+              document->project().setups.back().id == setupId,
+          "OK adds the jaws, their blanks and a setup before this one");
+    if (!setup().workholding->softJaws->model ||
+        !document->project().findModel(*setup().workholding->softJaws->model)) {
+        check(false, "the setup has the project's own jaws");
+        return 17;
+    }
+    const Uuid jaws = *setup().workholding->softJaws->model;
+    check(!doc::softJawsOutOfDate(*document, setup()), "they are up to date");
+    const Uuid cuts = document->project().setups.front().id;
+    main.selectModel(jaws);
+    settle();
+    save(main.propertyPanel()->grab().toImage(), "page.png");
+    document->undo();
+    check(document->project().models.size() == 1 && document->project().setups.size() == 1,
+          "one undo takes it all back");
+    document->redo();
+    settle();
+    dialog = main.setUpWorkholding(cuts);
+    settle();
+    if (!dialog) {
+        check(false, "the workholding window opens for the setup that cuts them");
+        return 17;
+    }
+    check(!field("setupSoftJawGap") && !field("setupGripDepth"),
+          "the setup that cuts them has no fields for the vise");
+    save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "jaws.png");
+    dialog->reject();
+    settle();
+    // The jaws' pocket as a user would mill it, for the saved project.
+    ::ocam::test::edit(*document).modify("Pocket", [&](doc::Project& p) {
+        using T = cad::SubShapeType;
+        const cad::Model& m = *document->model(jaws);
+        doc::Operation op;
+        op.type = "pocket2d";
+        op.name = "Soft jaw pocket";
+        for (const tooling::Tool& t : p.tools.tools) {
+            if (t.type == tooling::ToolType::FlatEndMill) {
+                op.toolId = t.id;
+                op.presetId = t.presets.front().id;
+            }
+        }
+        for (int f = 1; f <= cad::subShapeCount(m, T::Face); ++f) {
+            const auto g = cad::subShapeGeometry(m, T::Face, f);
+            if (g.kind == cad::SubShapeGeometry::Kind::Plane && g.direction.z() > 0.999 &&
+                std::abs(g.point.z() + 6.0) < 1e-6) {
+                doc::ShapeRef ref;
+                ref.modelId = jaws;
+                ref.index = f;
+                ref.signature = cad::signatureOf(m, T::Face, f);
+                op.geometry.push_back(ref);
+            }
+        }
+        check(op.geometry.size() == 2 && op.toolId, "each jaw has a floor 6 mm down");
+        // The pocket leaves a wedge where its walls meet the gap: a contour takes them off.
+        doc::Operation walls = op;
+        walls.id = Uuid::generate();
+        walls.type = "contour2d";
+        walls.name = "Soft jaw walls";
+        walls.heights = doc::defaultHeights(walls);
+        walls.geometry.clear();
+        for (int e = 1; e <= cad::subShapeCount(m, T::Edge); ++e) {
+            const auto [low, high] = cad::subShapeExtent(m, T::Edge, e, Vec3::UnitZ());
+            const auto [left, right] = cad::subShapeExtent(m, T::Edge, e, Vec3::UnitX());
+            const bool atGap = right - left < 1e-6 && std::abs(left) < 1.6;
+            if (std::abs(low + 6.0) > 1e-6 || std::abs(high + 6.0) > 1e-6 || atGap) {
+                continue;
+            }
+            doc::ShapeRef ref;
+            ref.modelId = jaws;
+            ref.type = T::Edge;
+            ref.index = e;
+            ref.signature = cad::signatureOf(m, T::Edge, e);
+            ref.contour = left + right < 0.0 ? 1 : 2;
+            ref.extendStart = ref.extendEnd = 1.5;
+            walls.geometry.push_back(ref);
+        }
+        p.findSetup(cuts)->operations.push_back(op);
+        p.findSetup(cuts)->operations.push_back(walls);
+    });
+    try {
+        document->save(out / "soft_jaws.ocam");
+    } catch (const Error& e) {
+        check(false, e.what());
+    }
+
+    // A deeper grip: said in the window, generated again, and kept with OK.
+    dialog = main.setUpWorkholding(setupId);
+    settle();
+    if (!dialog || !field("setupGripDepth")) {
+        check(false, "the grip depth is still typed");
+        return 17;
+    }
+    field("setupGripDepth")->setValue(field("setupGripDepth")->value() * 1.25);
+    settle();
+    check(
+        WorkholdingSetupDialogProbe(*dialog).problemText().contains(QStringLiteral("out of date")),
+        "a deeper grip: they are out of date");
+    save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "outofdate.png");
+    check(press() && WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(),
+          "generated again: up to date");
+    save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "again.png");
+    dialog->accept();
+    settle();
+    check(setup().workholding->softJaws->model == jaws && document->project().models.size() == 3 &&
+              document->project().setups.size() == 2 &&
+              !doc::softJawsOutOfDate(*document, setup()) &&
+              std::abs(setup().workholding->gripDepth.value_or(0.0) - 7.5) < 0.01,
+          "the same models and setup, cut to the deeper grip");
+    const doc::Operation& pocket = document->project().findSetup(cuts)->operations.front();
+    const cad::Model* deeper = document->model(jaws);
+    check(pocket.geometry.size() == 2 && deeper &&
+              std::all_of(pocket.geometry.begin(), pocket.geometry.end(),
+                          [&](const doc::ShapeRef& r) {
+                              return std::abs(
+                                         cad::subShapeGeometry(*deeper, r.type, r.index).point.z() +
+                                         7.5) < 1e-6;
+                          }),
+          "the pocket has the deeper floors");
+    failed += checkJawsInView(main, setupId, cuts, "no clearance");
+    ::ocam::test::edit(*document).modify("Clearance", [&](doc::Project& p) {
+        p.findSetup(setupId)->workholding->softJaws->clearance = 0.5;
+    });
+    (void)::ocam::test::edit(*document).generateSoftJaws(setupId);
+    settle();
+    failed += checkJawsInView(main, setupId, cuts, "0.5 mm clearance");
+    // A model's page: where the model is placed, as every model there.
+    view::ProjectSceneOptions page;
+    page.setup = setupId;
+    page.allModels = true;
+    const view::ProjectScene scene = view::projectScene(*document, page);
+    const Transform3 cut = document->project().findModel(jaws)->placement.toParent();
+    check(std::count_if(scene.models.begin(), scene.models.end(),
+                        [&](const view::SceneModel& m) {
+                            return m.id == jaws && m.selectable && m.placement.isApprox(cut);
+                        }) == 1 &&
+              std::none_of(scene.models.begin(), scene.models.end(),
+                           [](const view::SceneModel& m) { return m.of.has_value(); }),
+          "a model's page has the jaws once, where they were cut");
+    std::printf("soft jaws test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    return failed == 0 ? 0 : 17;
+}
+
+} // namespace ocam::gui

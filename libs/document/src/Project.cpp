@@ -742,6 +742,25 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
                     [](double t) { return !(t > 0.0); })) {
         issues.emplace_back("a parallel's thickness must be more than 0");
     }
+    if (softJaws) {
+        if (parallels.increment > 0.0) {
+            issues.emplace_back("a vise has soft jaws or parallels, not both: turn Soft jaws off, "
+                                "or set the parallel increment to 0");
+        }
+        if (std::none_of(holdings.begin(), holdings.end(),
+                         [](const StockHolding& h) { return h.kind == HoldingKind::Jaws; })) {
+            issues.emplace_back("only a vise has soft jaws");
+        }
+        for (const StockHolding& h : holdings) {
+            const WorkholdingDatum* a = findDatum(h.faceA);
+            const WorkholdingDatum* b = findDatum(h.faceB);
+            if (h.kind == HoldingKind::Jaws && a && b &&
+                (!a->part || !b->part || *a->part == *b->part)) {
+                issues.emplace_back("soft jaws need each jaw face picked on that jaw");
+                break;
+            }
+        }
+    }
     names.clear();
     for (const StockHolding& h : holdings) {
         const std::string label = "holding '" + h.name + "'";

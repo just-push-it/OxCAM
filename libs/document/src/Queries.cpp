@@ -14,6 +14,7 @@
 #include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/SoftJaws.hpp"
 #include "ocam/document/Workholding.hpp"
 
 #include <ocam/cad/Features.hpp>
@@ -748,6 +749,25 @@ void addModelFormulas(const Document& doc, const ModelEntry& m, Json& j) {
     }
 }
 
+namespace {
+
+/// A setup's soft jaws (DL-0145): how they are cut, their model once generated, and whether that is
+/// out of date. Null in a vise without them and in the setup that cuts them.
+Json softJawsJson(const Document& doc, const Setup& s) {
+    if (!s.workholding || !s.workholding->softJaws) {
+        return Json();
+    }
+    const SoftJaws& soft = *s.workholding->softJaws;
+    Json j{{"gap", soft.gap}, {"clearance", soft.clearance}, {"corner_relief", soft.relief}};
+    if (const ModelEntry* m = soft.model ? doc.project().findModel(*soft.model) : nullptr) {
+        j["model"] = modelRefName(doc.project(), *m);
+        j["out_of_date"] = softJawsOutOfDate(doc, s);
+    }
+    return j;
+}
+
+} // namespace
+
 Json projectGet(const Document& doc, const Json& /*args*/) {
     const Project& p = doc.project();
     Json models = Json::array();
@@ -780,6 +800,9 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
                 setup["workholding"]["parallel_height"] = *s.workholding->parallelHeight;
                 setup["workholding"]["parallel_thickness"] = s.workholding->parallelThickness;
                 setup["workholding"]["grip_depth"] = s.workholding->gripDepth.value_or(0.0);
+            }
+            if (Json jaws = softJawsJson(doc, s); !jaws.is_null()) {
+                setup["workholding"]["soft_jaws"] = std::move(jaws);
             }
         }
         setups.push_back(std::move(setup));
@@ -981,6 +1004,9 @@ Json setupGet(const Document& doc, const Json& args) {
     if (s.workholding) {
         const WorkholdingTemplate* w = p.findWorkholding(s.workholding->templateId);
         j["workholding"] = w ? w->name : std::string("(missing)");
+        if (Json jaws = softJawsJson(doc, s); !jaws.is_null()) {
+            j["soft_jaws"] = std::move(jaws);
+        }
     }
     // The fields that take a formula (DL-0126), and the formulas with their values.
     Json formulaFields = Json::array();

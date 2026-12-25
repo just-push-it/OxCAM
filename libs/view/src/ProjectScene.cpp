@@ -64,12 +64,33 @@ ProjectScene projectScene(const document::Document& doc, const ProjectSceneOptio
                     if (!body.shown) {
                         continue;
                     }
+                    if (all && body.jawsModel && doc.model(*body.jawsModel)) {
+                        continue; // on a model's page, where its placement has it: added above
+                    }
                     if (const cad::Model* m = document::posedPartModel(doc, body)) {
                         scene.models.push_back({body.id, *m, wcsToProject * body.toWcs, true,
                                                 options.workholdingPickable,
                                                 body.outOfReach
                                                     ? std::optional<std::uint32_t>(0xD03A2Fu)
                                                     : std::nullopt});
+                        // A finished soft jaw is one of the project's models: drawn where the
+                        // vise holds it, not also where it was cut, and picked as that model. One
+                        // held off where it was cut takes picks for the WCS only: a position
+                        // picked on the model for anything else is where it was cut.
+                        const cad::Model* jaws =
+                            body.jawsModel ? doc.model(*body.jawsModel) : nullptr;
+                        if (jaws) {
+                            scene.models.back().of = {*body.jawsModel, *jaws};
+                            const Transform3 cut =
+                                project.findModel(*body.jawsModel)->placement.toParent();
+                            const Transform3& held = scene.models.back().placement;
+                            scene.models.back().selectable =
+                                options.workholdingPickable ||
+                                (cut.inverse() * held).isApprox(Transform3::Identity(), 1e-6);
+                            std::erase_if(scene.models, [&](const SceneModel& shown) {
+                                return shown.id == *body.jawsModel;
+                            });
+                        }
                     }
                 }
             }

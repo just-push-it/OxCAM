@@ -40,6 +40,8 @@ ocam_add_library(document
         src/Sketch.cpp
         src/SimulationCache.cpp
         src/Snippets.cpp
+        src/SoftJawSolids.cpp
+        src/SoftJaws.cpp
         src/StepBodies.cpp
         src/Stock.cpp
         src/ToolpathCache.cpp
@@ -61,7 +63,7 @@ ocam_add_library(document
         miniz::miniz
         TBB::tbb)
 
-ocam_embed_text(ocam_document projectSchemaV12 ${PROJECT_SOURCE_DIR}/schemas/project.v12.schema.json)
+ocam_embed_text(ocam_document projectSchemaV13 ${PROJECT_SOURCE_DIR}/schemas/project.v13.schema.json)
 ocam_embed_text(ocam_document fittingSchemaV3 ${PROJECT_SOURCE_DIR}/schemas/fitting.v3.schema.json)
-ocam_embed_text(ocam_document workholdingSchemaV6
-    ${PROJECT_SOURCE_DIR}/schemas/workholding.v6.schema.json)
+ocam_embed_text(ocam_document workholdingSchemaV7
+    ${PROJECT_SOURCE_DIR}/schemas/workholding.v7.schema.json)

@@ -11,6 +11,7 @@
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/ResizedModel.hpp"
+#include "ocam/document/SoftJaws.hpp"
 #include "ocam/document/ToolpathCache.hpp"
 #include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
@@ -447,6 +448,7 @@ void Document::modify(const std::string& label, const std::function<void(Project
     Project next = project_;
     change(next);
     settleParallels(next);
+    settleSoftJaws(next);
     keepLinkedWorkholdings(next, &project_);
     keepStockAxes(next, &project_);
     keepDefaultWcsOrigins(next, project_);
@@ -929,6 +931,16 @@ void forEachShapeRef(Project& project, const std::function<void(ShapeRef&)>& vis
             optional(op.limits.front.shape);
             optional(op.limits.back.shape);
         }
+        for (OperationFolder& f : s.folders) {
+            if (!f.pattern) {
+                continue;
+            }
+            optional(f.pattern->first.shape);
+            if (f.pattern->second) {
+                optional(f.pattern->second->shape);
+            }
+            optional(f.pattern->axisShape);
+        }
     }
     for (Characteristic& c : project.inspection.characteristics) {
         for (ShapeRef& r : c.features) {
@@ -952,6 +964,7 @@ ModelReplacement Document::replaceModel(const Uuid& modelId, ImportedModel impor
                 m.sha256 = cached.sha256;
                 m.sourcePath = cached.sourcePath;
                 m.blank.reset(); // a file now, no longer made from values (DL-0113)
+                m.softJaws.reset();
             }
         }
         forEachShapeRef(p, [&](ShapeRef& ref) {
@@ -964,7 +977,7 @@ ModelReplacement Document::replaceModel(const Uuid& modelId, ImportedModel impor
             if (!index) {
                 report.broken.push_back(ref);
             } else if (*index != ref.index) {
-                report.moved.push_back({ref.type, ref.index, *index});
+                report.moved.push_back({ref.type, ref.index, *index, ref.modelId});
                 ref.index = *index;
             } else {
                 ++report.kept;
@@ -975,6 +988,82 @@ ModelReplacement Document::replaceModel(const Uuid& modelId, ImportedModel impor
 }
 
 namespace {
+
+/// A generated model made again from other values, and what is picked on it.
+class RemadeModel {
+public:
+    /// `now`, the new B-rep, outlives this.
+    RemadeModel(const Uuid& id, cad::Model before, const cad::Model* now)
+        : id_(id), before_(std::move(before)), now_(now) {
+        if (!now_ || before_.isNull()) {
+            return;
+        }
+        same_ = resizedSubShapes(before_, *now_);
+        // Other faces now (a slot more or fewer, a slot opening to the other side): what is still
+        // the same face, edge or corner all the same.
+        if (!same_) {
+            shared_ = sharedSubShapes(before_, *now_);
+        }
+    }
+
+    /// Moves every reference to the model onto the new one, and says which.
+    void followPicks(Project& p, ModelReplacement& report) const {
+        const auto follow = [&](ShapeRef& ref) {
+            if (ref.modelId != id_) {
+                return;
+            }
+            const std::optional<int> index = found(ref);
+            if (!index) {
+                report.broken.push_back(ref);
+            } else if (*index != ref.index) {
+                report.moved.push_back({ref.type, ref.index, *index, ref.modelId});
+                ref.index = *index;
+            } else {
+                ++report.kept;
+            }
+        };
+        forEachShapeRef(p, follow);
+        // The faces sketches are attached to: followed the same way.
+        for (Sketch& sketch : p.sketches) {
+            if (sketch.faceModel != id_) {
+                continue;
+            }
+            ShapeRef face;
+            face.modelId = id_;
+            face.type = cad::SubShapeType::Face;
+            face.index = sketch.faceIndex;
+            face.signature = sketch.faceSignature;
+            follow(face);
+            sketch.faceIndex = face.index;
+            sketch.faceSignature = face.signature;
+        }
+    }
+
+private:
+    /// Where it is now, its signature set to the one it has there.
+    std::optional<int> found(ShapeRef& ref) const {
+        if (!now_) {
+            return std::nullopt;
+        }
+        const auto was = cad::matchSubShape(before_, ref.type, ref.signature, ref.index);
+        const int to = !was ? 0 : same_ ? same_->of(ref.type, *was) : shared_.of(ref.type, *was);
+        if (to > 0) {
+            ref.signature = cad::signatureOf(*now_, ref.type, to);
+            return to;
+        }
+        if (same_) {
+            return std::nullopt;
+        }
+        // Not told apart by the faces about it: found only where it did not move.
+        return cad::matchSubShape(*now_, ref.type, ref.signature, ref.index);
+    }
+
+    Uuid id_;
+    cad::Model before_;
+    const cad::Model* now_;
+    std::optional<SubShapeMap> same_;
+    SubShapeMap shared_;
+};
 
 /// A blank prepared for a dovetail holding as a model's file (DL-0113). The B-rep is the file's
 /// read back, so its faces are numbered as they are when the project is opened again.
@@ -987,6 +1076,21 @@ ImportedModel blankFile(const std::string& name, const DovetailBlankSpec& spec) 
     NullProgress progress;
     m.model = cad::Model::importStepData(m.bytes, name, cancel, progress);
     return m;
+}
+
+/// Whether two models are of one shape, as far as their sizes tell.
+bool sameShape(const cad::Model* a, const cad::Model& b) {
+    if (!a) {
+        return false;
+    }
+    const cad::ModelInfo& x = a->info();
+    const cad::ModelInfo& y = b.info();
+    return x.solids == y.solids && x.faces == y.faces && x.edges == y.edges &&
+           (x.bounds.min - y.bounds.min).norm() < 1e-6 &&
+           (x.bounds.max - y.bounds.max).norm() < 1e-6 &&
+           (x.centreOfMass - y.centreOfMass).norm() < 1e-6 &&
+           std::abs(x.volume - y.volume) < 1e-6 * std::abs(y.volume) &&
+           std::abs(x.surfaceArea - y.surfaceArea) < 1e-6 * y.surfaceArea;
 }
 
 } // namespace
@@ -1019,13 +1123,7 @@ ModelReplacement Document::setDovetailBlank(const Uuid& modelId, const DovetailB
     const cad::Model before = model(modelId) ? *model(modelId) : cad::Model();
     ImportedModel file = blankFile(name, spec);
     const ModelEntry cached = cacheImported(file);
-    const cad::Model* now = modelData(cached.sha256);
-    const std::optional<SubShapeMap> same =
-        now && !before.isNull() ? resizedSubShapes(before, *now) : std::nullopt;
-    // Other faces now (a slot more or fewer, a slot opening to the other side): what is still the
-    // same face, edge or corner all the same.
-    const SubShapeMap shared =
-        now && !before.isNull() && !same ? sharedSubShapes(before, *now) : SubShapeMap{};
+    const RemadeModel remade(modelId, before, modelData(cached.sha256));
     modify("Resize " + name, [&](Project& p) {
         for (ModelEntry& m : p.models) {
             if (m.id == modelId) {
@@ -1033,54 +1131,188 @@ ModelReplacement Document::setDovetailBlank(const Uuid& modelId, const DovetailB
                 m.blank = spec;
             }
         }
-        const auto follow = [&](ShapeRef& ref) {
-            if (ref.modelId != modelId) {
-                return;
-            }
-            std::optional<int> index;
-            if (same) {
-                // The same sub-shape of the resized blank, with the signature it has now.
-                if (const auto was =
-                        cad::matchSubShape(before, ref.type, ref.signature, ref.index)) {
-                    if (const int to = same->of(ref.type, *was); to > 0) {
-                        index = to;
-                        ref.signature = cad::signatureOf(*now, ref.type, to);
-                    }
-                }
-            } else if (now) {
-                const auto was = cad::matchSubShape(before, ref.type, ref.signature, ref.index);
-                if (const int to = was ? shared.of(ref.type, *was) : 0; to > 0) {
-                    index = to;
-                    ref.signature = cad::signatureOf(*now, ref.type, to);
-                } else {
-                    // Not told apart by the faces about it: found only where it did not move.
-                    index = cad::matchSubShape(*now, ref.type, ref.signature, ref.index);
-                }
-            }
-            if (!index) {
-                report.broken.push_back(ref);
-            } else if (*index != ref.index) {
-                report.moved.push_back({ref.type, ref.index, *index});
-                ref.index = *index;
+        remade.followPicks(p, report);
+    });
+    return report;
+}
+
+SoftJawsReport Document::generateSoftJaws(const Uuid& setupId, CancelToken& cancel,
+                                          ProgressSink& progress) {
+    const Setup* setup = project_.findSetup(setupId);
+    if (!setup) {
+        throw Error(ErrorCode::InvalidArgument, "no such setup");
+    }
+    SoftJawFiles files = makeSoftJaws(*this, *setup, cancel, progress);
+    const Frame placement = softJawsPlacement(*this, *setup, files.spec);
+    // The jaws, blanks and setup it has are used again, unless another setup holds its part in
+    // them too.
+    SoftJaws had = setup->workholding->softJaws.value_or(startingSoftJaws(project_.displayUnit));
+    const auto one = [](const std::optional<Uuid>& a, const std::optional<Uuid>& b) {
+        return a && a == b;
+    };
+    if (std::any_of(project_.setups.begin(), project_.setups.end(), [&](const Setup& s) {
+            const SoftJaws* other =
+                s.workholding && s.workholding->softJaws ? &*s.workholding->softJaws : nullptr;
+            return s.id != setupId && other && !workholdingSource(project_, s) &&
+                   (one(other->model, had.model) || one(other->blanks, had.blanks) ||
+                    one(other->cutIn, had.cutIn));
+        })) {
+        had.model.reset();
+        had.blanks.reset();
+        had.cutIn.reset();
+    }
+    const ModelEntry* jaws = had.model ? project_.findModel(*had.model) : nullptr;
+    const ModelEntry* blanks = had.blanks ? project_.findModel(*had.blanks) : nullptr;
+    const std::optional<Uuid> jawsWere = jaws ? had.model : std::nullopt;
+    const bool same = jaws && jaws->softJaws && sameSoftJaws(*jaws->softJaws, files.spec);
+    const Frame zeroWas = jaws && jaws->softJaws ? jaws->softJaws->setupWcs : setup->wcs;
+    const ModelEntry* stood = jaws ? jaws : blanks; // both stand in one place
+    const Transform3 moved =
+        stood ? Transform3(placement.toParent() * stood->placement.toParent().inverse())
+              : Transform3::Identity();
+    const auto freeName = [&](const std::string& name, const auto& items) {
+        std::string out = name;
+        for (int n = 2; std::any_of(items.begin(), items.end(),
+                                    [&](const auto& item) { return item.name == out; });
+             ++n) {
+            out = fmt::format("{} {}", name, n);
+        }
+        return out;
+    };
+    struct Made {
+        ModelEntry entry;
+        std::optional<RemadeModel> remade; ///< Of a model the project has.
+    };
+    // Copies of the old B-reps: the cache may grow below.
+    const auto make = [&](const ModelEntry* was, ImportedModel& file) {
+        Made made;
+        // Else a file the user put in its place, or one an earlier version of OxCAM cut otherwise.
+        if (was && same && was->sourcePath.empty() &&
+            sameShape(modelData(was->sha256), file.model)) {
+            made.entry = *was;
+        } else {
+            const cad::Model before =
+                was && modelData(was->sha256) ? *modelData(was->sha256) : cad::Model();
+            made.entry = cacheImported(file);
+            if (was) {
+                const std::string sha256 = made.entry.sha256;
+                made.entry = *was;
+                made.entry.sha256 = sha256;
+                made.entry.sourcePath.clear();
+                made.remade.emplace(was->id, before, modelData(sha256));
             } else {
-                ++report.kept;
+                made.entry.name = freeName(file.name, project_.models);
+            }
+        }
+        made.entry.placement = placement;
+        made.entry.formulas.clear();
+        return made;
+    };
+    Made madeJaws = make(jaws, files.jaws);
+    const Made madeBlanks = make(blanks, files.blanks);
+    files.spec.blanksModel = madeBlanks.entry.id;
+    madeJaws.entry.softJaws = files.spec;
+
+    SoftJawsReport report;
+    report.model = madeJaws.entry.id;
+    report.blanks = madeBlanks.entry.id;
+    modify("Generate soft jaws", [&](Project& p) {
+        for (const Made* made : {static_cast<const Made*>(&madeJaws), &madeBlanks}) {
+            const auto it = std::find_if(p.models.begin(), p.models.end(),
+                                         [&](const auto& m) { return m.id == made->entry.id; });
+            if (it != p.models.end()) {
+                *it = made->entry;
+            } else {
+                p.models.push_back(made->entry);
+            }
+        }
+        for (const Made* made : {static_cast<const Made*>(&madeJaws), &madeBlanks}) {
+            if (made->remade) {
+                made->remade->followPicks(p, report.picks);
+            }
+        }
+        const auto holds = std::find_if(p.setups.begin(), p.setups.end(),
+                                        [&](const Setup& s) { return s.id == setupId; });
+        had.model = report.model;
+        had.blanks = report.blanks;
+        holds->workholding->softJaws = had;
+        SetupWorkholding vise = *holds->workholding;
+        vise.softJaws.reset();
+        vise.cutsJaws = report.model;
+        vise.jaws = JawSetting::OnStock; // it stands open to the gap
+        vise.opening = 0.0;
+        const auto cuts = std::find_if(p.setups.begin(), p.setups.end(), [&](const Setup& s) {
+            // Not one the user has since given another vise.
+            return had.cutIn && s.id == *had.cutIn && s.id != setupId && s.workholding &&
+                   (jawsWere ? s.workholding->cutsJaws == jawsWere
+                             : s.workholding->templateId == vise.templateId);
+        });
+        const auto cutAgain = [&](Setup& s) {
+            s.workholding = vise;
+            s.modelId = report.model;
+            if (s.stock.kind == StockKind::Model) {
+                s.stock.model = report.blanks;
+            }
+            if (s.originFrom) {
+                return; // kept where the user put it on the jaws
+            }
+            // Its zero is still the part's, or goes with the vise.
+            const bool follows = (s.wcs.origin - zeroWas.origin).norm() < 1e-6 &&
+                                 (s.wcs.xAxis - zeroWas.xAxis).norm() < 1e-9 &&
+                                 (s.wcs.zAxis - zeroWas.zAxis).norm() < 1e-9;
+            if (follows) {
+                s.wcs = holds->wcs;
+                s.stockAxes = holds->stockAxes;
+            } else {
+                s.wcs.origin = moved * s.wcs.origin;
+                s.wcs.xAxis = moved.linear() * s.wcs.xAxis;
+                s.wcs.zAxis = moved.linear() * s.wcs.zAxis;
+                if (s.stockAxes) {
+                    s.stockAxes->x = moved.linear() * s.stockAxes->x;
+                    s.stockAxes->z = moved.linear() * s.stockAxes->z;
+                }
+            }
+            if (s.stockAxes) {
+                s.stockAxes->from.reset();
             }
         };
-        forEachShapeRef(p, follow);
-        // The faces sketches are attached to: followed the same way.
-        for (Sketch& sketch : p.sketches) {
-            if (sketch.faceModel != modelId) {
-                continue;
+        const std::optional<Uuid> first =
+            cuts != p.setups.end() ? std::optional(cuts->id) : std::nullopt;
+        // A copy the user made of that setup cuts the same jaws.
+        for (Setup& s : p.setups) {
+            if (s.id == first || (jawsWere && s.id != setupId && s.workholding &&
+                                  s.workholding->cutsJaws == jawsWere)) {
+                cutAgain(s);
             }
-            ShapeRef face;
-            face.modelId = modelId;
-            face.type = cad::SubShapeType::Face;
-            face.index = sketch.faceIndex;
-            face.signature = sketch.faceSignature;
-            follow(face);
-            sketch.faceIndex = face.index;
-            sketch.faceSignature = face.signature;
         }
+        if (first) {
+            report.setup = *first;
+            return;
+        }
+        Setup s = *holds; // on its machine, in its place, from its zero
+        s.id = Uuid::generate();
+        s.name = freeName("Soft jaws", p.setups);
+        s.modelId = report.model;
+        s.stock = Stock{};
+        s.stock.kind = StockKind::Model;
+        s.stock.model = report.blanks;
+        s.workedOut.reset();
+        s.orientation.reset();
+        s.originFrom.reset();
+        if (s.stockAxes) {
+            s.stockAxes->from.reset();
+        }
+        s.workholding = vise;
+        s.fixtures.clear();
+        s.operations.clear();
+        s.folders.clear();
+        s.formulas.clear();
+        if (s.postOptions.is_object()) {
+            s.postOptions.erase("operations");
+        }
+        report.setup = s.id;
+        holds->workholding->softJaws->cutIn = s.id;
+        p.setups.insert(holds, std::move(s));
     });
     return report;
 }
@@ -1196,7 +1428,23 @@ void Document::takeWorkholding(const Document& from, const Uuid& setupId) {
             }
         }
         Setup& setup = *p.findSetup(setupId);
+        // Soft jaws generated there are not in this project: it has its own (DL-0145).
+        const SoftJaws own = setup.workholding && setup.workholding->softJaws
+                                 ? *setup.workholding->softJaws
+                                 : SoftJaws{};
         setup.workholding = source->workholding;
+        if (setup.workholding && setup.workholding->softJaws) {
+            SoftJaws& soft = *setup.workholding->softJaws;
+            if (soft.model && !p.findModel(*soft.model)) {
+                soft.model = own.model;
+            }
+            if (soft.blanks && !p.findModel(*soft.blanks)) {
+                soft.blanks = own.blanks;
+            }
+            if (soft.cutIn && !p.findSetup(*soft.cutIn)) {
+                soft.cutIn = own.cutIn;
+            }
+        }
         // Its fields' formulas as set up there (#345), and the variables they were made with.
         const auto workholdingKey = [](const std::string& key) {
             return key.starts_with("workholding_") || key.starts_with("workholding.");

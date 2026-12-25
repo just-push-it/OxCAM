@@ -37,6 +37,8 @@ ocam_add_executable(oxcam-gui-test
         JawOffsetCheck.hpp
         ParallelsCheck.cpp
         ParallelsCheck.hpp
+        SoftJawsCheck.cpp
+        SoftJawsCheck.hpp
         JawSets.cpp
         JawSets.hpp
         LatheBlockFieldsCheck.cpp
@@ -102,7 +104,8 @@ ocam_add_executable(oxcam-gui-test
         probes/Probes.cpp
         probes/Probes.hpp
     DEPS
-        oxcam_gui_lib)
+        oxcam_gui_lib
+        ocam_test_support_document)
 target_include_directories(oxcam-gui-test PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
 # main.cpp holds most of the checks: past the 65,536 sections of an MSVC object file (C1128).
 if(MSVC)
@@ -722,6 +725,14 @@ add_test(NAME gui.workholding_parallels
             --parallels-test ${PROJECT_BINARY_DIR}/parallels)
 set_tests_properties(gui.workholding_parallels PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "parallels test: all ok")
+# Soft jaws for a vise (#558): the library's tick, and Generate in a setup.
+add_test(NAME gui.soft_jaws
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-soft-jaws
+            --workholding-folder ${PROJECT_BINARY_DIR}/soft-jaws-library
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam
+            --soft-jaws-test ${PROJECT_BINARY_DIR}/soft-jaws)
+set_tests_properties(gui.soft_jaws PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "soft jaws test: all ok")
 # The workholding dialog (DL-0078), its library a folder of the build's own (the test writes
 # the same file into it each run).
 add_test(NAME gui.workholding_setup
