@@ -7,8 +7,8 @@ libraries. The start hub's **Tool libraries** button opens it too, and so do **P
 The list on the left has the project first (**This project**, with its tool count), then your
 libraries, the default one first and in bold, each with its tool count. Each library shows its
 folders under it. Click the project or a library to edit it on the right. The line at the bottom
-of the window sums up the list shown: "12 tools, 3 holders, no problems." for example, or
-lists its problems in red.
+of the window sums up that whole library, or the project's tools: "12 tools, 3 holders, no
+problems." for example, or lists its problems in red. A filter does not change it.
 
 On Windows, with OxCAM installed by its installer, a double-click on a `.ocamtools` file adds the
 library to your list and opens the window on it.
