@@ -16,8 +16,10 @@
 #include <ocam/foundation/Units.hpp>
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ocam::document {
 
@@ -28,14 +30,19 @@ struct SoftJawBlanks {
     cad::Model part;
     std::array<cad::Model, 2> blanks;
     std::array<std::string, 2> names; ///< Of the blanks, for messages: "'Fixed jaw'".
+    /// The vise's other solids: its body, its bolts.
+    std::vector<cad::Model> others;
+    /// The part as it is held at another grip depth, to say which one keeps clear of a bolt.
+    std::function<cad::Model(double grip)> partHeldAt;
 };
 
 /// The two jaws cut to the part, the first one first, where the blanks are. The pocket is the
 /// outline of everything of the part below the jaw tops, seen from above, `clearance` larger all
 /// round, with a flat floor under each face of the part that looks down; walls are upright, and
-/// each jaw pulls straight back from the part. `relief` is the diameter of the cutter its inside
-/// corners are relieved for (0: sharp). Throws Error(InvalidArgument) when such jaws cannot hold
-/// the part, saying why, and OperationCancelled.
+/// each jaw pulls straight back from the part. A pocket that one of `others` stands in is refused,
+/// with the deepest grip depth that keeps clear of it. `relief` is the diameter of the cutter its
+/// inside corners are relieved for (0: sharp). Throws Error(InvalidArgument) when such jaws cannot
+/// hold the part, saying why, and OperationCancelled.
 std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& blanks, double gap, double clearance,
                                       double relief, LengthUnit unit, const CancelToken& cancel,
                                       ProgressSink& progress);

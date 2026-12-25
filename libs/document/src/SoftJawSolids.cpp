@@ -35,6 +35,7 @@ constexpr double kChord = 2e-4;  ///< Arcs cut into chords for the 2D work [mm].
 constexpr double kFit = 1e-3;    ///< Arcs found again in an outline [mm].
 constexpr double kSame = 5e-3;   ///< Outlines nearer than this are one [mm].
 constexpr double kBeside = 1e-4; ///< A section just above or below a height [mm].
+constexpr double kClear = 1e-4;  ///< A bolt no further into a pocket than this is clear [mm].
 constexpr double kOver = 1.0;    ///< How far a cut runs out past the blank's open sides [mm].
 constexpr double kFar = 1.0e4;
 const geom2d::ClipOptions kClip{kChord, geom2d::JoinStyle::Round, 2.0};
@@ -397,6 +398,224 @@ bool holdsUpright(const cad::Model& part, const std::vector<Pocket>& pockets, do
     return false;
 }
 
+/// The part's floors, lowest first, and its outline up to each next one.
+struct Outlines {
+    std::vector<double> floors;
+    std::vector<Regions> areas;
+};
+
+Outlines outlinesOf(const cad::Model& part, Shadow& shadow, double clearance,
+                    ProgressSink* progress) {
+    Outlines out;
+    // A floor under each flat that looks down, the lowest under the part's lowest point.
+    std::vector<double>& floors = out.floors;
+    const double bottom = shadow.bottom();
+    floors.push_back(bottom);
+    for (const cad::PlanarFace& f : cad::findPlanarFaces(part)) {
+        if (!f.facingUp && f.height < -1e-6 && f.height > bottom + 1e-6) {
+            floors.push_back(f.height);
+        }
+    }
+    std::sort(floors.begin(), floors.end());
+    floors.erase(
+        std::unique(floors.begin(), floors.end(), [](double a, double b) { return b - a < 1e-6; }),
+        floors.end());
+    // The part's outline up to each next floor.
+    for (std::size_t i = 0; i < floors.size(); ++i) {
+        if (progress) {
+            progress->report(0.6 * static_cast<double>(i) / static_cast<double>(floors.size()),
+                             "Part outline");
+        }
+        const Regions r = shadow.below(i + 1 < floors.size() ? floors[i + 1] - kBeside : 0.0);
+        out.areas.push_back(clearance > 0.0 ? geom2d::offset(r, clearance, kClip) : r);
+    }
+    return out;
+}
+
+/// The pockets of the jaw on `side` (-1: the first), lowest first.
+std::vector<Pocket> pocketsOf(const Outlines& part, double side, double gap, double relief,
+                              const std::string& name, LengthUnit unit, const CancelToken& cancel) {
+    const double open = side * gap / 2.0;
+    const double past = open - side * kOver;
+    const Regions half{{Polyline::rectangle({std::min(past, side * kFar), -kFar},
+                                            {std::max(past, side * kFar), kFar}),
+                        {}}};
+    std::vector<Pocket> pockets;
+    for (std::size_t i = 0; i < part.floors.size(); ++i) {
+        Regions r;
+        if (relief > 0.0) {
+            // Relieved with room for the cutter over the gap, then cut back to it.
+            const double over = open - side * (relief + 2.0 * kOver);
+            const Regions wide{{Polyline::rectangle({std::min(over, side * kFar), -kFar},
+                                                    {std::max(over, side * kFar), kFar}),
+                                {}}};
+            const Regions whole =
+                geom2d::intersect(sweptToGap(part.areas[i], over, side), wide, kClip);
+            const std::optional<Regions> made =
+                whole.empty() ? whole : relieved(whole, relief / 2.0, open, side, cancel);
+            if (!made) {
+                throw userError(fmt::format(
+                    "the corners of the pocket in {} cannot be relieved for a cutter of {}", name,
+                    lengthText(relief, unit)));
+            }
+            r = geom2d::intersect(*made, half, kClip);
+        } else {
+            r = geom2d::intersect(sweptToGap(part.areas[i], past, side), half, kClip);
+        }
+        if (!pockets.empty()) {
+            r = filled(geom2d::unite(r, pockets.back().area, kClip)); // open above a lower one
+        }
+        // Slivers past the gap's edge are no pocket.
+        const geom2d::Aabb2 box = boundsOf(r);
+        const double depth = r.empty() ? 0.0 : side * (side > 0 ? box.max.x() : box.min.x());
+        if (depth <= gap / 2.0 + 1e-6 ||
+            (!pockets.empty() &&
+             !reachesOutside(r, geom2d::offset(pockets.back().area, kSame, kClip)))) {
+            continue; // nothing new at this height
+        }
+        pockets.push_back({part.floors[i], std::move(r)});
+    }
+    return pockets;
+}
+
+/// How far up into the pockets the solids stand that are in the jaw, whose bounds are `jaw`;
+/// 0 or less: they are clear.
+double reachIn(const std::vector<cad::Model>& solids, const geom3d::Aabb3& jaw,
+               const std::vector<Pocket>& pockets, const CancelToken& cancel) {
+    const Regions footprint{
+        {Polyline::rectangle({jaw.min.x(), jaw.min.y()}, {jaw.max.x(), jaw.max.y()}), {}}};
+    // One beside the wall is clear.
+    std::vector<Regions> areas;
+    for (const Pocket& p : pockets) {
+        areas.push_back(geom2d::offset(geom2d::intersect(p.area, footprint, kClip), -kFit, kClip));
+    }
+    double reach = 0.0;
+    for (const cad::Model& solid : solids) {
+        cancel.throwIfCancelled();
+        const geom3d::Aabb3 box = solid.info().bounds;
+        if (box.max.z() <= pockets.front().floor || box.min.z() >= -kBeside ||
+            box.max.x() <= jaw.min.x() || box.min.x() >= jaw.max.x() ||
+            box.max.y() <= jaw.min.y() || box.min.y() >= jaw.max.y()) {
+            continue;
+        }
+        if (box.max.z() > -kBeside) { // it may stand out of the jaw tops
+            const Regions top = cad::sectionAtZ(solid, -kBeside, kChord);
+            for (std::size_t i = 0; i < pockets.size(); ++i) {
+                if (!geom2d::intersect(top, areas[i], kClip).empty()) {
+                    reach = std::max(reach, -pockets[i].floor);
+                }
+            }
+        }
+        // Else what is highest of it in a pocket is on a face that looks up.
+        const geom3d::Mesh mesh = cad::tessellate(solid, {0.002, 0.1});
+        for (std::size_t t = 0; t < mesh.triangles.size(); ++t) {
+            const Vec3 n = mesh.triangleNormal(t);
+            if (n.z() < 1e-6) {
+                continue;
+            }
+            std::vector<Vec3> corners;
+            geom3d::Aabb3 at;
+            for (const auto v : mesh.triangles[t]) {
+                corners.push_back(mesh.vertices[v]);
+                at.extend(corners.back());
+            }
+            if (at.min.z() > 0.0 || at.max.x() <= jaw.min.x() || at.min.x() >= jaw.max.x() ||
+                at.max.y() <= jaw.min.y() || at.min.y() >= jaw.max.y()) {
+                continue;
+            }
+            Regions flat;
+            addFlat(flat, corners);
+            for (std::size_t i = 0; i < pockets.size() && !flat.empty(); ++i) {
+                if (at.max.z() - pockets[i].floor <= reach) {
+                    continue;
+                }
+                for (const Region& r : geom2d::intersect(flat, areas[i], kClip)) {
+                    for (const Vec2& p : r.outer.discretize(kFit)) {
+                        const double z = corners[0].z() - (n.x() * (p.x() - corners[0].x()) +
+                                                           n.y() * (p.y() - corners[0].y())) /
+                                                              n.z();
+                        if (z <= 0.0) {
+                            reach = std::max(reach, z - pockets[i].floor);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return reach;
+}
+
+/// Why jaw `j` is not cut where its pocket reaches a bolt, with the deepest grip depth that keeps
+/// both jaws' pockets clear, rounded down as it is shown, when one does.
+std::string boltRefusal(const SoftJawBlanks& in, std::size_t j, double gap, double clearance,
+                        double relief, LengthUnit unit, const CancelToken& cancel) {
+    const std::string reached = fmt::format("the pocket reaches a bolt in {}", in.names[j]);
+    if (!in.partHeldAt) {
+        return reached;
+    }
+    // How far the bolts reach up into the pockets at a depth; none when there is no such pocket.
+    const auto reachAt = [&](double grip) -> std::optional<double> {
+        try {
+            const cad::Model part = in.partHeldAt(grip);
+            Shadow shadow(part, cancel);
+            const Outlines outlines = outlinesOf(part, shadow, clearance, nullptr);
+            double reach = 0.0;
+            for (std::size_t k = 0; k < 2; ++k) {
+                const std::vector<Pocket> pockets = pocketsOf(outlines, k == 0 ? -1.0 : 1.0, gap,
+                                                              relief, in.names[k], unit, cancel);
+                if (!pockets.empty()) {
+                    reach = std::max(
+                        reach, reachIn(in.others, in.blanks[k].info().bounds, pockets, cancel));
+                }
+            }
+            return reach;
+        } catch (const OperationCancelled&) {
+            throw;
+        } catch (const Error&) {
+            return std::nullopt;
+        }
+    };
+    // Up by as much as they reach in, the floors are clear of them.
+    double deep = -in.part.info().bounds.min.z();
+    double clear = deep;
+    for (int n = 0;; ++n) {
+        const std::optional<double> reach = reachAt(clear);
+        if (reach && *reach <= kClear) {
+            break;
+        }
+        deep = clear;
+        clear -= reach ? *reach : 0.5 * clear;
+        if (clear < 1e-3 || n == 20) {
+            return reached;
+        }
+    }
+    // A shallower pocket may also be narrower, and clear of them deeper than that.
+    double next = clear + 20.0 * kClear;
+    while (deep - clear > 20.0 * kClear) {
+        const std::optional<double> reach = reachAt(next);
+        (reach && *reach <= kClear ? clear : deep) = next;
+        next = 0.5 * (clear + deep);
+    }
+    const double step = unit == LengthUnit::Inch ? 0.0254 : 0.001; // the last decimal shown
+    for (double grip = std::floor(clear / step + 1e-3) * step, tries = 0; grip > 0.0 && tries < 2;
+         grip -= step, ++tries) {
+        try {
+            SoftJawBlanks held = in;
+            held.part = in.partHeldAt(grip);
+            held.partHeldAt = {};
+            NullProgress quiet;
+            (void)cutSoftJaws(held, gap, clearance, relief, unit, cancel, quiet);
+            return fmt::format("{}: the grip depth must be less than {}", reached,
+                               lengthText(grip, unit));
+        } catch (const OperationCancelled&) {
+            throw;
+        } catch (const Error&) {
+            // not at that depth
+        }
+    }
+    return reached;
+}
+
 } // namespace
 
 geom3d::Aabb3 boundsBelow(const cad::Model& model, double top) {
@@ -423,7 +642,7 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
             "each other before they hold the part",
             lengthText(2.0 * clearance, unit)));
     }
-    const Shadow shadow(in.part, cancel);
+    Shadow shadow(in.part, cancel);
     const double bottom = shadow.bottom();
     if (!(bottom < -1e-6)) {
         throw userError("the grip depth must be more than 0 for soft jaws");
@@ -443,25 +662,7 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
                                         lengthText(-boxes[j].min.z(), unit)));
         }
     }
-    // A floor under each flat that looks down, the lowest under the part's lowest point.
-    std::vector<double> floors{bottom};
-    for (const cad::PlanarFace& f : cad::findPlanarFaces(in.part)) {
-        if (!f.facingUp && f.height < -1e-6 && f.height > bottom + 1e-6) {
-            floors.push_back(f.height);
-        }
-    }
-    std::sort(floors.begin(), floors.end());
-    floors.erase(
-        std::unique(floors.begin(), floors.end(), [](double a, double b) { return b - a < 1e-6; }),
-        floors.end());
-    // The part's outline up to each next floor.
-    std::vector<Regions> outlines;
-    for (std::size_t i = 0; i < floors.size(); ++i) {
-        progress.report(0.6 * static_cast<double>(i) / static_cast<double>(floors.size()),
-                        "Part outline");
-        const Regions r = shadow.below(i + 1 < floors.size() ? floors[i + 1] - kBeside : 0.0);
-        outlines.push_back(clearance > 0.0 ? geom2d::offset(r, clearance, kClip) : r);
-    }
+    const Outlines outlines = outlinesOf(in.part, shadow, clearance, &progress);
 
     std::array<cad::Model, 2> out;
     for (std::size_t j = 0; j < 2; ++j) {
@@ -470,44 +671,8 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
         const double side = j == 0 ? -1.0 : 1.0;
         const double open = side * gap / 2.0;
         const double past = open - side * kOver;
-        const Regions half{{Polyline::rectangle({std::min(past, side * kFar), -kFar},
-                                                {std::max(past, side * kFar), kFar}),
-                            {}}};
-        std::vector<Pocket> pockets;
-        for (std::size_t i = 0; i < floors.size(); ++i) {
-            Regions r;
-            if (relief > 0.0) {
-                // Relieved with room for the cutter over the gap, then cut back to it.
-                const double over = open - side * (relief + 2.0 * kOver);
-                const Regions wide{{Polyline::rectangle({std::min(over, side * kFar), -kFar},
-                                                        {std::max(over, side * kFar), kFar}),
-                                    {}}};
-                const Regions whole =
-                    geom2d::intersect(sweptToGap(outlines[i], over, side), wide, kClip);
-                const std::optional<Regions> made =
-                    whole.empty() ? whole : relieved(whole, relief / 2.0, open, side, cancel);
-                if (!made) {
-                    throw userError(fmt::format(
-                        "the corners of the pocket in {} cannot be relieved for a cutter of {}",
-                        in.names[j], lengthText(relief, unit)));
-                }
-                r = geom2d::intersect(*made, half, kClip);
-            } else {
-                r = geom2d::intersect(sweptToGap(outlines[i], past, side), half, kClip);
-            }
-            if (!pockets.empty()) {
-                r = filled(geom2d::unite(r, pockets.back().area, kClip)); // open above a lower one
-            }
-            // Slivers past the gap's edge are no pocket.
-            const geom2d::Aabb2 box = boundsOf(r);
-            const double depth = r.empty() ? 0.0 : side * (side > 0 ? box.max.x() : box.min.x());
-            if (depth <= gap / 2.0 + 1e-6 ||
-                (!pockets.empty() &&
-                 !reachesOutside(r, geom2d::offset(pockets.back().area, kSame, kClip)))) {
-                continue; // nothing new at this height
-            }
-            pockets.push_back({floors[i], std::move(r)});
-        }
+        std::vector<Pocket> pockets =
+            pocketsOf(outlines, side, gap, relief, in.names[j], unit, cancel);
         const std::string noHold = fmt::format(
             "{} has no upright side of the part to hold below the jaw tops", in.names[j]);
         if (pockets.empty()) {
@@ -528,6 +693,9 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
                                         "and the jaw is {} thick",
                                         in.names[j], lengthText(deep, unit),
                                         lengthText(thick, unit)));
+        }
+        if (reachIn(in.others, boxes[j], pockets, cancel) > kClear) {
+            throw userError(boltRefusal(in, j, gap, clearance, relief, unit, cancel));
         }
         const double above = std::max(boxes[j].max.z(), 0.0) + kOver;
         out[j] = in.blanks[j];

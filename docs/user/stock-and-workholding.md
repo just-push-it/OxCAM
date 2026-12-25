@@ -342,8 +342,7 @@ A 2D pocket on the two floors leaves a wedge in each corner where the pocket mee
 with a 6 mm cutter at a square end), and the part does not seat until they are gone. Follow the pocket
 with a 2D contour: pick each jaw's floor edges in **Open** mode, without the edge at the gap, and
 give both ends an extension of half the gap. The same contour clears a sliver the pocket can leave in a
-relieved corner. Bolts stay in the vise: where one stands in the pocket, **Avoid / trim** goes round it
-and leaves metal there without a warning, and **Fail** refuses the toolpath. If the part has square corners, set **Corner relief** to the cutter's diameter before
+relieved corner. If the part has square corners, set **Corner relief** to the cutter's diameter before
 you generate.
 
 The pocket has upright walls and flat floors. Its outline is everything of the part below the jaw
@@ -368,14 +367,15 @@ The jaws are not generated, and OxCAM says why, when:
   hole in the back or underside counts: the pocket may not break into it
 - the pocket cuts a jaw in pieces, or a jaw has no upright side of the part to hold
 - the gap is not more than twice the clearance
+- the pocket reaches a bolt in a jaw. OxCAM gives the deepest grip depth that keeps clear of it, when
+  there is one
 - a jaw and the vise's body are one solid
 
 What it does not do:
 
 - Jaws are cut to the finished part. Stock that is still on it where the jaws grip is not checked
 - Sides of the part that lean are held by an upright wall at their widest
-- It does not look for walls too thin to hold, for bolt holes that go right through the jaws, or for the
-  bolts in them
+- It does not look for walls too thin to hold, or for empty bolt holes that go right through the jaws
 - A round underside whose lowest line is over the gap does not rest on the floors until it has sunk a
   little: a 20 mm bar over a 3 mm gap, 0.11 mm. Use a smaller gap, or measure
 - One part in each pair of jaws

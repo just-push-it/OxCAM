@@ -271,20 +271,31 @@ SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& 
                           ProgressSink& progress) {
     SoftJawFiles out;
     out.spec = softJawsWanted(doc, setup);
+    const Project& p = doc.project();
+    const WorkholdingTemplate& w = *p.findWorkholding(setup.workholding->templateId);
+    const StockHolding& h = *holdingUsed(w, *setup.workholding);
+    const auto parts = softJawParts(w, h);
+    // The rest of the vise where the jaws are cut, without what is kept out of the checks.
+    const WorkholdingPose vise = poseInJaws(w, h, setup.workholding->travel, out.spec.gap);
+    std::string others;
+    for (const PosedPart& part : vise.parts) {
+        others += fmt::format("{}|{}", part.sha256, part.collides);
+        for (const double v : part.toWcs.matrix().reshaped()) {
+            others += fmt::format("|{:.6f}", v + 0.0);
+        }
+    }
     // The last ones made are kept: a window makes them on a worker, then runs the command.
     static std::mutex lock;
     static std::optional<SoftJawFiles> last;
+    static std::string lastOthers;
     {
         const std::lock_guard<std::mutex> guard(lock);
-        if (last && sameSoftJaws(last->spec, out.spec)) {
+        if (last && lastOthers == others && sameSoftJaws(last->spec, out.spec)) {
             out.jaws = last->jaws;
             out.blanks = last->blanks;
             return out;
         }
     }
-    const Project& p = doc.project();
-    const WorkholdingTemplate& w = *p.findWorkholding(setup.workholding->templateId);
-    const auto parts = softJawParts(w, *holdingUsed(w, *setup.workholding));
     SoftJawBlanks in;
     in.part = cad::transformed(*doc.modelData(out.spec.part), out.spec.partAt.toParent());
     for (std::size_t j = 0; j < 2; ++j) {
@@ -299,6 +310,34 @@ SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& 
         in.names[j] = solid > 0 ? fmt::format("the jaw of '{}'", parts[j]->name)
                                 : fmt::format("'{}'", parts[j]->name);
     }
+    for (const PosedPart& part : vise.parts) {
+        const cad::Model* model = part.collides ? doc.modelData(part.sha256) : nullptr;
+        if (!model) {
+            continue;
+        }
+        const std::vector<cad::Model> solids = cad::solidsOf(*model);
+        for (std::size_t k = 0; k < solids.size(); ++k) {
+            const bool isJaw = [&] {
+                for (std::size_t j = 0; j < 2; ++j) {
+                    const int solid = out.spec.blanks[j].solid;
+                    if (part.id == parts[j]->id &&
+                        (solid == 0 || solid == static_cast<int>(k) + 1)) {
+                        return true;
+                    }
+                }
+                return false;
+            }();
+            if (!isJaw) {
+                in.others.push_back(cad::transformed(solids[k], part.toWcs));
+            }
+        }
+    }
+    in.partHeldAt = [&](double grip) {
+        Setup held = setup;
+        held.workholding->gripDepth = grip;
+        const SoftJawsSpec spec = softJawsWanted(doc, held);
+        return cad::transformed(*doc.modelData(spec.part), spec.partAt.toParent());
+    };
     const std::array<cad::Model, 2> jaws = cutSoftJaws(
         in, out.spec.gap, out.spec.clearance, out.spec.relief, p.displayUnit, cancel, progress);
     // Each read back from its file, so its faces are numbered as when the project is opened again.
@@ -315,6 +354,7 @@ SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& 
     out.blanks = file("Soft jaw blanks", cad::compound({in.blanks[0], in.blanks[1]}));
     const std::lock_guard<std::mutex> guard(lock);
     last = out;
+    lastOthers = others;
     return out;
 }
 

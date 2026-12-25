@@ -48,6 +48,12 @@ setup, stock and zero made by hand (#558).
   gap of no more than twice the clearance are refused with a message. So is a jaw in one solid with the
   body, known by the face not being on one solid or by the solid reaching past the middle of the gap. Back
   and bottom are checked at each place of the pocket, as a blank may be hollow behind or below.
+- **Bolts** (any other solid of the vise that is in the checks and stands in a jaw) may not be in a pocket,
+  with 0.001 mm for contact. The refusal names the deepest grip depth that is clear: the pocket goes up by
+  as much as the bolt reaches in, then the depth between that and the last one that reached is halved, as a
+  shallower pocket can be narrower. Each depth is worked out with the part placed for it. The depth is
+  rounded down as shown and the jaws are cut at it before it is named. The grip depth itself is never
+  changed.
 
 ## Sources
 
@@ -63,9 +69,10 @@ setup, stock and zero made by hand (#558).
   refusal; generating, undo, saving and opening; each change that puts them out of date; generating again
   with a pick followed; the commands; soft jaws with parallels refused; a 2D contour's toolpath reaching the
   relieved corners and the ends of the walls at the gap; corners of parts and tabs narrower than the cutter.
-- **Made-up vises:** jaws as models of their own; jaw plates, bolts and a slide in the two bodies, with the
-  bolts clear of the pocket and in it (nothing overlaps in either setup); and a jaw in one solid with the
-  body.
+- **Bolts:** a bolt reached, the same vise at the depth the message names and just below it, bolts just past
+  the part's ends with and without clearance, and a part whose outline shrinks as it is held less deep.
+- **Made-up vises:** jaws as models of their own; jaw plates, bolts and a slide in the two bodies, with
+  nothing overlapping in either setup; and a jaw in one solid with the body.
 - **`LegacyFormatTest`:** a version 12 project and a version 6 vise open, and write nothing about soft jaws.
 - **`gui.soft_jaws`:** both windows.
 
@@ -74,8 +81,7 @@ setup, stock and zero made by hand (#558).
 - Walls are upright. A leaning side is held at its widest.
 - The part's bottom edges are not relieved for a cutter's corner radius.
 - The gap is always in the middle of the part, and floors are always the part's own.
-- Stock left on the part, bolt holes right through the jaws and walls too thin to hold are not checked. Nor
-  are bolts that stand in the pocket: they stay in the vise, so the cutter avoids them.
+- Stock left on the part, empty bolt holes right through the jaws and walls too thin to hold are not checked.
 - A jaw in one solid with a slide that ends short of the middle of the gap is taken as the jaw.
 - One part in each pair of jaws. No operations are made.
 - The 2D pocket treats a floor's edge at the gap as a wall and leaves a wedge at each end of it, inside the

@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <set>
 #include <string>
@@ -278,6 +279,53 @@ TEST_CASE("soft jaws that cannot hold the part are refused", "[document][softjaw
     CHECK(without(cad::cylinderSolid({0, 15, -6}, Vec3::UnitX(), 4, 60)).empty());
 }
 
+TEST_CASE("the depth at which soft jaws clear a bolt is the deepest that does",
+          "[document][softjaws]") {
+    const auto refusal = [](const std::function<cad::Model(double)>& held, double grip,
+                            const cad::Model& bolt) {
+        SoftJawBlanks in = between(held(grip), 3);
+        in.others = {bolt};
+        in.partHeldAt = held;
+        try {
+            (void)cut(in, 3);
+        } catch (const Error& e) {
+            return std::string(e.what());
+        }
+        return std::string();
+    };
+    const auto depthIn = [](const std::string& message) {
+        const std::string before = "less than ";
+        const auto at = message.find(before);
+        REQUIRE(at != std::string::npos);
+        return std::stod(message.substr(at + before.size()));
+    };
+    const auto pin = [](double x, double y, double top) {
+        return cad::cylinderSolid({x, y, -25}, Vec3::UnitZ(), 2, 25 + top);
+    };
+    // Under the flange, whose floor is 4 mm above the hub's; under the hub.
+    CHECK(refusal(hubbedFlange, 8, pin(20, 0, -4.5)).empty());
+    CHECK(std::abs(depthIn(refusal(hubbedFlange, 8, pin(20, 0, -3))) - 7.0) < 1.5e-3);
+    CHECK(std::abs(depthIn(refusal(hubbedFlange, 8, pin(8, 0, -7))) - 7.0) < 1.5e-3);
+    // Held less deep its leaning ends are shorter: the pocket stops short of the pin at 6 mm,
+    // though the pin comes up to 3 mm.
+    const auto leaning = [](double g) {
+        const std::vector<Vec3> side{
+            {-20, -28, -g}, {-20, 28, -g}, {-20, 44, 16 - g}, {-20, -44, 16 - g}};
+        return cad::prismSolid(side, {40, 0, 0});
+    };
+    const double depth = depthIn(refusal(leaning, 8, pin(8, 36, -3)));
+    CHECK(depth > 5.98);
+    CHECK(depth < 6.005);
+    CHECK(refusal(leaning, depth, pin(8, 36, -3)).empty());
+    CHECK_FALSE(refusal(leaning, depth + 0.02, pin(8, 36, -3)).empty());
+    // Out of the jaw tops: no depth clears it.
+    CHECK(refusal(roundedBlock, 6, pin(8, 0, 5)) == "the pocket reaches a bolt in 'Moving jaw'");
+    // On the jaw tops, against the pocket's wall, or in the vise under the jaw.
+    CHECK(refusal(roundedBlock, 6, cad::boxSolid({5, -10, 0}, {10, 20, 5})).empty());
+    CHECK(refusal(roundedBlock, 6, cad::boxSolid({20, -10, -10}, {5, 20, 10})).empty());
+    CHECK(refusal(roundedBlock, 6, cad::boxSolid({5, -10, -60}, {10, 20, 30})).empty());
+}
+
 TEST_CASE("a flat level with the jaw tops is not in the soft jaws", "[document][softjaws]") {
     // The step is 6 mm up: gripped so deep, it lies on the jaws' tops.
     const geom3d::Aabb3 held = boundsBelow(::ocam::test::softJawPart(), 6.0);
@@ -428,12 +476,11 @@ TEST_CASE("generating soft jaws adds the jaws, their blanks and a setup to cut t
 TEST_CASE("soft jaws are cut from the jaws alone where the vise's bodies have more",
           "[document][softjaws]") {
     using ::ocam::test::JawsAre;
-    // Bolts below the pocket, and bolts whose counterbores and heads it runs into.
-    const bool met = GENERATE(false, true);
+    // Bolts under the pocket, and bolts beside it.
+    const double boltZ = GENERATE(15.0, 36.0);
     const double rotation = GENERATE(90.0, 270.0);
-    CAPTURE(met, rotation);
-    const WorkholdingPackage vise =
-        ::ocam::test::softJawVise(JawsAre::InBodies, met ? 15.0 : 55.0, met ? 36.0 : 15.0);
+    CAPTURE(boltZ, rotation);
+    const WorkholdingPackage vise = ::ocam::test::softJawVise(JawsAre::InBodies, 55.0, boltZ);
     Held h(0.0, vise, ::ocam::test::softJawLever());
     Held plain(0.0, ::ocam::test::softJawVise(), ::ocam::test::softJawLever());
     for (Held* each : {&h, &plain}) {
@@ -538,40 +585,37 @@ TEST_CASE("soft jaws are cut from the jaws alone where the vise's bodies have mo
         CHECK(stays->parts[k].withoutSolid == holding->parts[k].withoutSolid);
     }
     h.doc.undo();
+}
 
-    // A bolt in the pocket stays in the vise: Fail refuses the toolpath, Avoid / trim goes round
-    // it.
-    const tooling::Tool mill = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
-    Operation op;
-    op.type = "pocket2d";
-    op.toolId = mill.id;
-    op.presetId = mill.presets.front().id;
-    op.heights = defaultHeights(op);
-    op.parameters["collision_detection"] = "fail";
-    using T = cad::SubShapeType;
-    for (int f = 1; f <= cad::subShapeCount(jaws, T::Face); ++f) {
-        const auto g = cad::subShapeGeometry(jaws, T::Face, f);
-        if (g.kind == cad::SubShapeGeometry::Kind::Plane && g.direction.z() > 0.999 &&
-            std::abs(g.point.z() + 6.0) < 1e-6) {
-            op.geometry.push_back({made.model, T::Face, f, cad::signatureOf(jaws, T::Face, f)});
-        }
-    }
-    REQUIRE(op.geometry.size() >= 2);
-    ::ocam::test::edit(h.doc).modify("pocket", [&](Project& p) {
-        p.tools.tools.push_back(mill);
-        p.findSetup(made.setup)->operations.push_back(op);
+TEST_CASE("soft jaws whose pocket reaches a jaw bolt are refused with the depth that clears it",
+          "[document][softjaws]") {
+    using ::ocam::test::JawsAre;
+    // The bolts' heads reach up to 2.5 mm below the jaw tops, under the lever.
+    Held h(0.0, ::ocam::test::softJawVise(JawsAre::InBodies, 15.0, 36.0),
+           ::ocam::test::softJawLever());
+    const bool inches = GENERATE(false, true);
+    ::ocam::test::edit(h.doc).modify("unit", [&](Project& p) {
+        p.displayUnit = inches ? LengthUnit::Inch : LengthUnit::Millimeter;
     });
-    const Setup& cuts = *h.doc.project().findSetup(made.setup);
-    CancelToken cancel;
-    NullProgress progress;
-    if (met) {
-        CHECK_THROWS_MATCHES(
-            generateToolpath(h.doc, cuts, cuts.operations.front(), cancel, progress), Error,
-            MessageMatches(ContainsSubstring("to the workholding at move")));
-    } else {
-        CHECK_FALSE(
-            generateToolpath(h.doc, cuts, cuts.operations.front(), cancel, progress).moves.empty());
-    }
+    const Project before = h.doc.project();
+    CHECK_THROWS_MATCHES(
+        h.generate(), Error,
+        MessageMatches(ContainsSubstring("the pocket reaches a bolt in the jaw of 'Fixed jaw "
+                                         "body': the grip depth must be less than ") &&
+                       ContainsSubstring(inches ? "0.098 in" : "2.500 mm")));
+    CHECK(h.doc.project() == before); // the grip depth stays as it was set
+    h.change([&](Setup& s) { s.workholding->gripDepth = inches ? 0.098 * 25.4 : 2.5; });
+    CHECK_NOTHROW(h.generate());
+    h.change([&](Setup& s) { s.workholding->gripDepth = 2.51; });
+    CHECK_THROWS_MATCHES(h.generate(), Error, MessageMatches(ContainsSubstring("reaches a bolt")));
+    // The bolts just past the lever's ends: it is held at its full depth, unless clearance takes
+    // the pocket out to them.
+    Held beside(0.0, ::ocam::test::softJawVise(JawsAre::InBodies, 50.7, 36.0),
+                ::ocam::test::softJawLever());
+    CHECK_NOTHROW(beside.generate());
+    beside.change([](Setup& s) { s.workholding->softJaws->clearance = 1.0; });
+    CHECK_THROWS_MATCHES(beside.generate(), Error,
+                         MessageMatches(ContainsSubstring("reaches a bolt")));
 }
 
 TEST_CASE("a jaw that is one solid with the vise's body is refused", "[document][softjaws]") {
