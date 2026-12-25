@@ -2271,6 +2271,10 @@ QString PropertyPanelProbe::pendingPick() const {
     return d_.pending_ ? d_.pending_->id : QString();
 }
 
+void PropertyPanelProbe::startGeometryPick(const Uuid& operation) {
+    d_.startGeometryPick(operation);
+}
+
 std::optional<Uuid> PropertyPanelProbe::geometryPicking() const {
     return d_.geometryPick_;
 }

@@ -886,6 +886,8 @@ public:
     bool resetToPreset();
     /// The operation whose geometry is being picked (Select is down); none when none is.
     std::optional<Uuid> geometryPicking() const;
+    /// Starts it for the operation shown, as the Geometry tab's Select does.
+    void startGeometryPick(const Uuid& operation);
     /// The Geometry tab's spacing (#142), on the tab shown now: what is cramped. Its rows are
     /// apart; the list's Select, Remove and Clear are under it and apart from each other; the
     /// Contour mode's Closed and Open touch (one segmented control) and its Finish is under them

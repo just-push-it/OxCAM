@@ -2459,6 +2459,9 @@ void MainWindow::clickOutsideView(QWidget* target, bool press, Qt::MouseButton b
     if (!within(this) || within(view_)) {
         return; // another window's, or the view's own (orbit, pan, pick, its menu)
     }
+    if (target == tree_->viewport() && tree_->isEyeClick(press, button, at)) {
+        return; // a model shown or hidden (#570): the pick and what is selected stay
+    }
     if (press) {
         // The property panel's own clicks (Done, Finish, the pick modes) leave picking on.
         if (!within(panel_)) {

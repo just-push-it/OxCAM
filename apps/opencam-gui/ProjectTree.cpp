@@ -942,13 +942,24 @@ QRect ProjectTree::eyeRect(const QTreeWidgetItem* item) const {
     return rect;
 }
 
-bool ProjectTree::pressEye(QMouseEvent* event) {
-    const QPoint pos = event->position().toPoint();
-    const QTreeWidgetItem* item = event->button() == Qt::LeftButton ? itemAt(pos) : nullptr;
+std::optional<Uuid> ProjectTree::eyeAt(const QPoint& pos) const {
+    const QTreeWidgetItem* item = itemAt(pos);
     if (!item || kindOf(item) != Selection::Kind::Model || !eyeRect(item).contains(pos)) {
+        return std::nullopt;
+    }
+    return idOf(item);
+}
+
+bool ProjectTree::isEyeClick(bool press, Qt::MouseButton button, const QPointF& globalPos) const {
+    if (button != Qt::LeftButton) {
         return false;
     }
-    const std::optional<Uuid> model = idOf(item);
+    return press ? eyeAt(viewport()->mapFromGlobal(globalPos).toPoint()).has_value() : eyePressed_;
+}
+
+bool ProjectTree::pressEye(QMouseEvent* event) {
+    const std::optional<Uuid> model =
+        event->button() == Qt::LeftButton ? eyeAt(event->position().toPoint()) : std::nullopt;
     if (!model) {
         return false;
     }

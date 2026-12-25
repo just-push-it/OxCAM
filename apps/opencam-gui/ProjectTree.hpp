@@ -94,6 +94,9 @@ public:
 
     /// Whether a model is hidden in the 3D view: the eye in front of its name shows it (#570).
     void setModelHidden(std::function<bool(const Uuid&)> hidden);
+    /// Whether a mouse press (at a global position) or release, not yet handled by the tree, is
+    /// one on a model's eye.
+    bool isEyeClick(bool press, Qt::MouseButton button, const QPointF& globalPos) const;
 
     void rebuild(const document::Project& project);
     /// Updates the operations' icons, times and tooltips only (after a toolpath finished
@@ -174,6 +177,8 @@ private:
     void trimSelection();
     /// The line of a selection, or nullptr.
     QTreeWidgetItem* findItem(const Selection& selection) const;
+    /// The model whose eye is at a viewport position.
+    std::optional<Uuid> eyeAt(const QPoint& pos) const;
     /// Where the eye of a model's line is (viewport pixels).
     QRect eyeRect(const QTreeWidgetItem* item) const;
     /// Takes a left press on a model's eye; false for any other.

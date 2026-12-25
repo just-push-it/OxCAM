@@ -7,6 +7,7 @@
 #include "MainWindow.hpp"
 #include "OcctView.hpp"
 #include "ProjectTree.hpp"
+#include "PropertyPanel.hpp"
 #include "probes/Probes.hpp"
 
 #include <ocam/document/Generate.hpp>
@@ -28,6 +29,7 @@ namespace ocam::gui {
 using test::MainWindowProbe;
 using test::OcctViewProbe;
 using test::ProjectTreeProbe;
+using test::PropertyPanelProbe;
 
 namespace {
 
@@ -151,7 +153,25 @@ int checkModelEye(MainWindow& window, const QString& step, const QString& screen
     expect(sameView(), "shown again: the camera has not moved");
     view->selectShapes(face);
     expect(view->selectedShapes().size() == 1, "shown again: its faces can be selected");
+    clickEye(fixture);
+    expect(view->selectedShapes().size() == 1, "the fixture's eye: the part's face stays selected");
+    clickEye(fixture);
     view->selectShapes({});
+
+    // While geometry is being picked, a click elsewhere in the tree ends the picking; the eye
+    // does not.
+    PropertyPanel* panel = probe.propertyPanel();
+    PropertyPanelProbe(*panel).startGeometryPick(selected.id);
+    settle();
+    expect(panel->picking(), "geometry is being picked");
+    clickEye(fixture);
+    expect(panel->picking() && !shown.drawsModel(fixture),
+           "picking: the eye hides the fixture and the picking goes on");
+    clickEye(fixture);
+    expect(panel->picking() && shown.drawsModel(fixture),
+           "picking: shown again, the picking goes on");
+    panel->stopGeometryPick();
+    settle();
 
     if (const auto eye = tree.eyePoint(part)) {
         tree.doubleClick(*eye);
