@@ -1,19 +1,26 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "DocumentProbe.hpp"
 #include "InputKeys.hpp"
 
 #include <ocam/cad/Primitives.hpp>
 #include <ocam/cad/SubShape.hpp>
+#include <ocam/document/Document.hpp>
+#include <ocam/document/Generate.hpp>
 #include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/Workholding.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <cmath>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -192,4 +199,46 @@ TEST_CASE("a saved vise's own jaw travel comes out square, a typed one stays (#5
         p.workholdings = {w};
         CHECK_FALSE(Json::parse(keyText(p)).at("workholdings").at(0).contains("square_to_jaws"));
     }
+}
+
+TEST_CASE("a saved project's toolpaths are out of date only where its vise was straightened (#569)",
+          "[document][workholding][keys][jawtravel][legacy]") {
+    const double offset = GENERATE(0.0, 45.0);
+    CAPTURE(offset);
+    Document doc = Document::open(std::filesystem::path(OCAM_SOURCE_DIR) /
+                                  "tests/fixtures/project-v9/vise.ocam");
+    test::edit(doc).modify("The vise as the wizard set it up", [&](Project& p) {
+        WorkholdingTemplate& w = p.workholdings.front();
+        const StockHolding h = w.holdings.front();
+        const Vec3 a = w.findDatum(h.faceA)->point;
+        for (WorkholdingDatum& d : w.datums) {
+            if (d.name == h.faceB) {
+                d.point.x() += offset;
+                w.members.front().direction = (d.point - a).normalized();
+            }
+        }
+    });
+    const auto keys = [](const Document& d) {
+        std::vector<std::string> out;
+        const Setup& s = d.project().setups.front();
+        for (const Operation& o : s.operations) {
+            out.push_back(toolpathInputKey(d, s, o));
+        }
+        return out;
+    };
+    const std::vector<std::string> saved = keys(doc);
+    REQUIRE(saved.size() == 2);
+    const std::filesystem::path file =
+        std::filesystem::temp_directory_path() / "oxcam_jaw_travel.ocam";
+    doc.save(file);
+    const Document opened = Document::open(file);
+    std::filesystem::remove(file);
+    const std::vector<std::string> now = keys(opened);
+    REQUIRE(now.size() == 2);
+    const WorkholdingTemplate& w = opened.project().workholdings.front();
+    CHECK(w.members.front().direction.isApprox(Vec3::UnitY(), 1e-9));
+    for (std::size_t i = 0; i < 2; ++i) {
+        CHECK((now[i] == saved[i]) == (offset == 0.0));
+    }
+    CHECK((w == doc.project().workholdings.front()) == (offset == 0.0));
 }
