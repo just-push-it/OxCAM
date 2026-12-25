@@ -17,6 +17,9 @@
 
 #pragma once
 
+#include "Units.hpp"
+#include "WorkholdingLengths.hpp"
+
 #include <ocam/cad/Model.hpp>
 #include <ocam/document/Workholding.hpp>
 
@@ -84,6 +87,9 @@ private:
         document::WorkholdingPackage package;
         std::filesystem::path file; ///< Empty until saved.
     };
+    /// Lengths are shown in the default unit (Preferences) and kept in mm.
+    const LengthUnit unit_ = preferredUnit();
+    std::vector<LengthEntry> thicknesses_; ///< The parallels', as parallelThicknesses_ has them.
     enum class Pick { None, Datum, PointOnFace, Up, Role, Pins };
     /// A datum the kind's page asks for: a column of the first holding (or the mount).
     struct RoleRow {
@@ -152,9 +158,8 @@ private:
     /// Whether the kind shown keeps the parallels' sizes: a vise, one set up by hand, or no kind
     /// chosen. They stay in the fields while the kind is another.
     bool takesParallelSizes() const;
-    /// What is typed in the holdings table and cannot be read, as issues: slot positions that
-    /// are not numbers (they are not in the edited holdings) and sizes that are not (they would
-    /// be 0 there).
+    /// The slot positions and parallels' thicknesses typed that cannot be read, as issues: they are
+    /// not in the edited package.
     QStringList unreadSlotPositions() const;
 
     // The simple part: the wizard, the opening range, the slider and the trial stock.
@@ -184,7 +189,7 @@ private:
     /// A locating pin clicked: its slot added to the first holding; the note to show.
     QString pickedPin(const document::WorkholdingPart& part, cad::SubShapeType type, int index);
     /// The pins table from the first holding's slot positions as typed.
-    void showPins(const QString& positions);
+    void showPins();
     /// The pins table edited: the first holding's slot positions follow.
     void pinsEdited();
     void openingRangeEdited();
@@ -254,7 +259,7 @@ private:
     QDoubleSpinBox* maxOpening_ = nullptr;
     QDoubleSpinBox* gripDepth_ = nullptr;
     QDoubleSpinBox* parallelIncrement_ = nullptr;
-    QLineEdit* parallelThicknesses_ = nullptr; ///< Separated by commas, each in mm or its unit.
+    QLineEdit* parallelThicknesses_ = nullptr; ///< Separated by commas, each with its unit.
     QDoubleSpinBox* parallelLength_ = nullptr;
     QCheckBox* softJaws_ = nullptr;
     QToolButton* advancedToggle_ = nullptr;

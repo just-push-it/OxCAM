@@ -858,7 +858,7 @@ TEST_CASE("soft jaws by commands", "[document][softjaws][commands]") {
 
     CHECK_THAT(refusal("setup.workholding",
                        {{"setup", setup}, {"fields", {{"jaws", "opening"}, {"opening", 20.0}}}}),
-               ContainsSubstring("stand where they were cut"));
+               ContainsSubstring("stay where they were cut"));
     CHECK_THAT(refusal("setup.generate_soft_jaws", {{"setup", made.at("setup").at("id")}}),
                ContainsSubstring("the setup that holds the part"));
     CHECK_THAT(

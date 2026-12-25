@@ -44,6 +44,7 @@ class QLineEdit;
 class QMenu;
 class QMessageBox;
 class QPushButton;
+class QTableWidget;
 class QToolButton;
 class QTreeWidgetItem;
 class QWidget;
@@ -343,6 +344,8 @@ public:
     /// Where an item's line shows (viewport pixels, on its name), scrolled into view; nullopt
     /// when the tree has no line for it.
     std::optional<QPoint> itemPoint(int kind, const Uuid& id);
+    /// The middle of the eye on a model's line (#570), scrolled into view.
+    std::optional<QPoint> eyePoint(const Uuid& model);
     /// A left click, and a double-click (its press, release, double-click and release), at a
     /// viewport point, as the mouse sends them; the click with keys held (Ctrl, Shift).
     void click(const QPoint& point, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
@@ -504,6 +507,10 @@ public:
     /// "Read from the model: ..." under the datum rows, and "Stock is cut to ...".
     QString asReadText() const;
     QString resultText() const;
+    /// The tables of all members and holdings, and the opening beside its slider.
+    QTableWidget* membersTable() const;
+    QTableWidget* holdingsTable() const;
+    QString openingText() const;
     /// Whether the vise's own Grip depth field is shown, and whether Save can be pressed.
     bool gripDepthShown() const;
     bool canSave() const;
@@ -530,6 +537,11 @@ public:
     void setTrialStock(const std::optional<Vec3>& size);
     QString stepTitle() const;
     QString problemText() const;
+    /// Fields of the last page, and the opening beside its slider.
+    QDoubleSpinBox* largestOpening() const;
+    QDoubleSpinBox* gripDepth() const;
+    QDoubleSpinBox* tenonDepth() const;
+    QString openingText() const;
     /// The dialog with its 3D view drawn in.
     QImage snapshot();
 
@@ -884,6 +896,8 @@ public:
     bool resetToPreset();
     /// The operation whose geometry is being picked (Select is down); none when none is.
     std::optional<Uuid> geometryPicking() const;
+    /// Starts it for the operation shown, as the Geometry tab's Select does.
+    void startGeometryPick(const Uuid& operation);
     /// The Geometry tab's spacing (#142), on the tab shown now: what is cramped. Its rows are
     /// apart; the list's Select, Remove and Clear are under it and apart from each other; the
     /// Contour mode's Closed and Open touch (one segmented control) and its Finish is under them

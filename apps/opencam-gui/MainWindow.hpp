@@ -25,6 +25,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -213,6 +214,10 @@ private:
     /// are locked so the program cannot change under the simulation.
     void setSimulationMode(bool on);
     bool simulationMode_ = false;
+    /// Models hidden in the 3D view by their eye in the tree (#570). View only: kept while the
+    /// project is open, never saved.
+    std::set<Uuid> hiddenModels_;
+    void toggleModelShown(const Uuid& model);
     bool workholdingPickable_ = false; ///< The workholding's parts take picks (a WCS origin).
     /// The selected operation the view last saw, and its orientation then (#129): turning it
     /// turns the view; selecting another does not (#448).

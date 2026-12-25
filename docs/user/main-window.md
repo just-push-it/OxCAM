@@ -41,7 +41,7 @@ The tree has two columns, **Item** and **Details**. It lists everything in the p
 | Line | What it shows |
 | --- | --- |
 | The project | Its name, at the top. |
-| **Models** | The STEP models. The **Details** column says which setups use a model as their stock or fixture. |
+| **Models** | The STEP models. The eye in front of a name [hides the model](#hiding-a-model) in the 3D view. The **Details** column says which setups use a model as their stock or fixture. |
 | **Tools** | The project's tools, by tool number then name (`T3  10 mm 3FL`), with the diameter, corner radius and flute count beside them. |
 | **Setups** | Each setup with its work offset, and its operations in program order, in their folders. An operation's **Details** column shows its tool number; a G-code insert shows what it puts into the program. |
 | **Inspection** | The part's inspection plan and the parts recorded against it. See [Inspections](inspections.md). |
@@ -233,6 +233,19 @@ side of the part on a 4th axis is then seen from the tool's side. Changing the s
 operation's orientation turns the view to its new tool axis. Selecting an operation in a setup
 on a machine that stands differently from the last one also turns the view to it. While a
 simulation is open, selecting or double-clicking an operation leaves the view where it is.
+
+### Hiding a model
+
+Click the eye in front of a model in the project tree to hide it in the 3D view. Click it again to
+show it. A hidden model is not drawn and cannot be picked in the view, but you can still select it in
+the tree. Toolpaths, simulation and collision checks still use it. All models show again when you
+reopen the project.
+
+The setup's stock model stays drawn when you click its eye, and clicks reach the part inside it.
+**View > Show Stock** hides the stock.
+
+To hide and show the selected model with a key, give **Show or Hide Model** one in
+**Edit > Preferences > Keyboard Shortcuts**.
 
 ### Stock display
 

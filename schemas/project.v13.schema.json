@@ -626,7 +626,7 @@
           "additionalProperties": false
         },
         "cuts_jaws": {
-          "description": "The setup cuts this vise's own soft jaws: the finished jaws (a model that has 'soft_jaws'). Its stock is the vise's two blanks, which stand on the vise open to their gap.",
+          "description": "The setup cuts this vise's own soft jaws: the finished jaws (a model that has 'soft_jaws'). Its stock is the vise's two blanks, held in the vise open to their gap.",
           "$ref": "#/definitions/uuid"
         },
         "origin": { "type": "object", "required": ["name", "kind"] },

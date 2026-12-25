@@ -2110,19 +2110,19 @@ void checkSoftJaws(const Project& p, const Setup& was, Setup& next, const Json& 
         for (const auto& [key, changed] : fields) {
             if (isGiven(key) && changed) {
                 refuse(command, path + "/" + key,
-                       "the setup cuts the soft jaws, which stand in the vise as the setup that "
-                       "holds the part has them: change it there");
+                       "the setup cuts the soft jaws, held in the vise as in the setup that holds "
+                       "the part: change it there");
             }
         }
     }
     if (hasSoftJaws(*w, *h) && ((now.softJaws && now.softJaws->model) || now.cutsJaws)) {
         if (isGiven("jaws") && now.jaws != before.jaws) {
             refuse(command, path + "/jaws",
-                   "generated soft jaws stand where they were cut: change soft_jaws/gap instead");
+                   "generated soft jaws stay where they were cut: change soft_jaws/gap instead");
         }
         if (isGiven("opening") && now.opening != before.opening) {
             refuse(command, path + "/opening",
-                   "generated soft jaws stand where they were cut: change soft_jaws/gap instead");
+                   "generated soft jaws stay where they were cut: change soft_jaws/gap instead");
         }
     }
 }

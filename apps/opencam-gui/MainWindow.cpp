@@ -437,6 +437,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
         refreshView();
         updateStockPreview();
     });
+    tree_->setModelHidden([this](const Uuid& model) { return hiddenModels_.contains(model); });
+    connect(tree_, &ProjectTree::modelEyeClicked, this, &MainWindow::toggleModelShown);
     connect(tree_, &ProjectTree::operationDoubleClicked, this, [this] {
         orientRequested_ = true;
         refreshView();
@@ -943,6 +945,15 @@ void MainWindow::createActions() {
         updateStockPreview(); // the in-process stock follows Show
     });
     command("view.showStock", viewCategory, tr("Show Stock"), showStockAction_);
+    // The selected model's eye in the tree (#570), for a key of the user's.
+    auto* showModel = new QAction(tr("Show or Hide Model"), this);
+    connect(showModel, &QAction::triggered, this, [this] {
+        const Selection s = tree_->selection();
+        if (s.kind == Selection::Kind::Model && tree_->isEnabled()) {
+            toggleModelShown(s.id);
+        }
+    });
+    command("view.showModel", viewCategory, tr("Show or Hide Model"), showModel);
     previewAction_ =
         viewMenu->addAction(tr("In-Process &Stock"), this, [this] { updateStockPreview(); });
     previewAction_->setCheckable(true);
@@ -1421,6 +1432,7 @@ void MainWindow::setDocument(std::unique_ptr<document::Document> doc) {
     turretWindow_->setDocument(doc_.get());
     holdLock();
     tree_->clear(); // a new document starts with a fully expanded tree
+    hiddenModels_.clear();
     view_->setModels({});
     refresh();
 }
@@ -1494,6 +1506,14 @@ void MainWindow::refresh() {
     updateTitle();
 }
 
+void MainWindow::toggleModelShown(const Uuid& model) {
+    if (hiddenModels_.erase(model) == 0) {
+        hiddenModels_.insert(model);
+    }
+    tree_->viewport()->update();
+    refreshView();
+}
+
 void MainWindow::refreshView() {
     const bool orientRequested = std::exchange(orientRequested_, false);
     if (placing_) {
@@ -1510,7 +1530,18 @@ void MainWindow::refreshView() {
         options.operation = selected.id;
     }
     options.workholdingPickable = workholdingPickable_;
-    const view::ProjectScene scene = view::projectScene(*doc_, options);
+    view::ProjectScene scene = view::projectScene(*doc_, options);
+    for (view::SceneModel& m : scene.models) {
+        if (!hiddenModels_.contains(m.id)) {
+            continue;
+        }
+        // The setup's stock is Show Stock's to show or hide: hidden as a model, it takes no picks.
+        if (scene.stock && scene.stock->model == m.id) {
+            m.selectable = false;
+        } else {
+            m.hidden = true;
+        }
+    }
     const document::Setup* setup =
         options.setup ? doc_->project().findSetup(*options.setup) : nullptr;
     view_->setModels(scene.models);
@@ -2427,6 +2458,9 @@ void MainWindow::clickOutsideView(QWidget* target, bool press, Qt::MouseButton b
     };
     if (!within(this) || within(view_)) {
         return; // another window's, or the view's own (orbit, pan, pick, its menu)
+    }
+    if (target == tree_->viewport() && tree_->isEyeClick(press, button, at)) {
+        return; // a model shown or hidden (#570): the pick and what is selected stay
     }
     if (press) {
         // The property panel's own clicks (Done, Finish, the pick modes) leave picking on.
