@@ -35,19 +35,19 @@ WorkholdingDatum faceDatum(const std::string& name, const WorkholdingPart& part,
 
 } // namespace
 
-WorkholdingPackage softJawVise(JawsAre jaws, double boltX, double boltZ) {
+WorkholdingPackage softJawVise(JawsAre jaws, double boltX, double boltZ, double longer) {
     WorkholdingPackage pkg;
     WorkholdingTemplate& w = pkg.workholding;
     w.name = "Vise with soft jaws";
     w.type = FixtureType::Vise;
     WorkholdingMember moving;
     moving.name = "Moving jaw";
-    moving.direction = Vec3::UnitY();
+    moving.direction = Vec3(0.5 * longer, 60.0, 0.0).normalized();
     moving.minTravel = -60.0;
     moving.maxTravel = 90.0;
     w.members.push_back(moving);
     cad::Model fixedJaw = cad::boxSolid({-75, -25, 0}, {150, 25, 45});
-    cad::Model movingJaw = cad::boxSolid({-75, 60, 0}, {150, 25, 45});
+    cad::Model movingJaw = cad::boxSolid({-75, 60, 0}, {150 + longer, 25, 45});
     const auto add = [&](const char* name, const cad::Model& model, const std::string& member,
                          std::uint32_t colour) {
         addWorkholdingPart(pkg, name, model);
@@ -76,7 +76,7 @@ WorkholdingPackage softJawVise(JawsAre jaws, double boltX, double boltZ) {
     } else {
         // The moving jaw's slide runs in the base, on past the middle of the gap.
         std::vector<cad::Model> fixed{
-            cad::subtracted(base, cad::boxSolid({-20.5, -20, -12.5}, {41, 260, 20})), fixedBody};
+            cad::subtracted(base, cad::boxSolid({-20.5, -41, -12.5}, {41, 281, 20})), fixedBody};
         std::vector<cad::Model> movingOnes{cad::boxSolid({-20, 20, -12}, {40, 110, 12}),
                                            movingBody};
         for (const double x : {-boltX, boltX}) {

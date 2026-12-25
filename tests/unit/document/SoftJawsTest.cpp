@@ -148,9 +148,15 @@ std::array<cad::Model, 2> cut(const SoftJawBlanks& in, double gap, double cleara
     return cutSoftJaws(in, gap, clearance, relief, unit, cancel, progress);
 }
 
+/// Solid by solid: with several on both sides at once the cut takes nothing.
 double overlap(const cad::Model& a, const cad::Model& b) {
-    const double whole = a.info().volume;
-    return whole - cad::subtracted(a, b).info().volume;
+    double shared = 0.0;
+    for (const cad::Model& x : cad::solidsOf(a)) {
+        for (const cad::Model& y : cad::solidsOf(b)) {
+            shared += x.info().volume - cad::subtracted(x, y).info().volume;
+        }
+    }
+    return shared;
 }
 
 } // namespace
@@ -616,6 +622,64 @@ TEST_CASE("soft jaws whose pocket reaches a jaw bolt are refused with the depth 
     beside.change([](Setup& s) { s.workholding->softJaws->clearance = 1.0; });
     CHECK_THROWS_MATCHES(beside.generate(), Error,
                          MessageMatches(ContainsSubstring("reaches a bolt")));
+}
+
+TEST_CASE("generating soft jaws again can be cancelled", "[document][softjaws]") {
+    Held h;
+    (void)h.generate();
+    h.doc.undo();
+    const Project before = h.doc.project();
+    CancelToken cancel;
+    cancel.requestCancel();
+    NullProgress progress;
+    // The jaws made last are kept, and are the same.
+    CHECK_THROWS_AS(makeSoftJaws(h.doc, h.holds(), cancel, progress), OperationCancelled);
+    CHECK(h.doc.project() == before);
+    CHECK_NOTHROW(h.generate());
+}
+
+TEST_CASE("generated soft jaws stay where they are on their members as the vise closes",
+          "[document][softjaws]") {
+    // The faces' middles opposite each other, and 10 mm apart along the jaws.
+    const double longer = GENERATE(0.0, 20.0);
+    CAPTURE(longer);
+    Held h(0.5, ::ocam::test::softJawVise(::ocam::test::JawsAre::OwnModels, 55.0, 15.0, longer),
+           ::ocam::test::softJawLever());
+    const SoftJawsReport made = h.generate();
+    const Setup& cuts = *h.doc.project().findSetup(made.setup);
+    const auto cutting = setupWorkholdingPose(h.doc, cuts);
+    const auto holding = setupWorkholdingPose(h.doc, h.holds());
+    const Transform3 cutAt =
+        cuts.wcs.toParent().inverse() * h.doc.project().findModel(made.model)->placement.toParent();
+    for (const auto& [jaw, body] :
+         {std::pair{"Fixed soft jaw", "Fixed body"}, std::pair{"Moving soft jaw", "Moving body"}}) {
+        INFO(jaw);
+        CHECK(same(partNamed(*holding, jaw).toWcs.inverse() * partNamed(*holding, body).toWcs,
+                   cutAt.inverse() * partNamed(*cutting, body).toWcs));
+    }
+    const Vec3 closed = partNamed(*holding, "Fixed soft jaw").toWcs.inverse() *
+                        partNamed(*holding, "Moving soft jaw").toWcs.translation();
+    CHECK((closed - Vec3(-1.0, longer / 120.0, 0.0)).norm() < 1e-9);
+}
+
+TEST_CASE("the parts of a vise with generated soft jaws that stop at their limit are marked",
+          "[document][softjaws]") {
+    Held h;
+    (void)h.generate();
+    const auto marked = [&] {
+        std::set<std::string> out;
+        const auto pose = shownWorkholdingPose(h.doc, h.holds());
+        for (const PosedPart& p : pose->parts) {
+            if (p.outOfReach) {
+                out.insert(p.name);
+            }
+        }
+        return out;
+    };
+    CHECK(marked().empty());
+    ::ocam::test::edit(h.doc).modify(
+        "limit", [](Project& p) { p.workholdings.front().members.front().minTravel = -40.0; });
+    CHECK(marked() == std::set<std::string>{"Moving body", "Moving soft jaw"});
 }
 
 TEST_CASE("a jaw that is one solid with the vise's body is refused", "[document][softjaws]") {

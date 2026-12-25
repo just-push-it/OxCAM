@@ -293,6 +293,7 @@ SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& 
         if (last && lastOthers == others && sameSoftJaws(last->spec, out.spec)) {
             out.jaws = last->jaws;
             out.blanks = last->blanks;
+            cancel.throwIfCancelled();
             return out;
         }
     }

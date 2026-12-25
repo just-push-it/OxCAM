@@ -2890,9 +2890,11 @@ WorkholdingPose poseInJaws(const WorkholdingTemplate& w, const StockHolding& h,
     out.holding = h.name;
     out.opening = opening;
     out.stockWidth = opening;
+    std::set<std::string> stopped;
     if (const auto range = openingRange(w, h, own)) {
         const auto [low, high] = std::minmax(range->first, range->second);
         if (opening < low - kTol || opening > high + kTol) {
+            stopped = {datumMember(w, h.faceA), datumMember(w, h.faceB)};
             out.outOfReach = WorkholdingReach{WorkholdingReach::Kind::Open, opening, low, high, {}};
             out.opening = std::clamp(opening, low, high);
         }
@@ -2903,6 +2905,7 @@ WorkholdingPose poseInJaws(const WorkholdingTemplate& w, const StockHolding& h,
         double& t = out.travel[m.name];
         if (t < m.minTravel - kTol || t > m.maxTravel + kTol) {
             t = std::clamp(t, m.minTravel, m.maxTravel);
+            stopped.insert(m.name);
             if (!out.outOfReach) {
                 const auto range = openingRange(w, h, own);
                 out.outOfReach = WorkholdingReach{WorkholdingReach::Kind::Open,
@@ -2922,6 +2925,10 @@ WorkholdingPose poseInJaws(const WorkholdingTemplate& w, const StockHolding& h,
                         datumAt(w, h.seat, out.travel).point.dot(up) * up;
     out.templateToWcs = Frame{origin, aT, up}.toParent().inverse();
     out.parts = posedParts(w, out.templateToWcs, out.travel);
+    stopped.erase(""); // the vise's body
+    for (PosedPart& part : out.parts) {
+        part.outOfReach = stopped.contains(part.member);
+    }
     out.mount = out.templateToWcs *
                 (w.mount.empty() ? Vec3(Vec3::Zero()) : datumAt(w, w.mount, out.travel).point);
     return out;
@@ -3097,6 +3104,7 @@ std::optional<WorkholdingPose> posedWithSoftJaws(const Document& doc, const Setu
         setup.wcs.toParent().inverse() *
         (sw.cutsJaws ? jaws->placement.toParent()
                      : part->placement.toParent() * spec.partAt.toParent().inverse());
+    const WorkholdingPose atGap = poseInJaws(w, *h, sw.travel, spec.gap);
     const auto blanks = softJawParts(w, *h);
     const auto isBlank = [&](const PosedPart& p, std::size_t j) {
         return blanks[j] && p.id == blanks[j]->id;
@@ -3130,9 +3138,18 @@ std::optional<WorkholdingPose> posedWithSoftJaws(const Document& doc, const Setu
         }
         jaw->sha256 = jaws->sha256;
         jaw->jawSide = j == 0 ? -1 : 1;
-        // In from where it was cut, with the face it was cut on.
+        // In from where it was cut, with the face it was cut on, and along the jaws as its member
+        // goes: a member moves on the line between the middles of the two faces, which may be
+        // further along one jaw than along the other.
+        Vec3 in = Vec3::Zero();
+        for (const PosedPart& p : atGap.parts) {
+            if (isBlank(p, j)) {
+                in = jaw->toWcs.translation() - p.toWcs.translation();
+            }
+        }
+        in.x() = -jaw->jawSide * 0.5 * (spec.gap - pose.opening);
         jaw->toWcs = Transform3::Identity();
-        jaw->toWcs.translation().x() = -jaw->jawSide * 0.5 * (spec.gap - pose.opening);
+        jaw->toWcs.translation() = in;
     }
     for (PosedPart& p : pose.parts) {
         p.toWcs = toWcs * p.toWcs;
