@@ -5,18 +5,30 @@
 
 #include "Units.hpp"
 #include "WorkholdingLibraryDialog.hpp"
+#include "WorkholdingWizard.hpp"
 #include "probes/Probes.hpp"
 
+#include <ocam/cad/Assembly.hpp>
+#include <ocam/cad/Datum.hpp>
+#include <ocam/cad/Model.hpp>
 #include <ocam/document/Workholding.hpp>
+#include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Json.hpp>
+#include <ocam/foundation/Progress.hpp>
 
 #include <QApplication>
+#include <QLabel>
 #include <QLineEdit>
 #include <QString>
 #include <QTableWidget>
 #include <cmath>
 #include <cstdio>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace ocam::gui {
 namespace {
@@ -29,7 +41,7 @@ void settle() {
     }
 }
 
-void type(UnitSpinBox* spin, const QString& text) {
+void type(QDoubleSpinBox* spin, const QString& text) {
     auto* edit = spin->findChild<QLineEdit*>();
     edit->setText(text);
     emit edit->textEdited(text);
@@ -44,6 +56,62 @@ int column(const QTableWidget* table, const char* header) {
         }
     }
     return -1;
+}
+
+using test::WorkholdingWizardProbe;
+using T = cad::SubShapeType;
+
+/// The wizard on a maker's file, answered up to its last page.
+struct Wizard {
+    std::vector<std::string> names;
+    std::unique_ptr<WorkholdingWizard> dialog;
+    bool ok = true;
+
+    explicit Wizard(const std::filesystem::path& step) {
+        CancelToken cancel;
+        NullProgress progress;
+        document::WorkholdingPackage start;
+        start.workholding.name = "From the wizard";
+        std::map<std::string, cad::Model> models;
+        for (auto& body : cad::importStepAssembly(step, cancel, progress)) {
+            const document::WorkholdingPart part =
+                document::addWorkholdingPart(start, body.name, body.model);
+            models.emplace(part.sha256, cad::Model::importStepData(start.files.at(part.sha256),
+                                                                   body.name, cancel, progress));
+            names.push_back(body.name);
+        }
+        dialog = std::make_unique<WorkholdingWizard>(start, models);
+        dialog->show();
+    }
+    WorkholdingWizardProbe probe() const { return WorkholdingWizardProbe(*dialog); }
+    void next() { ok = ok && dialog->next(); }
+    void kind(document::FixtureType type) {
+        dialog->setType(type);
+        next();
+    }
+    void part(std::size_t i) {
+        ok = ok && probe().clickPart(names.at(i));
+        next();
+    }
+    /// The first flat face of a part whose outward normal is `wanted`.
+    void face(std::size_t i, const std::function<bool(const Vec3&)>& wanted) {
+        const cad::Model& m = *probe().partModel(names.at(i));
+        int found = 0;
+        for (int f = 1; f <= cad::subShapeCount(m, T::Face) && found == 0; ++f) {
+            const auto g = cad::subShapeGeometry(m, T::Face, f);
+            if (g.kind == cad::SubShapeGeometry::Kind::Plane && wanted(g.direction)) {
+                found = f;
+            }
+        }
+        ok = ok && found > 0 && probe().clickShape(names.at(i), T::Face, found);
+        next();
+    }
+};
+
+std::function<bool(const Vec3&)> facing(const Vec3& n) {
+    return [n](const Vec3& d) {
+        return d.isApprox(n, 1e-6);
+    };
 }
 
 } // namespace
@@ -175,6 +243,91 @@ int checkWorkholdingUnits(const std::filesystem::path& folder) {
         library.close();
         check(readFileBytes(viseFile) == viseBytes && readFileBytes(dovetailFile) == dovetailBytes,
               "the files are as they were" + in);
+    }
+
+    // The wizard: the same clicks give the same workholding in either unit.
+    const std::filesystem::path steps = folder.parent_path();
+    std::optional<doc::WorkholdingTemplate> firstVise;
+    std::optional<doc::WorkholdingTemplate> firstDovetail;
+    const auto same = [](std::optional<doc::WorkholdingTemplate>& first,
+                         const doc::WorkholdingTemplate& w) {
+        if (!first) {
+            first = w;
+        }
+        return first->members == w.members && first->holdings == w.holdings;
+    };
+    for (const LengthUnit unit : {LengthUnit::Millimeter, LengthUnit::Inch}) {
+        const bool inch = unit == LengthUnit::Inch;
+        const std::string in = inch ? " (in)" : " (mm)";
+        setPreferredUnit(unit);
+        {
+            Wizard w(steps / "selfcentring_assembly.step");
+            w.kind(doc::FixtureType::SelfCentringVise);
+            w.part(1);
+            w.part(2);
+            w.face(1, facing(Vec3::UnitY()));
+            w.face(2, facing(-Vec3::UnitY()));
+            w.face(2, facing(Vec3::UnitZ()));
+            w.next(); // what it stands on: the bottom centre
+            check(w.ok, "the wizard makes a vise" + in);
+            if (!w.ok) {
+                continue;
+            }
+            const WorkholdingWizardProbe probe = w.probe();
+            const QString suffix = inch ? QStringLiteral(" in") : QStringLiteral(" mm");
+            check(probe.largestOpening()->text().endsWith(suffix) &&
+                      probe.gripDepth()->text() == (inch ? "0.19685 in" : "5.00 mm") &&
+                      probe.openingText().endsWith(suffix),
+                  "the wizard's lengths are in the unit" + in);
+            check(w.dialog->finish() && same(firstVise, w.dialog->result().workholding) &&
+                      w.dialog->result().workholding.holdings.front().gripDepth == 5.0,
+                  "its own values are the same sizes" + in);
+            type(probe.gripDepth(), QStringLiteral("0.25 in"));
+            check(w.dialog->finish() &&
+                      std::abs(w.dialog->result().workholding.holdings.front().gripDepth - 6.35) <
+                          1e-9,
+                  "0.25 in typed in the wizard" + in);
+            type(probe.gripDepth(), QStringLiteral("12.7mm"));
+            check(w.dialog->finish() &&
+                      std::abs(w.dialog->result().workholding.holdings.front().gripDepth - 12.7) <
+                          1e-9 &&
+                      probe.gripDepth()->text() == (inch ? "0.5 in" : "12.70 mm"),
+                  "12.7 mm typed in the wizard" + in);
+        }
+        {
+            Wizard w(steps / "dovetail_pins_assembly.step");
+            const auto leaning = [](double towards) {
+                return [towards](const Vec3& d) {
+                    return d.y() * towards > 0.5 && d.z() < -0.1;
+                };
+            };
+            w.kind(doc::FixtureType::Dovetail);
+            w.face(1, leaning(1.0));
+            w.face(2, leaning(-1.0));
+            w.face(1, facing(Vec3::UnitZ()));
+            w.next(); // no pins,
+            w.next(); // no centre,
+            w.next(); // and it stands on its bottom centre
+            check(w.ok, "the wizard makes a dovetail fixture" + in);
+            if (!w.ok) {
+                continue;
+            }
+            const auto* cut = w.dialog->findChild<QLabel*>(QStringLiteral("wizardDovetailAsRead"));
+            check(cut &&
+                      cut->text().contains(inch ? "1.1811 in wide and 0.2165 in deep"
+                                                : "30.000 mm wide and 5.500 mm deep") &&
+                      cut->text().contains(inch ? "0.2362 in below" : "6.000 mm below"),
+                  "what the stock is cut to is in the unit in the wizard" + in);
+            check(w.dialog->finish() && same(firstDovetail, w.dialog->result().workholding) &&
+                      w.dialog->result().workholding.holdings.front().floorClearance == 0.5,
+                  "the dovetail's own values are the same sizes" + in);
+            // Refused, with the depths in the unit.
+            type(w.probe().tenonDepth(), QStringLiteral("5.8 mm"));
+            check(!w.dialog->finish() &&
+                      w.probe().problemText().contains(inch ? "0.2283 in" : "5.800 mm") &&
+                      (!inch || !w.probe().problemText().contains(" mm")),
+                  "the wizard's refusal is in the unit" + in);
+        }
     }
     std::printf("workholding units test: %s\n", failed == 0 ? "all ok" : "FAILED");
     return failed == 0 ? 0 : 17;

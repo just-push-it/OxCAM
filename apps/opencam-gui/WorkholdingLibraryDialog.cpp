@@ -8,6 +8,7 @@
 #include "OcctView.hpp"
 #include "PartTable.hpp"
 #include "Units.hpp"
+#include "WorkholdingLengths.hpp"
 #include "WorkholdingLibrary.hpp"
 #include "WorkholdingWizard.hpp"
 
@@ -32,7 +33,6 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -48,7 +48,6 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
-#include <limits>
 #include <numbers>
 #include <optional>
 #include <set>
@@ -92,45 +91,11 @@ QDoubleSpinBox* number(double min, double max, int decimals = 3) {
     return s;
 }
 
-double mmPer(LengthUnit unit) {
-    return toMm(1.0, unit);
-}
-
-/// A length kept in mm and shown in `unit`: a value may be typed in any unit of length. What it is
-/// given stays exactly that until another value is entered, however many digits it shows.
-class LengthField : public UnitSpinBox {
-public:
-    LengthField(LengthUnit unit, double minMm, double maxMm, int mmDecimals, int inchDecimals)
-        : UnitSpinBox(Quantity::Length, lengthUnitText(unit)), factor_(mmPer(unit)) {
-        const bool inch = unit == LengthUnit::Inch;
-        setUpNumber(this, minMm / factor_, maxMm / factor_, inch ? inchDecimals : mmDecimals);
-        setSingleStep(inch ? 0.01 : 1.0);
-        setTrailingZeros(!inch);
-    }
-    void setMm(double mm) {
-        exact_ = mm;
-        // As the field rounds it: its own signal reads mm() already.
-        shown_ = std::clamp(QString::number(mm / factor_, 'f', decimals()).toDouble(), minimum(),
-                            maximum());
-        setValue(shown_);
-    }
-    double mm() const { return value() == shown_ ? exact_ : value() * factor_; }
-
-private:
-    double factor_;
-    double shown_ = std::numeric_limits<double>::quiet_NaN();
-    double exact_ = 0.0;
-};
-
 LengthField* lengthNumber(LengthUnit unit, double min, double max, int mmDecimals = 3,
                           int inchDecimals = 6) {
-    return new LengthField(unit, min, max, mmDecimals, inchDecimals);
-}
-void setMm(QDoubleSpinBox* field, double mm) {
-    static_cast<LengthField*>(field)->setMm(mm);
-}
-double mmOf(const QDoubleSpinBox* field) {
-    return static_cast<const LengthField*>(field)->mm();
+    auto* s = new LengthField(unit, min, max, mmDecimals, inchDecimals);
+    s->setMinimumWidth(80);
+    return s;
 }
 
 /// A length as a table shows it, in `unit` without it, with `extra` more digits than usual.
@@ -189,35 +154,6 @@ QTableWidgetItem* lengthItem(double mm, LengthUnit unit) {
     auto* item = new QTableWidgetItem;
     showExact(item, mm, tableLength(mm, unit));
     return item;
-}
-
-/// The library's own messages give lengths in mm to three decimals: the same in `unit`.
-QString inUnit(const QString& message, LengthUnit unit) {
-    if (unit == LengthUnit::Millimeter) {
-        return message;
-    }
-    static const QRegularExpression lengths(
-        QStringLiteral("(-?\\d+\\.\\d{3})(?: to (-?\\d+\\.\\d{3}))? mm\\b"));
-    QString out;
-    qsizetype done = 0;
-    for (auto it = lengths.globalMatch(message); it.hasNext();) {
-        const QRegularExpressionMatch m = it.next();
-        out += message.mid(done, m.capturedStart() - done);
-        if (m.capturedLength(2) > 0) {
-            out += formatLength(m.captured(1).toDouble(), unit, false) + QStringLiteral(" to ") +
-                   formatLength(m.captured(2).toDouble(), unit);
-        } else {
-            out += formatLength(m.captured(1).toDouble(), unit);
-        }
-        done = m.capturedEnd();
-    }
-    return out + message.mid(done);
-}
-
-/// The opening beside its slider.
-QString openingText(double mm, LengthUnit unit) {
-    return QString::number(mm / mmPer(unit), 'f', unit == LengthUnit::Inch ? 3 : 1) +
-           lengthSuffix(unit);
 }
 
 /// The entries of a holding's slot positions: none for an empty cell, else what is between the

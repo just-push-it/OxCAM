@@ -535,6 +535,11 @@ public:
     void setTrialStock(const std::optional<Vec3>& size);
     QString stepTitle() const;
     QString problemText() const;
+    /// Fields of the last page, and the opening beside its slider.
+    QDoubleSpinBox* largestOpening() const;
+    QDoubleSpinBox* gripDepth() const;
+    QDoubleSpinBox* tenonDepth() const;
+    QString openingText() const;
     /// The dialog with its 3D view drawn in.
     QImage snapshot();
 

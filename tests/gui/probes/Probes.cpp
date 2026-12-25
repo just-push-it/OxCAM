@@ -25,6 +25,7 @@
 #include "ToolProfileView.hpp"
 #include "TurretPreview.hpp"
 #include "Units.hpp"
+#include "WorkholdingLengths.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
 #include "WorkholdingWizard.hpp"
@@ -1118,7 +1119,7 @@ void WorkholdingLibraryDialogProbe::setTrialStock(const std::optional<Vec3>& siz
     if (size) {
         for (int k = 0; k < 3; ++k) {
             const QSignalBlocker block(d_.trialSize_[k]);
-            d_.trialSize_[k]->setValue((*size)[k]);
+            setMm(d_.trialSize_[k], (*size)[k]);
         }
     }
     d_.trial_->setChecked(size.has_value());
@@ -1333,7 +1334,7 @@ void WorkholdingWizardProbe::setTrialStock(const std::optional<Vec3>& size) {
     if (size) {
         for (int k = 0; k < 3; ++k) {
             const QSignalBlocker block(d_.trialSize_[k]);
-            d_.trialSize_[k]->setValue((*size)[k]);
+            setMm(d_.trialSize_[k], (*size)[k]);
         }
     }
     d_.trial_->setChecked(size.has_value()); // rebuilds
@@ -1346,6 +1347,22 @@ QString WorkholdingWizardProbe::stepTitle() const {
 
 QString WorkholdingWizardProbe::problemText() const {
     return d_.problem_->text();
+}
+
+QDoubleSpinBox* WorkholdingWizardProbe::largestOpening() const {
+    return d_.maxOpening_;
+}
+
+QDoubleSpinBox* WorkholdingWizardProbe::gripDepth() const {
+    return d_.gripDepth_;
+}
+
+QDoubleSpinBox* WorkholdingWizardProbe::tenonDepth() const {
+    return d_.tenonDepth_;
+}
+
+QString WorkholdingWizardProbe::openingText() const {
+    return d_.openingValue_->text();
 }
 
 QImage WorkholdingWizardProbe::snapshot() {
