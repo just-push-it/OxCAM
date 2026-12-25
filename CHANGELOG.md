@@ -112,6 +112,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   in the project. They are worked out again, with a WCS origin on the stock's or the part's box, when you
   change a stock setting, the stock axes or the part's placement. Projects from earlier versions open with the
   stock they had, and get the right size when you change one of those
+- **A setup you add keeps the stock axes of the setup its stock comes from** (#567), picks included. It
+  went back to **Part axes**, so a block turned in the first setup sat at an angle in the second
+  setup's vise. The WCS follows, with its origin on the same stock's top front left corner. Setups you
+  already have stay as they are
 
 ### Installing
 
@@ -157,6 +161,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   parallels in it. Scripts set `parallel_height` and `parallel_thickness` with `setup.workholding`,
   and the setup sheet shows both next to the grip depth. Projects and workholdings saved by this
   version do not open in earlier ones
+- **A vise's moving jaw closes straight** (#569). It travels square to the fixed jaw's face, and the
+  stock sits flat against both jaws. Where the two picked faces were not opposite each other, the jaw
+  slid sideways as it closed and the stock was held at an angle to it. Saved projects
+  with such a vise are straightened when opened, and the operations of its setups need regenerating,
+  because the vise now stands elsewhere around the stock. Its range of openings stays. A direction you typed in the
+  Workholding Library stays. Vises with opposite jaw faces are as they were
 - **The Workholding Library lists jaw sets under the chuck they fit** (#556), not among the vises and
   chucks. A set that fits two chucks is under both, and sets that fit none are at the end
 

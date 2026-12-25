@@ -5,8 +5,23 @@
 
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Stock.hpp"
+#include "ocam/document/Workholding.hpp"
 
 namespace ocam::document {
+
+namespace {
+
+// The format versions the keys say, whatever the formats' own are now: a file that says the same in
+// a later format is not another input (DL-0143). They stay as they are when a format gets a new
+// version. What that version adds is in the JSON where it is used, and must be left out of it where
+// it is not, or every key changes all the same.
+constexpr int kKeyProjectVersion = 9;
+constexpr int kKeyToolLibraryVersion = 7;
+constexpr int kKeyMachineVersion = 20;
+constexpr int kKeyFittingVersion = 3;
+constexpr int kKeyWorkholdingVersion = 5;
+
+} // namespace
 
 void leaveOutOfKey(tooling::ToolLibrary& tools) {
     tools.name.clear();
@@ -72,10 +87,37 @@ void leaveOutOfKey(Project& subset) {
 
 std::string keyText(const Project& subset) {
     Json j = toJson(subset);
-    // The project version these keys have had: a file saved in a later one that says the same is
-    // not another input (DL-0143).
-    j["version"] = 9;
+    j["version"] = kKeyProjectVersion;
+    j.at("tools")["version"] = kKeyToolLibraryVersion;
+    const auto pin = [&](const char* list, int version) {
+        if (const auto it = j.find(list); it != j.end()) {
+            for (Json& entry : *it) {
+                entry["version"] = version;
+            }
+        }
+    };
+    pin("machines", kKeyMachineVersion);
+    pin("fittings", kKeyFittingVersion);
+    pin("workholdings", kKeyWorkholdingVersion);
+    // Held square to the jaws now (#569), with nothing in the project to say so.
+    for (std::size_t i = 0; i < subset.workholdings.size(); ++i) {
+        if (jawsHeldOffSquare(subset.workholdings[i])) {
+            j.at("workholdings").at(i)["square_to_jaws"] = true;
+        }
+    }
     return dumpJson(j);
+}
+
+std::string keyText(const tooling::ToolLibrary& tools) {
+    Json j = tooling::toJson(tools);
+    j["version"] = kKeyToolLibraryVersion;
+    return j.dump();
+}
+
+std::string keyText(const machine::Machine& machine) {
+    Json j = machine::toJson(machine);
+    j["version"] = kKeyMachineVersion;
+    return j.dump();
 }
 
 } // namespace ocam::document

@@ -124,6 +124,9 @@ the WCS points along them unless it has picks of its own. Changing them turns th
 workholding on the part together; they stay as they are on the machine. A lathe has no **Stock
 axes**: its stock lies along the WCS, on the spindle axis.
 
+A setup you add starts with the **Stock axes** of the setup its stock comes from, picks included.
+If it is for another part, it takes the directions without the picks (**As set**).
+
 Stock sized from the part takes the part's size along these axes, whatever angle the part was
 drawn at. For a long part drawn at an angle, pick **X from** on one of its long edges.
 
@@ -378,7 +381,8 @@ For a standard vise:
    anything that slides with it. They turn orange; click one again to take it out. Press
    **Next >**.
 3. **Click the fixed jaw's clamping face:** the stock's side rests against it.
-4. **Click the moving jaw's clamping face.**
+4. **Click the moving jaw's clamping face.** The jaw travels square to the fixed jaw's face, also when
+   the two faces are not opposite each other.
 5. **Click the top of the jaws:** a face at the height of the jaw tops. The stock's bottom sits
    the grip depth below it, and up is this face's normal.
 6. **Click what it stands on:** the face it sits on the table with. **Skip** uses the bottom

@@ -12,10 +12,10 @@
 
 #include <chrono>
 #include <filesystem>
+#include <future>
 #include <iostream>
 #include <random>
 #include <string>
-#include <thread>
 #include <vector>
 
 using namespace ocam;
@@ -30,7 +30,7 @@ Mat3 turnedAbout(const Vec3& axis, double angle) {
     return Eigen::AngleAxisd(angle, axis.normalized()).toRotationMatrix();
 }
 
-/// Axes turned any way, the same ones every run.
+/// Axes turned any way, the same ones every run and with every compiler.
 std::vector<Mat3> anyAxes(int count) {
     std::mt19937 random(554);
     const auto next = [&] {
@@ -38,7 +38,11 @@ std::vector<Mat3> anyAxes(int count) {
     };
     std::vector<Mat3> out;
     while (static_cast<int>(out.size()) < count) {
-        const Vec3 axis(2 * next() - 1, 2 * next() - 1, 2 * next() - 1);
+        // One at a time: compilers differ in the order they evaluate arguments in.
+        const double x = 2 * next() - 1;
+        const double y = 2 * next() - 1;
+        const double z = 2 * next() - 1;
+        const Vec3 axis(x, y, z);
         if (axis.norm() > 0.1 && axis.norm() < 1.0) {
             out.push_back(turnedAbout(axis, 2 * kPi * next()));
         }
@@ -107,13 +111,17 @@ TEST_CASE("bounds along turned axes from several threads", "[cad][bounds]") {
     const std::vector<Mat3> axes = anyAxes(12);
     std::vector<std::vector<geom3d::Aabb3>> found(4);
     {
-        std::vector<std::jthread> threads;
+        // Futures of std::async: each waits for its thread, also when something here throws.
+        std::vector<std::future<void>> threads;
         for (auto& mine : found) {
-            threads.emplace_back([&] {
+            threads.push_back(std::async(std::launch::async, [&] {
                 for (const Mat3& a : axes) {
                     mine.push_back(model.bounds(a));
                 }
-            });
+            }));
+        }
+        for (std::future<void>& t : threads) {
+            t.get();
         }
     }
     const cad::Model alone = fixture("bumpy_cap.step");

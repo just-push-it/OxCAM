@@ -657,7 +657,7 @@ std::string turretKey(const Document& doc, const Setup& setup) {
         }
     }
     leaveOutOfKey(tools); // names and where they are bought (#239)
-    return tools.tools.empty() ? std::string() : tooling::toJson(tools).dump();
+    return tools.tools.empty() ? std::string() : keyText(tools);
 }
 
 std::vector<sim::TurretTool> turretTools(const Document& doc, const TurretLoad& load,
