@@ -231,7 +231,8 @@ void setOpeningRange(WorkholdingTemplate& workholding, const StockHolding& holdi
 /// A vise saved before 0.6 whose jaw faces are not opposite each other: the wizard sent its moving
 /// jaw along the line between the faces' middles. A direction that is still exactly that line
 /// becomes square to the fixed jaw's face, and its travel range keeps the openings it had. Any
-/// other direction was typed and stays.
+/// other direction was typed and stays, as does one whose jaw pairs do not agree on a straight one.
+/// Doing it again changes nothing.
 void straightenJawTravel(WorkholdingTemplate& workholding);
 
 /// Whether a jaw holding's faces are not opposite each other at some opening: versions before 0.6

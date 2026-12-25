@@ -24,6 +24,9 @@ closed at a slant and the stock was held turned from the jaws (#569).
   saved datums give again. A direction within 1e-8 of it, on faces that are not opposite, becomes
   square. Any other direction stays. The travel range is worked out again from the openings, since
   the opening along the slant was longer than the gap. The file on disk changes only when it is saved.
+- **A member that moves several jaw pairs** is worked out once, from the values in the file. It
+  becomes straight only where all its pairs ask for the same direction, and stays as stored where
+  they don't. Reading a saved file again changes nothing more.
 - **Limit:** where a jaw face or up was picked again after the wizard, the direction is no longer the
   line between the saved middles. It looks typed, and stays.
 - **Cache keys:** a straightened vise is another input, so its setups' toolpaths are out of date. A

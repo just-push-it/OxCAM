@@ -242,3 +242,87 @@ TEST_CASE("a saved project's toolpaths are out of date only where its vise was s
     }
     CHECK((w == doc.project().workholdings.front()) == (offset == 0.0));
 }
+
+namespace {
+
+/// Another jaw pair on the vise's moving member, of typed datums on it and on the base.
+void addPair(WorkholdingTemplate& w, const Vec3& a, const Vec3& normal, const Vec3& b) {
+    WorkholdingDatum fixed;
+    fixed.name = "Second fixed face";
+    fixed.kind = DatumKind::Typed;
+    fixed.shape = DatumShape::Plane;
+    fixed.point = a;
+    fixed.direction = normal;
+    WorkholdingDatum moving = fixed;
+    moving.name = "Second moving face";
+    moving.member = w.members.front().name;
+    moving.point = b;
+    moving.direction = -normal;
+    w.datums.push_back(fixed);
+    w.datums.push_back(moving);
+    StockHolding h = w.holdings.front();
+    h.name = "Second jaws";
+    h.faceA = fixed.name;
+    h.faceB = moving.name;
+    w.holdings.push_back(h);
+}
+
+} // namespace
+
+TEST_CASE("jaw pairs on one member: reading a vise again changes nothing (#569)",
+          "[document][workholding][jawtravel][legacy]") {
+    const Vise vise(30.0);
+    WorkholdingTemplate saved = vise.earlier(30.0);
+    const Vec3 line = Vec3(30, kGap, 0).normalized();
+    SECTION("each pair's straight way is the other's slant: as stored") {
+        addPair(saved, Vec3(0, 0, 40), line, Vec3(0, kGap, 40));
+        const WorkholdingTemplate once = vise.reopened(saved);
+        CHECK(once.members == saved.members);
+        CHECK(vise.reopened(once).members == once.members);
+    }
+    SECTION("pairs that agree: straight, once") {
+        const bool alsoSlanted = GENERATE(false, true);
+        CAPTURE(alsoSlanted);
+        addPair(saved, Vec3(0, 0, 40), Vec3::UnitY(),
+                alsoSlanted ? Vec3(60, 2.0 * kGap, 40) : Vec3(0, 2.0 * kGap, 40));
+        const WorkholdingTemplate once = vise.reopened(saved);
+        CHECK(once.members[0].direction.isApprox(Vec3::UnitY(), 1e-9));
+        const auto range = openingRange(once, once.holdings.front());
+        REQUIRE(range);
+        CHECK_THAT(range->first, WithinAbs(10.0, 1e-9));
+        CHECK_THAT(range->second, WithinAbs(120.0, 1e-9));
+        const WorkholdingTemplate twice = vise.reopened(once);
+        CHECK(twice.members == once.members);
+        CHECK(vise.reopened(twice).members == once.members);
+    }
+}
+
+TEST_CASE("a jaw face midway between two datums is marked by what moves either (#569)",
+          "[document][workholding][keys][jawtravel]") {
+    WorkholdingTemplate w = Vise(0.0).built();
+    CHECK_FALSE(jawsHeldOffSquare(w));
+    WorkholdingMember second = w.members.front();
+    second.name = "Second member";
+    second.direction = Vec3(0.6, 0.8, 0);
+    w.members.push_back(second);
+    const std::string face = w.holdings.front().faceB;
+    WorkholdingDatum other = *w.findDatum(face);
+    other.name = "Other end";
+    other.kind = DatumKind::Typed;
+    other.part.reset();
+    other.member = second.name;
+    WorkholdingDatum offset;
+    offset.name = "Offset of it";
+    offset.kind = DatumKind::Offset;
+    offset.from = other.name;
+    WorkholdingDatum middle;
+    middle.name = "Middle";
+    middle.kind = DatumKind::Midpoint;
+    middle.from = face;
+    middle.to = offset.name;
+    w.datums.insert(w.datums.end(), {other, offset, middle});
+    w.holdings.front().faceB = middle.name;
+    CHECK(jawsHeldOffSquare(w));
+    w.members.back().direction = Vec3::UnitY();
+    CHECK_FALSE(jawsHeldOffSquare(w));
+}

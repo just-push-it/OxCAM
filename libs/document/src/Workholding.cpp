@@ -312,6 +312,31 @@ std::string movingMemberOf(const WorkholdingTemplate& w, std::string_view name, 
     return datumMember(w, name, depth);
 }
 
+/// The members that move a datum: all of those of the datums it is made from.
+void addMovingMembers(const WorkholdingTemplate& w, std::string_view name,
+                      std::set<std::string>& out, int depth = 0) {
+    const WorkholdingDatum* d = w.findDatum(name);
+    if (!d || depth > 64) {
+        return;
+    }
+    if (d->kind == DatumKind::Offset || d->kind == DatumKind::Midpoint) {
+        addMovingMembers(w, d->from, out, depth + 1);
+        if (d->kind == DatumKind::Midpoint) {
+            addMovingMembers(w, d->to, out, depth + 1);
+        }
+    } else if (const std::string member = datumMember(w, name); w.findMember(member)) {
+        out.insert(member);
+    }
+}
+
+/// The members that move the faces of a jaw or dovetail holding.
+std::set<std::string> faceMembers(const WorkholdingTemplate& w, const StockHolding& h) {
+    std::set<std::string> out;
+    addMovingMembers(w, h.faceA, out);
+    addMovingMembers(w, h.faceB, out);
+    return out;
+}
+
 DatumValue datumValue(const WorkholdingTemplate& w, std::string_view name,
                       const std::map<std::string, double>& travel, int depth) {
     if (depth > 64) {
@@ -1772,77 +1797,99 @@ std::optional<std::pair<double, double>> openingRange(const WorkholdingTemplate&
 }
 
 bool jawsHeldOffSquare(const WorkholdingTemplate& w) {
-    try {
-        for (const StockHolding& h : w.holdings) {
-            if (h.kind != HoldingKind::Jaws) {
-                continue;
-            }
+    return std::any_of(w.holdings.begin(), w.holdings.end(), [&](const StockHolding& h) {
+        if (h.kind != HoldingKind::Jaws) {
+            return false;
+        }
+        try {
             if (slantedFaces(w, h)) {
                 return true;
             }
             // Opposite as modelled, but a jaw that travels at an angle leaves the other's middle.
             const Vec3 up = upOf(w);
             const Vec3 across = holdingAxis(w, h, memberTravels(w, {}));
-            for (const std::string& face : {h.faceA, h.faceB}) {
-                if (const WorkholdingMember* m = w.findMember(movingMemberOf(w, face))) {
-                    const Vec3 along = m->direction - m->direction.dot(up) * up;
-                    if (along.cross(across).norm() > kTol) {
-                        return true;
-                    }
-                }
-            }
+            const std::set<std::string> moving = faceMembers(w, h);
+            return std::any_of(moving.begin(), moving.end(), [&](const std::string& name) {
+                const WorkholdingMember* m = w.findMember(name);
+                const Vec3 along = m->direction - m->direction.dot(up) * up;
+                return along.cross(across).norm() > kTol;
+            });
+        } catch (const Error&) {
+            return false; // Its datums are broken: validate() names them.
         }
-    } catch (const Error&) {
-        // Its datums are broken: validate() names them.
-    }
-    return false;
+    });
 }
 
 void straightenJawTravel(WorkholdingTemplate& w) {
     // The file keeps the directions to 10 digits at the least (the library's table).
     constexpr double kSame = 1e-8;
+    // Finer than what tells a slanted line from a square one: once straight, always straight.
+    constexpr double kAgree = 0.5 * kTol;
+    // What each jaw pair asks of the members that move it, all from the values in the file: a
+    // member may move several pairs, and reading a file again must change nothing more.
+    std::map<std::string, std::vector<Vec3>> across; // the straight ways of its pairs
+    std::map<std::string, Vec3> straight;            // where a pair has it on the wizard's line
+    std::vector<std::pair<const StockHolding*, SlantedFaces>> slanted;
     for (const StockHolding& h : w.holdings) {
+        if (h.kind != HoldingKind::Jaws && h.kind != HoldingKind::Dovetail) {
+            continue;
+        }
         try {
             const auto faces = slantedFaces(w, h);
-            if (!faces) {
-                continue;
+            const Vec3 square = faces ? faces->square : holdingAxis(w, h, {});
+            if (faces) {
+                slanted.emplace_back(&h, *faces);
             }
-            // The wizard's directions, both ways along the line. Any other was typed.
-            std::vector<std::pair<std::string, Vec3>> straight;
-            for (const std::string& face : {h.faceA, h.faceB}) {
-                const std::string name = movingMemberOf(w, face);
-                const WorkholdingMember* m = name.empty() ? nullptr : w.findMember(name);
-                if (!m) {
-                    continue;
-                }
-                if ((m->direction - faces->line).norm() < kSame) {
-                    straight.emplace_back(name, faces->square);
-                } else if ((m->direction + faces->line).norm() < kSame) {
-                    straight.emplace_back(name, Vec3(-faces->square));
+            for (const std::string& name : faceMembers(w, h)) {
+                across[name].push_back(square);
+                const Vec3 stored = w.findMember(name)->direction;
+                // The wizard's directions, both ways along the line. Any other was typed.
+                if (faces && (stored - faces->line).norm() < kSame) {
+                    straight.emplace(name, square);
+                } else if (faces && (stored + faces->line).norm() < kSame) {
+                    straight.emplace(name, Vec3(-square));
                 }
             }
-            if (straight.empty()) {
-                continue;
-            }
-            // The openings it was set up with stay; a jaw holding's were measured along the line.
-            const auto range = openingRangeAlong(
-                w, h, {}, h.kind == HoldingKind::Jaws ? faces->line : faces->square);
-            WorkholdingTemplate fixed = w;
-            for (WorkholdingMember& m : fixed.members) {
-                for (const auto& [name, direction] : straight) {
-                    if (m.name == name) {
-                        m.direction = direction;
-                    }
-                }
-            }
-            if (range) {
-                setOpeningRange(fixed, h, range->first, range->second);
-            }
-            w.members = std::move(fixed.members);
         } catch (const Error&) {
             // Its datums are broken: validate() names them.
         }
     }
+    // Pairs that do not agree on a member's straight way leave it as it is.
+    std::erase_if(straight, [&](const auto& member) {
+        const std::vector<Vec3>& ways = across.at(member.first);
+        return std::any_of(ways.begin(), ways.end(), [&](const Vec3& way) {
+            return std::min((way - member.second).norm(), (way + member.second).norm()) > kAgree;
+        });
+    });
+    if (straight.empty()) {
+        return;
+    }
+    WorkholdingTemplate fixed = w;
+    for (WorkholdingMember& m : fixed.members) {
+        if (const auto it = straight.find(m.name); it != straight.end()) {
+            m.direction = it->second;
+        }
+    }
+    // The openings the vise was set up with stay (the first pair's, where a member moves several);
+    // a jaw holding's were measured along the line.
+    std::set<std::string> ranged;
+    for (const auto& [h, faces] : slanted) {
+        try {
+            const std::set<std::string> moving = faceMembers(w, *h);
+            const Vec3 along = h->kind == HoldingKind::Jaws ? faces.line : faces.square;
+            const auto drive = openingDrive(w, *h, {}, along);
+            const auto range = openingRangeAlong(w, *h, {}, along);
+            if (drive && range &&
+                std::any_of(moving.begin(), moving.end(),
+                            [&](const std::string& name) { return straight.contains(name); }) &&
+                ranged.insert(drive->driver.member).second) {
+                setOpeningRange(fixed, *h, range->first, range->second);
+            }
+        } catch (const Error&) {
+            // Nothing opens it: no range to keep.
+        }
+    }
+    w.members = std::move(fixed.members);
 }
 
 void setOpeningRange(WorkholdingTemplate& w, const StockHolding& holding, double smallest,
