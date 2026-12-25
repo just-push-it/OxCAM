@@ -34,7 +34,8 @@ function(ocam_set_warnings target)
 
     if(MSVC)
         # /Zi with a parallel build (Ninja, sccache) has several cl.exe processes write one PDB.
-        target_compile_options(${target} PRIVATE /utf-8 /Zc:__cplusplus /Zc:preprocessor /FS)
+        # /bigobj: a large test file goes over the default number of sections in an object file.
+        target_compile_options(${target} PRIVATE /utf-8 /Zc:__cplusplus /Zc:preprocessor /FS /bigobj)
         # _CRT_SECURE_NO_WARNINGS: std::getenv (the diagnostics switches) is standard C++; MSVC's
         # suggestion of _dupenv_s is not portable.
         target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES
