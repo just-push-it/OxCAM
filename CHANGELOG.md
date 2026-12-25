@@ -133,6 +133,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   window on **This project** with that tool and the operation's cutting preset selected. Your changes
   go into the project's copy of the tool, and the library it came from stays as it is
 
+### 3D view
+
+- **An eye on each model in the project tree hides it in the 3D view** (#570). Click it again to show
+  the model. A hidden model can't be picked in the view, so you can reach what is behind it.
+  Toolpaths, simulation and collision checks still use it. A model used as the setup's stock stays
+  drawn as the stock, which **View > Show Stock** hides. For a key that does the same to the
+  selected model, set **Show or Hide Model** in the preferences
+
 ### Workholding
 
 - **Parallels in a vise** (#557). In the Workholding Library, give a vise its **Bed**, a **Parallel

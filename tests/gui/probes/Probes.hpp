@@ -343,6 +343,8 @@ public:
     /// Where an item's line shows (viewport pixels, on its name), scrolled into view; nullopt
     /// when the tree has no line for it.
     std::optional<QPoint> itemPoint(int kind, const Uuid& id);
+    /// The middle of the eye on a model's line (#570), scrolled into view.
+    std::optional<QPoint> eyePoint(const Uuid& model);
     /// A left click, and a double-click (its press, release, double-click and release), at a
     /// viewport point, as the mouse sends them; the click with keys held (Ctrl, Shift).
     void click(const QPoint& point, Qt::KeyboardModifiers modifiers = Qt::NoModifier);

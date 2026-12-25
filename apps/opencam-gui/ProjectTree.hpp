@@ -92,6 +92,9 @@ public:
     };
     void setSetupInfo(std::function<SetupInfo(const Uuid&)> info);
 
+    /// Whether a model is hidden in the 3D view: the eye in front of its name shows it (#570).
+    void setModelHidden(std::function<bool(const Uuid&)> hidden);
+
     void rebuild(const document::Project& project);
     /// Updates the operations' icons, times and tooltips only (after a toolpath finished
     /// generating).
@@ -136,6 +139,8 @@ signals:
     /// An operation's line was double-clicked (it is current already): the view is to turn to
     /// it (#448).
     void operationDoubleClicked(const ocam::Uuid& operation);
+    /// The eye on a model's line was clicked (#570). The selection stays as it was.
+    void modelEyeClicked(const ocam::Uuid& model);
 
 protected:
     void dragMoveEvent(QDragMoveEvent* event) override;
@@ -144,6 +149,10 @@ protected:
     /// sketch's or an operation's, sketchDoubleClicked() or operationDoubleClicked().
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void startDrag(Qt::DropActions actions) override;
+    /// A press on a model's eye is modelEyeClicked() and nothing else: no selection, no drag.
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
 
 private:
     /// Where a drop at `pos` puts what is dragged, or nothing where it cannot go.
@@ -165,6 +174,10 @@ private:
     void trimSelection();
     /// The line of a selection, or nullptr.
     QTreeWidgetItem* findItem(const Selection& selection) const;
+    /// Where the eye of a model's line is (viewport pixels).
+    QRect eyeRect(const QTreeWidgetItem* item) const;
+    /// Takes a left press on a model's eye; false for any other.
+    bool pressEye(QMouseEvent* event);
     QIcon stateIcon(OperationState state, StockState stock) const;
     /// An operation's line: true for a G-code insert (#247). The other roles are in
     /// ProjectTree.cpp, below this one.
@@ -180,7 +193,9 @@ private:
     std::function<StockState(const Uuid&)> stock_;
     std::function<OperationInfo(const Uuid&)> info_;
     std::function<SetupInfo(const Uuid&)> setupInfo_;
-    QTimer* spin_ = nullptr; ///< Turns the "generating" and "stock computing" icons.
+    std::function<bool(const Uuid&)> modelHidden_;
+    bool eyePressed_ = false; ///< The left button went down on an eye and is not up yet.
+    QTimer* spin_ = nullptr;  ///< Turns the "generating" and "stock computing" icons.
     int spinStep_ = 0;
 
     QTreeWidgetItem* addItem(QTreeWidgetItem* parent, const QString& text, Selection::Kind kind,

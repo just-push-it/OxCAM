@@ -49,6 +49,9 @@ struct SceneModel {
     /// The setup's stock (a stock model, DL-0096): drawn see-through in the stock colour, not as
     /// a part, and hidden while simulating (the simulated stock takes its place).
     bool stock = false;
+    /// The user hid it (#570): not drawn and not picked, but still one of the scene's models, so
+    /// showing it again does not fit the view anew.
+    bool hidden = false;
 };
 
 /// A toolpath in the scene.
@@ -299,6 +302,7 @@ public:
         bool selectable = true;
         std::optional<std::uint32_t> colour;
         bool stock = false;
+        bool hidden = false;
     };
     const std::map<Uuid, ShownModel>& models() const noexcept { return shown_; }
     /// The index of the machine part (MachineScene::parts) a picked presentation draws; -1 for
@@ -325,6 +329,10 @@ private:
     /// While simulating, models show as the scene says; over an opaque stock a shown part is
     /// drawn see-through on top of it (it would be inside it). Fixtures as the scene says.
     void applyModelVisibility();
+    /// Whether a model is to be drawn now.
+    bool drawn(const ShownModel& shown) const;
+    /// Draws or erases a model as drawn() has it; true when that changed anything.
+    bool showOrErase(const ShownModel& shown);
     /// Draws the stock overlay or not: with Show Stock on, no simulation, no in-process stock and
     /// no pick waiting; while a pick waits, as its outline when pickOutline_ is on.
     void applyStockOverlay();

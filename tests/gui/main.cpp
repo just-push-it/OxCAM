@@ -326,6 +326,10 @@
 //                                   a background run; after an edit only the operations it
 //                                   changed go back (#251). With --screenshot-window <png>, the
 //                                   window and the tree are saved next to it at each state
+//   --model-eye-test <step>         with --smoke-test of the fixture project: the eye on a
+//                                   model's line in the tree hides it in the 3D view and shows
+//                                   it again (#570, ModelEyeCheck). With --screenshot-window
+//                                   <png>, saves the window with the fixture hidden there
 //   --tree-rename-test              with --smoke-test of the sample project: F2 edits a tree
 //                                   item's name in its line; Enter or leaving it renames, Esc
 //                                   does not (#322, TreeRenameCheck). With --screenshot-window
@@ -515,6 +519,7 @@
 #include "MachinePartsImportDialog.hpp"
 #include "MainWindow.hpp"
 #include "MenuScreenshot.hpp"
+#include "ModelEyeCheck.hpp"
 #include "OcctView.hpp"
 #include "OpenCamSettings.hpp"
 #include "OperationDefaults.hpp"
@@ -8134,6 +8139,13 @@ int main(int argc, char** argv) {
                        "each operation's in-process stock has got and the setup's progress "
                        "(#251); with --screenshot-window, saves each state next to it."));
     parser.addOption(treeStockTestOption);
+    const QCommandLineOption modelEyeTestOption(
+        QStringLiteral("model-eye-test"),
+        QStringLiteral("With --smoke-test of the fixture project: the eye on a model's line hides "
+                       "it in the 3D view and shows it again; <step> becomes a stock model (#570); "
+                       "with --screenshot-window, saves the window with the fixture hidden."),
+        QStringLiteral("step"));
+    parser.addOption(modelEyeTestOption);
     const QCommandLineOption treeRenameTestOption(
         QStringLiteral("tree-rename-test"),
         QStringLiteral("With --smoke-test of the sample project: F2 edits a tree item's name in "
@@ -11026,6 +11038,13 @@ int main(int argc, char** argv) {
                     QApplication::exit(ocam::gui::checkTreeStock(
                         window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
                                                                : QString()));
+                    return;
+                }
+                if (parser.isSet(modelEyeTestOption)) {
+                    QApplication::exit(ocam::gui::checkModelEye(
+                        window, parser.value(modelEyeTestOption),
+                        parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                       : QString()));
                     return;
                 }
                 if (parser.isSet(treeRenameTestOption)) {
