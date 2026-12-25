@@ -5147,18 +5147,26 @@ toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const O
     }
     Operation asCut = op;
     asCut.parameters["compensation"] = "computer";
-    toolpath::Toolpath tp = generateToolpath(doc, setup, asCut, cancel, progress);
+    const auto inComputer = [&] {
+        return generateToolpath(doc, setup, asCut, cancel, progress);
+    };
     // Along the lead-out the compensation is still on, and holds the nose off that move: at Z back
-    // the control ends where the computer does. At a Z it starts from, it starts square to the
-    // pass, a nose radius further along (DL-0051).
+    // the control ends where the computer does. A pass from a Z the user set starts as the program
+    // has it: the two may come on to an edge there differently (DL-0051).
     const strategies::ParamReader r(*strategies::findStrategy(op.type), op.parameters);
     const std::string start = r.choice("direction") == "away_from_chuck" ? "z_back" : "z_front";
     const tooling::Tool* tool = op.toolId ? doc.project().tools.findTool(*op.toolId) : nullptr;
     if (!tool || (r.choice(start + "_from") == "part" && r.number(start + "_offset") == 0.0)) {
-        return tp;
+        return inComputer();
     }
-    return startedAs(toolpath::noseByControl(path, tooling::turningShape(*tool).noseRadius),
-                     std::move(tp));
+    toolpath::Toolpath inControl =
+        toolpath::noseByControl(path, tooling::turningShape(*tool).noseRadius);
+    try {
+        return startedAs(inControl, inComputer());
+    } catch (const strategies::StockInFront&) {
+        // The computer's path starts lower on a slope or an edge, where that is refused.
+        return inControl;
+    }
 }
 
 toolpath::Toolpath millCutPath(const toolpath::Toolpath& path, const tooling::Tool& tool) {

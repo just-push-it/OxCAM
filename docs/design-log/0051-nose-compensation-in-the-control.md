@@ -21,6 +21,19 @@ The tool's tip orientation reached the post and went nowhere.
 programmed sharp tip, as the control expects. Coming on takes a move across the radius, so the lead-in
 gets one. Rapids turn it off (`Lower`, as in milling).
 
+**The start at a limited Z (#577).** G41/G42 comes on along the lead-in and ends square to the next
+move, so the nose's centre is square to the point the program starts from. Started at the Z front
+itself, the nose reaches a radius past it: into a shoulder closer than that, and too deep at its foot.
+Where the user sets the Z the pass starts from (Z front, or Z back when the tool runs away from the
+chuck), the program starts where that puts the nose's centre a nose radius in front of it, as in the
+computer (`controlStart`). The stretch of profile at that Z is drawn out straight to the front, on past
+an edge just in front of it (a shoulder's, or the part's front end). Where the nose would then cut the
+part, as from the inside of a fillet, or where that stretch is the shoulder itself, the program starts
+on the profile in front of it instead. The rapids and the checks of what
+stands in front stay as they were, and one feed move goes from them to the start: with two,
+compensation would come on at the first and hold the nose off the second. A start that a diameter limit
+makes, and one over the whole part, stay on the profile where they begin.
+
 **Which side.** Passing along the chuck-ward direction, outside is G42 and inside G41. Mirrored for back
 turning (DL-0050) they swap, since the material then lies on the other side of the direction of travel.
 
@@ -38,12 +51,11 @@ the computer. The program posts the profile, the simulation shows the nose's tru
 stock for a later operation uses the same (`latheStockBefore`). The checks at generation run against
 the programmed path, within a nose radius of the real one.
 
-**The two ends of the pass (#449).** `noseByControl` reads the program as the control does. G41/G42
-comes on along the lead-in and ends square to the next move, so the nose's centre starts on the Z the
-pass starts from. The path in the computer starts a nose radius in front of it. Where the user set that
-Z (Z front, or Z back when the tool runs away from the chuck), the simulation takes the start from the
-program. Closer to a shoulder than the nose radius, that start cuts into the shoulder, and the
-simulation shows it. A lathe's compensation stays on through the lead-out, up to the rapid. The lead-out
+**The two ends of the pass (#449).** `noseByControl` reads the program as the control does. Where the
+user set the Z the pass starts from, the simulation takes the start from the program: it can come on to
+an edge differently from the path in the computer. On a slope, or just behind an edge, the computer's
+start lies below the surface and is refused as if stock were in the way; the simulation then runs the
+program's path alone. A lathe's compensation stays on through the lead-out, up to the rapid. The lead-out
 goes straight off the part, an inside corner, so the nose stops a radius short of the Z the pass ends
 at, as in the computer: that end is right as it is.
 
@@ -52,6 +64,10 @@ Rough and profile passes stay in the computer: nothing is gained from wear offse
 ## Correctness and tests
 
 - **`LatheTest`:** in the control the taper's program lies on the taper; G41/G42 by side and direction.
+- **`LatheStockTest` "starts a nose radius in front of its Z":** the nose's path worked out from the
+  posted program, at 0, 0.3 mm and a nose radius from a shoulder, outside and in a bore, both ways; at
+  the front end, behind an edge, on a taper, a round and a fillet. The nose never comes closer to the
+  part than its radius, it cuts the surface at the Z front, and the simulation cuts as posted.
 - **`LatheStockTest` "nose compensation in the control":** the program lies on the part's radius; the
   lead-in crosses the radius; it posts G42, G40 and the offset page's comment, and verifies against its
   back-plot; the simulation has no gouge; a wrong tip orientation is refused.

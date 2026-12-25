@@ -335,7 +335,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // stock again unless its Stock is the remaining stock; roughing across Z no longer rapids through
 // the part's shoulders; the stock after a finish compensated in the control has its nose start at
 // a limited Z front as the control does (#449)
-inline constexpr int kToolpathRevision = 85;
+// 86: a turning finish compensated in the control starts a nose radius in front of the Z front
+// (behind the Z back away from the chuck) it is limited to, clear of a shoulder there (#577,
+// DL-0051)
+inline constexpr int kToolpathRevision = 86;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
@@ -601,7 +604,7 @@ geom2d::Polyline latheCutter(const tooling::Tool& tool, const toolpath::Toolpath
 
 /// What a lathe operation's tool really does: its toolpath, or with nose compensation in the
 /// control (whose program is the profile) the same operation with it in the computer, which is the
-/// path the control makes of it, but for the start of a pass at a Z the user set
+/// path the control makes of it. A pass from a Z the user set starts as the program has it
 /// (toolpath::noseByControl).
 toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const Operation& op,
                                 const toolpath::Toolpath& path, CancelToken& cancel,

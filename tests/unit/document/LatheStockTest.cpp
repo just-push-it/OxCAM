@@ -6,7 +6,9 @@
 
 #include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
+#include "SoftJawVise.hpp"
 
+#include <ocam/cad/Revolve.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Simulate.hpp>
@@ -544,6 +546,27 @@ TEST_CASE("nose compensation in the control", "[document][lathe][noseComp]") {
         REQUIRE(sim.comparison);
         CHECK_FALSE(sim.comparison->hasGouges());
     }
+    SECTION("from a limited Z too, what refuses its cut is not passed over") {
+        ::ocam::test::edit(doc).modify("range", [&](Project& p) {
+            p.setups.front().operations[2].parameters.update(
+                Json{{"z_front_from", "value"}, {"z_front_offset", 0.0}});
+        });
+        const toolpath::Toolpath limited =
+            generateToolpath(doc, *doc.project().findSetup(id), finish(), cancel, progress);
+        CHECK_NOTHROW(
+            latheCutPath(doc, *doc.project().findSetup(id), finish(), limited, cancel, progress));
+        ::ocam::test::edit(doc).modify("a left-hand tool of its own", [&](Project& p) {
+            tooling::Tool left = p.tools.tools[0];
+            left.id = Uuid::generate();
+            left.number = 9;
+            left.insert.hand = "L";
+            p.tools.tools.push_back(left);
+            p.setups.front().operations[2].toolId = left.id;
+        });
+        CHECK_THROWS_WITH(
+            latheCutPath(doc, *doc.project().findSetup(id), finish(), limited, cancel, progress),
+            ContainsSubstring("left-hand"));
+    }
     SECTION("the tool's tip orientation has to fit the cut") {
         ::ocam::test::edit(doc).modify(
             "tip", [&](Project& p) { p.tools.tools[0].insert.orientation = 2; });
@@ -625,6 +648,71 @@ PostedNose postedNose(const std::string& gcode, const std::string& name, double 
     return out;
 }
 
+/// Checks that the last operation, posted as `posted`, starts with its nose's centre at Z
+/// `startsAt`, and that the simulation cuts as the posted program does.
+PostedNose checkSimulatedAsPosted(const Document& doc, const std::string& posted, double radius,
+                                  double startsAt) {
+    CancelToken cancel;
+    NullProgress progress;
+    const Setup& setup = doc.project().setups.front();
+    const machine::Machine& machine = machineFor(doc.project(), setup);
+    const PostOutput out =
+        postSetup(doc, setup.id, machine, defaultPostFor(machine), cancel, progress);
+    INFO((out.errors.empty() ? std::string() : out.errors.front()));
+    REQUIRE(out.ok());
+    INFO(out.gcode);
+    const PostedNose nose = postedNose(out.gcode, posted, radius);
+    CHECK(nose.centre.front().x() == Approx(startsAt).margin(1e-3));
+
+    const SetupSimulation sim = simulateSetup(doc, setup.id, {}, cancel, progress);
+    REQUIRE_FALSE(sim.operations.empty());
+    const auto& op = sim.operations.back();
+    INFO(op.error);
+    REQUIRE(op.error.empty());
+    // The tip a turning toolpath holds, from the nose's centre.
+    const int q = op.toolpath.tipQuadrant;
+    const Vec2 tip(q == 1 || q == 4 ? -radius : radius, q == 1 || q == 2 ? -radius : radius);
+    toolpath::Toolpath byControl = op.toolpath;
+    byControl.moves.clear();
+    const auto go = [&](const Vec2& to, toolpath::MoveKind kind) {
+        toolpath::Move m;
+        m.kind = kind;
+        m.feedClass = kind == toolpath::MoveKind::Rapid ? toolpath::FeedClass::Rapid
+                                                        : toolpath::FeedClass::Cut;
+        m.end = Vec3(to.y(), 0.0, to.x());
+        byControl.moves.push_back(m);
+    };
+    for (const toolpath::Move& m : op.toolpath.moves) { // in to where it comes on
+        if (m.kind != toolpath::MoveKind::Rapid) {
+            break;
+        }
+        go(Vec2(m.end.z(), m.end.x()), m.kind);
+    }
+    REQUIRE_FALSE(byControl.moves.empty());
+    CHECK(byControl.moves.back().end.z() == Approx(nose.from.x()).margin(1e-3));
+    CHECK(byControl.moves.back().end.x() == Approx(nose.from.y()).margin(1e-3));
+    for (const Vec2& c : nose.centre) {
+        go(c - tip, toolpath::MoveKind::Linear);
+    }
+    const auto cut = std::ranges::find_if(op.toolpath.moves, [](const toolpath::Move& m) {
+        return m.feedClass == toolpath::FeedClass::Cut;
+    });
+    REQUIRE(cut != op.toolpath.moves.begin());
+    REQUIRE(cut != op.toolpath.moves.end());
+    CHECK(std::prev(cut)->end.z() + tip.x() == Approx(startsAt).margin(5e-3));
+
+    REQUIRE(op.latheAfter);
+    sim::LatheStock expected(latheGeometry(doc, setup, cancel).stock);
+    if (sim.operations.size() > 1) {
+        REQUIRE(sim.operations[sim.operations.size() - 2].latheAfter);
+        expected = *sim.operations[sim.operations.size() - 2].latheAfter;
+    }
+    sim::simulateTurning(expected, op.insert, byControl, 0, std::numeric_limits<std::size_t>::max(),
+                         &cancel);
+    CHECK(op.latheAfter->volume() == Approx(expected.volume()).epsilon(1e-4));
+    return nose;
+}
+
 } // namespace
 
 TEST_CASE("a finish compensated in the control leaves the stock its program does (#449)",
@@ -639,12 +727,11 @@ TEST_CASE("a finish compensated in the control leaves the stock its program does
         double startsAt; // the nose's centre at the start of the pass
         double endsAt;   // and at its end
     };
-    // The pass starts a nose radius (0.4 mm) further along than one compensated in the computer:
-    // its centre on the Z it starts from. At its other end the lead-out is still compensated, an
-    // inside corner: the nose stays off that Z.
+    // The nose's centre starts a nose radius (0.4 mm) in front of the Z the pass starts from. At
+    // its other end the lead-out is still compensated, an inside corner: the nose stays off that Z.
     const auto [what, project, before, name, posted, front, back, startsAt, endsAt] = GENERATE(
-        Case{"outside", "shaft_project.ocam", {"Rough"}, "Finish", "FINISH", -40, -60, -40, -59.6},
-        // Closer to a shoulder than the nose radius, the start cuts into it.
+        Case{
+            "outside", "shaft_project.ocam", {"Rough"}, "Finish", "FINISH", -40, -60, -39.6, -59.6},
         Case{"outside, close to a shoulder",
              "shaft_project.ocam",
              {"Rough"},
@@ -652,7 +739,7 @@ TEST_CASE("a finish compensated in the control leaves the stock its program does
              "FINISH",
              -29.75,
              -60,
-             -29.75,
+             -29.35,
              -59.6},
         Case{"inside",
              "bored_project.ocam",
@@ -661,7 +748,7 @@ TEST_CASE("a finish compensated in the control leaves the stock its program does
              "FINISH INSIDE",
              -10,
              -30,
-             -10,
+             -9.6,
              -29.6},
         Case{"away from the chuck",
              "backturn_project.ocam",
@@ -670,7 +757,7 @@ TEST_CASE("a finish compensated in the control leaves the stock its program does
              "FINISH BACK",
              -40,
              -50,
-             -50,
+             -50.4,
              -40.4},
         Case{"away from the chuck, close to a shoulder",
              "backturn_project.ocam",
@@ -679,11 +766,9 @@ TEST_CASE("a finish compensated in the control leaves the stock its program does
              "FINISH BACK",
              -27,
              -35.25,
-             -35.25,
+             -35.65,
              -27.4});
     INFO(what);
-    CancelToken cancel;
-    NullProgress progress;
     Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / project);
     ::ocam::test::edit(doc).modify("in control", [&](Project& p) {
         Setup& s = p.setups.front();
@@ -715,62 +800,148 @@ TEST_CASE("a finish compensated in the control leaves the stock its program does
             : o.parameters.value("side", "") == "inside"             ? 2
                                                                      : 3;
     });
-    const Setup& setup = doc.project().setups.front();
-    const machine::Machine& machine = machineFor(doc.project(), setup);
-    const PostOutput out =
-        postSetup(doc, setup.id, machine, defaultPostFor(machine), cancel, progress);
-    INFO((out.errors.empty() ? std::string() : out.errors.front()));
-    REQUIRE(out.ok());
-    INFO(out.gcode);
     constexpr double kNose = 0.4;
-    const PostedNose nose = postedNose(out.gcode, posted, kNose);
-    CHECK(nose.centre.front().x() == Approx(startsAt).margin(1e-3));
+    const PostedNose nose = checkSimulatedAsPosted(doc, posted, kNose, startsAt);
     CHECK(nose.centre[nose.centre.size() - 2].x() == Approx(endsAt).margin(1e-3));
+}
 
-    const SetupSimulation sim = simulateSetup(doc, setup.id, {}, cancel, progress);
-    REQUIRE(sim.operations.size() >= 2);
-    const auto& op = sim.operations.back();
-    INFO(op.error);
-    REQUIRE(op.error.empty());
-    // The tip a turning toolpath holds, from the nose's centre.
-    const int q = op.toolpath.tipQuadrant;
-    const Vec2 tip(q == 1 || q == 4 ? -kNose : kNose, q == 1 || q == 2 ? -kNose : kNose);
-    toolpath::Toolpath byControl = op.toolpath;
-    byControl.moves.clear();
-    const auto go = [&](const Vec2& to, toolpath::MoveKind kind) {
-        toolpath::Move m;
-        m.kind = kind;
-        m.feedClass = kind == toolpath::MoveKind::Rapid ? toolpath::FeedClass::Rapid
-                                                        : toolpath::FeedClass::Cut;
-        m.end = Vec3(to.y(), 0.0, to.x());
-        byControl.moves.push_back(m);
+TEST_CASE("a finish compensated in the control starts a nose radius in front of its Z (#577)",
+          "[document][lathe][noseComp][heights]") {
+    using Points = std::vector<Vec2>; // (Z, radius)
+    struct Case {
+        const char* what;
+        Points surface; // turned, from the front back
+        bool inside, away;
+        double from, to; // the Z it starts from, and the other end
+        double touches;  // a Z of the surface, by the start, that it has to cut
+        Json more = Json::object();
+        const char* insert = "C";
     };
-    for (const toolpath::Move& m : op.toolpath.moves) { // in to where it comes on
-        if (m.kind != toolpath::MoveKind::Rapid) {
-            break;
+    const auto round = [](Points before, const Vec2& centre, double radius, double from, double to,
+                          const Points& after) {
+        for (int k = 0; k <= 30; ++k) {
+            const double a = degToRad(from + (to - from) * k / 30.0);
+            before.push_back(centre + radius * Vec2(std::cos(a), std::sin(a)));
         }
-        go(Vec2(m.end.z(), m.end.x()), m.kind);
-    }
-    REQUIRE_FALSE(byControl.moves.empty());
-    CHECK(byControl.moves.back().end.z() == Approx(nose.from.x()).margin(1e-3));
-    CHECK(byControl.moves.back().end.x() == Approx(nose.from.y()).margin(1e-3));
-    for (const Vec2& c : nose.centre) {
-        go(c - tip, toolpath::MoveKind::Linear);
-    }
-    const auto cut = std::ranges::find_if(op.toolpath.moves, [](const toolpath::Move& m) {
-        return m.feedClass == toolpath::FeedClass::Cut;
+        before.insert(before.end(), after.begin(), after.end());
+        return before;
+    };
+    const Points shoulder{{0, 10}, {-20, 10}, {-20, 15}, {-40, 15}};
+    const Points step{{0, 12}, {-20, 12}, {-20, 8}, {-40, 8}}; // in a bore
+    const Points behind{{0, 15}, {-20, 15}, {-20, 10}, {-40, 10}};
+    const Points relief{{0, 8}, {-20, 8}, {-20, 12}, {-40, 12}}; // in a bore
+    const Points between{{0, 11}, {-11, 11}, {-11, 10}, {-40, 10}};
+    const Points taper{{0, 10}, {-10, 15}, {-40, 15}};
+    const Points chamfer{{0, 13}, {-2, 15}, {-40, 15}};
+    const Points nose = round({}, {-5, 10}, 5.0, 0.0, 90.0, {{-40, 15}});
+    const Points fillet = round({{0, 10}}, {-17, 13}, 3.0, 270.0, 180.0, {{-20, 15}, {-40, 15}});
+    const auto [what, surface, inside, away, from, to, touches, more, insert] = GENERATE_REF(
+        values<Case>({{"at a shoulder", shoulder, false, false, -20, -30, -19.2},
+                      {"0.3 mm from a shoulder", shoulder, false, false, -19.7, -30, -19.1},
+                      {"a nose radius from a shoulder", shoulder, false, false, -19.2, -30, -19.1},
+                      {"just behind a shoulder's edge", shoulder, false, false, -20.3, -30, -20.3},
+                      {"in a bore, at a shoulder", step, true, false, -20, -30, -19.2},
+                      {"in a bore, 0.3 mm from it", step, true, false, -19.7, -30, -19.1},
+                      {"in a bore, a nose radius from it", step, true, false, -19.2, -30, -19.1},
+                      {"away, at a shoulder", behind, false, true, -20, -10, -20.8},
+                      {"away, 0.3 mm from it", behind, false, true, -20.3, -10, -20.9},
+                      {"away, a nose radius from it", behind, false, true, -20.8, -10, -20.9},
+                      {"away in a bore, at a shoulder", relief, true, true, -20, -10, -20.8},
+                      {"away in a bore, 0.3 mm from it", relief, true, true, -20.3, -10, -20.9},
+                      {"at the front end", shoulder, false, false, 0, -10, 0},
+                      {"0.3 mm behind the front end", shoulder, false, false, -0.3, -10, -0.3},
+                      {"at the front end, a chamfer", chamfer, false, false, 0, -10, 0},
+                      {"0.3 mm along the chamfer", chamfer, false, false, -0.3, -10, -0.3},
+                      {"on a taper", taper, false, false, -4, -20, -4},
+                      {"just behind a taper", taper, false, false, -10.3, -20, -10.3},
+                      {"on a round", nose, false, false, -2, -20, -2},
+                      {"on a fillet", fillet, false, false, -18, -30, -18},
+                      // Fed in from further off: still in one move, square to the pass.
+                      {"at a shoulder, fed from a diameter", shoulder, false, false, -20, -30,
+                       -19.2, Json{{"feed_from", "value"}, {"feed_offset", 31.0}}},
+                      {"at a shoulder, up to a limit", shoulder, false, false, -20, -30, -19.2,
+                       Json{{"outer_from", "value"}, {"outer_offset", 30.1}}},
+                      {"at a shoulder, up to a limit, fed from a diameter", shoulder, false, false,
+                       -20, -30, -19.2,
+                       Json{{"outer_from", "value"},
+                            {"outer_offset", 30.1},
+                            {"feed_from", "value"},
+                            {"feed_offset", 31.0}}},
+                      {"a shoulder close in front", between, false, false, -12.3, -20, -12.3,
+                       Json::object(), "V"}}));
+    INFO(what);
+    constexpr double kNose = 0.8;
+    constexpr double kUnder = 0.02; // the stock, a hair under size: nothing is in the way
+    const auto solid = [&](double under) {
+        Points outline = surface;
+        const double other = inside ? 20.0 : 0.0;
+        for (Vec2& q : outline) {
+            q.y() += inside ? under : -under;
+        }
+        outline.insert(outline.begin(), Vec2(surface.front().x(), other));
+        outline.emplace_back(surface.back().x(), other);
+        return cad::revolvedAboutZ(outline);
+    };
+    Document doc;
+    const Uuid part = ::ocam::test::edit(doc).addImportedModel(test::imported("part", solid(0.0)));
+    const Uuid stock =
+        ::ocam::test::edit(doc).addImportedModel(test::imported("stock", solid(kUnder)));
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(part);
+    ::ocam::test::edit(doc).modify("finish", [&](Project& p) {
+        Setup& s = *p.findSetup(setupId);
+        s.machine = "generic-2axis-lathe";
+        s.originFrom.reset();
+        s.wcs = Frame{};
+        s.stock = Stock{};
+        s.stock.kind = StockKind::Model;
+        s.stock.model = stock;
+        tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
+        turn.insert.noseRadius = kNose;
+        turn.insert.shape = insert;
+        turn.insert.hand = away ? "L" : "R";
+        turn.insert.orientation = away ? (inside ? 1 : 4) : (inside ? 2 : 3);
+        Operation o;
+        o.name = "Finish";
+        o.type = "turn_finish";
+        o.toolId = turn.id;
+        o.presetId = turn.presets.front().id;
+        o.parameters = Json{{"compensation", "control"}, {"side", inside ? "inside" : "outside"},
+                            {"z_front_from", "value"},   {"z_front_offset", away ? to : from},
+                            {"z_back_from", "value"},    {"z_back_offset", away ? from : to}};
+        if (away) {
+            o.parameters["direction"] = "away_from_chuck";
+        }
+        o.parameters.update(more);
+        o.heights = defaultHeights(o);
+        s.operations = {o};
+        p.tools.tools = {turn};
     });
-    REQUIRE(cut != op.toolpath.moves.begin());
-    REQUIRE(cut != op.toolpath.moves.end());
-    CHECK(std::prev(cut)->end.z() + tip.x() == Approx(startsAt).margin(5e-3));
-
-    const auto& start = sim.operations[sim.operations.size() - 2].latheAfter;
-    REQUIRE(start);
-    REQUIRE(op.latheAfter);
-    sim::LatheStock expected = *start;
-    sim::simulateTurning(expected, op.insert, byControl, 0, std::numeric_limits<std::size_t>::max(),
-                         &cancel);
-    CHECK(op.latheAfter->volume() == Approx(expected.volume()).epsilon(1e-4));
+    const PostedNose path =
+        checkSimulatedAsPosted(doc, "FINISH", kNose, from + (away ? -kNose : kNose));
+    // How far the nose's centre keeps from the surface, and from the point it has to cut.
+    const auto distance = [](const Vec2& q, const Vec2& a, const Vec2& b) {
+        const double t = std::clamp((q - a).dot(b - a) / (b - a).squaredNorm(), 0.0, 1.0);
+        return (q - a - t * (b - a)).norm();
+    };
+    Vec2 cut(touches, 0.0);
+    for (std::size_t k = 0; k + 1 < surface.size(); ++k) {
+        const Vec2 &a = surface[k], &b = surface[k + 1];
+        if (cut.y() == 0.0 && a.x() > b.x() && touches <= a.x() && touches >= b.x()) {
+            cut.y() = a.y() + (b.y() - a.y()) * (touches - a.x()) / (b.x() - a.x());
+        }
+    }
+    double nearest = std::numeric_limits<double>::infinity(), toCut = nearest;
+    for (std::size_t i = 0; i + 1 < path.centre.size(); ++i) {
+        for (int k = 0; k <= 200; ++k) {
+            const Vec2 c = path.centre[i] + k / 200.0 * (path.centre[i + 1] - path.centre[i]);
+            toCut = std::min(toCut, (c - cut).norm());
+            for (std::size_t n = 0; n + 1 < surface.size(); ++n) {
+                nearest = std::min(nearest, distance(c, surface[n], surface[n + 1]));
+            }
+        }
+    }
+    CHECK(nearest > kNose - 2e-3);
+    CHECK(toCut < kNose + 2e-3);
 }
 
 TEST_CASE("a tailstock and a steady rest are kept clear of", "[document][lathe][supports]") {
