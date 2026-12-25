@@ -304,6 +304,41 @@ TEST_CASE("a flat moving jaw may be shorter than the part", "[document][softjaws
     CHECK(overlap(jaws[1], in.part) < kNone);
 }
 
+TEST_CASE("a flat jaw needs some wall left where the part touches it",
+          "[document][softjaws][stops]") {
+    const double clearance = GENERATE(0.0, 0.0254, 0.5);
+    const std::size_t flat = GENERATE(0U, 1U);
+    CAPTURE(clearance, flat);
+    const auto refusal = [&](const cad::Model& part, const std::vector<cad::Model>& hollows) {
+        SoftJawBlanks in = between(part, kGap);
+        in.flat = true;
+        in.fixed = 1 - flat;
+        for (const cad::Model& hollow : hollows) {
+            in.blanks[flat] = cad::subtracted(in.blanks[flat], hollow);
+        }
+        try {
+            (void)cut(in, kGap, clearance);
+        } catch (const Error& e) {
+            return std::string(e.what());
+        }
+        return std::string();
+    };
+    // A bar touches the jaw along one line, at Y 0. Open to the gap, 2 mm past where it does.
+    const auto notch = [](double y, double width, double z) {
+        return cad::boxSolid({-22, y, z}, {44, width, 50});
+    };
+    const cad::Model bar = cad::cylinderSolid({0, 0, -6}, Vec3::UnitZ(), 20, 16);
+    CHECK(refusal(bar, {}).empty());
+    CHECK_THAT(refusal(bar, {notch(-2, 4, -40)}), ContainsSubstring("no wall left"));
+    CHECK(refusal(bar, {notch(-2, 4, -3)}).empty()); // the lower half is left
+    CHECK(refusal(bar, {notch(1, 4, -40)}).empty()); // beside the line
+    // A bolt hole across the line.
+    CHECK(refusal(bar, {cad::cylinderSolid({-50, 0, -3}, Vec3::UnitX(), 2, 100)}).empty());
+    // A flat side is held beside a notch, and not when it has none of the wall.
+    CHECK(refusal(block(), {notch(-2, 4, -40)}).empty());
+    CHECK_THAT(refusal(block(), {notch(-31, 62, -40)}), ContainsSubstring("no wall left"));
+}
+
 TEST_CASE("a stop that cannot set the part along the jaws is refused with the reason",
           "[document][softjaws][stops]") {
     const auto refusal = [](const cad::Model& part, int face, std::size_t fixed = 0) {

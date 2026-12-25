@@ -80,12 +80,15 @@ setup, stock and zero made by hand (#558).
   along the closing direction within 1 degree, or when the finished jaw has no wall against it: at
   points 0.2 mm apart along it, one must be on a wall of the pocket where the cut jaw has material at a height the
   face has too. So a notch or bolt hole in the blank that takes all of the wall is refused, and one that takes
-  part of it is not. The window then highlights the stop on the part, and picks.
+  part of it is not. A wall narrower than the spacing (up to 0.4 mm) can be missed, and the stop refused: it
+  would not locate a part, and a check for any touch at all also took a round end that the wall only runs past.
+  The window then highlights the stop on the part, and picks.
   A stop on a replaced model is followed or reported as every pick is (DL-0005); one that is not found is
   kept, and generating asks for it to be picked again.
 - **A flat moving jaw** (#578) has at each floor a rectangle from the gap to the furthest the outline, with
   its clearance, reaches between the jaw's ends, and out past both ends. Corner relief has nothing to do there, and
-  the part may be longer than the jaw. A flat of the part that reaches no further into the jaw than what
+  the part may be longer than the jaw. The part must touch the finished jaw's wall somewhere, if only along
+  one line as a bar does: a notch in the blank that takes all of that is refused. A flat of the part that reaches no further into the jaw than what
   is below it, such as one that overhangs only at the ends, gets no floor there. The vise must have a jaw that stays put: with two that move, both set the part, and a
   flat one is refused.
 - **What new jaws start with** (#578, workholding format 8). A vise may have its usual gap, clearance and

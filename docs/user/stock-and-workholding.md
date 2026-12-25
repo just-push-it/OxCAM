@@ -388,6 +388,7 @@ The jaws are not generated, and OxCAM says why, when:
 - the part is wider than a jaw, or the pocket goes through a jaw's back or bottom. A hollow or a blind
   hole in the back or underside counts: the pocket may not break into it
 - the pocket cuts a jaw in pieces, or a jaw has no upright side of the part to hold
+- a flat moving jaw has a notch or hole that leaves no wall where the part touches it
 - the gap is not more than twice the clearance
 - the pocket reaches a bolt in a jaw. OxCAM gives the deepest grip depth that keeps clear of it, when
   there is one

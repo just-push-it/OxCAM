@@ -1108,13 +1108,24 @@ double reachIn(const std::vector<cad::Model>& solids, const geom3d::Aabb3& jaw,
 }
 
 /// Whether an upright side of the part (as it stands against the jaw) lies on the wall of a flat
-/// jaw, between that pocket's floor and the jaw tops.
+/// jaw, between that pocket's floor and the jaw tops. With `finished`, the jaw as it was cut, only
+/// where the blank has no notch or hole.
 bool holdsFlat(const cad::Model& part, const std::vector<Pocket>& pockets, const SoftJawCut& jaw,
-               double blankBottom, const CancelToken& cancel) {
+               double blankBottom, const cad::Model* finished, const CancelToken& cancel) {
     constexpr double kTouch = 3e-3; // as in holdsUpright
     constexpr double kUpright = 0.25;
     constexpr int kLevels = 4;
     const Regions between{{Polyline::rectangle({-kFar, jaw.yFrom}, {kFar, jaw.yTo}), {}}};
+    // Moved on by a little more than kTouch, what touches the wall is in it.
+    Transform3 into = Transform3::Identity();
+    into.translation() = Vec3(jaw.side * (kTouch + 2e-3), 0.0, 0.0);
+    const cad::Model pressed = finished ? cad::transformed(part, into) : part;
+    const auto walled = [&](double z) {
+        return !finished ||
+               geom2d::totalArea(geom2d::intersect(cad::sectionAtZ(pressed, z, kChord),
+                                                   cad::sectionAtZ(*finished, z, kChord), kClip)) >
+                   1e-5;
+    };
     for (std::size_t k = 0; k < pockets.size(); ++k) {
         const geom2d::Aabb2 area = boundsOf(pockets[k].area);
         const double wall = jaw.side > 0 ? area.max.x() : -area.min.x();
@@ -1130,7 +1141,7 @@ bool holdsFlat(const cad::Model& part, const std::vector<Pocket>& pockets, const
             const Regions r = geom2d::intersect(cad::sectionAtZ(part, z, kChord), between, kClip);
             const geom2d::Aabb2 box = boundsOf(r);
             const double reach = jaw.side > 0 ? box.max.x() : -box.min.x();
-            run = !r.empty() && reach >= wall - kTouch ? run + 1 : 0;
+            run = !r.empty() && reach >= wall - kTouch && walled(z) ? run + 1 : 0;
             if (run >= kLevels) {
                 return true;
             }
@@ -1413,9 +1424,13 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
         Transform3 against = Transform3::Identity();
         against.translation() = Vec3(side * clearance, 0.0, 0.0);
         const cad::Model held = clearance > 0.0 ? cad::transformed(in.part, against) : in.part;
-        if (how[j].flat ? !holdsFlat(held, pockets, how[j], boxes[j].min.z(), cancel)
+        if (how[j].flat ? !holdsFlat(held, pockets, how[j], boxes[j].min.z(), nullptr, cancel)
                         : !holdsUpright(held, pockets, side, open, boxes[j].min.z(), cancel)) {
             throw userError(noHold);
+        }
+        if (how[j].flat && !holdsFlat(held, pockets, how[j], boxes[j].min.z(), &out[j], cancel)) {
+            throw userError(
+                fmt::format("{} has no wall left where the part touches it", in.names[j]));
         }
         if (!how[j].stops.empty()) {
             const geom3d::Mesh cut = cad::tessellate(out[j], {0.002, 0.1});
