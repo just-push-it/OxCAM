@@ -458,8 +458,9 @@ TEST_CASE("a stop behind an overhang is cleared, or the jaw stays solid there",
         for (const double z : {0.5, 2.0, 5.0}) {
             // The walls touch where the jaw is closed, as they do without the stop.
             const cad::Model lifted = moved(part, {0, 0, z});
+            // Touching walls can measure as less than nothing (seen on macOS).
             CHECK(overlap(moved(jaws[fixed], {x, 0, 0}), lifted) <
-                  overlap(moved(plain[fixed], {x, 0, 0}), lifted) + 0.01);
+                  std::max(0.0, overlap(moved(plain[fixed], {x, 0, 0}), lifted)) + 0.01);
         }
     }
     // The part's own size where it is cut, and it cannot pull straight back.
