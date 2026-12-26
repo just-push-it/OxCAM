@@ -81,8 +81,7 @@ repository or in OxCAM's programs.
   opened meanwhile and for `oxcam-cli`, which holds no mutex. When one runs, setup says so and stops
   with the installed version untouched.
 - **Uninstalling** removes the files, the Start menu entry and the file types. Projects,
-  `%APPDATA%\OxCAM` and the settings under `HKEY_CURRENT_USER\Software\OxCAM` stay, so OxCAM
-  installed again has them.
+  settings and libraries (`%USERPROFILE%\OxCAM`, DL-0147) stay, so OxCAM installed again has them.
 
 **The release workflow** builds in stages, so signing fits in without rearranging it: build,
 stage (`release-stage.sh stage`), *sign the staged files*, archive and compile the installer from

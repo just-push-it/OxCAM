@@ -28,10 +28,18 @@ struct AppOptions {
     std::optional<ColorSchemeChoice> colorScheme;
 };
 
-/// After the command line is read: the settings (imported from OpenCAM on a first start), the
-/// STEP mesh cache, the operation defaults, translations, tooltips and the theme. Returns the
-/// operation types whose saved default lost its machining boundary (migrateOperationDefaults),
-/// for MainWindow::showDroppedBoundaryDefaults.
-std::vector<std::string> configureApplication(QApplication& app, const AppOptions& options = {});
+/// What a start has to tell the user.
+struct StartupNotes {
+    /// Why the user folder could not be made (useUserFolder); empty when all is well.
+    QString userFolderProblem;
+    /// The operation types whose saved default lost its machining boundary
+    /// (migrateOperationDefaults), for MainWindow::showDroppedBoundaryDefaults.
+    std::vector<std::string> droppedBoundaries;
+};
+
+/// After the command line is read: the settings (copied from an earlier version's or OpenCAM's on
+/// a first start), the STEP mesh cache, the operation defaults, translations, tooltips and the
+/// theme.
+StartupNotes configureApplication(QApplication& app, const AppOptions& options = {});
 
 } // namespace ocam::gui
