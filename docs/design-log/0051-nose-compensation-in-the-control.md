@@ -63,6 +63,11 @@ back end under the nose radius, a ramp of the nose's shape stays at the part's e
 find it in the remaining stock. With more, what stays is in the bar behind the part. The program is the
 same either way.
 
+A pass that ends at a diameter limit has the same ramp where the limit is the diameter of a cylinder the
+part drops away from, or on a taper falling by under about 0.7° (0.8 mm nose; 1.4° with 0.4 mm). Not shown
+yet: the ramp at a limit just below the cylinder (0.05 mm on the radius) and on a steeper falling taper
+(3°). The control leaves it there too, and the simulation shows those ends finished.
+
 Rough and profile passes stay in the computer: nothing is gained from wear offsets on them.
 
 ## Correctness and tests
@@ -75,6 +80,8 @@ Rough and profile passes stay in the computer: nothing is gained from wear offse
 - **`LatheStockTest` "leaves a ramp at the back end":** outside and in a bore, both ways, with Past back
   end at 0, half a nose radius, one and more: the simulation cuts as posted, and the part's end is
   finished only from one nose radius on.
+- **`LatheStockTest` "leaves a ramp at a diameter limit":** outside and in a bore, both ways, limited to
+  the diameter of a cylinder with a drop behind it: the simulation cuts as posted, ramp included.
 - **`LatheStockTest` "nose compensation in the control":** the program lies on the part's radius; the
   lead-in crosses the radius; it posts G42, G40 and the offset page's comment, and verifies against its
   back-plot; the simulation has no gouge; a wrong tip orientation is refused.

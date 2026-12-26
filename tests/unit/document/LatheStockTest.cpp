@@ -1037,6 +1037,78 @@ TEST_CASE("a finish compensated in the control leaves a ramp at the back end (#5
     }
 }
 
+TEST_CASE("a finish compensated in the control leaves a ramp at a diameter limit (#576)",
+          "[document][lathe][noseComp]") {
+    constexpr double kNose = 0.8;
+    constexpr double kOver = 0.3; // the stock, over the part's radius
+    constexpr double kRadius = 15.0;
+    const bool inside = GENERATE(false, true);
+    const bool away = GENERATE(false, true);
+    INFO((inside ? "in a bore" : "outside") << (away ? ", away" : ""));
+    // The pass runs along the limit's diameter to Z-20, where the part drops away from the tool.
+    const auto solid = [&](double over) {
+        const double at = kRadius + (inside ? -over : over);
+        const double off = at + (inside ? 5.0 : -5.0);
+        const double other = inside ? 25.0 : 0.0;
+        const double front = away ? off : at;
+        const double rear = away ? at : off;
+        return cad::revolvedAboutZ(std::vector<Vec2>{
+            {0, other}, {0, front}, {-20, front}, {-20, rear}, {-40, rear}, {-40, other}});
+    };
+    Document doc;
+    const Uuid part = ::ocam::test::edit(doc).addImportedModel(test::imported("part", solid(0.0)));
+    const Uuid stock =
+        ::ocam::test::edit(doc).addImportedModel(test::imported("stock", solid(kOver)));
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(part);
+    ::ocam::test::edit(doc).modify("finish", [&](Project& p) {
+        Setup& s = *p.findSetup(setupId);
+        s.machine = "generic-2axis-lathe";
+        s.originFrom.reset();
+        s.wcs = Frame{};
+        s.stock = Stock{};
+        s.stock.kind = StockKind::Model;
+        s.stock.model = stock;
+        tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
+        turn.insert.noseRadius = kNose;
+        turn.insert.shape = "V";
+        turn.insert.hand = away ? "L" : "R";
+        turn.insert.orientation = away ? (inside ? 1 : 4) : (inside ? 2 : 3);
+        Operation o;
+        o.name = "Finish";
+        o.type = "turn_finish";
+        o.toolId = turn.id;
+        o.presetId = turn.presets.front().id;
+        const std::string limit = inside ? "outer" : "inner";
+        o.parameters = Json{{"compensation", "control"},
+                            {"side", inside ? "inside" : "outside"},
+                            {limit + "_from", "value"},
+                            {limit + "_offset", 2.0 * kRadius}};
+        if (away) {
+            o.parameters["direction"] = "away_from_chuck";
+        }
+        o.heights = defaultHeights(o);
+        s.operations = {o};
+        p.tools.tools = {turn};
+    });
+    geom2d::Regions left;
+    const PostedNose nose = checkSimulatedAsPosted(doc, "FINISH", kNose, std::nullopt, &left);
+    CHECK(nose.centre.back().x() == Approx(-20.0 + (away ? -kNose : kNose)).margin(1e-3));
+    // What stays over the part's radius `before` the drop.
+    for (const double before : {0.05, 0.2, 0.5, 1.0}) {
+        INFO(before);
+        const double z = -20.0 + (away ? -before : before);
+        const geom2d::Regions slice = geom2d::intersect(
+            left, {{geom2d::Polyline::rectangle(Vec2(z - 1e-3, 0.0), Vec2(z + 1e-3, 30.0)), {}}},
+            {1e-4});
+        REQUIRE_FALSE(slice.empty());
+        const geom2d::Aabb2 at = slice.front().outer.bounds();
+        const double in = std::max(0.0, kNose - before); // past the nose's lowest
+        const double ramp = kNose - std::sqrt(kNose * kNose - in * in);
+        CHECK((inside ? kRadius - at.min.y() : at.max.y() - kRadius) ==
+              Approx(std::min(ramp, kOver)).margin(0.02));
+    }
+}
+
 TEST_CASE("a tailstock and a steady rest are kept clear of", "[document][lathe][supports]") {
     using namespace ocam::fixtures::shaft;
     CancelToken cancel;
