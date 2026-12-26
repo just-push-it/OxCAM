@@ -157,6 +157,12 @@ notarize() { # <.zip or .dmg>
         --issuer "$MACOS_NOTARY_ISSUER_ID" --wait --timeout 2h --output-format json) || true
     id=$(plutil -extract id raw -o - - <<< "$result" 2> /dev/null) || id=
     status=$(plutil -extract status raw -o - - <<< "$result" 2> /dev/null) || status=
+    if [ -z "$status" ] && [ -n "$id" ]; then
+        echo "Apple received $(basename "$1") (submission $id) but did not answer within 2 hours." \
+            "Run this job again later." >&2
+        echo "$result" >&2
+        exit 1
+    fi
     if [ "$status" != Accepted ]; then
         echo "Apple did not accept $(basename "$1"): ${status:-no answer}." >&2
         echo "$result" >&2
