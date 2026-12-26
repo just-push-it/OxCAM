@@ -525,11 +525,101 @@ int checkReliefs(MainWindow& window, const Uuid& setupId, int wall,
     check(soft().stops.empty() && soft().solid.size() == 1 && soft().solid[0].index == wall &&
               rows()[overhang].solid,
           "solid without a stop");
+
+    // A corner where the jaw has a point, and a wall, added.
+    const cad::Model& shape = *dialog->edited().model(part);
+    const auto at = [&](Row::Kind kind, T type, int index) -> std::optional<Row> {
+        try {
+            return doc::softJawReliefAt(dialog->edited(),
+                                        *dialog->edited().project().findSetup(setupId), kind, type,
+                                        index, Vec3::Zero());
+        } catch (const Error&) {
+            return std::nullopt;
+        }
+    };
+    int point = 0;
+    int plain = 0; // no corner
+    for (int e = 1; e <= cad::subShapeCount(shape, T::Edge); ++e) {
+        const auto row = at(Row::Kind::Corner, T::Edge, e);
+        point = row && row->point && point == 0 ? e : point;
+        plain = row || plain != 0 ? plain : e;
+    }
+    const auto add = [&](const char* name) {
+        return dialog->findChild<QPushButton*>(QLatin1String(name));
+    };
+    const auto click = [&](T type, int index) {
+        view.selectShapes({{part, type, index}});
+        emit view.selectionChanged({});
+        settle();
+    };
+    const auto field = [&](const char* name) {
+        return dialog->findChild<LengthSpinBox*>(QLatin1String(name));
+    };
+    check(point > 0 && plain > 0 && add("setupSoftJawAddCorner") && add("setupSoftJawAddWall"),
+          "Corner and Wall");
+    add("setupSoftJawAddWall")->click();
+    settle();
+    check(add("setupSoftJawAddWall")->isChecked(), "Wall waits for a click");
+    add("setupSoftJawAddCorner")->click();
+    settle();
+    check(add("setupSoftJawAddCorner")->isChecked() && !add("setupSoftJawAddWall")->isChecked(),
+          "one at a time");
+    click(T::Edge, plain);
+    check(add("setupSoftJawAddCorner")->isChecked() && soft().reliefs.size() == 1 &&
+              rows().size() == found.size(),
+          "a click on no corner adds nothing");
+    click(T::Edge, point);
+    check(!add("setupSoftJawAddCorner")->isChecked() && soft().reliefs.size() == 2 &&
+              soft().reliefs[1].index == point && isNear(soft().reliefs[1].size, 0.0) &&
+              rows().size() == found.size() + 1 && size() && isNear(size()->mm(), 0.0) && !into(),
+          "a point: Size alone, at 0");
+    check(dialog->focusWidget() == size(), "to be typed at once");
+    size()->setValue(size()->value() + size()->singleStep());
+    settle();
+    check(soft().reliefs[1].size > 0.0 && rows().back().point && rows().back().jaw,
+          "it is in the jaws");
+    add("setupSoftJawAddCorner")->click();
+    settle();
+    click(T::Edge, point);
+    check(soft().reliefs.size() == 2 && rows().size() == found.size() + 1 && size() &&
+              size()->mm() > 0.0,
+          "picked again it is only selected");
+    const int side = found[corner].faces[0];
+    const double length = at(Row::Kind::Wall, T::Face, side)->length;
+    add("setupSoftJawAddWall")->click();
+    settle();
+    click(T::Face, side);
+    check(soft().walls.size() == 1 && soft().walls[0].index == side && !soft().walls[0].to &&
+              rows().size() == found.size() + 2 && size() && isNear(size()->mm(), 0.0) &&
+              field("setupSoftJawReliefFrom") &&
+              isNear(field("setupSoftJawReliefFrom")->mm(), 0.0) &&
+              std::abs(field("setupSoftJawReliefTo")->mm() - length) < 1e-3 && !into(),
+          "a wall: Depth, From and To, all of it");
+    size()->setValue(size()->value() + size()->singleStep());
+    settle();
+    field("setupSoftJawReliefTo")->setValue(0.75 * field("setupSoftJawReliefTo")->value());
+    settle();
+    check(soft().walls[0].depth > 0.0 && soft().walls[0].to &&
+              std::abs(*soft().walls[0].to - 0.75 * length) < 0.01 && rows().back().jaw &&
+              std::abs(field("setupSoftJawReliefTo")->mm() - 0.75 * length) < 0.01,
+          "as deep and as long as typed");
+    save("relief_wall.png", *dialog);
     dialog->findChild<QPushButton*>(QStringLiteral("setupGenerateSoftJaws"))->click();
     settle();
     check(WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty() &&
-              rows().size() == found.size(),
+              rows().size() == found.size() + 2,
           "the jaws are cut with them");
+    save("relief_added.png", *dialog);
+    check(WorkholdingSetupDialogProbe(*dialog).removeRelief(static_cast<int>(rows().size()) - 1),
+          "a wall has an x");
+    settle();
+    check(soft().walls.empty() && rows().size() == found.size() + 1, "off the list");
+    check(WorkholdingSetupDialogProbe(*dialog).removeRelief(static_cast<int>(rows().size()) - 1),
+          "so has an added corner");
+    settle();
+    check(soft().reliefs.size() == 1 && rows().size() == found.size(), "off the list as well");
+    dialog->findChild<QPushButton*>(QStringLiteral("setupGenerateSoftJaws"))->click();
+    settle();
     dialog->accept();
     settle();
     const doc::Setup& kept = *document->project().findSetup(setupId);

@@ -122,8 +122,18 @@ private:
     /// A click on a spot of the part selects its row.
     void reliefClicked();
     void lightSpots();
-    /// Gives the corner of `row` this size and wall, in the snapshot and in the list.
-    void setRelief(const document::SoftJawReliefRow& row, double size, int into);
+    /// Whether the next click in the preview adds a relief at the corner or the wall it is on; the
+    /// jaws are not drawn.
+    void addRelief(std::optional<document::SoftJawReliefRow::Kind> kind);
+    void addedReliefClicked();
+    bool isPicking() const { return pickingStops_ || addingRelief_; }
+    /// Gives the corner of `row` this size and wall, in the snapshot and in the list; false when
+    /// refused (said).
+    bool setRelief(const document::SoftJawReliefRow& row, double size, int into);
+    /// Gives the wall relief of `row` its depth, from and to.
+    bool setWall(const document::SoftJawReliefRow& row);
+    /// Whether it is on the list only because the user put it there.
+    bool isAdded(const document::SoftJawReliefRow& row) const;
     void removeRelief(const document::SoftJawReliefRow& row);
     void keepSolid(const document::SoftJawReliefRow& row, bool on);
     /// Whether the jaw is to stay solid behind the part's overhang at this stop; asks.
@@ -156,6 +166,7 @@ private:
     bool generating_ = false;
     bool fitted_ = false;
     bool pickingStops_ = false;
+    std::optional<document::SoftJawReliefRow::Kind> addingRelief_;
     std::optional<int> refusedStop_; ///< The face the last refusal was about, until stops change.
     std::vector<document::SoftJawReliefRow> reliefRows_;
     /// Found, but not on the list yet.

@@ -873,11 +873,46 @@ struct Corner {
     Vec2 at = Vec2::Zero(); ///< An edge's place; the middle of a round.
     std::vector<StopLine> round;
     std::vector<int> faces; ///< The walls beside it.
+    std::vector<Vec2> outs; ///< An edge's: the way each of them faces there.
+    /// The part goes in there, and the jaw has a point.
+    bool inside = false;
 
     double distance(const Vec2& p) const {
         return type == cad::SubShapeType::Edge ? (at - p).norm() : distanceTo(round, p);
     }
 };
+
+/// The corner at an upright edge of the part, by what its two faces have there. Nullopt when one
+/// wall runs on into the other.
+std::optional<Corner> edgeCorner(int edge, const Vec2& at, const std::vector<int>& faces,
+                                 const std::vector<StopLine>& a, const std::vector<StopLine>& b) {
+    struct Way {
+        Vec2 out = Vec2::Zero();
+        Vec2 along = Vec2::Zero(); ///< From the corner.
+    };
+    const auto way = [&](const std::vector<StopLine>& lines) {
+        Way w;
+        double nearest = 1e-2;
+        for (const StopLine& line : lines) {
+            if (const double d = distanceTo({line}, at); d < nearest) {
+                nearest = d;
+                w.out = line.out;
+                w.along = (line.a - at).norm() > (line.b - at).norm() ? Vec2(line.a - line.b)
+                                                                      : Vec2(line.b - line.a);
+            }
+        }
+        return w;
+    };
+    const Way one = way(a);
+    const Way other = way(b);
+    if (!(one.out.norm() > 0.5 && other.out.norm() > 0.5 &&
+          one.out.dot(other.out) < std::cos(0.15))) {
+        return std::nullopt;
+    }
+    Corner corner{cad::SubShapeType::Edge, edge, at, {}, faces, {one.out, other.out}, false};
+    corner.inside = one.along.normalized().dot(other.out) > 1e-6;
+    return corner;
+}
 
 /// The part's corners below the jaw tops, one for those above each other.
 class Corners {
@@ -906,23 +941,9 @@ public:
             }
             beside[walls[0]].push_back(walls[1]);
             beside[walls[1]].push_back(walls[0]);
-            // One wall that runs on into the other is no corner.
-            const Vec2 at = g.point.head<2>();
-            const auto way = [&](int f) {
-                Vec2 out = Vec2::Zero();
-                double nearest = 1e-2;
-                for (const StopLine& line : lines(f)) {
-                    if (const double d = distanceTo({line}, at); d < nearest) {
-                        nearest = d;
-                        out = line.out;
-                    }
-                }
-                return out;
-            };
-            const Vec2 a = way(walls[0]);
-            const Vec2 b = way(walls[1]);
-            if (a.norm() > 0.5 && b.norm() > 0.5 && a.dot(b) < std::cos(0.15)) {
-                add({T::Edge, e, at, {}, walls});
+            if (auto corner =
+                    edgeCorner(e, g.point.head<2>(), walls, lines(walls[0]), lines(walls[1]))) {
+                add(std::move(*corner));
             }
         }
         for (int f = 1; f <= faces; ++f) {
@@ -943,7 +964,7 @@ public:
                 middle += line.out * (line.b - line.a).norm();
             }
             const Vec2 out = middle.norm() > 1e-6 ? Vec2(middle.normalized()) : Vec2(Vec2::UnitX());
-            add({T::Face, f, g.point.head<2>() + g.radius * out, lines(f), beside[f]});
+            add({T::Face, f, g.point.head<2>() + g.radius * out, lines(f), beside[f], {}, false});
         }
     }
 
@@ -952,6 +973,7 @@ public:
     }
     int faces() const { return static_cast<int>(lines_.size()) - 1; }
     const Corner& operator[](std::size_t i) const { return all_[i]; }
+    std::size_t size() const { return all_.size(); }
 
     /// The corner a place in the pocket's outline is of, `within` this far.
     std::optional<std::size_t> nearest(const Vec2& p, double within) const {
@@ -1066,6 +1088,152 @@ private:
     std::set<std::pair<cad::SubShapeType, int>> above_; ///< Upright, but over the jaw tops.
 };
 
+/// An upright face of the part seen from above, from end to end.
+struct WallLine {
+    struct At {
+        Vec2 p;
+        Vec2 out;
+        double s = 0.0; ///< Along it [mm].
+    };
+    int face = 0;
+    std::vector<At> at;
+    bool closed = false; ///< All the way round.
+
+    double length() const { return at.back().s; }
+    /// The place `s` along it.
+    At operator()(double s) const {
+        const auto next = std::ranges::upper_bound(at, s, {}, &At::s);
+        const std::size_t i =
+            std::clamp<std::size_t>(static_cast<std::size_t>(next - at.begin()), 1, at.size() - 1);
+        const At& a = at[i - 1];
+        const At& b = at[i];
+        const double t = (s - a.s) / (b.s - a.s);
+        return {a.p + t * (b.p - a.p), ((1.0 - t) * a.out + t * b.out).normalized(), s};
+    }
+};
+
+/// All of an upright face, starting at the end nearest `start`; one that goes all the way round
+/// starts there, counter-clockwise from above.
+WallLine wallLine(int face, const cad::SubShapeGeometry& g, const geom3d::Mesh& mesh,
+                  const Vec2& start) {
+    using Kind = cad::SubShapeGeometry::Kind;
+    WallLine out;
+    out.face = face;
+    if (g.kind == Kind::Plane) {
+        const Vec2 n = g.direction.head<2>().normalized();
+        const Vec2 along(-n.y(), n.x());
+        const auto [low, high] = std::ranges::minmax(
+            mesh.vertices, {}, [&](const Vec3& v) { return along.dot(v.head<2>()); });
+        out.at = {{low.head<2>(), n, 0.0}, {high.head<2>(), n, 0.0}};
+    } else if (g.kind == Kind::Cylinder) {
+        constexpr double kRound = 2.0 * std::numbers::pi;
+        const Vec2 centre = g.point.head<2>();
+        double outward = 0.0;
+        std::vector<std::pair<double, double>> spans; // each triangle's angles, from and to
+        for (std::size_t t = 0; t < mesh.triangles.size(); ++t) {
+            const auto angle = [&](std::size_t i) {
+                const Vec2 d = mesh.vertices[mesh.triangles[t][i]].head<2>() - centre;
+                return std::atan2(d.y(), d.x());
+            };
+            const double first = angle(0);
+            double low = 0.0;
+            double high = 0.0;
+            for (const std::size_t i : {1U, 2U}) {
+                const double by = std::remainder(angle(i) - first, kRound);
+                low = std::min(low, by);
+                high = std::max(high, by);
+            }
+            if (high - low > 1e-9) {
+                spans.emplace_back(first + low, first + high);
+            }
+            outward += mesh.triangleNormal(t).head<2>().dot(
+                mesh.vertices[mesh.triangles[t][0]].head<2>() - centre);
+        }
+        // It is open from the one end no other triangle covers round to the start of one.
+        const auto isCovered = [&](std::size_t of, double angle, double beside) {
+            for (std::size_t k = 0; k < spans.size(); ++k) {
+                double by = std::fmod(angle + beside - spans[k].first, kRound);
+                by = by < 0.0 ? by + kRound : by;
+                if (k != of && by < spans[k].second - spans[k].first) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        double from = 0.0;
+        std::optional<double> to;
+        for (std::size_t k = 0; k < spans.size(); ++k) {
+            if (!isCovered(k, spans[k].first, -1e-6)) {
+                from = spans[k].first;
+            }
+            if (!isCovered(k, spans[k].second, 1e-6)) {
+                to = spans[k].second;
+            }
+        }
+        double sweep = to ? std::fmod(*to - from + kRound, kRound) : 0.0;
+        out.closed = sweep == 0.0;
+        if (out.closed) {
+            const Vec2 d = start - centre;
+            from = std::atan2(d.y(), d.x());
+            sweep = kRound;
+        }
+        const int n = std::max(2, static_cast<int>(std::ceil(sweep / 0.02)));
+        for (int i = 0; i <= n; ++i) {
+            const double a = from + sweep * i / n;
+            const Vec2 d(std::cos(a), std::sin(a));
+            out.at.push_back({centre + g.radius * d, outward < 0.0 ? Vec2(-d) : d, 0.0});
+        }
+    } else {
+        // Its points one after another, on from either end to the one nearest.
+        std::vector<WallLine::At> left;
+        for (std::size_t t = 0; t < mesh.triangles.size(); ++t) {
+            const Vec2 n = mesh.triangleNormal(t).head<2>().normalized();
+            for (const auto v : mesh.triangles[t]) {
+                const Vec2 p = mesh.vertices[v].head<2>();
+                const auto had = std::ranges::find_if(
+                    left, [&](const WallLine::At& o) { return (o.p - p).norm() < 1e-6; });
+                if (had == left.end()) {
+                    left.push_back({p, n, 0.0});
+                } else {
+                    had->out += n;
+                }
+            }
+        }
+        std::vector<WallLine::At> before; // on from the first one, the other way
+        out.at.push_back(left.back());
+        left.pop_back();
+        while (!left.empty()) {
+            const auto nearest = [&](const Vec2& p) {
+                return std::ranges::min_element(
+                    left, {}, [&](const WallLine::At& o) { return (o.p - p).norm(); });
+            };
+            const Vec2 first = before.empty() ? out.at.front().p : before.back().p;
+            const auto a = nearest(first);
+            const auto b = nearest(out.at.back().p);
+            const bool ahead = (b->p - out.at.back().p).norm() <= (a->p - first).norm();
+            const auto taken = ahead ? b : a;
+            (ahead ? out.at : before).push_back(*taken);
+            left.erase(taken);
+        }
+        std::ranges::reverse(before);
+        out.at.insert(out.at.begin(), before.begin(), before.end());
+        for (WallLine::At& at : out.at) {
+            at.out.normalize();
+        }
+    }
+    if (!out.closed && (out.at.back().p - start).norm() < (out.at.front().p - start).norm()) {
+        std::ranges::reverse(out.at);
+    }
+    for (std::size_t i = 1; i < out.at.size(); ++i) {
+        const double chord = (out.at[i].p - out.at[i - 1].p).norm();
+        out.at[i].s = out.at[i - 1].s +
+                      (g.kind == Kind::Cylinder
+                           ? 2.0 * g.radius * std::asin(std::min(1.0, chord / (2.0 * g.radius)))
+                           : chord);
+    }
+    return out;
+}
+
 /// How one jaw is cut.
 struct SoftJawCut {
     double side = -1.0; ///< -1: the first jaw.
@@ -1088,6 +1256,17 @@ struct SoftJawCut {
         int into = 0;
     };
     std::vector<Changed> changed;
+    /// Points of the jaw cut off straight, `size` along each wall.
+    std::vector<Changed> points;
+    /// Walls cut deeper from one place along them to another.
+    struct Wall {
+        std::size_t index = 0; ///< In SoftJawBlanks::walls.
+        double depth = 0.0;
+        double from = 0.0;
+        double to = 0.0;
+        WallLine line;
+    };
+    std::vector<Wall> walls;
     std::shared_ptr<const Corners> corners; ///< Of the part, when needed.
 
     double open() const { return side * gap / 2.0; }
@@ -1098,10 +1277,18 @@ struct SoftJawCut {
         }
         return most;
     }
-    SoftJawCut withoutRelief() const {
+    bool isRelieved() const { return largestRelief() > 0.0 || !points.empty() || !walls.empty(); }
+    bool isChanged() const { return !changed.empty() || !points.empty() || !walls.empty(); }
+    SoftJawCut withoutChanges() const {
         SoftJawCut out = *this;
-        out.relief = 0.0;
         out.changed.clear();
+        out.points.clear();
+        out.walls.clear();
+        return out;
+    }
+    SoftJawCut withoutRelief() const {
+        SoftJawCut out = withoutChanges();
+        out.relief = 0.0;
         return out;
     }
 };
@@ -1458,10 +1645,18 @@ bool isShortElsewhere(const Regions& pocket, double r, const SoftJawCut& jaw,
     });
 }
 
+/// The points and walls (SoftJawCut) that some pocket has.
+struct Placed {
+    std::set<std::size_t> points; ///< By their corner.
+    std::set<std::size_t> beside; ///< Changed corners relieved beside where they are.
+    std::set<std::size_t> walls;  ///< By SoftJawBlanks::walls.
+};
+
 /// The pocket with each corner relieved as set, where it is; `found` gets those relieved, and the
 /// changed ones that are sharp.
 std::optional<Regions> relievedAsSet(const Regions& pocket, const SoftJawCut& jaw,
-                                     const CancelToken& cancel, std::vector<FoundCorner>* found) {
+                                     const CancelToken& cancel, std::vector<FoundCorner>* found,
+                                     Placed* placed) {
     const double open = jaw.open();
     if (jaw.changed.empty() && !found) {
         return relieved(pocket, jaw.relief / 2.0, open, jaw.side, cancel);
@@ -1503,6 +1698,9 @@ std::optional<Regions> relievedAsSet(const Regions& pocket, const SoftJawCut& ja
                 found->push_back(f);
             }
             take.push_back(mine);
+            if (placed && changed && f.beside) {
+                placed->beside.insert(*f.corner);
+            }
             if (mine && changed && own->into > 0) {
                 const Corner& corner = (*jaw.corners)[*f.corner];
                 if (const auto one =
@@ -1549,6 +1747,281 @@ std::optional<Regions> relievedAsSet(const Regions& pocket, const SoftJawCut& ja
         }
     }
     return filled(out);
+}
+
+/// A jaw's point at a corner of the part, `size` along each wall from its tip, cut off straight.
+/// Empty where this pocket has none.
+Regions pointCut(const Regions& pocket, const SoftJawCut& jaw, const Corner& corner, double size) {
+    constexpr double kBesides = 0.03; // each side of the tip, to see it turn [mm]
+    const double within = 4.0 * jaw.clearance + 0.05;
+    std::vector<Vec2> loop;
+    std::size_t tip = 0;
+    // On along the loop until this far from its point `i`.
+    const auto onFrom = [](const std::vector<Vec2>& p, std::size_t i, bool forward,
+                           double far) -> std::optional<Vec2> {
+        const std::size_t n = p.size();
+        Vec2 last = p[i];
+        for (std::size_t k = 1; k < n; ++k) {
+            const Vec2& next = p[(forward ? i + k : i + n - k) % n];
+            if ((next - p[i]).norm() >= far) {
+                double low = 0.0;
+                double high = 1.0;
+                for (int b = 0; b < 40; ++b) {
+                    const double t = 0.5 * (low + high);
+                    ((last + t * (next - last) - p[i]).norm() < far ? low : high) = t;
+                }
+                return last + high * (next - last);
+            }
+            last = next;
+        }
+        return std::nullopt;
+    };
+    double most = 0.1; // [rad]
+    for (const Region& r : pocket) {
+        const std::vector<Vec2> p = r.outer.discretize(kChord);
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            if ((p[i] - corner.at).norm() > within || jaw.side * (p[i].x() - jaw.open()) < 1e-3) {
+                continue;
+            }
+            const auto before = onFrom(p, i, false, kBesides);
+            const auto after = onFrom(p, i, true, kBesides);
+            if (!before || !after) {
+                continue;
+            }
+            const Vec2 u = p[i] - *before;
+            const Vec2 v = *after - p[i];
+            // The loop has the pocket on its left: it turns right round a point of the jaw.
+            const double turn = std::atan2(u.y() * v.x() - u.x() * v.y(), u.dot(v));
+            if (turn > most) {
+                most = turn;
+                tip = i;
+                loop = p;
+            }
+        }
+    }
+    if (loop.empty()) {
+        return {};
+    }
+    const Vec2 at = loop[tip];
+    const auto a = onFrom(loop, tip, false, size);
+    const auto b = onFrom(loop, tip, true, size);
+    if (!a || !b || (*b - *a).norm() < 1e-6) {
+        return {};
+    }
+    const Vec2 t = (*b - *a).normalized();
+    Vec2 way(-t.y(), t.x());
+    if (way.dot(at - *a) < 0.0) {
+        way = -way;
+    }
+    const Regions side{strip(*a - 2.0 * size * t, *b + 2.0 * size * t, 2.0 * size * way)};
+    Regions out;
+    for (Region& piece : geom2d::subtract(geom2d::sweep({{at, at + Vec2(1e-6, 0.0)}}, size, kClip),
+                                          pocket, kClip)) {
+        if (geom2d::closestPoint(piece.outer, at).distance < 1e-3) {
+            std::ranges::move(geom2d::intersect({std::move(piece)}, side, kClip),
+                              std::back_inserter(out));
+        }
+    }
+    return out;
+}
+
+/// What a wall relief takes out of the jaw beside `pocket`: its depth square off the wall, from one
+/// place along the part's face to the other, where the jaw has a wall there. Its inside corners
+/// have the radius of the Corner relief's cutter, or the largest that goes in.
+Regions wallCut(const Regions& pocket, const SoftJawCut& jaw, const SoftJawCut::Wall& wall) {
+    constexpr double kBack = 0.05; // from inside the part [mm]
+    constexpr double kInto = 0.02; // the pocket [mm]
+    constexpr double kStep = 0.25; // [mm]
+    const double within = 4.0 * jaw.clearance + 0.05;
+    std::vector<std::vector<Vec2>> loops;
+    for (const Region& r : pocket) {
+        loops.push_back(r.outer.discretize(kChord));
+    }
+    // How far off the part's face the jaw's wall along it is.
+    const auto offAt = [&](const WallLine::At& on) -> std::optional<double> {
+        const Vec2 from = on.p - kBack * on.out;
+        double least = kBack + within;
+        bool along = false;
+        for (const std::vector<Vec2>& p : loops) {
+            for (std::size_t i = 0; i < p.size(); ++i) {
+                const Vec2 a = p[i] - from;
+                const Vec2 e = p[(i + 1) % p.size()] - p[i];
+                const double across = on.out.x() * e.y() - on.out.y() * e.x();
+                if (std::abs(across) < 1e-12) {
+                    continue;
+                }
+                const double t = (a.x() * e.y() - a.y() * e.x()) / across;
+                const double u = (a.x() * on.out.y() - a.y() * on.out.x()) / across;
+                if (t > 0.0 && t < least && u >= 0.0 && u <= 1.0) {
+                    least = t;
+                    along = across > 0.99 * e.norm(); // out of the pocket, square to its edge
+                }
+            }
+        }
+        return along ? std::optional(least - kBack) : std::nullopt;
+    };
+    const double from = std::max(0.0, wall.from);
+    const double to = std::min(wall.line.length(), wall.to);
+    if (!(to - from > 1e-6)) {
+        return {};
+    }
+    struct Off {
+        WallLine::At on;
+        double off = 0.0;
+    };
+    std::vector<std::vector<Off>> runs;
+    // The end of a wall between a place that has one and a place that has not.
+    const auto endOf = [&](double has, double none) {
+        Off last{wall.line(has), *offAt(wall.line(has))};
+        while (std::abs(none - has) > 1e-6) {
+            const double s = 0.5 * (has + none);
+            const WallLine::At on = wall.line(s);
+            if (const auto off = offAt(on)) {
+                has = s;
+                last = {on, *off};
+            } else {
+                none = s;
+            }
+        }
+        // Into the open, for no step a hair wide where the pocket goes on.
+        const Vec2 on = wall.line(none).p - wall.line(has).p;
+        const Vec2 way(-last.on.out.y(), last.on.out.x());
+        last.on.p += (way.dot(on) < 0.0 ? -kSame : kSame) * way;
+        return last;
+    };
+    const int steps = std::clamp(static_cast<int>(std::ceil((to - from) / kStep)), 8, 4000);
+    std::optional<double> before; // the last place without a wall
+    double last = from;           // the last one with
+    for (int i = 0; i <= steps; ++i) {
+        const double inset = 1e-4 * std::min(1.0, to - from); // off a corner's own point
+        const double s = std::clamp(from + (to - from) * i / steps, from + inset, to - inset);
+        const WallLine::At on = wall.line(s);
+        const auto off = offAt(on);
+        const bool had = i > 0 && !before;
+        if (off) {
+            if (!had) {
+                runs.emplace_back();
+                if (before) {
+                    runs.back().push_back(endOf(s, *before));
+                }
+            }
+            runs.back().push_back({on, *off});
+            last = s;
+            before.reset();
+        } else {
+            if (had) {
+                runs.back().push_back(endOf(last, s));
+            }
+            before = s;
+        }
+    }
+    // At a corner of the part the jaw's walls go on, round it, to where the two would meet: how
+    // far, and the way the other wall faces.
+    struct Beyond {
+        double by = 0.0;
+        Vec2 other = Vec2::Zero();
+    };
+    const auto beyond = [&](const WallLine::At& end) -> std::optional<Beyond> {
+        for (std::size_t i = 0; jaw.clearance > 0.0 && i < jaw.corners->size(); ++i) {
+            const Corner& c = (*jaw.corners)[i];
+            if (c.type == cad::SubShapeType::Edge && !c.inside && (c.at - end.p).norm() < 1e-2 &&
+                std::ranges::find(c.faces, wall.line.face) != c.faces.end()) {
+                const double cosine = c.outs[0].dot(c.outs[1]);
+                if (cosine < -0.9) {
+                    return std::nullopt; // a knife edge: they meet far off
+                }
+                const bool first = c.outs[0].dot(end.out) > c.outs[1].dot(end.out);
+                return Beyond{jaw.clearance * std::sqrt((1.0 - cosine) / (1.0 + cosine)),
+                              c.outs[first ? 1 : 0]};
+            }
+        }
+        return std::nullopt;
+    };
+    Regions out;
+    for (std::vector<Off>& run : runs) {
+        if (std::ranges::none_of(
+                run, [&](const Off& o) { return jaw.side * o.on.p.x() > jaw.gap / 2.0 + 1e-3; })) {
+            continue; // over the gap
+        }
+        Regions cut;
+        const auto atEnd = [&](const Off& o, double s, bool atTo) {
+            // The ends set, exactly; and on past the part's corner.
+            Off end = o;
+            const Vec2 way(-o.on.out.y(), o.on.out.x());
+            const WallLine::At set = wall.line(s);
+            if (std::abs(o.on.s - s) > 2e-4) {
+                return end;
+            }
+            end.on = set;
+            const bool isEnd =
+                !wall.line.closed && (atTo ? s >= wall.line.length() - 1e-6 : s <= 1e-6);
+            if (isEnd) {
+                const Vec2 inner = wall.line(atTo ? s - 1e-3 : s + 1e-3).p;
+                const double on = way.dot(set.p - inner) > 0.0 ? 1.0 : -1.0;
+                if (const auto more = beyond(set)) {
+                    end.on.p += on * more->by * way;
+                    Polyline corner = Polyline::fromPoints({set.p, set.p + o.off * set.out,
+                                                            end.on.p + o.off * set.out,
+                                                            set.p + jaw.clearance * more->other},
+                                                           true);
+                    if (!corner.isCounterClockwise()) {
+                        corner.reverse();
+                    }
+                    cut.push_back({std::move(corner), {}});
+                }
+            }
+            return end;
+        };
+        run.front() = atEnd(run.front(), from, false);
+        run.back() = atEnd(run.back(), to, true);
+        for (std::size_t i = 0; i + 1 < run.size(); ++i) {
+            const auto at = [&](const Off& o, double deep) {
+                return Vec2(o.on.p + (o.off + deep) * o.on.out);
+            };
+            Polyline q = Polyline::fromPoints({at(run[i], -kInto), at(run[i + 1], -kInto),
+                                               at(run[i + 1], wall.depth), at(run[i], wall.depth)},
+                                              true);
+            if (!q.isCounterClockwise()) {
+                q.reverse();
+            }
+            cut.push_back({std::move(q), {}});
+        }
+        cut = geom2d::unite(cut, {}, kClip);
+        if (jaw.relief > 0.0 && !cut.empty()) {
+            const double wide = 2.0 * jaw.relief + 1.0;
+            const geom2d::Aabb2 box = boundsOf(cut);
+            const Vec2 margin(wide, wide);
+            const Regions open = geom2d::intersect(
+                geom2d::unite(pocket, cut, kClip),
+                {{Polyline::rectangle(box.min - margin, box.max + margin), {}}}, kClip);
+            // Where the cutter gets to in it.
+            const auto reached = [&](double r) {
+                return geom2d::intersect(geom2d::offset(geom2d::offset(open, -r, kClip), r, kClip),
+                                         cut, kClip);
+            };
+            const auto goesIn = [&](const Regions& area) {
+                const double deep = wall.depth - std::min(2.0 * kSame, 0.1 * wall.depth);
+                return std::ranges::any_of(run, [&](const Off& o) {
+                    const Vec2 p = o.on.p + (o.off + deep) * o.on.out;
+                    return std::ranges::any_of(area,
+                                               [&](const Region& r) { return r.contains(p); });
+                });
+            };
+            Regions rounded = reached(0.5 * jaw.relief);
+            if (!goesIn(rounded)) {
+                double low = 0.0;
+                double high = 0.5 * jaw.relief;
+                for (int n = 0; n < 16; ++n) {
+                    const double r = 0.5 * (low + high);
+                    (goesIn(reached(r)) ? low : high) = r;
+                }
+                rounded = low > 1e-3 ? reached(low) : cut;
+            }
+            cut = std::move(rounded);
+        }
+        std::ranges::move(cut, std::back_inserter(out));
+    }
+    return out;
 }
 
 Outlines outlinesOf(const Shadow& shadow, double clearance, ProgressSink* progress) {
@@ -1609,7 +2082,7 @@ std::vector<Pocket> flatPockets(const Outlines& part, const SoftJawCut& jaw) {
 /// The jaw's pockets, lowest first.
 std::vector<Pocket> pocketsOf(const Outlines& part, const SoftJawCut& jaw, const std::string& name,
                               LengthUnit unit, const CancelToken& cancel,
-                              std::vector<FoundCorner>* found = nullptr) {
+                              std::vector<FoundCorner>* found = nullptr, Placed* placed = nullptr) {
     if (jaw.flat) {
         return flatPockets(part, jaw);
     }
@@ -1634,19 +2107,40 @@ std::vector<Pocket> pocketsOf(const Outlines& part, const SoftJawCut& jaw, const
     };
     for (std::size_t i = 0; i < part.floors.size(); ++i) {
         Regions r;
-        if (relief > 0.0) {
+        if (jaw.isRelieved()) {
             // Relieved with room for the cutter over the gap, then cut back to it.
             const double over = open - side * (relief + 2.0 * kOver);
             const Regions wide{{Polyline::rectangle({std::min(over, side * kFar), -kFar},
                                                     {std::max(over, side * kFar), kFar}),
                                 {}}};
             const Regions whole = swept(i, over, wide);
-            const std::optional<Regions> made =
-                whole.empty() ? whole : relievedAsSet(whole, jaw, cancel, found);
+            std::optional<Regions> made = whole.empty() || !(relief > 0.0)
+                                              ? whole
+                                              : relievedAsSet(whole, jaw, cancel, found, placed);
             if (!made) {
                 throw userError(fmt::format(
                     "the corners of the pocket in {} cannot be relieved for a cutter of {}", name,
                     lengthText(relief, unit)));
+            }
+            // What is added is where the walls are without the corners' reliefs.
+            Regions added;
+            for (const SoftJawCut::Changed& point : jaw.points) {
+                Regions cut = pointCut(whole, jaw, (*jaw.corners)[point.corner], point.size);
+                if (placed && !cut.empty()) {
+                    placed->points.insert(point.corner);
+                }
+                std::ranges::move(cut, std::back_inserter(added));
+            }
+            for (const SoftJawCut::Wall& wall : jaw.walls) {
+                cancel.throwIfCancelled();
+                Regions cut = wallCut(whole, jaw, wall);
+                if (placed && !cut.empty()) {
+                    placed->walls.insert(wall.index);
+                }
+                std::ranges::move(cut, std::back_inserter(added));
+            }
+            if (!added.empty()) {
+                made = filled(geom2d::unite(*made, geom2d::unite(added, {}, kClip), kClip));
             }
             r = geom2d::intersect(*made, half, kClip);
         } else {
@@ -1972,8 +2466,28 @@ SoftJawStopError noWallAt(std::size_t s, const Outlines& part, const std::vector
                 " leaves no wall there: make it smaller, or pick another face of the part");
         }
     }
-    if (jaw.largestRelief() > 0.0 && (walled(jaw.withoutRelief()) ||
-                                      (overhangs && !bothMove && walled(solid.withoutRelief())))) {
+    for (std::size_t c = 0; c < jaw.points.size(); ++c) {
+        SoftJawCut other = jaw;
+        other.points.erase(other.points.begin() + static_cast<std::ptrdiff_t>(c));
+        if (walled(other)) {
+            return error(
+                "Face {} cannot be a stop, because the corner relief at " +
+                nameOf((*jaw.corners)[jaw.points[c].corner]) +
+                " leaves no wall there: make it smaller, or pick another face of the part");
+        }
+    }
+    for (std::size_t w = 0; w < jaw.walls.size(); ++w) {
+        SoftJawCut other = jaw;
+        other.walls.erase(other.walls.begin() + static_cast<std::ptrdiff_t>(w));
+        if (walled(other)) {
+            return error(
+                fmt::format("Face {{}} cannot be a stop, because the wall relief at Face {} leaves "
+                            "no wall there: make it shorter, or pick another face of the part",
+                            jaw.walls[w].line.face));
+        }
+    }
+    if (jaw.isRelieved() && (walled(jaw.withoutRelief()) ||
+                             (overhangs && !bothMove && walled(solid.withoutRelief())))) {
         return error("Face {} cannot be a stop, because the corner relief leaves no wall there: "
                      "make it smaller, or pick another face of the part");
     }
@@ -2006,15 +2520,40 @@ bool leavesRoom(const Outlines& part, const std::vector<Pocket>& pockets, const 
 /// it.
 void setOnPart(SoftJawCut& jaw, std::size_t j, const SoftJawBlanks& in, const cad::Model& part,
                const Shadow& shadow, bool listed = false) {
-    if (!in.reliefs.empty() || listed) {
+    if (!in.reliefs.empty() || !in.walls.empty() || listed) {
         jaw.corners = std::make_shared<const Corners>(part, shadow);
         jaw.changed.clear();
+        jaw.points.clear();
+        jaw.walls.clear();
         for (const SoftJawsSpec::Relief& r : in.reliefs) {
             // One that is not below the jaw tops now has no corner there.
             if (const auto corner = jaw.corners->find(r.type, r.index)) {
-                std::erase_if(jaw.changed, [&](const auto& c) { return c.corner == *corner; });
+                const bool point = (*jaw.corners)[*corner].inside;
+                const auto isThis = [&](const auto& c) {
+                    return c.corner == *corner;
+                };
+                std::erase_if(jaw.changed, isThis);
+                std::erase_if(jaw.points, isThis);
+                // A point the jaw is cleared at, to pull straight back, may leave a corner beside
+                // it.
                 jaw.changed.push_back({*corner, r.size, r.into});
+                if (point && r.size > 0.0) {
+                    jaw.points.push_back(jaw.changed.back());
+                }
             }
+        }
+        for (std::size_t i = 0; i < in.walls.size(); ++i) {
+            const SoftJawBlanks::Wall& w = in.walls[i];
+            if (!(w.depth > 0.0) || jaw.corners->lines(w.face).empty()) {
+                continue;
+            }
+            const Vec2 middle =
+                cad::signatureOf(part, cad::SubShapeType::Face, w.face).centroid.head<2>();
+            WallLine line =
+                wallLine(w.face, cad::subShapeGeometry(part, cad::SubShapeType::Face, w.face),
+                         shadow.face(w.face), middle + w.start);
+            const double to = w.to.value_or(line.length());
+            jaw.walls.push_back({i, w.depth, w.from, to, std::move(line)});
         }
     }
     if (j != in.fixed) {
@@ -2214,8 +2753,10 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
                                       double relief, LengthUnit unit, const CancelToken& cancel,
                                       ProgressSink& progress, std::vector<std::string>* warnings) {
     if (clearance < 0.0 || relief < 0.0 ||
-        std::ranges::any_of(in.reliefs, [](const auto& r) { return r.size < 0.0; })) {
-        throw userError("the soft jaws' clearance and corner relief are 0 or more");
+        std::ranges::any_of(in.reliefs, [](const auto& r) { return r.size < 0.0; }) ||
+        std::ranges::any_of(in.walls,
+                            [](const auto& w) { return w.depth < 0.0 || w.from < 0.0; })) {
+        throw userError("the soft jaws' clearance and reliefs are 0 or more");
     }
     if (!(gap > 2.0 * clearance)) {
         throw userError(fmt::format(
@@ -2255,6 +2796,21 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
                                         r.index));
         }
     }
+    for (const SoftJawBlanks::Wall& w : in.walls) {
+        if (!isUpright(shadow.face(w.face))) {
+            throw userError(fmt::format("the wall relief at Face {} is not at an upright face of "
+                                        "the part",
+                                        w.face));
+        }
+    }
+    for (const SoftJawCut::Wall& w : how[0].walls) {
+        if (!(w.to > w.from)) {
+            throw userError(fmt::format("the wall relief at Face {} goes from {} to {}: To must be "
+                                        "more than From",
+                                        w.line.face, lengthText(w.from, unit),
+                                        lengthText(w.to, unit)));
+        }
+    }
     if (in.bothMove && !in.solidStops.empty()) {
         throw SoftJawStopError(
             fmt::format("{} cannot stay solid at Face {}, because both jaws of this vise move "
@@ -2265,13 +2821,15 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
     const Outlines outlines = outlinesOf(shadow, clearance, &progress);
 
     std::array<cad::Model, 2> out;
+    Placed placed;
     for (std::size_t j = 0; j < 2;) {
         cancel.throwIfCancelled();
         progress.report(0.6 + 0.2 * static_cast<double>(j), "Jaws");
         const double side = how[j].side;
         const double open = how[j].open();
         const double past = open - side * kOver;
-        std::vector<Pocket> pockets = pocketsOf(outlines, how[j], in.names[j], unit, cancel);
+        std::vector<Pocket> pockets =
+            pocketsOf(outlines, how[j], in.names[j], unit, cancel, nullptr, &placed);
         const std::string noHold = fmt::format(
             "{} has no upright side of the part to hold below the jaw tops", in.names[j]);
         if (pockets.empty()) {
@@ -2337,16 +2895,14 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
             return holdsUpright(held, cut, side, open, boxes[j].min.z(), cancel);
         };
         if (how[j].flat ? !touches(nullptr) : !holds(pockets)) {
-            SoftJawCut unchanged = how[j];
-            unchanged.changed.clear();
-            if (how[j].flat || how[j].changed.empty() ||
-                !holds(pocketsOf(outlines, unchanged, in.names[j], unit, cancel))) {
+            if (how[j].flat || !how[j].isChanged() ||
+                !holds(pocketsOf(outlines, how[j].withoutChanges(), in.names[j], unit, cancel))) {
                 throw userError(noHold);
             }
             if (warnings) {
-                warnings->push_back(fmt::format(
-                    "the changed corner reliefs leave {} no upright wall that holds the part",
-                    in.names[j]));
+                warnings->push_back(
+                    fmt::format("the changed reliefs leave {} no upright wall that holds the part",
+                                in.names[j]));
             }
         }
         if (how[j].flat && !touches(&out[j])) {
@@ -2380,8 +2936,103 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
         }
         ++j;
     }
+    for (const SoftJawsSpec::Relief& r : in.reliefs) {
+        const auto corner = how[0].corners->find(r.type, r.index);
+        if (r.into > 0 && corner && (*how[0].corners)[*corner].inside &&
+            !placed.beside.contains(*corner)) {
+            throw userError(fmt::format("the corner relief at Edge {} cannot be cut into Face {} "
+                                        "only: the jaw has a point there, which is cut off",
+                                        r.index, r.into));
+        }
+    }
+    // What the user added that neither jaw has a place for.
+    for (std::size_t i = 0; warnings && i < in.reliefs.size(); ++i) {
+        const SoftJawsSpec::Relief& r = in.reliefs[i];
+        const auto corner = how[0].corners->find(r.type, r.index);
+        if (r.size > 0.0 && corner && (*how[0].corners)[*corner].inside &&
+            !placed.points.contains(*corner) && !placed.beside.contains(*corner)) {
+            warnings->push_back(fmt::format(
+                "the corner relief at Edge {} is not in the jaws: they have no point there",
+                r.index));
+        }
+    }
+    for (std::size_t i = 0; warnings && i < in.walls.size(); ++i) {
+        if (in.walls[i].depth > 0.0 && !placed.walls.contains(i)) {
+            warnings->push_back(fmt::format(
+                "the wall relief at Face {} is not in the jaws: they have no wall there",
+                in.walls[i].face));
+        }
+    }
     progress.report(1.0, "Jaws");
     return out;
+}
+
+SoftJawReliefRow softJawReliefAt(const cad::Model& turned, SoftJawReliefRow::Kind kind,
+                                 cad::SubShapeType type, int index, const Vec3& start) {
+    using T = cad::SubShapeType;
+    using Row = SoftJawReliefRow;
+    // All of the part, as if it were in the jaws.
+    Transform3 down = Transform3::Identity();
+    down.translation().z() = -turned.info().bounds.max.z() - 1.0;
+    const cad::Model part = cad::transformed(turned, down);
+    const auto meshOf = [&](int face) {
+        return cad::tessellateFaces(part, {face}, {0.002, 0.1});
+    };
+    Row row;
+    row.kind = kind;
+    row.type = type;
+    row.index = index;
+    if (kind == Row::Kind::Wall) {
+        const geom3d::Mesh mesh = type == T::Face ? meshOf(index) : geom3d::Mesh{};
+        if (mesh.triangles.empty() || !isUpright(mesh)) {
+            throw userError("a wall relief is at an upright face of the part");
+        }
+        const WallLine line =
+            wallLine(index, cad::subShapeGeometry(part, type, index), mesh, start.head<2>());
+        row.length = line.length();
+        const Vec3 middle = cad::signatureOf(turned, type, index).centroid;
+        row.start = Vec3(line.at.front().p.x(), line.at.front().p.y(), middle.z());
+        return row;
+    }
+    if (kind == Row::Kind::Corner && type == T::Edge) {
+        const auto g = cad::subShapeGeometry(part, type, index);
+        const std::vector<int> walls = cad::facesAround(part, type, index);
+        if (g.kind == cad::SubShapeGeometry::Kind::Line && std::abs(g.direction.z()) > 1.0 - 1e-9 &&
+            walls.size() == 2 && walls[0] != walls[1]) {
+            const geom3d::Mesh a = meshOf(walls[0]);
+            const geom3d::Mesh b = meshOf(walls[1]);
+            if (isUpright(a) && isUpright(b)) {
+                if (const auto corner =
+                        edgeCorner(index, g.point.head<2>(), walls, linesOf(a), linesOf(b))) {
+                    row.faces = walls;
+                    row.point = corner->inside;
+                    return row;
+                }
+            }
+        }
+    } else if (kind == Row::Kind::Corner && type == T::Face) {
+        const auto g = cad::subShapeGeometry(part, type, index);
+        const geom3d::Mesh mesh = meshOf(index);
+        if (g.kind == cad::SubShapeGeometry::Kind::Cylinder && isUpright(mesh) &&
+            (mesh.vertices[mesh.triangles[0][0]] - g.point)
+                    .head<2>()
+                    .dot(mesh.triangleNormal(0).head<2>()) > 0.0) {
+            for (const int e : cad::faceEdges(part, index)) {
+                const auto edge = cad::subShapeGeometry(part, T::Edge, e);
+                if (edge.kind != cad::SubShapeGeometry::Kind::Line) {
+                    continue;
+                }
+                for (const int f : cad::facesAround(part, T::Edge, e)) {
+                    if (f != index && std::ranges::find(row.faces, f) == row.faces.end()) {
+                        row.faces.push_back(f);
+                    }
+                }
+            }
+            return row;
+        }
+    }
+    throw userError("a corner relief is at an upright edge of the part where two walls meet, or at "
+                    "an outside round between them");
 }
 
 std::vector<SoftJawReliefRow> softJawReliefs(const SoftJawBlanks& given, double gap,
@@ -2401,6 +3052,7 @@ std::vector<SoftJawReliefRow> softJawReliefs(const SoftJawBlanks& given, double 
                   [&](int face) { return in.bothMove || !isUpright(shadow.face(face)); });
     const Outlines outlines = outlinesOf(shadow, clearance, nullptr);
     std::vector<SoftJawReliefRow> out;
+    std::array<Placed, 2> placed;
     std::array<SoftJawCut, 2> how = cutsOf(in, gap, clearance, relief);
     for (std::size_t j = 0; j < 2; ++j) {
         setOnPart(how[j], j, in, in.part, shadow, true);
@@ -2408,7 +3060,7 @@ std::vector<SoftJawReliefRow> softJawReliefs(const SoftJawBlanks& given, double 
             continue;
         }
         std::vector<FoundCorner> found;
-        (void)pocketsOf(outlines, how[j], in.names[j], unit, cancel, &found);
+        (void)pocketsOf(outlines, how[j], in.names[j], unit, cancel, &found, &placed[j]);
         const std::size_t first = out.size();
         std::vector<FoundCorner> listed;
         for (const FoundCorner& f : found) {
@@ -2452,6 +3104,44 @@ std::vector<SoftJawReliefRow> softJawReliefs(const SoftJawBlanks& given, double 
         std::ranges::copy(sorted, out.begin() + static_cast<std::ptrdiff_t>(first));
         std::ranges::move(overhangsOf(outlines, how[j], j, j == in.fixed && !in.bothMove),
                           std::back_inserter(out));
+    }
+    // What the user added, wherever it is.
+    for (const SoftJawsSpec::Relief& r : in.reliefs) {
+        const auto corner = how[0].corners->find(r.type, r.index);
+        if (!corner || !(*how[0].corners)[*corner].inside || placed[0].beside.contains(*corner) ||
+            placed[1].beside.contains(*corner)) {
+            continue;
+        }
+        SoftJawReliefRow row;
+        row.type = r.type;
+        row.index = r.index;
+        row.faces = (*how[0].corners)[*corner].faces;
+        row.size = r.size;
+        row.changed = true;
+        row.point = true;
+        for (const std::size_t j : {1U, 0U}) {
+            if (placed[j].points.contains(*corner)) {
+                row.jaw = j;
+            }
+        }
+        out.push_back(std::move(row));
+    }
+    for (std::size_t i = 0; i < in.walls.size(); ++i) {
+        const SoftJawBlanks::Wall& w = in.walls[i];
+        SoftJawReliefRow row;
+        row.kind = SoftJawReliefRow::Kind::Wall;
+        row.type = cad::SubShapeType::Face;
+        row.index = w.face;
+        row.size = w.depth;
+        row.from = w.from;
+        row.to = w.to;
+        row.changed = true;
+        for (const std::size_t j : {1U, 0U}) {
+            if (placed[j].walls.contains(i)) {
+                row.jaw = j;
+            }
+        }
+        out.push_back(std::move(row));
     }
     return out;
 }

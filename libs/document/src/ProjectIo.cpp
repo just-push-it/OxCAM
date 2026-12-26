@@ -922,6 +922,15 @@ Json setupJson(const Setup& s) {
                 }
                 sj["reliefs"].push_back(std::move(relief));
             }
+            for (const SoftJawWall& wall : soft->walls) {
+                sj["walls"].push_back({{"face", shapeRefJson(wall)},
+                                       {"depth", wall.depth},
+                                       {"from", wall.from},
+                                       {"start", vec(wall.start)}});
+                if (wall.to) {
+                    sj["walls"].back()["to"] = *wall.to;
+                }
+            }
             for (const ShapeRef& r : soft->solid) {
                 sj["solid"].push_back(shapeRefJson(r));
             }
@@ -1144,6 +1153,17 @@ Setup setupFrom(const Json& j) {
                     relief.into = shapeRefFrom(r.at("into"));
                 }
                 soft.reliefs.push_back(std::move(relief));
+            }
+            for (const Json& r : sj.value("walls", Json::array())) {
+                SoftJawWall wall{shapeRefFrom(r.at("face")),
+                                 r.at("depth").get<double>(),
+                                 r.value("from", 0.0),
+                                 {},
+                                 vecFrom(r.at("start"))};
+                if (r.contains("to")) {
+                    wall.to = r.at("to").get<double>();
+                }
+                soft.walls.push_back(std::move(wall));
             }
             for (const Json& r : sj.value("solid", Json::array())) {
                 soft.solid.push_back(shapeRefFrom(r));
@@ -2287,6 +2307,15 @@ Json toJson(const Project& project) {
                 }
                 jaws["reliefs"].push_back(std::move(relief));
             }
+            for (const SoftJawsSpec::Wall& w : soft->walls) {
+                jaws["walls"].push_back({{"face", w.face},
+                                         {"depth", w.depth},
+                                         {"from", w.from},
+                                         {"start", vec(w.start)}});
+                if (w.to) {
+                    jaws["walls"].back()["to"] = *w.to;
+                }
+            }
             if (soft->flat) {
                 jaws["moving_jaw"] = "flat";
             }
@@ -2457,6 +2486,17 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
                     spec.reliefs.push_back(
                         {r.at("type") == "edge" ? cad::SubShapeType::Edge : cad::SubShapeType::Face,
                          r.at("index").get<int>(), r.at("size").get<double>(), r.value("into", 0)});
+                }
+                for (const Json& r : j.value("walls", Json::array())) {
+                    SoftJawsSpec::Wall wall{r.at("face").get<int>(),
+                                            r.at("depth").get<double>(),
+                                            r.value("from", 0.0),
+                                            {},
+                                            vecFrom(r.at("start"))};
+                    if (r.contains("to")) {
+                        wall.to = r.at("to").get<double>();
+                    }
+                    spec.walls.push_back(std::move(wall));
                 }
                 spec.flat = j.value("moving_jaw", "part_shape") == "flat";
                 spec.fixed = j.value("fixed_jaw", 0);

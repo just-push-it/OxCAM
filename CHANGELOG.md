@@ -256,6 +256,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   row lights the spot up on the part, and clicking the spot selects its row; a double click turns the view to it. The list also shows where the
   jaws are cleared behind an overhang, and **Keep solid** there no longer needs a stop. Scripts use `reliefs`
   and `keep_solid` with `setup.workholding`
+- **You can add your own reliefs to the soft jaws** (#578). **Corner** and a click on an upright edge of the
+  part relieves the jaws there: a point of the jaw is cut off straight, an inside corner gets a round relief.
+  **Wall** and a click on a face cuts that wall deeper, all of it or **From** one distance **To** another.
+  Scripts use `reliefs` and `walls` with `setup.workholding`
 - **The setup's workholding window opens at the size and place you left it** (#593), and **Stock** and
   **Part** next to **Fit** hide them in its view, so the jaws' pockets can be seen
 - **Soft jaws are easy to see without the part** (#616). In the workholding window, with **Part** unticked,

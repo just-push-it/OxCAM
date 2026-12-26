@@ -121,6 +121,11 @@ std::vector<Row> ofKind(const std::vector<Row>& all, Row::Kind kind) {
     return out;
 }
 
+/// The block with its corner at +X, +Y taken out: that jaw has a point at 10, 10.
+cad::Model stepped() {
+    return cad::subtracted(block(), cad::boxSolid({10, 10, -7}, {11, 21, 18}));
+}
+
 double overlap(const cad::Model& a, const cad::Model& b) {
     return a.info().volume - cad::subtracted(a, b).info().volume;
 }
@@ -536,6 +541,280 @@ TEST_CASE("a changed relief that takes a wall is refused or said",
     CHECK_THAT(warnings[0], ContainsSubstring("'Other jaw'"));
 }
 
+TEST_CASE("a point of the soft jaws is cut off straight", "[document][softjaws][reliefs]") {
+    const double clearance = GENERATE(0.0, 0.0254, 0.2);
+    const double relief = GENERATE(0.0, 2.0);
+    CAPTURE(clearance, relief);
+    SECTION("where two flat walls meet") {
+        const cad::Model part = stepped();
+        const int edge = edgeAt(part, 10, 10);
+        SoftJawBlanks in = between(part);
+        const auto plain = cut(in, clearance, relief);
+        // Not listed until it is added.
+        const auto before = rows(in, clearance, relief);
+        CHECK(std::ranges::find(before, edge, &Row::index) == before.end());
+        for (const double size : {0.0, 0.5, 3.0}) {
+            CAPTURE(size);
+            in.reliefs = {{T::Edge, edge, size, 0}};
+            std::vector<std::string> warnings;
+            const auto jaws = cut(in, clearance, relief, &warnings);
+            CHECK(warnings.empty());
+            CHECK(jaws[0].info().volume == Approx(plain[0].info().volume).epsilon(1e-9));
+            CHECK(plain[1].info().volume - jaws[1].info().volume ==
+                  Approx(0.5 * size * size * 6.0).margin(0.02));
+            CHECK(overlap(jaws[1], part) < 1e-3);
+            // Straight from the one wall to the other.
+            const Vec2 tip(10 + clearance, 10 + clearance);
+            for (const double t : {0.1, 0.5, 0.9}) {
+                const Vec2 on = tip + size * Vec2(t, 1.0 - t);
+                CHECK(solidAt(level(jaws[1]), on + Vec2(0.01, 0.01)));
+                CHECK((size == 0.0 || !solidAt(level(jaws[1]), on - Vec2(0.01, 0.01))));
+            }
+            const auto all = rows(in, clearance, relief);
+            REQUIRE(all.size() == before.size() + 1);
+            CHECK(std::equal(before.begin(), before.end(), all.begin()));
+            CHECK(all.back().index == edge);
+            CHECK(all.back().point);
+            CHECK(all.back().size == size);
+            CHECK(all.back().faces.size() == 2);
+            CHECK((size == 0.0 || all.back().jaw == 1U));
+        }
+        in.reliefs = {{T::Edge, edge, 3.0, faceOf(part, {1, 0, 0})}};
+        CHECK_THROWS_MATCHES(cut(in, clearance, relief), Error,
+                             MessageMatches(ContainsSubstring("the jaw has a point there")));
+    }
+    SECTION("where a flat wall meets a round one") {
+        // An arm 20 mm wide into a round end of 15 mm radius.
+        const double y = 15 - std::sqrt(15.0 * 15 - 100);
+        const double bulge = std::tan(0.25 * (3.14159265358979 - std::asin(10.0 / 15.0)));
+        const cad::Model part = cad::regionSolid({geom2d::Polyline({{{-10, -30}, 0.0},
+                                                                    {{10, -30}, 0.0},
+                                                                    {{10, y}, bulge},
+                                                                    {{0, 30}, bulge},
+                                                                    {{-10, y}, 0.0}},
+                                                                   true),
+                                                  {}},
+                                                 -6, 10);
+        SoftJawBlanks in = between(part);
+        const auto plain = cut(in, clearance, relief);
+        in.reliefs = {{T::Edge, edgeAt(part, 10, y), 2.0, 0},
+                      {T::Edge, edgeAt(part, -10, y), 2.0, 0}};
+        const auto jaws = cut(in, clearance, relief);
+        // Along the straight wall, and to the round one.
+        const double r = 15 + clearance;
+        const double x = 10 + clearance;
+        const Vec2 tip(x, 15 - std::sqrt(r * r - x * x));
+        const Vec2 a = tip - Vec2(0, 2);
+        const double turn = 2.0 * std::asin(1.0 / r);
+        const Vec2 from = tip - Vec2(0, 15);
+        const Vec2 b = Vec2(0, 15) + Vec2(from.x() * std::cos(turn) - from.y() * std::sin(turn),
+                                          from.x() * std::sin(turn) + from.y() * std::cos(turn));
+        const Vec2 way = (b - a).normalized();
+        const Vec2 into(way.y(), -way.x());
+        for (const double side : {-1.0, 1.0}) {
+            const auto now = level(jaws[side < 0.0 ? 0 : 1]);
+            const auto was = level(plain[side < 0.0 ? 0 : 1]);
+            for (const double t : {0.05, 0.5, 0.95}) {
+                CAPTURE(side, t);
+                const Vec2 in2 = a + t * (b - a) + 0.02 * into;
+                const Vec2 off = a + t * (b - a) - 0.02 * into;
+                CHECK(solidAt(now, {side * in2.x(), in2.y()}));
+                CHECK_FALSE(solidAt(now, {side * off.x(), off.y()}));
+                CHECK((t != 0.5 || solidAt(was, {side * off.x(), off.y()})));
+            }
+        }
+    }
+    SECTION("not where the jaws have none") {
+        SoftJawBlanks in = between(stepped());
+        in.flat = true;
+        in.reliefs = {{T::Edge, edgeAt(in.part, 10, 10), 3.0, 0}};
+        std::vector<std::string> warnings;
+        (void)cut(in, clearance, relief, &warnings);
+        REQUIRE(warnings.size() == 1);
+        CHECK_THAT(warnings[0], ContainsSubstring("they have no point there"));
+    }
+}
+
+TEST_CASE("a wall of the soft jaws is cut deeper", "[document][softjaws][reliefs]") {
+    const double clearance = GENERATE(0.0, 0.0254, 0.2);
+    const double relief = GENERATE(0.0, 2.0);
+    CAPTURE(clearance, relief);
+    const double r = 0.5 * relief;
+    /// What the cutter leaves in one of the two corners.
+    const auto left = [&](double depth, double radius) {
+        if (depth >= radius) {
+            return radius * radius * (1.0 - 3.14159265358979 / 4.0);
+        }
+        const double wide = std::sqrt(depth * (2.0 * radius - depth));
+        const double a = std::acos(1.0 - depth / radius);
+        return depth * wide - (0.5 * radius * radius * a - 0.5 * (radius - depth) * wide);
+    };
+    SECTION("from one place to another") {
+        const cad::Model part = block();
+        const int face = faceOf(part, {1, 0, 0});
+        SoftJawBlanks in = between(part);
+        const auto plain = cut(in, clearance, relief);
+        const bool other = GENERATE(false, true);
+        for (const double depth : {0.3, 1.0, 2.5}) {
+            CAPTURE(other, depth);
+            in.walls = {{face, depth, 5.0, 25.0, Vec2(0, other ? 30 : -30)}};
+            const auto jaws = cut(in, clearance, relief);
+            CHECK(jaws[0].info().volume == Approx(plain[0].info().volume).epsilon(1e-9));
+            const double low = other ? 5.0 : -25.0;
+            CHECK(plain[1].info().volume - jaws[1].info().volume ==
+                  Approx((20.0 * depth - (relief > 0.0 ? 2.0 * left(depth, r) : 0.0)) * 6.0)
+                      .margin(0.2));
+            const auto now = level(jaws[1]);
+            const double wall = 20.0 + clearance;
+            CHECK_FALSE(solidAt(now, {wall + depth - 0.01, low + 10}));
+            CHECK(solidAt(now, {wall + depth + 0.01, low + 10}));
+            // At the wall it opens from From to To, whatever the radius.
+            for (const double y : {low, low + 20.0}) {
+                const double in2 = y == low ? 1.0 : -1.0;
+                CHECK(solidAt(now, {wall + 0.005, y - 0.01 * in2}));
+                CHECK_FALSE(solidAt(now, {wall + 0.005, y + 0.1 * in2}));
+            }
+            const auto all = rows(in, clearance, relief);
+            CHECK(all.back().kind == Row::Kind::Wall);
+            CHECK(all.back().index == face);
+            CHECK(all.back().jaw == 1U);
+            CHECK(all.back().size == depth);
+            CHECK(all.back().from == 5.0);
+            CHECK(all.back().to == 25.0);
+            CHECK(all.size() == rows(between(part), clearance, relief).size() + 1);
+        }
+        // Too short for the cutter: the largest radius that goes in, as deep as set.
+        in.walls = {{face, 1.0, 5.0, 6.0, Vec2(0, -30)}};
+        const auto now = cut(in, clearance, relief);
+        CHECK(plain[1].info().volume - now[1].info().volume ==
+              Approx((1.0 - (relief > 0.0 ? 2.0 * left(1.0, 0.5) : 0.0)) * 6.0).epsilon(0.02));
+        CHECK_FALSE(solidAt(level(now[1]), {20.0 + clearance + 0.97, -24.5}));
+
+        in.walls = {{face, 1.0, 25.0, 5.0, Vec2(0, -30)}};
+        CHECK_THROWS_MATCHES(cut(in, clearance, relief), Error,
+                             MessageMatches(ContainsSubstring("To must be more than From")));
+        in.walls = {{faceOf(part, {0, 0, 1}), 1.0, 0.0, {}, Vec2(0, 0)}};
+        CHECK_THROWS_MATCHES(cut(in, clearance, relief), Error,
+                             MessageMatches(ContainsSubstring("not at an upright face")));
+        in.walls = {{face, 0.0, 0.0, {}, Vec2(0, 0)}};
+        CHECK(cut(in, clearance, relief)[1].info().volume ==
+              Approx(plain[1].info().volume).epsilon(1e-9));
+    }
+    SECTION("all of it") {
+        // From a point of the jaw to an inside corner, whose other wall it goes on to.
+        const cad::Model part = stepped();
+        // The wall at x = 10, from y = 10 to 30.
+        int inner = 0;
+        for (int f = 1; f <= cad::subShapeCount(part, T::Face); ++f) {
+            const auto g = cad::subShapeGeometry(part, T::Face, f);
+            if (g.direction.x() > 0.9999 && std::abs(g.point.x() - 10.0) < 1e-6) {
+                inner = f;
+            }
+        }
+        REQUIRE(inner > 0);
+        SoftJawBlanks in = between(part);
+        const auto plain = cut(in, clearance, 0.0);
+        in.walls = {{inner, 1.0, 0.0, {}, Vec2(0, 10)}};
+        const auto jaws = cut(in, clearance, 0.0);
+        CHECK(plain[1].info().volume - jaws[1].info().volume == Approx(20.0 * 6.0).epsilon(2e-3));
+        const auto now = level(jaws[1]);
+        CHECK_FALSE(solidAt(now, {10 + clearance + 0.5, 30 + clearance - 0.005}));
+        CHECK(solidAt(now, {10 + clearance + 0.5, 30 + clearance + 0.005}));
+        CHECK_FALSE(solidAt(now, {10 + clearance + 0.5, 10 + clearance + 0.005}));
+        // No sliver at the part's corner.
+        CHECK_FALSE(solidAt(now, {10 + 0.9 * clearance - 0.001, 30 + clearance - 0.001}));
+        CHECK(solidAt(now, {10 + clearance + 1.01, 10 + clearance + 0.01}));
+        CHECK_NOTHROW(cut(in, clearance, relief));
+    }
+    SECTION("round walls") {
+        const bool whole = GENERATE(false, true);
+        const cad::Model round = cad::cylinderSolid({0, 0, -6}, Vec3::UnitZ(), 20, 16);
+        const cad::Model part =
+            whole ? round : cad::subtracted(round, cad::boxSolid({15, -30, -7}, {20, 60, 18}));
+        int face = 0;
+        for (int f = 1; f <= cad::subShapeCount(part, T::Face); ++f) {
+            if (cad::subShapeGeometry(part, T::Face, f).kind ==
+                cad::SubShapeGeometry::Kind::Cylinder) {
+                face = f;
+            }
+        }
+        constexpr double kPi = 3.14159265358979;
+        const double half = std::acos(15.0 / 20.0); // of what is cut off
+        CAPTURE(whole);
+        SoftJawBlanks in = between(part);
+        const double length = 20.0 * (whole ? 2.0 * kPi : 2.0 * (kPi - half));
+        const Row picked = softJawReliefAt(part, Row::Kind::Wall, T::Face, face, {20, 0, 0});
+        CHECK(picked.length == Approx(length).epsilon(1e-5));
+        // 10 degrees either side of straight across at -X.
+        const Vec2 centroid = cad::signatureOf(part, T::Face, face).centroid.head<2>();
+        const Vec2 start = (whole ? Vec2(20, 0) : Vec2(15, 20 * std::sin(half))) - centroid;
+        const double middle = whole ? 20.0 * kPi : 20.0 * (kPi - half);
+        const double by = 20.0 * kPi / 18.0;
+        in.walls = {{face, 1.0, middle - by, middle + by, start}};
+        const auto jaws = cut(in, clearance, 0.0);
+        const auto plain = cut(between(part), clearance, 0.0);
+        const std::size_t j = 0; // half way round from +X
+        const double side = -1.0;
+        CHECK(jaws[1 - j].info().volume == Approx(plain[1 - j].info().volume).epsilon(1e-8));
+        const double was = 20.0 + clearance;
+        CHECK(plain[j].info().volume - jaws[j].info().volume ==
+              Approx(kPi / 18.0 * ((was + 1) * (was + 1) - was * was) * 6.0).epsilon(3e-3));
+        const auto now = level(jaws[j]);
+        for (const double angle : {-9.8, 0.0, 9.8}) {
+            const Vec2 d(side * std::cos(angle * kPi / 180), std::sin(angle * kPi / 180));
+            CHECK_FALSE(solidAt(now, (was + 0.99) * d));
+            CHECK(solidAt(now, (was + 1.01) * d));
+        }
+        // All of it, in both jaws.
+        in.walls = {{face, 0.5, 0.0, {}, start}};
+        std::vector<std::string> warnings;
+        const auto both = cut(in, clearance, relief, &warnings);
+        CHECK(both[0].info().volume < plain[0].info().volume - 10.0);
+        CHECK(both[1].info().volume < plain[1].info().volume - 10.0);
+    }
+    SECTION("where the jaws have no wall, or a stop loses it") {
+        const cad::Model part = notched();
+        const int face = faceOf(part, Vec3(5, 8, 0));
+        SoftJawBlanks in = between(part);
+        in.walls = {{face, 1.0, 0.0, {}, Vec2(0, 0)}};
+        std::vector<std::string> warnings;
+        (void)cut(in, clearance, 0.0, &warnings); // cleared behind the overhang
+        REQUIRE(warnings.size() == 1);
+        CHECK_THAT(warnings[0], ContainsSubstring("the wall relief at Face " +
+                                                  std::to_string(face) + " is not in the jaws"));
+        in.solidStops = {face};
+        warnings.clear();
+        (void)cut(in, clearance, 0.0, &warnings);
+        CHECK(warnings.empty());
+        in.stops = {face};
+        CHECK_THROWS_MATCHES(
+            cut(in, clearance, 0.0), SoftJawStopError,
+            MessageMatches(ContainsSubstring("the wall relief at Face " + std::to_string(face) +
+                                             " leaves no wall there")));
+        in.walls[0].to = 1.0;
+        CHECK_NOTHROW(cut(in, clearance, 0.0));
+    }
+}
+
+TEST_CASE("a relief is added at a corner or a wall of the part", "[document][softjaws][reliefs]") {
+    const cad::Model part = stepped();
+    const Row point = softJawReliefAt(part, Row::Kind::Corner, T::Edge, edgeAt(part, 10, 10), {});
+    CHECK(point.point);
+    CHECK(point.faces.size() == 2);
+    const Row corner = softJawReliefAt(part, Row::Kind::Corner, T::Edge, edgeAt(part, 10, 30), {});
+    CHECK_FALSE(corner.point);
+    CHECK(corner.faces.size() == 2);
+    const int side = faceOf(part, {-1, 0, 0});
+    for (const double y : {-30.0, 30.0}) {
+        const Row wall = softJawReliefAt(part, Row::Kind::Wall, T::Face, side, {-20, 0.1 * y, 0});
+        CHECK(wall.length == Approx(60.0));
+        CHECK(wall.start.y() == Approx(y));
+    }
+    CHECK_THROWS(softJawReliefAt(part, Row::Kind::Wall, T::Face, faceOf(part, {0, 0, 1}), {}));
+    CHECK_THROWS(softJawReliefAt(part, Row::Kind::Corner, T::Face, side, {}));
+    CHECK_THROWS(softJawReliefAt(part, Row::Kind::Wall, T::Edge, 1, {}));
+}
+
 TEST_CASE("the reliefs of a setup's soft jaws by commands and in the project",
           "[document][softjaws][reliefs][commands]") {
     Document doc;
@@ -645,9 +924,8 @@ TEST_CASE("the reliefs of a setup's soft jaws by commands and in the project",
         ::ocam::test::imported("New", cad::cylinderSolid({30, 20, 0}, Vec3::UnitZ(), 20, 25)));
     now = softJawReliefs(doc, holds(), cancel);
     CHECK(std::ranges::count(now, true, &Row::missing) == 2);
-    CHECK_THROWS_MATCHES(
-        commands::run(doc, "setup.generate_soft_jaws", Json{{"setup", setup}}), Error,
-        MessageMatches(ContainsSubstring("no longer on the part: remove it from Reliefs")));
+    CHECK_THROWS_MATCHES(commands::run(doc, "setup.generate_soft_jaws", Json{{"setup", setup}}),
+                         Error, MessageMatches(ContainsSubstring("is no longer on the part")));
     run({{"reliefs", Json::array()}, {"keep_solid", Json::array()}});
     CHECK(holds().workholding->softJaws->reliefs.empty());
     CHECK_NOTHROW(commands::run(doc, "setup.generate_soft_jaws", {{"setup", setup}}));
@@ -751,4 +1029,105 @@ TEST_CASE("only the fixed jaw can be kept solid, whichever it is",
     for (const Row& r : spots) {
         CHECK(r.canKeep == (r.jaw == fixed));
     }
+}
+
+TEST_CASE("walls and points of a setup's soft jaws by commands and in the project",
+          "[document][softjaws][reliefs][commands]") {
+    Document doc;
+    const cad::Model shape = cad::subtracted(cad::boxSolid({0, 0, 0}, {60, 40, 25}),
+                                             cad::boxSolid({40, 25, -1}, {21, 16, 27}));
+    const Uuid part =
+        ::ocam::test::edit(doc).addImportedModel(::ocam::test::imported("Part", shape));
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(part);
+    const WorkholdingPackage vise = ::ocam::test::softJawVise();
+    CancelToken cancel;
+    NullProgress progress;
+    doc.useWorkholding(vise, importWorkholdingBodies(vise, cancel, progress), setupId);
+    ::ocam::test::edit(doc).modify(
+        "Vise", [&](Project& p) { p.findSetup(setupId)->workholding->rotation = 90; });
+    const std::string setup = setupId.toString();
+    const auto soft = [&]() -> const SoftJaws& {
+        return *doc.project().findSetup(setupId)->workholding->softJaws;
+    };
+    const auto id = [&](T type, int index) {
+        return geometryId(doc.project(), *doc.project().findModel(part),
+                          type == T::Edge ? GeometryKind::Edge : GeometryKind::Face, index);
+    };
+    const auto run = [&](Json args) {
+        args["setup"] = setup;
+        return commands::run(doc, "setup.workholding", args).at("soft_jaws");
+    };
+    const auto generate = [&] {
+        return commands::run(doc, "setup.generate_soft_jaws", {{"setup", setup}});
+    };
+    generate();
+    const int face = faceOf(shape, {0, -1, 0});
+    const std::string wall = id(T::Face, face);
+    const int edge = edgeAt(shape, 40, 25);
+    const std::string point = id(T::Edge, edge);
+
+    const Json got = run({{"walls", Json::array({{{"face", wall}, {"depth", 1.0}}})},
+                          {"reliefs", Json::array({{{"corner", point}, {"size", 2.0}}})}});
+    REQUIRE(got.at("walls").size() == 1);
+    CHECK(got.at("walls")[0].at("face").at("id") == wall);
+    CHECK_FALSE(got.at("walls")[0].contains("to"));
+    CHECK(got.at("out_of_date") == true);
+    CHECK(soft().walls[0].start.x() == Approx(0.0).margin(1e-9));
+    CHECK(soft().walls[0].start.y() == Approx(0.0).margin(1e-9));
+    // All of the wall it is held by.
+    CHECK_THAT(generate().value("warnings", Json::array()).dump(),
+               ContainsSubstring("no upright wall that holds the part"));
+    auto all = softJawReliefs(doc, *doc.project().findSetup(setupId), cancel);
+    REQUIRE(all.size() == 2);
+    CHECK(all[0].point);
+    CHECK(all[0].index == edge);
+    CHECK(all[0].jaw.has_value());
+    CHECK(all[1].kind == Row::Kind::Wall);
+    CHECK(all[1].length == Approx(60.0));
+
+    run({{"walls", Json::array({{{"face", wall},
+                                 {"depth", 1.0},
+                                 {"from", 5.0},
+                                 {"to", 20.0},
+                                 {"start", {58.0, 0.0, 3.0}}}})}});
+    CHECK(softJawsOutOfDate(doc, *doc.project().findSetup(setupId)));
+    CHECK(soft().walls[0].start.x() == Approx(60.0));
+    CHECK(soft().walls[0].to == 20.0);
+    CHECK(soft().reliefs.size() == 1);
+    CHECK(generate().value("warnings", Json::array()).empty());
+    CHECK_FALSE(softJawsOutOfDate(doc, *doc.project().findSetup(setupId)));
+
+    const auto file = std::filesystem::temp_directory_path() /
+                      ("ocam_walls_" + Uuid::generate().toString() + ".ocam");
+    doc.save(file);
+    const Document again = Document::open(file);
+    std::filesystem::remove(file);
+    CHECK(again.project() == doc.project());
+    CHECK_FALSE(softJawsOutOfDate(again, *again.project().findSetup(setupId)));
+
+    const auto refused = [&](const char* list, const Json& item, const char* why) {
+        CHECK_THROWS_MATCHES(run({{list, Json::array({item})}}), Error,
+                             MessageMatches(ContainsSubstring(why)));
+    };
+    refused("walls", {{"face", wall}}, "its depth");
+    refused("walls", {{"face", wall}, {"depth", -1.0}}, "0 or more");
+    refused("walls", {{"face", wall}, {"depth", 1.0}, {"size", 1.0}}, "face, depth, from, to");
+    refused("walls", {{"face", wall}, {"depth", 1.0}, {"start", 1.0}}, "[x, y, z]");
+    refused("walls", {{"face", id(T::Face, faceOf(shape, {0, 0, 1}))}, {"depth", 1.0}}, "upright");
+    refused("reliefs",
+            {{"corner", point},
+             {"size", 1.0},
+             {"into", id(T::Face, cad::facesAround(shape, T::Edge, edge)[0])}},
+            "has a point there");
+
+    // Gone with the part: kept, and picked again.
+    ::ocam::test::edit(doc).replaceModel(
+        part,
+        ::ocam::test::imported("New", cad::cylinderSolid({30, 20, 0}, Vec3::UnitZ(), 20, 25)));
+    all = softJawReliefs(doc, *doc.project().findSetup(setupId), cancel);
+    REQUIRE(std::ranges::count(all, true, &Row::missing) == 2);
+    run({{"reliefs", Json::array()}});
+    CHECK_THROWS_MATCHES(generate(), Error,
+                         MessageMatches(ContainsSubstring("the wall relief at Face") &&
+                                        ContainsSubstring("pick it again")));
 }

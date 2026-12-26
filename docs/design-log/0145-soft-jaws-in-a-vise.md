@@ -107,8 +107,19 @@ setup, stock and zero made by hand (#558).
   part there. It is found on a worker while the window stays in use, also where the cut would refuse a stop.
   `solid` holds the faces the jaw stays solid at that are no stops: those keep the clearance.
 - **A changed relief that takes a stop's wall** is refused, naming both. One that leaves a jaw no upright side
-  to hold the part by is cut, with a warning: the user asked for it. A changed corner whose edge is gone is refused
-  until it is removed.
+  to hold the part by is cut, with a warning: the user asked for it. A relief whose edge or face is gone is refused
+  until it is picked again or removed.
+- **Reliefs added** (#578). An edge where the part goes in is a point of the jaw. What is cut off is the piece of the jaw at
+  the tip that a straight line parts from it, between the places where each wall is the size away from the tip.
+  `walls` holds the part's face, the depth, `from` and `to` along the face seen from above (all of its height, so they do
+  not change with the grip depth), and `start`, the end they are measured from, as a point of the part. The strip
+  is the depth square off the jaw's own wall, which with a clearance is not the part's, and only where the
+  jaw has that wall: not where it is cleared, nor on another floor. At an outside corner of the part it goes on
+  by the clearance, flush with the wall beside it. With a corner relief of diameter d the pocket and the strip together are
+  opened by a disc of d/2, which leaves the arc that cutter leaves in each inside corner and nothing where the
+  strip runs out into the open; shallower than d/2, the disc sits partly in the pocket. When the disc doesn't get
+  to the strip's depth, the largest that does is used.
+  Both are cut from the pocket before the corners are relieved, so neither moves the other.
 - **Stops followed.** A stop on a replaced model is followed or reported as every pick is (DL-0005); one that is not found is
   kept, and generating asks for it to be picked again.
 - **A flat moving jaw** (#578) has at each floor a rectangle from the gap to the furthest the outline, with
@@ -156,7 +167,9 @@ setup, stock and zero made by hand (#558).
 - **`SoftJawReliefTest`:** what is listed, with and without clearance; a corner's own size against jaws cut with
   that size everywhere; into either wall, at square and slanted ends, with and without a stop: the wall kept is
   whole and the part's corner has the cutter's room; solid at a face that is no stop; the refusals and the warning;
-  the commands, saving and opening, and a replaced part.
+  the commands, saving and opening, and a replaced part. A point cut off between flat and round walls; a wall
+  cut at several depths, by the exact area with and without the cutter's radius, too short for it, all of it between a
+  point and an inside corner, on a round part, all the way round; a stop that loses its wall.
 - **`LegacyFormatTest`:** a version 13 project with generated jaws and a version 7 vise open, the jaws up to
   date and with no stop; a version 12 project and a version 6 vise open, and write nothing about soft jaws.
 - **`gui.soft_jaws`:** both windows.
