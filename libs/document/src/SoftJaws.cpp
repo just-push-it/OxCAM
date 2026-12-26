@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <mutex>
 
@@ -70,6 +71,29 @@ Vec3 heldMiddle(const std::string& sha256, const cad::Model& model, const Mat3& 
     return middle;
 }
 
+/// The relief on the part as it is now; nullopt when its corner or its face is not there.
+std::optional<SoftJawsSpec::Relief> reliefOn(const cad::Model& part, const Uuid& id,
+                                             const SoftJawRelief& r) {
+    const auto at = r.modelId == id && r.type != cad::SubShapeType::Vertex
+                        ? cad::matchSubShape(part, r.type, r.signature, r.index)
+                        : std::nullopt;
+    if (!at) {
+        return std::nullopt;
+    }
+    SoftJawsSpec::Relief out{r.type, *at, r.size, 0};
+    if (r.into) {
+        const auto into =
+            r.into->modelId == id && r.into->type == cad::SubShapeType::Face
+                ? cad::matchSubShape(part, r.into->type, r.into->signature, r.into->index)
+                : std::nullopt;
+        if (!into) {
+            return std::nullopt;
+        }
+        out.into = *into;
+    }
+    return out;
+}
+
 /// Refuses jaws that go along the part, or up or down it, as they close by the clearance from
 /// `open`, where they are cut: the pocket has room only for a jaw that comes straight in.
 void closesSquare(const WorkholdingTemplate& w, const StockHolding& h, const SetupWorkholding& sw,
@@ -101,6 +125,64 @@ void closesSquare(const WorkholdingTemplate& w, const StockHolding& h, const Set
             }
         }
     }
+}
+
+/// What the jaws of `spec` are cut from; `vise` is posed open to their gap.
+SoftJawBlanks blanksOf(const Document& doc, const Setup& setup, const SoftJawsSpec& given,
+                       const WorkholdingPose& vise) {
+    const WorkholdingTemplate& w = *doc.project().findWorkholding(setup.workholding->templateId);
+    const StockHolding& h = *holdingUsed(w, *setup.workholding);
+    const auto parts = softJawParts(w, h);
+    SoftJawBlanks in;
+    in.part = cad::transformed(*doc.modelData(given.part), given.partAt.toParent());
+    for (std::size_t j = 0; j < 2; ++j) {
+        const cad::Model* blank = doc.modelData(given.blanks[j].sha256);
+        if (!blank) {
+            throw userError(fmt::format("the model of '{}' is not loaded", parts[j]->name));
+        }
+        const int solid = given.blanks[j].solid;
+        in.blanks[j] = cad::transformed(
+            solid > 0 ? cad::solidsOf(*blank).at(static_cast<std::size_t>(solid - 1)) : *blank,
+            given.blanks[j].at.toParent());
+        in.names[j] = solid > 0 ? fmt::format("the jaw of '{}'", parts[j]->name)
+                                : fmt::format("'{}'", parts[j]->name);
+    }
+    for (const PosedPart& part : vise.parts) {
+        const cad::Model* model = part.collides ? doc.modelData(part.sha256) : nullptr;
+        if (!model) {
+            continue;
+        }
+        const std::vector<cad::Model> solids = cad::solidsOf(*model);
+        for (std::size_t k = 0; k < solids.size(); ++k) {
+            const bool isJaw = [&] {
+                for (std::size_t j = 0; j < 2; ++j) {
+                    const int solid = given.blanks[j].solid;
+                    if (part.id == parts[j]->id &&
+                        (solid == 0 || solid == static_cast<int>(k) + 1)) {
+                        return true;
+                    }
+                }
+                return false;
+            }();
+            if (!isJaw) {
+                in.others.push_back(cad::transformed(solids[k], part.toWcs));
+            }
+        }
+    }
+    in.stops = given.stops;
+    in.solidStops = given.solidStops;
+    in.reliefs = given.reliefs;
+    const std::optional<int> fixed = fixedSoftJaw(w, h);
+    in.bothMove = !fixed;
+    in.flat = given.flat;
+    in.fixed = static_cast<std::size_t>(fixed.value_or(given.fixed));
+    in.partHeldAt = [&](double grip) {
+        Setup held = setup;
+        held.workholding->gripDepth = grip;
+        const SoftJawsSpec spec = softJawsWanted(doc, held);
+        return cad::transformed(*doc.modelData(spec.part), spec.partAt.toParent());
+    };
+    return in;
 }
 
 } // namespace
@@ -213,12 +295,38 @@ SoftJawsSpec softJawsWanted(const Document& doc, const Setup& setup) {
             spec.solidStops.push_back(*face);
         }
     }
+    for (const ShapeRef& r : set.solid) {
+        const auto face = r.modelId == part->id && r.type == cad::SubShapeType::Face
+                              ? cad::matchSubShape(*model, r.type, r.signature, r.index)
+                              : std::nullopt;
+        if (!face) {
+            throw userError(fmt::format("Face {}, where the jaw stays solid, is no longer on the "
+                                        "part: remove it from Reliefs",
+                                        r.index));
+        }
+        spec.solidStops.push_back(*face);
+    }
+    for (const SoftJawRelief& r : set.reliefs) {
+        const std::optional<SoftJawsSpec::Relief> on = reliefOn(*model, part->id, r);
+        if (!on) {
+            throw userError(fmt::format("the corner relief at {} {} is no longer on the part: "
+                                        "remove it from Reliefs",
+                                        r.type == cad::SubShapeType::Edge ? "Edge" : "Face",
+                                        r.index));
+        }
+        std::erase_if(spec.reliefs, [&](const SoftJawsSpec::Relief& o) {
+            return o.type == on->type && o.index == on->index;
+        });
+        spec.reliefs.push_back(*on);
+    }
+    std::ranges::sort(spec.reliefs, {},
+                      [](const SoftJawsSpec::Relief& r) { return std::pair(r.type, r.index); });
     for (std::vector<int>* faces : {&spec.stops, &spec.solidStops}) {
         std::sort(faces->begin(), faces->end());
         faces->erase(std::unique(faces->begin(), faces->end()), faces->end());
     }
     spec.flat = set.flat;
-    if (spec.flat || !spec.stops.empty()) {
+    if (spec.flat || !spec.stops.empty() || !spec.solidStops.empty()) {
         const std::optional<int> fixed = fixedSoftJaw(*w, *h);
         if (spec.flat && !fixed) {
             throw userError(fmt::format("both jaws of '{}' move, and both set the part: choose "
@@ -294,7 +402,11 @@ bool sameSoftJaws(const SoftJawsSpec& a, const SoftJawsSpec& b) {
     const auto sameBlank = [](const SoftJawsSpec::Blank& x, const SoftJawsSpec::Blank& y) {
         return x.sha256 == y.sha256 && x.solid == y.solid && near(x.at, y.at);
     };
-    return a.part == b.part && near(a.partAt, b.partAt) && sameBlank(a.blanks[0], b.blanks[0]) &&
+    const auto sameRelief = [](const SoftJawsSpec::Relief& x, const SoftJawsSpec::Relief& y) {
+        return x.type == y.type && x.index == y.index && near(x.size, y.size) && x.into == y.into;
+    };
+    return std::ranges::equal(a.reliefs, b.reliefs, sameRelief) && a.part == b.part &&
+           near(a.partAt, b.partAt) && sameBlank(a.blanks[0], b.blanks[0]) &&
            sameBlank(a.blanks[1], b.blanks[1]) && near(a.gap, b.gap) &&
            near(a.clearance, b.clearance) && near(a.relief, b.relief) && a.stops == b.stops &&
            a.solidStops == b.solidStops && a.flat == b.flat && a.fixed == b.fixed;
@@ -348,7 +460,6 @@ SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& 
     const Project& p = doc.project();
     const WorkholdingTemplate& w = *p.findWorkholding(setup.workholding->templateId);
     const StockHolding& h = *holdingUsed(w, *setup.workholding);
-    const auto parts = softJawParts(w, h);
     // The rest of the vise where the jaws are cut, without what is kept out of the checks.
     const WorkholdingPose vise = poseInJaws(w, h, setup.workholding->travel, out.spec.gap);
     std::string others;
@@ -367,59 +478,15 @@ SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& 
         if (last && lastOthers == others && sameSoftJaws(last->spec, out.spec)) {
             out.jaws = last->jaws;
             out.blanks = last->blanks;
+            out.warnings = last->warnings;
             cancel.throwIfCancelled();
             return out;
         }
     }
-    SoftJawBlanks in;
-    in.part = cad::transformed(*doc.modelData(out.spec.part), out.spec.partAt.toParent());
-    for (std::size_t j = 0; j < 2; ++j) {
-        const cad::Model* blank = doc.modelData(out.spec.blanks[j].sha256);
-        if (!blank) {
-            throw userError(fmt::format("the model of '{}' is not loaded", parts[j]->name));
-        }
-        const int solid = out.spec.blanks[j].solid;
-        in.blanks[j] = cad::transformed(
-            solid > 0 ? cad::solidsOf(*blank).at(static_cast<std::size_t>(solid - 1)) : *blank,
-            out.spec.blanks[j].at.toParent());
-        in.names[j] = solid > 0 ? fmt::format("the jaw of '{}'", parts[j]->name)
-                                : fmt::format("'{}'", parts[j]->name);
-    }
-    for (const PosedPart& part : vise.parts) {
-        const cad::Model* model = part.collides ? doc.modelData(part.sha256) : nullptr;
-        if (!model) {
-            continue;
-        }
-        const std::vector<cad::Model> solids = cad::solidsOf(*model);
-        for (std::size_t k = 0; k < solids.size(); ++k) {
-            const bool isJaw = [&] {
-                for (std::size_t j = 0; j < 2; ++j) {
-                    const int solid = out.spec.blanks[j].solid;
-                    if (part.id == parts[j]->id &&
-                        (solid == 0 || solid == static_cast<int>(k) + 1)) {
-                        return true;
-                    }
-                }
-                return false;
-            }();
-            if (!isJaw) {
-                in.others.push_back(cad::transformed(solids[k], part.toWcs));
-            }
-        }
-    }
-    in.stops = out.spec.stops;
-    in.solidStops = out.spec.solidStops;
-    in.bothMove = !fixedSoftJaw(w, h);
-    in.flat = out.spec.flat;
-    in.fixed = static_cast<std::size_t>(out.spec.fixed);
-    in.partHeldAt = [&](double grip) {
-        Setup held = setup;
-        held.workholding->gripDepth = grip;
-        const SoftJawsSpec spec = softJawsWanted(doc, held);
-        return cad::transformed(*doc.modelData(spec.part), spec.partAt.toParent());
-    };
-    const std::array<cad::Model, 2> jaws = cutSoftJaws(
-        in, out.spec.gap, out.spec.clearance, out.spec.relief, p.displayUnit, cancel, progress);
+    const SoftJawBlanks in = blanksOf(doc, setup, out.spec, vise);
+    const std::array<cad::Model, 2> jaws =
+        cutSoftJaws(in, out.spec.gap, out.spec.clearance, out.spec.relief, p.displayUnit, cancel,
+                    progress, &out.warnings);
     // Each read back from its file, so its faces are numbered as when the project is opened again.
     const auto file = [&](const char* name, const cad::Model& model) {
         ImportedModel m;
@@ -435,6 +502,110 @@ SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& 
     const std::lock_guard<std::mutex> guard(lock);
     last = out;
     lastOthers = others;
+    return out;
+}
+
+std::vector<SoftJawReliefRow> softJawReliefs(const Document& doc, const Setup& setup,
+                                             const CancelToken& cancel) {
+    const Project& p = doc.project();
+    // Without what is not on the part any more, which generating refuses.
+    Setup now = setup;
+    std::vector<SoftJawReliefRow> gone;
+    const cad::Model* part = setup.modelId ? doc.model(*setup.modelId) : nullptr;
+    if (now.workholding && now.workholding->softJaws) {
+        SoftJaws& set = *now.workholding->softJaws;
+        const auto isGone = [&](const ShapeRef& r) {
+            return !part || r.modelId != *setup.modelId ||
+                   !cad::matchSubShape(*part, r.type, r.signature, r.index);
+        };
+        std::erase_if(set.stops, isGone);
+        std::erase_if(set.reliefs, [&](const SoftJawRelief& r) {
+            if (part && reliefOn(*part, *setup.modelId, r)) {
+                return false;
+            }
+            SoftJawReliefRow row;
+            row.type = r.type;
+            row.index = r.index;
+            row.size = r.size;
+            row.into = r.into ? r.into->index : 0;
+            row.changed = true;
+            row.missing = true;
+            gone.push_back(std::move(row));
+            return true;
+        });
+        std::erase_if(set.solid, [&](const ShapeRef& r) {
+            if (!isGone(r)) {
+                return false;
+            }
+            SoftJawReliefRow row;
+            row.kind = SoftJawReliefRow::Kind::Overhang;
+            row.faces = {r.index};
+            row.solid = true;
+            row.missing = true;
+            gone.push_back(std::move(row));
+            return true;
+        });
+    }
+    std::vector<SoftJawReliefRow> out;
+    std::vector<SoftJawRelief> changed;
+    std::vector<ShapeRef> solid;
+    if (now.workholding && now.workholding->softJaws) {
+        changed = now.workholding->softJaws->reliefs;
+        solid = now.workholding->softJaws->solid;
+    }
+    try {
+        const WorkholdingTemplate* w =
+            now.workholding ? p.findWorkholding(now.workholding->templateId) : nullptr;
+        const StockHolding* h = w ? holdingUsed(*w, *now.workholding) : nullptr;
+        if (h && now.workholding->softJaws && !fixedSoftJaw(*w, *h)) {
+            now.workholding->softJaws->solid.clear();
+            for (SoftJawStop& stop : now.workholding->softJaws->stops) {
+                stop.keepSolid = false;
+            }
+        }
+        const SoftJawsSpec spec = softJawsWanted(doc, now);
+        const WorkholdingPose vise = poseInJaws(*w, *h, now.workholding->travel, spec.gap);
+        out = softJawReliefs(blanksOf(doc, now, spec, vise), spec.gap, spec.clearance, spec.relief,
+                             p.displayUnit, cancel);
+    } catch (const OperationCancelled&) {
+        throw;
+    } catch (const Error&) {
+        // Generating says why there are no such jaws; what the user set can still be changed.
+    }
+    for (const SoftJawRelief& set : changed) {
+        const SoftJawsSpec::Relief r = *reliefOn(*part, *setup.modelId, set);
+        if (std::ranges::any_of(out, [&](const SoftJawReliefRow& row) {
+                return row.kind == SoftJawReliefRow::Kind::Corner && row.type == r.type &&
+                       row.index == r.index;
+            })) {
+            continue;
+        }
+        SoftJawReliefRow row;
+        if (r.type == cad::SubShapeType::Edge) {
+            row.faces = cad::facesAround(*part, r.type, r.index);
+        }
+        row.type = r.type;
+        row.index = r.index;
+        row.size = r.size;
+        row.into = r.into;
+        row.changed = true;
+        out.push_back(std::move(row));
+    }
+    for (const ShapeRef& set : solid) {
+        const int face = *cad::matchSubShape(*part, set.type, set.signature, set.index);
+        if (std::ranges::any_of(out, [&](const SoftJawReliefRow& row) {
+                return row.kind == SoftJawReliefRow::Kind::Overhang && row.solid &&
+                       std::ranges::find(row.faces, face) != row.faces.end();
+            })) {
+            continue;
+        }
+        SoftJawReliefRow row;
+        row.kind = SoftJawReliefRow::Kind::Overhang;
+        row.faces = {face};
+        row.solid = true;
+        out.push_back(std::move(row));
+    }
+    std::ranges::move(gone, std::back_inserter(out));
     return out;
 }
 

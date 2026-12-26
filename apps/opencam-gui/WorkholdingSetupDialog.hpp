@@ -13,13 +13,18 @@
 #include "WorkholdingLibrary.hpp"
 
 #include <ocam/document/Document.hpp>
+#include <ocam/document/SoftJaws.hpp>
+#include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Units.hpp>
 
 #include <QDialog>
+#include <QPointer>
 #include <QStringList>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class QCheckBox;
@@ -27,6 +32,7 @@ class QFormLayout;
 class QGroupBox;
 class QLabel;
 class QPushButton;
+class QThread;
 class QTreeWidget;
 class QVBoxLayout;
 
@@ -46,6 +52,7 @@ class WorkholdingSetupDialog : public QDialog {
 public:
     WorkholdingSetupDialog(const document::Document& doc, const Uuid& setupId, LengthUnit unit,
                            QWidget* parent = nullptr);
+    ~WorkholdingSetupDialog() override;
 
     /// The document as set up here (a snapshot of the one it was opened on).
     const document::Document& edited() const noexcept { return doc_; }
@@ -100,6 +107,23 @@ private:
     void pickStops(bool on);
     void stopClicked();
     void generateSoftJaws();
+    /// The reliefs in the soft jaws (#578), a row each, and the selected one's fields under them.
+    /// They are found on a worker; until then the list has the ones before.
+    void addReliefs(QFormLayout* form);
+    void findReliefs();
+    void stopFindingReliefs();
+    void reliefsFound(std::vector<document::SoftJawReliefRow> rows);
+    /// Fills the list and the fields; waits for the mouse button and an open list to let go.
+    void showReliefs();
+    void fillReliefFields();
+    void selectRelief(std::optional<std::size_t> row, bool scroll);
+    /// A click on a spot of the part selects its row.
+    void reliefClicked();
+    void lightSpots();
+    /// Gives the corner of `row` this size and wall, in the snapshot and in the list.
+    void setRelief(const document::SoftJawReliefRow& row, double size, int into);
+    void removeRelief(const document::SoftJawReliefRow& row);
+    void keepSolid(const document::SoftJawReliefRow& row, bool on);
     /// Whether the jaw is to stay solid behind the part's overhang at this stop; asks.
     bool keepSolidAt(int face);
     /// Changes the soft jaws' bore. The project file needs its depth and clamping diameter (and a
@@ -131,6 +155,16 @@ private:
     bool fitted_ = false;
     bool pickingStops_ = false;
     std::optional<int> refusedStop_; ///< The face the last refusal was about, until stops change.
+    std::vector<document::SoftJawReliefRow> reliefRows_;
+    /// Found, but not on the list yet.
+    std::optional<std::vector<document::SoftJawReliefRow>> reliefsNext_;
+    std::optional<document::SoftJawReliefRow> relief_; ///< The selected row.
+    /// What reliefRows_ are, or are being, found for.
+    std::optional<std::pair<document::Setup, document::WorkholdingTemplate>> reliefsFor_;
+    std::vector<std::pair<QThread*, std::shared_ptr<CancelToken>>> reliefWork_; ///< Last: current.
+    bool reliefsWait_ = false; ///< For the window to be free.
+    QPointer<QTreeWidget> reliefs_;
+    QPointer<QFormLayout> reliefFields_;
     std::optional<document::SoftBore> softDraft_;
     std::optional<document::Document> softJawsFrom_;
 

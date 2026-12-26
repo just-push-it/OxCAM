@@ -79,6 +79,7 @@
 #include <QTableWidget>
 #include <QTextBrowser>
 #include <QTextCursor>
+#include <QThread>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -1440,6 +1441,39 @@ OcctView& WorkholdingSetupDialogProbe::preview() {
 
 std::optional<int> WorkholdingSetupDialogProbe::refusedStop() const {
     return d_.refusedStop_;
+}
+
+const std::vector<document::SoftJawReliefRow>& WorkholdingSetupDialogProbe::reliefs() const {
+    for (int k = 0; k < 6000 && !d_.reliefWork_.empty(); ++k) {
+        QThread::msleep(10);
+        QApplication::processEvents();
+    }
+    return d_.reliefRows_;
+}
+
+std::vector<document::SoftJawReliefRow>
+WorkholdingSetupDialogProbe::reliefsAfterEdit(const std::vector<document::SoftJawReliefRow>& rows,
+                                              const std::function<void()>& edit) {
+    const auto mouse = [&](QEvent::Type type, Qt::MouseButtons down) {
+        const QPointF at(1, 1);
+        QMouseEvent event(type, at, d_.mapToGlobal(at), Qt::LeftButton, down, Qt::NoModifier);
+        QApplication::sendEvent(&d_, &event);
+    };
+    mouse(QEvent::MouseButtonPress, Qt::LeftButton);
+    d_.reliefsFound(rows);
+    edit();
+    mouse(QEvent::MouseButtonRelease, Qt::NoButton);
+    d_.showReliefs();
+    return d_.reliefRows_;
+}
+
+bool WorkholdingSetupDialogProbe::removeRelief(int row) {
+    auto* remove =
+        qobject_cast<QToolButton*>(d_.reliefs_->itemWidget(d_.reliefs_->topLevelItem(row), 3));
+    if (remove) {
+        remove->click();
+    }
+    return remove != nullptr;
 }
 
 QImage WorkholdingSetupDialogProbe::snapshot() {
