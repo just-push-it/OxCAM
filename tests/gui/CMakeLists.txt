@@ -49,6 +49,8 @@ ocam_add_executable(oxcam-gui-test
         LibraryHolderCheck.hpp
         OrbitCheck.cpp
         OrbitCheck.hpp
+        ViewResizeCheck.cpp
+        ViewResizeCheck.hpp
         PickExitCheck.cpp
         PickExitCheck.hpp
         PickWaitsCheck.cpp
@@ -783,6 +785,13 @@ add_test(NAME gui.orbit
             --orbit-test --screenshot-window ${PROJECT_BINARY_DIR}/orbit.png)
 set_tests_properties(gui.orbit PROPERTIES LABELS gui TIMEOUT 600
     PASS_REGULAR_EXPRESSION "orbit test: all ok")
+# The window resized while the view turns: the 3D view is not left stretched (#584).
+add_test(NAME gui.view_resize
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-view_resize
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam
+            --view-resize-test)
+set_tests_properties(gui.view_resize PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "view resize test: all ok")
 # A wrapped pocket into the chuck on the 4th axis (DL-0106): generated with its places on the
 # chuck kept, shown as an error with links, and a link shows the simulation there.
 add_test(NAME gui.fixture_hits
@@ -1845,3 +1854,11 @@ if(MSVC)
 endif()
 add_test(NAME update.verification COMMAND test_update)
 set_tests_properties(update.verification PROPERTIES LABELS "gui-build" TIMEOUT 120)
+
+# The user folder's first copy on Windows (UserFilesTest.cpp); no window.
+add_executable(test_user_files UserFilesTest.cpp)
+target_link_libraries(test_user_files PRIVATE oxcam_gui_lib Catch2::Catch2WithMain)
+ocam_add_memory_cap(test_user_files ${OCAM_TEST_MEMORY_CAP_GB})
+ocam_set_warnings(test_user_files)
+add_test(NAME gui.user_files COMMAND test_user_files)
+set_tests_properties(gui.user_files PROPERTIES LABELS "gui-build" TIMEOUT 120)

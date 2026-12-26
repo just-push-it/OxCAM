@@ -129,6 +129,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   publisher. The ZIP stays available
 - **Every release has a `SHA256SUMS` file** (#384) with the hash of each download, to check a file
   against
+- **On Windows your settings and libraries are now in `C:\Users\<your name>\OxCAM`** (#588), where you
+  can find and back them up. The first start copies them from the registry and `%APPDATA%\OxCAM`. The
+  old ones stay as they are, and an older OxCAM keeps using them. If you had a folder called
+  `OxCAM` there already, OxCAM leaves it alone and uses `C:\Users\<your name>\OxCAM files\OxCAM`
 
 ### Simulation
 
@@ -155,6 +159,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### 3D view
 
+- **Fixed: the 3D view could stay stretched after a resize** (#584). Maximizing or resizing the window
+  while the view was turning to a standard view left the part squashed or widened until the next resize.
+  The view is also drawn once more just after a resize, in case Windows kept showing the old picture
 - **An eye on each model in the project tree hides it in the 3D view** (#570). Click it again to show
   the model. A hidden model can't be picked in the view, so you can reach what is behind it.
   Toolpaths, simulation and collision checks still use it. A model used as the setup's stock stays
