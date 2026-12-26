@@ -3,12 +3,13 @@
 
 #include "MachineLibrary.hpp"
 
+#include "UserFiles.hpp"
+
 #include <ocam/document/MachineImport.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/machine/Model.hpp>
 
 #include <QSettings>
-#include <QStandardPaths>
 #include <algorithm>
 #include <regex>
 
@@ -18,8 +19,7 @@ std::filesystem::path MachineLibrary::folder() {
     const QSettings settings;
     QString dir = settings.value(QStringLiteral("machineLibraryFolder")).toString();
     if (dir.isEmpty()) {
-        dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-              QStringLiteral("/machines");
+        dir = userDataFolder() + QStringLiteral("/machines");
     }
     std::filesystem::path path(dir.toStdU16String());
     std::error_code ec;

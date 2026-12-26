@@ -1854,3 +1854,11 @@ if(MSVC)
 endif()
 add_test(NAME update.verification COMMAND test_update)
 set_tests_properties(update.verification PROPERTIES LABELS "gui-build" TIMEOUT 120)
+
+# The user folder's first copy on Windows (UserFilesTest.cpp); no window.
+add_executable(test_user_files UserFilesTest.cpp)
+target_link_libraries(test_user_files PRIVATE oxcam_gui_lib Catch2::Catch2WithMain)
+ocam_add_memory_cap(test_user_files ${OCAM_TEST_MEMORY_CAP_GB})
+ocam_set_warnings(test_user_files)
+add_test(NAME gui.user_files COMMAND test_user_files)
+set_tests_properties(gui.user_files PROPERTIES LABELS "gui-build" TIMEOUT 120)

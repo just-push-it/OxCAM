@@ -307,8 +307,8 @@ when the post takes any (per type from step 6), and the multi-axis mode.
   as `Project::machines` holds custom machines, so the project opens and posts the same
   anywhere. Choosing a library post or a post file copies it in (a copy with the same id is
   replaced); *Update from library* replaces a copy when the library's file differs.
-- **Library folder.** `posts` in the application data folder (`QStandardPaths::AppDataLocation`:
-  `%APPDATA%\OxCAM\OxCAM\posts` on Windows), or the `postLibraryFolder` setting. Every `.js`
+- **Library folder.** `posts` in OxCAM's data folder (`%USERPROFILE%\OxCAM\posts` on
+  Windows, DL-0147), or the `postLibraryFolder` setting. Every `.js`
   file there that loads is listed; a library post whose id a project copy has is listed once,
   as the project's.
 - **GUI.** The setup page: *Post* (the machine's, the built-in posts, the project's, the

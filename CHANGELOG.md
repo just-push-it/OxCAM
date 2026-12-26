@@ -129,6 +129,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   publisher. The ZIP stays available
 - **Every release has a `SHA256SUMS` file** (#384) with the hash of each download, to check a file
   against
+- **On Windows your settings and libraries are now in `C:\Users\<your name>\OxCAM`** (#588), where you
+  can find and back them up. The first start copies them from the registry and `%APPDATA%\OxCAM`. The
+  old ones stay as they are, and an older OxCAM keeps using them. If you had a folder called
+  `OxCAM` there already, OxCAM leaves it alone and uses `C:\Users\<your name>\OxCAM files\OxCAM`
 
 ### Simulation
 

@@ -20,18 +20,6 @@ namespace {
 // The organization and application name OpenCAM kept its settings under.
 const QString kOpenCam = QStringLiteral("OpenCAM");
 
-// The data folder (QStandardPaths::AppDataLocation) of the application `name`.
-QString dataFolder(const QString& name) {
-    const QString organization = QCoreApplication::organizationName();
-    const QString application = QCoreApplication::applicationName();
-    QCoreApplication::setOrganizationName(name);
-    QCoreApplication::setApplicationName(name);
-    const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    QCoreApplication::setOrganizationName(organization);
-    QCoreApplication::setApplicationName(application);
-    return folder;
-}
-
 // Copies the files of `from` (and its subfolders) that `to` does not have.
 void copyMissingFiles(const QString& from, const QString& to) {
     QDirIterator it(from, QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
@@ -46,15 +34,31 @@ void copyMissingFiles(const QString& from, const QString& to) {
     }
 }
 
-// A path in folder `from` names the same file in `to`; anything else stays as it is.
 QString repointed(const QString& path, const QString& from, const QString& to) {
     const QString normalized = QDir::fromNativeSeparators(path);
-    const QString prefix = QDir::fromNativeSeparators(from) + QLatin1Char('/');
+    const QString folder = QDir::fromNativeSeparators(from);
+    if (normalized.compare(folder, Qt::CaseInsensitive) == 0) {
+        return QDir::toNativeSeparators(to);
+    }
+    const QString prefix = folder + QLatin1Char('/');
     if (!normalized.startsWith(prefix, Qt::CaseInsensitive)) {
         return path;
     }
     return QDir::toNativeSeparators(QDir::fromNativeSeparators(to) + QLatin1Char('/') +
                                     normalized.mid(prefix.size()));
+}
+
+} // namespace
+
+QString applicationDataFolder(const QString& name) {
+    const QString organization = QCoreApplication::organizationName();
+    const QString application = QCoreApplication::applicationName();
+    QCoreApplication::setOrganizationName(name);
+    QCoreApplication::setApplicationName(name);
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QCoreApplication::setOrganizationName(organization);
+    QCoreApplication::setApplicationName(application);
+    return folder;
 }
 
 QVariant repointed(const QVariant& value, const QString& from, const QString& to) {
@@ -71,8 +75,6 @@ QVariant repointed(const QVariant& value, const QString& from, const QString& to
     return value;
 }
 
-} // namespace
-
 bool importOpenCamSettings(bool copyData) {
     QSettings settings;
     if (!settings.allKeys().isEmpty()) {
@@ -86,7 +88,7 @@ bool importOpenCamSettings(bool copyData) {
     QString oldData;
     QString newData;
     if (copyData) {
-        oldData = dataFolder(kOpenCam);
+        oldData = applicationDataFolder(kOpenCam);
         newData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
         if (oldData.isEmpty() || newData.isEmpty() || oldData == newData ||
             !QFileInfo(oldData).isDir()) {

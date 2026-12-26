@@ -3,6 +3,8 @@
 
 #include "SnippetLibrary.hpp"
 
+#include "UserFiles.hpp"
+
 #include <ocam/document/Snippets.hpp>
 #include <ocam/foundation/Error.hpp>
 
@@ -10,7 +12,6 @@
 
 #include <QDateTime>
 #include <QSettings>
-#include <QStandardPaths>
 #include <utility>
 
 namespace ocam::gui {
@@ -24,8 +25,7 @@ std::pair<std::filesystem::path, bool> libraryFolder(std::vector<std::string>* p
     const QSettings settings;
     QString dir = settings.value(QStringLiteral("snippetLibraryFolder")).toString();
     if (dir.isEmpty()) {
-        dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-              QStringLiteral("/snippets");
+        dir = userDataFolder() + QStringLiteral("/snippets");
     }
     std::filesystem::path path(dir.toStdU16String());
     std::error_code ec;
