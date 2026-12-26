@@ -821,6 +821,11 @@ bool isUpright(const geom3d::Mesh& mesh) {
     return true;
 }
 
+/// The same by the surface: a freeform wall's triangles lean a little.
+bool isUpright(const cad::Model& part, int face, const geom3d::Mesh& mesh) {
+    return isUpright(mesh) || !cad::wallCourse(part, face, Vec3::UnitZ()).empty();
+}
+
 /// The stops below the jaw tops, in the order of SoftJawBlanks::stops. Refuses one that cannot set
 /// the part along the jaws.
 std::vector<StopFace> stopFaces(const Shadow& shadow, const std::vector<int>& stops) {
@@ -882,35 +887,49 @@ struct Corner {
     }
 };
 
-/// The corner at an upright edge of the part, by what its two faces have there. Nullopt when one
-/// wall runs on into the other.
-std::optional<Corner> edgeCorner(int edge, const Vec2& at, const std::vector<int>& faces,
-                                 const std::vector<StopLine>& a, const std::vector<StopLine>& b) {
-    struct Way {
-        Vec2 out = Vec2::Zero();
-        Vec2 along = Vec2::Zero(); ///< From the corner.
-    };
-    const auto way = [&](const std::vector<StopLine>& lines) {
-        Way w;
+/// The corner at an upright edge of the part, by its two faces and what is seen of them from above.
+/// Nullopt when one wall runs on into the other.
+std::optional<Corner> edgeCorner(const cad::Model& part, int edge, const std::vector<int>& faces,
+                                 const std::array<const geom3d::Mesh*, 2>& meshes,
+                                 const std::array<const std::vector<StopLine>*, 2>& lines) {
+    const Vec2 at = cad::subShapeGeometry(part, cad::SubShapeType::Edge, edge).point.head<2>();
+    std::array<Vec2, 2> outs{Vec2::Zero(), Vec2::Zero()};
+    for (std::size_t i = 0; i < 2; ++i) {
         double nearest = 1e-2;
-        for (const StopLine& line : lines) {
+        for (const StopLine& line : *lines[i]) {
             if (const double d = distanceTo({line}, at); d < nearest) {
                 nearest = d;
-                w.out = line.out;
-                w.along = (line.a - at).norm() > (line.b - at).norm() ? Vec2(line.a - line.b)
-                                                                      : Vec2(line.b - line.a);
+                outs[i] = line.out;
             }
         }
-        return w;
-    };
-    const Way one = way(a);
-    const Way other = way(b);
-    if (!(one.out.norm() > 0.5 && other.out.norm() > 0.5 &&
-          one.out.dot(other.out) < std::cos(0.15))) {
+    }
+    if (!(outs[0].norm() > 0.5 && outs[1].norm() > 0.5 && outs[0].dot(outs[1]) < std::cos(0.15))) {
         return std::nullopt;
     }
-    Corner corner{cad::SubShapeType::Edge, edge, at, {}, faces, {one.out, other.out}, false};
-    corner.inside = one.along.normalized().dot(other.out) > 1e-6;
+    Corner corner{cad::SubShapeType::Edge, edge, at, {}, faces, {outs[0], outs[1]}, false};
+    // Which way the one goes from the other. Only by a triangle with a side on this edge: above or
+    // below it the face may go on past.
+    const auto [low, high] =
+        cad::subShapeExtent(part, cad::SubShapeType::Edge, edge, Vec3::UnitZ());
+    for (std::size_t i = 0; i < 2; ++i) {
+        const geom3d::Mesh& mesh = *meshes[i];
+        for (const auto& triangle : mesh.triangles) {
+            std::vector<double> on;
+            Vec2 away = Vec2::Zero();
+            for (const auto v : triangle) {
+                const Vec3& p = mesh.vertices[v];
+                if ((p.head<2>() - at).norm() < 1e-4 && p.z() > low - 1e-4 && p.z() < high + 1e-4) {
+                    on.push_back(p.z());
+                } else {
+                    away = p.head<2>() - at;
+                }
+            }
+            if (on.size() == 2 && std::abs(on[1] - on[0]) > 1e-6 && away.norm() > 1e-6) {
+                corner.inside = away.normalized().dot(outs[1 - i]) > 1e-6;
+                return corner;
+            }
+        }
+    }
     return corner;
 }
 
@@ -922,8 +941,8 @@ public:
         using Kind = cad::SubShapeGeometry::Kind;
         const int faces = cad::subShapeCount(part, T::Face);
         for (int f = 0; f <= faces; ++f) {
-            lines_.push_back(f > 0 && isUpright(shadow.face(f)) ? linesOf(shadow.face(f))
-                                                                : std::vector<StopLine>{});
+            lines_.push_back(f > 0 && isUpright(part, f, shadow.face(f)) ? linesOf(shadow.face(f))
+                                                                         : std::vector<StopLine>{});
         }
         std::map<int, std::vector<int>> beside; // a round's walls
         for (int e = 1; e <= cad::subShapeCount(part, T::Edge); ++e) {
@@ -942,13 +961,14 @@ public:
             beside[walls[0]].push_back(walls[1]);
             beside[walls[1]].push_back(walls[0]);
             if (auto corner =
-                    edgeCorner(e, g.point.head<2>(), walls, lines(walls[0]), lines(walls[1]))) {
+                    edgeCorner(part, e, walls, {&shadow.face(walls[0]), &shadow.face(walls[1])},
+                               {&lines(walls[0]), &lines(walls[1])})) {
                 add(std::move(*corner));
             }
         }
         for (int f = 1; f <= faces; ++f) {
             if (lines(f).empty()) {
-                if (isUpright(shadow.face(f))) {
+                if (isUpright(part, f, shadow.face(f))) {
                     above_.insert({T::Face, f});
                 }
                 continue;
@@ -982,7 +1002,9 @@ public:
         double least = within;
         for (std::size_t i = 0; i < all_.size(); ++i) {
             const bool round = all_[i].type == cad::SubShapeType::Face;
-            if (const double d = all_[i].distance(p) + (round ? kRound : 0.0); d < least) {
+            // One the part goes in at, above or below, is not what the pocket's corner is of.
+            const double after = round ? kRound : all_[i].inside ? 1e-6 : 0.0;
+            if (const double d = all_[i].distance(p) + after; d < least) {
                 least = d;
                 found = i;
             }
@@ -1072,8 +1094,8 @@ public:
 private:
     void add(Corner corner) {
         std::size_t i = 0;
-        while (i < all_.size() &&
-               (all_[i].type != corner.type || (all_[i].at - corner.at).norm() > 1e-3)) {
+        while (i < all_.size() && (all_[i].type != corner.type || all_[i].inside != corner.inside ||
+                                   (all_[i].at - corner.at).norm() > 1e-3)) {
             ++i;
         }
         same_[{corner.type, corner.index}] = i;
@@ -1114,9 +1136,9 @@ struct WallLine {
 
 /// All of an upright face, starting at the end nearest `start`; one that goes all the way round
 /// starts there, counter-clockwise from above.
-WallLine wallLine(int face, const cad::SubShapeGeometry& g, const geom3d::Mesh& mesh,
-                  const Vec2& start) {
+WallLine wallLine(const cad::Model& part, int face, const geom3d::Mesh& mesh, const Vec2& start) {
     using Kind = cad::SubShapeGeometry::Kind;
+    const cad::SubShapeGeometry g = cad::subShapeGeometry(part, cad::SubShapeType::Face, face);
     WallLine out;
     out.face = face;
     if (g.kind == Kind::Plane) {
@@ -1182,6 +1204,44 @@ WallLine wallLine(int face, const cad::SubShapeGeometry& g, const geom3d::Mesh& 
             const double a = from + sweep * i / n;
             const Vec2 d(std::cos(a), std::sin(a));
             out.at.push_back({centre + g.radius * d, outward < 0.0 ? Vec2(-d) : d, 0.0});
+        }
+    } else if (const auto course = cad::wallCourse(part, face, Vec3::UnitZ()); course.size() > 1) {
+        for (const auto& [p, n] : course) {
+            out.at.push_back({p.head<2>(), n.head<2>().normalized(), 0.0});
+        }
+        out.closed = out.at.size() > 3 && (out.at.back().p - out.at.front().p).norm() < 1e-4;
+        if (out.closed) {
+            out.at.pop_back();
+            double area = 0.0;
+            for (std::size_t i = 0; i < out.at.size(); ++i) {
+                const Vec2& a = out.at[i].p;
+                const Vec2& b = out.at[(i + 1) % out.at.size()].p;
+                area += a.x() * b.y() - a.y() * b.x();
+            }
+            if (area < 0.0) {
+                std::ranges::reverse(out.at);
+            }
+            // From the place on it nearest the start.
+            std::size_t after = 0;
+            WallLine::At first = out.at.front();
+            double least = (first.p - start).norm();
+            for (std::size_t i = 0; i < out.at.size(); ++i) {
+                const WallLine::At& a = out.at[i];
+                const WallLine::At& b = out.at[(i + 1) % out.at.size()];
+                const Vec2 e = b.p - a.p;
+                const double t = std::clamp((start - a.p).dot(e) / e.squaredNorm(), 0.0, 1.0);
+                if (const double d = (a.p + t * e - start).norm(); d < least) {
+                    least = d;
+                    after = i;
+                    first = {a.p + t * e, ((1.0 - t) * a.out + t * b.out).normalized(), 0.0};
+                }
+            }
+            std::rotate(out.at.begin(), out.at.begin() + static_cast<std::ptrdiff_t>(after) + 1,
+                        out.at.end());
+            std::erase_if(out.at,
+                          [&](const WallLine::At& o) { return (o.p - first.p).norm() < 1e-6; });
+            out.at.insert(out.at.begin(), first);
+            out.at.push_back(first);
         }
     } else {
         // Its points one after another, on from either end to the one nearest.
@@ -1756,19 +1816,19 @@ Regions pointCut(const Regions& pocket, const SoftJawCut& jaw, const Corner& cor
     const double within = 4.0 * jaw.clearance + 0.05;
     std::vector<Vec2> loop;
     std::size_t tip = 0;
-    // On along the loop until this far from its point `i`.
+    // On along the loop until this reach from its point `i`.
     const auto onFrom = [](const std::vector<Vec2>& p, std::size_t i, bool forward,
-                           double far) -> std::optional<Vec2> {
+                           double reach) -> std::optional<Vec2> {
         const std::size_t n = p.size();
         Vec2 last = p[i];
         for (std::size_t k = 1; k < n; ++k) {
             const Vec2& next = p[(forward ? i + k : i + n - k) % n];
-            if ((next - p[i]).norm() >= far) {
+            if ((next - p[i]).norm() >= reach) {
                 double low = 0.0;
                 double high = 1.0;
                 for (int b = 0; b < 40; ++b) {
                     const double t = 0.5 * (low + high);
-                    ((last + t * (next - last) - p[i]).norm() < far ? low : high) = t;
+                    ((last + t * (next - last) - p[i]).norm() < reach ? low : high) = t;
                 }
                 return last + high * (next - last);
             }
@@ -1825,13 +1885,20 @@ Regions pointCut(const Regions& pocket, const SoftJawCut& jaw, const Corner& cor
     return out;
 }
 
-/// What a wall relief takes out of the jaw beside `pocket`: its depth square off the wall, from one
-/// place along the part's face to the other, where the jaw has a wall there. Its inside corners
-/// have the radius of the Corner relief's cutter, or the largest that goes in.
-Regions wallCut(const Regions& pocket, const SoftJawCut& jaw, const SoftJawCut::Wall& wall) {
+/// What a wall relief takes out of the jaw where the jaw has one wall.
+struct Strip {
+    Regions area;
+    std::vector<Vec2> floor; ///< Places just short of its depth.
+};
+
+/// The strips of a wall relief beside `pocket`: its depth square off the wall, from one place along
+/// the part's face to the other, sharp.
+std::vector<Strip> wallStrips(const Regions& pocket, const SoftJawCut& jaw,
+                              const SoftJawCut::Wall& wall) {
     constexpr double kBack = 0.05; // from inside the part [mm]
     constexpr double kInto = 0.02; // the pocket [mm]
     constexpr double kStep = 0.25; // [mm]
+    constexpr double kTurn = 0.02; // or this much round [rad]
     const double within = 4.0 * jaw.clearance + 0.05;
     std::vector<std::vector<Vec2>> loops;
     for (const Region& r : pocket) {
@@ -1889,7 +1956,12 @@ Regions wallCut(const Regions& pocket, const SoftJawCut& jaw, const SoftJawCut::
         last.on.p += (way.dot(on) < 0.0 ? -kSame : kSame) * way;
         return last;
     };
-    const int steps = std::clamp(static_cast<int>(std::ceil((to - from) / kStep)), 8, 4000);
+    double turn = 0.0;
+    for (std::size_t i = 1; i < wall.line.at.size(); ++i) {
+        turn += std::acos(std::clamp(wall.line.at[i - 1].out.dot(wall.line.at[i].out), -1.0, 1.0));
+    }
+    const int steps = std::clamp(
+        static_cast<int>(std::ceil(std::max((to - from) / kStep, turn / kTurn))), 8, 4000);
     std::optional<double> before; // the last place without a wall
     double last = from;           // the last one with
     for (int i = 0; i <= steps; ++i) {
@@ -1924,8 +1996,9 @@ Regions wallCut(const Regions& pocket, const SoftJawCut& jaw, const SoftJawCut::
     const auto beyond = [&](const WallLine::At& end) -> std::optional<Beyond> {
         for (std::size_t i = 0; jaw.clearance > 0.0 && i < jaw.corners->size(); ++i) {
             const Corner& c = (*jaw.corners)[i];
+            // By its walls' ways: a face above or below may be the corner's too.
             if (c.type == cad::SubShapeType::Edge && !c.inside && (c.at - end.p).norm() < 1e-2 &&
-                std::ranges::find(c.faces, wall.line.face) != c.faces.end()) {
+                std::max(c.outs[0].dot(end.out), c.outs[1].dot(end.out)) > 0.995) {
                 const double cosine = c.outs[0].dot(c.outs[1]);
                 if (cosine < -0.9) {
                     return std::nullopt; // a knife edge: they meet far off
@@ -1937,7 +2010,7 @@ Regions wallCut(const Regions& pocket, const SoftJawCut& jaw, const SoftJawCut::
         }
         return std::nullopt;
     };
-    Regions out;
+    std::vector<Strip> out;
     for (std::vector<Off>& run : runs) {
         if (std::ranges::none_of(
                 run, [&](const Off& o) { return jaw.side * o.on.p.x() > jaw.gap / 2.0 + 1e-3; })) {
@@ -1953,8 +2026,9 @@ Regions wallCut(const Regions& pocket, const SoftJawCut& jaw, const SoftJawCut::
                 return end;
             }
             end.on = set;
+            // As near as a length is shown.
             const bool isEnd =
-                !wall.line.closed && (atTo ? s >= wall.line.length() - 1e-6 : s <= 1e-6);
+                !wall.line.closed && (atTo ? s >= wall.line.length() - kSame : s <= kSame);
             if (isEnd) {
                 const Vec2 inner = wall.line(atTo ? s - 1e-3 : s + 1e-3).p;
                 const double on = way.dot(set.p - inner) > 0.0 ? 1.0 : -1.0;
@@ -1986,40 +2060,54 @@ Regions wallCut(const Regions& pocket, const SoftJawCut& jaw, const SoftJawCut::
             }
             cut.push_back({std::move(q), {}});
         }
-        cut = geom2d::unite(cut, {}, kClip);
-        if (jaw.relief > 0.0 && !cut.empty()) {
-            const double wide = 2.0 * jaw.relief + 1.0;
-            const geom2d::Aabb2 box = boundsOf(cut);
-            const Vec2 margin(wide, wide);
-            const Regions open = geom2d::intersect(
-                geom2d::unite(pocket, cut, kClip),
-                {{Polyline::rectangle(box.min - margin, box.max + margin), {}}}, kClip);
-            // Where the cutter gets to in it.
-            const auto reached = [&](double r) {
-                return geom2d::intersect(geom2d::offset(geom2d::offset(open, -r, kClip), r, kClip),
-                                         cut, kClip);
-            };
-            const auto goesIn = [&](const Regions& area) {
-                const double deep = wall.depth - std::min(2.0 * kSame, 0.1 * wall.depth);
-                return std::ranges::any_of(run, [&](const Off& o) {
-                    const Vec2 p = o.on.p + (o.off + deep) * o.on.out;
-                    return std::ranges::any_of(area,
-                                               [&](const Region& r) { return r.contains(p); });
-                });
-            };
-            Regions rounded = reached(0.5 * jaw.relief);
-            if (!goesIn(rounded)) {
-                double low = 0.0;
-                double high = 0.5 * jaw.relief;
-                for (int n = 0; n < 16; ++n) {
-                    const double r = 0.5 * (low + high);
-                    (goesIn(reached(r)) ? low : high) = r;
-                }
-                rounded = low > 1e-3 ? reached(low) : cut;
-            }
-            cut = std::move(rounded);
+        const double deep = wall.depth - std::min(2.0 * kSame, 0.1 * wall.depth);
+        Strip strip{geom2d::unite(cut, {}, kClip), {}};
+        for (const Off& o : run) {
+            strip.floor.push_back(o.on.p + (o.off + deep) * o.on.out);
         }
-        std::ranges::move(cut, std::back_inserter(out));
+        out.push_back(std::move(strip));
+    }
+    return out;
+}
+
+/// The strips of the wall reliefs as a cutter for `relief` leaves them, all cut together, their
+/// inside corners round; one too short for it as the largest that goes in does.
+Regions roundedStrips(const Regions& pocket, const std::vector<Strip>& strips, double relief) {
+    Regions all;
+    for (const Strip& strip : strips) {
+        all.insert(all.end(), strip.area.begin(), strip.area.end());
+    }
+    if (!(relief > 0.0) || all.empty()) {
+        return all;
+    }
+    const Regions open = geom2d::unite(pocket, geom2d::unite(all, {}, kClip), kClip);
+    Regions out;
+    for (const Strip& strip : strips) {
+        const Vec2 margin = Vec2::Constant(2.0 * relief + 1.0);
+        const geom2d::Aabb2 box = boundsOf(strip.area);
+        const Regions about = geom2d::intersect(
+            open, {{Polyline::rectangle(box.min - margin, box.max + margin), {}}}, kClip);
+        // Where the cutter gets to in it.
+        const auto reached = [&](double r) {
+            return geom2d::intersect(geom2d::offset(geom2d::offset(about, -r, kClip), r, kClip),
+                                     strip.area, kClip);
+        };
+        const auto goesIn = [&](const Regions& area) {
+            return std::ranges::any_of(strip.floor, [&](const Vec2& p) {
+                return std::ranges::any_of(area, [&](const Region& r) { return r.contains(p); });
+            });
+        };
+        Regions made = reached(0.5 * relief);
+        if (!goesIn(made)) {
+            double low = 0.0;
+            double high = 0.5 * relief;
+            for (int n = 0; n < 16; ++n) {
+                const double r = 0.5 * (low + high);
+                (goesIn(reached(r)) ? low : high) = r;
+            }
+            made = low > 1e-3 ? reached(low) : strip.area;
+        }
+        std::ranges::move(made, std::back_inserter(out));
     }
     return out;
 }
@@ -2131,14 +2219,16 @@ std::vector<Pocket> pocketsOf(const Outlines& part, const SoftJawCut& jaw, const
                 }
                 std::ranges::move(cut, std::back_inserter(added));
             }
+            std::vector<Strip> strips;
             for (const SoftJawCut::Wall& wall : jaw.walls) {
                 cancel.throwIfCancelled();
-                Regions cut = wallCut(whole, jaw, wall);
-                if (placed && !cut.empty()) {
+                std::vector<Strip> of = wallStrips(whole, jaw, wall);
+                if (placed && !of.empty()) {
                     placed->walls.insert(wall.index);
                 }
-                std::ranges::move(cut, std::back_inserter(added));
+                std::ranges::move(of, std::back_inserter(strips));
             }
+            std::ranges::move(roundedStrips(whole, strips, jaw.relief), std::back_inserter(added));
             if (!added.empty()) {
                 made = filled(geom2d::unite(*made, geom2d::unite(added, {}, kClip), kClip));
             }
@@ -2549,9 +2639,7 @@ void setOnPart(SoftJawCut& jaw, std::size_t j, const SoftJawBlanks& in, const ca
             }
             const Vec2 middle =
                 cad::signatureOf(part, cad::SubShapeType::Face, w.face).centroid.head<2>();
-            WallLine line =
-                wallLine(w.face, cad::subShapeGeometry(part, cad::SubShapeType::Face, w.face),
-                         shadow.face(w.face), middle + w.start);
+            WallLine line = wallLine(part, w.face, shadow.face(w.face), middle + w.start);
             const double to = w.to.value_or(line.length());
             jaw.walls.push_back({i, w.depth, w.from, to, std::move(line)});
         }
@@ -2797,7 +2885,7 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
         }
     }
     for (const SoftJawBlanks::Wall& w : in.walls) {
-        if (!isUpright(shadow.face(w.face))) {
+        if (!isUpright(in.part, w.face, shadow.face(w.face))) {
             throw userError(fmt::format("the wall relief at Face {} is not at an upright face of "
                                         "the part",
                                         w.face));
@@ -2836,8 +2924,25 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
             throw userError(noHold);
         }
         const geom2d::Aabb2 widest = boundsOf(pockets.back().area);
-        if (!how[j].flat && (widest.min.y() <= boxes[j].min.y() + 1e-6 ||
-                             widest.max.y() >= boxes[j].max.y() - 1e-6)) {
+        const auto pastEnd = [&](const geom2d::Aabb2& box) {
+            return !how[j].flat && (box.min.y() <= boxes[j].min.y() + 1e-6 ||
+                                    box.max.y() >= boxes[j].max.y() - 1e-6);
+        };
+        if (pastEnd(widest)) {
+            for (std::size_t w = 0; w < how[j].walls.size(); ++w) {
+                SoftJawCut other = how[j];
+                other.walls = {how[j].walls[w]};
+                if (pastEnd(boundsOf(
+                        pocketsOf(outlines, other, in.names[j], unit, cancel).back().area)) &&
+                    !pastEnd(boundsOf(
+                        pocketsOf(outlines, how[j].withoutChanges(), in.names[j], unit, cancel)
+                            .back()
+                            .area))) {
+                    throw userError(
+                        fmt::format("the wall relief at Face {} goes past the end of {}",
+                                    how[j].walls[w].line.face, in.names[j]));
+                }
+            }
             throw userError(fmt::format(
                 "the part reaches past the end of {}: its pocket is {} wide, and the jaw is {}",
                 in.names[j], lengthText(widest.max.y() - widest.min.y(), unit),
@@ -2984,11 +3089,10 @@ SoftJawReliefRow softJawReliefAt(const cad::Model& turned, SoftJawReliefRow::Kin
     row.index = index;
     if (kind == Row::Kind::Wall) {
         const geom3d::Mesh mesh = type == T::Face ? meshOf(index) : geom3d::Mesh{};
-        if (mesh.triangles.empty() || !isUpright(mesh)) {
+        if (mesh.triangles.empty() || !isUpright(part, index, mesh)) {
             throw userError("a wall relief is at an upright face of the part");
         }
-        const WallLine line =
-            wallLine(index, cad::subShapeGeometry(part, type, index), mesh, start.head<2>());
+        const WallLine line = wallLine(part, index, mesh, start.head<2>());
         row.length = line.length();
         const Vec3 middle = cad::signatureOf(turned, type, index).centroid;
         row.start = Vec3(line.at.front().p.x(), line.at.front().p.y(), middle.z());
@@ -3001,9 +3105,11 @@ SoftJawReliefRow softJawReliefAt(const cad::Model& turned, SoftJawReliefRow::Kin
             walls.size() == 2 && walls[0] != walls[1]) {
             const geom3d::Mesh a = meshOf(walls[0]);
             const geom3d::Mesh b = meshOf(walls[1]);
-            if (isUpright(a) && isUpright(b)) {
-                if (const auto corner =
-                        edgeCorner(index, g.point.head<2>(), walls, linesOf(a), linesOf(b))) {
+            if (isUpright(part, walls[0], a) && isUpright(part, walls[1], b)) {
+                const std::vector<StopLine> ofA = linesOf(a);
+                const std::vector<StopLine> ofB = linesOf(b);
+                if (const auto corner = edgeCorner(part, index, walls, {&a, &b}, {&ofA, &ofB})) {
+                    row.at = corner->at;
                     row.faces = walls;
                     row.point = corner->inside;
                     return row;
@@ -3017,6 +3123,7 @@ SoftJawReliefRow softJawReliefAt(const cad::Model& turned, SoftJawReliefRow::Kin
             (mesh.vertices[mesh.triangles[0][0]] - g.point)
                     .head<2>()
                     .dot(mesh.triangleNormal(0).head<2>()) > 0.0) {
+            row.at = g.point.head<2>();
             for (const int e : cad::faceEdges(part, index)) {
                 const auto edge = cad::subShapeGeometry(part, T::Edge, e);
                 if (edge.kind != cad::SubShapeGeometry::Kind::Line) {

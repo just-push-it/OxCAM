@@ -8,6 +8,7 @@
 #include "SoftJawVise.hpp"
 
 #include <ocam/cad/Features.hpp>
+#include <ocam/cad/Model.hpp>
 #include <ocam/cad/Primitives.hpp>
 #include <ocam/cad/Section.hpp>
 #include <ocam/cad/SubShape.hpp>
@@ -813,6 +814,168 @@ TEST_CASE("a relief is added at a corner or a wall of the part", "[document][sof
     CHECK_THROWS(softJawReliefAt(part, Row::Kind::Wall, T::Face, faceOf(part, {0, 0, 1}), {}));
     CHECK_THROWS(softJawReliefAt(part, Row::Kind::Corner, T::Face, side, {}));
     CHECK_THROWS(softJawReliefAt(part, Row::Kind::Wall, T::Edge, 1, {}));
+}
+
+TEST_CASE("a corner is a point of the jaw by its own edge", "[document][softjaws][reliefs]") {
+    const auto isPoint = [](const cad::Model& part, double x, double y) {
+        return softJawReliefAt(part, Row::Kind::Corner, T::Edge, edgeAt(part, x, y), {}).point;
+    };
+    // The walls beside it go on past it, higher up.
+    for (double x = 5; x < 90; x += 5) {
+        CAPTURE(x);
+        SECTION("a rib lower than the wall, " + std::to_string(x)) {
+            cad::Model part = cad::boxSolid({0, 0, -6}, {100, 60, 16});
+            part = cad::subtracted(part, cad::boxSolid({-1, 50, -2}, {102, 11, 13}));
+            part = cad::subtracted(part, cad::boxSolid({-1, 50, -7}, {x + 1, 11, 5}));
+            part = cad::subtracted(part, cad::boxSolid({x + 10, 50, -7}, {100, 11, 5}));
+            CHECK(isPoint(part, x, 50));
+            CHECK(isPoint(part, x + 10, 50));
+            CHECK_FALSE(isPoint(part, x, 60));
+            CHECK_FALSE(isPoint(part, x + 10, 60));
+        }
+        SECTION("an end cut away underneath, " + std::to_string(x)) {
+            const cad::Model whole = cad::boxSolid({0, 0, -6}, {100, 50, 16});
+            const cad::Model left =
+                cad::subtracted(whole, cad::boxSolid({-1, -1, -7}, {x + 1, 52, 5}));
+            const cad::Model right =
+                cad::subtracted(whole, cad::boxSolid({x, -1, -7}, {101, 52, 5}));
+            for (const double y : {0.0, 50.0}) {
+                CHECK_FALSE(isPoint(left, x, y));
+                CHECK_FALSE(isPoint(right, x, y));
+            }
+        }
+    }
+}
+
+TEST_CASE("wall reliefs of freeform, split and grooved walls", "[document][softjaws][reliefs]") {
+    const double clearance = GENERATE(0.0, 0.0254);
+    CAPTURE(clearance);
+    const auto imported = [](const char* file) {
+        return cad::Model::importStep(std::filesystem::path(OCAM_FIXTURE_DIR) / file);
+    };
+    const auto freeform = [](const cad::Model& part) {
+        int face = 0;
+        for (int f = 1; f <= cad::subShapeCount(part, T::Face); ++f) {
+            if (cad::subShapeGeometry(part, T::Face, f).kind !=
+                cad::SubShapeGeometry::Kind::Plane) {
+                face = f;
+            }
+        }
+        return face;
+    };
+    SECTION("out, round the end and back") {
+        const cad::Model part = imported("bent_wall.step");
+        const int face = freeform(part);
+        for (const double y : {-2.0, 2.0}) {
+            const Row row = softJawReliefAt(part, Row::Kind::Wall, T::Face, face, {40, y, 0});
+            CHECK(row.length == Approx(76.0 + 2.0 * 3.14159265358979).margin(0.3));
+            CHECK(row.start.x() == Approx(40.0));
+            CHECK(row.start.y() == Approx(y));
+            CHECK_FALSE(
+                softJawReliefAt(part, Row::Kind::Corner, T::Edge, edgeAt(part, 40, y), {}).point);
+        }
+    }
+    SECTION("all the way round an ellipse") {
+        const cad::Model part = imported("ellipse_wall.step");
+        const int face = freeform(part);
+        // Its length by summing.
+        double length = 0.0;
+        for (int i = 0; i < 100000; ++i) {
+            const double a = (i + 0.5) * 2.0 * 3.14159265358979 / 1e5;
+            length += std::hypot(28 * std::sin(a), 20 * std::cos(a)) * 2.0 * 3.14159265358979 / 1e5;
+        }
+        const Row row = softJawReliefAt(part, Row::Kind::Wall, T::Face, face, {0, 20, 0});
+        CHECK(row.length == Approx(length).epsilon(1e-5));
+        CHECK((row.start.head<2>() - Vec2(0, 20)).norm() < 1e-3);
+        SoftJawBlanks in = between(part);
+        // Counter-clockwise: 5 to 15 mm on from +Y is on the -X side.
+        const Vec2 start = Vec2(0, 20) - cad::signatureOf(part, T::Face, face).centroid.head<2>();
+        in.walls = {{face, 1.0, 5.0, 15.0, start}};
+        const auto some = cut(in, clearance, 0.0);
+        CHECK_FALSE(solidAt(level(some[0]), {-9.9, 19.3}));
+        CHECK(solidAt(level(some[1]), {9.9, 19.3}));
+        in.walls = {{face, 1.0, 0.0, {}, start}};
+        const auto all = cut(in, clearance, 0.0);
+        for (int i = 0; i < 180; ++i) {
+            const double a = i * 3.14159265358979 / 90;
+            const Vec2 n = Vec2(20 * std::cos(a), 28 * std::sin(a)).normalized();
+            const Vec2 on(28 * std::cos(a), 20 * std::sin(a));
+            if (std::abs(on.x()) > 4.0) {
+                CAPTURE(i);
+                const auto jaw = level(all[on.x() < 0.0 ? 0 : 1]);
+                CHECK_FALSE(solidAt(jaw, on + (clearance + 0.98) * n));
+                CHECK(solidAt(jaw, on + (clearance + 1.02) * n));
+            }
+        }
+    }
+    SECTION("a flat wall in two faces is cut as one") {
+        const std::vector<Vec3> outline{
+            {-20, -30, -6}, {20, -30, -6}, {20, 5, -6}, {20, 30, -6}, {-20, 30, -6}};
+        const cad::Model split = cad::prismSolid(outline, {0, 0, 16});
+        std::vector<int> halves;
+        for (int f = 1; f <= cad::subShapeCount(split, T::Face); ++f) {
+            const auto g = cad::subShapeGeometry(split, T::Face, f);
+            if (g.kind == cad::SubShapeGeometry::Kind::Plane && g.direction.x() > 0.9999) {
+                halves.push_back(f);
+            }
+        }
+        REQUIRE(halves.size() == 2);
+        SoftJawBlanks one = between(block());
+        one.walls = {{faceOf(block(), {1, 0, 0}), 1.0, 0.0, {}, Vec2(0, 0)}};
+        SoftJawBlanks two = between(split);
+        for (const int f : halves) {
+            two.walls.push_back({f, 1.0, 0.0, {}, Vec2(0, 0)});
+        }
+        for (const double relief : {0.0, 4.0}) {
+            CAPTURE(relief);
+            CHECK(cut(two, clearance, relief)[1].info().volume ==
+                  Approx(cut(one, clearance, relief)[1].info().volume).margin(0.05));
+        }
+    }
+    SECTION("either face beside a groove, and To typed as it is shown") {
+        const cad::Model ring = cad::subtracted(cad::boxSolid({-21, -31, -4}, {42, 62, 1}),
+                                                cad::boxSolid({-19, -29, -5}, {38, 58, 3}));
+        const cad::Model part = cad::subtracted(block(), ring);
+        std::vector<int> faces;
+        for (int f = 1; f <= cad::subShapeCount(part, T::Face); ++f) {
+            const auto g = cad::subShapeGeometry(part, T::Face, f);
+            if (g.kind == cad::SubShapeGeometry::Kind::Plane && g.direction.x() > 0.9999 &&
+                std::abs(g.point.x() - 20.0) < 1e-6) {
+                faces.push_back(f);
+            }
+        }
+        REQUIRE(faces.size() == 2);
+        std::vector<double> volumes;
+        for (const int f : faces) {
+            for (const std::optional<double> to :
+                 {std::optional<double>(), std::optional(59.99996)}) {
+                SoftJawBlanks in = between(part);
+                in.walls = {{f, 1.0, 0.0, to, Vec2(0, -30)}};
+                volumes.push_back(cut(in, clearance, 0.0)[1].info().volume);
+            }
+        }
+        CHECK(volumes[1] == Approx(volumes[0]).margin(0.01));
+        CHECK(volumes[2] == Approx(volumes[0]).margin(0.01));
+        CHECK(volumes[3] == Approx(volumes[0]).margin(0.01));
+        // Its two edges above each other are one corner.
+        std::vector<Vec2> places;
+        for (int e = 1; e <= cad::subShapeCount(part, T::Edge); ++e) {
+            const auto g = cad::subShapeGeometry(part, T::Edge, e);
+            if (g.kind == cad::SubShapeGeometry::Kind::Line && std::abs(g.direction.z()) > 0.9999 &&
+                (g.point.head<2>() - Vec2(20, 30)).norm() < 1e-6) {
+                places.push_back(softJawReliefAt(part, Row::Kind::Corner, T::Edge, e, {}).at);
+            }
+        }
+        REQUIRE(places.size() == 2);
+        CHECK((places[0] - places[1]).norm() < 1e-9);
+    }
+    SECTION("past the end of the jaw") {
+        SoftJawBlanks in = between(block());
+        in.walls = {{faceOf(in.part, {0, 1, 0}), 25.0, 0.0, {}, Vec2(0, 0)}};
+        CHECK_THROWS_MATCHES(cut(in, clearance, 0.0), Error,
+                             MessageMatches(ContainsSubstring("the wall relief at Face") &&
+                                            ContainsSubstring("goes past the end")));
+    }
 }
 
 TEST_CASE("the reliefs of a setup's soft jaws by commands and in the project",

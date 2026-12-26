@@ -42,9 +42,12 @@
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <DESTEP_Parameters.hxx>
+#include <GeomAPI_Interpolate.hxx>
 #include <GeomAPI_PointsToBSplineSurface.hxx>
+#include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <NCollection_Array2.hxx>
+#include <NCollection_HArray1.hxx>
 #include <Quantity_Color.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
@@ -70,6 +73,7 @@
 #include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Circ.hxx>
+#include <gp_Elips.hxx>
 #include <gp_Trsf.hxx>
 #include <map>
 #include <numbers>
@@ -852,6 +856,41 @@ TopoDS_Shape bumpyCap() {
     return part.Shape();
 }
 
+TopoDS_Shape ellipseWall() {
+    using namespace ellipse_wall;
+    const gp_Elips ellipse(gp_Ax2(gp_Pnt(0, 0, kBottom), gp::DZ()), kLong, kShort);
+    const TopoDS_Wire wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(ellipse).Edge());
+    return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire).Face(), gp_Vec(0, 0, kTop - kBottom))
+        .Shape();
+}
+
+TopoDS_Shape bentWall() {
+    using namespace bent_wall;
+    // Evenly spaced: two straight sides and the round end between them.
+    constexpr int kSide = 20;
+    const occ::handle<NCollection_HArray1<gp_Pnt>> points =
+        new NCollection_HArray1<gp_Pnt>(1, 2 * kSide + 2);
+    for (int i = 0; i < kSide; ++i) {
+        const double x = kFoot - (kFoot - kHalf) * i / (kSide - 1);
+        points->SetValue(i + 1, gp_Pnt(x, -kHalf, kBottom));
+        points->SetValue(2 * kSide + 2 - i, gp_Pnt(x, kHalf, kBottom));
+    }
+    const double tip = kHalf * (1.0 - std::sqrt(0.75));
+    points->SetValue(kSide + 1, gp_Pnt(tip, -0.5 * kHalf, kBottom));
+    points->SetValue(kSide + 2, gp_Pnt(tip, 0.5 * kHalf, kBottom));
+    GeomAPI_Interpolate through(points, false, 1e-7);
+    through.Perform();
+    if (!through.IsDone()) {
+        throw std::runtime_error("no curve through the points");
+    }
+    const occ::handle<Geom_BSplineCurve> curve = through.Curve();
+    const TopoDS_Wire wire = BRepBuilderAPI_MakeWire(
+        BRepBuilderAPI_MakeEdge(curve).Edge(),
+        BRepBuilderAPI_MakeEdge(curve->EndPoint(), curve->StartPoint()).Edge());
+    return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire).Face(), gp_Vec(0, 0, kTop - kBottom))
+        .Shape();
+}
+
 TopoDS_Shape wedgeHole() {
     using namespace wedge_hole;
     BRepBuilderAPI_MakePolygon polygon;
@@ -1162,6 +1201,8 @@ int main(int argc, char** argv) {
         write(wedgeHole(), "wedge_hole.step");
         write(angledPlate(), "angled_plate.step");
         write(bumpyCap(), "bumpy_cap.step");
+        write(ellipseWall(), "ellipse_wall.step");
+        write(bentWall(), "bent_wall.step");
         write(viseJaws(), "vise_jaws.step");
         write(viseBase(), "vise_base.step");
         write(viseFixedJaw(), "vise_fixed_jaw.step");

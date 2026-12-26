@@ -1645,8 +1645,24 @@ void WorkholdingSetupDialog::addedReliefClicked() {
     } catch (const Error&) {
         return; // no corner, or no wall: another click may be on one
     }
-    const auto listed =
-        std::ranges::find_if(reliefRows_, [&](const Row& r) { return sameSpot(r, row); });
+    // The corner's edge on the list may be the one above or below it.
+    const auto isListed = [&](const Row& r) {
+        if (sameSpot(r, row)) {
+            return true;
+        }
+        if (r.missing || r.kind != Row::Kind::Corner || row.kind != r.kind || r.type != row.type ||
+            r.index == 0) {
+            return false;
+        }
+        try {
+            const Row there = document::softJawReliefAt(doc_, s, r.kind, r.type, r.index, at);
+            return there.point == row.point && (there.at - row.at).norm() < 1e-3;
+        } catch (const Error&) {
+            return false;
+        }
+    };
+    const auto listed = std::ranges::find_if(reliefRows_, isListed);
+    row.at = Vec2::Zero();
     if (listed != reliefRows_.end()) {
         addingRelief_.reset();
         selectRelief(static_cast<std::size_t>(listed - reliefRows_.begin()), true);
@@ -1659,6 +1675,8 @@ void WorkholdingSetupDialog::addedReliefClicked() {
             row.size = gone->size;
             row.from = gone->from;
             row.to = gone->to;
+        } else if (row.kind == Row::Kind::Corner && !row.point) {
+            row.size = s.workholding->softJaws->relief; // which it has
         }
         row.changed = true;
         const bool wall = row.kind == Row::Kind::Wall;
@@ -1722,9 +1740,10 @@ bool WorkholdingSetupDialog::setWall(const document::SoftJawReliefRow& row) {
 
 bool WorkholdingSetupDialog::isAdded(const document::SoftJawReliefRow& row) const {
     using Kind = document::SoftJawReliefRow::Kind;
+    const auto& held = setup().workholding;
     return row.kind == Kind::Wall ||
            (row.kind == Kind::Corner && row.changed &&
-            (row.point || !(setup().workholding->softJaws->relief > 0.0)));
+            (row.point || !(held && held->softJaws && held->softJaws->relief > 0.0)));
 }
 
 void WorkholdingSetupDialog::removeRelief(const document::SoftJawReliefRow& row) {

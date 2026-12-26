@@ -398,7 +398,7 @@ spot to select its row. Double-click a row to turn the view to it.
   **✕** removes it.
 
 To add a relief, press **Corner** or **Wall** above the list, then click the upright edge or the face on the part, and
-type the size or the depth. The jaws are hidden until you click. Where the part goes in and the jaw has a
+type the size or the depth. The jaws are hidden until you click. A corner starts at **Corner relief**, a point of the jaw and a wall at 0. Where the part goes in and the jaw has a
 point, a corner relief cuts the point off straight, and **Size** is how far it goes along each wall. **✕**
 removes a corner that you added.
 

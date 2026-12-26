@@ -107,6 +107,8 @@ struct SoftJawReliefRow {
     double size = 0.0;  ///< As in SoftJawsSpec::Relief; a wall's depth [mm].
     int into = 0;       ///< As in SoftJawsSpec::Relief.
     bool point = false; ///< The jaw has a point at this corner, cut off straight.
+    /// softJawReliefAt: where a corner is seen from above, the same for those above each other.
+    Vec2 at = Vec2::Zero();
     /// As in SoftJawsSpec::Wall, `start` in the part's own coordinates; and all of the wall [mm].
     double from = 0.0;
     std::optional<double> to;
