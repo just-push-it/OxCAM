@@ -263,6 +263,10 @@ bool OcctViewProbe::turning() const {
     return !v_.ViewAnimation()->IsStopped();
 }
 
+QTimer& OcctViewProbe::redrawAfterResize() {
+    return v_.redrawAfterResize_;
+}
+
 void OcctViewProbe::setViewCentreAndScale(const Vec3& centre, double scale) {
     v_.ensureViewer();
     v_.view_->Camera()->SetCenter(gp_Pnt(centre.x(), centre.y(), centre.z()));

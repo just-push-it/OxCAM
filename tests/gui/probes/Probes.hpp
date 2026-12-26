@@ -45,6 +45,7 @@ class QMenu;
 class QMessageBox;
 class QPushButton;
 class QTableWidget;
+class QTimer;
 class QToolButton;
 class QTreeWidgetItem;
 class QWidget;
@@ -133,6 +134,8 @@ public:
     /// The camera's aspect (width over height), and whether an animated turn is under way.
     double cameraAspect() const;
     bool turning() const;
+    /// The timer of the one more redraw after a resize (#584).
+    QTimer& redrawAfterResize();
     void setViewCentreAndScale(const Vec3& centre, double scale);
     QString cubeAxes() const;
     /// How the view cube stands in the view frame: its right, back and top as columns.

@@ -13,10 +13,10 @@
 #include <QObject>
 #include <QSize>
 #include <QString>
+#include <QTimer>
 #include <cmath>
 #include <cstdio>
 #include <functional>
-#include <vector>
 
 namespace ocam::gui {
 namespace {
@@ -38,25 +38,17 @@ void waitMs(int ms) {
     waitUntil(ms, [] { return false; });
 }
 
-/// When the view was painted, in ms since its last resize.
-class PaintTimes : public QObject {
+/// Counts the view's paints.
+class PaintCount : public QObject {
 public:
-    explicit PaintTimes(QObject& view) { view.installEventFilter(this); }
+    explicit PaintCount(QObject& view) { view.installEventFilter(this); }
 
-    std::vector<qint64> times;
+    int count = 0;
 
     bool eventFilter(QObject* watched, QEvent* event) override {
-        if (event->type() == QEvent::Resize) {
-            times.clear();
-            sinceResize_.start();
-        } else if (event->type() == QEvent::Paint && sinceResize_.isValid()) {
-            times.push_back(sinceResize_.elapsed());
-        }
+        count += event->type() == QEvent::Paint ? 1 : 0;
         return QObject::eventFilter(watched, event);
     }
-
-private:
-    QElapsedTimer sinceResize_;
 };
 
 } // namespace
@@ -107,17 +99,29 @@ int checkViewResize(MainWindow& window) {
     turnAndResize(V3d_Zpos, narrow, QStringLiteral("narrower during a turn"));
     turnAndResize(V3d_Yneg, wide, QStringLiteral("wider during a turn"));
 
-    // Not turning: painted at the resize, once more a moment later, then left alone.
+    // Not turning: resized three times in a row, the view is redrawn once more after the last (its
+    // own timer says when, so a slow first paint does not pass for it), then left alone.
     waitMs(500);
-    PaintTimes paints(*view);
+    PaintCount paints(*view);
+    int late = 0;
+    int paintsBefore = 0;
+    QObject::connect(&probe.redrawAfterResize(), &QTimer::timeout, &paints, [&] {
+        ++late;
+        paintsBefore = paints.count;
+    });
     window.resize(narrow);
-    const bool late =
-        waitUntil(3000, [&] { return !paints.times.empty() && paints.times.back() >= 140; });
-    expect(late, QStringLiteral("redrawn again a moment after the resize"));
+    window.resize(wide);
+    window.resize(narrow);
+    expect(late == 0 && probe.redrawAfterResize().isActive(),
+           QStringLiteral("a late redraw waits after the resizes"));
+    waitUntil(3000, [&] { return late > 0 && paints.count > paintsBefore; });
+    expect(late > 0 && paints.count > paintsBefore,
+           QStringLiteral("the late redraw paints the view"));
     waitMs(300);
-    const std::size_t painted = paints.times.size();
+    const int painted = paints.count;
     waitMs(700);
-    expect(paints.times.size() == painted, QStringLiteral("then not redrawn any more"));
+    expect(late == 1, QStringLiteral("late redraws after three resizes: %1, wanted 1").arg(late));
+    expect(paints.count == painted, QStringLiteral("then not redrawn any more"));
     window.resize(wide);
     waitMs(300);
 
