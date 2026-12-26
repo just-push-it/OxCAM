@@ -733,6 +733,43 @@ std::vector<Vec2> fromFront(std::vector<Vec2> centre, double front) {
     return out;
 }
 
+/// The part cut `depth` under the profile that `shape` follows on `side`, for a program that is
+/// that profile: inside corners stay sharp, as the nose touches both of their sides. The back end
+/// stays where it is.
+Regions cutUnder(const Regions& part, double depth, const tooling::TurningShape& shape,
+                 TurningSide side) {
+    const geom2d::Aabb2 bounds = boundsOf(part);
+    const double back = bounds.min.x();
+    std::vector<Vec2> points =
+        noseCentrePath(part, 0.0, 0.0, shape.trailingAngle, back, side, shape.leadAngle);
+    std::erase_if(points, [](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
+    // Without the envelope's own tiny steps, whose sides would be offset too.
+    points = simplify2(points, 1e-4);
+    if (points.size() < 2) {
+        return part;
+    }
+    // On behind the back end as it is there, and past the axis: neither is a surface to cut.
+    const double past = 2.0 * depth + 1.0;
+    const bool blind = side == TurningSide::Inside && points.back().y() <= 0.0;
+    if (blind) {
+        points.emplace_back(points.back().x(), -past);
+    }
+    points.emplace_back(back - past, points.back().y());
+    const double other = side == TurningSide::Outside ? -past : bounds.max.y() + past;
+    points.emplace_back(back - past, other);
+    points.emplace_back(points.front().x(), other);
+    geom2d::Polyline outline = geom2d::Polyline::fromPoints(points, true);
+    if (!outline.isCounterClockwise()) {
+        std::reverse(points.begin(), points.end());
+        outline = geom2d::Polyline::fromPoints(points, true);
+    }
+    const geom2d::ClipOptions clip{1e-3, geom2d::JoinStyle::Miter, 10.0};
+    return geom2d::intersect(
+        geom2d::offset({{std::move(outline), {}}}, -depth, clip),
+        {{geom2d::Polyline::rectangle(Vec2(back, 0.0), bounds.max + Vec2::Constant(past)), {}}},
+        clip);
+}
+
 /// `profile` (from the front back) as a control that offsets it by a nose of radius `rn` can follow
 /// it. Where the nose does not fit, in a corner tighter than it or a narrow groove, a round joins
 /// the two stretches it touches there, wide enough for the nose. It never enters the part: a
@@ -1560,8 +1597,12 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
                     fmt::format("the Z range from Z{:.3f} to Z{:.3f} holds none of the part",
                                 g.zSign * rangeFront, g.zSign * (zBack - offset)));
     }
-    std::vector<Vec2> centre = noseCentrePath(g.part, p.stockToLeave, offset, shape.trailingAngle,
-                                              zBack, p.side, shape.leadAngle);
+    // Under the profile the program itself is, which no nose radius makes up for.
+    const bool under = p.inControl && p.stockToLeave < 0.0;
+    const Regions body = under ? cutUnder(g.part, -p.stockToLeave, shape, p.side) : g.part;
+    const double leave = under ? 0.0 : p.stockToLeave;
+    std::vector<Vec2> centre =
+        noseCentrePath(body, leave, offset, shape.trailingAngle, zBack, p.side, shape.leadAngle);
     // Inside: only where there is a bore to run in.
     std::erase_if(centre, [&](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
     // A Z back is the user's: the pass runs to it whatever stock is there. The full part stops
@@ -1579,9 +1620,8 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         // Past the end too, for a corner the pass ends in.
         const double larger = 1.05 * rn;
         const auto pathOf = [&](double radius) {
-            std::vector<Vec2> path =
-                noseCentrePath(g.part, p.stockToLeave, radius, shape.trailingAngle,
-                               zBack - 4.0 * larger, p.side, shape.leadAngle);
+            std::vector<Vec2> path = noseCentrePath(body, leave, radius, shape.trailingAngle,
+                                                    zBack - 4.0 * larger, p.side, shape.leadAngle);
             std::erase_if(path,
                           [](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
             return path;
@@ -1615,8 +1655,8 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     if (p.inControl && fromHere) {
         // The nose starts a nose radius in front of the range, as in the computer, clear of a
         // shoulder close to it (DL-0051). The rapids stay as they are without that.
-        std::vector<Vec2> nose = noseCentrePath(g.part, p.stockToLeave, rn, shape.trailingAngle,
-                                                zBack + rn, p.side, shape.leadAngle);
+        std::vector<Vec2> nose = noseCentrePath(body, leave, rn, shape.trailingAngle, zBack + rn,
+                                                p.side, shape.leadAngle);
         std::erase_if(nose, [&](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
         // A shoulder at the front is in front of it, its rounding aside.
         nose = fromFront(std::move(nose), rangeFront + rn + 1e-4);

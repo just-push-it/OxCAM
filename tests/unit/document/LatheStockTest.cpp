@@ -705,6 +705,8 @@ PostedNose checkSimulatedAsPosted(const Document& doc, const std::string& posted
     if (startsAt) {
         CHECK(byControl.moves.back().end.z() == Approx(nose.from.x()).margin(1e-3));
         CHECK(byControl.moves.back().end.x() == Approx(nose.from.y()).margin(1e-3));
+    } else {
+        go(nose.from, toolpath::MoveKind::Rapid); // the program's own, in front of the part
     }
     for (const Vec2& c : nose.centre) {
         go(c - tip, toolpath::MoveKind::Linear);
@@ -726,7 +728,8 @@ PostedNose checkSimulatedAsPosted(const Document& doc, const std::string& posted
     }
     sim::simulateTurning(expected, op.insert, byControl, 0, std::numeric_limits<std::size_t>::max(),
                          &cancel);
-    CHECK(op.latheAfter->volume() == Approx(expected.volume()).epsilon(startsAt ? 1e-4 : 2e-4));
+    // Where the nose does not fit, the simulation has the path in the computer (DL-0051).
+    CHECK(op.latheAfter->volume() == Approx(expected.volume()).epsilon(startsAt ? 1e-4 : 3e-4));
     if (after) {
         *after = op.latheAfter->profile();
     }
@@ -1136,6 +1139,8 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
     };
     const bool inside = GENERATE(false, true);
     const bool away = GENERATE(false, true);
+    const double leave = GENERATE(0.0, -0.3);
+    const double next = 13.4 - 2.0 * leave; // the ridge to the second groove, there still
     const auto [what, shape, insert, fits, blocks] = GENERATE_REF(values<Case>({
         {"a square shoulder", {{0, 0}, {15, 0}, {15, 3}, {30, 3}}, "C", true},
         {"a shoulder just over the nose", {{0, 0}, {15, 0}, {15, 0.82}, {30, 0.82}}, "C", true},
@@ -1155,31 +1160,49 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
           {12, -2},
           {13, -2},
           {13, 0},
-          {13.4, 0},
-          {13.4, -2},
-          {14.4, -2},
-          {14.4, 0},
+          {next, 0},
+          {next, -2},
+          {next + 1, -2},
+          {next + 1, 0},
           {30, 0}},
          "V"},
         {"a jog of 2 um in a wall", {{0, 0}, {15, 0}, {15, 2}, {15.002, 2}, {15.002, 4}, {30, 4}}},
         {"a small step up", {{0, 0}, {15, 0}, {15, 0.2}, {30, 0.2}}},
     }));
-    INFO(what << (inside ? ", in a bore" : "") << (away ? ", away" : ""));
-    Points surface; // (Z, radius), from the front back
-    for (const Vec2& q : shape) {
-        surface.emplace_back(away ? q.x() - 30.0 : -q.x(), 15.0 + (inside ? -q.y() : q.y()));
+    INFO(what << (inside ? ", in a bore" : "") << (away ? ", away" : "") << ", leave " << leave);
+    const auto placed = [&](const Points& points) { // (Z, radius), from the front back
+        Points out;
+        for (const Vec2& q : points) {
+            out.emplace_back(away ? q.x() - 30.0 : -q.x(), 15.0 + (inside ? -q.y() : q.y()));
+        }
+        if (away) {
+            std::reverse(out.begin(), out.end());
+        }
+        return out;
+    };
+    const Points partSurface = placed(shape);
+    // What the pass is to cut: that surface, or so much under it from its own front face on.
+    Points asked = shape;
+    for (std::size_t n = 0; n < shape.size(); ++n) {
+        const Vec2 in = n > 0 ? Vec2((shape[n] - shape[n - 1]).normalized()) : Vec2(1.0, 0.0);
+        const Vec2 on =
+            n + 1 < shape.size() ? Vec2((shape[n + 1] - shape[n]).normalized()) : Vec2(1.0, 0.0);
+        const Vec2 square = Vec2(in.y() + on.y(), -in.x() - on.x()).normalized();
+        asked[n] -= leave / square.dot(Vec2(in.y(), -in.x())) * square;
     }
-    if (away) {
-        std::reverse(surface.begin(), surface.end());
-    }
+    asked.front().x() -= leave;
+    const Points surface = placed(asked);
     const auto solid = [&](double under) {
-        Points outline = surface;
+        Points outline = partSurface;
         const double other = inside ? 25.0 : 0.0;
         for (Vec2& q : outline) {
             q.y() += inside ? under : -under;
         }
-        outline.insert(outline.begin(), Vec2(surface.front().x(), other));
-        outline.emplace_back(surface.back().x(), other);
+        if (under > 0.0) { // the face the pass starts at is cut back already
+            (away ? outline.back() : outline.front()).x() += away ? -leave : leave;
+        }
+        outline.insert(outline.begin(), Vec2(outline.front().x(), other));
+        outline.emplace_back(outline.back().x(), other);
         return cad::revolvedAboutZ(outline);
     };
     Document doc;
@@ -1205,7 +1228,9 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
         o.type = "turn_finish";
         o.toolId = turn.id;
         o.presetId = turn.presets.front().id;
-        o.parameters = Json{{"compensation", "control"}, {"side", inside ? "inside" : "outside"}};
+        o.parameters = Json{{"compensation", "control"},
+                            {"side", inside ? "inside" : "outside"},
+                            {"stock_to_leave", leave}};
         if (away) {
             o.parameters["direction"] = "away_from_chuck";
         }
