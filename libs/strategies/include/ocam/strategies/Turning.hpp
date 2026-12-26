@@ -34,6 +34,13 @@ struct TurnGeometry {
     bool startsFromLeft = false; ///< `stock` is what the earlier operations left.
 };
 
+/// Thrown where stock is left in front of the Z a turning pass starts from, in the tool's way.
+class StockInFront : public Error {
+public:
+    explicit StockInFront(const std::string& message)
+        : Error(ErrorCode::InvalidArgument, message) {}
+};
+
 /// What a turning height is measured from (DL-0133).
 enum class TurnFrom { Stock, Part, Remaining, Value };
 

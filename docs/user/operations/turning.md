@@ -222,7 +222,10 @@ One pass along the profile, from the front back, outside or in a bore.
 
 With **In control (G41/G42)**, the control needs the tool's nose radius and tip orientation on its
 offset page, and the tool's **Orientation** in OxCAM must be the one the cut needs: generation
-refuses otherwise and says which.
+refuses otherwise and says which. With **Z front** set, the pass starts one nose radius in front of it
+(away from the chuck, one nose radius behind **Z back**), so the nose clears a shoulder there. With
+**Past back end** under the nose radius, the nose leaves a ramp at the part's back end, which the
+simulation shows.
 
 Over the whole profile the pass stops where the stock it starts from ends, such as at a hole drilled
 before it. With **Z back** set it runs to there.
