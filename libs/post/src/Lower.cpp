@@ -615,7 +615,8 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
             // A feed move to `target` with this move's feed (also the lines an arc becomes):
             // cutter compensation starts on the first one that moves in XY. On a mill that is after
             // a vertical lead-in arc, and it goes off along the lead-out line (DL-0142); a lathe's
-            // leads move in X and Z, and keep it until the rapid.
+            // leads move in X and Z, and keep it until the rapid, unless the nose does not fit in
+            // front of the lead-out (DL-0051).
             auto linear = [&](const Vec3& target, bool rotary) {
                 const bool movesXY = (target.head<2>() - pos.head<2>()).norm() > 1e-9;
                 const bool mills = !path.isTurning();
@@ -627,8 +628,10 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
                     on.tool = path.toolNumber;
                     program.instrs.push_back(on);
                     compActive = true;
-                } else if (compActive && mills && m.kind == MoveKind::Linear && !m.ofArc &&
-                           toolpath::compensationEnds(pos, target, m.feedClass)) {
+                } else if (compActive && m.kind == MoveKind::Linear &&
+                           (m.endsCompensation ||
+                            (mills && !m.ofArc &&
+                             toolpath::compensationEnds(pos, target, m.feedClass)))) {
                     program.instrs.push_back(instr(NcOp::CompensationOff));
                     compActive = false;
                 }
