@@ -34,7 +34,8 @@ in nothing, and updating meant unpacking another folder by hand. OxCAM needs an 
 
 ## Choice: Inno Setup
 
-**MSIX** is out for now. It can't be installed unsigned, so it would hold the installer back until
+**MSIX** is out for this download (the Microsoft Store has a package of its own,
+[DL-0148](0148-microsoft-store-package.md)). It can't be installed unsigned, so it would hold the installer back until
 the signing accounts exist. Its identity includes the publisher's name, which hasn't been decided
 and may change. And its private copy of `%APPDATA%` works against "the uninstaller leaves your
 libraries alone".

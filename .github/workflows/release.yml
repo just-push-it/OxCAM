@@ -226,6 +226,45 @@ jobs:
           path: ${{ runner.temp }}/*.log
           if-no-files-found: ignore
 
+  # The Microsoft Store's package, of the files in the Windows archive. Microsoft signs it once a
+  # person has submitted it; unsigned it can't be installed, so it is no part of the release.
+  store-package:
+    name: Microsoft Store package
+    needs: package
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: msvc-release
+          path: dist
+
+      - name: Build
+        id: build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive (Get-Item 'dist/OxCAM-*.zip') files
+          $stage = Get-Item 'files/OxCAM-*'
+          $version = $stage.Name -replace '^OxCAM-(.*)-Windows-.*$', '$1'
+          .github/scripts/build-windows-store-package.ps1 -Stage $stage -Version $version `
+            -Output "store/Store-$($stage.Name).msix"
+          "stage=$stage", "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Install, upgrade and uninstall
+        shell: pwsh
+        run: |
+          .github/scripts/test-windows-store-package.ps1 -Stage '${{ steps.build.outputs.stage }}' `
+            -Package (Get-Item store/*.msix).FullName -Installer (Get-Item dist/OxCAM-*-setup.exe).FullName `
+            -Version '${{ steps.build.outputs.version }}' -Project tests/perf/projects/block_2d.ocam
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: store-package
+          path: store/*.msix
+          if-no-files-found: error
+
   # The hash of every file of the release, published with it.
   checksums:
     name: checksums
@@ -234,6 +273,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with:
+          pattern: "*-release"
           path: dist
           merge-multiple: true
 
@@ -270,6 +310,7 @@ jobs:
 
       - uses: actions/download-artifact@v7
         with:
+          pattern: "{*-release,checksums}"
           path: dist
           merge-multiple: true
 

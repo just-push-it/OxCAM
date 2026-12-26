@@ -200,6 +200,8 @@ QWidget* PreferencesDialog::buildGeneral() {
                             "says when it is newer than this one. Nothing about you or your "
                             "projects is sent. Help > Check for Updates asks at any time."));
     form->addRow(QString(), updates_);
+    // The Store updates its own copy: nothing to check.
+    form->setRowVisible(updates_, UpdateCheck::storePage().isEmpty());
     agents_ = new QCheckBox(tr("Let AI agents connect to this window"));
     agents_->setObjectName(QStringLiteral("preferencesAgents"));
     agents_->setChecked(AgentLink::allowedInSettings());

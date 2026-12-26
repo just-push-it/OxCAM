@@ -3,6 +3,8 @@
 
 #include "UpdateCheck.hpp"
 
+#include "UpdateSystem.hpp"
+
 #include <ocam/foundation/Release.hpp>
 #include <ocam/foundation/Version.hpp>
 
@@ -42,6 +44,9 @@ void UpdateCheck::setEnabledAtStartup(bool on) {
 }
 
 std::optional<UpdateCheck::Release> UpdateCheck::knownNewer() {
+    if (!storePage().isEmpty()) {
+        return std::nullopt;
+    }
     const QSettings settings;
     const QString version = settings.value(kVersionKey).toString();
     if (!isNewerRelease(version.toStdString(), kVersionString)) {
@@ -50,12 +55,21 @@ std::optional<UpdateCheck::Release> UpdateCheck::knownNewer() {
     return Release{version, settings.value(kUrlKey).toString()};
 }
 
+QString& UpdateCheck::storePageOfThisCopy() {
+    static QString page = gui::storePage();
+    return page;
+}
+
+QString UpdateCheck::storePage() {
+    return storePageOfThisCopy();
+}
+
 QString UpdateCheck::releasesPage() {
     return QStringLiteral("https://github.com/just-push-it/OxCAM/releases");
 }
 
 void UpdateCheck::checkIfDue() {
-    if (!enabledAtStartup()) {
+    if (!enabledAtStartup() || !storePage().isEmpty()) {
         return;
     }
     const QDateTime last = QSettings().value(kLastCheckKey).toDateTime();

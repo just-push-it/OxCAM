@@ -308,6 +308,19 @@ private:
     MainWindow& w_;
 };
 
+/// Makes this process look like the Microsoft Store's copy, while it lives.
+class UpdateCheckProbe {
+public:
+    explicit UpdateCheckProbe(const QString& storePage)
+        : before_(std::exchange(UpdateCheck::storePageOfThisCopy(), storePage)) {}
+    ~UpdateCheckProbe() { UpdateCheck::storePageOfThisCopy() = before_; }
+    UpdateCheckProbe(const UpdateCheckProbe&) = delete;
+    UpdateCheckProbe& operator=(const UpdateCheckProbe&) = delete;
+
+private:
+    QString before_;
+};
+
 /// The sketch mode, driven in sketch coordinates as the canvas passes the mouse on.
 class SketchEditorProbe {
 public:

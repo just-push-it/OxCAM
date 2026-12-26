@@ -9,6 +9,8 @@
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
+// After qt_windows.h:
+#include <appmodel.h>
 #include <sddl.h>
 #include <shellapi.h>
 #include <softpub.h>
@@ -223,6 +225,16 @@ UpdateSystem updateSystem() {
         QCoreApplication::exit(0);
     };
     return system;
+}
+
+QString storePage() {
+#ifdef Q_OS_WIN
+    UINT32 size = 0;
+    if (GetCurrentPackageFamilyName(&size, nullptr) != APPMODEL_ERROR_NO_PACKAGE) {
+        return QStringLiteral("ms-windows-store://pdp/?ProductId=9P9F45VCHVS7");
+    }
+#endif
+    return {};
 }
 
 void announceToInstaller() {
