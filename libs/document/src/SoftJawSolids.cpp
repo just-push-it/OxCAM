@@ -1174,8 +1174,8 @@ std::optional<Regions> intoOneWall(const Regions& pocket, const Vec2& tip, doubl
     geom2d::ClosestPoint c;
     c.distance = kMeet;
     for (const Region& region : loops) {
-        if (const auto near = geom2d::closestPoint(region.outer, tip); near.distance < c.distance) {
-            c = near;
+        if (const auto at = geom2d::closestPoint(region.outer, tip); at.distance < c.distance) {
+            c = at;
             loop = &region.outer;
         }
     }

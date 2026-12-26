@@ -372,7 +372,7 @@ int checkReliefs(MainWindow& window, const Uuid& setupId, int wall,
     const auto solid = [&] {
         return dialog->findChild<QCheckBox*>(QStringLiteral("setupSoftJawReliefSolid"));
     };
-    const auto near = [](double a, double b) {
+    const auto isNear = [](double a, double b) {
         return std::abs(a - b) < 1e-6;
     };
     const std::vector<Row> found = rows();
@@ -400,16 +400,16 @@ int checkReliefs(MainWindow& window, const Uuid& setupId, int wall,
     view.selectShapes({{part, T::Edge, found[corner].index}});
     emit view.selectionChanged({});
     settle();
-    check(list()->topLevelItem(corner)->isSelected() && size() && near(size()->mm(), 3.0) &&
+    check(list()->topLevelItem(corner)->isSelected() && size() && isNear(size()->mm(), 3.0) &&
               into() && into()->count() == 3 && into()->currentIndex() == 0 && !solid(),
           "a click on the corner selects its row: Size and Into");
     save("relief_corner.png", *dialog);
     size()->setValue(size()->value() * 2.0);
     settle();
-    check(soft().reliefs.size() == 1 && near(soft().reliefs[0].size, 6.0) &&
-              soft().reliefs[0].index == found[corner].index && size() && near(size()->mm(), 6.0),
+    check(soft().reliefs.size() == 1 && isNear(soft().reliefs[0].size, 6.0) &&
+              soft().reliefs[0].index == found[corner].index && size() && isNear(size()->mm(), 6.0),
           "its own size");
-    check(near(rows()[corner].size, 6.0) && list()->topLevelItem(corner)->isSelected(),
+    check(isNear(rows()[corner].size, 6.0) && list()->topLevelItem(corner)->isSelected(),
           "found again: the row is still selected");
     into()->setCurrentIndex(1);
     settle();
@@ -426,8 +426,8 @@ int checkReliefs(MainWindow& window, const Uuid& setupId, int wall,
     (void)rows();
     check(WorkholdingSetupDialogProbe(*dialog).removeRelief(corner), "a corner has an x");
     settle();
-    check(near(soft().reliefs[0].size, 0.0) && rows().size() == found.size() &&
-              near(rows()[corner].size, 0.0) &&
+    check(isNear(soft().reliefs[0].size, 0.0) && rows().size() == found.size() &&
+              isNear(rows()[corner].size, 0.0) &&
               !WorkholdingSetupDialogProbe(*dialog).removeRelief(corner),
           "removed: it stays in the list at 0");
     list()->setCurrentItem(list()->topLevelItem(overhang));
