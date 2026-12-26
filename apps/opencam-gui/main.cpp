@@ -18,6 +18,22 @@
 #include <QTimer>
 #include <string>
 #include <vector>
+#if defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
+#endif
+
+namespace {
+
+/// Shows the start hub, unless the system started OxCAM to open a file.
+void showStartHub(ocam::gui::MainWindow& window) {
+    QTimer::singleShot(0, &window, [&window] {
+        if (!window.askedToOpenFile()) {
+            window.showStartHub();
+        }
+    });
+}
+
+} // namespace
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
@@ -46,11 +62,18 @@ int main(int argc, char** argv) {
     if (!files.isEmpty()) {
         window.openFile(files.front());
     } else if (ocam::gui::StartHub::showAtStartup()) {
-        QTimer::singleShot(0, &window, [&window] {
-            if (!window.askedToOpenFile()) {
-                window.showStartHub();
-            }
-        });
+#if defined(__APPLE__)
+        // macOS hands over a double-clicked file as it finishes launching the program, and drops
+        // it when a dialog is already open: the hub waits for that.
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetLocalCenter(), &window,
+            [](CFNotificationCenterRef, void* observer, CFNotificationName, const void*,
+               CFDictionaryRef) { showStartHub(*static_cast<ocam::gui::MainWindow*>(observer)); },
+            CFSTR("NSApplicationDidFinishLaunchingNotification"), nullptr,
+            CFNotificationSuspensionBehaviorDeliverImmediately);
+#else
+        showStartHub(window);
+#endif
     }
     return QApplication::exec();
 }
