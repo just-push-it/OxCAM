@@ -14,7 +14,8 @@
 #   MACOS_CERTIFICATE_PASSWORD  its password
 #   MACOS_NOTARY_KEY_P8         an App Store Connect API key, the .p8 file's text
 #   MACOS_NOTARY_KEY_ID, MACOS_NOTARY_ISSUER_ID
-# With none of them the downloads are unsigned (docs/design-log/0131-installer-and-updates.md).
+# With none of them the downloads are unsigned. release.yml passes them only for a pushed release tag
+# (docs/design-log/0131-installer-and-updates.md).
 set -euo pipefail
 shopt -s nullglob
 
@@ -30,6 +31,20 @@ stage=${staged[0]}
 name=$(basename "$stage")
 version=${name#OxCAM-}
 version=${version%%-Darwin-*}
+
+# A space or newline pasted along with a secret. GitHub masks the value it has, so mask this one too.
+trim() { # <variable>
+    local value=${!1:-}
+    value=${value#"${value%%[![:space:]]*}"}
+    value=${value%"${value##*[![:space:]]}"}
+    if [ "$value" != "${!1:-}" ]; then
+        [ -z "$value" ] || echo "::add-mask::$value"
+        printf -v "$1" %s "$value"
+    fi
+}
+trim MACOS_CERTIFICATE_PASSWORD
+trim MACOS_NOTARY_KEY_ID
+trim MACOS_NOTARY_ISSUER_ID
 
 present=()
 missing=()
@@ -70,8 +85,25 @@ if $signing; then
         keychains+=("${line%\"}")
     done < <(security list-keychains -d user)
 
-    printf '%s' "$MACOS_CERTIFICATE_P12" | base64 -D > "$work/certificate.p12"
+    # What each secret must look like, so a wrong one is named.
+    if ! tr -d '[:space:]' <<< "$MACOS_CERTIFICATE_P12" | base64 -D > "$work/certificate.p12" \
+        2> /dev/null || [ "$(head -c 1 "$work/certificate.p12" | xxd -p)" != 30 ]; then
+        echo "MACOS_CERTIFICATE_P12 is not a .p12 file in base64." >&2
+        exit 1
+    fi
     printf '%s\n' "$MACOS_NOTARY_KEY_P8" > "$work/notary.p8"
+    if ! openssl pkey -in "$work/notary.p8" -noout 2> /dev/null; then
+        echo "MACOS_NOTARY_KEY_P8 is not the text of a .p8 key file." >&2
+        exit 1
+    fi
+    if ! grep -Eqx '[A-Z0-9]{10}' <<< "$MACOS_NOTARY_KEY_ID"; then
+        echo "MACOS_NOTARY_KEY_ID is not a key ID (10 capital letters and digits)." >&2
+        exit 1
+    fi
+    if ! grep -Eqx '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}' <<< "$MACOS_NOTARY_ISSUER_ID"; then
+        echo "MACOS_NOTARY_ISSUER_ID is not an issuer ID (a UUID)." >&2
+        exit 1
+    fi
     keychain_password=$(openssl rand -hex 24)
     security create-keychain -p "$keychain_password" "$keychain"
     security set-keychain-settings "$keychain" # no locking while Apple takes its time
@@ -103,6 +135,15 @@ if $signing; then
         echo "::add-mask::$text"
     done
     timestamp=--timestamp
+
+    if ! xcrun notarytool history --key "$work/notary.p8" --key-id "$MACOS_NOTARY_KEY_ID" \
+        --issuer "$MACOS_NOTARY_ISSUER_ID" > "$work/history.log" 2>&1; then
+        echo "Apple does not accept the App Store Connect key (MACOS_NOTARY_KEY_P8," \
+            "MACOS_NOTARY_KEY_ID, MACOS_NOTARY_ISSUER_ID):" >&2
+        cat "$work/history.log" >&2
+        exit 1
+    fi
+    echo "The certificate and the App Store Connect key work."
 fi
 
 sign() { # <file or bundle> [<codesign options>]

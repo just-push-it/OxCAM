@@ -121,9 +121,10 @@ it.
   notarized as well, but a bare program can't carry a ticket: macOS asks Apple for it.
 - *The secrets.* `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_NOTARY_KEY_P8`,
   `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_ISSUER_ID`, repository secrets that only the signing step
-  sees. The workflow never runs for a pull request. The certificate is in a keychain made for the
-  step and deleted after it, also when it fails. Without the secrets the downloads are unsigned; a
-  release tag stops before the build and names the missing ones. The name on the certificate is
+  sees, and only for a pushed `v*` tag. A run started by hand makes unsigned downloads and gets no
+  secrets, and the workflow never runs for pull requests or pushes to main. The certificate is in a keychain made for the
+  step and deleted after it, also when it fails. A release tag without
+  the secrets stops before the build and names the missing ones. The name on the certificate is
   masked in the logs. Anyone can still read it in the signature of a download.
 
 **Updating from the app.** Help > Check for Updates downloads the installer after the user agrees,

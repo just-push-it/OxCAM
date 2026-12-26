@@ -19,6 +19,7 @@
 #include <QFile>
 #include <QFileOpenEvent>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QTimer>
 #include <cstdio>
 #include <filesystem>
