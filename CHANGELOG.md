@@ -110,6 +110,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Fixed: a turning finish set to In computer did not go under size by more than the nose radius** (#600).
   With a 0.4 mm nose and a **Stock to leave** of -1 mm it stopped at -0.4 mm, without a warning. It now
   cuts the value you set. The simulation of an In control finish shows it too
+- **Turning Finish has a Spring pass** (#607). It runs the whole finish a second time at the same points,
+  feed and speed, for what deflection left. It is off by default, and finishes without it cut as before
 
 ### Stock
 

@@ -11,6 +11,7 @@
 #include <ocam/tooling/TurningHolder.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
@@ -388,5 +389,104 @@ TEST_CASE("roughing past the back end makes the same passes longer (#531)",
                 }
             }
         }
+    }
+}
+
+TEST_CASE("a finish's spring pass repeats its moves (#607)", "[sim][lathe][turning]") {
+    using namespace strategies;
+    const std::string where = GENERATE("outside", "in a bore", "in a blind bore");
+    const bool inControl = GENERATE(false, true);
+    const bool away = GENERATE(false, true);
+    const bool limited = GENERATE(false, true);
+    if (away && where == "in a blind bore") {
+        return;
+    }
+    INFO(where << (inControl ? ", in control" : ", in computer") << (away ? ", away" : "")
+               << (limited ? ", between limits" : ""));
+    const bool outside = where == "outside";
+    // A shoulder each, and a dip that a limit makes two passes of.
+    Regions part, bar;
+    if (outside) {
+        part = {{Polyline::fromPoints({{-60, 0},
+                                       {0, 0},
+                                       {0, 15},
+                                       {-10, 15},
+                                       {-20, 12},
+                                       {-30, 15},
+                                       {-40, 15},
+                                       {-40, 20},
+                                       {-60, 20}},
+                                      true),
+                 {}}};
+        bar = rect(-60, 0, 0, 21);
+    } else {
+        part = {{Polyline::fromPoints({{-60, 30},
+                                       {-60, 20},
+                                       {-40, 20},
+                                       {-40, 25},
+                                       {-30, 25},
+                                       {-20, 28},
+                                       {-10, 25},
+                                       {0, 25},
+                                       {0, 30}},
+                                      true),
+                 {}}};
+        bar = rect(-60, 0, 19, 30);
+        if (where == "in a blind bore") {
+            part = geom2d::unite(part, rect(-60, -50, 0, 30), {1e-3});
+            bar = geom2d::unite(bar, rect(-60, -49, 0, 30), {1e-3});
+        }
+    }
+    Bench b{isoTool("SVJBR2525M16", 0.4)};
+    if (!outside) {
+        b.tool = isoTool("A20S-SVUBR11", 0.4);
+    }
+    if (away) {
+        b.tool.insert.hand = "L";
+    }
+    // Roughed: 0.5 mm is left on.
+    bar = geom2d::intersect(bar, geom2d::offset(part, 0.5, {1e-3}));
+    TurnFinishParams p;
+    p.side = outside ? tooling::TurningSide::Outside : tooling::TurningSide::Inside;
+    p.inControl = inControl;
+    p.awayFromChuck = away;
+    if (limited) {
+        (outside ? p.limits.inner : p.limits.outer) = outside ? 14.0 : 26.0;
+    }
+    LatheStock stock(bar);
+    const TurnGeometry g{part, stock.profile()};
+    const auto once = turnFinish(g, p, b.context());
+    p.springPass = true;
+    const auto twice = turnFinish(g, p, b.context());
+    REQUIRE(once.moves.size() > 5);
+
+    const auto feeds = [](const toolpath::Toolpath& tp) {
+        std::vector<std::pair<Vec3, const toolpath::Move*>> out; // from where, and the move
+        Vec3 at = tp.start;
+        for (const toolpath::Move& m : tp.moves) {
+            if (m.kind != toolpath::MoveKind::Rapid) {
+                out.emplace_back(at, &m);
+            }
+            at = m.end;
+        }
+        return out;
+    };
+    const auto first = feeds(once), both = feeds(twice);
+    REQUIRE(both.size() == 2 * first.size());
+    for (std::size_t i = 0; i < both.size(); ++i) {
+        const auto& [from, move] = both[i];
+        const auto& [from1, move1] = first[i % first.size()];
+        CHECK(from == from1);
+        CHECK(move->end == move1->end);
+        CHECK(move->feedClass == move1->feedClass);
+        CHECK(move->feedRate == move1->feedRate);
+        CHECK(move->endsCompensation == move1->endsCompensation);
+    }
+    CHECK(twice.compensation == once.compensation);
+    CHECK(twice.warnings == once.warnings);
+    CHECK(twice.moves.back().end == once.moves.back().end);
+    // The spring pass's own rapids meet nothing: all but the way in and the way home.
+    for (const Collision& met : cut(stock, b.tool, twice)) {
+        CHECK((met.lastMove < once.moves.size() - 1 || met.firstMove == twice.moves.size() - 1));
     }
 }

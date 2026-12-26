@@ -164,8 +164,8 @@ std::map<std::string, std::vector<SettingsGroup>, std::less<>> buildLayouts() {
         l[id] = {plain(probe)};
     }
     // Turning.
-    const Keys turning = {"side",           "pattern", "compensation", "direction", "stock",
-                          "stock_to_leave", "retract", "profile_pass", "back_limit"};
+    const Keys turning = {"side",           "pattern", "compensation", "direction",   "stock",
+                          "stock_to_leave", "retract", "profile_pass", "spring_pass", "back_limit"};
     for (const char* id : {"turn_rough", "turn_finish", "turn_soft_jaws"}) {
         l[id] = {plain(turning)};
     }

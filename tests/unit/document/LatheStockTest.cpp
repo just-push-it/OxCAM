@@ -30,6 +30,7 @@
 #include <limits>
 #include <numbers>
 #include <sstream>
+#include <utility>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -543,6 +544,65 @@ TEST_CASE("nose compensation in the control", "[document][lathe][noseComp]") {
             INFO(op.name << ": " << op.error);
             CHECK(op.error.empty());
         }
+        REQUIRE(sim.comparison);
+        CHECK_FALSE(sim.comparison->hasGouges());
+    }
+    SECTION("a spring pass posts and simulates the same pass twice (#607)") {
+        using toolpath::Move;
+        const auto cutting = [&](const toolpath::Toolpath& path) {
+            std::vector<Vec3> ends;
+            for (const Move& m : path.moves) {
+                if (m.kind != toolpath::MoveKind::Rapid) {
+                    ends.push_back(m.end);
+                }
+            }
+            return ends;
+        };
+        const auto paths = [&] {
+            const Setup& at = *doc.project().findSetup(id);
+            const auto program = generateToolpath(doc, at, finish(), cancel, progress);
+            return std::pair(cutting(program),
+                             cutting(latheCutPath(doc, at, finish(), program, cancel, progress)));
+        };
+        auto [program, cut] = paths();
+        ::ocam::test::edit(doc).modify("spring pass", [&](Project& p) {
+            p.setups.front().operations[2].parameters["spring_pass"] = true;
+        });
+        const auto [program2, cut2] = paths();
+        for (std::vector<Vec3>* once : {&program, &cut}) {
+            const std::vector<Vec3> pass = *once;
+            once->insert(once->end(), pass.begin(), pass.end());
+        }
+        CHECK(program2 == program);
+        CHECK(cut2 == cut);
+
+        const machine::Machine& machine = machineFor(doc.project(), setup);
+        const PostOutput out =
+            postSetup(doc, id, machine, defaultPostFor(machine), cancel, progress);
+        REQUIRE(out.ok());
+        INFO(out.gcode);
+        // From G42 up to G40, without the line numbers.
+        std::vector<std::string> passes;
+        std::istringstream lines(out.gcode);
+        bool on = false;
+        for (std::string line; std::getline(lines, line);) {
+            if (line.starts_with("N") && line.find(' ') != std::string::npos) {
+                line.erase(0, line.find(' ') + 1);
+            }
+            if (line.find("G42") != std::string::npos) {
+                CHECK_FALSE(on);
+                on = true;
+                passes.emplace_back();
+            }
+            if (on) {
+                passes.back() += line + "\n";
+            }
+            on = on && line.find("G40") == std::string::npos;
+        }
+        CHECK_FALSE(on);
+        REQUIRE(passes.size() == 2);
+        CHECK(passes[0] == passes[1]);
+        const SetupSimulation sim = simulateSetup(doc, id, {}, cancel, progress);
         REQUIRE(sim.comparison);
         CHECK_FALSE(sim.comparison->hasGouges());
     }

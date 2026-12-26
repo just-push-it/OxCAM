@@ -1763,6 +1763,23 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     return tp;
 }
 
+/// The spring pass: all the moves of the finish once more. It takes them in over what the finish
+/// left clear, by the start point where the insert would meet the stock on the way there.
+void cutAgain(toolpath::Toolpath& tp, const Regions& stock, const tooling::TurningShape& shape) {
+    const std::vector<toolpath::Move> first = tp.moves;
+    const Vec3 from = first.back().end;
+    const Vec3 to = first.front().end;
+    const bool there = (from - to).norm() < 1e-9;
+    if (first.front().kind != toolpath::MoveKind::Rapid ||
+        (!there &&
+         insertMeets(stock, shape.outline, {{{from.z(), from.x()}, {to.z(), to.x()}}}, kInf))) {
+        toolpath::PathBuilder(tp).rapid(tp.start);
+        tp.moves.insert(tp.moves.end(), first.begin(), first.end());
+        return;
+    }
+    tp.moves.insert(tp.moves.end(), first.begin() + (there ? 1 : 0), first.end());
+}
+
 toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
                               const Context& ctx) {
     if (p.awayFromChuck) {
@@ -1951,6 +1968,9 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
                       {rSafe, clearFront.at, lead, feedAt, clearance.own}, p.limits, zBack, tp,
                       run.front() == prog.front() ? comesInTo : std::nullopt);
         }
+        if (p.springPass) {
+            cutAgain(tp, leftStock, shape);
+        }
         b.rapid(tp.start);
         return tp;
     }
@@ -2070,6 +2090,9 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
             b.rapid(at(off.x(), out));
         }
         b.rapid(at(clearFront.at, out));
+    }
+    if (p.springPass) {
+        cutAgain(tp, leftStock, shape);
     }
     b.rapid(tp.start);
     return tp;
@@ -3242,6 +3265,7 @@ TurnFinishParams turnFinishParams(const Json& values, const tooling::CuttingPres
     p.inControl = r.choice("compensation") == "control";
     p.stockToLeave = r.number("stock_to_leave");
     p.backLimit = r.number("back_limit");
+    p.springPass = r.flag("spring_pass");
     return p;
 }
 
