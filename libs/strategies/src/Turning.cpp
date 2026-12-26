@@ -1190,7 +1190,7 @@ std::optional<ShortEnd> shortEnd(const std::vector<Vec2>& run, const Vec2& off, 
             return round(k);
         }
     }
-    return std::nullopt; // the whole pass is shorter than the nose
+    return std::nullopt; // the whole pass is shorter than the nose, not along a bore's bottom
 }
 
 /// One stretch of a profile between the limits: down on to it (up in a bore) from clear of the

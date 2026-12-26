@@ -110,7 +110,9 @@ user's, so `shortEnd` keeps it and takes the compensation off along the lead-out
 - *Sources:* the Haas ST/TL lathe programming workbook has the nose compensated at the start of the `G40`
   move and uncompensated at its end (p. 62), and a last compensated X move of less than twice the nose
   radius on the diameter overcutting (p. 68 and 72). We could not read Fanuc's chapter on it.
-- *Not covered:* a pass shorter than the nose itself keeps its program.
+- *Not covered:* a pass shorter than the nose radius keeps its program, except along the bottom of a blind
+  bore, where `G40` is on the lead-out too: with 1.6 mm and a 0.5 mm lead-out the nose went 1.1 mm into the
+  bottom, by calculation, and now stays off it.
 
 Every other finish keeps `G40` on the rapid. The generic Fanuc, Haas and Centroid lathe posts write it on
 whichever move it comes with; the MASSO lathe post refuses compensation in the control.
@@ -130,6 +132,8 @@ Rough and profile passes stay in the computer: nothing is gained from wear offse
 - **`LatheStockTest` "goes off along a lead-out":** lead-outs under and over the nose radius, a Z before
   the end, on a rise and past a shoulder, limits below, at and above a step, outside and in a bore, both
   ways: one `G40`, the nose straight out by the length set and off the part, simulated as posted.
+- **`LatheStockTest` "stays off the bottom of a blind bore":** passes along it shorter and longer than the
+  nose radius.
 - **`LatheStockTest` "leaves a ramp at the back end":** outside and in a bore, both ways, with Past back
   end at 0, half a nose radius, one and more: the simulation cuts as posted, and the part's end is
   finished only from one nose radius on.

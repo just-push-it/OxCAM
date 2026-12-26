@@ -1467,6 +1467,83 @@ TEST_CASE("compensation goes off along a lead-out the nose does not fit in front
     CHECK(nearest > nose - 6e-3);
 }
 
+TEST_CASE("compensated in the control, the nose stays off the bottom of a blind bore (#586)",
+          "[document][lathe][noseComp]") {
+    constexpr double kNose = 1.6;
+    constexpr double kBottom = -20.0;
+    constexpr double kLead = 0.5;
+    const double length = GENERATE(0.5, 1.5, 2.0); // of the pass along it, in to the axis
+    INFO("a pass of " << length << " mm");
+    const auto solid = [&](double bottom) {
+        const std::vector<Vec2> outline{{0, 25},     {0, 9},   {bottom, 9},
+                                        {bottom, 0}, {-40, 0}, {-40, 25}};
+        return cad::revolvedAboutZ(outline);
+    };
+    Document doc;
+    const Uuid part =
+        ::ocam::test::edit(doc).addImportedModel(test::imported("part", solid(kBottom)));
+    const Uuid stock =
+        ::ocam::test::edit(doc).addImportedModel(test::imported("stock", solid(kBottom + 0.1)));
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(part);
+    ::ocam::test::edit(doc).modify("finish", [&](Project& p) {
+        Setup& s = *p.findSetup(setupId);
+        s.machine = "generic-2axis-lathe";
+        s.originFrom.reset();
+        s.wcs = Frame{};
+        s.stock = Stock{};
+        s.stock.kind = StockKind::Model;
+        s.stock.model = stock;
+        tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
+        turn.insert.noseRadius = kNose;
+        turn.insert.shape = "C";
+        turn.insert.hand = "R";
+        turn.insert.orientation = 2;
+        Operation o;
+        o.name = "Finish";
+        o.type = "turn_finish";
+        o.toolId = turn.id;
+        o.presetId = turn.presets.front().id;
+        o.parameters = Json{{"compensation", "control"},
+                            {"side", "inside"},
+                            {"feed_offset", 2.0 * kLead},
+                            {"outer_from", "value"},
+                            {"outer_offset", 2.0 * length}};
+        o.heights = defaultHeights(o);
+        s.operations = {o};
+        p.tools.tools = {turn};
+    });
+    const auto posted = [&] {
+        CancelToken cancel;
+        NullProgress progress;
+        const Setup& setup = doc.project().setups.front();
+        const machine::Machine& machine = machineFor(doc.project(), setup);
+        const PostOutput out =
+            postSetup(doc, setup.id, machine, defaultPostFor(machine), cancel, progress);
+        INFO(out.gcode);
+        REQUIRE(out.ok());
+        const std::size_t on = out.gcode.find("G41");
+        REQUIRE(on != std::string::npos);
+        const std::size_t off = out.gcode.find("G40", on);
+        REQUIRE(off != std::string::npos);
+        CHECK(out.gcode.find("G40", off + 1) == std::string::npos); // once
+        return postedNose(out.gcode, "FINISH", kNose);
+    };
+    // The simulation has no pass shorter than the nose radius there.
+    const PostedNose path =
+        length < kNose ? posted() : checkSimulatedAsPosted(doc, "FINISH", kNose, std::nullopt);
+    REQUIRE(path.off); // on the lead-out
+    REQUIRE(path.blocks.size() == 2);
+    CHECK((path.blocks.front() - Vec2(kBottom, length)).norm() < 2e-3);
+    CHECK((path.blocks.back() - Vec2(kBottom, 0.0)).norm() < 2e-3);
+    // Along the bottom to the axis, then straight out.
+    const Vec2 out = *path.off + Vec2(kNose, -kNose);
+    CHECK((path.centre.back() - Vec2(kBottom + kNose, 0.0)).norm() < 2e-3);
+    CHECK((out - path.centre.back() - Vec2(kLead, 0.0)).norm() < 6e-3);
+    for (const Vec2& c : path.centre) {
+        CHECK(c.x() - kNose > kBottom - 2e-3);
+    }
+}
+
 TEST_CASE("a tailstock and a steady rest are kept clear of", "[document][lathe][supports]") {
     using namespace ocam::fixtures::shaft;
     CancelToken cancel;
