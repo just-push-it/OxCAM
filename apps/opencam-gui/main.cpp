@@ -15,9 +15,8 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QMessageBox>
 #include <QTimer>
-#include <string>
-#include <vector>
 #if defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>
 #endif
@@ -47,15 +46,21 @@ int main(int argc, char** argv) {
         QStringLiteral("file"), QStringLiteral("Project (.ocam), STEP or tool library (.ocamtools) "
                                                "file."));
     parser.process(app);
-    // Not in oxcam-gui-test, which no installer replaces.
-    ocam::gui::announceToInstaller();
-    ocam::gui::AppUpdate::removeDownloads();
+    // Not in oxcam-gui-test, which no installer replaces, nor in the Microsoft Store's copy, which
+    // may be open beside an installed one that is being updated.
+    if (ocam::gui::UpdateCheck::storePage().isEmpty()) {
+        ocam::gui::announceToInstaller();
+        ocam::gui::AppUpdate::removeDownloads();
+    }
 
-    const std::vector<std::string> droppedBoundaries = ocam::gui::configureApplication(app);
+    const ocam::gui::StartupNotes notes = ocam::gui::configureApplication(app);
+    if (!notes.userFolderProblem.isEmpty()) {
+        QMessageBox::warning(nullptr, QStringLiteral("OxCAM"), notes.userFolderProblem);
+    }
 
     ocam::gui::MainWindow window;
     window.show();
-    window.showDroppedBoundaryDefaults(droppedBoundaries);
+    window.showDroppedBoundaryDefaults(notes.droppedBoundaries);
     // Not in oxcam-gui-test: its checks never go on the network.
     window.checkForUpdatesIfDue();
     const QStringList files = parser.positionalArguments();

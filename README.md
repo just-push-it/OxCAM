@@ -202,7 +202,9 @@ To make a package, run `cmake --build --preset msvc-release --target package`. I
 relocatable ZIP (Windows) or TGZ named `OxCAM-<version>-<system>-<arch>`. The release workflow
 installs the build into a staging folder instead and makes the downloads from that: the archives,
 the Windows installer ([oxcam.iss](packaging/windows/oxcam.iss)) and the Linux `.AppImage`
-([release-linux-appimage.sh](.github/scripts/release-linux-appimage.sh)).
+([release-linux-appimage.sh](.github/scripts/release-linux-appimage.sh)). It also builds the package
+for the Microsoft Store ([AppxManifest.xml](packaging/windows/store/AppxManifest.xml)) as the run's
+`store-package` artifact, which is not part of the release.
 
 ### Python bindings
 
@@ -261,7 +263,7 @@ generic starting points, so check them against your tool vendor's data.
 | `docs/design-log/` | One entry per algorithm, with citations. |
 | `docs/ip/` | Clean-room IP policy and patent-review records. |
 | `docs/user/` | The user documentation site ([mkdocs.yml](mkdocs.yml)), post processors included. |
-| `packaging/` | The Windows installer (Inno Setup) and the macOS app's `Info.plist`. |
+| `packaging/` | The Windows installer (Inno Setup), the Microsoft Store package (MSIX) and the macOS app's `Info.plist`. |
 | `tools/` | Build tools: the generated tables of the user documentation, and its site with a copy for each release. |
 
 [cmake/ModuleGraph.cmake](cmake/ModuleGraph.cmake) enforces the library layering when CMake

@@ -39,6 +39,7 @@
 #include <map>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace ocam::document::commands::edits {
@@ -964,6 +965,51 @@ Json setupWorkholding(Document& doc, const Json& args) {
         }
         DocumentEditor::modify(doc, "Set up workholding",
                                [&](Project& p) { removeUnusedWorkholdings(p); });
+    }
+    if (args.contains("stops")) {
+        const Setup& now = *doc.project().findSetup(setupId);
+        if (!now.workholding || !now.workholding->softJaws) {
+            refuse(command, "/stops", "the setup's vise has no soft jaws of its own to cut");
+        }
+        const std::vector<SoftJawStop>& had = now.workholding->softJaws->stops;
+        const std::vector<ShapeRef> stops =
+            geometryRefs(doc, args.at("stops"), command, "/stops", {had.begin(), had.end()});
+        for (std::size_t i = 0; i < stops.size(); ++i) {
+            if (stops[i].type != cad::SubShapeType::Face || stops[i].modelId != now.modelId) {
+                refuse(command, fmt::format("/stops/{}", i),
+                       "a stop is a face of the setup's part");
+            }
+        }
+        DocumentEditor::modify(doc, "Set up workholding", [&](Project& p) {
+            std::vector<SoftJawStop>& set = p.findSetup(setupId)->workholding->softJaws->stops;
+            const std::vector<SoftJawStop> before = std::exchange(set, {});
+            for (const ShapeRef& r : stops) {
+                const auto same = std::ranges::find_if(
+                    before, [&](const SoftJawStop& b) { return b.sameShape(r); });
+                set.push_back({r, same != before.end() && same->keepSolid});
+            }
+        });
+    }
+    if (args.contains("keep_solid")) {
+        const Setup& now = *doc.project().findSetup(setupId);
+        if (!now.workholding || !now.workholding->softJaws) {
+            refuse(command, "/keep_solid", "the setup's vise has no soft jaws of its own to cut");
+        }
+        const std::vector<SoftJawStop>& stops = now.workholding->softJaws->stops;
+        const std::vector<ShapeRef> solid = geometryRefs(
+            doc, args.at("keep_solid"), command, "/keep_solid", {stops.begin(), stops.end()});
+        for (std::size_t i = 0; i < solid.size(); ++i) {
+            if (std::ranges::none_of(stops,
+                                     [&](const SoftJawStop& s) { return s.sameShape(solid[i]); })) {
+                refuse(command, fmt::format("/keep_solid/{}", i), "that is not one of the stops");
+            }
+        }
+        DocumentEditor::modify(doc, "Set up workholding", [&](Project& p) {
+            for (SoftJawStop& s : p.findSetup(setupId)->workholding->softJaws->stops) {
+                s.keepSolid =
+                    std::ranges::any_of(solid, [&](const ShapeRef& r) { return s.sameShape(r); });
+            }
+        });
     }
     return queries::setupGet(doc, Json{{"setup", setupId.toString()}});
 }

@@ -3,10 +3,11 @@
 
 #include "WorkholdingLibrary.hpp"
 
+#include "UserFiles.hpp"
+
 #include <ocam/foundation/Error.hpp>
 
 #include <QSettings>
-#include <QStandardPaths>
 #include <algorithm>
 
 namespace ocam::gui {
@@ -15,8 +16,7 @@ std::filesystem::path WorkholdingLibrary::folder() {
     const QSettings settings;
     QString dir = settings.value(QStringLiteral("workholdingLibraryFolder")).toString();
     if (dir.isEmpty()) {
-        dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-              QStringLiteral("/workholding");
+        dir = userDataFolder() + QStringLiteral("/workholding");
     }
     std::filesystem::path path(dir.toStdU16String());
     std::error_code ec;

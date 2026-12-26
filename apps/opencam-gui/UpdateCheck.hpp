@@ -19,6 +19,10 @@ class QNetworkAccessManager;
 
 namespace ocam::gui {
 
+namespace test {
+class UpdateCheckProbe; // tests/gui/probes
+}
+
 class UpdateCheck : public QObject {
     Q_OBJECT
 
@@ -39,6 +43,11 @@ public:
     /// The newest release the last check found, when it is newer than this program.
     static std::optional<Release> knownNewer();
 
+    /// The Microsoft Store's page of this copy when the Store installed it, else empty. The Store
+    /// updates such a copy: it never asks GitHub, and knownNewer() is empty also when another copy
+    /// on the computer found a release.
+    static QString storePage();
+
     /// Where all releases are listed.
     static QString releasesPage();
 
@@ -55,6 +64,9 @@ signals:
                   const QString& error);
 
 private:
+    friend class test::UpdateCheckProbe;
+    static QString& storePageOfThisCopy();
+
     QNetworkAccessManager* network_ = nullptr;
     bool busy_ = false;
 };

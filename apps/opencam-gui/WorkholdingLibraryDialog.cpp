@@ -14,6 +14,7 @@
 #include "WorkholdingWizard.hpp"
 
 #include <ocam/cad/Datum.hpp>
+#include <ocam/document/SoftJaws.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Sha256.hpp>
 
@@ -550,6 +551,26 @@ void WorkholdingLibraryDialog::buildUi() {
     softJaws_->setObjectName(QStringLiteral("workholdingSoftJaws"));
     sizeForm_->addRow(QString(), softJaws_);
     connect(softJaws_, &QCheckBox::toggled, this, &WorkholdingLibraryDialog::markDirty);
+    const auto startsWith = [&](const QString& label, const char* name) {
+        auto* spin = lengthNumber(unit_, 0, 1e4, 6);
+        spin->setObjectName(QLatin1String(name));
+        spin->setTrailingZeros(false);
+        connect(spin, &QDoubleSpinBox::valueChanged, this, &WorkholdingLibraryDialog::markDirty);
+        sizeForm_->addRow(label, spin);
+        return spin;
+    };
+    softJawGap_ = startsWith(tr("Gap"), "workholdingSoftJawGap");
+    softJawClearance_ = startsWith(tr("Clearance"), "workholdingSoftJawClearance");
+    softJawRelief_ = startsWith(tr("Corner relief"), "workholdingSoftJawRelief");
+    connect(softJawGap_, &QDoubleSpinBox::valueChanged, this, [this] {
+        ownSoftJawGap_ = ownSoftJawGap_ || !loading_;
+        markDirty();
+    });
+    // Typed as it already shows: its value does not change.
+    connect(softJawGap_->findChild<QLineEdit*>(), &QLineEdit::textEdited, this, [this] {
+        ownSoftJawGap_ = true;
+        markDirty();
+    });
     for (QDoubleSpinBox* spin : {parallelIncrement_, parallelLength_}) {
         static_cast<UnitSpinBox*>(spin)->setTrailingZeros(false);
         connect(spin, &QDoubleSpinBox::valueChanged, this, &WorkholdingLibraryDialog::markDirty);
@@ -1436,6 +1457,10 @@ void WorkholdingLibraryDialog::loadEditor(const Item& item) {
     }
     parallelThicknesses_->setText(entriesText(thicknesses_));
     softJaws_->setChecked(w.softJaws);
+    setMm(softJawGap_, document::startingSoftJaws(w, unit_).gap);
+    setMm(softJawClearance_, w.softJawClearance);
+    setMm(softJawRelief_, w.softJawRelief);
+    ownSoftJawGap_ = w.softJawGap.has_value();
     {
         const QSignalBlocker block(holdings_);
         holdings_->setRowCount(0);
@@ -1476,6 +1501,13 @@ document::WorkholdingPackage WorkholdingLibraryDialog::editedPackage() const {
     w.up = shownUp();
     if (takesParallelSizes()) {
         w.softJaws = softJaws_->isChecked();
+        if (w.softJaws) {
+            if (ownSoftJawGap_) {
+                w.softJawGap = mmOf(softJawGap_);
+            }
+            w.softJawClearance = mmOf(softJawClearance_);
+            w.softJawRelief = mmOf(softJawRelief_);
+        }
         w.parallels.increment = mmOf(parallelIncrement_);
         w.parallels.length = mmOf(parallelLength_);
         for (const LengthEntry& entry :
@@ -1929,6 +1961,9 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
          {static_cast<QWidget*>(parallelIncrement_), static_cast<QWidget*>(parallelThicknesses_),
           static_cast<QWidget*>(parallelLength_), static_cast<QWidget*>(softJaws_)}) {
         sizeForm_->setRowVisible(field, jaws);
+    }
+    for (QDoubleSpinBox* spin : {softJawGap_, softJawClearance_, softJawRelief_}) {
+        sizeForm_->setRowVisible(spin, jaws && softJaws_->isChecked());
     }
     for (QDoubleSpinBox* spin : {tenonWidth_, tenonDepth_, floorClearance_}) {
         sizeForm_->setRowVisible(spin, dovetail);

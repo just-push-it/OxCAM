@@ -1053,7 +1053,10 @@ void MainWindow::createActions() {
         {"file.saveAs", QT_TR_NOOP("Save the project under a new name")},
         {"file.importStep", QT_TR_NOOP("Import a STEP model into the project")},
         {"file.startHub", QT_TR_NOOP("New and recent projects, STEP import, tips and what is new")},
-        {"help.checkForUpdates", QT_TR_NOOP("Ask GitHub whether a newer release of OxCAM is out")},
+        {"help.checkForUpdates",
+         UpdateCheck::storePage().isEmpty()
+             ? QT_TR_NOOP("Ask GitHub whether a newer release of OxCAM is out")
+             : QT_TR_NOOP("Open OxCAM's page in the Microsoft Store")},
         {"edit.undo", QT_TR_NOOP("Undo the last change")},
         {"edit.redo", QT_TR_NOOP("Redo the change undone last")},
         {"edit.delete", QT_TR_NOOP("Delete the items selected in the project tree")},
@@ -4023,6 +4026,10 @@ void MainWindow::offerRelease(const UpdateCheck::Release& release) {
 }
 
 void MainWindow::checkForUpdatesNow() {
+    if (const QString store = UpdateCheck::storePage(); !store.isEmpty()) {
+        QDesktopServices::openUrl(QUrl(store));
+        return;
+    }
     // One request at a time: asking again before its answer has been shown does nothing.
     if (updateCheckPending_) {
         return;

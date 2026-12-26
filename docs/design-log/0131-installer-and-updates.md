@@ -34,7 +34,8 @@ in nothing, and updating meant unpacking another folder by hand. OxCAM needs an 
 
 ## Choice: Inno Setup
 
-**MSIX** is out for now. It can't be installed unsigned, so it would hold the installer back until
+**MSIX** is out for this download (the Microsoft Store has a package of its own,
+[DL-0148](0148-microsoft-store-package.md)). It can't be installed unsigned, so it would hold the installer back until
 the signing accounts exist. Its identity includes the publisher's name, which hasn't been decided
 and may change. And its private copy of `%APPDATA%` works against "the uninstaller leaves your
 libraries alone".
@@ -81,8 +82,7 @@ repository or in OxCAM's programs.
   opened meanwhile and for `oxcam-cli`, which holds no mutex. When one runs, setup says so and stops
   with the installed version untouched.
 - **Uninstalling** removes the files, the Start menu entry and the file types. Projects,
-  `%APPDATA%\OxCAM` and the settings under `HKEY_CURRENT_USER\Software\OxCAM` stay, so OxCAM
-  installed again has them.
+  settings and libraries (`%USERPROFILE%\OxCAM`, DL-0147) stay, so OxCAM installed again has them.
 
 **The release workflow** builds in stages, so signing fits in without rearranging it: build,
 stage (`release-stage.sh stage`), *sign the staged files*, archive and compile the installer from

@@ -21,6 +21,7 @@ ocam_add_library(foundation
         src/Release.cpp
         src/Sha256.cpp
         src/Units.cpp
+        src/UserFolder.cpp
         src/Uuid.cpp
     PUBLIC_DEPS
         Eigen3::Eigen

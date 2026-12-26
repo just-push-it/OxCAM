@@ -4,12 +4,15 @@
 #include "AppUpdateCheck.hpp"
 
 #include "AppUpdate.hpp"
+#include "Commands.hpp"
+#include "HelpMenuCheck.hpp"
 #include "MainWindow.hpp"
 #include "ReleaseSigner.hpp"
 #include "probes/Probes.hpp"
 
 #include <QApplication>
 #include <QCryptographicHash>
+#include <QDesktopServices>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -18,6 +21,7 @@
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QSettings>
 #include <QTimer>
 #include <cstdio>
 #include <filesystem>
@@ -289,6 +293,30 @@ int checkAppUpdate(MainWindow& window, const QString& directory) {
     probe.setUpdates(updateIdentity(), system);
     expect(offer().contains(page) && runs == 0,
            QStringLiteral("without the project's keys the page is offered"));
+
+    // The Microsoft Store's copy: only the Store updates it, whatever another copy found.
+    {
+        QSettings settings;
+        settings.setValue(QStringLiteral("updates/latestVersion"), kVersion);
+        settings.remove(QStringLiteral("updates/lastCheck"));
+        expect(UpdateCheck::knownNewer().has_value(),
+               QStringLiteral("a found release is announced in other copies"));
+        const QString store = QStringLiteral("ms-windows-store://pdp/?ProductId=TEST");
+        const test::UpdateCheckProbe asStore(store);
+        OpenedUrls opened;
+        QDesktopServices::setUrlHandler(QStringLiteral("ms-windows-store"), &opened, "open");
+        answers.seen.clear();
+        window.commands().find(QStringLiteral("help.checkForUpdates"))->action->trigger();
+        QDesktopServices::unsetUrlHandler(QStringLiteral("ms-windows-store"));
+        expect(opened.urls == std::vector<QUrl>{QUrl(store)} && answers.seen.isEmpty(),
+               QStringLiteral("Check for Updates opens the Store's page in the Store's copy"));
+        window.checkForUpdatesIfDue();
+        expect(!settings.contains(QStringLiteral("updates/lastCheck")),
+               QStringLiteral("the Store's copy does not ask GitHub at startup"));
+        expect(!UpdateCheck::knownNewer().has_value(),
+               QStringLiteral("the Store's copy announces no release from GitHub"));
+        settings.remove(QStringLiteral("updates/latestVersion"));
+    }
 
     std::printf("app update check: %s\n", failed == 0 ? "all ok" : "FAILED");
     std::fflush(stdout);

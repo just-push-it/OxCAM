@@ -133,6 +133,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   publisher. The ZIP stays available
 - **Every release has a `SHA256SUMS` file** (#384) with the hash of each download, to check a file
   against
+- **On Windows your settings and libraries are now in `C:\Users\<your name>\OxCAM`** (#588), where you
+  can find and back them up. The first start copies them from the registry and `%APPDATA%\OxCAM`. The
+  old ones stay as they are, and an older OxCAM keeps using them. If you had a folder called
+  `OxCAM` there already, OxCAM leaves it alone and uses `C:\Users\<your name>\OxCAM files\OxCAM`
 
 ### Simulation
 
@@ -190,6 +194,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   Walls are upright, and stock left on the part where the jaws grip is not checked. Scripts use
   `setup.generate_soft_jaws`, and `soft_jaws` with `setup.workholding`. Projects and workholdings saved
   by this version do not open in earlier ones
+- **Soft jaws can set the part along the vise, and the moving jaw can be flat** (#578). Pick **Stops** on
+  the part, normally one end: the fixed jaw's wall is exactly the part's size there, and the clearance
+  stays everywhere else. **Moving jaw** at **Flat** has one straight wall across. Without them the
+  jaws are cut as before. A vise in the library can hold the **Gap**, **Clearance** and **Corner relief**
+  its new soft jaws start with. Where the fixed jaw is cleared behind an overhang and so has no wall at a stop, OxCAM
+  asks whether to keep it solid there. Scripts use `stops`, `keep_solid` and `moving_jaw` with
+  `setup.workholding`
 - **The Workholding Library and its wizard show lengths in your default units** (#571), the ones in
   Preferences: their fields, tables and texts were always in mm. A value can be typed with either unit,
   now in the tables too. The sizes themselves and the library's files don't change

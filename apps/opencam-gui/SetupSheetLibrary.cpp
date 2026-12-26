@@ -3,6 +3,8 @@
 
 #include "SetupSheetLibrary.hpp"
 
+#include "UserFiles.hpp"
+
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/post/Engine.hpp>
@@ -10,7 +12,6 @@
 #include <fmt/format.h>
 
 #include <QSettings>
-#include <QStandardPaths>
 #include <algorithm>
 
 namespace ocam::gui {
@@ -47,8 +48,7 @@ std::filesystem::path SetupSheetLibrary::folder() {
     const QSettings settings;
     QString dir = settings.value(QStringLiteral("setupSheetLibraryFolder")).toString();
     if (dir.isEmpty()) {
-        dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-              QStringLiteral("/setup-sheets");
+        dir = userDataFolder() + QStringLiteral("/setup-sheets");
     }
     std::filesystem::path path(dir.toStdU16String());
     std::error_code ec;

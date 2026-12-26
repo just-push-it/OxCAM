@@ -45,6 +45,10 @@ struct UpdateSystem {
 /// The system's own. On other systems than Windows `installed` is always false.
 UpdateSystem updateSystem();
 
+/// The Microsoft Store's page of this copy (a ms-windows-store: URL) when it runs from the Store's
+/// package, which only the Store updates. Empty for every other copy.
+QString storePage();
+
 /// Tells the installer and uninstaller (packaging/windows/oxcam.iss, AppMutex) that OxCAM is
 /// open, until this process ends. Nothing on other systems than Windows.
 void announceToInstaller();

@@ -7,6 +7,9 @@
 
 #pragma once
 
+#include <QString>
+#include <QVariant>
+
 namespace ocam::gui {
 
 /// When OxCAM has no settings yet and OxCAM has, copies every OxCAM setting. With
@@ -15,5 +18,12 @@ namespace ocam::gui {
 /// settings and files stay as they are. Call once the application and organization names (and
 /// any --settings-dir) are set. Returns whether settings were copied.
 bool importOpenCamSettings(bool copyData);
+
+/// The data folder (QStandardPaths::AppDataLocation) of the application `name`.
+QString applicationDataFolder(const QString& name);
+
+/// A setting's value for files that are now in folder `to`: a path (or a list of paths) to `from`
+/// or into it names the same file in `to`; anything else stays as it is.
+QVariant repointed(const QVariant& value, const QString& from, const QString& to);
 
 } // namespace ocam::gui

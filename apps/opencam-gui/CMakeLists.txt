@@ -144,6 +144,8 @@ add_library(oxcam_gui_lib STATIC
     UpdateCheck.hpp
     UpdateSystem.cpp
     UpdateSystem.hpp
+    UserFiles.cpp
+    UserFiles.hpp
     ViewColors.cpp
     ViewColors.hpp
     WaitCursor.hpp

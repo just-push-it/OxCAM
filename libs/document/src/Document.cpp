@@ -962,6 +962,11 @@ void forEachShapeRef(Project& project, const std::function<void(ShapeRef&)>& vis
         if (s.originFrom) {
             optional(s.originFrom->point);
         }
+        if (s.workholding && s.workholding->softJaws) {
+            for (ShapeRef& r : s.workholding->softJaws->stops) {
+                visit(r);
+            }
+        }
         for (Operation& op : s.operations) {
             for (ShapeRef& r : op.geometry) {
                 visit(r);
@@ -1189,7 +1194,8 @@ SoftJawsReport Document::generateSoftJaws(const Uuid& setupId, CancelToken& canc
     const Frame placement = softJawsPlacement(*this, *setup, files.spec);
     // The jaws, blanks and setup it has are used again, unless another setup holds its part in
     // them too.
-    SoftJaws had = setup->workholding->softJaws.value_or(startingSoftJaws(project_.displayUnit));
+    SoftJaws had = setup->workholding->softJaws.value_or(startingSoftJaws(
+        *project_.findWorkholding(setup->workholding->templateId), project_.displayUnit));
     const auto one = [](const std::optional<Uuid>& a, const std::optional<Uuid>& b) {
         return a && a == b;
     };

@@ -163,7 +163,7 @@ The libraries are in OxCAM's data folder:
 
 | System | Data folder |
 | --- | --- |
-| Windows | `%APPDATA%\OxCAM\OxCAM` |
+| Windows | `C:\Users\<your name>\OxCAM` |
 | Linux | `~/.local/share/OxCAM/OxCAM` |
 | macOS | `~/Library/Application Support/OxCAM/OxCAM` |
 
@@ -191,8 +191,13 @@ The caches are in OxCAM's cache folder. Both are safe to delete; OxCAM makes the
 | `step-meshes` | Meshes made from STEP parts, so machines and workholding load faster. |
 
 Preferences, the recent projects, your keyboard shortcuts and the list of tool libraries are in
-the system's settings store: the registry key `HKEY_CURRENT_USER\Software\OxCAM\OxCAM` on
-Windows, the file `~/.config/OxCAM/OxCAM.conf` on Linux.
+the file `OxCAM.ini` in the data folder on Windows, and in `~/.config/OxCAM/OxCAM.conf` on Linux.
+
+Before 0.6.0 OxCAM kept them elsewhere on Windows: the libraries in `%APPDATA%\OxCAM\OxCAM` and the
+settings in the registry. The first start of a newer version copies them to the data folder. The old
+ones stay as they are, and after a successful copy OxCAM no longer uses them. If you had a folder of
+your own called `OxCAM` in the same place, OxCAM leaves it alone and its data folder is
+`C:\Users\<your name>\OxCAM files\OxCAM`.
 
 OxCAM was called OpenCAM before. The first time OxCAM starts with no settings of its own, it
 copies OpenCAM's settings, and the files of OpenCAM's data folder that it does not have yet.

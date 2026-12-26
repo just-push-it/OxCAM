@@ -3,11 +3,12 @@
 
 #include "ToolLibraries.hpp"
 
+#include "UserFiles.hpp"
+
 #include <ocam/document/Commands.hpp>
 #include <ocam/foundation/Error.hpp>
 
 #include <QSettings>
-#include <QStandardPaths>
 #include <QStringList>
 #include <algorithm>
 #include <cctype>
@@ -51,9 +52,7 @@ std::mutex& cacheMutex() {
 
 std::filesystem::path ToolLibraries::folder() {
     const std::filesystem::path path(
-        (QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-         QStringLiteral("/tool-libraries"))
-            .toStdU16String());
+        (userDataFolder() + QStringLiteral("/tool-libraries")).toStdU16String());
     std::error_code ec;
     std::filesystem::create_directories(path, ec);
     return path;

@@ -317,7 +317,7 @@ void addEdits(std::vector<Entry>& r) {
             "How far toolpaths keep from fixtures [mm]."),
         arg("stock", ArgType::Object, false,
             "The stock, merged into the setup's (the project file's stock object, schemas/"
-            "project.v13.schema.json): e.g. {\"shape\": \"box\", \"size\": \"offset_from_part\", "
+            "project.v14.schema.json): e.g. {\"shape\": \"box\", \"size\": \"offset_from_part\", "
             "\"offset_side\": 2, \"offset_top\": 1}."),
         arg("formulas", ArgType::Object, false,
             "Formulas of the setup's numeric fields (DL-0126), {key: formula}, merged in (null "
@@ -395,7 +395,17 @@ void addEdits(std::vector<Entry>& r) {
                  "grip_depth is refused. In a vise with soft jaws, soft_jaws is how they are cut: "
                  "gap (mm between the jaws while they are cut), clearance (mm all round the part) "
                  "and corner_relief (the diameter in mm of the cutter their inside corners are "
-                 "relieved for; 0 = sharp). setup.generate_soft_jaws cuts them.")},
+                 "relieved for; 0 = sharp), and moving_jaw (part_shape, or flat: one straight wall "
+                 "across; not in a self-centring vise). setup.generate_soft_jaws cuts them."),
+             arg("stops", ArgType::StringList, false,
+                 "Soft jaws: ids of upright faces of the setup's part, at which the fixed jaw's "
+                 "wall has the part's own size and so sets it along the jaws. They take the place "
+                 "of the ones it has; [] none."),
+             arg("keep_solid", ArgType::StringList, false,
+                 "Soft jaws: ids of the stops where the fixed jaw stays solid behind an overhang "
+                 "of the part. Without this the jaw is cleared there to pull straight back past "
+                 "the part, and such a stop is refused. The part then goes in and out from above. "
+                 "They take the place of the ones it has; [] none.")},
             e::setupWorkholding);
     addEdit(
         r, "setup.generate_soft_jaws", "Generate soft jaws",
