@@ -5161,7 +5161,8 @@ toolpath::Toolpath endedAs(const toolpath::Toolpath& program, double radius,
     const double out = q == 1 || q == 2 ? -1.0 : 1.0;   // and across
     const double stop = program.moves[a - 1].end.z();
     const double ended = cut.moves[b - 1].end.z();
-    // Only a pass to the back end: at a Z back or a limit across the two end alike.
+    // Only a pass that the computer runs on to the end of the program: to the back end, or a limit
+    // on the diameter. At a Z back the two end alike.
     if (std::abs(program.moves[a].end.z() - stop) > 1e-6 ||
         std::abs(ended + front * radius - stop) > 5e-3) {
         return cut;
