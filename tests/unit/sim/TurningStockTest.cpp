@@ -626,3 +626,59 @@ TEST_CASE("a finish under size done twice cuts its whole length both times (#605
         }
     }
 }
+
+TEST_CASE("a groove the stock to leave closes is named (#605)", "[sim][lathe][turning]") {
+    using namespace strategies;
+    const bool outside = GENERATE(true, false);
+    const bool away = GENERATE(false, true);
+    INFO((outside ? "outside" : "in a bore") << (away ? ", away" : ""));
+    // A groove 0.9 mm wide in the floor of one 10 mm wide.
+    const auto grooved = [&](double r, double way) {
+        const auto cutOut = [&](double z0, double z1, double depth) {
+            const double a = r + way, b = r - way * depth;
+            return rect(z0, z1, std::min(a, b), std::max(a, b));
+        };
+        const Regions body = way > 0.0 ? rect(-40, 0, 0, r) : rect(-40, 0, r, r + 10);
+        return geom2d::subtract(geom2d::subtract(body, cutOut(-20, -10, 2)), cutOut(-15.9, -15, 4));
+    };
+    const Regions part = outside ? grooved(20, 1.0) : grooved(20, -1.0);
+    const Regions bar = outside ? rect(-40, 0, 0, 21) : rect(-40, 0, 19, 30);
+    const tooling::TurningSide side =
+        outside ? tooling::TurningSide::Outside : tooling::TurningSide::Inside;
+    Bench b{plainInsert(0.4)};
+    const auto named = [](const toolpath::Toolpath& tp) {
+        return std::ranges::count_if(tp.warnings, [](const std::string& w) {
+            return w.find("not cut: it is 0.900 mm wide") != std::string::npos;
+        });
+    };
+    for (const double z : {0.0, 0.44, 0.45, 1.0}) {
+        INFO("Z " << z);
+        const int expected = z >= 0.45 ? 1 : 0;
+        TurnRoughParams rough;
+        rough.side = side;
+        rough.awayFromChuck = away;
+        rough.stockToLeaveX = 0.0;
+        rough.stockToLeaveZ = z;
+        CHECK(named(turnRough({part, bar}, rough, b.context())) == expected);
+        TurnFinishParams finish;
+        finish.side = side;
+        finish.awayFromChuck = away;
+        finish.stockToLeaveZ = z;
+        CHECK(named(turnFinish({part, bar}, finish, b.context())) == expected);
+        finish.zRange.emplace();
+        finish.zRange->back = away ? -30.0 : -8.0; // short of it, or past it
+        if (!away) {
+            CHECK(named(turnFinish({part, bar}, finish, b.context())) == 0);
+        }
+    }
+    // A 3 mm insert in a 3.5 mm groove.
+    Bench g{groovingInsert()};
+    TurnGrooveParams groove;
+    groove.side = side;
+    groove.stockToLeaveZ = 0.3;
+    const Regions one = outside ? geom2d::subtract(rect(-40, 0, 0, 20), rect(-13.5, -10, 15, 21))
+                                : geom2d::subtract(rect(-40, 0, 20, 30), rect(-13.5, -10, 19, 25));
+    const auto tp = turnGroove({one, bar}, groove, g.context());
+    REQUIRE(tp.warnings.size() == 1);
+    CHECK_THAT(tp.warnings[0], ContainsSubstring("less Stock to leave (Z) is narrower"));
+}

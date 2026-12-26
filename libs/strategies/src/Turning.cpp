@@ -737,6 +737,72 @@ double underSize(double across, double along) {
 
 /// A nose centre path (from the front back) up to where it last meets the stock: past that lies
 /// only what an earlier setup finished. Stock that holds nothing to cut leaves the path whole.
+/// Says which grooves the Z value closes: what is left on their two walls fills them.
+void sayClosed(const TurnGeometry& g, TurningSide side, double along, double zBack, double zFront,
+               const TurnLimits& limits, toolpath::Toolpath& tp) {
+    if (along <= 0.0) {
+        return;
+    }
+    const bool od = side == TurningSide::Outside;
+    const double dir = od ? 1.0 : -1.0;
+    const LoopSet loops = loopsOf(g.part);
+    const geom2d::Aabb2 b = boundsOf(g.part);
+    // The surface from the front back, both sides of a step in it; out of the material is up.
+    std::vector<Vec2> line;
+    const std::vector<double> zs = breakpoints(loops, b.min.x(), b.max.x());
+    const auto surface = [&](double z) {
+        const double v = od ? outerAt(loops, z) : -innerAt(loops, z);
+        return !od && v > -1e-9 ? b.max.y() : v;
+    };
+    for (std::size_t i = 0; i + 1 < zs.size(); ++i) {
+        const double eps = std::min(1e-7, 0.25 * (zs[i] - zs[i + 1]));
+        line.emplace_back(zs[i], surface(zs[i] - eps));
+        line.emplace_back(zs[i + 1], surface(zs[i + 1] + eps));
+    }
+    constexpr double kFlat = 1e-5;
+    for (std::size_t i = 1; i + 1 < line.size(); ++i) {
+        const double floor = line[i].y();
+        if (line[i - 1].y() < floor + kFlat) {
+            continue;
+        }
+        std::size_t j = i;
+        while (j + 1 < line.size() && std::abs(line[j + 1].y() - floor) <= kFlat) {
+            ++j;
+        }
+        // Up both walls, as far as they rise.
+        std::size_t front = i, back = j;
+        while (front > 0 && line[front - 1].y() >= line[front].y() - kFlat) {
+            --front;
+        }
+        while (back + 1 < line.size() && line[back + 1].y() >= line[back].y() - kFlat) {
+            ++back;
+        }
+        const double rim = std::min(line[front].y(), line[back].y());
+        if (rim < floor + 0.01) {
+            continue;
+        }
+        const auto reaches = [&](std::size_t k, bool forward) {
+            while (line[k].y() < rim - kFlat) {
+                k = forward ? k - 1 : k + 1;
+            }
+            const Vec2& up = line[k];
+            const Vec2& low = line[forward ? k + 1 : k - 1];
+            const double t = (rim - low.y()) / std::max(up.y() - low.y(), kFlat);
+            return low.x() + std::clamp(t, 0.0, 1.0) * (up.x() - low.x());
+        };
+        const double z1 = reaches(i, true), z0 = reaches(j, false);
+        if (z1 - z0 > 2.0 * along + 1e-6 || z0 >= zFront || z1 <= zBack ||
+            (limits.outer && std::min(dir * floor, dir * rim) >= *limits.outer) ||
+            (limits.inner && std::max(dir * floor, dir * rim) <= *limits.inner)) {
+            continue;
+        }
+        tp.warnings.push_back(
+            fmt::format("the groove at {} is not cut: it is {:.3f} mm wide, and Stock to leave (Z) "
+                        "leaves {:.3f} mm on each wall",
+                        shownZ(g, z1), z1 - z0, along));
+    }
+}
+
 /// `body` is what the pass leaves, and `under` how far under the part's size that is: a pass under
 /// size runs to its end while there is stock, also when it is done a second time.
 std::vector<Vec2> trimmedToStock(std::vector<Vec2> centre, const TurnGeometry& g, Regions body,
@@ -1286,6 +1352,7 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
         tp.warnings.push_back("no stock to remove between the limits");
         return tp;
     }
+    sayClosed(g, p.side, p.stockToLeaveZ, zBack, rangeFront, p.limits, tp);
     const Regions window{
         {geom2d::Polyline::rectangle(Vec2(zBack, lowest), Vec2(rangeFront, highest)), {}}};
     const Regions material =
@@ -1653,6 +1720,7 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
                                 g.zSign * rangeFront, g.zSign * (zBack - offset)));
     }
     const Regions body = movedProfile(g.part, p.side, 0.5 * p.stockToLeaveX, p.stockToLeaveZ);
+    sayClosed(g, p.side, p.stockToLeaveZ, zBack - offset, rangeFront, p.limits, tp);
     std::vector<Vec2> centre =
         noseCentrePath(body, offset, shape.trailingAngle, zBack, p.side, shape.leadAngle);
     // Inside: only where there is a bore to run in.
@@ -1989,7 +2057,8 @@ toolpath::Toolpath faceGrooves(const TurnGeometry& g, const TurnGrooveParams& p,
         const double hi = std::min(rh - across, p.limits.outer.value_or(kInf)) - w;
         if (hi < lo - 1e-9) {
             tp.warnings.push_back(fmt::format(
-                "the face groove at radius {:.3f} is narrower than the insert ({:.3f} mm)", rl, w));
+                "the face groove at radius {:.3f}{} is narrower than the insert ({:.3f} mm)", rl,
+                rh - rl >= w - 1e-9 && across > 0.0 ? " less Stock to leave (Ø)" : "", w));
             continue;
         }
         std::vector<double> positions;
@@ -2181,7 +2250,8 @@ toolpath::Toolpath turnGroove(const TurnGeometry& g, const TurnGrooveParams& p,
         if (hi < lo - 1e-9) {
             any = true;
             tp.warnings.push_back(fmt::format(
-                "the groove at Z{:.3f} is narrower than the insert ({:.3f} mm)", zh, w));
+                "the groove at Z{:.3f}{} is narrower than the insert ({:.3f} mm)", zh,
+                zh - zl >= w - 1e-9 && p.stockToLeaveZ > 0.0 ? " less Stock to leave (Z)" : "", w));
             continue;
         }
         std::vector<double> positions;

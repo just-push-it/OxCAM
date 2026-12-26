@@ -27,7 +27,7 @@ of each stretch of the envelope swept along Z, of the material or, for a negativ
 
 - A radius keeps its size and moves. A crest that faces both ways gets a flat of twice the Z value.
 - Outside corners stay sharp. Measured square, the allowance rounded them.
-- A groove no wider than twice the Z value closes; its walls cannot cross.
+- A groove no wider than twice the Z value closes; its walls cannot cross. A warning names it.
 - The surface never goes deeper than the two values, also over steps of a few microns, which a
   mitred offset turned into dips.
 - The two may have opposite signs.
@@ -59,6 +59,7 @@ cut as they did. Tapers, radii and corners do not, by the maintainer's decision.
   fillet, steps of 2 microns, a crest and grooves, outside and in a bore, with eleven pairs of values: the
   simulated surface against one worked out separately.
 - **`TurningStockTest` "a finish under size done twice":** outside, in a bore and in a blind one.
+- **`TurningStockTest` "a groove the stock to leave closes":** named by roughing, finishing and grooving.
 - **`TurningStockTest` "a groove's floor and walls are left their own values":** outside and in the face.
 - **`LatheStockTest` "follows only what the nose reaches":** both compensations with pairs of negative
   values, past the nose radius too.

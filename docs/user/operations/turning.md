@@ -198,7 +198,7 @@ not face: material in front of the part's front face is left to a **Face** opera
 On a taper or a radius both values add up, as **U** and **W** do in a G71 cycle: the whole profile
 moves by the first on the diameter and by the second along Z, away from the material. With 1.0 (Ø) and
 0.1 (Z), a 45° taper ends up 1.2 mm bigger in diameter; with 1.0 and 0 it is exactly 1.0 mm bigger. A
-groove no wider than twice the Z value stays closed. **Finish** uses its two values the same way.
+groove no wider than twice the Z value is not cut, and a warning says so. **Finish** uses its two values the same way.
 
 A **Z front** and **Z back** with none of the part between them are refused. So is a **Z front**
 with stock left next to it where the tool comes in: machine that stock first, or start further
