@@ -107,6 +107,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   when the lead-out to the **Feed** diameter is shorter than the nose radius, or the last move is, as
   with an **Outer limit** just above a diameter. `G40` is now on the lead-out there, which still ends
   at the **Feed** you set. Operations after such a finish can change by a few hundredths of a millimeter
+- **Fixed: a turning finish set to In computer did not go under size by more than the nose radius** (#600).
+  With a 0.4 mm nose and a **Stock to leave** of -1 mm it stopped at -0.4 mm, without a warning. It now
+  cuts the value you set. The simulation of an In control finish shows it too
 
 ### Stock
 
