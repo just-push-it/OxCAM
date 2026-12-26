@@ -1564,7 +1564,17 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
                                               zBack, p.side, shape.leadAngle);
     // Inside: only where there is a bore to run in.
     std::erase_if(centre, [&](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
-    if (p.inControl && rn > 0.0 && centre.size() > 1) {
+    // A Z back is the user's: the pass runs to it whatever stock is there. The full part stops
+    // where the stock ends.
+    const auto passOf = [&](std::vector<Vec2> path) {
+        if (fromHere) {
+            path = fromFront(std::move(path), rangeFront + offset);
+        }
+        return toHere ? path : trimmedToStock(std::move(path), g, p.stockToLeave, rn);
+    };
+    std::vector<Vec2> profile = std::move(centre);
+    centre = passOf(profile);
+    if (p.inControl && rn > 0.0 && profile.size() > 1) {
         // The control follows the program into corners the nose does not fit: only what it reaches.
         // Past the end too, for a corner the pass ends in.
         const double larger = 1.05 * rn;
@@ -1577,24 +1587,17 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
             return path;
         };
         // Without the points that repeat, as the program leaves them out.
-        const std::vector<Vec2> whole = simplify2(pathOf(0.0), 1e-4);
-        const std::vector<Vec2> reached = withinReach(whole, rn, pathOf(larger), larger, dir);
-        // What changes past the end of the pass is not its own.
-        const std::vector<Vec2> was = simplify2(centre, 1e-4);
-        std::vector<Vec2> now = simplify2(upTo(reached, centre.back()), 1e-4);
+        std::vector<Vec2> reached =
+            withinReach(simplify2(pathOf(0.0), 1e-4), rn, pathOf(larger), larger, dir);
+        reached = upTo(reached, profile.back());
+        std::vector<Vec2> pass = passOf(reached);
+        // What changes outside the pass is not its own.
         if (!std::ranges::equal(
-                was, now, [](const Vec2& a, const Vec2& b) { return (a - b).norm() < 1e-3; })) {
-            centre = std::move(now);
+                simplify2(centre, 1e-4), simplify2(pass, 1e-4),
+                [](const Vec2& a, const Vec2& b) { return (a - b).norm() < 1e-3; })) {
+            profile = std::move(reached);
+            centre = std::move(pass);
         }
-    }
-    // A Z back is the user's: the pass runs to it whatever stock is there. The full part stops
-    // where the stock ends.
-    const std::vector<Vec2> profile = centre;
-    if (fromHere) {
-        centre = fromFront(std::move(centre), rangeFront + offset);
-    }
-    if (!toHere) {
-        centre = trimmedToStock(std::move(centre), g, p.stockToLeave, rn);
     }
     if (centre.size() < 2) {
         tp.warnings.push_back("no profile to finish");
