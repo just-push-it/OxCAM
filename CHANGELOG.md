@@ -104,9 +104,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   grooves and threads say so when a bar still sticks out in front of the part where they come in, or a
   bore is narrower than the **Clearance**. The moves are the same as before
 - **Fixed: a turning finish set to In control could cut into the part at its end** (#586). It happened
-  with a **Lead-out** shorter than the nose radius, or with a last move shorter than that, such as an
-  **Outer limit** just above a diameter. `G40` is now on the lead-out there, which keeps the length you
-  set. Operations after such a finish can change by a few hundredths of a millimeter
+  when the lead-out to the **Feed** diameter is shorter than the nose radius, or the last move is, as
+  with an **Outer limit** just above a diameter. `G40` is now on the lead-out there, which still ends
+  at the **Feed** you set. Operations after such a finish can change by a few hundredths of a millimeter
 
 ### Stock
 
