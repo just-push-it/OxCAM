@@ -116,10 +116,19 @@ if [ "$expected" = signed ]; then
     # answer. 0x40 in the mark is that answer; the signature and the ticket are still checked.
     xattr -r -w com.apple.quarantine "00c1;$(printf %x "$(date +%s)");Safari;" "$app"
 fi
-open "$app"
+# What OxCAM printed, and the report macOS writes when a program crashes.
+why() {
+    cat "$work/oxcam.log" || true
+    sleep 5 # the report comes a moment later
+    local report
+    for report in ~/Library/Logs/DiagnosticReports/oxcam-gui*; do
+        cut -c1-400 "$report" | head -n 200
+    done
+}
+open --stdout "$work/oxcam.log" --stderr "$work/oxcam.log" "$app"
 wait_for 60 running || fail "OxCAM did not start"
 sleep 10
-running || fail "OxCAM did not keep running"
+running || { why >&2; fail "OxCAM did not keep running"; }
 pid=$(pgrep -x oxcam-gui)
 screencapture -x "$RUNNER_TEMP/oxcam-started.png" || true
 

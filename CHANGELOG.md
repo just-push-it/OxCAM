@@ -122,6 +122,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Installing
 
+- **OxCAM for macOS is an app in a disk image** (#590): open the `.dmg`, drag OxCAM to Applications and
+  start it like any other app. It is signed and Apple has checked it, so macOS no longer blocks it.
+  Double-clicking a `.ocam` or `.ocamtools` file opens it in OxCAM. The `.tar.gz` stays, with its
+  programs signed too
 - **OxCAM for Windows has an installer** (#384). It puts OxCAM in Program Files and the Start menu,
   and a double-click on a project (`.ocam`) or a tool library (`.ocamtools`) opens it in OxCAM.
   Run a newer version's installer to update. Updating and uninstalling leave your projects, settings
