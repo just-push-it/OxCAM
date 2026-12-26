@@ -103,6 +103,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **A warning where the tool rapids through stock that is left** (#449). Roughing, finishing, inside
   grooves and threads say so when a bar still sticks out in front of the part where they come in, or a
   bore is narrower than the **Clearance**. The moves are the same as before
+- **Fixed: a turning finish set to In computer did not go under size by more than the nose radius** (#600).
+  With a 0.4 mm nose and a **Stock to leave** of -1 mm it stopped at -0.4 mm, without a warning. It now
+  cuts the value you set. The simulation of an In control finish shows it too
 
 ### Stock
 
