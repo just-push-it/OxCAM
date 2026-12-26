@@ -20,6 +20,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <utility>
 
 namespace ocam::strategies {
 namespace {
@@ -735,8 +736,6 @@ double underSize(double across, double along) {
     return std::max({0.0, -0.5 * across, -along});
 }
 
-/// A nose centre path (from the front back) up to where it last meets the stock: past that lies
-/// only what an earlier setup finished. Stock that holds nothing to cut leaves the path whole.
 /// Says which grooves the Z value closes: what is left on their two walls fills them.
 void sayClosed(const TurnGeometry& g, TurningSide side, double along, double zBack, double zFront,
                const TurnLimits& limits, toolpath::Toolpath& tp) {
@@ -769,18 +768,24 @@ void sayClosed(const TurnGeometry& g, TurningSide side, double along, double zBa
         while (j + 1 < line.size() && std::abs(line[j + 1].y() - floor) <= kFlat) {
             ++j;
         }
-        // Up both walls, as far as they rise.
+        // Up both walls, to the first ledge.
         std::size_t front = i, back = j;
-        while (front > 0 && line[front - 1].y() >= line[front].y() - kFlat) {
+        const auto climbs = [&](const Vec2& from, const Vec2& to) {
+            const double rise = to.y() - from.y();
+            return rise > kFlat || (rise >= -kFlat && (from.y() < floor + 0.01 ||
+                                                       std::abs(to.x() - from.x()) < kFlat));
+        };
+        while (front > 0 && climbs(line[front], line[front - 1])) {
             --front;
         }
-        while (back + 1 < line.size() && line[back + 1].y() >= line[back].y() - kFlat) {
+        while (back + 1 < line.size() && climbs(line[back], line[back + 1])) {
             ++back;
         }
-        const double rim = std::min(line[front].y(), line[back].y());
-        if (rim < floor + 0.01) {
+        const double top = std::min(line[front].y(), line[back].y());
+        if (top < floor + 0.01) {
             continue;
         }
+        double rim = top;
         const auto reaches = [&](std::size_t k, bool forward) {
             while (line[k].y() < rim - kFlat) {
                 k = forward ? k - 1 : k + 1;
@@ -790,7 +795,24 @@ void sayClosed(const TurnGeometry& g, TurningSide side, double along, double zBa
             const double t = (rim - low.y()) / std::max(up.y() - low.y(), kFlat);
             return low.x() + std::clamp(t, 0.0, 1.0) * (up.x() - low.x());
         };
-        const double z1 = reaches(i, true), z0 = reaches(j, false);
+        double z1 = reaches(i, true), z0 = reaches(j, false);
+        // Wider at its mouth (a chamfer): closed up to where its walls are still near enough.
+        if (z1 - z0 > 2.0 * along + 1e-6) {
+            for (std::size_t k = front; k <= back; ++k) {
+                const double level = line[k].y();
+                if (level >= top || level < floor + 0.01 || (rim < top && level <= rim)) {
+                    continue;
+                }
+                const double was = std::exchange(rim, level);
+                const double f = reaches(i, true), e = reaches(j, false);
+                if (f - e <= 2.0 * along + 1e-6 && level - floor >= 0.5 * (f - e)) {
+                    z1 = f;
+                    z0 = e;
+                } else {
+                    rim = was;
+                }
+            }
+        }
         if (z1 - z0 > 2.0 * along + 1e-6 || z0 >= zFront || z1 <= zBack ||
             (limits.outer && std::min(dir * floor, dir * rim) >= *limits.outer) ||
             (limits.inner && std::max(dir * floor, dir * rim) <= *limits.inner)) {
@@ -803,6 +825,8 @@ void sayClosed(const TurnGeometry& g, TurningSide side, double along, double zBa
     }
 }
 
+/// A nose centre path (from the front back) up to where it last meets the stock: past that lies
+/// only what an earlier setup finished. Stock that holds nothing to cut leaves the path whole.
 /// `body` is what the pass leaves, and `under` how far under the part's size that is: a pass under
 /// size runs to its end while there is stock, also when it is done a second time.
 std::vector<Vec2> trimmedToStock(std::vector<Vec2> centre, const TurnGeometry& g, Regions body,

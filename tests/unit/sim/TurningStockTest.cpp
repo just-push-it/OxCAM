@@ -671,6 +671,31 @@ TEST_CASE("a groove the stock to leave closes is named (#605)", "[sim][lathe][tu
             CHECK(named(turnFinish({part, bar}, finish, b.context())) == 0);
         }
     }
+    // Its mouth chamfered; and a dip with sloped walls, which is not one.
+    const auto dipped = [&](double top, double bottom, double depth) {
+        const double way = outside ? 1.0 : -1.0;
+        const Regions body = outside ? rect(-40, 0, 0, 20) : rect(-40, 0, 20, 30);
+        std::vector<Vec2> cut{{-15 - top, 20 + way},
+                              {-15 - top, 20},
+                              {-15 - bottom, 20 - way * 0.2},
+                              {-15 - bottom, 20 - way * depth},
+                              {-15 + bottom, 20 - way * depth},
+                              {-15 + bottom, 20 - way * 0.2},
+                              {-15 + top, 20},
+                              {-15 + top, 20 + way}};
+        auto outline = Polyline::fromPoints(cut, true);
+        if (!outline.isCounterClockwise()) {
+            std::reverse(cut.begin(), cut.end());
+            outline = Polyline::fromPoints(cut, true);
+        }
+        return geom2d::subtract(body, Regions{{outline, {}}});
+    };
+    TurnFinishParams finish;
+    finish.side = side;
+    finish.awayFromChuck = away;
+    finish.stockToLeaveZ = 0.5;
+    CHECK(named(turnFinish({dipped(0.65, 0.45, 2.0), bar}, finish, b.context())) == 1);
+    CHECK(turnFinish({dipped(3.0, 0.45, 0.21), bar}, finish, b.context()).warnings.empty());
     // A 3 mm insert in a 3.5 mm groove.
     Bench g{groovingInsert()};
     TurnGrooveParams groove;
