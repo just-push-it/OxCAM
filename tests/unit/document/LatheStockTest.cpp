@@ -1506,8 +1506,11 @@ TEST_CASE("compensation goes off along a lead-out the nose does not fit in front
         for (Vec2& q : outline) {
             q.y() += inside ? under : -under;
         }
-        outline.insert(outline.begin(), Vec2(surface.front().x(), other));
-        outline.emplace_back(surface.back().x(), other);
+        if (under > 0.0) { // the face the pass starts at is cut back already
+            (away ? outline.back() : outline.front()).x() += away ? -leave : leave;
+        }
+        outline.insert(outline.begin(), Vec2(outline.front().x(), other));
+        outline.emplace_back(outline.back().x(), other);
         return cad::revolvedAboutZ(outline);
     };
     Document doc;
@@ -1515,7 +1518,7 @@ TEST_CASE("compensation goes off along a lead-out the nose does not fit in front
     const Uuid stock =
         // Past the back end there is some to cut, up to the part's end: the pass stops with it.
         ::ocam::test::edit(doc).addImportedModel(
-            test::imported("stock", solid(past > 0.0 ? -0.1 : kUnder)));
+            test::imported("stock", solid(past > 0.0 ? -0.1 : kUnder - leave)));
     const Uuid setupId = ::ocam::test::edit(doc).addSetup(part);
     ::ocam::test::edit(doc).modify("finish", [&](Project& p) {
         Setup& s = *p.findSetup(setupId);
@@ -1540,10 +1543,6 @@ TEST_CASE("compensation goes off along a lead-out the nose does not fit in front
                             {"feed_offset", 2.0 * lead},
                             {"back_limit", past},
                             {"stock_to_leave", leave}};
-        if (leave != 0.0) {
-            o.parameters["feed_from"] = "value";
-            o.parameters["feed_offset"] = 2.0 * (15.0 + (inside ? -1.0 : 1.0) * (leave + lead));
-        }
         if (away) {
             o.parameters["direction"] = "away_from_chuck";
         }
