@@ -155,6 +155,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### 3D view
 
+- **Fixed: the 3D view could stay stretched after a resize** (#584). Maximizing or resizing the window
+  while the view was turning to a standard view left the part squashed or widened until the next resize.
+  The view is also drawn once more just after a resize, in case Windows kept showing the old picture
 - **An eye on each model in the project tree hides it in the 3D view** (#570). Click it again to show
   the model. A hidden model can't be picked in the view, so you can reach what is behind it.
   Toolpaths, simulation and collision checks still use it. A model used as the setup's stock stays

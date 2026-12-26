@@ -23,6 +23,7 @@
 #include <AIS_Shape.hxx>
 #include <AIS_ViewController.hxx>
 #include <Aspect_NeutralWindow.hxx>
+#include <QTimer>
 #include <QWidget>
 #include <TopAbs_ShapeEnum.hxx>
 #include <V3d_TypeOfOrientation.hxx>
@@ -223,6 +224,9 @@ private:
     void ensureViewer();
     void requestRedraw();
     void updateWindowSize();
+    /// Redraws once more shortly after the last resize: maximizing resizes the window once, and
+    /// the frame drawn at that moment may not be the one that ends up on the screen (#584).
+    QTimer redrawAfterResize_;
     NCollection_Vec2<int> devicePoint(const QPointF& p) const;
     /// What the context has selected, as the selection's description says it.
     QString describeSelected(const occ::handle<AIS_InteractiveContext>& context) const;

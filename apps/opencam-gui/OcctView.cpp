@@ -169,6 +169,10 @@ OcctView::OcctView(QWidget* parent) : QWidget(parent) {
     setMinimumSize(320, 240);
 
     ChangeMouseGestureMap().Bind(Aspect_VKeyMouse_MiddleButton, AIS_MouseGesture_Pan);
+
+    redrawAfterResize_.setSingleShot(true);
+    redrawAfterResize_.setInterval(150);
+    connect(&redrawAfterResize_, &QTimer::timeout, this, &OcctView::requestRedraw);
 }
 
 OcctView::~OcctView() {
@@ -946,7 +950,15 @@ void OcctView::resizeEvent(QResizeEvent* /*event*/) {
     if (view_) {
         updateWindowSize();
         view_->MustBeResized();
+        // A turn under way copies its own cameras into the view's, their aspect included: without
+        // the new one it would bring the old shape back (#584).
+        if (const auto& turn = ViewAnimation(); !turn->IsStopped()) {
+            const double aspect = view_->Camera()->Aspect();
+            turn->CameraStart()->SetAspect(aspect);
+            turn->CameraEnd()->SetAspect(aspect);
+        }
         update();
+        redrawAfterResize_.start();
     }
 }
 
