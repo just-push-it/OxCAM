@@ -411,6 +411,13 @@ int checkReliefs(MainWindow& window, const Uuid& setupId, int wall,
           "its own size");
     check(isNear(rows()[corner].size, 6.0) && list()->topLevelItem(corner)->isSelected(),
           "found again: the row is still selected");
+    const std::vector<Row> before = rows();
+    const std::vector<Row> after = WorkholdingSetupDialogProbe(*dialog).reliefsAfterEdit(
+        before, [&] { size()->setValue(size()->value() * 1.5); });
+    check(isNear(after[corner].size, 9.0), "rows found before an edit do not undo it");
+    settle();
+    check(isNear(rows()[corner].size, 9.0) && size() && isNear(size()->mm(), 9.0),
+          "and they are found again");
     into()->setCurrentIndex(1);
     settle();
     check(soft().reliefs.size() == 1 && soft().reliefs[0].into &&

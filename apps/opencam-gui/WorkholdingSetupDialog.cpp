@@ -1194,7 +1194,15 @@ void WorkholdingSetupDialog::showReliefs() {
         return;
     }
     if (reliefsNext_) {
-        reliefRows_ = *std::exchange(reliefsNext_, std::nullopt);
+        std::vector<Row> found = *std::exchange(reliefsNext_, std::nullopt);
+        const document::Setup& now = setup();
+        const WorkholdingTemplate* t =
+            now.workholding ? doc_.project().findWorkholding(now.workholding->templateId) : nullptr;
+        if (t && reliefsFor_ && reliefsFor_->first == now && reliefsFor_->second == *t) {
+            reliefRows_ = std::move(found);
+        } else {
+            reliefsFor_.reset(); // changed since: they are found again
+        }
     }
     // What is being typed stays.
     const QWidget* focus = focusWidget();

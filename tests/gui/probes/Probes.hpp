@@ -590,6 +590,10 @@ public:
     std::optional<int> refusedStop() const;
     /// The soft jaws' reliefs, once they are found.
     const std::vector<document::SoftJawReliefRow>& reliefs() const;
+    /// The list after `edit`, with `rows` found just before it and the mouse button down.
+    std::vector<document::SoftJawReliefRow>
+    reliefsAfterEdit(const std::vector<document::SoftJawReliefRow>& rows,
+                     const std::function<void()>& edit);
     /// Presses a row's x; false when it has none.
     bool removeRelief(int row);
 
