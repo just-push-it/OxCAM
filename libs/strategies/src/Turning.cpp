@@ -1846,8 +1846,14 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
             // would become dips (#606).
             const geom2d::ClipOptions clip{1e-3};
             Regions exact = cutUnder(g.part, -p.stockToLeave, shape, p.side, false);
-            const Regions dips =
-                geom2d::subtract(geom2d::offset(body, -kDeeper, clip), exact, clip);
+            // Only where this pass cuts. A dip begins kDeeper under the surface.
+            const double lowest = p.limits.inner ? *p.limits.inner - 2.0 * kDeeper : 0.0;
+            const double highest =
+                p.limits.outer ? *p.limits.outer + 2.0 * kDeeper : pb.max.y() + 1.0;
+            const Regions own{
+                {geom2d::Polyline::rectangle(Vec2(zBack, lowest), Vec2(rangeFront, highest)), {}}};
+            const Regions dips = geom2d::intersect(
+                geom2d::subtract(geom2d::offset(body, -kDeeper, clip), exact, clip), own, clip);
             if (geom2d::totalArea(dips) < 1e-6) {
                 body = std::move(exact);
             }

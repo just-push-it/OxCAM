@@ -98,7 +98,8 @@ else the program is point for point the profile, sharp inside corners included.
   In the computer the path is one nose radius off the profile less the stock, which stops at the nose
   radius: past it that path too is taken off the profile that much under (#600), smoothed
   within 3 microns first, as the surface's own steps of a few microns became dips up to 0.45 mm deep. The
-  program is smoothed the same way only where it would otherwise cut over 0.01 mm deeper (#606), and
+  program is smoothed the same way only where this pass, within its Z range and limits, would
+  otherwise cut over 0.01 mm deeper (#606), and
   follows the profile's own points everywhere else. The simulation follows
   the same one. Behind a front corner the slope the insert's end edge leaves moves in square to
   itself by the value, less than the corner does: some is left there that the insert could reach.

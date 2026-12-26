@@ -474,7 +474,15 @@ double tooDeepInControl(const std::vector<Vec2>& surface, const std::vector<Vec2
             if ((centre[k + 1] - centre[k]).norm() < 1e-9) {
                 continue;
             }
-            // Two stretches are closest at an end of one, or cross.
+            const auto side = [](const Vec2& a, const Vec2& c, const Vec2& q) {
+                return (c.x() - a.x()) * (q.y() - a.y()) - (c.y() - a.y()) * (q.x() - a.x());
+            };
+            const Vec2 &a0 = asked[n], &a1 = asked[n + 1], &c0 = centre[k], &c1 = centre[k + 1];
+            if (side(a0, a1, c0) * side(a0, a1, c1) < 0.0 &&
+                side(c0, c1, a0) * side(c0, c1, a1) < 0.0) {
+                return nose; // they cross
+            }
+            // Else two stretches are closest at an end of one.
             nearest = std::min({nearest, off(centre[k], asked[n], asked[n + 1]),
                                 off(centre[k + 1], asked[n], asked[n + 1]),
                                 off(asked[n], centre[k], centre[k + 1]),
@@ -528,4 +536,68 @@ TEST_CASE("in control the nose goes round a corner at any wall height (#606)",
     INFO("nose " << nose << ", leave " << leave << (inside ? ", in a bore" : "")
                  << (away ? ", away" : "") << ", " << where);
     CHECK(worst < 0.01);
+}
+
+TEST_CASE("steps outside what a pass cuts leave its points alone (#606)",
+          "[sim][lathe][turning][noseComp]") {
+    using namespace strategies;
+    const bool inside = GENERATE(false, true);
+    const double way = inside ? -1.0 : 1.0;
+    // A step of 2 um at Z-5, which the pass follows, then a 5 mm shoulder at Z-12. Behind it steps
+    // of 2 um that would become dips 0.3 mm under size, or none.
+    const auto part = [&](bool steps) {
+        std::vector<Vec2> line{{0, 20}, {-5, 20}, {-5, 20 + way * 0.002}, {-12, 20 + way * 0.002}};
+        const double r = 20 + way * 5.0;
+        line.emplace_back(-12, r);
+        for (int k = 0; steps && k < 3; ++k) {
+            line.emplace_back(-20 - 0.03 * k, r);
+            line.emplace_back(-20 - 0.03 * k, r + way * 0.002);
+        }
+        line.emplace_back(-20.09, r);
+        line.emplace_back(-30, r);
+        line.emplace_back(-30, inside ? 40.0 : 0.0);
+        line.emplace_back(0, inside ? 40.0 : 0.0);
+        auto outline = Polyline::fromPoints(line, true);
+        if (!outline.isCounterClockwise()) {
+            std::reverse(line.begin(), line.end());
+            outline = Polyline::fromPoints(line, true);
+        }
+        return Regions{{outline, {}}};
+    };
+    // Roughed: 0.5 mm is left on.
+    const Regions bar = geom2d::intersect(inside ? rect(-32, 0, 14, 40) : rect(-32, 0, 0, 26),
+                                          geom2d::offset(part(false), 0.5, {1e-3}));
+    Bench b{plainInsert(0.4)};
+    TurnFinishParams p;
+    p.side = inside ? tooling::TurningSide::Inside : tooling::TurningSide::Outside;
+    p.inControl = true;
+    p.stockToLeave = -0.3;
+    const auto points = [&](bool steps) {
+        std::vector<Vec3> out;
+        for (const toolpath::Move& m : turnFinish({part(steps), bar}, p, b.context()).moves) {
+            if (m.feedClass == toolpath::FeedClass::Cut) {
+                out.push_back(m.end);
+            }
+        }
+        return out;
+    };
+    const auto small = [&](const std::vector<Vec3>& path) { // follows the step at Z-5
+        const double r = 20 - way * 0.3;
+        return std::ranges::any_of(path, [&](const Vec3& q) {
+            return q.z() > -11.0 && std::abs(q.x() - (r + way * 0.002)) < 5e-4;
+        });
+    };
+    CHECK(small(points(false)));
+    CHECK_FALSE(small(points(true))); // smoothed
+    SECTION("behind the Z range") {
+        p.zRange.emplace();
+        p.zRange->back = -10.0;
+    }
+    SECTION("past a limit") {
+        (inside ? p.limits.inner : p.limits.outer) = 20 + way * 2.0;
+    }
+    if (p.zRange || p.limits.any()) {
+        CHECK(small(points(true)));
+        CHECK(points(true) == points(false));
+    }
 }
