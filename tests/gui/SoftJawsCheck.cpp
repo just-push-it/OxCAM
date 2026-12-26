@@ -888,7 +888,7 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     const auto edited = [&]() -> const doc::SoftJaws& {
         return *dialog->edited().project().findSetup(setupId)->workholding->softJaws;
     };
-    const auto near = [](double a, double b) {
+    const auto isNear = [](double a, double b) {
         return std::abs(a - b) < 1e-6;
     };
     const auto inMm = [&](const char* name, double typed) {
@@ -904,14 +904,14 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     const bool generate =
         clickFrom(*field("setupSoftJawClearance"),
                   dialog->findChild<QPushButton*>(QStringLiteral("setupGenerateSoftJaws")));
-    check(generate && near(edited().clearance, typed) &&
-              near(dialog->edited().project().findModel(*edited().model)->softJaws->clearance,
-                   typed) &&
+    check(generate && isNear(edited().clearance, typed) &&
+              isNear(dialog->edited().project().findModel(*edited().model)->softJaws->clearance,
+                     typed) &&
               WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(),
           "clearance typed, Generate clicked once: the jaws are cut with it");
     typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.03"));
     check(clickFrom(*field("setupSoftJawClearance"), stops()) && stops()->isChecked() &&
-              near(edited().clearance, 1.5 * typed),
+              isNear(edited().clearance, 1.5 * typed),
           "typed, Pick clicked once: picking");
     WorkholdingSetupDialogProbe(*dialog).preview().selectShapes({{part, T::Face, end}});
     emit WorkholdingSetupDialogProbe(*dialog).preview().selectionChanged({});
@@ -920,7 +920,7 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.02"));
     check(clickFrom(*field("setupSoftJawClearance"),
                     dialog->findChild<QToolButton*>(QStringLiteral("setupSoftJawStopsClear"))) &&
-              edited().stops.empty() && near(edited().clearance, typed),
+              edited().stops.empty() && isNear(edited().clearance, typed),
           "typed, the stops' x clicked once: they are gone");
     typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.03"));
     QPointer<QComboBox> list = dialog->findChild<QComboBox*>(QStringLiteral("setupSoftJawMoving"));
@@ -932,12 +932,12 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
         list->setCurrentIndex(1);
     }
     settle();
-    check(edited().flat && near(edited().clearance, 1.5 * typed) && !list,
+    check(edited().flat && isNear(edited().clearance, 1.5 * typed) && !list,
           "and its choice is taken");
     typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.02"));
     field("setupSoftJawRelief")->setFocus(Qt::MouseFocusReason);
     clickFrom(*field("setupSoftJawClearance"), field("setupSoftJawRelief"));
-    check(near(edited().clearance, typed) && dialog->focusWidget() == field("setupSoftJawRelief"),
+    check(isNear(edited().clearance, typed) && dialog->focusWidget() == field("setupSoftJawRelief"),
           "typed, another field clicked once: the keyboard is in it");
     const auto key = [&](const char* name, int code) {
         QKeyEvent down(QEvent::KeyPress, code, Qt::NoModifier);
@@ -946,7 +946,7 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.03"));
     key("setupSoftJawClearance", Qt::Key_Return);
     settle();
-    check(dialog->isVisible() && near(edited().clearance, 1.5 * typed) &&
+    check(dialog->isVisible() && isNear(edited().clearance, 1.5 * typed) &&
               dialog->focusWidget() == field("setupSoftJawClearance"),
           "typed, Enter: taken, and the window stays open");
     typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.02"));
@@ -957,7 +957,7 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
         QApplication::sendEvent(left, &leave);
     }
     settle();
-    check(near(edited().clearance, typed) && dialog->focusWidget() == field("setupSoftJawRelief"),
+    check(isNear(edited().clearance, typed) && dialog->focusWidget() == field("setupSoftJawRelief"),
           "typed, Tab: taken, and the next field has the keyboard");
     dialog->reject();
     settle();
