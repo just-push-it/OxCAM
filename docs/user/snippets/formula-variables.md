@@ -359,7 +359,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the profile for the finishing operation |
+| `#stock_to_leave_x` | Stock to leave (Ø) | Settings | mm or in | Material left on the diameters for the finishing operation |
+| `#stock_to_leave_z` | Stock to leave (Z) | Settings | mm or in | Material left on the faces for the finishing operation |
 | `#retract` | Pull-off | Settings | mm or in | Distance the tool pulls off at 45° after each pass |
 | `#back_limit` | Past back end | Settings | mm or in | How far beyond the part's back end the passes may run |
 | `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
@@ -375,7 +376,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the jaws' bore (or step) for a later pass |
+| `#stock_to_leave_x` | Stock to leave (Ø) | Settings | mm or in | Material left on the diameter of the jaws' bore (or step) for a later pass |
+| `#stock_to_leave_z` | Stock to leave (Z) | Settings | mm or in | Material left on its floor for a later pass |
 | `#retract` | Pull-off | Settings | mm or in | Distance the tool pulls off at 45° after each pass |
 | `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
 | `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
@@ -386,7 +388,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the profile; negative cuts under it |
+| `#stock_to_leave_x` | Stock to leave (Ø) | Settings | mm or in | Material left on the diameters; negative cuts under them |
+| `#stock_to_leave_z` | Stock to leave (Z) | Settings | mm or in | Material left on the faces; negative cuts under them |
 | `#back_limit` | Past back end | Settings | mm or in | How far beyond the part's back end the pass may run |
 | `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
 | `#spindle_rpm` | Spindle speed | Cutting | whole number | In place of the cutting value of this name. Constant spindle speed (G97), exactly as set; 0: not set, the operation is not generated |
@@ -401,7 +404,8 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 
 | Variable | Field | Tab | Unit | Notes |
 |---|---|---|---|---|
-| `#stock_to_leave` | Stock to leave | Settings | mm or in | Material left on the groove's walls and floor |
+| `#stock_to_leave_x` | Stock to leave (Ø) | Settings | mm or in | Material left on the diameter: the groove's floor, or a face groove's walls |
+| `#stock_to_leave_z` | Stock to leave (Z) | Settings | mm or in | Material left along Z: the groove's walls, or a face groove's floor |
 | `#plunge_step` | Plunge step | Settings | mm or in | Sideways step between plunges, at most the insert width; while not set, 80% of it |
 | `#peck` | Peck depth | Settings | mm or in | 0 = single plunge |
 | `#max_rpm` | Spindle limit | Cutting | whole number | Highest spindle speed: with constant surface speed, the rpm rises as the tool nears the axis up to this limit |
