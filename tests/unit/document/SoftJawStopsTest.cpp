@@ -305,6 +305,28 @@ TEST_CASE("a flat moving jaw may be shorter than the part", "[document][softjaws
     CHECK(overlap(jaws[1], in.part) < kNone);
 }
 
+TEST_CASE("a flat moving jaw touches a part that slopes on past its end",
+          "[document][softjaws][stops]") {
+    const double clearance = GENERATE(0.0, 0.0254, 0.2);
+    const double way = GENERATE(-1.0, 1.0);
+    CAPTURE(clearance, way);
+    // Widest at its end, 10 mm past the jaw's: 30 from the middle where the jaw ends.
+    std::vector<Vec3> outline{{-20, -30, -6}, {5, -30, -6}, {35, 30, -6}, {-20, 30, -6}};
+    for (Vec3& p : outline) {
+        p.x() *= way;
+    }
+    SoftJawBlanks in = between(cad::prismSolid(outline, {0, 0, 16}), kGap);
+    const std::size_t flat = way > 0 ? 1 : 0;
+    in.blanks[flat] = cad::boxSolid({way > 0 ? kGap / 2 : -kGap / 2 - 45, -20, -30}, {45, 40, 30});
+    in.flat = true;
+    in.fixed = 1 - flat;
+    const auto jaws = cut(in, kGap, clearance);
+    CHECK(in.blanks[flat].info().volume - jaws[flat].info().volume ==
+          Catch::Approx((30 + clearance - kGap / 2) * 40 * 6).epsilon(1e-6));
+    CHECK(overlap(held(jaws, flat, clearance), in.part) < kNone);
+    CHECK(overlap(held(jaws, flat, clearance), moved(in.part, {way * 0.05, 0, 0})) > 1e-3);
+}
+
 TEST_CASE("a flat jaw needs some wall left where the part touches it",
           "[document][softjaws][stops]") {
     const double clearance = GENERATE(0.0, 0.0254, 0.5);
@@ -538,10 +560,8 @@ struct Held {
     }
 };
 
-/// The vise with its other jaw moving as well, the opposite way.
-WorkholdingPackage selfCentring() {
-    WorkholdingPackage pkg = ::ocam::test::softJawVise();
-    WorkholdingTemplate& w = pkg.workholding;
+/// Makes the vise's other jaw move as well, the opposite way.
+void bothMove(WorkholdingTemplate& w) {
     WorkholdingMember other;
     other.name = "Opposite jaw";
     other.direction = -w.members.front().direction;
@@ -555,6 +575,11 @@ WorkholdingPackage selfCentring() {
         }
     }
     REQUIRE(w.validate().empty());
+}
+
+WorkholdingPackage selfCentring() {
+    WorkholdingPackage pkg = ::ocam::test::softJawVise();
+    bothMove(pkg.workholding);
     return pkg;
 }
 
@@ -666,6 +691,35 @@ TEST_CASE("a self-centring vise takes stops on its first jaw and no flat jaw",
         Error, MessageMatches(ContainsSubstring("both jaws")));
     h.change([](Setup& s) { s.workholding->softJaws->flat = true; });
     CHECK_THROWS_MATCHES(h.generate(), Error, MessageMatches(ContainsSubstring("both jaws")));
+}
+
+TEST_CASE("jaws solid at a stop are refused once both jaws of the vise move",
+          "[document][softjaws][stops]") {
+    int made = 0;
+    for (const double side : {-1.0, 1.0}) {
+        // Modelled as far apart as the jaws are cut, all of the vise stays where it is.
+        Held h(0.05,
+               ::ocam::test::softJawVise(::ocam::test::JawsAre::OwnModels, 55.0, 15.0, 0.0, kGap),
+               ::ocam::test::softJawNotchedLever(side));
+        const Vec3 wall = Vec3(-4.7, -side * 3.0, 0).normalized();
+        h.change([&](Setup& s) {
+            s.workholding->softJaws->gap = kGap;
+            s.workholding->softJaws->stops = {SoftJawStop{h.face(h.part, wall), true}};
+        });
+        try {
+            h.generate();
+        } catch (const Error& e) {
+            CHECK_THAT(std::string(e.what()), ContainsSubstring("does not reach into"));
+            continue;
+        }
+        ++made;
+        CHECK_FALSE(softJawsOutOfDate(h.doc, h.holds()));
+        ::ocam::test::edit(h.doc).modify("Both jaws move",
+                                         [](Project& p) { bothMove(p.workholdings.front()); });
+        CHECK(softJawsOutOfDate(h.doc, h.holds()));
+        CHECK_THROWS_MATCHES(h.generate(), Error, MessageMatches(ContainsSubstring("both jaws")));
+    }
+    CHECK(made == 1);
 }
 
 TEST_CASE("stops and a flat jaw by commands", "[document][softjaws][stops][commands]") {

@@ -845,6 +845,8 @@ struct SoftJawCut {
     bool flat = false;
     double yFrom = 0.0;
     double yTo = 0.0;
+    /// The flat wall is off the part by the clearance along X, not all round.
+    bool alongX = false;
 
     double open() const { return side * gap / 2.0; }
 };
@@ -995,9 +997,12 @@ std::vector<Pocket> flatPockets(const Outlines& part, const SoftJawCut& jaw) {
     const double past = jaw.open() - jaw.side * kOver;
     std::vector<Pocket> pockets;
     for (std::size_t i = 0; i < part.floors.size(); ++i) {
-        const Regions r = geom2d::intersect(part.areas[i], between, kClip);
+        const Regions r =
+            geom2d::intersect(jaw.alongX ? part.sizes[i] : part.areas[i], between, kClip);
         const geom2d::Aabb2 box = boundsOf(r);
-        const double wall = r.empty() ? 0.0 : (jaw.side > 0 ? box.max.x() : box.min.x());
+        const double wall = r.empty() ? 0.0
+                                      : (jaw.side > 0 ? box.max.x() : box.min.x()) +
+                                            (jaw.alongX ? jaw.side * jaw.clearance : 0.0);
         if (jaw.side * wall <= jaw.gap / 2.0 + 1e-6) {
             continue;
         }
@@ -1528,7 +1533,8 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
                   {},
                   in.flat && j != in.fixed,
                   boxes[j].min.y(),
-                  boxes[j].max.y()};
+                  boxes[j].max.y(),
+                  false};
     }
     SoftJawCut& fixed = how.at(in.fixed);
     fixed.stops = stopFaces(shadow, in.stops);
@@ -1548,7 +1554,7 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
     const Outlines outlines = outlinesOf(shadow, clearance, &progress);
 
     std::array<cad::Model, 2> out;
-    for (std::size_t j = 0; j < 2; ++j) {
+    for (std::size_t j = 0; j < 2;) {
         cancel.throwIfCancelled();
         progress.report(0.6 + 0.2 * static_cast<double>(j), "Jaws");
         const double side = how[j].side;
@@ -1606,11 +1612,21 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
         Transform3 against = Transform3::Identity();
         against.translation() = Vec3(side * clearance, 0.0, 0.0);
         const cad::Model held = clearance > 0.0 ? cad::transformed(in.part, against) : in.part;
-        if (how[j].flat ? !holdsFlat(held, pockets, how[j], boxes[j].min.z(), nullptr, cancel)
+        const auto touches = [&](const cad::Model* finished) {
+            return holdsFlat(held, pockets, how[j], boxes[j].min.z(), finished, cancel);
+        };
+        if (how[j].flat && clearance > 0.0 && !how[j].alongX &&
+            !(touches(nullptr) && touches(&out[j]))) {
+            // A part that slopes on past the jaw's end: the clearance all round it opens the wall
+            // further than the jaw comes in. Cut again with the wall where it touches.
+            how[j].alongX = true;
+            continue;
+        }
+        if (how[j].flat ? !touches(nullptr)
                         : !holdsUpright(held, pockets, side, open, boxes[j].min.z(), cancel)) {
             throw userError(noHold);
         }
-        if (how[j].flat && !holdsFlat(held, pockets, how[j], boxes[j].min.z(), &out[j], cancel)) {
+        if (how[j].flat && !touches(&out[j])) {
             throw userError(
                 fmt::format("{} has no wall left where the part touches it", in.names[j]));
         }
@@ -1633,6 +1649,7 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
                 }
             }
         }
+        ++j;
     }
     progress.report(1.0, "Jaws");
     return out;

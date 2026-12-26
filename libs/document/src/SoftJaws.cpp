@@ -225,6 +225,14 @@ SoftJawsSpec softJawsWanted(const Document& doc, const Setup& setup) {
                                         "Part shape for the moving jaw",
                                         w->name));
         }
+        if (!spec.solidStops.empty() && !fixed) {
+            // Here, not only as they are cut: the vise may have changed since they were.
+            throw SoftJawStopError(
+                fmt::format("the jaw cannot stay solid at Face {}, because both jaws of '{}' move "
+                            "and each pulls straight back past the part",
+                            spec.solidStops.front(), w->name),
+                spec.solidStops.front());
+        }
         spec.fixed = fixed.value_or(0);
     }
 
