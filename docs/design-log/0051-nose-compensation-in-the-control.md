@@ -56,8 +56,17 @@ user set the Z the pass starts from, the simulation takes the start from the pro
 an edge differently from the path in the computer. On a slope, or just behind an edge, the computer's
 start lies below the surface and is refused as if stock were in the way; the simulation then runs the
 program's path alone. A lathe's compensation stays on through the lead-out, up to the rapid. The lead-out
-goes straight off the part, an inside corner, so the nose stops a radius short of the Z the pass ends
-at, as in the computer: that end is right as it is.
+goes straight off the part, an inside corner, so the nose's centre stops a radius short of the Z the pass
+is programmed to. At a Z the user set it does so in the computer too. To the back end the computer runs
+the centre the whole way, so there the simulation stops it a radius short (`endedAs`, #576): with Past
+back end under the nose radius, a ramp of the nose's shape stays at the part's end, and later operations
+find it in the remaining stock. With more, what stays is in the bar behind the part. The program is the
+same either way.
+
+A pass that ends at a diameter limit has the same ramp where the limit is the diameter of a cylinder the
+part drops away from, or on a taper falling by under about 0.7° (0.8 mm nose; 1.4° with 0.4 mm). Not shown
+yet: the ramp at a limit just below the cylinder (0.05 mm on the radius) and on a steeper falling taper
+(3°). The control leaves it there too, and the simulation shows those ends finished.
 
 Rough and profile passes stay in the computer: nothing is gained from wear offsets on them.
 
@@ -68,6 +77,11 @@ Rough and profile passes stay in the computer: nothing is gained from wear offse
   posted program, at 0, 0.3 mm and a nose radius from a shoulder, outside and in a bore, both ways; at
   the front end, behind an edge, on a taper, a round and a fillet. The nose never comes closer to the
   part than its radius, it cuts the surface at the Z front, and the simulation cuts as posted.
+- **`LatheStockTest` "leaves a ramp at the back end":** outside and in a bore, both ways, with Past back
+  end at 0, half a nose radius, one and more: the simulation cuts as posted, and the part's end is
+  finished only from one nose radius on.
+- **`LatheStockTest` "leaves a ramp at a diameter limit":** outside and in a bore, both ways, limited to
+  the diameter of a cylinder with a drop behind it: the simulation cuts as posted, ramp included.
 - **`LatheStockTest` "nose compensation in the control":** the program lies on the part's radius; the
   lead-in crosses the radius; it posts G42, G40 and the offset page's comment, and verifies against its
   back-plot; the simulation has no gouge; a wrong tip orientation is refused.
