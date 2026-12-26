@@ -1,0 +1,60 @@
+# DL-0149: Stock to leave on a lathe, on the diameter and along Z
+
+- **Status:** implemented (#605)
+- **Module:** strategies (`Turning`), document (`ProjectIo`), apps/opencam-gui (`OperationDefaults`)
+- **Patent gate:** low; the finishing allowance of a G71 or G72 roughing cycle, in every control manual
+- **Author(s):** OxCAM contributors
+
+## Problem
+
+Turning had one Stock to leave, measured square to the surface. A lathe is set and measured on the
+diameter, so 0.3 left a shaft 0.6 bigger. Shops also leave different amounts on diameters and
+faces, which one value cannot do.
+
+## Approach
+
+Rough, Finish, Groove and Bore soft jaws have `stock_to_leave_x`, on the diameter, and
+`stock_to_leave_z`, along Z. Face keeps its one value, which was along Z already.
+
+**The whole profile moves by the two values, whatever its angle,** as U and W move it in a G71. A
+surface at angle *t* to the axis moves square to itself by `X/2 cos t + Z sin t`. Each surface moves
+out of the material: a wall facing the chuck moves the other way in Z than one facing the tailstock.
+
+`movedProfile` does it on the envelope the tool turns (the outermost radius at each Z, or the innermost
+of a bore). For a positive Z value the new radius at a Z is the largest the envelope has within that value
+to either side; for a negative one, the smallest. Then all of it moves by X/2. It is built as the union
+of each stretch of the envelope swept along Z, of the material or, for a negative value, of the air.
+
+- A radius keeps its size and moves. A crest that faces both ways gets a flat of twice the Z value.
+- Outside corners stay sharp. Measured square, the allowance rounded them.
+- A groove no wider than twice the Z value closes; its walls cannot cross.
+- The surface never goes deeper than the two values, also over steps of a few microns, which a
+  mitred offset turned into dips.
+- The two may have opposite signs.
+- Behind the back end, a negative value leaves the cut's end at the part's, as before.
+
+Roughing, finishing with either compensation, and the simulation then work on that profile as if it
+were the part's, with no allowance of their own. With both values 0 it is the part's profile itself,
+so those toolpaths do not change. Grooves are found on the part, then each value is taken off the
+walls or the floor.
+
+**Earlier files.** Project version 15 has the two values. An earlier one gets twice its value on the
+diameter and the value along Z, as do its formulas; a formula that reads `#stock_to_leave` reads
+`#stock_to_leave_z`. Saved operation defaults are changed at the next start. Diameters and faces
+cut as they did. Tapers, radii and corners do not, by the maintainer's decision.
+
+## Alternatives considered
+
+- **Blending the two by the surface's angle,** so that equal values stay square to it: earlier projects
+  would cut the same, but no control or CAM system works that way, and a taper would get an amount
+  that neither field shows.
+
+## Correctness and tests
+
+- **`TurningStockTest` "stock to leave moves the whole profile":** tapers both ways, a round corner, a
+  fillet, steps of 2 microns, a crest and grooves, outside and in a bore, with eleven pairs of values: the
+  simulated surface against one worked out separately.
+- **`TurningStockTest` "a groove's floor and walls are left their own values":** outside and in the face.
+- **`LatheStockTest` "follows only what the nose reaches":** both compensations with pairs of negative
+  values, past the nose radius too.
+- **`LatheStockTest` "formulas of earlier turning operations"** and `--check-operation-defaults`: earlier values.

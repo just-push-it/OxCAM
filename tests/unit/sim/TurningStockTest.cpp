@@ -10,14 +10,21 @@
 #include <ocam/strategies/Turning.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::sim;
+using Catch::Approx;
 using Catch::Matchers::ContainsSubstring;
 using geom2d::Polyline;
 using geom2d::Regions;
@@ -101,7 +108,8 @@ TEST_CASE("outside turning leaves the bar behind the part up its face (#385)",
         Bench b{plainInsert(0.8)};
         LatheStock stock(bar);
         TurnRoughParams rough;
-        rough.stockToLeave = 0.3;
+        rough.stockToLeaveX = 0.6;
+        rough.stockToLeaveZ = 0.3;
         CHECK(cut(stock, b.tool, turnRough({part, bar}, rough, b.context())).empty());
         const auto finish = turnFinish({part, stock.profile()}, {}, b.context());
         CHECK(cut(stock, b.tool, finish).empty());
@@ -120,7 +128,8 @@ TEST_CASE("outside turning leaves the bar behind the part up its face (#385)",
         Bench rougher{isoTool("PCLNR 2525M 12", 0.8)};
         LatheStock stock(bar);
         TurnRoughParams rough;
-        rough.stockToLeave = 0.3;
+        rough.stockToLeaveX = 0.6;
+        rough.stockToLeaveZ = 0.3;
         CHECK(cut(stock, rougher.tool, turnRough({part, bar}, rough, rougher.context())).empty());
         Bench finisher{isoTool("SVJBR 2525M 16", 0.4)};
         CHECK(cut(stock, finisher.tool, turnFinish({part, stock.profile()}, {}, finisher.context()))
@@ -158,7 +167,8 @@ TEST_CASE("finish boring leaves along Z, inside the hole drilled past it (#385)"
         LatheStock stock(drilled);
         TurnRoughParams rough;
         rough.side = tooling::TurningSide::Inside;
-        rough.stockToLeave = 0.2;
+        rough.stockToLeaveX = 0.4;
+        rough.stockToLeaveZ = 0.2;
         CHECK(
             cut(stock, rougher.tool, turnRough({part, drilled}, rough, rougher.context())).empty());
         Bench finisher{plainInsert(0.4)};
@@ -210,7 +220,8 @@ TEST_CASE("roughing says what its tool cannot reach (#393)", "[sim][lathe][turni
         const Regions bar = rect(-60, 1, 0, 17);
         Bench rougher{isoTool("PCLNR 2525M 12", 0.8)};
         TurnRoughParams rough;
-        rough.stockToLeave = 0.3;
+        rough.stockToLeaveX = 0.6;
+        rough.stockToLeaveZ = 0.3;
         const auto roughed = turnRough({part, bar}, rough, rougher.context());
         REQUIRE(roughed.warnings.size() == 1);
         CHECK_THAT(roughed.warnings[0], ContainsSubstring("the tool cannot reach the stock from "
@@ -236,7 +247,8 @@ TEST_CASE("roughing says what its tool cannot reach (#393)", "[sim][lathe][turni
         const Regions bar = rect(-82, 1, 0, 17);
         Bench b{isoTool("PCLNR 2525M 12", 0.8)};
         TurnRoughParams rough;
-        rough.stockToLeave = 0.3;
+        rough.stockToLeaveX = 0.6;
+        rough.stockToLeaveZ = 0.3;
         const auto roughed = turnRough({part, bar}, rough, b.context());
         CHECK(roughed.warnings.empty());
     }
@@ -351,7 +363,8 @@ TEST_CASE("roughing past the back end makes the same passes longer (#531)",
                                 << ", across " << across);
                     TurnRoughParams rough;
                     rough.side = c.side;
-                    rough.stockToLeave = leave;
+                    rough.stockToLeaveX = 2.0 * leave;
+                    rough.stockToLeaveZ = leave;
                     rough.profilePass = profilePass;
                     rough.across = across;
                     const auto atEnd = turnRough({c.part, c.stock}, rough, b.context());
@@ -388,5 +401,181 @@ TEST_CASE("roughing past the back end makes the same passes longer (#531)",
                 }
             }
         }
+    }
+}
+
+TEST_CASE("stock to leave moves the whole profile by its diameter and Z values (#605)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    using Points = std::vector<Vec2>; // (behind the front face, height over the smallest radius)
+    struct Case {
+        const char* what;
+        Points surface;
+        bool reached = true; ///< The insert gets everywhere on it.
+    };
+    const auto arc = [](Vec2 centre, double from, double to) {
+        Points out;
+        for (int k = 0; k <= 90; ++k) {
+            const double a = degToRad(from + k / 90.0 * (to - from));
+            out.push_back(centre + 4.0 * Vec2(std::cos(a), std::sin(a)));
+        }
+        return out;
+    };
+    const auto between = [](const Vec2& a, Points middle, const Vec2& b) {
+        middle.insert(middle.begin(), a);
+        middle.push_back(b);
+        return middle;
+    };
+    Points waves{{0, 0}};
+    for (int k = 0; k <= 200; ++k) { // as a section through a modelled radius has them
+        waves.emplace_back(10.0 + 0.05 * k, 0.02 * k + (k % 2 == 0 ? 0.0 : 0.002));
+    }
+    waves.emplace_back(30, 4);
+    const auto [what, surface, reached] = GENERATE_REF(values<Case>({
+        {"a 45 degree taper", {{0, 0}, {10, 0}, {14, 4}, {30, 4}}},
+        {"a 20 degree taper down", {{0, 4}, {10, 4}, {21, 0}, {30, 0}}},
+        {"a round corner", between({0, 0}, arc({14, 0}, 180, 90), {30, 4})},
+        {"a fillet", between({0, 0}, arc({10, 4}, -90, 0), {30, 4})},
+        {"steps of 2 um on a taper", waves},
+        {"a crest", {{0, 0}, {10, 0}, {14, 4}, {25, 0}, {30, 0}}},
+        {"a narrow groove", {{0, 4}, {10, 4}, {10, 0}, {10.6, 0}, {10.6, 4}, {30, 4}}, false},
+        {"a wide groove", {{0, 4}, {10, 4}, {10, 0}, {20, 0}, {20, 4}, {30, 4}}, false},
+    }));
+    const auto [x, z] = GENERATE(values<std::pair<double, double>>({{0.0, 0.0},
+                                                                    {1.0, 0.1},
+                                                                    {1.0, 0.0},
+                                                                    {0.0, 0.4},
+                                                                    {0.8, 0.4},
+                                                                    {-1.0, -0.1},
+                                                                    {-1.0, 0.0},
+                                                                    {0.0, -0.4},
+                                                                    {-1.9, -0.95},
+                                                                    {1.0, -0.2},
+                                                                    {-1.0, 0.2}}));
+    const bool inside = GENERATE(false, true);
+    INFO(what << (inside ? ", in a bore" : "") << ", X " << x << ", Z " << z);
+    const auto radius = [&](double height) {
+        return inside ? 20.0 - height : 15.0 + height;
+    };
+    Points outline;
+    for (const Vec2& q : surface) {
+        outline.emplace_back(-q.x(), radius(q.y()));
+    }
+    outline.emplace_back(-30, inside ? 30 : 0);
+    outline.emplace_back(0, inside ? 30 : 0);
+    if (inside) {
+        std::reverse(outline.begin(), outline.end());
+    }
+    const Regions part{{Polyline::fromPoints(outline, true), {}}};
+    const Regions bar = inside ? rect(-32, 2, 12, 30) : rect(-32, 2, 0, 22);
+    // The surface at `at` behind the face, each stretch moved by Z along the axis and X across it.
+    const auto expected = [&](double at) {
+        double best = z >= 0.0 ? -1e9 : 1e9;
+        for (std::size_t n = 0; n + 1 < surface.size(); ++n) {
+            const Vec2 a = surface[n], b = surface[n + 1];
+            const double low = std::max(a.x(), at - std::abs(z));
+            const double high = std::min(b.x(), at + std::abs(z));
+            if (low > high) {
+                continue;
+            }
+            for (const double q : {low, high}) {
+                const double t = b.x() - a.x() > 1e-9 ? (q - a.x()) / (b.x() - a.x()) : 0.0;
+                const double height = a.y() + t * (b.y() - a.y());
+                best = z >= 0.0 ? std::max(best, height) : std::min(best, height);
+            }
+            if (b.x() - a.x() <= 1e-9) {
+                best = z >= 0.0 ? std::max(best, b.y()) : std::min(best, b.y());
+            }
+        }
+        return best + 0.5 * x;
+    };
+    Bench b{plainInsert(0.1)};
+    b.tool.insert.shape = "V";
+    TurnFinishParams p;
+    p.side = inside ? tooling::TurningSide::Inside : tooling::TurningSide::Outside;
+    p.stockToLeaveX = x;
+    p.stockToLeaveZ = z;
+    LatheStock stock(bar);
+    cut(stock, b.tool, turnFinish({part, bar}, p, b.context()));
+    const auto left = [&](double at) { // its height there
+        double r = inside ? 1e9 : 0.0;
+        for (const geom2d::Region& region : stock.profile()) {
+            const std::vector<Vec2> points = region.outer.discretize(1e-4);
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                const Vec2& c = points[i];
+                const Vec2& d = points[(i + 1) % points.size()];
+                if ((c.x() <= -at) != (d.x() <= -at)) {
+                    const double y = c.y() + (-at - c.x()) / (d.x() - c.x()) * (d.y() - c.y());
+                    r = inside ? std::min(r, y) : std::max(r, y);
+                }
+            }
+        }
+        return inside ? 20.0 - r : r - 15.0;
+    };
+    double deepest = 0.0, most = 0.0;
+    for (double at = 1.0037; at < 28.5; at += 0.0531) {
+        const auto around = [&](double by) {
+            return std::minmax({expected(at - by), expected(at), expected(at + by)});
+        };
+        const double is = left(at);
+        deepest = std::max(deepest, around(0.004).first - is);
+        if (reached || at < 9.0) {
+            most = std::max(most, is - around(0.004).second);
+        }
+    }
+    CHECK(deepest < 5e-3);
+    // In the corner at the foot of a slope its nose leaves a little, less than its radius.
+    CHECK(most < (std::string(what) == "a fillet" ? 5e-3 : 0.1));
+    if (std::string(what) == "a 45 degree taper") {
+        CHECK(left(12.0) - 2.0 == Approx(0.5 * x + z).margin(2e-3));
+    }
+    if (std::string(what) == "a 20 degree taper down") {
+        CHECK(left(15.0) - 24.0 / 11.0 == Approx(0.5 * x + z * 4.0 / 11.0).margin(2e-3));
+    }
+    if (std::string(what) == "a narrow groove" && z >= 0.4) { // closed
+        CHECK(left(10.3) == Approx(4.0 + 0.5 * x).margin(2e-3));
+    }
+}
+
+TEST_CASE("a groove's floor and walls are left their own values (#605)", "[sim][lathe][turning]") {
+    using namespace strategies;
+    Bench b{groovingInsert()};
+    TurnGrooveParams p;
+    p.stockToLeaveX = 1.0;
+    p.stockToLeaveZ = 0.2;
+    const auto material = [](const LatheStock& stock, const Vec2& at) {
+        return geom2d::totalArea(
+                   geom2d::intersect(stock.profile(), rect(at.x() - 0.01, at.x() + 0.01,
+                                                           at.y() - 0.01, at.y() + 0.01))) > 2e-4;
+    };
+    SECTION("outside: the floor on the diameter, the walls along Z") {
+        const Regions part = geom2d::subtract(rect(-40, 0, 0, 20), rect(-20, -10, 15, 21));
+        const Regions bar = rect(-40, 0, 0, 20);
+        LatheStock stock(bar);
+        CHECK(cut(stock, b.tool, turnGroove({part, bar}, p, b.context())).empty());
+        CHECK(material(stock, {-15, 15.48}));
+        CHECK_FALSE(material(stock, {-15, 15.52}));
+        for (const double way : {-1.0, 1.0}) {
+            CHECK(material(stock, {-15 + way * 4.82, 18}));
+            CHECK_FALSE(material(stock, {-15 + way * 4.78, 18}));
+        }
+    }
+    SECTION("in the face: the walls on the diameter, the floor along Z") {
+        p.side = tooling::TurningSide::Face;
+        const Regions part = geom2d::subtract(rect(-40, 0, 0, 30), rect(-5, 1, 12, 22));
+        const Regions bar = rect(-40, 0, 0, 30);
+        const auto tp = turnGroove({part, bar}, p, b.context());
+        CHECK(tp.warnings.empty());
+        double least = 1e9, most = 0.0, deepest = 0.0;
+        for (const toolpath::Move& m : tp.moves) {
+            if (m.end.z() < -1.0) { // the insert's inner corner
+                least = std::min(least, m.end.x());
+                most = std::max(most, m.end.x());
+                deepest = std::min(deepest, m.end.z());
+            }
+        }
+        CHECK(least == Approx(12.5));
+        CHECK(most == Approx(21.5 - 3.0));
+        CHECK(deepest == Approx(-4.8));
     }
 }

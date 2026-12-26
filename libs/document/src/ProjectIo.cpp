@@ -28,7 +28,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV14;
+extern const std::string_view projectSchemaV15;
 }
 
 namespace ocam::document {
@@ -1746,6 +1746,42 @@ void adoptTurningHeights(Project& p, std::vector<Uuid>* zRanges) {
     }
 }
 
+// Version 14 to 15: turning's Stock to leave, the same on a side as along Z, is a value on the
+// diameter and one along Z now (DL-0149), with its formulas. Those that read it read the one
+// along Z, which holds what it did.
+void adoptTurningStockToLeave(Project& p) {
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            const std::map<std::string, std::string> before = op.formulas;
+            // Else one of the project's own by that name, in a file that has the two already.
+            const bool earlier =
+                before.contains("stock_to_leave") ||
+                (op.parameters.is_object() && op.parameters.contains("stock_to_leave")) ||
+                std::none_of(p.variables.begin(), p.variables.end(),
+                             [](const ProjectVariable& v) { return v.name == "stock_to_leave"; });
+            bool renamed = false;
+            strategies::adoptTurningStockToLeave(
+                op.type, op.parameters,
+                [&](const std::string& from, const std::string& to, double factor) {
+                    renamed = true;
+                    const auto old = before.find(from);
+                    if (to.empty()) {
+                        op.formulas.erase(from);
+                    } else if (old != before.end()) {
+                        op.formulas[to] = factor == 1.0
+                                              ? old->second
+                                              : fmt::format("({}) * {:g}", old->second, factor);
+                    }
+                });
+            for (auto& [key, text] : op.formulas) {
+                if (renamed && earlier) {
+                    text = replaceInFormula(text, "stock_to_leave", "#stock_to_leave_z");
+                }
+            }
+        }
+    }
+}
+
 // Drilling, tapping and boring on a lathe chose what turns themselves: first with "drive"
 // ("spindle", the default, or "live"), then with their own Live tool ("live_tool"). Live or
 // static is the tool's own setting now (DL-0097, #278), and both go. An operation on a lathe
@@ -2008,6 +2044,10 @@ const FormatSpec& projectFormat() {
         // neither.
         s.migrations[13] = [](Json&) {
         };
+        // Version 15 has two values for turning's Stock to leave, on the diameter and along Z
+        // (DL-0149): adoptTurningStockToLeave gives an earlier project's.
+        s.migrations[14] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -2015,12 +2055,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV14, "project.v14.schema.json"));
+        parseJson(embedded::projectSchemaV15, "project.v15.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV14, "project.v14.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV15, "project.v15.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));
@@ -2457,6 +2497,7 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         }
         adoptOutlineSides(p);
         adoptTurningHeights(p, earlierZRanges);
+        adoptTurningStockToLeave(p);
         adoptBackBoreMethods(p);
         adoptLiveTool(p, notes);
         if (beforeLinkFeed && notes) {

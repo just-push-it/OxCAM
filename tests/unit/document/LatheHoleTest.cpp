@@ -565,7 +565,7 @@ TEST_CASE("a part bored from solid bar comes out to size", "[document][lathe][ho
         const std::string rough = keyOf(inside);
         const std::string grooving = keyOf(groove);
         ::ocam::test::edit(f.doc).modify("rename", [&](Project& p) {
-            p.findSetup(f.setupId)->operations.front().parameters["stock_to_leave"] = 0.1;
+            p.findSetup(f.setupId)->operations.front().parameters["stock_to_leave_z"] = 0.1;
         });
         // Roughing says where a bar still sticks out (#449): its moves are the same.
         CHECK(keyOf(inside) != rough);

@@ -86,14 +86,9 @@ else the program is point for point the profile, sharp inside corners included.
   shoulder (the adapter demo's flange has one) fails that: its move is offset a nose radius into the
   wall. Its inside point, up to 5 um, is left out. An ordinary corner, with both sides longer than the
   nose radius takes off them, keeps its program exactly.
-- *A negative Stock to leave:* the program is the profile that much under the part's (`cutUnder`), its
-  inside corners sharp, and what the nose reaches is worked out from that one. The part's own profile was
-  followed before, as if nothing was set.
-  In the computer the path is one nose radius off the profile less the stock, which stops at the nose
-  radius: past it that path too is taken off the profile that much under (#600), smoothed
-  within 3 microns first, as the surface's own steps of a few microns became dips up to 0.45 mm deep. The simulation follows
-  the same one. Behind a front corner the slope the insert's end edge leaves moves in square to
-  itself by the value, less than the corner does: some is left there that the insert could reach.
+- *Stock to leave:* the program is the part's profile moved by its two values, and what the nose reaches
+  is worked out from that one. The path in the computer is one nose radius off the same profile, so the
+  two and the simulation agree ([DL-0149](0149-turning-stock-to-leave.md)).
 - *What controls do in a corner tighter than the nose* is in no Fanuc or Haas manual we could read: the
   Fanuc 0i-TC alarm list has 041 for overcutting, without saying which shapes give it. The program does
   not depend on it.

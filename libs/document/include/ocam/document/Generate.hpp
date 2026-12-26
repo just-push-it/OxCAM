@@ -344,7 +344,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // not fit, and cuts under the profile with a negative Stock to leave (#585, DL-0051)
 // 90: a turning finish compensated in the computer cuts under the profile by all of a negative
 // Stock to leave larger than its nose radius (#600, DL-0051)
-inline constexpr int kToolpathRevision = 90;
+// 92: turning moves the whole profile by Stock to leave on the diameter and along Z, whatever its
+// angle (#605, DL-0149)
+inline constexpr int kToolpathRevision = 92;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
