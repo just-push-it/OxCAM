@@ -217,7 +217,7 @@ One pass along the profile, from the front back, outside or in a bore.
 | **Side** | Outside (OD) | As for roughing. |
 | **Compensation** | In computer | **In computer**: the program is the nose path, already offset. **In control (G41/G42)**: the program is the profile, and the control offsets the nose, so wear and a different nose radius are set on the machine. |
 | **Direction** | Towards the chuck | As for roughing. |
-| **Stock to leave** | 0 mm | Left on the profile. Negative cuts under it. |
+| **Stock to leave** | 0 mm | Left on the profile. Negative cuts that much under it: -0.5 takes a 20 mm diameter to 19 mm. |
 | **Past back end** | 0 mm | How far beyond the part's back end the pass may run. Not used while **Z back** is set. |
 
 With **In control (G41/G42)**, the program leaves out fillets and grooves the nose does not fit, and
