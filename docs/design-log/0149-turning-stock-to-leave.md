@@ -32,10 +32,14 @@ of each stretch of the envelope swept along Z, of the material or, for a negativ
   mitred offset turned into dips.
 - The two may have opposite signs.
 - Behind the back end, a negative value leaves the cut's end at the part's, as before.
+- A finish under size runs to its end while there is stock there, also when it is done a second time.
+  A pass ends where it last meets stock over what it leaves, and the second time only a scrap in an
+  inside corner is over it. So for a negative value the last stretch, up to the back end or a blind
+  bore's axis, counts as still to cut, as it did when the whole part was made smaller for this check.
 
 Roughing, finishing with either compensation, and the simulation then work on that profile as if it
-were the part's, with no allowance of their own. With both values 0 it is the part's profile itself,
-so those toolpaths do not change. Grooves are found on the part, then each value is taken off the
+were the part's, with no allowance of their own. With both values 0 it is the part's profile itself:
+those passes cut the same surface, though the stock an earlier operation left can change where they end. Grooves are found on the part, then each value is taken off the
 walls or the floor.
 
 **Earlier files.** Project version 15 has the two values. An earlier one gets twice its value on the
@@ -54,6 +58,7 @@ cut as they did. Tapers, radii and corners do not, by the maintainer's decision.
 - **`TurningStockTest` "stock to leave moves the whole profile":** tapers both ways, a round corner, a
   fillet, steps of 2 microns, a crest and grooves, outside and in a bore, with eleven pairs of values: the
   simulated surface against one worked out separately.
+- **`TurningStockTest` "a finish under size done twice":** outside, in a bore and in a blind one.
 - **`TurningStockTest` "a groove's floor and walls are left their own values":** outside and in the face.
 - **`LatheStockTest` "follows only what the nose reaches":** both compensations with pairs of negative
   values, past the nose radius too.

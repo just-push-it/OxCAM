@@ -579,3 +579,50 @@ TEST_CASE("a groove's floor and walls are left their own values (#605)", "[sim][
         CHECK(deepest == Approx(-4.8));
     }
 }
+
+TEST_CASE("a finish under size done twice cuts its whole length both times (#605)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    const auto [x, z] = GENERATE(values<std::pair<double, double>>(
+        {{-0.4, -0.2}, {-1.0, -0.5}, {-2.0, -1.0}, {-1.0, -0.1}, {-1.0, 0.0}}));
+    const std::string where = GENERATE("outside", "in a bore", "in a blind bore");
+    const bool inControl = GENERATE(false, true);
+    INFO("X " << x << ", Z " << z << ", " << where << (inControl ? ", in control" : ""));
+    const bool outside = where == "outside", blind = where == "in a blind bore";
+    // The nose leaves a little in the shoulder's corner.
+    Regions part, bar;
+    if (outside) {
+        part = geom2d::unite(rect(-60, 0, 0, 15), rect(-60, -20, 0, 20), {1e-3});
+        bar = rect(-60, 0, 0, 21);
+    } else {
+        part = geom2d::unite(rect(-60, 0, 25, 30), rect(-60, -20, 20, 30), {1e-3});
+        bar = rect(-60, 0, 19, 30);
+    }
+    if (blind) {
+        part = geom2d::unite(part, rect(-60, -40, 0, 30), {1e-3});
+        bar = geom2d::unite(bar, rect(-60, -39, 0, 30), {1e-3});
+    }
+    Bench b{plainInsert(0.8)};
+    TurnFinishParams p;
+    p.side = outside ? tooling::TurningSide::Outside : tooling::TurningSide::Inside;
+    p.inControl = inControl;
+    p.stockToLeaveX = x;
+    p.stockToLeaveZ = z;
+    LatheStock stock(bar);
+    for (const char* time : {"first", "second"}) {
+        INFO(time);
+        const auto tp = turnFinish({part, stock.profile()}, p, b.context());
+        Vec3 last = tp.start;
+        for (const toolpath::Move& m : tp.moves) {
+            if (m.feedClass == toolpath::FeedClass::Cut) {
+                last = m.end;
+            }
+        }
+        cut(stock, b.tool, tp);
+        if (blind) {
+            CHECK(last.x() < 1.0);
+        } else {
+            CHECK(last.z() < -59.0);
+        }
+    }
+}

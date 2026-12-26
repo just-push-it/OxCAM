@@ -730,14 +730,26 @@ Regions movedProfile(const Regions& part, TurningSide side, double across, doubl
         clip);
 }
 
+/// How far under the part's size a Stock to leave cuts, 0 where it does not.
+double underSize(double across, double along) {
+    return std::max({0.0, -0.5 * across, -along});
+}
+
 /// A nose centre path (from the front back) up to where it last meets the stock: past that lies
 /// only what an earlier setup finished. Stock that holds nothing to cut leaves the path whole.
-/// `body` is what the pass leaves.
-std::vector<Vec2> trimmedToStock(std::vector<Vec2> centre, const TurnGeometry& g,
-                                 const Regions& body, double rn) {
+/// `body` is what the pass leaves, and `under` how far under the part's size that is: a pass under
+/// size runs to its end while there is stock, also when it is done a second time.
+std::vector<Vec2> trimmedToStock(std::vector<Vec2> centre, const TurnGeometry& g, Regions body,
+                                 double under, double rn) {
     // Thinner than this is the clipping's noise along a finished surface.
     constexpr double kSliver = 0.02;
     const geom2d::ClipOptions clip{1e-3};
+    if (under > 0.0 && !body.empty()) {
+        // Its last stretch counts as there to cut: up to the back end, or a blind bore's axis.
+        const Vec2 end(boundsOf(g.part).min.x() + under, under);
+        const Vec2 off = boundsOf(body).max.cwiseMax(end) + Vec2::Constant(1.0);
+        body = geom2d::intersect(body, {{geom2d::Polyline::rectangle(end, off), {}}}, clip);
+    }
     const Regions left = geom2d::offset(
         geom2d::subtract(g.stock, geom2d::offset(body, kSliver, clip), clip), -kSliver, clip);
     if (left.empty() || centre.size() < 2) {
@@ -1526,7 +1538,8 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
             centre = fromFront(std::move(centre), rangeFront + rn);
         }
         if (!toHere) {
-            centre = trimmedToStock(std::move(centre), g, body, rn);
+            centre = trimmedToStock(std::move(centre), g, body,
+                                    underSize(p.stockToLeaveX, p.stockToLeaveZ), rn);
         }
         std::vector<Vec2> prog;
         if (centre.size() >= 2) {
@@ -1650,7 +1663,9 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         if (fromHere) {
             path = fromFront(std::move(path), rangeFront + offset);
         }
-        return toHere ? path : trimmedToStock(std::move(path), g, body, rn);
+        return toHere ? path
+                      : trimmedToStock(std::move(path), g, body,
+                                       underSize(p.stockToLeaveX, p.stockToLeaveZ), rn);
     };
     std::vector<Vec2> profile = std::move(centre);
     centre = passOf(profile);
