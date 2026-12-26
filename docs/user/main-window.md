@@ -470,7 +470,7 @@ See also [The Libraries menu](#the-libraries-menu).
 | **Start Hub** | Opens [the start hub](#the-start-hub). |
 | **Documentation** | Opens this documentation in the browser, for the version you have. |
 | **Report a Bug...** | See [Reporting a bug](#reporting-a-bug). |
-| **Check for Updates...** | Asks GitHub whether a newer release of OxCAM is out. See [The update check](preferences.md#the-update-check). |
+| **Check for Updates...** | Asks GitHub whether a newer release of OxCAM is out. In the OxCAM from the Microsoft Store it opens OxCAM's page there. See [The update check](preferences.md#the-update-check). |
 | **About OxCAM** | Shows the version and the licence. |
 
 #### Reporting a bug

@@ -30,9 +30,12 @@ int main(int argc, char** argv) {
         QStringLiteral("file"), QStringLiteral("Project (.ocam), STEP or tool library (.ocamtools) "
                                                "file."));
     parser.process(app);
-    // Not in oxcam-gui-test, which no installer replaces.
-    ocam::gui::announceToInstaller();
-    ocam::gui::AppUpdate::removeDownloads();
+    // Not in oxcam-gui-test, which no installer replaces, nor in the Microsoft Store's copy, which
+    // may be open beside an installed one that is being updated.
+    if (ocam::gui::UpdateCheck::storePage().isEmpty()) {
+        ocam::gui::announceToInstaller();
+        ocam::gui::AppUpdate::removeDownloads();
+    }
 
     const ocam::gui::StartupNotes notes = ocam::gui::configureApplication(app);
     if (!notes.userFolderProblem.isEmpty()) {

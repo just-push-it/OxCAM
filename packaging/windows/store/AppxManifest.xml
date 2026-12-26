@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+SPDX-FileCopyrightText: OxCAM contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+
+The Microsoft Store package (docs/design-log/0148-microsoft-store-package.md).
+The name and publisher are those of OxCAM's product identity in Partner Center.
+.github/scripts/build-windows-store-package.ps1 fills in the version.
+-->
+<Package
+    xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+    xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+    xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+    xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+    xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+    IgnorableNamespaces="uap uap3 desktop rescap">
+  <Identity Name="OxCAM.OxCAM" Publisher="CN=E7418AF5-1484-4652-9EAB-6CE02939041D" Version="@VERSION@" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>OxCAM</DisplayName>
+    <PublisherDisplayName>OxCAM</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <!-- Windows 10 1903, as for the installer (packaging/windows/oxcam.iss). -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.18362.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Applications>
+    <Application Id="OxCAM" Executable="bin\oxcam-gui.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="OxCAM" Description="CAM for milling and turning"
+          BackgroundColor="transparent"
+          Square150x150Logo="Assets\Square150x150Logo.png"
+          Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- Document: one window for each file, as the installer's file types do. -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="ocam" MultiSelectModel="Document" Parameters="&quot;%1&quot;">
+            <uap:DisplayName>OxCAM project</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.ocam</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="ocamtools" MultiSelectModel="Document" Parameters="&quot;%1&quot;">
+            <uap:DisplayName>OxCAM tool library</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.ocamtools</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap:Extension>
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="bin\oxcam-cli.exe"
+            EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="oxcam-cli.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
