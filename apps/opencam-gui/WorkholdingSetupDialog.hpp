@@ -156,6 +156,8 @@ private:
     bool pickingStops_ = false;
     std::optional<int> refusedStop_; ///< The face the last refusal was about, until stops change.
     std::vector<document::SoftJawReliefRow> reliefRows_;
+    /// Found, but not on the list yet.
+    std::optional<std::vector<document::SoftJawReliefRow>> reliefsNext_;
     std::optional<document::SoftJawReliefRow> relief_; ///< The selected row.
     /// What reliefRows_ are, or are being, found for.
     std::optional<std::pair<document::Setup, document::WorkholdingTemplate>> reliefsFor_;

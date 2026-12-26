@@ -433,6 +433,25 @@ TEST_CASE("a changed relief that takes a wall is refused or said",
     CHECK_THROWS_MATCHES(cut(one, 0.0, 0.0), Error,
                          MessageMatches(ContainsSubstring("not upright")));
 
+    // Corner relief too big for the pocket: only the corners that use it need it to fit.
+    one.solidStops.clear();
+    CHECK_THROWS_MATCHES(cut(one, 0.0, 70.0), Error,
+                         MessageMatches(ContainsSubstring("cannot be relieved")));
+    const Relief top{T::Edge, edgeAt(plate, 20, 30), 0.0, 0};
+    const Relief bottom{T::Edge, edgeAt(plate, 20, -30), 0.0, 0};
+    const Relief topLeft{T::Edge, edgeAt(plate, -20, 30), 0.0, 0};
+    const Relief bottomLeft{T::Edge, edgeAt(plate, -20, -30), 0.0, 0};
+    one.reliefs = {top, bottom, topLeft, bottomLeft};
+    const auto sharp = cut(one, 0.0, 70.0);
+    const auto plain = cut(between(plate), 0.0, 0.0);
+    for (const std::size_t j : {0U, 1U}) {
+        CHECK(sharp[j].info().volume == Approx(plain[j].info().volume).margin(0.01));
+    }
+    CHECK(ofKind(rows(one, 0.0, 70.0), Row::Kind::Corner).size() == 4);
+    one.reliefs.pop_back();
+    CHECK_THROWS_MATCHES(cut(one, 0.0, 70.0), Error,
+                         MessageMatches(ContainsSubstring("cannot be relieved")));
+
     // An edge that lies down is no corner; at 0 it is not in the way.
     in.stops.clear();
     in.solidStops.clear();
@@ -549,6 +568,23 @@ TEST_CASE("the reliefs of a setup's soft jaws by commands and in the project",
     }
     refused({{"corner", corner}, {"size", 1.0}, {"into", id(T::Face, away)}}, "meet at the corner");
 
+    // An edge and a face have the same number.
+    for (const Row& r : ofKind(all, Row::Kind::Corner)) {
+        for (const int face : r.faces) {
+            CHECK_NOTHROW(run({{"reliefs", Json::array({{{"corner", id(T::Edge, r.index)},
+                                                         {"size", 4.0},
+                                                         {"into", id(T::Face, face)}}})}}));
+        }
+    }
+    // Without a part everything set is missing.
+    {
+        Setup none = holds();
+        none.modelId.reset();
+        now = softJawReliefs(doc, none, cancel);
+        CHECK(now.size() == 2);
+        CHECK(std::ranges::all_of(now, &Row::missing));
+    }
+
     // The edge goes with the part: it is kept and shown, and generating asks for it.
     ::ocam::test::edit(doc).replaceModel(
         part,
@@ -561,4 +597,40 @@ TEST_CASE("the reliefs of a setup's soft jaws by commands and in the project",
     run({{"reliefs", Json::array()}, {"keep_solid", Json::array()}});
     CHECK(holds().workholding->softJaws->reliefs.empty());
     CHECK_NOTHROW(commands::run(doc, "setup.generate_soft_jaws", {{"setup", setup}}));
+}
+
+TEST_CASE("only the fixed jaw can be kept solid, whichever it is",
+          "[document][softjaws][reliefs]") {
+    // A slanted slot in each side.
+    cad::Model shape = cad::boxSolid({0, 0, 0}, {60, 40, 25});
+    const std::vector<std::vector<Vec3>> slots{
+        {{25, 45, -1}, {35, 45, -1}, {45, 30, -1}, {35, 30, -1}},
+        {{65, 15, -1}, {65, 25, -1}, {50, 35, -1}, {50, 25, -1}},
+        {{35, -5, -1}, {25, -5, -1}, {15, 10, -1}, {25, 10, -1}},
+        {{-5, 25, -1}, {-5, 15, -1}, {10, 5, -1}, {10, 15, -1}}};
+    for (const std::vector<Vec3>& slot : slots) {
+        shape = cad::subtracted(shape, cad::prismSolid(slot, {0, 0, 27}));
+    }
+    const std::size_t fixed = GENERATE(0U, 1U);
+    WorkholdingPackage vise = ::ocam::test::softJawVise();
+    StockHolding& jaws = vise.workholding.holdings.front();
+    if (fixed == 1) {
+        std::swap(jaws.faceA, jaws.faceB);
+    }
+    REQUIRE(fixedSoftJaw(vise.workholding, jaws) == static_cast<int>(fixed));
+    Document doc;
+    const Uuid part =
+        ::ocam::test::edit(doc).addImportedModel(::ocam::test::imported("Part", shape));
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(part);
+    CancelToken cancel;
+    NullProgress progress;
+    doc.useWorkholding(vise, importWorkholdingBodies(vise, cancel, progress), setupId);
+    const auto spots =
+        ofKind(softJawReliefs(doc, *doc.project().findSetup(setupId), cancel), Row::Kind::Overhang);
+    for (const std::size_t j : {0U, 1U}) {
+        REQUIRE(std::ranges::count(spots, std::optional(j), &Row::jaw) > 0);
+    }
+    for (const Row& r : spots) {
+        CHECK(r.canKeep == (r.jaw == fixed));
+    }
 }

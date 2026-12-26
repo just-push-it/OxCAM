@@ -1060,7 +1060,7 @@ Json setupWorkholding(Document& doc, const Json& args) {
                 if (r.into->type != cad::SubShapeType::Face || r.into->modelId != now.modelId ||
                     std::ranges::none_of(edges, [&](int e) {
                         const auto beside = cad::facesAround(part, cad::SubShapeType::Edge, e);
-                        return r.into->index != r.index &&
+                        return (r.type == cad::SubShapeType::Edge || r.into->index != r.index) &&
                                std::ranges::find(beside, r.into->index) != beside.end();
                     })) {
                     refuse(command, at + "/into", "one of the faces that meet at the corner");

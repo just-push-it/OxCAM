@@ -1151,6 +1151,7 @@ void WorkholdingSetupDialog::findReliefs() {
         return;
     }
     reliefsFor_.emplace(s, *t);
+    reliefsNext_.reset();
     for (const auto& [worker, cancel] : reliefWork_) {
         cancel->requestCancel();
     }
@@ -1179,7 +1180,7 @@ void WorkholdingSetupDialog::findReliefs() {
 }
 
 void WorkholdingSetupDialog::reliefsFound(std::vector<document::SoftJawReliefRow> rows) {
-    reliefRows_ = std::move(rows);
+    reliefsNext_ = std::move(rows);
     showReliefs();
 }
 
@@ -1191,6 +1192,9 @@ void WorkholdingSetupDialog::showReliefs() {
     if (reliefs_->topLevelItemCount() > 0 && (mouseDown_ || QApplication::activePopupWidget())) {
         reliefsWait_ = true;
         return;
+    }
+    if (reliefsNext_) {
+        reliefRows_ = *std::exchange(reliefsNext_, std::nullopt);
     }
     // What is being typed stays.
     const QWidget* focus = focusWidget();
@@ -1414,23 +1418,21 @@ void WorkholdingSetupDialog::removeRelief(const document::SoftJawReliefRow& row)
     // One the jaws do not have is taken off the list.
     const document::Setup& s = setup();
     const cad::Model* model = s.modelId ? doc_.model(*s.modelId) : nullptr;
-    if (!model) {
-        return;
-    }
-    const Uuid part = *s.modelId;
+    const Uuid part = s.modelId.value_or(Uuid{});
+    const auto on = [&](const document::ShapeRef& r) {
+        return model ? indexOn(r, part, *model) : std::nullopt;
+    };
     if (place("Remove soft jaw relief", [&](SetupWorkholding& h) {
             if (row.kind == Row::Kind::Corner) {
                 std::erase_if(h.softJaws->reliefs, [&](const document::SoftJawRelief& r) {
-                    const bool gone =
-                        !indexOn(r, part, *model) || (r.into && !indexOn(*r.into, part, *model));
-                    return row.missing ? gone && r.type == row.type && r.index == row.index
-                                       : !gone && isAt(r, part, *model, row.type, row.index);
+                    const bool gone = !on(r) || (r.into && !on(*r.into));
+                    return r.type == row.type && (row.missing ? gone && r.index == row.index
+                                                              : !gone && on(r) == row.index);
                 });
             } else {
                 std::erase_if(h.softJaws->solid, [&](const document::ShapeRef& r) {
-                    return row.missing
-                               ? !indexOn(r, part, *model) && r.index == row.faces.front()
-                               : isAt(r, part, *model, cad::SubShapeType::Face, row.faces.front());
+                    return row.missing ? !on(r) && r.index == row.faces.front()
+                                       : on(r) == row.faces.front();
                 });
             }
         })) {

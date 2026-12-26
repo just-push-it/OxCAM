@@ -172,9 +172,10 @@ SoftJawBlanks blanksOf(const Document& doc, const Setup& setup, const SoftJawsSp
     in.stops = given.stops;
     in.solidStops = given.solidStops;
     in.reliefs = given.reliefs;
-    in.bothMove = !fixedSoftJaw(w, h);
+    const std::optional<int> fixed = fixedSoftJaw(w, h);
+    in.bothMove = !fixed;
     in.flat = given.flat;
-    in.fixed = static_cast<std::size_t>(given.fixed);
+    in.fixed = static_cast<std::size_t>(fixed.value_or(given.fixed));
     in.partHeldAt = [&](double grip) {
         Setup held = setup;
         held.workholding->gripDepth = grip;
@@ -511,15 +512,15 @@ std::vector<SoftJawReliefRow> softJawReliefs(const Document& doc, const Setup& s
     Setup now = setup;
     std::vector<SoftJawReliefRow> gone;
     const cad::Model* part = setup.modelId ? doc.model(*setup.modelId) : nullptr;
-    if (part && now.workholding && now.workholding->softJaws) {
+    if (now.workholding && now.workholding->softJaws) {
         SoftJaws& set = *now.workholding->softJaws;
         const auto isGone = [&](const ShapeRef& r) {
-            return r.modelId != *setup.modelId ||
+            return !part || r.modelId != *setup.modelId ||
                    !cad::matchSubShape(*part, r.type, r.signature, r.index);
         };
         std::erase_if(set.stops, isGone);
         std::erase_if(set.reliefs, [&](const SoftJawRelief& r) {
-            if (reliefOn(*part, *setup.modelId, r)) {
+            if (part && reliefOn(*part, *setup.modelId, r)) {
                 return false;
             }
             SoftJawReliefRow row;

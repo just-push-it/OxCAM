@@ -651,7 +651,7 @@
             "clearance": { "type": "number", "minimum": 0 },
             "corner_relief": { "type": "number", "minimum": 0 },
             "stops": { "type": "array", "items": { "$ref": "#/definitions/shapeRef" } },
-            "reliefs": { "type": "array", "items": { "$ref": "#/definitions/shapeRef" } },
+            "reliefs": { "type": "array", "items": { "allOf": [{ "$ref": "#/definitions/shapeRef" }, { "required": ["size"] }] } },
             "solid": { "type": "array", "items": { "$ref": "#/definitions/shapeRef" } },
             "moving_jaw": { "enum": ["part_shape", "flat"] },
             "model": { "$ref": "#/definitions/uuid" },

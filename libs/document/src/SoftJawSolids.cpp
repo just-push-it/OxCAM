@@ -1348,6 +1348,27 @@ std::vector<FoundCorner> cornersIn(const Regions& pocket, double r, const SoftJa
     return out;
 }
 
+/// Whether some of the pocket that a cutter of radius `r` does not reach is at none of `corners`.
+bool isShortElsewhere(const Regions& pocket, double r, const SoftJawCut& jaw,
+                      const std::vector<Vec2>& corners) {
+    constexpr double kShort = 5e-3; // as in relieved
+    const Regions centres = geom2d::offset(pocket, kShort - r, kClip);
+    const Regions reach = geom2d::offset(centres, r - kShort + kSame, kClip);
+    return std::ranges::any_of(geom2d::subtract(pocket, reach, kClip), [&](const Region& left) {
+        const auto isShort = [&](const Vec2& p) {
+            return jaw.side * (p.x() - jaw.open()) >= 1e-3 &&
+                   std::ranges::all_of(centres, [&](const Region& c) {
+                       return geom2d::closestPoint(c.outer, p).distance > r + 2.0 * kSame;
+                   });
+        };
+        return std::ranges::none_of(corners,
+                                    [&](const Vec2& at) {
+                                        return geom2d::closestPoint(left.outer, at).distance < 1e-3;
+                                    }) &&
+               std::ranges::any_of(left.outer.discretize(kChord), isShort);
+    });
+}
+
 /// The pocket with each corner relieved as set, where it is; `found` gets those relieved, and the
 /// changed ones that are sharp.
 std::optional<Regions> relievedAsSet(const Regions& pocket, const SoftJawCut& jaw,
@@ -1379,7 +1400,7 @@ std::optional<Regions> relievedAsSet(const Regions& pocket, const SoftJawCut& ja
         const double r = size / 2.0;
         std::vector<Vec2> tips;
         const auto all = relieved(pocket, r, open, jaw.side, cancel, &tips);
-        if (!all) {
+        if (!all && jaw.changed.empty()) {
             return std::nullopt;
         }
         const std::vector<FoundCorner> corners = cornersIn(pocket, r, jaw, tips);
@@ -1408,8 +1429,21 @@ std::optional<Regions> relievedAsSet(const Regions& pocket, const SoftJawCut& ja
                 }
             }
         }
+        if (!all && size == jaw.relief) {
+            // It does not fit everywhere: only corners with their own size may be short of it.
+            std::vector<Vec2> known;
+            for (const FoundCorner& f : corners) {
+                known.push_back(f.tip);
+            }
+            if (isShortElsewhere(pocket, r, jaw, known)) {
+                return std::nullopt;
+            }
+        }
         if (std::ranges::all_of(take, std::identity())) {
-            out = geom2d::unite(out, *all, kClip);
+            if (!all && !take.empty()) {
+                return std::nullopt;
+            }
+            out = all ? geom2d::unite(out, *all, kClip) : out;
         } else if (std::ranges::any_of(take, std::identity())) {
             const auto some =
                 relieved(pocket, r, open, jaw.side, cancel, nullptr, [&](const Vec2& p) {
