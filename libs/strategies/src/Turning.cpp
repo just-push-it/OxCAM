@@ -669,23 +669,39 @@ Regions movedProfile(const Regions& part, TurningSide side, double across, doubl
         const double v = od ? outerAt(loops, z) : -innerAt(loops, z);
         return !od && v > -1e-9 ? far : std::clamp(v, -far, far);
     };
-    // Along Z each stretch of the material (or, moving in, of the air over it) reaches `d` further
-    // both ways, as far as it goes at its two ends.
-    Regions stretches;
+    // The surface from the front back, both sides of a step in it.
+    std::vector<Vec2> line;
     const std::vector<double> zs = breakpoints(loops, back, front);
     for (std::size_t i = 0; i + 1 < zs.size(); ++i) {
         const double eps = std::min(1e-7, 0.25 * (zs[i] - zs[i + 1]));
-        const Vec2 p(zs[i], surface(zs[i] - eps));
-        const Vec2 q(zs[i + 1], surface(zs[i + 1] + eps));
-        const bool higherInFront = p.y() > q.y();
-        const Vec2 step(d, 0.0);
-        const std::vector<Vec2> outline =
-            along >= 0.0
-                ? std::vector<Vec2>{Vec2(q.x() - d, -end), Vec2(p.x() + d, -end), p + step,
-                                    higherInFront ? Vec2(p - step) : Vec2(q + step), q - step}
-                : std::vector<Vec2>{q - step, higherInFront ? Vec2(q + step) : Vec2(p - step),
-                                    p + step, Vec2(p.x() + d, end), Vec2(q.x() - d, end)};
+        line.emplace_back(zs[i], surface(zs[i] - eps));
+        line.emplace_back(zs[i + 1], surface(zs[i + 1] + eps));
+    }
+    // Along Z the material (or, moving in, the air over it) reaches `d` further both ways: as far
+    // as it goes that far to either side, and at each of its peaks in between.
+    const double up = along >= 0.0 ? 1.0 : -1.0;
+    Regions stretches;
+    for (const double by : {d, -d}) {
+        std::vector<Vec2> outline = line;
+        outline.emplace_back(back, -up * end);
+        outline.emplace_back(front, -up * end);
+        for (Vec2& q : outline) {
+            q.x() += by;
+        }
+        if (up < 0.0) { // counter-clockwise, as the rest
+            std::reverse(outline.begin(), outline.end());
+        }
         stretches.push_back({geom2d::Polyline::fromPoints(outline, true), {}});
+    }
+    for (std::size_t i = 0; d > 0.0 && i < line.size(); ++i) {
+        const double h = up * line[i].y();
+        if ((i > 0 && h <= up * line[i - 1].y()) ||
+            (i + 1 < line.size() && h < up * line[i + 1].y())) {
+            continue;
+        }
+        const Vec2 a(line[i].x() - d, -up * end);
+        const Vec2 b(line[i].x() + d, line[i].y());
+        stretches.push_back({geom2d::Polyline::rectangle(a.cwiseMin(b), a.cwiseMax(b)), {}});
     }
     const geom2d::ClipOptions clip{1e-3};
     if (along < 0.0) { // the air in front too; the back end stays where it is
