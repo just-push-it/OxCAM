@@ -565,6 +565,11 @@ void WorkholdingLibraryDialog::buildUi() {
         ownSoftJawGap_ = ownSoftJawGap_ || !loading_;
         markDirty();
     });
+    // Typed as it already shows: its value does not change.
+    connect(softJawGap_->findChild<QLineEdit*>(), &QLineEdit::textEdited, this, [this] {
+        ownSoftJawGap_ = true;
+        markDirty();
+    });
     for (QDoubleSpinBox* spin : {parallelIncrement_, parallelLength_}) {
         static_cast<UnitSpinBox*>(spin)->setTrailingZeros(false);
         connect(spin, &QDoubleSpinBox::valueChanged, this, &WorkholdingLibraryDialog::markDirty);

@@ -440,6 +440,25 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
             check(std::abs(typed.softJawClearance - 0.05) < 1e-9 &&
                       std::abs(typed.softJawRelief - 6.0) < 1e-9 && !typed.softJawGap,
                   "a typed clearance and relief are the vise's, and no gap");
+            const double shown = mmOf(gap);
+            gap->setFocus();
+            QFocusEvent leave(QEvent::FocusOut, Qt::TabFocusReason);
+            QApplication::sendEvent(gap, &leave);
+            settle();
+            check(!library.editedPackage().workholding.softJawGap,
+                  "passing through Gap does not make it the vise's");
+            auto* line = gap->findChild<QLineEdit*>();
+            const QString text = line->text();
+            line->selectAll();
+            for (const QChar c : text) {
+                QKeyEvent key(QEvent::KeyPress, 0, Qt::NoModifier, QString(c));
+                QApplication::sendEvent(line, &key);
+            }
+            QFocusEvent done(QEvent::FocusOut, Qt::TabFocusReason);
+            QApplication::sendEvent(gap, &done);
+            settle();
+            const auto same = library.editedPackage().workholding.softJawGap;
+            check(same && std::abs(*same - shown) < 1e-9, "the gap typed as shown is the vise's");
             setMm(gap, 5.0);
             settle();
             const auto own = library.editedPackage().workholding.softJawGap;
