@@ -1136,9 +1136,9 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
         const char* what;
         Points surface;
         const char* insert = "C";
-        bool fits = false;       ///< The program is the surface, point for point.
-        std::size_t blocks = 0;  ///< Or has so many blocks, the lead-out included.
-        bool inComputer = false; ///< Only that.
+        bool fits = false;      ///< The program is the surface, point for point.
+        std::size_t blocks = 0; ///< Or has so many blocks, the lead-out included.
+        bool level = false;     ///< Its steps are too small to follow: the pass is straight.
     };
     const auto fillet = [](double radius) {
         Points out{{0, 0}};
@@ -1157,7 +1157,7 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
     const bool away = GENERATE(false, true);
     const double leave = GENERATE(0.0, -0.3, -0.95); // the last by more than the nose radius
     const double next = 13.4 - 2.0 * leave;          // the ridge to the second groove, there still
-    const auto [what, shape, insert, fits, blocks, inComputer] = GENERATE_REF(values<Case>({
+    const auto [what, shape, insert, fits, blocks, level] = GENERATE_REF(values<Case>({
         {"a square shoulder", {{0, 0}, {15, 0}, {15, 3}, {30, 3}}, "C", true},
         {"a shoulder just over the nose", {{0, 0}, {15, 0}, {15, 0.82}, {30, 0.82}}, "C", true},
         {"a taper into a shoulder", {{0, 0}, {5, 0}, {15, 2}, {15, 5}, {30, 5}}, "C", true},
@@ -1213,7 +1213,7 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
     };
     const Points partSurface = placed(shape);
     // What the pass is to cut: that surface, or so much under it from its own front face on.
-    const Points even = inComputer ? Points{shape.front(), shape.back()} : shape;
+    const Points even = level ? Points{shape.front(), shape.back()} : shape;
     Points asked = even;
     for (std::size_t n = 0; n < even.size(); ++n) {
         const Vec2 in = n > 0 ? Vec2((even[n] - even[n - 1]).normalized()) : Vec2(1.0, 0.0);
@@ -1274,8 +1274,7 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
         const double t = std::clamp((q - a).dot(b - a) / (b - a).squaredNorm(), 0.0, 1.0);
         return (q - a - t * (b - a)).norm();
     };
-    const PostedNose path =
-        inComputer ? PostedNose{} : checkSimulatedAsPosted(doc, "FINISH", kNose, std::nullopt);
+    const PostedNose path = checkSimulatedAsPosted(doc, "FINISH", kNose, std::nullopt);
     double nearest = std::numeric_limits<double>::infinity();
     for (std::size_t i = 0; i + 1 < path.centre.size(); ++i) {
         for (int k = 0; k <= 200; ++k) {
@@ -1404,7 +1403,7 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
             CHECK(offPath(centre) < 6e-3);
         }
     }
-    CHECK(stretches >= (inComputer ? 1 : 2));
+    CHECK(stretches >= (level ? 1 : 2));
     // And down that slope, from the corner to the floor or the back wall.
     for (std::size_t n = 1; n + 1 < asked.size(); ++n) {
         const double drop = asked[n - 1].y() - asked[n].y();

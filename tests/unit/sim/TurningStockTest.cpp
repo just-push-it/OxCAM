@@ -11,10 +11,15 @@
 #include <ocam/tooling/TurningHolder.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::sim;
@@ -389,4 +394,138 @@ TEST_CASE("roughing past the back end makes the same passes longer (#531)",
             }
         }
     }
+}
+
+namespace {
+
+/// How far into the surface (behind the front face, height over the smallest radius) a finish In
+/// control cuts once the control has offset its program by the nose; `asked` is what it is to cut.
+double tooDeepInControl(const std::vector<Vec2>& surface, const std::vector<Vec2>& asked,
+                        double leave, double nose, bool inside, bool away) {
+    using namespace strategies;
+    const double back = surface.back().x();
+    const auto placed = [&](const Vec2& q) {
+        return Vec2(away ? q.x() - back : -q.x(), 20.0 + (inside ? -q.y() : q.y()));
+    };
+    std::vector<Vec2> outline;
+    for (const Vec2& q : surface) {
+        outline.push_back(placed(q));
+    }
+    const double other = inside ? 35.0 : 0.0;
+    outline.emplace_back(outline.back().x(), other);
+    outline.emplace_back(outline.front().x(), other);
+    if (inside != away) {
+        std::reverse(outline.begin(), outline.end());
+    }
+    const Regions part{{Polyline::fromPoints(outline, true), {}}};
+    const Regions bar = inside ? rect(-back - 2.0, 2, 10, 35) : rect(-back - 2.0, 2, 0, 30);
+    Bench b{plainInsert(nose)};
+    b.tool.insert.shape = "V";
+    b.tool.insert.hand = away ? "L" : "R";
+    TurnFinishParams p;
+    p.side = inside ? tooling::TurningSide::Inside : tooling::TurningSide::Outside;
+    p.awayFromChuck = away;
+    p.inControl = true;
+    p.stockToLeave = leave;
+    const auto tp = turnFinish({part, bar}, p, b.context());
+    std::vector<Vec2> program;
+    Vec3 from = tp.start;
+    for (const toolpath::Move& m : tp.moves) {
+        if (m.feedClass == toolpath::FeedClass::Cut) {
+            for (const Vec3& at : {from, m.end}) {
+                const Vec2 q(away ? at.z() + back : -at.z(),
+                             inside ? 20.0 - at.x() : at.x() - 20.0);
+                if (program.empty() || (q - program.back()).norm() > 1e-6) {
+                    program.push_back(q);
+                }
+            }
+        }
+        from = m.end;
+    }
+    if (program.size() < 2) {
+        return 1e9;
+    }
+    const auto square = [&](std::size_t k) {
+        const Vec2 along = (program[k + 1] - program[k]).normalized();
+        return Vec2(-along.y(), along.x());
+    };
+    std::vector<Vec2> centre{program[0] + nose * square(0)};
+    for (std::size_t k = 1; k + 1 < program.size(); ++k) {
+        const Vec2 u = square(k - 1);
+        const Vec2 v = square(k);
+        if (u.x() * v.y() - u.y() * v.x() > 0.0) { // an inside corner
+            centre.push_back(program[k] + nose * (u + v) / (1.0 + u.dot(v)));
+        } else {
+            const double turn = std::acos(std::clamp(u.dot(v), -1.0, 1.0));
+            const int chords = 1 + static_cast<int>(turn / 0.05);
+            for (int n = 0; n <= chords; ++n) {
+                centre.push_back(program[k] + nose * (Eigen::Rotation2Dd(-turn * n / chords) * u));
+            }
+        }
+    }
+    centre.push_back(program.back() + nose * square(program.size() - 2));
+    double nearest = nose;
+    const auto off = [](const Vec2& q, const Vec2& a, const Vec2& c) {
+        const double t = std::clamp((q - a).dot(c - a) / (c - a).squaredNorm(), 0.0, 1.0);
+        return (q - a - t * (c - a)).norm();
+    };
+    for (std::size_t n = 0; n + 1 < asked.size(); ++n) {
+        for (std::size_t k = 0; k + 1 < centre.size(); ++k) {
+            if ((centre[k + 1] - centre[k]).norm() < 1e-9) {
+                continue;
+            }
+            // Two stretches are closest at an end of one, or cross.
+            nearest = std::min({nearest, off(centre[k], asked[n], asked[n + 1]),
+                                off(centre[k + 1], asked[n], asked[n + 1]),
+                                off(asked[n], centre[k], centre[k + 1]),
+                                off(asked[n + 1], centre[k], centre[k + 1])});
+        }
+    }
+    return nose - nearest;
+}
+
+/// `surface` moved in square to itself by -`leave`, inside and outside corners sharp.
+std::vector<Vec2> underBy(const std::vector<Vec2>& surface, double leave) {
+    std::vector<Vec2> out = surface;
+    for (std::size_t n = 0; n < surface.size(); ++n) {
+        const Vec2 in = n > 0 ? Vec2((surface[n] - surface[n - 1]).normalized()) : Vec2(1, 0);
+        const Vec2 on =
+            n + 1 < surface.size() ? Vec2((surface[n + 1] - surface[n]).normalized()) : Vec2(1, 0);
+        const Vec2 a(-in.y(), in.x());
+        const Vec2 b(-on.y(), on.x());
+        out[n] += leave * (a + b) / (1.0 + a.dot(b));
+    }
+    out.front().x() -= leave;
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("in control the nose goes round a corner at any wall height (#606)",
+          "[sim][lathe][turning][noseComp]") {
+    const double nose = GENERATE(0.4, 0.8);
+    const double leave = GENERATE(0.0, -0.3);
+    const bool inside = GENERATE(false, true);
+    const bool away = GENERATE(false, true);
+    double worst = 0.0;
+    std::string where;
+    for (const double slope : {-40.0, -20.0, -5.0, 0.0, 15.0, 30.0}) {
+        const double rise = 4.0 * std::tan(degToRad(slope));
+        // How much of the wall is gone under size.
+        const double gone = -leave * (1.0 - std::tan(degToRad(45.0 - 0.5 * slope)));
+        // The heights that went wrong lie within 0.005 mm of each other.
+        for (double wall = std::max(0.05, 0.05 * nose + gone); wall < 2.3 * nose; wall += 0.0043) {
+            const std::vector<Vec2> surface{
+                {0, 5}, {4, 5}, {8, 5 + rise}, {8, 5 + rise + wall}, {14, 5 + rise + wall}};
+            const double deep =
+                tooDeepInControl(surface, underBy(surface, leave), leave, nose, inside, away);
+            if (deep > worst) {
+                worst = deep;
+                where = "slope " + std::to_string(slope) + ", wall " + std::to_string(wall);
+            }
+        }
+    }
+    INFO("nose " << nose << ", leave " << leave << (inside ? ", in a bore" : "")
+                 << (away ? ", away" : "") << ", " << where);
+    CHECK(worst < 0.01);
 }

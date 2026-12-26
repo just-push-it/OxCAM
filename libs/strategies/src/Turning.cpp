@@ -881,12 +881,20 @@ std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::v
         const Vec2 cut = path[i + 1] - path[i];
         const Vec2 in = path[i] - path[i - 1];
         const Vec2 on = path[i + 2] - path[i + 1];
-        const double turn = in.x() * on.y() - in.y() * on.x();
+        const auto across = [](const Vec2& a, const Vec2& b) {
+            return a.x() * b.y() - a.y() * b.x();
+        };
+        const double turn = across(in, on);
         if (cut.norm() > kFits || std::abs(turn) < 1e-3 * in.norm() * on.norm()) {
             continue;
         }
         const Vec2 meet = path[i] + (cut.x() * on.y() - cut.y() * on.x()) / turn * in;
-        if ((meet - path[i]).norm() < 4.0 * kFits) {
+        // What starts the way round a low wall's top is no corner cut off: the path turns back
+        // after it, and joining the two would move the corner (#606). Shorter is the clipping's
+        // noise.
+        const double moved = (meet - path[i]).norm();
+        const bool back = cut.norm() > 1e-5 && across(in, cut) * across(cut, on) < 0.0;
+        if (moved < (back ? 0.5 : 4.0) * kFits) {
             path[i] = meet;
             path.erase(path.begin() + static_cast<std::ptrdiff_t>(i + 1));
         }
@@ -900,9 +908,21 @@ std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::v
         if (dir * (in.x() * on.y() - in.y() * on.x()) > -1e-6) {
             continue; // straight on, or round a corner of the part
         }
-        // Out of the material, square to each stretch.
-        const Vec2 square0 = dir * Vec2(in.y(), -in.x());
-        const Vec2 square1 = dir * Vec2(on.y(), -on.x());
+        // Out of the material, square to each stretch. A piece of a few microns, where the path
+        // meets the way round a low wall's top just before its next point, does not say which way
+        // that goes: the first point further off does (#606).
+        std::size_t back = i - 1;
+        while (back > 0 && (path[i] - path[back]).norm() <= 4.0 * kFits) {
+            --back;
+        }
+        std::size_t ahead = i + 1;
+        while (ahead + 1 < path.size() && (path[ahead] - path[i]).norm() <= 4.0 * kFits) {
+            ++ahead;
+        }
+        const Vec2 came = (path[i] - path[back]).normalized();
+        const Vec2 goes = (path[ahead] - path[i]).normalized();
+        const Vec2 square0 = dir * Vec2(came.y(), -came.x());
+        const Vec2 square1 = dir * Vec2(goes.y(), -goes.x());
         const Place a = touches(path[i], path[i] - rw * square0, done);
         const Place b = touches(path[i], path[i] - rw * square1, a);
         if (std::abs(a.away - rw) > 2.0 * kFits || std::abs(b.away - rw) > 2.0 * kFits) {
@@ -918,8 +938,9 @@ std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::v
         };
         bool fits = true;
         for (std::size_t k = a.leg; k <= b.leg && fits; ++k) {
-            fits = shortened(k) + shortened(k + 1) <=
-                   1.01 * (profile[k + 1] - profile[k]).norm() + 1e-4;
+            const double length = (profile[k + 1] - profile[k]).norm();
+            fits =
+                shortened(k) + shortened(k + 1) <= length + std::min(0.01 * length, kFits) + 1e-4;
         }
         if (fits) {
             continue;
@@ -1803,6 +1824,7 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     const double fullBack = backOf(g, pb, p.backLimit, p.side, rn, tp);
     // In control the program is the profile: the control offsets the nose.
     const double offset = p.inControl ? 0.0 : rn;
+    constexpr double kDeeper = 0.01; // than asked for: too deep
     const bool fromHere = p.zRange && p.zRange->front;
     const bool toHere = p.zRange && p.zRange->back;
     const double rangeFront = fromHere ? std::min(pb.max.x(), *p.zRange->front) : pb.max.x();
@@ -1816,8 +1838,21 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     }
     // Further under the profile than the path's own offset off it makes up for.
     const bool under = p.stockToLeave < 0.0 && -p.stockToLeave > offset + 1e-9;
-    const Regions body =
-        under ? cutUnder(g.part, -p.stockToLeave, shape, p.side, !p.inControl) : g.part;
+    Regions body = g.part;
+    if (under) {
+        body = cutUnder(g.part, -p.stockToLeave, shape, p.side, true);
+        if (p.inControl) {
+            // The program follows the profile's own points, but for steps of a few microns that
+            // would become dips (#606).
+            const geom2d::ClipOptions clip{1e-3};
+            Regions exact = cutUnder(g.part, -p.stockToLeave, shape, p.side, false);
+            const Regions dips =
+                geom2d::subtract(geom2d::offset(body, -kDeeper, clip), exact, clip);
+            if (geom2d::totalArea(dips) < 1e-6) {
+                body = std::move(exact);
+            }
+        }
+    }
     const double leave = under ? 0.0 : p.stockToLeave;
     std::vector<Vec2> centre =
         noseCentrePath(body, leave, offset, shape.trailingAngle, zBack, p.side, shape.leadAngle);
