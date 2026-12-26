@@ -46,7 +46,11 @@ int main(int argc, char** argv) {
     if (!files.isEmpty()) {
         window.openFile(files.front());
     } else if (ocam::gui::StartHub::showAtStartup()) {
-        QTimer::singleShot(0, &window, [&window] { window.showStartHub(); });
+        QTimer::singleShot(0, &window, [&window] {
+            if (!window.askedToOpenFile()) {
+                window.showStartHub();
+            }
+        });
     }
     return QApplication::exec();
 }

@@ -64,6 +64,23 @@ jobs:
         shell: bash
         run: cmake -DCHANGELOG=CHANGELOG.md -DVERSION="${GITHUB_REF_NAME#v}" -P cmake/CheckChangelog.cmake
 
+      # Before the long build, and without the secrets themselves: only whether each is there.
+      - name: Check a release can be signed (macOS)
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          MISSING: >-
+            ${{ secrets.MACOS_CERTIFICATE_P12 == '' && 'MACOS_CERTIFICATE_P12' || '' }}
+            ${{ secrets.MACOS_CERTIFICATE_PASSWORD == '' && 'MACOS_CERTIFICATE_PASSWORD' || '' }}
+            ${{ secrets.MACOS_NOTARY_KEY_P8 == '' && 'MACOS_NOTARY_KEY_P8' || '' }}
+            ${{ secrets.MACOS_NOTARY_KEY_ID == '' && 'MACOS_NOTARY_KEY_ID' || '' }}
+            ${{ secrets.MACOS_NOTARY_ISSUER_ID == '' && 'MACOS_NOTARY_ISSUER_ID' || '' }}
+        run: |
+          missing=$(echo $MISSING)
+          if [ -n "$missing" ]; then
+            echo "A release needs a signed macOS app. Missing repository secrets: $missing" >&2
+            exit 1
+          fi
+
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
         run: brew install ninja autoconf autoconf-archive automake libtool
@@ -163,9 +180,21 @@ jobs:
       # installer below are made from the signed files.
 
       - name: Archive
-        if: runner.os != 'Linux'
+        if: runner.os == 'Windows'
         shell: bash
         run: bash .github/scripts/release-stage.sh archive "build/${{ matrix.preset }}"
+
+      # OxCAM.app in a .dmg, and the .tar.gz (#590). Signed and notarized when the secrets are set;
+      # this is the only step that sees them.
+      - name: Package and sign the macOS downloads
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY_P8: ${{ secrets.MACOS_NOTARY_KEY_P8 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: bash .github/scripts/build-macos-dmg.sh "build/${{ matrix.preset }}"
 
       # The Linux .tar.gz with the libraries a desktop may lack in lib/, and the AppImage (#468).
       - name: Package the Linux downloads
@@ -226,6 +255,32 @@ jobs:
           path: ${{ runner.temp }}/*.log
           if-no-files-found: ignore
 
+  # Installs OxCAM from the .dmg as a user does, on a clean machine.
+  test-macos:
+    name: test the macOS app
+    needs: package
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: macos-clang-release
+          path: dist
+
+      - name: Check the signature and run OxCAM
+        env:
+          EXPECTED: ${{ (startsWith(github.ref, 'refs/tags/v') || secrets.MACOS_CERTIFICATE_P12 != '') && 'signed' || 'unsigned' }}
+        run: bash .github/scripts/test-macos-dmg.sh dist tests/perf/projects/block_2d.ocam "$EXPECTED"
+
+      - name: Upload the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-screenshots
+          path: ${{ runner.temp }}/oxcam-*.png
+          if-no-files-found: ignore
+
   # The hash of every file of the release, published with it.
   checksums:
     name: checksums
@@ -255,7 +310,7 @@ jobs:
 
   publish:
     name: publish
-    needs: [package, test-installer, checksums]
+    needs: [package, test-installer, test-macos, checksums]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -313,6 +368,8 @@ jobs:
             echo "Prebuilt OxCAM ${version} for Windows (x64), Linux (x86_64) and macOS (Apple silicon)."
             echo
             echo 'On Windows, run the installer (`-setup.exe`). It is not signed yet, so Windows may warn about an unknown publisher.'
+            echo
+            echo 'On a Mac, open the `.dmg` and drag OxCAM to Applications. It needs macOS 15 or newer.'
             echo
             echo 'Or unpack the archive and run `bin/oxcam-gui` (on Windows, `bin\oxcam-gui.exe`). `bin/oxcam-cli` is the command-line tool. The archive also contains the bundled posts, tool libraries and the licence.'
             echo

@@ -361,6 +361,8 @@
 //   --libraries-menu-test <dir>     with --smoke-test of the sample project: the Libraries menu,
 //                                   which was Tools, and where its entries open (#257)
 //                                   (LibrariesMenuCheck)
+//   --file-open-test <dir>          with --smoke-test of the sample project: files the system asks
+//                                   the running program to open (#590) (FileOpenCheck)
 //   --help-menu-test <template>     with --smoke-test of the sample project: Help > Documentation
 //                                   and Report a Bug (#384), against the bug form <template>;
 //   --help-menu-screenshot <png>    saves the report's window too (HelpMenuCheck)
@@ -504,6 +506,7 @@
 #include "CuttingPresetDialog.hpp"
 #include "DocumentProbe.hpp"
 #include "EditToolCheck.hpp"
+#include "FileOpenCheck.hpp"
 #include "Focus.hpp"
 #include "FormulaFieldsCheck.hpp"
 #include "FormulaPlacesCheck.hpp"
@@ -8231,6 +8234,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --smoke-test of the sample project: the Libraries menu (#257)."),
         QStringLiteral("dir"));
     parser.addOption(librariesMenuTestOption);
+    const QCommandLineOption fileOpenTestOption(
+        QStringLiteral("file-open-test"),
+        QStringLiteral("With --smoke-test of the sample project: files the system asks the "
+                       "running program to open (#590)."),
+        QStringLiteral("dir"));
+    parser.addOption(fileOpenTestOption);
     const QCommandLineOption helpMenuTestOption(
         QStringLiteral("help-menu-test"),
         QStringLiteral("With --smoke-test of the sample project: Help > Documentation and Report "
@@ -11120,6 +11129,11 @@ int main(int argc, char** argv) {
                 if (parser.isSet(librariesMenuTestOption)) {
                     QApplication::exit(ocam::gui::checkLibrariesMenu(
                         window, parser.value(librariesMenuTestOption)));
+                    return;
+                }
+                if (parser.isSet(fileOpenTestOption)) {
+                    QApplication::exit(
+                        ocam::gui::checkFileOpen(window, parser.value(fileOpenTestOption)));
                     return;
                 }
                 if (parser.isSet(helpMenuTestOption)) {

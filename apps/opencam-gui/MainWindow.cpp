@@ -70,6 +70,7 @@
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFileOpenEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
@@ -2098,6 +2099,39 @@ void MainWindow::openFile(const QString& path) {
     }
 }
 
+void MainWindow::openNextFile() {
+    if (filesToOpen_.isEmpty()) {
+        return;
+    }
+    if (QWidget* dialog = QApplication::activeModalWidget()) {
+        // The start hub asks what to open: this is the answer. Any other dialog may be editing
+        // the project, so the file waits until it closes (eventFilter).
+        if (auto* hub = qobject_cast<StartHub*>(dialog)) {
+            hub->reject();
+        }
+        return;
+    }
+    const QString path = filesToOpen_.takeFirst();
+    if (!filesToOpen_.isEmpty()) {
+        QTimer::singleShot(0, this, &MainWindow::openNextFile);
+    }
+    if (isMinimized()) {
+        showNormal();
+    }
+    raise();
+    activateWindow();
+    if (path.endsWith(QStringLiteral(".ocam"), Qt::CaseInsensitive)) {
+        std::error_code error;
+        if (doc_->path() && std::filesystem::equivalent(*doc_->path(), toPath(path), error)) {
+            return; // it is open here already
+        }
+        if (!maybeSave()) {
+            return;
+        }
+    }
+    openFile(path);
+}
+
 void MainWindow::openToolLibraryFile(const QString& path) {
     const std::filesystem::path file(QFileInfo(path).absoluteFilePath().toStdU16String());
     try {
@@ -2422,6 +2456,18 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     const QEvent::Type type = event->type();
+    if (type == QEvent::FileOpen) {
+        const QString file = static_cast<const QFileOpenEvent*>(event)->file();
+        if (!file.isEmpty()) {
+            askedToOpenFile_ = true;
+            filesToOpen_ << file;
+            openNextFile();
+        }
+        return true;
+    }
+    if (type == QEvent::WindowUnblocked && watched == this && !filesToOpen_.isEmpty()) {
+        QTimer::singleShot(0, this, &MainWindow::openNextFile); // once the dialog is done
+    }
     if ((type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick ||
          type == QEvent::MouseButtonRelease) &&
         watched->isWidgetType()) {
