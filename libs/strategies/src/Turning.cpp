@@ -733,6 +733,163 @@ std::vector<Vec2> fromFront(std::vector<Vec2> centre, double front) {
     return out;
 }
 
+/// `profile` (from the front back) as a control that offsets it by a nose of radius `rn` can follow
+/// it. Where the nose does not fit, in a corner tighter than it or a narrow groove, a round joins
+/// the two stretches it touches there, wide enough for the nose. It never enters the part: a
+/// control with a smaller nose set, or none, does not cut in there. The rest is left as it is,
+/// point for point. `wider` is the centre path of a slightly larger nose, `rw`, over the same
+/// stretch: the rounds are its, so that their moves keep some length once they are offset. `dir`: 1
+/// outside, -1 in a bore.
+std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::vector<Vec2>& wider,
+                              double rw, double dir) {
+    constexpr double kFits = 5e-3; // the offset's and the chords' tolerances
+    constexpr double kStep = 0.2;  // of a round, the longest moves once they are offset
+    if (profile.size() < 2) {
+        return profile;
+    }
+    // What the offset takes off the moves on either side of a point: at an inside corner the radius
+    // times the tangent of half its angle.
+    const auto cornerTakes = [&](std::size_t k) {
+        const Vec2 to = (profile[k] - profile[k - 1]).normalized();
+        const Vec2 off = (profile[k + 1] - profile[k]).normalized();
+        const double turn = std::atan2(to.x() * off.y() - to.y() * off.x(), to.dot(off));
+        return dir * turn < 0.0 ? rn * std::tan(std::abs(turn) / 2.0) : 0.0;
+    };
+    // A jog of a few microns in a wall, which the nose's path does not show: without its inside
+    // corner the profile passes just clear of it.
+    for (std::size_t k = 1; k + 1 < profile.size();) {
+        const double shorter =
+            std::min((profile[k] - profile[k - 1]).norm(), (profile[k + 1] - profile[k]).norm());
+        if (shorter <= kFits && cornerTakes(k) > shorter + 1e-4) {
+            profile.erase(profile.begin() + static_cast<std::ptrdiff_t>(k));
+            k = std::max<std::size_t>(k - 1, 1);
+        } else {
+            ++k;
+        }
+    }
+    struct Place {
+        std::size_t leg = 0;
+        double t = 0.0;
+        Vec2 at = Vec2::Zero();
+        double away = kInf;
+    };
+    // Where along the profile, no further forward than `from`, a nose at `centre` touches it:
+    // about at `guess`, which the chords of the nose's path put a little off.
+    const auto touches = [&](const Vec2& centre, const Vec2& guess, const Place& from) {
+        Place best;
+        for (std::size_t k = from.leg; k + 1 < profile.size(); ++k) {
+            const Vec2 leg = profile[k + 1] - profile[k];
+            const double length = leg.squaredNorm();
+            const double t =
+                length > 0.0 ? std::clamp((centre - profile[k]).dot(leg) / length, 0.0, 1.0) : 0.0;
+            const double least = k == from.leg ? std::max(t, from.t) : t;
+            const Vec2 at = profile[k] + least * leg;
+            const double away = (centre - at).norm();
+            if ((at - guess).norm() < 0.1 * rw + kFits && away < best.away - 1e-9) {
+                best = {k, least, at, away};
+            }
+        }
+        return best;
+    };
+    // Without the points that repeat, and a corner that the clipping has cut off as one.
+    std::vector<Vec2> path;
+    for (const Vec2& q : wider) {
+        if (path.empty() || (q - path.back()).norm() > 1e-6) {
+            path.push_back(q);
+        }
+    }
+    for (std::size_t i = 1; i + 2 < path.size(); ++i) {
+        const Vec2 cut = path[i + 1] - path[i];
+        const Vec2 in = path[i] - path[i - 1];
+        const Vec2 on = path[i + 2] - path[i + 1];
+        const double turn = in.x() * on.y() - in.y() * on.x();
+        if (cut.norm() > kFits || std::abs(turn) < 1e-3 * in.norm() * on.norm()) {
+            continue;
+        }
+        const Vec2 meet = path[i] + (cut.x() * on.y() - cut.y() * on.x()) / turn * in;
+        if ((meet - path[i]).norm() < 4.0 * kFits) {
+            path[i] = meet;
+            path.erase(path.begin() + static_cast<std::ptrdiff_t>(i + 1));
+        }
+    }
+    std::vector<Vec2> out;
+    Place done;
+    std::size_t next = 0; // the profile's first point not taken over yet
+    for (std::size_t i = 1; i + 1 < path.size(); ++i) {
+        const Vec2 in = (path[i] - path[i - 1]).normalized();
+        const Vec2 on = (path[i + 1] - path[i]).normalized();
+        if (dir * (in.x() * on.y() - in.y() * on.x()) > -1e-6) {
+            continue; // straight on, or round a corner of the part
+        }
+        // Out of the material, square to each stretch.
+        const Vec2 square0 = dir * Vec2(in.y(), -in.x());
+        const Vec2 square1 = dir * Vec2(on.y(), -on.x());
+        const Place a = touches(path[i], path[i] - rw * square0, done);
+        const Place b = touches(path[i], path[i] - rw * square1, a);
+        if (std::abs(a.away - rw) > 2.0 * kFits || std::abs(b.away - rw) > 2.0 * kFits) {
+            continue;
+        }
+        const Vec2 before = a.at;
+        const Vec2 after = b.at;
+        const Vec2 n0 = (path[i] - before).normalized();
+        const Vec2 n1 = (path[i] - after).normalized();
+        // The nose fits where every move of the stretch keeps some length once it is offset.
+        const auto shortened = [&](std::size_t k) {
+            return k > a.leg && k <= b.leg ? cornerTakes(k) : 0.0;
+        };
+        bool fits = true;
+        for (std::size_t k = a.leg; k <= b.leg && fits; ++k) {
+            fits = shortened(k) + shortened(k + 1) <=
+                   1.01 * (profile[k + 1] - profile[k]).norm() + 1e-4;
+        }
+        if (fits) {
+            continue;
+        }
+        for (; next <= a.leg; ++next) {
+            out.push_back(profile[next]);
+        }
+        const double round = std::acos(std::clamp(n0.dot(n1), -1.0, 1.0));
+        const int moves = std::max(1, static_cast<int>(std::ceil(round / kStep)));
+        out.push_back(before);
+        for (int k = 1; k < moves; ++k) {
+            out.push_back(path[i] - rw * (Eigen::Rotation2Dd(-dir * round * k / moves) * n0));
+        }
+        out.push_back(after);
+        next = b.leg + 1;
+        done = b;
+    }
+    if (out.empty()) {
+        return profile;
+    }
+    for (; next < profile.size(); ++next) {
+        out.push_back(profile[next]);
+    }
+    return out;
+}
+
+/// `path` (from the front back) up to `end`: that point where the path has it, or else its Z.
+std::vector<Vec2> upTo(const std::vector<Vec2>& path, const Vec2& end) {
+    std::vector<Vec2> out;
+    for (std::size_t k = 0; k < path.size(); ++k) {
+        if (k > 0) {
+            const Vec2 leg = path[k] - path[k - 1];
+            const double length = leg.squaredNorm();
+            const double t =
+                length > 0.0 ? std::clamp((end - path[k - 1]).dot(leg) / length, 0.0, 1.0) : 0.0;
+            if ((path[k - 1] + t * leg - end).norm() < 1e-3) {
+                out.push_back(end);
+                return out;
+            }
+            if (path[k].x() < end.x() - 1e-9) {
+                out.push_back(path[k - 1] + (path[k - 1].x() - end.x()) / -leg.x() * leg);
+                return out;
+            }
+        }
+        out.push_back(path[k]);
+    }
+    return out;
+}
+
 /// The start of a pass that the control compensates: the points of `profile` (from the front back)
 /// from where the nose's centre is at `front` to where the profile reaches `until`, that one left
 /// out. The control sets the nose square to the first move, so that has to be a stretch it fits on
@@ -1407,6 +1564,29 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
                                               zBack, p.side, shape.leadAngle);
     // Inside: only where there is a bore to run in.
     std::erase_if(centre, [&](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
+    if (p.inControl && rn > 0.0 && centre.size() > 1) {
+        // The control follows the program into corners the nose does not fit: only what it reaches.
+        // Past the end too, for a corner the pass ends in.
+        const double larger = 1.05 * rn;
+        const auto pathOf = [&](double radius) {
+            std::vector<Vec2> path =
+                noseCentrePath(g.part, p.stockToLeave, radius, shape.trailingAngle,
+                               zBack - 4.0 * larger, p.side, shape.leadAngle);
+            std::erase_if(path,
+                          [](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
+            return path;
+        };
+        // Without the points that repeat, as the program leaves them out.
+        const std::vector<Vec2> whole = simplify2(pathOf(0.0), 1e-4);
+        const std::vector<Vec2> reached = withinReach(whole, rn, pathOf(larger), larger, dir);
+        // What changes past the end of the pass is not its own.
+        const std::vector<Vec2> was = simplify2(centre, 1e-4);
+        std::vector<Vec2> now = simplify2(upTo(reached, centre.back()), 1e-4);
+        if (!std::ranges::equal(
+                was, now, [](const Vec2& a, const Vec2& b) { return (a - b).norm() < 1e-3; })) {
+            centre = std::move(now);
+        }
+    }
     // A Z back is the user's: the pass runs to it whatever stock is there. The full part stops
     // where the stock ends.
     const std::vector<Vec2> profile = centre;

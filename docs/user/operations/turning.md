@@ -220,7 +220,8 @@ One pass along the profile, from the front back, outside or in a bore.
 | **Stock to leave** | 0 mm | Left on the profile. Negative cuts under it. |
 | **Past back end** | 0 mm | How far beyond the part's back end the pass may run. Not used while **Z back** is set. |
 
-With **In control (G41/G42)**, the control needs the tool's nose radius and tip orientation on its
+With **In control (G41/G42)**, the program leaves out fillets and grooves the nose does not fit, and
+runs a round a little larger than the nose there. The control needs the tool's nose radius and tip orientation on its
 offset page, and the tool's **Orientation** in OxCAM must be the one the cut needs: generation
 refuses otherwise and says which. With **Z front** set, the pass starts one nose radius in front of it
 (away from the chuck, one nose radius behind **Z back**), so the nose clears a shoulder there. With

@@ -68,6 +68,28 @@ part drops away from, or on a taper falling by under about 0.7° (0.8 mm nose; 1
 yet: the ramp at a limit just below the cylinder (0.05 mm on the radius) and on a steeper falling taper
 (3°). The control leaves it there too, and the simulation shows those ends finished.
 
+**Where the nose does not fit (#585).** A fillet tighter than the nose, a narrow groove or a shallow dip:
+the control offset a profile the nose could not follow, up to 1.25 mm into the part by the geometry.
+`withinReach` finds those places from the nose's centre path, where the nose touches the part twice, and
+joins the two touching points with a round 5% larger than the nose, in moves of up to 0.2 rad. Everywhere
+else the program is point for point the profile, sharp inside corners included.
+
+- *A round, not a corner:* drawing the two stretches out to where they meet gives the exact path of the
+  nose, but puts the programmed point up to 3 mm inside the part. With a smaller nose radius on the offset
+  page, or none, the tool would go there. The round stays outside the part.
+- *5% larger:* with the nose's own radius the moves have no length once they are offset, which a control
+  can take for interference. It leaves a little more than the path in the computer: 2% of the nose radius
+  in a square corner with a fillet too tight for the nose (0.02 mm with 0.8 mm), 10% where a 35° insert's
+  way down meets a groove's wall (0.08 mm), and up to 15% in a groove just narrower than the nose
+  (0.12 mm). The simulation runs the computer's path there, and does not show it.
+- *Where it fits:* every programmed move keeps some length once it is offset. A jog of 2 um in a
+  shoulder (the adapter demo's flange has one) fails that: its move is offset a nose radius into the
+  wall. Its inside point, up to 5 um, is left out. An ordinary corner, with both sides longer than the
+  nose radius takes off them, keeps its program exactly.
+- *What controls do in a corner tighter than the nose* is in no Fanuc or Haas manual we could read: the
+  Fanuc 0i-TC alarm list has 041 for overcutting, without saying which shapes give it. The program does
+  not depend on it.
+
 Rough and profile passes stay in the computer: nothing is gained from wear offsets on them.
 
 ## Correctness and tests
@@ -77,6 +99,9 @@ Rough and profile passes stay in the computer: nothing is gained from wear offse
   posted program, at 0, 0.3 mm and a nose radius from a shoulder, outside and in a bore, both ways; at
   the front end, behind an edge, on a taper, a round and a fillet. The nose never comes closer to the
   part than its radius, it cuts the surface at the Z front, and the simulation cuts as posted.
+- **`LatheStockTest` "follows only what the nose reaches":** fillets, grooves, a small step and a
+  2 um jog, outside and in a bore, both ways: the nose stays off the part, the program never enters it,
+  and the simulation cuts as posted. Shoulders the nose fits are programmed as they are.
 - **`LatheStockTest` "leaves a ramp at the back end":** outside and in a bore, both ways, with Past back
   end at 0, half a nose radius, one and more: the simulation cuts as posted, and the part's end is
   finished only from one nose radius on.

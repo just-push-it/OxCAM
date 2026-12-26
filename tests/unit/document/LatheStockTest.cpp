@@ -1109,6 +1109,163 @@ TEST_CASE("a finish compensated in the control leaves a ramp at a diameter limit
     }
 }
 
+TEST_CASE("a finish compensated in the control follows only what the nose reaches (#585)",
+          "[document][lathe][noseComp]") {
+    using Points = std::vector<Vec2>; // (along the pass, height over the start's)
+    constexpr double kNose = 0.8;
+    constexpr double kUnder = 0.02; // the stock, a hair under size: nothing is in the way
+    struct Case {
+        const char* what;
+        Points surface;
+        const char* insert = "C";
+        bool fits = false;      ///< The program is the surface, point for point.
+        std::size_t blocks = 0; ///< Or has so many blocks, the lead-out included.
+    };
+    const auto fillet = [](double radius) {
+        Points out{{0, 0}};
+        for (int k = 0; k <= 20; ++k) {
+            const double a = degToRad(90.0 * k / 20.0);
+            out.emplace_back(15.0 - radius + radius * std::sin(a), radius - radius * std::cos(a));
+        }
+        out.emplace_back(15.0, 3.0);
+        out.emplace_back(30.0, 3.0);
+        return out;
+    };
+    const auto groove = [](double width) {
+        return Points{{0, 0}, {12, 0}, {12, -2}, {12 + width, -2}, {12 + width, 0}, {30, 0}};
+    };
+    const bool inside = GENERATE(false, true);
+    const bool away = GENERATE(false, true);
+    const auto [what, shape, insert, fits, blocks] = GENERATE_REF(values<Case>({
+        {"a square shoulder", {{0, 0}, {15, 0}, {15, 3}, {30, 3}}, "C", true},
+        {"a shoulder just over the nose", {{0, 0}, {15, 0}, {15, 0.82}, {30, 0.82}}, "C", true},
+        {"a taper into a shoulder", {{0, 0}, {5, 0}, {15, 2}, {15, 5}, {30, 5}}, "C", true},
+        {"a 4 mm groove, V insert", groove(4), "V", false, 7},
+        {"a 0.3 mm fillet", fillet(0.3)},
+        {"a 0.75 mm fillet", fillet(0.75)},
+        {"a 0.82 mm fillet, just reached", fillet(0.82)},
+        {"a 1 mm groove", groove(1)},
+        {"a 1.55 mm groove", groove(1.55)},
+        {"a 3 mm groove", groove(3)},
+        {"a 1 mm groove, V insert", groove(1), "V"},
+        {"a 3 mm groove, V insert", groove(3), "V"},
+        {"two 1 mm grooves close together",
+         {{0, 0},
+          {12, 0},
+          {12, -2},
+          {13, -2},
+          {13, 0},
+          {13.4, 0},
+          {13.4, -2},
+          {14.4, -2},
+          {14.4, 0},
+          {30, 0}},
+         "V"},
+        {"a jog of 2 um in a wall", {{0, 0}, {15, 0}, {15, 2}, {15.002, 2}, {15.002, 4}, {30, 4}}},
+        {"a small step up", {{0, 0}, {15, 0}, {15, 0.2}, {30, 0.2}}},
+    }));
+    INFO(what << (inside ? ", in a bore" : "") << (away ? ", away" : ""));
+    Points surface; // (Z, radius), from the front back
+    for (const Vec2& q : shape) {
+        surface.emplace_back(away ? q.x() - 30.0 : -q.x(), 15.0 + (inside ? -q.y() : q.y()));
+    }
+    if (away) {
+        std::reverse(surface.begin(), surface.end());
+    }
+    const auto solid = [&](double under) {
+        Points outline = surface;
+        const double other = inside ? 25.0 : 0.0;
+        for (Vec2& q : outline) {
+            q.y() += inside ? under : -under;
+        }
+        outline.insert(outline.begin(), Vec2(surface.front().x(), other));
+        outline.emplace_back(surface.back().x(), other);
+        return cad::revolvedAboutZ(outline);
+    };
+    Document doc;
+    const Uuid part = ::ocam::test::edit(doc).addImportedModel(test::imported("part", solid(0.0)));
+    const Uuid stock =
+        ::ocam::test::edit(doc).addImportedModel(test::imported("stock", solid(kUnder)));
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(part);
+    ::ocam::test::edit(doc).modify("finish", [&](Project& p) {
+        Setup& s = *p.findSetup(setupId);
+        s.machine = "generic-2axis-lathe";
+        s.originFrom.reset();
+        s.wcs = Frame{};
+        s.stock = Stock{};
+        s.stock.kind = StockKind::Model;
+        s.stock.model = stock;
+        tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
+        turn.insert.noseRadius = kNose;
+        turn.insert.shape = insert;
+        turn.insert.hand = away ? "L" : "R";
+        turn.insert.orientation = away ? (inside ? 1 : 4) : (inside ? 2 : 3);
+        Operation o;
+        o.name = "Finish";
+        o.type = "turn_finish";
+        o.toolId = turn.id;
+        o.presetId = turn.presets.front().id;
+        o.parameters = Json{{"compensation", "control"}, {"side", inside ? "inside" : "outside"}};
+        if (away) {
+            o.parameters["direction"] = "away_from_chuck";
+        }
+        o.heights = defaultHeights(o);
+        s.operations = {o};
+        p.tools.tools = {turn};
+    });
+    const PostedNose path = checkSimulatedAsPosted(doc, "FINISH", kNose, std::nullopt);
+    const auto distance = [](const Vec2& q, const Vec2& a, const Vec2& b) {
+        const double t = std::clamp((q - a).dot(b - a) / (b - a).squaredNorm(), 0.0, 1.0);
+        return (q - a - t * (b - a)).norm();
+    };
+    double nearest = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i + 1 < path.centre.size(); ++i) {
+        for (int k = 0; k <= 200; ++k) {
+            const Vec2 c = path.centre[i] + k / 200.0 * (path.centre[i + 1] - path.centre[i]);
+            for (std::size_t n = 0; n + 1 < surface.size(); ++n) {
+                nearest = std::min(nearest, distance(c, surface[n], surface[n + 1]));
+            }
+        }
+    }
+    CHECK(nearest > kNose - 6e-3);
+    if (blocks > 0) {
+        CHECK(path.blocks.size() == blocks);
+    }
+    if (fits) {
+        REQUIRE(path.blocks.size() == surface.size() + 1); // and the lead-out
+        for (std::size_t n = 0; n < surface.size(); ++n) {
+            const Vec2& q = surface[away ? surface.size() - 1 - n : n];
+            CHECK((path.blocks[n] - q).norm() < 1.5e-3);
+        }
+    }
+    // Every move keeps its direction once it is offset: a control has no reason to stop there.
+    Vec2 from = path.from;
+    for (std::size_t i = 0; i < path.blocks.size(); ++i) {
+        INFO(i << ": Z" << path.blocks[i].x() << " R" << path.blocks[i].y());
+        CHECK((path.blocks[i] - from).norm() > 1e-3);
+        // Nor does the program itself enter the part, whatever nose the control has set.
+        double open = inside ? std::numeric_limits<double>::infinity() : 0.0;
+        for (std::size_t n = 0; n + 1 < surface.size(); ++n) {
+            const Vec2 a = surface[n];
+            const Vec2 b = surface[n + 1];
+            const double z = path.blocks[i].x();
+            if (z < std::min(a.x(), b.x()) - 1e-3 || z > std::max(a.x(), b.x()) + 1e-3) {
+                continue;
+            }
+            const double along = std::abs(b.x() - a.x());
+            const double t = along > 1e-6 ? std::clamp(std::abs(z - a.x()) / along, 0.0, 1.0) : 0.0;
+            const double low = along > 1e-6
+                                   ? a.y() + t * (b.y() - a.y())
+                                   : (inside ? std::max(a.y(), b.y()) : std::min(a.y(), b.y()));
+            open = open == 0.0 || std::isinf(open)
+                       ? low
+                       : (inside ? std::max(open, low) : std::min(open, low));
+        }
+        CHECK((inside ? open - path.blocks[i].y() : path.blocks[i].y() - open) > -6e-3);
+        from = path.blocks[i];
+    }
+}
+
 TEST_CASE("a tailstock and a steady rest are kept clear of", "[document][lathe][supports]") {
     using namespace ocam::fixtures::shaft;
     CancelToken cancel;
