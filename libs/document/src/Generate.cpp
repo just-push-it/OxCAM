@@ -5137,6 +5137,59 @@ toolpath::Toolpath startedAs(const toolpath::Toolpath& inControl, toolpath::Tool
     return inComputer;
 }
 
+/// `cut`, the nose's path, with its last pass ended as `program` has the control end it at the back
+/// end: the compensation is still on along the lead-out, straight across, and holds the nose off
+/// it. The nose's centre so stops a radius short of where the pass is programmed to, which has the
+/// tip at that very Z.
+toolpath::Toolpath endedAs(const toolpath::Toolpath& program, double radius,
+                           toolpath::Toolpath cut) {
+    using toolpath::FeedClass;
+    const auto lastCut = [](const toolpath::Toolpath& tp) {
+        const auto it = std::find_if(tp.moves.rbegin(), tp.moves.rend(), [](const auto& m) {
+            return m.kind == toolpath::MoveKind::Linear && m.feedClass == FeedClass::Cut;
+        });
+        return static_cast<std::size_t>(tp.moves.rend() - it); // the move after it
+    };
+    const std::size_t a = lastCut(program);
+    const std::size_t b = lastCut(cut);
+    if (a == 0 || b == 0 || a == program.moves.size() || b == cut.moves.size() ||
+        program.moves[a].feedClass != FeedClass::LeadOut) {
+        return cut;
+    }
+    const int q = cut.tipQuadrant;
+    const double front = q == 1 || q == 4 ? -1.0 : 1.0; // from the tip to the nose's centre, in Z
+    const double out = q == 1 || q == 2 ? -1.0 : 1.0;   // and across
+    const double stop = program.moves[a - 1].end.z();
+    const double ended = cut.moves[b - 1].end.z();
+    // Only a pass to the back end: at a Z back or a limit across the two end alike.
+    if (std::abs(program.moves[a].end.z() - stop) > 1e-6 ||
+        std::abs(ended + front * radius - stop) > 5e-3) {
+        return cut;
+    }
+    std::size_t k = b - 1;
+    const auto beyond = [&](const Vec3& tip) {
+        return front * (stop - tip.z()) > -1e-9;
+    };
+    while (k > 0 && cut.moves[k - 1].feedClass == FeedClass::Cut && beyond(cut.moves[k - 1].end)) {
+        --k;
+    }
+    if (k == 0 || beyond(cut.moves[k - 1].end)) {
+        return cut; // shorter than the radius: nothing of the pass is left
+    }
+    const Vec3 from = cut.moves[k - 1].end;
+    const Vec3 to = cut.moves[k].end;
+    cut.moves[k].end = from + (stop - from.z()) / (to.z() - from.z()) * (to - from);
+    const double across = cut.moves[k].end.x();
+    for (std::size_t j = b; j < cut.moves.size() && std::abs(cut.moves[j].end.z() - ended) < 1e-9;
+         ++j) {
+        Vec3& end = cut.moves[j].end;
+        end = Vec3(out * std::max(out * end.x(), out * across), 0.0, stop);
+    }
+    cut.moves.erase(cut.moves.begin() + static_cast<std::ptrdiff_t>(k + 1),
+                    cut.moves.begin() + static_cast<std::ptrdiff_t>(b));
+    return cut;
+}
+
 } // namespace
 
 toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const Operation& op,
@@ -5150,19 +5203,21 @@ toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const O
     const auto inComputer = [&] {
         return generateToolpath(doc, setup, asCut, cancel, progress);
     };
-    // Along the lead-out the compensation is still on, and holds the nose off that move: at Z back
-    // the control ends where the computer does. A pass from a Z the user set starts as the program
-    // has it: the two may come on to an edge there differently (DL-0051).
+    // A pass from a Z the user set starts as the program has it: the two may come on to an edge
+    // there differently (DL-0051).
     const strategies::ParamReader r(*strategies::findStrategy(op.type), op.parameters);
     const std::string start = r.choice("direction") == "away_from_chuck" ? "z_back" : "z_front";
     const tooling::Tool* tool = op.toolId ? doc.project().tools.findTool(*op.toolId) : nullptr;
-    if (!tool || (r.choice(start + "_from") == "part" && r.number(start + "_offset") == 0.0)) {
+    if (!tool) {
         return inComputer();
     }
-    toolpath::Toolpath inControl =
-        toolpath::noseByControl(path, tooling::turningShape(*tool).noseRadius);
+    const double radius = tooling::turningShape(*tool).noseRadius;
+    if (r.choice(start + "_from") == "part" && r.number(start + "_offset") == 0.0) {
+        return endedAs(path, radius, inComputer());
+    }
+    toolpath::Toolpath inControl = toolpath::noseByControl(path, radius);
     try {
-        return startedAs(inControl, inComputer());
+        return endedAs(path, radius, startedAs(inControl, inComputer()));
     } catch (const strategies::StockInFront&) {
         // The computer's path starts lower on a slope or an edge, where that is refused.
         return inControl;
