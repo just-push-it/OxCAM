@@ -8,6 +8,7 @@
 #include "OcctView.hpp"
 #include "PartTable.hpp"
 #include "Units.hpp"
+#include "WaitCursor.hpp"
 #include "WorkholdingLengths.hpp"
 #include "WorkholdingLibrary.hpp"
 #include "WorkholdingWizard.hpp"
@@ -2450,7 +2451,7 @@ void WorkholdingLibraryDialog::addParts(std::vector<document::SolidPart> parts) 
     if (!currentItem()) {
         return;
     }
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QApplication::setOverrideCursor(kWaitCursor);
     for (auto& solid : parts) {
         try {
             std::string bytes = solid.model.exportStepData();
@@ -2466,7 +2467,7 @@ void WorkholdingLibraryDialog::addParts(std::vector<document::SolidPart> parts) 
         } catch (const Error& e) {
             QApplication::restoreOverrideCursor();
             QMessageBox::warning(this, tr("Workholding parts"), QString::fromUtf8(e.what()));
-            QApplication::setOverrideCursor(Qt::WaitCursor);
+            QApplication::setOverrideCursor(kWaitCursor);
         }
     }
     QApplication::restoreOverrideCursor();

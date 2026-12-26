@@ -7,6 +7,7 @@
 #include "MachinePartsImportDialog.hpp"
 #include "OcctView.hpp"
 #include "Units.hpp"
+#include "WaitCursor.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 
 #include <ocam/document/Commands.hpp>
@@ -449,7 +450,7 @@ void WorkholdingSetupDialog::copySelected() {
 }
 
 bool WorkholdingSetupDialog::useFromLibrary(const WorkholdingPackage& package) {
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QApplication::setOverrideCursor(kWaitCursor);
     try {
         CancelToken cancel;
         NullProgress progress;
@@ -588,7 +589,7 @@ bool WorkholdingSetupDialog::updateCopy(const QString& name) {
             return false;
         }
         const WorkholdingPackage package = *lib;
-        QApplication::setOverrideCursor(Qt::WaitCursor);
+        QApplication::setOverrideCursor(kWaitCursor);
         try {
             CancelToken cancel;
             NullProgress progress;

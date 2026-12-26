@@ -10,6 +10,7 @@
 #include "ToolProfileView.hpp"
 #include "Translations.hpp"
 #include "Units.hpp"
+#include "WaitCursor.hpp"
 
 #include <ocam/cad/Model.hpp>
 #include <ocam/document/Commands.hpp>
@@ -3199,7 +3200,7 @@ void ToolLibraryDialog::addHolder() {
 
 bool ToolLibraryDialog::importHolder(const QString& path) {
     cad::Model model;
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QApplication::setOverrideCursor(kWaitCursor);
     try {
         model = cad::Model::importStep(std::filesystem::path(path.toStdU16String()));
     } catch (const Error& e) {

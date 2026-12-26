@@ -34,6 +34,7 @@
 #include "TurretWindow.hpp"
 #include "Units.hpp"
 #include "ViewColors.hpp"
+#include "WaitCursor.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
 
@@ -2203,7 +2204,7 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
     auto cancel = std::make_shared<CancelToken>();
     loadCancel_ = cancel;
     statusBar()->showMessage(tr("Importing %1...").arg(QFileInfo(path).fileName()));
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QApplication::setOverrideCursor(kWaitCursor);
 
     struct Result {
         std::optional<document::ImportedModel> model;
@@ -2274,7 +2275,7 @@ void MainWindow::openProject(const QString& path) {
     auto cancel = std::make_shared<CancelToken>();
     loadCancel_ = cancel;
     statusBar()->showMessage(tr("Opening %1...").arg(QFileInfo(path).fileName()));
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QApplication::setOverrideCursor(kWaitCursor);
 
     struct Result {
         std::unique_ptr<document::Document> doc;
@@ -4403,7 +4404,7 @@ void MainWindow::showWorkholdingLibrary() {
         dialog.setUseHandler(
             QString::fromStdString(setup->name),
             [this, id](const document::WorkholdingPackage& pkg) {
-                QApplication::setOverrideCursor(Qt::WaitCursor);
+                QApplication::setOverrideCursor(kWaitCursor);
                 try {
                     CancelToken cancel;
                     NullProgress progress;

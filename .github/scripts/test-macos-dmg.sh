@@ -139,7 +139,8 @@ mkdir "$work/running" "$work/closed"
 cp "$project" "$work/running/part.ocam"
 cp "$project" "$work/closed/part.ocam"
 open "$work/running/part.ocam"
-wait_for 60 opened "$work/running" || fail "the open OxCAM did not open the project"
+wait_for 60 opened "$work/running" ||
+    { why >&2; fail "the open OxCAM did not open the project"; }
 [ "$(pgrep -x oxcam-gui)" = "$pid" ] || fail "a second OxCAM started"
 screencapture -x "$RUNNER_TEMP/oxcam-project.png" || true
 kill "$pid"
@@ -147,7 +148,8 @@ stopped() { ! running; }
 wait_for 30 stopped || fail "OxCAM did not stop"
 
 open "$work/closed/part.ocam"
-wait_for 60 opened "$work/closed" || fail "OxCAM did not start with the project"
+wait_for 60 opened "$work/closed" ||
+    { why >&2; fail "OxCAM did not start with the project"; }
 sleep 5
 screencapture -x "$RUNNER_TEMP/oxcam-started-with-project.png" || true
 pkill -x oxcam-gui
