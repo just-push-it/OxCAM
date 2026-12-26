@@ -1121,8 +1121,9 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
         const char* what;
         Points surface;
         const char* insert = "C";
-        bool fits = false;      ///< The program is the surface, point for point.
-        std::size_t blocks = 0; ///< Or has so many blocks, the lead-out included.
+        bool fits = false;       ///< The program is the surface, point for point.
+        std::size_t blocks = 0;  ///< Or has so many blocks, the lead-out included.
+        bool inComputer = false; ///< Only that.
     };
     const auto fillet = [](double radius) {
         Points out{{0, 0}};
@@ -1139,9 +1140,9 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
     };
     const bool inside = GENERATE(false, true);
     const bool away = GENERATE(false, true);
-    const double leave = GENERATE(0.0, -0.3);
-    const double next = 13.4 - 2.0 * leave; // the ridge to the second groove, there still
-    const auto [what, shape, insert, fits, blocks] = GENERATE_REF(values<Case>({
+    const double leave = GENERATE(0.0, -0.3, -0.95); // the last by more than the nose radius
+    const double next = 13.4 - 2.0 * leave;          // the ridge to the second groove, there still
+    const auto [what, shape, insert, fits, blocks, inComputer] = GENERATE_REF(values<Case>({
         {"a square shoulder", {{0, 0}, {15, 0}, {15, 3}, {30, 3}}, "C", true},
         {"a shoulder just over the nose", {{0, 0}, {15, 0}, {15, 0.82}, {30, 0.82}}, "C", true},
         {"a taper into a shoulder", {{0, 0}, {5, 0}, {15, 2}, {15, 5}, {30, 5}}, "C", true},
@@ -1168,6 +1169,21 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
          "V"},
         {"a jog of 2 um in a wall", {{0, 0}, {15, 0}, {15, 2}, {15.002, 2}, {15.002, 4}, {30, 4}}},
         {"a small step up", {{0, 0}, {15, 0}, {15, 0.2}, {30, 0.2}}},
+        // As a section through a modelled bore has them, next to short slanted facets.
+        {"steps of 2 um along a wall",
+         {{0, 0},
+          {14, 0},
+          {14, 0.002},
+          {14.03, 0},
+          {14.03, 0.002},
+          {14.06, 0},
+          {14.06, 0.002},
+          {14.09, 0},
+          {30, 0}},
+         "C",
+         false,
+         0,
+         true},
     }));
     INFO(what << (inside ? ", in a bore" : "") << (away ? ", away" : "") << ", leave " << leave);
     const auto placed = [&](const Points& points) { // (Z, radius), from the front back
@@ -1182,11 +1198,12 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
     };
     const Points partSurface = placed(shape);
     // What the pass is to cut: that surface, or so much under it from its own front face on.
-    Points asked = shape;
-    for (std::size_t n = 0; n < shape.size(); ++n) {
-        const Vec2 in = n > 0 ? Vec2((shape[n] - shape[n - 1]).normalized()) : Vec2(1.0, 0.0);
+    const Points even = inComputer ? Points{shape.front(), shape.back()} : shape;
+    Points asked = even;
+    for (std::size_t n = 0; n < even.size(); ++n) {
+        const Vec2 in = n > 0 ? Vec2((even[n] - even[n - 1]).normalized()) : Vec2(1.0, 0.0);
         const Vec2 on =
-            n + 1 < shape.size() ? Vec2((shape[n + 1] - shape[n]).normalized()) : Vec2(1.0, 0.0);
+            n + 1 < even.size() ? Vec2((even[n + 1] - even[n]).normalized()) : Vec2(1.0, 0.0);
         const Vec2 square = Vec2(in.y() + on.y(), -in.x() - on.x()).normalized();
         asked[n] -= leave / square.dot(Vec2(in.y(), -in.x())) * square;
     }
@@ -1238,11 +1255,12 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
         s.operations = {o};
         p.tools.tools = {turn};
     });
-    const PostedNose path = checkSimulatedAsPosted(doc, "FINISH", kNose, std::nullopt);
     const auto distance = [](const Vec2& q, const Vec2& a, const Vec2& b) {
         const double t = std::clamp((q - a).dot(b - a) / (b - a).squaredNorm(), 0.0, 1.0);
         return (q - a - t * (b - a)).norm();
     };
+    const PostedNose path =
+        inComputer ? PostedNose{} : checkSimulatedAsPosted(doc, "FINISH", kNose, std::nullopt);
     double nearest = std::numeric_limits<double>::infinity();
     for (std::size_t i = 0; i + 1 < path.centre.size(); ++i) {
         for (int k = 0; k <= 200; ++k) {
@@ -1286,9 +1304,35 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
                        ? low
                        : (inside ? std::max(open, low) : std::min(open, low));
         }
-        CHECK((inside ? open - path.blocks[i].y() : path.blocks[i].y() - open) > -6e-3);
+        // Known: further under than the nose radius, the program's corner where a 35 degree
+        // insert's way down meets a narrow groove's wall lies below the floor. The nose stays off
+        // it.
+        if (-leave < kNose) {
+            CHECK((inside ? open - path.blocks[i].y() : path.blocks[i].y() - open) > -6e-3);
+        }
         from = path.blocks[i];
     }
+    // In the computer the nose runs along the same surface.
+    ::ocam::test::edit(doc).modify("computer", [&](Project& p) {
+        p.setups.back().operations[0].parameters["compensation"] = "computer";
+    });
+    CancelToken cancel;
+    NullProgress progress;
+    const Setup& s = doc.project().setups.back();
+    const toolpath::Toolpath tp = generateToolpath(doc, s, s.operations[0], cancel, progress);
+    double closest = std::numeric_limits<double>::infinity();
+    Vec3 at = tp.start;
+    for (const toolpath::Move& m : tp.moves) {
+        for (int k = 0; k <= 200 && m.feedClass == toolpath::FeedClass::Cut; ++k) {
+            const Vec3 q = at + k / 200.0 * (m.end - at);
+            const Vec2 c(q.z() + (away ? -kNose : kNose), q.x() + (inside ? -kNose : kNose));
+            for (std::size_t n = 0; n + 1 < surface.size(); ++n) {
+                closest = std::min(closest, distance(c, surface[n], surface[n + 1]));
+            }
+        }
+        at = m.end;
+    }
+    CHECK(closest == Approx(kNose).margin(6e-3));
 }
 
 TEST_CASE("a tailstock and a steady rest are kept clear of", "[document][lathe][supports]") {

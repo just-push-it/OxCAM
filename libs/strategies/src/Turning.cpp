@@ -222,6 +222,44 @@ std::optional<double> firstReach(const std::vector<Vec2>& path, double centre, d
     }
     return std::nullopt;
 }
+/// The points of a 2D polyline that keep it within `tol` of where it was (Douglas-Peucker).
+std::vector<Vec2> thinned(const std::vector<Vec2>& pts, double tol) {
+    if (pts.size() < 3) {
+        return pts;
+    }
+    std::vector<bool> keep(pts.size(), false);
+    keep.front() = keep.back() = true;
+    std::vector<std::pair<std::size_t, std::size_t>> open{{0, pts.size() - 1}};
+    while (!open.empty()) {
+        const auto [first, last] = open.back();
+        open.pop_back();
+        const Vec2 d = pts[last] - pts[first];
+        const double len2 = std::max(d.squaredNorm(), 1e-24);
+        double most = tol;
+        std::size_t at = first;
+        for (std::size_t k = first + 1; k < last; ++k) {
+            const double t = std::clamp((pts[k] - pts[first]).dot(d) / len2, 0.0, 1.0);
+            const double off = (pts[k] - pts[first] - t * d).norm();
+            if (off > most) {
+                most = off;
+                at = k;
+            }
+        }
+        if (at != first) {
+            keep[at] = true;
+            open.emplace_back(first, at);
+            open.emplace_back(at, last);
+        }
+    }
+    std::vector<Vec2> out;
+    for (std::size_t k = 0; k < pts.size(); ++k) {
+        if (keep[k]) {
+            out.push_back(pts[k]);
+        }
+    }
+    return out;
+}
+
 /// Removes collinear points (within tol) of a 2D polyline.
 std::vector<Vec2> simplify2(const std::vector<Vec2>& pts, double tol) {
     if (pts.size() < 3) {
@@ -733,11 +771,12 @@ std::vector<Vec2> fromFront(std::vector<Vec2> centre, double front) {
     return out;
 }
 
-/// The part cut `depth` under the profile that `shape` follows on `side`, for a program that is
-/// that profile: inside corners stay sharp, as the nose touches both of their sides. The back end
-/// stays where it is.
+/// The part cut `depth` under the profile that `shape` follows on `side`: inside corners stay
+/// sharp, as the nose touches both of their sides. The back end stays where it is. `smooth`:
+/// without the surface's own steps of a few microns, which moved in that far with sharp corners
+/// would become dips much deeper than they are (#600).
 Regions cutUnder(const Regions& part, double depth, const tooling::TurningShape& shape,
-                 TurningSide side) {
+                 TurningSide side, bool smooth) {
     const geom2d::Aabb2 bounds = boundsOf(part);
     const double back = bounds.min.x();
     std::vector<Vec2> points =
@@ -745,6 +784,9 @@ Regions cutUnder(const Regions& part, double depth, const tooling::TurningShape&
     std::erase_if(points, [](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
     // Without the envelope's own tiny steps, whose sides would be offset too.
     points = simplify2(points, 1e-4);
+    if (smooth) {
+        points = thinned(points, 3e-3);
+    }
     if (points.size() < 2) {
         return part;
     }
@@ -1597,9 +1639,10 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
                     fmt::format("the Z range from Z{:.3f} to Z{:.3f} holds none of the part",
                                 g.zSign * rangeFront, g.zSign * (zBack - offset)));
     }
-    // Under the profile the program itself is, which no nose radius makes up for.
-    const bool under = p.inControl && p.stockToLeave < 0.0;
-    const Regions body = under ? cutUnder(g.part, -p.stockToLeave, shape, p.side) : g.part;
+    // Further under the profile than the path's own offset off it makes up for.
+    const bool under = p.stockToLeave < 0.0 && -p.stockToLeave > offset + 1e-9;
+    const Regions body =
+        under ? cutUnder(g.part, -p.stockToLeave, shape, p.side, !p.inControl) : g.part;
     const double leave = under ? 0.0 : p.stockToLeave;
     std::vector<Vec2> centre =
         noseCentrePath(body, leave, offset, shape.trailingAngle, zBack, p.side, shape.leadAngle);

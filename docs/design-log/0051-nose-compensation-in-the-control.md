@@ -89,6 +89,9 @@ else the program is point for point the profile, sharp inside corners included.
 - *A negative Stock to leave:* the program is the profile that much under the part's (`cutUnder`), its
   inside corners sharp, and what the nose reaches is worked out from that one. The part's own profile was
   followed before, as if nothing was set.
+  In the computer the path is one nose radius off the profile less the stock, which stops at the nose
+  radius: past it that path too is taken off the profile that much under (#600). The simulation follows
+  the same one.
 - *What controls do in a corner tighter than the nose* is in no Fanuc or Haas manual we could read: the
   Fanuc 0i-TC alarm list has 041 for overcutting, without saying which shapes give it. The program does
   not depend on it.
