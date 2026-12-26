@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+class QCheckBox;
 class QFormLayout;
 class QGroupBox;
 class QLabel;
@@ -58,6 +59,7 @@ public:
     bool updateCopy(const QString& name);
 
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void done(int result) override;
 
 protected:
     /// Enter in a field takes its value; the window stays open.
@@ -143,6 +145,8 @@ private:
     QPushButton* update_ = nullptr;
     QPushButton* save_ = nullptr;
     OcctView* preview_ = nullptr;
+    QCheckBox* stockShown_ = nullptr;
+    QCheckBox* partShown_ = nullptr;
     QLabel* summary_ = nullptr;
     QLabel* problem_ = nullptr;
 };

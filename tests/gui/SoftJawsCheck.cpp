@@ -4,6 +4,7 @@
 #include "SoftJawsCheck.hpp"
 
 #include "DocumentProbe.hpp"
+#include "MachinePartsImportDialog.hpp"
 #include "MainWindow.hpp"
 #include "OcctView.hpp"
 #include "ProjectTree.hpp"
@@ -35,7 +36,10 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QProgressDialog>
 #include <QPushButton>
+#include <QSettings>
+#include <QThread>
 #include <QTimer>
 #include <QToolButton>
 #include <algorithm>
@@ -43,6 +47,7 @@
 #include <cstdio>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -86,6 +91,46 @@ bool clickFrom(LengthSpinBox& box, QWidget* on) {
     mouse(QEvent::MouseButtonRelease, Qt::NoButton);
     settle();
     return true;
+}
+
+/// A failure behind the progress window (#593): the message is alone on the screen, whether the
+/// progress window was up when it came (`late`) or was still to show itself.
+bool saysFailureAlone(QWidget& window, bool late) {
+    const auto progressShown = [] {
+        const QWidgetList all = QApplication::topLevelWidgets();
+        return std::any_of(all.begin(), all.end(), [](const QWidget* w) {
+            return qobject_cast<const QProgressDialog*>(w) && w->isVisible();
+        });
+    };
+    bool wasUp = false;
+    bool behind = false;
+    int seen = 0;
+    QTimer watch;
+    QObject::connect(&watch, &QTimer::timeout, &window, [&] {
+        const QWidgetList all = QApplication::topLevelWidgets();
+        QMessageBox* box = nullptr;
+        for (QWidget* w : all) {
+            auto* b = qobject_cast<QMessageBox*>(w);
+            box = b && b->isVisible() ? b : box;
+        }
+        if (!box) {
+            wasUp = wasUp || progressShown();
+            return;
+        }
+        behind = behind || progressShown() || QApplication::activeModalWidget() != box;
+        // Longer than the progress window waits before it shows itself.
+        if (++seen == 16) {
+            box->accept();
+        }
+    });
+    watch.start(50);
+    const bool done = runWithProgress(&window, QStringLiteral("Generate soft jaws"),
+                                      [&](CancelToken&, ProgressSink&) {
+                                          QThread::msleep(late ? 1200 : 20);
+                                          throw std::runtime_error("refused");
+                                      });
+    watch.stop();
+    return !done && seen == 16 && !behind && wasUp == late;
 }
 
 /// The finished jaws in the 3D view (DL-0145): drawn once, where the vise holds them, hidden by
@@ -691,6 +736,55 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     (void)::ocam::test::edit(*document).generateSoftJaws(setupId);
     settle();
     failed += checkJawsInView(main, setupId, cuts, "0.5 mm clearance");
+
+    check(saysFailureAlone(window, true), "a refusal after the progress window is up is alone");
+    check(saysFailureAlone(window, false), "and one before it stays alone");
+
+    // Its size, and what its view shows, are as they were left (#593).
+    for (const char* key :
+         {"workholdingSetupGeometry", "workholdingSetupStock", "workholdingSetupPart"}) {
+        QSettings().remove(QString::fromLatin1(key)); // of an earlier run
+    }
+    dialog = main.setUpWorkholding(setupId);
+    settle();
+    const auto tick = [&](const char* name) {
+        return dialog->findChild<QCheckBox*>(QString::fromLatin1(name));
+    };
+    const auto viewShows = [&](bool stock, bool model) {
+        test::OcctViewProbe view(WorkholdingSetupDialogProbe(*dialog).preview());
+        return tick("workholdingSetupStock")->isChecked() == stock &&
+               tick("workholdingSetupPart")->isChecked() == model &&
+               view.drawsStockOverlay() == stock && view.drawsModel(part) == model;
+    };
+    check(tick("workholdingSetupStock") && tick("workholdingSetupPart") && viewShows(true, true),
+          "the stock and the part are shown at first");
+    save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "shown.png");
+    const QSize wide = dialog->size() + QSize(60, 40);
+    dialog->resize(wide);
+    tick("workholdingSetupStock")->click();
+    settle();
+    check(viewShows(false, true) && drawn() == whole, "without the stock");
+    save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "no_stock.png");
+    tick("workholdingSetupPart")->click();
+    settle();
+    check(viewShows(false, false) && drawn() == whole, "without the part");
+    dialog->reject();
+    dialog = main.setUpWorkholding(setupId);
+    settle();
+    check(dialog->size() == wide && viewShows(false, false), "opened again: as it was left");
+    pressPick();
+    check(viewShows(false, true), "Pick shows the part");
+    pressPick();
+    tick("workholdingSetupStock")->click();
+    dialog->showMaximized();
+    settle();
+    dialog->reject();
+    dialog = main.setUpWorkholding(setupId);
+    settle();
+    check(dialog->isMaximized() && viewShows(true, true), "maximized too");
+    dialog->showNormal();
+    dialog->reject();
+    settle();
 
     // A stop picked in the window's view, and a flat moving jaw.
     dialog = main.setUpWorkholding(setupId);

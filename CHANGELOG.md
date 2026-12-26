@@ -197,6 +197,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   its new soft jaws start with. Where the fixed jaw is cleared behind an overhang and so has no wall at a stop, OxCAM
   asks whether to keep it solid there. Scripts use `stops`, `keep_solid` and `moving_jaw` with
   `setup.workholding`
+- **The setup's workholding window opens at the size and place you left it** (#593), and **Stock** and
+  **Part** next to **Fit** hide them in its view, so the jaws' pockets can be seen
+- **An error while generating soft jaws can be closed right away** (#593). The progress window could stay
+  open on top of the message, and had to be cancelled before OK worked. The same goes for importing machine
+  and workholding parts, and for exporting setup sheets
 - **The Workholding Library and its wizard show lengths in your default units** (#571), the ones in
   Preferences: their fields, tables and texts were always in mm. A value can be typed with either unit,
   now in the tables too. The sizes themselves and the library's files don't change

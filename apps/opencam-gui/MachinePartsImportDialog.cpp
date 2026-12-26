@@ -28,6 +28,7 @@
 #include <atomic>
 #include <exception>
 #include <mutex>
+#include <optional>
 #include <set>
 
 namespace ocam::gui {
@@ -66,12 +67,13 @@ bool runWithProgress(QWidget* parent, const QString& title,
     CancelToken cancel;
     SharedProgress progress;
     std::exception_ptr failure;
-    QProgressDialog dialog(title, MachinePartsImportDialog::tr("Cancel"), 0, 1000, parent);
-    dialog.setWindowTitle(title);
-    dialog.setWindowModality(Qt::WindowModal);
-    dialog.setMinimumDuration(300);
-    dialog.setAutoClose(false);
-    dialog.setAutoReset(false);
+    std::optional<QProgressDialog> dialog;
+    dialog.emplace(title, MachinePartsImportDialog::tr("Cancel"), 0, 1000, parent);
+    dialog->setWindowTitle(title);
+    dialog->setWindowModality(Qt::WindowModal);
+    dialog->setMinimumDuration(300);
+    dialog->setAutoClose(false);
+    dialog->setAutoReset(false);
     QThread* thread = QThread::create([&] {
         try {
             work(cancel, progress);
@@ -81,14 +83,14 @@ bool runWithProgress(QWidget* parent, const QString& title,
     });
     QEventLoop loop;
     QObject::connect(thread, &QThread::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&dialog, &QProgressDialog::canceled, [&] { cancel.requestCancel(); });
+    QObject::connect(&*dialog, &QProgressDialog::canceled, [&] { cancel.requestCancel(); });
     QTimer timer;
     timer.setInterval(50);
     QObject::connect(&timer, &QTimer::timeout, [&] {
-        dialog.setValue(static_cast<int>(std::clamp(progress.fraction(), 0.0, 1.0) * 1000.0));
+        dialog->setValue(static_cast<int>(std::clamp(progress.fraction(), 0.0, 1.0) * 1000.0));
         const std::string stage = progress.stage();
         if (!stage.empty()) {
-            dialog.setLabelText(title + QStringLiteral("\n") + qs(stage));
+            dialog->setLabelText(title + QStringLiteral("\n") + qs(stage));
         }
     });
     QApplication::setOverrideCursor(Qt::BusyCursor);
@@ -97,6 +99,9 @@ bool runWithProgress(QWidget* parent, const QString& title,
     loop.exec();
     thread->wait();
     delete thread;
+    // Gone before a failure is said: it is modal too, and shows itself late by its own timer.
+    timer.stop();
+    dialog.reset();
     QApplication::restoreOverrideCursor();
     if (failure) {
         try {
