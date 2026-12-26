@@ -474,6 +474,34 @@ TEST_CASE("a stop behind an overhang is cleared, or the jaw stays solid there",
                          MessageMatches(ContainsSubstring("both jaws of this vise move")));
 }
 
+TEST_CASE("a jaw solid at a stop stays out of a recess that opens into the notch",
+          "[document][softjaws][stops]") {
+    // The notch of the case above, and a round recess in the underside that just reaches its tip.
+    const Vec3 inside(-12, 9, -7);
+    const Vec3 corner(-20, 14, -7);
+    const Vec3 end(-5, 20, -7);
+    const Vec3 up = inside + 4.0 * (corner - inside);
+    const Vec3 out = inside + 4.0 * (end - inside);
+    const std::vector<Vec3> notch{inside, out, up + out - inside, up};
+    const cad::Model notched = cad::subtracted(block(), cad::prismSolid(notch, {0, 0, 18}));
+    const cad::Model recess = cad::cylinderSolid({-10.9, 4.3, -6}, Vec3::UnitZ(), 5.0, 1.5);
+    const cad::Model part = cad::subtracted(notched, recess);
+    const double clearance = GENERATE(0.0, 0.0254, 0.2);
+    const double relief = GENERATE(0.0, 3.3);
+    CAPTURE(clearance, relief);
+    const auto solidAt = [&](const cad::Model& of) {
+        SoftJawBlanks in = between(of, kGap);
+        in.stops = {faceOf(of, Vec3(5, 8, 0))};
+        in.solidStops = in.stops;
+        return cut(in, kGap, clearance, relief)[0];
+    };
+    const cad::Model jaw = solidAt(part);
+    const cad::Model without = solidAt(notched);
+    // Nothing of the jaw is under the part there, and the rest is as without the recess.
+    CHECK(overlap(jaw, cad::subtracted(recess, cad::prismSolid(notch, {0, 0, 18}))) < 0.01);
+    CHECK(jaw.info().volume == Catch::Approx(without.info().volume).margin(0.5));
+}
+
 TEST_CASE("a round that the jaw's wall only runs past is no stop", "[document][softjaws][stops]") {
     // Only the other jaw has the round corner's wall.
     const std::vector<Vec3> outline{{-20, -30, -6}, {20, -30, -6}, {20, 30, -6},
