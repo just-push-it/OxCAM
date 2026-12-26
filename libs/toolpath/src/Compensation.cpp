@@ -109,8 +109,9 @@ std::optional<Vec2> crossing(const Piece& a, const Vec2& onA, const Piece& b, co
 }
 
 /// `path` with the tool along +Z, compensated. `untilRapid`: the offset stays on along a lead-out,
-/// up to the rapid.
-Toolpath compensatedInPlan(const Toolpath& path, double radius, bool untilRapid = false) {
+/// up to the rapid, or goes off along a move that ends it, `tip` on from the point it holds.
+Toolpath compensatedInPlan(const Toolpath& path, double radius, bool untilRapid = false,
+                           const Vec2& tip = Vec2::Zero()) {
     const double side = path.compensation == Compensation::Left ? 1.0 : -1.0;
     Toolpath out = path;
     out.compensation = Compensation::None;
@@ -128,7 +129,7 @@ Toolpath compensatedInPlan(const Toolpath& path, double radius, bool untilRapid 
             if (m.kind == MoveKind::Dwell) {
                 continue;
             }
-            if (m.kind != MoveKind::Linear && !m.isArc()) {
+            if ((m.kind != MoveKind::Linear && !m.isArc()) || m.endsCompensation) {
                 return std::nullopt;
             }
             if (!stays(from, m)) {
@@ -209,6 +210,13 @@ Toolpath compensatedInPlan(const Toolpath& path, double radius, bool untilRapid 
             continue;
         }
 
+        if (m.endsCompensation) {
+            on = false;
+            shift = Vec2::Zero();
+            lineTo(m, Vec3(m.end.x() + tip.x(), m.end.y() + tip.y(), m.end.z()));
+            programmed = m.end;
+            continue;
+        }
         if (!untilRapid && m.kind == MoveKind::Linear && !m.ofArc &&
             compensationEnds(programmed, m.end, m.feedClass)) {
             // G40 on the lead-out line: the offset comes off along it.
@@ -327,10 +335,10 @@ Toolpath noseByControl(const Toolpath& path, double radius) {
     for (Move& m : plan.moves) {
         m.end = Vec3(m.end.z(), m.end.x(), 0.0);
     }
-    const Toolpath nose = compensatedInPlan(plan, radius, true);
     // The compensated moves are the nose's centre: back to the tip a turning toolpath holds.
     const Vec2 tip((path.tipQuadrant == 1 || path.tipQuadrant == 4 ? -radius : radius),
                    (path.tipQuadrant == 1 || path.tipQuadrant == 2 ? -radius : radius));
+    const Toolpath nose = compensatedInPlan(plan, radius, true, tip);
     Toolpath out = nose;
     out.tipQuadrant = path.tipQuadrant;
     out.start = path.start;

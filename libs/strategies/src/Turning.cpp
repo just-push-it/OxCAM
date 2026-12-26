@@ -1040,11 +1040,164 @@ void requireRoomForCompensation(const toolpath::Toolpath& tp, const Vec2& from, 
     }
 }
 
+/// The end of a pass whose last compensated move is too short for the nose, or its lead-out: with
+/// both offset, the control would run the nose into the part. The compensation goes off along the
+/// lead-out instead (DL-0051).
+struct ShortEnd {
+    std::vector<Vec2> run; ///< The pass, up to where the nose's centre has to stop.
+    Vec2 tip;              ///< The tip's place there, from which the lead-out goes straight out.
+    Vec2 off;              ///< And the lead-out's end.
+};
+
+/// `run` with such an end, or nullopt where the nose fits. `off`: the lead-out's end so far, `lead`
+/// its length. `atLimit`: the run ends at a limit on the diameter. `dir`: 1 outside, -1 in a bore.
+/// `partEnd`: the part's back end, and `zBack` how far the tip may go past it.
+std::optional<ShortEnd> shortEnd(const std::vector<Vec2>& run, const Vec2& off, double lead,
+                                 double rn, double dir, bool atLimit, double partEnd,
+                                 double zBack) {
+    if (run.size() < 2 || rn <= 0.0) {
+        return std::nullopt;
+    }
+    // As outside: the part under the pass.
+    const auto flipped = [&](const Vec2& q) {
+        return Vec2(q.x(), dir * q.y());
+    };
+    std::vector<Vec2> path;
+    for (const Vec2& q : run) {
+        path.push_back(flipped(q));
+    }
+    // A limit at a step's own diameter leaves a stub down it.
+    while (path.size() > 2 && (path.back() - path[path.size() - 2]).norm() < 1e-3) {
+        path.pop_back();
+    }
+    const Vec2 out = (flipped(off) - path.back()).normalized();
+    const bool along = std::abs(out.x()) > 0.5; // off a blind bore's bottom
+    const auto square = [](const Vec2& t) {
+        return Vec2(t.y(), -t.x());
+    };
+    const auto way = [&](std::size_t k) {
+        return Vec2((path[k + 1] - path[k]).normalized());
+    };
+    const auto turn = [](const Vec2& a, const Vec2& b) {
+        return std::atan2(a.x() * b.y() - a.y() * b.x(), a.dot(b));
+    };
+    // What an inside corner takes off the offset moves on either side of it.
+    const auto taken = [&](const Vec2& a, const Vec2& b) {
+        const double angle = turn(a, b);
+        return angle < 0.0 ? rn * std::tan(std::min(-angle, 3.1) / 2.0) : 0.0;
+    };
+    const auto before = [&](std::size_t k) {
+        return k > 0 ? taken(way(k - 1), way(k)) : 0.0;
+    };
+    constexpr double kTol = 1e-4;
+    bool isShort = false;
+    // Up a wall too low for the nose the lead-out goes on: the pass ends at its foot.
+    while (path.size() > 2 && way(path.size() - 2).dot(out) > 1.0 - 1e-6) {
+        const std::size_t k = path.size() - 2;
+        if (before(k) <= (path[k + 1] - path[k]).norm() + kTol) {
+            return std::nullopt;
+        }
+        path.pop_back();
+        isShort = true;
+    }
+    const std::size_t last = path.size() - 2;
+    const Vec2 end = path.back();
+    const double atEnd = taken(way(last), out);
+    isShort = isShort || atEnd > (flipped(off) - end).norm() + kTol ||
+              before(last) + atEnd > (path[last + 1] - path[last]).norm() + kTol;
+    if (!isShort) {
+        return std::nullopt;
+    }
+    const auto ended = [&](const Vec2& centre) {
+        const Vec2 tip(centre.x() - rn, centre.y() - rn);
+        Vec2 to = tip + lead * out;
+        to = along ? Vec2(std::max(to.x(), off.x()), to.y())
+                   : Vec2(to.x(), std::max(to.y(), flipped(off).y()));
+        std::vector<Vec2> back;
+        for (const Vec2& q : path) {
+            back.push_back(flipped(q));
+        }
+        return ShortEnd{std::move(back), flipped(tip), flipped(to)};
+    };
+    if (along) {
+        return ended(end + rn * square(way(last))); // on the axis, as in the computer
+    }
+    // The nose's centre stops where the lead-out just clears the Z the pass ends at, or on the way
+    // down to a limit where its tip is there.
+    const bool down = atLimit && way(last).dot(out) < -1e-9;
+    double stop = end.x();
+    if (!down) {
+        // A pass that stops with the stock, past the part's end: far enough to finish that too.
+        for (std::size_t k = last; k > 0; --k) {
+            if (path[k].x() > partEnd - 1e-3) {
+                if (path[k].x() < partEnd + 1e-3) {
+                    const double needs = path[k].x() + rn * square(way(k - 1)).x() - rn;
+                    stop = std::min(stop, std::max(needs, zBack));
+                }
+                break;
+            }
+        }
+    }
+    const auto left = [&](const Vec2& centre) {
+        return down ? centre.y() - end.y() - rn : centre.x() - stop - rn;
+    };
+    const double step = 0.1 * rn; // the least length of the last move, for its direction
+    const auto stopAt = [&](std::size_t k, const Vec2& point, const Vec2& t) {
+        path.resize(k + 1);
+        path.push_back(point);
+        return ended(point + rn * square(t));
+    };
+    // Round the point `k`, at the direction between its two moves that ends there.
+    const auto round = [&](std::size_t k) {
+        const Vec2 v = path[k];
+        const Vec2 t0 = way(k - 1);
+        const double over = left(v + step * t0 + rn * square(t0));
+        if (over <= 0.0) {
+            const double from = left(v + rn * square(t0));
+            const double s = from > over ? std::max(0.0, from / (from - over)) * step : 0.0;
+            return stopAt(k - 1, v + s * t0, t0);
+        }
+        double lo = 0.0;
+        double hi = turn(t0, way(k));
+        for (int n = 0; n < 60; ++n) {
+            const double mid = 0.5 * (lo + hi);
+            const Vec2 t = Eigen::Rotation2Dd(mid) * t0;
+            (left(v + step * t + rn * square(t)) > 0.0 ? lo : hi) = mid;
+        }
+        const Vec2 t = Eigen::Rotation2Dd(hi) * t0;
+        return stopAt(k, v + step * t, t);
+    };
+    // From the end back to the last place the centre comes past it.
+    for (std::size_t k = last + 1; k-- > 0;) {
+        const Vec2 t = way(k);
+        const Vec2 n = rn * square(t);
+        const double length = (path[k + 1] - path[k]).norm();
+        const double from = before(k);
+        const double to = length - (k < last ? before(k + 1) : 0.0);
+        if (to >= from) {
+            const double a = left(path[k] + from * t + n);
+            const double b = left(path[k] + to * t + n);
+            if (a > 0.0 && b <= 0.0) {
+                const double s = from + a / (a - b) * (to - from);
+                if (s < step && k > 0 && from == 0.0) {
+                    return round(k);
+                }
+                return s > 1e-3 ? std::optional(stopAt(k, path[k] + s * t, t)) : std::nullopt;
+            }
+        }
+        if (k > 0 && from == 0.0 && left(path[k] + n) <= 0.0 &&
+            left(path[k] + rn * square(way(k - 1))) > 0.0) {
+            return round(k);
+        }
+    }
+    return std::nullopt; // the whole pass is shorter than the nose, not along a bore's bottom
+}
+
 /// One stretch of a profile between the limits: down on to it (up in a bore) from clear of the
-/// stock left there, along it, and off again.
+/// stock left there, along it, and off again. `zBack`: how far back the pass may go.
 void followRun(toolpath::PathBuilder& b, const Context& ctx, const TurnGeometry& g,
                const tooling::TurningShape& shape, bool od, const std::vector<Vec2>& run,
-               const RunHeights& h, const TurnLimits& limits, toolpath::Toolpath& tp,
+               const RunHeights& h, const TurnLimits& limits, double zBack, toolpath::Toolpath& tp,
                const std::optional<ComesInTo>& comesInTo = std::nullopt) {
     const auto [backmost, frontmost] = std::minmax_element(
         run.begin(), run.end(), [](const Vec2& p, const Vec2& q) { return p.x() < q.x(); });
@@ -1097,22 +1250,44 @@ void followRun(toolpath::PathBuilder& b, const Context& ctx, const TurnGeometry&
     if (!comesInTo && dir * (from - off) > 1e-9) {
         b.feed(at(x, off), FeedClass::LeadIn, ctx.feeds.lead);
     }
-    b.feed(at(run.front().x(), run.front().y()), FeedClass::LeadIn, ctx.feeds.lead);
-    for (std::size_t k = 1; k < run.size(); ++k) {
-        b.feed(at(run[k].x(), run[k].y()), FeedClass::Cut, ctx.feeds.cut);
+    Vec2 e = run.back();
+    const auto offFrom = [&](const Vec2& last) {
+        if (od) {
+            return Vec2(last.x(),
+                        std::max(last.y(), stockBehind(g, shape, last).value_or(last.y())) + h.gap);
+        }
+        // Off a bore's wall; off a blind one's bottom along the axis.
+        return last.y() < h.gap ? Vec2(last.x() + h.gap, last.y())
+                                : Vec2(last.x(), last.y() - h.gap);
+    };
+    Vec2 away = offFrom(e);
+    const auto atLimit = [&](const std::optional<double>& limit) {
+        return limit && std::abs(*limit - e.y()) < 1e-5; // withinLimits' tolerance, and more
+    };
+    std::optional<ShortEnd> ends;
+    if (tp.compensation != toolpath::Compensation::None) {
+        ends = shortEnd(run, away, h.gap, shape.noseRadius, dir,
+                        atLimit(limits.inner) || atLimit(limits.outer), boundsOf(g.part).min.x(),
+                        zBack);
     }
-    const Vec2 e = run.back();
+    if (ends) {
+        e = ends->tip;
+        away = od ? Vec2(e.x(), std::max(ends->off.y(), offFrom(e).y())) : ends->off;
+    }
+    const std::vector<Vec2>& pass = ends ? ends->run : run;
+    b.feed(at(pass.front().x(), pass.front().y()), FeedClass::LeadIn, ctx.feeds.lead);
+    for (std::size_t k = 1; k < pass.size(); ++k) {
+        b.feed(at(pass[k].x(), pass[k].y()), FeedClass::Cut, ctx.feeds.cut);
+    }
+    b.feed(at(away.x(), away.y()), FeedClass::LeadOut, ctx.feeds.lead);
+    if (ends) {
+        b.endCompensation();
+    }
     if (od) {
-        const std::optional<double> behind = stockBehind(g, shape, e);
-        b.feed(at(e.x(), std::max(e.y(), behind.value_or(e.y())) + h.gap), FeedClass::LeadOut,
-               ctx.feeds.lead);
         b.rapid(at(e.x(), std::max(b.position().x(), h.clearRadius)));
         b.rapid(at(std::max(h.clearZ, e.x()), b.position().x()));
         return;
     }
-    // Off a bore's wall; off a blind one's bottom along the axis.
-    const Vec2 away = e.y() < h.gap ? Vec2(e.x() + h.gap, e.y()) : Vec2(e.x(), e.y() - h.gap);
-    b.feed(at(away.x(), away.y()), FeedClass::LeadOut, ctx.feeds.lead);
     b.rapid(at(away.x(), std::min(away.y(), way(away.x()))));
     b.rapid(at(std::max(h.clearZ, away.x()), b.position().x()));
 }
@@ -1498,7 +1673,7 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
             const double runGap = feedAt.from == TurnFrom::Value ? kLeastGap : clear;
             for (const std::vector<Vec2>& run : withinLimits(prog, p.limits)) {
                 followRun(b, ctx, g, shape, od, run,
-                          {rClear, zClear, runGap, feedAt, clearance.own}, p.limits, tp);
+                          {rClear, zClear, runGap, feedAt, clearance.own}, p.limits, zBack, tp);
             }
         } else if (!prog.empty()) {
             const Vec2 s = prog.front();
@@ -1730,7 +1905,7 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         }
         for (const std::vector<Vec2>& run : runs) {
             followRun(b, ctx, g, shape, od, run,
-                      {rSafe, clearFront.at, lead, feedAt, clearance.own}, p.limits, tp,
+                      {rSafe, clearFront.at, lead, feedAt, clearance.own}, p.limits, zBack, tp,
                       run.front() == prog.front() ? comesInTo : std::nullopt);
         }
         b.rapid(tp.start);
@@ -1806,19 +1981,33 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
                   std::abs(dir * rFeed - s.y()) > lead ? s.y() + dir * lead : dir * rFeed),
                FeedClass::LeadIn, ctx.feeds.lead);
     }
+    // Off the wall; off a blind bore's bottom, whose axis it ends on, along the axis instead.
+    const auto offFrom = [&](const Vec2& e) {
+        Vec2 to = !od && e.y() < lead ? Vec2(e.x() + lead, e.y()) : Vec2(e.x(), e.y() + dir * lead);
+        // On the face of stock behind the end: up it, clear of that stock, before the rapid.
+        if (const auto behind = od ? stockBehind(g, shape, e) : std::nullopt) {
+            to.y() = std::max(to.y(), *behind + lead);
+        }
+        return to;
+    };
+    Vec2 off = offFrom(prog.back());
+    std::optional<ShortEnd> ends;
+    if (p.inControl) {
+        ends = shortEnd(prog, off, lead, rn, dir, false, pb.min.x(), zBack);
+    }
+    if (ends) {
+        off = od ? Vec2(ends->off.x(), std::max(ends->off.y(), offFrom(ends->tip).y())) : ends->off;
+        prog = ends->run;
+    }
     b.feed(at(prog.front().x(), prog.front().y()), FeedClass::LeadIn, ctx.feeds.lead);
     for (std::size_t k = 1; k < prog.size(); ++k) {
         b.feed(at(prog[k].x(), prog[k].y()), FeedClass::Cut, ctx.feeds.cut);
     }
-    const Vec2 e = prog.back();
-    // Off the wall; off a blind bore's bottom, whose axis it ends on, along the axis instead.
-    Vec2 off = !od && e.y() < lead ? Vec2(e.x() + lead, e.y()) : Vec2(e.x(), e.y() + dir * lead);
+    b.feed(at(off.x(), off.y()), FeedClass::LeadOut, ctx.feeds.lead);
+    if (ends) {
+        b.endCompensation();
+    }
     if (od) {
-        // On the face of stock behind the end: up it, clear of that stock, before the rapid.
-        if (const auto behind = stockBehind(g, shape, e)) {
-            off.y() = std::max(off.y(), *behind + lead);
-        }
-        b.feed(at(off.x(), off.y()), FeedClass::LeadOut, ctx.feeds.lead);
         // Up to the safe radius unless the lead-out has already reached it.
         const double up = std::max(rSafe, off.y());
         if (up > off.y() + 1e-3) {
@@ -1831,7 +2020,6 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         if (!g.stock.empty()) {
             narrowest = std::min(narrowest, lowestIn(loopsOf(g.stock), off.x(), sb.max.x()));
         }
-        b.feed(at(off.x(), off.y()), FeedClass::LeadOut, ctx.feeds.lead);
         // Down only when the way out is narrower than where the pass ends, by more than a rounding.
         const double out =
             narrowest - clear < off.y() - 1e-3 ? std::max(0.0, narrowest - clear) : off.y();

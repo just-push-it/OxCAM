@@ -21,6 +21,8 @@ public:
     void feed(const Vec3& target, FeedClass feedClass, double feedRate);
     /// The last move, a lead-out line, keeps the compensation on (Move::ofArc).
     void keepCompensation();
+    /// The nose's compensation goes off along the last move (Move::endsCompensation).
+    void endCompensation();
     void arc(const Vec3& target, const Vec2& center, bool clockwise, FeedClass feedClass,
              double feedRate);
     void dwell(double seconds);
