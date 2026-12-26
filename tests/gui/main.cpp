@@ -191,6 +191,9 @@
 //                                   cursor and never roll the view, in a mill, a turned WCS, a
 //                                   lathe and the simulation (#254); --screenshot-window saves a
 //                                   drag with the centre's marker
+//   --view-resize-test              with --smoke-test: resize the window while the view turns to
+//                                   a standard view; the camera keeps the view's shape, and a
+//                                   resize is followed by one more redraw (#584)
 //   --setup-double-click-test       with --smoke-test of the rotary project and --select-setup:
 //                                   double-click setups in the project tree (3-axis, turned WCS,
 //                                   lathe, 4th axis), check each view is Alt+7's for it (#79)
@@ -568,6 +571,7 @@
 #include "TurretWindow.hpp"
 #include "UnitFieldsCheck.hpp"
 #include "Units.hpp"
+#include "ViewResizeCheck.hpp"
 #include "WheelGuard.hpp"
 #include "WorkholdingLibrary.hpp"
 #include "WorkholdingLibraryDialog.hpp"
@@ -7978,6 +7982,12 @@ int main(int argc, char** argv) {
                        "view, in a mill, a turned WCS, a lathe and the simulation (#254); "
                        "--screenshot-window saves a drag with the centre's marker."));
     parser.addOption(orbitTestOption);
+    const QCommandLineOption viewResizeTestOption(
+        QStringLiteral("view-resize-test"),
+        QStringLiteral("With --smoke-test: resize the window while the view turns to a standard "
+                       "view, check the camera keeps the view's shape and that a resize is "
+                       "followed by one more redraw (#584)."));
+    parser.addOption(viewResizeTestOption);
     const QCommandLineOption operationOrientationTestOption(
         QStringLiteral("operation-orientation-test"),
         QStringLiteral("With --smoke-test of the 3+2 plate project: Z ⟂ face on the front face "
@@ -11748,6 +11758,10 @@ int main(int argc, char** argv) {
                     if (parser.isSet(orbitTestOption)) {
                         QApplication::exit(
                             ocam::gui::checkOrbit(window, parser.value(screenshotWindow)));
+                        return;
+                    }
+                    if (parser.isSet(viewResizeTestOption)) {
+                        QApplication::exit(ocam::gui::checkViewResize(window));
                         return;
                     }
                     if (parser.isSet(treeOrganizeTestOption)) {

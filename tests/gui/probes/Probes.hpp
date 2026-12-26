@@ -130,6 +130,9 @@ public:
     /// and zooms as the mouse does.
     Vec3 viewCentre() const;
     double viewScale() const;
+    /// The camera's aspect (width over height), and whether an animated turn is under way.
+    double cameraAspect() const;
+    bool turning() const;
     void setViewCentreAndScale(const Vec3& centre, double scale);
     QString cubeAxes() const;
     /// How the view cube stands in the view frame: its right, back and top as columns.

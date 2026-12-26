@@ -33,6 +33,7 @@
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/view/ToolpathPrs.hpp>
 
+#include <AIS_AnimationCamera.hxx>
 #include <AIS_DisplayMode.hxx>
 #include <AIS_ManipulatorOwner.hxx>
 #include <AIS_Point.hxx>
@@ -252,6 +253,14 @@ Vec3 OcctViewProbe::viewCentre() const {
 
 double OcctViewProbe::viewScale() const {
     return v_.view_ ? v_.view_->Camera()->Scale() : 0.0;
+}
+
+double OcctViewProbe::cameraAspect() const {
+    return v_.view_ ? v_.view_->Camera()->Aspect() : 0.0;
+}
+
+bool OcctViewProbe::turning() const {
+    return !v_.ViewAnimation()->IsStopped();
 }
 
 void OcctViewProbe::setViewCentreAndScale(const Vec3& centre, double scale) {
