@@ -9,6 +9,7 @@
 #include "ocam/document/Document.hpp"
 #include "ocam/document/PostSetup.hpp"
 
+#include <ocam/cad/SubShape.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Sha256.hpp>
 
@@ -108,9 +109,11 @@ bool hasSoftJaws(const WorkholdingTemplate& w, const StockHolding& h) {
     return w.softJaws && h.kind == HoldingKind::Jaws;
 }
 
-SoftJaws startingSoftJaws(LengthUnit unit) {
+SoftJaws startingSoftJaws(const WorkholdingTemplate& w, LengthUnit unit) {
     SoftJaws s;
-    s.gap = unit == LengthUnit::Inch ? 3.175 : 3.0;
+    s.gap = w.softJawGap.value_or(unit == LengthUnit::Inch ? 3.175 : 3.0);
+    s.clearance = w.softJawClearance;
+    s.relief = w.softJawRelief;
     return s;
 }
 
@@ -150,7 +153,7 @@ void settleSoftJaws(Project& project) {
             continue;
         }
         if (!sw.softJaws) {
-            sw.softJaws = startingSoftJaws(project.displayUnit);
+            sw.softJaws = startingSoftJaws(*w, project.displayUnit);
         }
         if (sw.softJaws->model && !isJaws(*sw.softJaws->model)) {
             sw.softJaws->model.reset();
@@ -188,7 +191,7 @@ SoftJawsSpec softJawsWanted(const Document& doc, const Setup& setup) {
     if (!model) {
         throw userError(fmt::format("choose the part of setup '{}' first", setup.name));
     }
-    const SoftJaws set = sw.softJaws.value_or(startingSoftJaws(p.displayUnit));
+    const SoftJaws set = sw.softJaws.value_or(startingSoftJaws(*w, p.displayUnit));
 
     SoftJawsSpec spec;
     spec.part = part->sha256;
@@ -196,6 +199,42 @@ SoftJawsSpec softJawsWanted(const Document& doc, const Setup& setup) {
     spec.clearance = set.clearance;
     spec.relief = set.relief;
     spec.setupWcs = setup.wcs;
+    for (const SoftJawStop& stop : set.stops) {
+        if (stop.modelId != part->id || stop.type != cad::SubShapeType::Face) {
+            throw userError("a stop is picked on another part than the setup's: pick it again");
+        }
+        const auto face = cad::matchSubShape(*model, stop.type, stop.signature, stop.index);
+        if (!face) {
+            throw userError(fmt::format(
+                "the stop on face {} is no longer on the part: pick it again", stop.index));
+        }
+        spec.stops.push_back(*face);
+        if (stop.keepSolid) {
+            spec.solidStops.push_back(*face);
+        }
+    }
+    for (std::vector<int>* faces : {&spec.stops, &spec.solidStops}) {
+        std::sort(faces->begin(), faces->end());
+        faces->erase(std::unique(faces->begin(), faces->end()), faces->end());
+    }
+    spec.flat = set.flat;
+    if (spec.flat || !spec.stops.empty()) {
+        const std::optional<int> fixed = fixedSoftJaw(*w, *h);
+        if (spec.flat && !fixed) {
+            throw userError(fmt::format("both jaws of '{}' move, and both set the part: choose "
+                                        "Part shape for the moving jaw",
+                                        w->name));
+        }
+        if (!spec.solidStops.empty() && !fixed) {
+            // Here, not only as they are cut: the vise may have changed since they were.
+            throw SoftJawStopError(
+                fmt::format("the jaw cannot stay solid at Face {}, because both jaws of '{}' move "
+                            "and each pulls straight back past the part",
+                            spec.solidStops.front(), w->name),
+                spec.solidStops.front());
+        }
+        spec.fixed = fixed.value_or(0);
+    }
 
     // The jaws' axes in the project, as the setup turns the vise about the part.
     const Mat3 turn = stockAxesOf(setup) * holdingFrame(sw.up) *
@@ -257,7 +296,8 @@ bool sameSoftJaws(const SoftJawsSpec& a, const SoftJawsSpec& b) {
     };
     return a.part == b.part && near(a.partAt, b.partAt) && sameBlank(a.blanks[0], b.blanks[0]) &&
            sameBlank(a.blanks[1], b.blanks[1]) && near(a.gap, b.gap) &&
-           near(a.clearance, b.clearance) && near(a.relief, b.relief);
+           near(a.clearance, b.clearance) && near(a.relief, b.relief) && a.stops == b.stops &&
+           a.solidStops == b.solidStops && a.flat == b.flat && a.fixed == b.fixed;
 }
 
 bool softJawsOutOfDate(const Document& doc, const Setup& setup) {
@@ -367,6 +407,11 @@ SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& 
             }
         }
     }
+    in.stops = out.spec.stops;
+    in.solidStops = out.spec.solidStops;
+    in.bothMove = !fixedSoftJaw(w, h);
+    in.flat = out.spec.flat;
+    in.fixed = static_cast<std::size_t>(out.spec.fixed);
     in.partHeldAt = [&](double grip) {
         Setup held = setup;
         held.workholding->gripDepth = grip;

@@ -36,7 +36,7 @@
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view workholdingSchemaV7;
+extern const std::string_view workholdingSchemaV8;
 }
 
 namespace ocam::document {
@@ -752,6 +752,10 @@ const FormatSpec& workholdingFormat() {
         // Version 7 adds a vise's soft jaws (DL-0145): one of version 6 has none.
         s.migrations[6] = [](Json&) {
         };
+        // Version 8 adds what a vise's soft jaws start with (#578): those of version 7 start with
+        // OxCAM's own.
+        s.migrations[7] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -759,7 +763,7 @@ const FormatSpec& workholdingFormat() {
 
 const SchemaValidator& workholdingSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::workholdingSchemaV7, "workholding.v7.schema.json"));
+        parseJson(embedded::workholdingSchemaV8, "workholding.v8.schema.json"));
     return validator;
 }
 
@@ -870,6 +874,19 @@ Json toJson(const WorkholdingTemplate& w) {
     if (w.softJaws) {
         doc["soft_jaws"] = true;
     }
+    Json start = Json::object();
+    if (w.softJawGap) {
+        start["gap"] = *w.softJawGap;
+    }
+    if (w.softJawClearance != 0.0) {
+        start["clearance"] = w.softJawClearance;
+    }
+    if (w.softJawRelief != 0.0) {
+        start["corner_relief"] = w.softJawRelief;
+    }
+    if (!start.empty()) {
+        doc["soft_jaws_start"] = std::move(start);
+    }
     if (w.type) {
         doc["type"] = std::string(toString(*w.type));
     }
@@ -942,6 +959,12 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
             w.parallels.length = j.value("length", w.parallels.length);
         }
         w.softJaws = doc.value("soft_jaws", false);
+        const Json start = doc.value("soft_jaws_start", Json::object());
+        if (start.contains("gap")) {
+            w.softJawGap = start.at("gap").get<double>();
+        }
+        w.softJawClearance = start.value("clearance", 0.0);
+        w.softJawRelief = start.value("corner_relief", 0.0);
         for (const Json& j : doc.at("holdings")) {
             StockHolding h;
             h.name = j.at("name").get<std::string>();
@@ -3031,6 +3054,23 @@ std::array<const WorkholdingPart*, 2> softJawParts(const WorkholdingTemplate& w,
         return d && d->part ? w.findPart(*d->part) : nullptr;
     };
     return {partOf(h.faceA), partOf(h.faceB)};
+}
+
+std::optional<int> fixedSoftJaw(const WorkholdingTemplate& w, const StockHolding& h) {
+    const auto range = openingRange(w, h, {});
+    if (!range || std::abs(range->second - range->first) < kTol) {
+        return std::nullopt;
+    }
+    const auto atOne = travelsForOpening(w, h, range->first, {});
+    const auto atOther = travelsForOpening(w, h, range->second, {});
+    const auto moves = [&](const std::string& face) {
+        const std::string member = datumMember(w, face);
+        return atOne.contains(member) && atOther.contains(member) &&
+               std::abs(atOne.at(member) - atOther.at(member)) > kTol;
+    };
+    const bool a = moves(h.faceA);
+    const bool b = moves(h.faceB);
+    return a == b ? std::nullopt : std::optional(a ? 1 : 0);
 }
 
 int softJawSolid(const Document& doc, const WorkholdingTemplate& w, const std::string& face) {

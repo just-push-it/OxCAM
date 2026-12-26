@@ -570,6 +570,10 @@ public:
     QString problemText() const;
     /// The dialog with its 3D view drawn in.
     QImage snapshot();
+    /// Its 3D view.
+    OcctView& preview();
+    /// The face shown as the soft jaw stop that was refused.
+    std::optional<int> refusedStop() const;
 
 private:
     WorkholdingSetupDialog& d_;

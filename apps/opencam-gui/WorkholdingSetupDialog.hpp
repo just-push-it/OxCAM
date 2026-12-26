@@ -57,6 +57,12 @@ public:
     /// button); false when there is none.
     bool updateCopy(const QString& name);
 
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+protected:
+    /// Enter in a field takes its value; the window stays open.
+    void keyPressEvent(QKeyEvent* event) override;
+
 private:
     void reloadLibrary();
     void rebuild();
@@ -65,11 +71,17 @@ private:
     void fillCopies();
     /// How the workholding holds the stock: the fields of the setup's placement.
     void fillPlacement();
-    /// Rebuilds once the current signal has returned (its widget is replaced).
+    /// Rebuilds once the current signal has returned (its widget is replaced) and nothing in the
+    /// window is in use: a field takes its value as the mouse is pressed on a button, which must
+    /// still be there when it is released.
     void rebuildLater();
+    void rebuildWhenFree();
     /// Changes the setup's workholding in the snapshot, then rebuilds; false when refused (said).
+    /// Picking stops ends, unless the change is one of `Picking`.
+    enum class Picking { Ends, GoesOn };
     bool place(const std::string& label,
-               const std::function<void(document::SetupWorkholding&)>& change);
+               const std::function<void(document::SetupWorkholding&)>& change,
+               Picking picking = Picking::Ends);
     /// Lets `box` take the formula of the setup's field `key` (DL-0126, #345), set in the snapshot;
     /// `prepare` makes a field the setup has not yet (setupFieldFormula).
     void takeFormula(UnitSpinBox* box, const std::string& key,
@@ -79,8 +91,15 @@ private:
     void addParallels(QFormLayout* form, const document::WorkholdingTemplate& vise,
                       const document::StockHolding& holding, const document::SetupWorkholding& w);
     /// A vise with soft jaws (DL-0145): how they are cut to the part, and Generate.
-    void addSoftJaws(QFormLayout* form, const document::SoftJaws& soft);
+    void addSoftJaws(QFormLayout* form, const document::WorkholdingTemplate& vise,
+                     const document::StockHolding& holding, const document::SoftJaws& soft);
+    /// Whether clicks in the preview pick stops of the soft jaws (#578): the jaws are not drawn.
+    /// Any change but to the stops ends it, and so does Generate unless it refuses a stop.
+    void pickStops(bool on);
+    void stopClicked();
     void generateSoftJaws();
+    /// Whether the jaw is to stay solid behind the part's overhang at this stop; asks.
+    bool keepSolidAt(int face);
     /// Changes the soft jaws' bore. The project file needs its depth and clamping diameter (and a
     /// typed diameter) more than 0, so until they are the bore is kept here (softDraft_), shown in
     /// the fields, and the setup has none.
@@ -104,7 +123,12 @@ private:
     std::vector<WorkholdingLibrary::Entry> library_;
     bool filling_ = false;
     bool rebuildPending_ = false;
+    bool rebuildWaits_ = false; ///< For the window to be free.
+    bool mouseDown_ = false;    ///< Pressed in this window.
+    bool generating_ = false;
     bool fitted_ = false;
+    bool pickingStops_ = false;
+    std::optional<int> refusedStop_; ///< The face the last refusal was about, until stops change.
     std::optional<document::SoftBore> softDraft_;
     std::optional<document::Document> softJawsFrom_;
 
