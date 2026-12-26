@@ -9,6 +9,7 @@
 #include "PostLibrary.hpp"
 #include "ToolTips.hpp"
 #include "Translations.hpp"
+#include "UserFiles.hpp"
 #include "WheelGuard.hpp"
 
 #include <ocam/document/StepBodies.hpp>
@@ -40,10 +41,13 @@ void prepareApplication() {
     QGuiApplication::setDesktopFileName(QStringLiteral("oxcam"));
 }
 
-std::vector<std::string> configureApplication(QApplication& app, const AppOptions& options) {
+StartupNotes configureApplication(QApplication& app, const AppOptions& options) {
+    StartupNotes notes;
     if (options.settingsDir) {
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, *options.settingsDir);
+    } else {
+        notes.userFolderProblem = useUserFolder();
     }
     // Settings of their own (tests) leave the user's data folders alone.
     importOpenCamSettings(!options.settingsDir);
@@ -57,7 +61,7 @@ std::vector<std::string> configureApplication(QApplication& app, const AppOption
                       .filePath(QStringLiteral("step-meshes"));
         ocam::document::setStepMeshCacheFolder(std::filesystem::path(cache.toStdU16String()));
     }
-    std::vector<std::string> droppedBoundaries = migrateOperationDefaults();
+    notes.droppedBoundaries = migrateOperationDefaults();
     PostLibrary::moveDefaultsOutOfSettings();
     installTranslations();
     installToolTipFormatting(app);
@@ -65,7 +69,7 @@ std::vector<std::string> configureApplication(QApplication& app, const AppOption
         setChosenColorScheme(*options.colorScheme);
     }
     applyColorScheme(chosenColorScheme());
-    return droppedBoundaries;
+    return notes;
 }
 
 } // namespace ocam::gui

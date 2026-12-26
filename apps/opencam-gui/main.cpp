@@ -15,9 +15,8 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QMessageBox>
 #include <QTimer>
-#include <string>
-#include <vector>
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
@@ -35,11 +34,14 @@ int main(int argc, char** argv) {
     ocam::gui::announceToInstaller();
     ocam::gui::AppUpdate::removeDownloads();
 
-    const std::vector<std::string> droppedBoundaries = ocam::gui::configureApplication(app);
+    const ocam::gui::StartupNotes notes = ocam::gui::configureApplication(app);
+    if (!notes.userFolderProblem.isEmpty()) {
+        QMessageBox::warning(nullptr, QStringLiteral("OxCAM"), notes.userFolderProblem);
+    }
 
     ocam::gui::MainWindow window;
     window.show();
-    window.showDroppedBoundaryDefaults(droppedBoundaries);
+    window.showDroppedBoundaryDefaults(notes.droppedBoundaries);
     // Not in oxcam-gui-test: its checks never go on the network.
     window.checkForUpdatesIfDue();
     const QStringList files = parser.positionalArguments();

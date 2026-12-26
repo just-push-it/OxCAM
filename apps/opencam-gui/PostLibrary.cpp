@@ -3,6 +3,8 @@
 
 #include "PostLibrary.hpp"
 
+#include "UserFiles.hpp"
+
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/post/PostFolder.hpp>
@@ -13,7 +15,6 @@
 #include <QObject>
 #include <QProcess>
 #include <QSettings>
-#include <QStandardPaths>
 #include <QStringList>
 #include <algorithm>
 #include <cctype>
@@ -25,8 +26,7 @@ std::filesystem::path PostLibrary::folder() {
     const QSettings settings;
     QString dir = settings.value(QStringLiteral("postLibraryFolder")).toString();
     if (dir.isEmpty()) {
-        dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-              QStringLiteral("/posts");
+        dir = userDataFolder() + QStringLiteral("/posts");
     }
     std::filesystem::path path(dir.toStdU16String());
     std::error_code ec;

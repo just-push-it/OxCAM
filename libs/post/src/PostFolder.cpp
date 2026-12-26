@@ -7,10 +7,10 @@
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
+#include <ocam/foundation/UserFolder.hpp>
 
 #include <fmt/format.h>
 
-#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -41,48 +41,9 @@ void dropBuiltinIds(std::vector<PostFile>& posts, std::vector<std::string>* prob
     detail::dropReservedIds(posts, builtinPostIds(), problems, "post", idOf);
 }
 
-namespace {
-
-/// An environment variable's value as a path; empty when it is not set or empty.
-std::filesystem::path environmentPath(const char* name) {
-#if defined(_WIN32)
-    const std::wstring wide(name, name + std::char_traits<char>::length(name));
-    wchar_t* value = nullptr;
-    std::size_t size = 0;
-    if (_wdupenv_s(&value, &size, wide.c_str()) != 0 || !value) {
-        return {};
-    }
-    std::filesystem::path path(value);
-    std::free(value);
-    return path;
-#else
-    const char* value = std::getenv(name); // NOLINT(concurrency-mt-unsafe): read only
-    return value && *value ? std::filesystem::path(value) : std::filesystem::path();
-#endif
-}
-
-} // namespace
-
 std::filesystem::path userPostFolder() {
-    // Where QStandardPaths::AppDataLocation is for the organization and application "OxCAM".
-    std::filesystem::path base;
-#if defined(_WIN32)
-    base = environmentPath("APPDATA");
-#elif defined(__APPLE__)
-    if (const std::filesystem::path home = environmentPath("HOME"); !home.empty()) {
-        base = home / "Library" / "Application Support";
-    }
-#else
-    base = environmentPath("XDG_DATA_HOME");
-    if (base.empty() || !base.is_absolute()) {
-        const std::filesystem::path home = environmentPath("HOME");
-        base = home.empty() ? std::filesystem::path() : home / ".local" / "share";
-    }
-#endif
-    if (base.empty()) {
-        return {};
-    }
-    return base / "OxCAM" / "OxCAM" / "posts";
+    const std::filesystem::path folder = userFolder();
+    return folder.empty() ? folder : folder / "posts";
 }
 
 std::filesystem::path postDefaultsFile(const std::filesystem::path& folder,

@@ -110,7 +110,7 @@ dialog before anything uses it (ADR-0004, rule 6).
 - Built-in posts and the base modules live in `data/posts/` as `.js` files and install with
   `data/` (`cmake/Packaging.cmake`). They are written from controller programming manuals only,
   and each lists its sources in a header comment.
-- User posts live in a per-user folder (for example `%APPDATA%\OxCAM\posts` on Windows) and are
+- User posts live in a per-user folder (for example `%USERPROFILE%\OxCAM\posts` on Windows) and are
   listed with the built-in ones. A user post with the same id as a built-in one is shown as
   separate, never silently replacing it.
 - The post id and version are available to the post, so it can write them into the program for

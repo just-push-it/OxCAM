@@ -6,6 +6,7 @@
 #include "OcctView.hpp"
 #include "ShowBuiltins.hpp"
 #include "Units.hpp"
+#include "UserFiles.hpp"
 
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/LatheMachine.hpp>
@@ -32,7 +33,6 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QSplitter>
-#include <QStandardPaths>
 #include <QVBoxLayout>
 #include <array>
 #include <cmath>
@@ -72,8 +72,7 @@ std::filesystem::path LatheFittingLibrary::folder() {
     const QSettings settings;
     QString dir = settings.value(QStringLiteral("fittingLibraryFolder")).toString();
     if (dir.isEmpty()) {
-        dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-              QStringLiteral("/fittings");
+        dir = userDataFolder() + QStringLiteral("/fittings");
     }
     std::filesystem::path path(dir.toStdU16String());
     std::error_code ec;
