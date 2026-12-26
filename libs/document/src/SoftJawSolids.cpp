@@ -866,8 +866,9 @@ Region strip(const Vec2& a, const Vec2& b, const Vec2& way) {
 }
 
 /// sweptToGap without what it clears behind an overhang where the jaw stays solid: all of a spot
-/// that such a stop is on.
-Regions clearedToGap(const Regions& r, double to, const SoftJawCut& jaw) {
+/// that such a stop is on, outside the part's whole outline `whole`: a recess in the underside may
+/// open into it, and no jaw goes in there.
+Regions clearedToGap(const Regions& r, const Regions& whole, double to, const SoftJawCut& jaw) {
     const Regions all = sweptToGap(r, to, jaw.side);
     Regions at;
     for (const StopFace& stop : jaw.stops) {
@@ -885,6 +886,8 @@ Regions clearedToGap(const Regions& r, double to, const SoftJawCut& jaw) {
     for (Region& spot : geom2d::subtract(all, r, kClip)) {
         if (geom2d::totalArea(geom2d::intersect({spot}, at, kClip)) <= 1e-7) {
             out.push_back(std::move(spot));
+        } else {
+            std::ranges::move(geom2d::intersect({spot}, whole, kClip), std::back_inserter(out));
         }
     }
     return filled(geom2d::unite(out, {}, kClip));
@@ -910,7 +913,8 @@ Regions movedThrough(const Regions& size, const Vec2& in) {
 /// beyond them. `size` is the part's own outline there, and `to` as in sweptToGap. The jaw comes in
 /// by the clearance to hold the part, so the part is that much further in it than when it is cut.
 /// Behind an overhang that takes it off the wall, which so has the part's size where it is cut.
-Regions againstStops(const Regions& pocket, const Regions& size, const SoftJawCut& jaw, double to) {
+Regions againstStops(const Regions& pocket, const Regions& size, const Regions& whole,
+                     const SoftJawCut& jaw, double to) {
     if (jaw.stops.empty() || !(jaw.clearance > 0.0) || pocket.empty()) {
         return pocket;
     }
@@ -927,10 +931,11 @@ Regions againstStops(const Regions& pocket, const Regions& size, const SoftJawCu
     const bool solid = std::ranges::any_of(jaw.stops, [](const StopFace& stop) {
         return std::ranges::any_of(stop.lines, &StopLine::solid);
     });
-    const Regions beyond = geom2d::subtract(pocket,
-                                            solid ? clearedToGap(movedThrough(size, in), to, jaw)
-                                                  : sweptToGap(held, to, jaw.side),
-                                            kClip);
+    const Regions beyond = geom2d::subtract(
+        pocket,
+        solid ? clearedToGap(movedThrough(size, in), movedThrough(whole, in), to, jaw)
+              : sweptToGap(held, to, jaw.side),
+        kClip);
     // Beyond each line of the stop, as far as the clearance reaches; on past its ends too, until
     // the wall runs into the one beside it, or it would have a notch there.
     const double deep = beyondStop(jaw);
@@ -1036,8 +1041,9 @@ std::vector<Pocket> pocketsOf(const Outlines& part, const SoftJawCut& jaw, const
     const auto swept = [&](std::size_t i, double to, const Regions& box) {
         const auto one = [&](std::size_t k) {
             return geom2d::intersect(
-                againstStops(clearedToGap(part.areas[k], to, jaw), part.sizes[k], jaw, to), box,
-                kClip);
+                againstStops(clearedToGap(part.areas[k], part.areas.back(), to, jaw), part.sizes[k],
+                             part.sizes.back(), jaw, to),
+                box, kClip);
         };
         const Regions r = one(i);
         return i + 1 < part.areas.size() ? pastNotches(r, one(part.areas.size() - 1), box) : r;
