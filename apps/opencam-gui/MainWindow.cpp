@@ -2374,16 +2374,22 @@ bool MainWindow::save() {
 
 bool MainWindow::saveAs() {
     panel_->commitTyping();
+    const QString path = askSavePath();
+    return !path.isEmpty() && saveTo(path);
+}
+
+QString MainWindow::askSavePath() {
     QString path = QFileDialog::getSaveFileName(this, tr("Save project"),
                                                 QString::fromStdString(doc_->project().name) +
                                                     QStringLiteral(".ocam"),
                                                 tr("OxCAM projects (*.ocam)"));
-    if (path.isEmpty()) {
-        return false;
-    }
-    if (!path.endsWith(QStringLiteral(".ocam"), Qt::CaseInsensitive)) {
+    if (!path.isEmpty() && !path.endsWith(QStringLiteral(".ocam"), Qt::CaseInsensitive)) {
         path += QStringLiteral(".ocam");
     }
+    return path;
+}
+
+bool MainWindow::saveTo(const QString& path) {
     try {
         doc_->save(toPath(path));
         holdLock();
@@ -2400,17 +2406,34 @@ bool MainWindow::maybeSave() {
     if (doc_ && panel_) {
         panel_->commitTyping();
     }
-    if (!doc_ || !doc_->isModified()) {
+    if (placing_) {
+        placing_->commitTyping();
+    }
+    // What is edited in an open placement or sketch is not in the project yet.
+    const bool placed = placing_ && placing_->changed();
+    const bool sketched = sketching_ && sketching_->changed();
+    if (!doc_ || (!doc_->isModified() && !placed && !sketched)) {
         return true;
     }
     const auto answer = QMessageBox::question(
         this, tr("Unsaved changes"),
         tr("Save changes to %1?").arg(QString::fromStdString(doc_->project().name)),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
-    if (answer == QMessageBox::Save) {
-        return save();
+    if (answer != QMessageBox::Save) {
+        return answer == QMessageBox::Discard;
     }
-    return answer == QMessageBox::Discard;
+    // The file first: cancelling there leaves the placement or sketch open, as it was.
+    QString path;
+    if (!doc_->path()) {
+        path = askSavePath();
+        if (path.isEmpty()) {
+            return false;
+        }
+    }
+    if ((placed && !endPlacement(true)) || (sketched && !endSketch(true))) {
+        return false;
+    }
+    return path.isEmpty() ? save() : saveTo(path);
 }
 
 void MainWindow::simulateCurrentSetup() {
@@ -2463,6 +2486,7 @@ void MainWindow::showFixtureHit(const Uuid& operationId, int index) {
 
 void MainWindow::closeEvent(QCloseEvent* event) {
     if (maybeSave()) {
+        filesToOpen_.clear(); // one that waited for a sketch or placement that Save finished
         event->accept();
     } else {
         event->ignore();
@@ -4162,16 +4186,15 @@ void MainWindow::updatePlacementUndo() {
     redo_->setText(tr("&Redo placement change"));
 }
 
-void MainWindow::endPlacement(bool apply) {
+bool MainWindow::endPlacement(bool apply) {
     if (!placing_) {
-        return;
+        return true;
+    }
+    if (apply && !storePlacement()) {
+        return false;
     }
     SetupPlacementPanel* panel = placing_;
     placing_ = nullptr;
-    const Uuid id = panel->setupId();
-    const auto placement = panel->placement();
-    const std::map<std::string, std::string> formulas = panel->formulas();
-    const FieldFormula::NewVariables variables = panel->newVariables();
     panelDock_->setWidget(panel_);
     panelDock_->setWindowTitle(tr("Properties"));
     panel_->show();
@@ -4182,13 +4205,24 @@ void MainWindow::endPlacement(bool apply) {
     }
     QTimer::singleShot(0, this, &MainWindow::openNextFile); // a file that waited for this
     view_->setMachine(std::nullopt);
+    if (doc_) {
+        refresh();
+    }
+    return true;
+}
+
+bool MainWindow::storePlacement() {
+    const Uuid id = placing_->setupId();
+    const auto placement = placing_->placement();
+    const std::map<std::string, std::string> formulas = placing_->formulas();
+    const FieldFormula::NewVariables variables = placing_->newVariables();
     // The placement's formulas (DL-0126, #345): the panel's in place of the setup's.
     const auto placementKey = [](const std::string& key) {
         return key.starts_with("placement_offset_") || key.starts_with("placement_rotation_");
     };
     const bool changed = [&] {
         const document::Setup* s = doc_ ? doc_->project().findSetup(id) : nullptr;
-        if (!apply || !s) {
+        if (!s) {
             return false;
         }
         std::map<std::string, std::string> had;
@@ -4199,19 +4233,15 @@ void MainWindow::endPlacement(bool apply) {
         }
         return s->placement != placement || had != formulas;
     }();
-    if (changed) {
-        changeProject("Place setup on machine", [&](document::Project& p) {
-            if (document::Setup* s = p.findSetup(id)) {
-                s->placement = placement;
-                std::erase_if(s->formulas, [&](const auto& f) { return placementKey(f.first); });
-                s->formulas.insert(formulas.begin(), formulas.end());
-            }
-            // The variables its formulas asked for, the ones the project has not made since.
-            makeVariables(p, variables);
-        });
-    } else if (doc_) {
-        refresh();
-    }
+    return !changed || changeProject("Place setup on machine", [&](document::Project& p) {
+        if (document::Setup* s = p.findSetup(id)) {
+            s->placement = placement;
+            std::erase_if(s->formulas, [&](const auto& f) { return placementKey(f.first); });
+            s->formulas.insert(formulas.begin(), formulas.end());
+        }
+        // The variables its formulas asked for, the ones the project has not made since.
+        makeVariables(p, variables);
+    });
 }
 
 void MainWindow::newSketch() {
@@ -4324,9 +4354,12 @@ void MainWindow::updateSketchUndo() {
     redo_->setText(tr("&Redo sketch change"));
 }
 
-void MainWindow::endSketch(bool apply) {
+bool MainWindow::endSketch(bool apply) {
     if (!sketching_) {
-        return;
+        return true;
+    }
+    if (apply && !storeSketch()) {
+        return false;
     }
     SketchEditor* editor = sketching_;
     sketching_ = nullptr;
@@ -4339,15 +4372,22 @@ void MainWindow::endSketch(bool apply) {
         a->setEnabled(!simulationMode_);
     }
     QTimer::singleShot(0, this, &MainWindow::openNextFile); // a file that waited for this
-    const document::Sketch* stored = doc_ ? doc_->project().findSketch(sketchId_) : nullptr;
-    if (apply && stored && !(editor->sketch() == *stored)) {
-        Json fields = document::sketchToJson(editor->sketch());
-        fields.erase("id");
-        runCommand("Edit sketch " + stored->name, "sketch.set",
-                   Json{{"sketch", sketchId_.toString()}, {"fields", std::move(fields)}});
-    } else if (doc_) {
+    if (doc_) {
         refresh();
     }
+    return true;
+}
+
+bool MainWindow::storeSketch() {
+    const document::Sketch* stored = doc_ ? doc_->project().findSketch(sketchId_) : nullptr;
+    if (!stored || sketching_->sketch() == *stored) {
+        return true;
+    }
+    Json fields = document::sketchToJson(sketching_->sketch());
+    fields.erase("id");
+    return !runCommand("Edit sketch " + stored->name, "sketch.set",
+                       Json{{"sketch", sketchId_.toString()}, {"fields", std::move(fields)}})
+                .is_null();
 }
 
 void MainWindow::setUpWorkholding(std::optional<Uuid> setupId) {
