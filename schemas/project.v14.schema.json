@@ -217,6 +217,7 @@
             "clearance": { "type": "number", "minimum": 0 },
             "corner_relief": { "type": "number", "minimum": 0 },
             "stops": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+            "solid_stops": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
             "moving_jaw": { "enum": ["part_shape", "flat"] },
             "fixed_jaw": { "enum": [0, 1] },
             "blanks_model": { "$ref": "#/definitions/uuid" },
@@ -454,6 +455,10 @@
         },
         "reverse": {
           "description": "An open contour: run it from its other end (kept from files that set it).",
+          "type": "boolean"
+        },
+        "keep_solid": {
+          "description": "A soft jaw stop: the fixed jaw stays solid behind the part's overhang at this face, and the part goes in and out from above. Absent = false: the jaw is cleared there to pull straight back.",
           "type": "boolean"
         },
         "extend_start": {

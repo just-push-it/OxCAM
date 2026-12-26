@@ -400,7 +400,12 @@ void addEdits(std::vector<Entry>& r) {
              arg("stops", ArgType::StringList, false,
                  "Soft jaws: ids of upright faces of the setup's part, at which the fixed jaw's "
                  "wall has the part's own size and so sets it along the jaws. They take the place "
-                 "of the ones it has; [] none.")},
+                 "of the ones it has; [] none."),
+             arg("keep_solid", ArgType::StringList, false,
+                 "Soft jaws: ids of the stops where the fixed jaw stays solid behind an overhang "
+                 "of the part. Without this the jaw is cleared there to pull straight back past "
+                 "the part, and such a stop is refused. The part then goes in and out from above. "
+                 "They take the place of the ones it has; [] none.")},
             e::setupWorkholding);
     addEdit(
         r, "setup.generate_soft_jaws", "Generate soft jaws",

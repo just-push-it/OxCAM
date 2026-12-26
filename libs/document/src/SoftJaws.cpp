@@ -199,7 +199,7 @@ SoftJawsSpec softJawsWanted(const Document& doc, const Setup& setup) {
     spec.clearance = set.clearance;
     spec.relief = set.relief;
     spec.setupWcs = setup.wcs;
-    for (const ShapeRef& stop : set.stops) {
+    for (const SoftJawStop& stop : set.stops) {
         if (stop.modelId != part->id || stop.type != cad::SubShapeType::Face) {
             throw userError("a stop is picked on another part than the setup's: pick it again");
         }
@@ -209,9 +209,14 @@ SoftJawsSpec softJawsWanted(const Document& doc, const Setup& setup) {
                 "the stop on face {} is no longer on the part: pick it again", stop.index));
         }
         spec.stops.push_back(*face);
+        if (stop.keepSolid) {
+            spec.solidStops.push_back(*face);
+        }
     }
-    std::sort(spec.stops.begin(), spec.stops.end());
-    spec.stops.erase(std::unique(spec.stops.begin(), spec.stops.end()), spec.stops.end());
+    for (std::vector<int>* faces : {&spec.stops, &spec.solidStops}) {
+        std::sort(faces->begin(), faces->end());
+        faces->erase(std::unique(faces->begin(), faces->end()), faces->end());
+    }
     spec.flat = set.flat;
     if (spec.flat || !spec.stops.empty()) {
         const std::optional<int> fixed = fixedSoftJaw(*w, *h);
@@ -284,7 +289,7 @@ bool sameSoftJaws(const SoftJawsSpec& a, const SoftJawsSpec& b) {
     return a.part == b.part && near(a.partAt, b.partAt) && sameBlank(a.blanks[0], b.blanks[0]) &&
            sameBlank(a.blanks[1], b.blanks[1]) && near(a.gap, b.gap) &&
            near(a.clearance, b.clearance) && near(a.relief, b.relief) && a.stops == b.stops &&
-           a.flat == b.flat && a.fixed == b.fixed;
+           a.solidStops == b.solidStops && a.flat == b.flat && a.fixed == b.fixed;
 }
 
 bool softJawsOutOfDate(const Document& doc, const Setup& setup) {
@@ -395,6 +400,8 @@ SoftJawFiles makeSoftJaws(const Document& doc, const Setup& setup, CancelToken& 
         }
     }
     in.stops = out.spec.stops;
+    in.solidStops = out.spec.solidStops;
+    in.bothMove = !fixedSoftJaw(w, h);
     in.flat = out.spec.flat;
     in.fixed = static_cast<std::size_t>(out.spec.fixed);
     in.partHeldAt = [&](double grip) {

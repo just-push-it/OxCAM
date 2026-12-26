@@ -111,6 +111,8 @@ struct SoftJawsSpec {
     double relief = 0.0;    ///< The cutter diameter inside corners are relieved for [mm]; 0: sharp.
     /// The faces of the part (1-based) the fixed jaw sets it by along the jaws, lowest first.
     std::vector<int> stops;
+    /// The ones of them where the jaw stays solid behind an overhang (SoftJawStop::keepSolid).
+    std::vector<int> solidStops;
     bool flat = false; ///< The moving jaw is cut straight across, not to the part's shape.
     int fixed = 0;     ///< With stops or flat: the blank that is the fixed jaw's (0 or 1).
     std::optional<Uuid> blanksModel; ///< The model of the two blanks, the stock.
@@ -685,14 +687,22 @@ struct SoftBore {
     bool operator==(const SoftBore&) const = default;
 };
 
+/// An upright face of the part that sets it along the jaws (#578).
+struct SoftJawStop : ShapeRef {
+    /// Where the part overhangs the jaw at this face, the jaw is not cleared to pull straight back:
+    /// the part goes in and out from above.
+    bool keepSolid = false;
+
+    bool operator==(const SoftJawStop&) const = default;
+};
+
 /// How a setup's vise with soft jaws has them cut to the part (DL-0145).
 struct SoftJaws {
     double gap = 0.0;       ///< Between the jaws while they are cut [mm].
     double clearance = 0.0; ///< All round the part [mm].
     double relief = 0.0;    ///< The cutter diameter inside corners are relieved for [mm]; 0: sharp.
-    /// Upright faces of the part that set it along the jaws (#578): the fixed jaw's wall has the
-    /// part's own size there, whatever the clearance.
-    std::vector<ShapeRef> stops;
+    /// The fixed jaw's wall has the part's own size at these, whatever the clearance (#578).
+    std::vector<SoftJawStop> stops;
     bool flat = false; ///< The moving jaw is cut straight across, not to the part's shape (#578).
     /// The finished jaws (a model with ModelEntry::softJaws). Unset: not generated, and the vise
     /// closes on the stock as any other.

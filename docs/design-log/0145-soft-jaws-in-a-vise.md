@@ -83,7 +83,16 @@ setup, stock and zero made by hand (#558).
   part of it is not. A wall narrower than the spacing (up to 0.4 mm) can be missed, and the stop refused: it
   would not locate a part, and a check for any touch at all also took a round end that the wall only runs past.
   The window then highlights the stop on the part, and picks.
-  A stop on a replaced model is followed or reported as every pick is (DL-0005); one that is not found is
+- **Solid behind an overhang** (#578). The jaws are cleared behind an overhang to pull straight back, so a
+  stop there has no wall. If keeping the jaw solid at that face alone would give it one, the refusal says so
+  (`SoftJawStopError::overhang`): the window asks, and commands take `keep_solid`. The choice is saved with the
+  stop and is off by default; without it nothing is cut differently. With it, the cleared spots that touch the stop's line are left in the
+  jaw, whole, at each floor. The part is where it was cut at first and moves in by the clearance c as the vise
+  closes, away from such a wall, so the pocket holds the part's outline swept over that move and the wall has the
+  part's size where it was cut: closed, it is c times the closing component of the face's normal away. The
+  finished pockets are checked for that sweep at each floor and all those below it, which also means the part lifts straight out;
+  if one fails the jaws are refused. The other jaw has to pull back past the part and is always cleared, as are both when both move.
+- **Stops followed.** A stop on a replaced model is followed or reported as every pick is (DL-0005); one that is not found is
   kept, and generating asks for it to be picked again.
 - **A flat moving jaw** (#578) has at each floor a rectangle from the gap to the furthest the outline, with
   its clearance, reaches between the jaw's ends, and out past both ends. Corner relief has nothing to do there, and

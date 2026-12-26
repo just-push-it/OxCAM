@@ -366,6 +366,13 @@ against it and close the vise. The fixed jaw's other walls, and the whole moving
 With a stop on both ends the part is a tight fit between them. In a self-centring vise the stops are on the
 first jaw. A stop does not keep a round part from turning.
 
+The jaws are cleared behind any overhang of the part so that they pull straight back. A face behind an
+overhang on the fixed jaw, such as the short wall of a notch, then has no jaw to stop against. If you pick
+one, OxCAM lights the face up and asks when you generate. **Keep solid** leaves the fixed jaw solid there, and
+the part goes in and out from above. **Cancel** changes nothing. The answer stays with the stop until
+you take the stop out. With a clearance, the closed vise leaves a gap of up to the clearance at that wall,
+because the part needs the room to move in. In a self-centring vise both jaws move, so neither can stay solid.
+
 For a second side, pick an end that the first side finished, ideally the one the drawing measures from.
 Then pick the WCS origin on the stop's wall and on the fixed jaw's.
 
@@ -394,9 +401,8 @@ The jaws are not generated, and OxCAM says why, when:
   there is one
 - a jaw and the vise's body are one solid
 - a stop is not upright, does not reach below the jaw tops, is not in the fixed jaw, or faces straight
-  across the jaws, where the vise already sets the part. A slanted end that would trap the fixed jaw as it
-  opens can't be a stop either. Nor can a face where the blank has a notch or hole that leaves no wall
-  against it. OxCAM highlights the stop on the part
+  across the jaws, where the vise already sets the part. Nor can a face be one where the corner relief, or a
+  notch or hole in the blank, leaves no wall against it. OxCAM names the face and highlights it on the part
 - a stop's face is no longer on the part, for example after you replaced its model. Pick it again
 - a clearance is set and a jaw slides along the part, or goes up or down, as it closes, because its
   travel in the library is not square to the jaws and level with their tops

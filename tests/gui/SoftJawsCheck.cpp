@@ -28,14 +28,20 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFocusEvent>
 #include <QImage>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QMessageBox>
+#include <QMouseEvent>
+#include <QPointer>
 #include <QPushButton>
 #include <QTimer>
 #include <QToolButton>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -51,6 +57,35 @@ void settle() {
     for (int i = 0; i < 5; ++i) {
         QApplication::processEvents();
     }
+}
+
+/// Types a value in a length field, without leaving it.
+void typeIn(LengthSpinBox& box, const QString& text) {
+    box.setFocus(Qt::MouseFocusReason);
+    auto* line = box.findChild<QLineEdit*>();
+    line->selectAll();
+    line->insert(text);
+}
+
+/// Clicks elsewhere: the field takes its value as the button goes down, and events are handled
+/// until it is released. False when what was pressed is gone by then.
+bool clickFrom(LengthSpinBox& box, QWidget* on) {
+    QPointer<QWidget> at = on;
+    const auto mouse = [&](QEvent::Type type, Qt::MouseButtons held) {
+        const QPointF p(8, 8);
+        QMouseEvent e(type, p, at->mapToGlobal(p), Qt::LeftButton, held, Qt::NoModifier);
+        QApplication::sendEvent(at, &e);
+    };
+    QFocusEvent out(QEvent::FocusOut, Qt::MouseFocusReason);
+    QApplication::sendEvent(&box, &out);
+    mouse(QEvent::MouseButtonPress, Qt::LeftButton);
+    settle();
+    if (!at) {
+        return false;
+    }
+    mouse(QEvent::MouseButtonRelease, Qt::NoButton);
+    settle();
+    return true;
 }
 
 /// The finished jaws in the 3D view (DL-0145): drawn once, where the vise holds them, hidden by
@@ -241,6 +276,109 @@ int checkJawsInView(MainWindowProbe& main, const Uuid& holds, const Uuid& cuts,
     clickEye(blanks);
     check(shown.drawsModel(jaws) && shown.drawsModel(blanks), "the blanks stay, as stock does");
     clickEye(blanks);
+    return failed;
+}
+
+/// A stop behind an overhang of the part: the window asks to keep the jaw solid there.
+int checkKeepSolid(MainWindow& window, const document::WorkholdingPackage& vise,
+                   const std::map<std::string, cad::Model>& bodies,
+                   const std::filesystem::path& out) {
+    namespace doc = document;
+    using T = cad::SubShapeType;
+    int failed = 0;
+    const auto check = [&](bool ok, const char* what) {
+        std::printf("%s: keep solid: %s\n", ok ? "ok" : "FAILED", what);
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto save = [&](const QImage& image, const char* name) {
+        check(image.save(QString::fromStdU16String((out / name).u16string())), name);
+    };
+    MainWindowProbe main(window);
+    auto* document = const_cast<doc::Document*>(main.document());
+    const Uuid part = ::ocam::test::edit(*document).addImportedModel(
+        ::ocam::test::imported("Notched lever", ::ocam::test::softJawNotchedLever(1.0)));
+    const Uuid setupId = ::ocam::test::edit(*document).addSetup(part);
+    document->useWorkholding(vise, bodies, setupId);
+    const cad::Model& lever = *document->model(part);
+    int wall = 0; // the notch's short one
+    for (int f = 1; f <= cad::subShapeCount(lever, T::Face); ++f) {
+        const auto g = cad::subShapeGeometry(lever, T::Face, f);
+        wall = g.kind == cad::SubShapeGeometry::Kind::Plane &&
+                       g.direction.dot(Vec3(-4.7, -3.0, 0).normalized()) > 0.9999
+                   ? f
+                   : wall;
+    }
+    check(wall > 0, "the lever has the notch");
+    ::ocam::test::edit(*document).modify("Vise", [&](doc::Project& p) {
+        doc::Setup& s = *p.findSetup(setupId);
+        s.name = "Notched lever in soft jaws";
+        s.workholding->rotation = 270; // the notch in the fixed jaw
+        s.workholding->softJaws->clearance = 0.05;
+        doc::SoftJawStop stop;
+        stop.modelId = part;
+        stop.index = wall;
+        stop.signature = cad::signatureOf(lever, T::Face, wall);
+        s.workholding->softJaws->stops = {stop};
+    });
+    settle();
+    WorkholdingSetupDialog* dialog = main.setUpWorkholding(setupId);
+    settle();
+    const auto soft = [&]() -> const doc::SoftJaws& {
+        return *dialog->edited().project().findSetup(setupId)->workholding->softJaws;
+    };
+    int asked = 0;
+    bool lit = false;
+    bool keep = false;
+    QString said;
+    QTimer answer;
+    QObject::connect(&answer, &QTimer::timeout, &window, [&] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!box) {
+            return;
+        }
+        ++asked;
+        said = box->text();
+        lit = WorkholdingSetupDialogProbe(*dialog).refusedStop() == wall;
+        if (asked == 1) {
+            WorkholdingSetupDialogProbe(*dialog).preview().lookFrom({-1.0, -0.8, 1.2},
+                                                                    Vec3::UnitZ());
+            save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "solid_asked.png");
+            save(box->grab().toImage(), "solid_question.png");
+        }
+        for (QAbstractButton* b : box->buttons()) {
+            if ((box->buttonRole(b) == QMessageBox::AcceptRole) == keep) {
+                b->click();
+                return;
+            }
+        }
+    });
+    const auto generate = [&] {
+        answer.start(100);
+        dialog->findChild<QPushButton*>(QStringLiteral("setupGenerateSoftJaws"))->click();
+        answer.stop();
+        settle();
+    };
+    const doc::Project before = dialog->edited().project();
+    generate();
+    check(asked == 1 && lit && said.contains(QStringLiteral("Face %1").arg(wall)),
+          "it asks, with the face shown");
+    check(dialog->edited().project() == before, "Cancel changes nothing");
+    keep = true;
+    generate();
+    check(asked == 2 && soft().model && soft().stops.size() == 1 && soft().stops[0].keepSolid &&
+              WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(),
+          "Keep solid: the jaws are cut");
+    save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "solid.png");
+    generate();
+    check(asked == 2, "generated again: not asked again");
+    dialog->accept();
+    settle();
+    const doc::Setup& kept = *document->project().findSetup(setupId);
+    check(kept.workholding->softJaws->stops[0].keepSolid &&
+              !doc::softJawsOutOfDate(*document, kept),
+          "OK keeps it, up to date");
+    document->save(out / "solid.ocam");
     return failed;
 }
 
@@ -632,6 +770,85 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     });
     (void)::ocam::test::edit(*document).generateSoftJaws(setupId);
     settle();
+    // A value is typed, then something else in the form is clicked once.
+    const doc::Project untyped = document->project();
+    const auto edited = [&]() -> const doc::SoftJaws& {
+        return *dialog->edited().project().findSetup(setupId)->workholding->softJaws;
+    };
+    const auto near = [](double a, double b) {
+        return std::abs(a - b) < 1e-6;
+    };
+    const auto inMm = [&](const char* name, double typed) {
+        // As the field shows it, in the user's unit.
+        auto* box = field(name);
+        const double now = box->value();
+        return now == 0.0 ? typed : typed * box->mm() / now;
+    };
+    dialog = main.setUpWorkholding(setupId);
+    settle();
+    const double typed = inMm("setupSoftJawGap", 0.02);
+    typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.02"));
+    const bool generate =
+        clickFrom(*field("setupSoftJawClearance"),
+                  dialog->findChild<QPushButton*>(QStringLiteral("setupGenerateSoftJaws")));
+    check(generate && near(edited().clearance, typed) &&
+              near(dialog->edited().project().findModel(*edited().model)->softJaws->clearance,
+                   typed) &&
+              WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(),
+          "clearance typed, Generate clicked once: the jaws are cut with it");
+    typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.03"));
+    check(clickFrom(*field("setupSoftJawClearance"), stops()) && stops()->isChecked() &&
+              near(edited().clearance, 1.5 * typed),
+          "typed, Pick clicked once: picking");
+    WorkholdingSetupDialogProbe(*dialog).preview().selectShapes({{part, T::Face, end}});
+    emit WorkholdingSetupDialogProbe(*dialog).preview().selectionChanged({});
+    settle();
+    check(edited().stops.size() == 1, "a stop is picked");
+    typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.02"));
+    check(clickFrom(*field("setupSoftJawClearance"),
+                    dialog->findChild<QToolButton*>(QStringLiteral("setupSoftJawStopsClear"))) &&
+              edited().stops.empty() && near(edited().clearance, typed),
+          "typed, the stops' x clicked once: they are gone");
+    typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.03"));
+    QPointer<QComboBox> list = dialog->findChild<QComboBox*>(QStringLiteral("setupSoftJawMoving"));
+    const bool opened = clickFrom(*field("setupSoftJawClearance"), list);
+    check(opened && list && QApplication::activePopupWidget(),
+          "typed, Moving jaw clicked once: its list is open");
+    if (list) {
+        list->hidePopup();
+        list->setCurrentIndex(1);
+    }
+    settle();
+    check(edited().flat && near(edited().clearance, 1.5 * typed) && !list,
+          "and its choice is taken");
+    typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.02"));
+    field("setupSoftJawRelief")->setFocus(Qt::MouseFocusReason);
+    clickFrom(*field("setupSoftJawClearance"), field("setupSoftJawRelief"));
+    check(near(edited().clearance, typed) && dialog->focusWidget() == field("setupSoftJawRelief"),
+          "typed, another field clicked once: the keyboard is in it");
+    const auto key = [&](const char* name, int code) {
+        QKeyEvent down(QEvent::KeyPress, code, Qt::NoModifier);
+        QApplication::sendEvent(field(name), &down);
+    };
+    typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.03"));
+    key("setupSoftJawClearance", Qt::Key_Return);
+    settle();
+    check(dialog->isVisible() && near(edited().clearance, 1.5 * typed) &&
+              dialog->focusWidget() == field("setupSoftJawClearance"),
+          "typed, Enter: taken, and the window stays open");
+    typeIn(*field("setupSoftJawClearance"), QStringLiteral("0.02"));
+    QPointer<LengthSpinBox> left = field("setupSoftJawClearance");
+    key("setupSoftJawClearance", Qt::Key_Tab);
+    if (left) {
+        QFocusEvent leave(QEvent::FocusOut, Qt::TabFocusReason);
+        QApplication::sendEvent(left, &leave);
+    }
+    settle();
+    check(near(edited().clearance, typed) && dialog->focusWidget() == field("setupSoftJawRelief"),
+          "typed, Tab: taken, and the next field has the keyboard");
+    dialog->reject();
+    settle();
+    check(document->project() == untyped, "Cancel: the project is as before");
     // Picking lasts while faces are picked, and ends with any other change.
     const doc::Project generated = document->project();
     ::ocam::test::edit(*document).modify("Another vise", [&](doc::Project& p) {
@@ -699,6 +916,7 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
               std::none_of(scene.models.begin(), scene.models.end(),
                            [](const view::SceneModel& m) { return m.of.has_value(); }),
           "a model's page has the jaws once, where they were cut");
+    failed += checkKeepSolid(window, vise, bodies, out);
     std::printf("soft jaws test: %s\n", failed == 0 ? "all ok" : "FAILED");
     return failed == 0 ? 0 : 17;
 }

@@ -17,14 +17,17 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Progress.hpp>
 
+#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QEvent>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -39,6 +42,7 @@
 #include <cmath>
 #include <memory>
 #include <set>
+#include <utility>
 
 namespace ocam::gui {
 namespace {
@@ -246,8 +250,34 @@ WorkholdingSetupDialog::WorkholdingSetupDialog(const document::Document& doc, co
         rebuild();
     });
 
+    qApp->installEventFilter(this);
     reloadLibrary();
     rebuild();
+}
+
+bool WorkholdingSetupDialog::eventFilter(QObject* watched, QEvent* event) {
+    const QEvent::Type type = event->type();
+    if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick) {
+        const auto* widget = qobject_cast<QWidget*>(watched);
+        mouseDown_ = mouseDown_ || (widget && isAncestorOf(widget));
+    } else if (type == QEvent::MouseButtonRelease) {
+        mouseDown_ = false;
+    }
+    if (rebuildWaits_ && (type == QEvent::MouseButtonRelease || type == QEvent::Hide)) {
+        rebuildWaits_ = false;
+        // After what was released or closed has done its work.
+        QTimer::singleShot(0, this, &WorkholdingSetupDialog::rebuildWhenFree);
+    }
+    return QDialog::eventFilter(watched, event);
+}
+
+void WorkholdingSetupDialog::keyPressEvent(QKeyEvent* event) {
+    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && placement_ &&
+        placement_->isAncestorOf(focusWidget())) {
+        event->accept();
+        return;
+    }
+    QDialog::keyPressEvent(event);
 }
 
 const document::Setup& WorkholdingSetupDialog::setup() const {
@@ -731,10 +761,33 @@ void WorkholdingSetupDialog::rebuildLater() {
     }
     rebuildPending_ = true;
     // After the edit's signal returns: the form that sent it is replaced.
-    QTimer::singleShot(0, this, [this] {
-        rebuildPending_ = false;
-        rebuild();
-    });
+    QTimer::singleShot(0, this, &WorkholdingSetupDialog::rebuildWhenFree);
+}
+
+void WorkholdingSetupDialog::rebuildWhenFree() {
+    if (!rebuildPending_) {
+        return;
+    }
+    if (generating_) {
+        return; // it rebuilds when it is done
+    }
+    const QWidget* modal = QApplication::activeModalWidget();
+    if (mouseDown_ || QApplication::activePopupWidget() || (modal && modal != this)) {
+        rebuildWaits_ = true;
+        return;
+    }
+    rebuildPending_ = false;
+    // The keyboard stays in the field it is in.
+    const QWidget* focus = focusWidget();
+    const QString field =
+        focus && placement_ && placement_->isAncestorOf(focus) ? focus->objectName() : QString();
+    rebuild();
+    if (auto* same = field.isEmpty() ? nullptr : placement_->findChild<QWidget*>(field)) {
+        same->setFocus(Qt::OtherFocusReason);
+        if (auto* spin = qobject_cast<QAbstractSpinBox*>(same)) {
+            spin->selectAll();
+        }
+    }
 }
 
 bool WorkholdingSetupDialog::place(const std::string& label,
@@ -889,7 +942,7 @@ void WorkholdingSetupDialog::stopClicked() {
         if (!model || shape.model != *s.modelId || shape.type != cad::SubShapeType::Face) {
             continue;
         }
-        document::ShapeRef face;
+        document::SoftJawStop face;
         face.modelId = shape.model;
         face.index = shape.index;
         face.signature = cad::signatureOf(*model, face.type, face.index);
@@ -987,33 +1040,86 @@ void WorkholdingSetupDialog::addSoftJaws(QFormLayout* form, const WorkholdingTem
     form->addRow(QString(), generate);
 }
 
+bool WorkholdingSetupDialog::keepSolidAt(int face) {
+    // The face lit on the part, as when it is refused.
+    const bool picking = std::exchange(pickingStops_, true);
+    refusedStop_ = face;
+    updatePreview();
+    QMessageBox ask(QMessageBox::Question, tr("Generate soft jaws"),
+                    tr("The jaw is cleared at Face %1 so it can pull straight back past the part. "
+                       "Keep it solid there? The part then goes in and out from above.")
+                        .arg(face),
+                    QMessageBox::Cancel, this);
+    const QPushButton* keep = ask.addButton(tr("Keep solid"), QMessageBox::AcceptRole);
+    ask.exec();
+    pickingStops_ = picking;
+    refusedStop_.reset();
+    if (ask.clickedButton() != keep) {
+        return false;
+    }
+    const cad::Model* model = doc_.model(*setup().modelId);
+    return place(
+        "Keep soft jaw solid",
+        [&](SetupWorkholding& h) {
+            for (document::SoftJawStop& stop : h.softJaws->stops) {
+                stop.keepSolid =
+                    stop.keepSolid ||
+                    cad::matchSubShape(*model, stop.type, stop.signature, stop.index) == face;
+            }
+        },
+        Picking::GoesOn);
+}
+
 void WorkholdingSetupDialog::generateSoftJaws() {
     const QString title = tr("Generate soft jaws");
-    const document::Document from = doc_.snapshot();
-    refusedStop_.reset();
-    // Cut on a worker; the command then finds them made.
-    if (!runWithProgress(this, title, [&](CancelToken& cancel, ProgressSink& progress) {
-            try {
-                (void)document::makeSoftJaws(from, *from.project().findSetup(setupId_), cancel,
-                                             progress);
-            } catch (const document::SoftJawStopError& e) {
-                refusedStop_ = e.face();
-                throw;
+    generating_ = true; // the button it came from stays until it is done
+    std::optional<document::Document> from;
+    bool made = false;
+    bool asked = true;
+    while (asked) {
+        asked = false;
+        from.emplace(doc_.snapshot());
+        refusedStop_.reset();
+        std::optional<int> overhang;
+        // Cut on a worker; the command then finds them made.
+        const bool done =
+            runWithProgress(this, title, [&](CancelToken& cancel, ProgressSink& progress) {
+                try {
+                    (void)document::makeSoftJaws(*from, *from->project().findSetup(setupId_),
+                                                 cancel, progress);
+                } catch (const document::SoftJawStopError& e) {
+                    if (e.overhang()) {
+                        overhang = e.face();
+                        return;
+                    }
+                    refusedStop_ = e.face();
+                    throw;
+                }
+            });
+        made = done && !overhang;
+        if (done && overhang) {
+            asked = keepSolidAt(*overhang);
+            if (!asked) {
+                generating_ = false;
+                rebuildPending_ = false;
+                rebuildLater();
+                return;
             }
-        })) {
-        // The stop it is about is shown on the part, for another to be picked.
-        pickingStops_ = refusedStop_.has_value();
-        rebuildLater();
-        return;
+        }
     }
-    pickingStops_ = false;
-    try {
-        document::commands::run(doc_, "setup.generate_soft_jaws",
-                                Json{{"setup", setupId_.toString()}});
-        softJawsFrom_.emplace(from.snapshot());
-    } catch (const Error& e) {
-        QMessageBox::warning(this, title, QString::fromUtf8(e.what()));
+    generating_ = false;
+    // The stop a refusal is about is shown on the part, for another to be picked.
+    pickingStops_ = refusedStop_.has_value();
+    if (made) {
+        try {
+            document::commands::run(doc_, "setup.generate_soft_jaws",
+                                    Json{{"setup", setupId_.toString()}});
+            softJawsFrom_.emplace(from->snapshot());
+        } catch (const Error& e) {
+            QMessageBox::warning(this, title, QString::fromUtf8(e.what()));
+        }
     }
+    rebuildPending_ = false; // one held back meanwhile
     rebuildLater();
 }
 

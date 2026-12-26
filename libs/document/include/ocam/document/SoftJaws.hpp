@@ -39,20 +39,28 @@ struct SoftJawBlanks {
     /// upright faces of the part (1-based); the other one is cut straight across when `flat`.
     std::size_t fixed = 0;
     std::vector<int> stops;
+    /// The stops where the fixed jaw stays solid behind an overhang of the part. Without them, and
+    /// on the other jaw, it is cleared there to pull straight back.
+    std::vector<int> solidStops;
+    bool bothMove = false; ///< Neither jaw is still as the vise closes: none can stay solid.
     bool flat = false;
 };
 
 /// A stop that cannot set the part along the jaws.
 class SoftJawStopError : public Error {
 public:
-    SoftJawStopError(const std::string& message, int face)
-        : Error(ErrorCode::InvalidArgument, message), face_(face) {}
+    SoftJawStopError(const std::string& message, int face, bool overhang = false)
+        : Error(ErrorCode::InvalidArgument, message), face_(face), overhang_(overhang) {}
 
     /// The face of the part it is on (1-based).
     int face() const noexcept { return face_; }
+    /// The only reason is that the jaw is cleared there to pull straight back past the part:
+    /// SoftJawStop::keepSolid makes it a stop.
+    bool overhang() const noexcept { return overhang_; }
 
 private:
     int face_;
+    bool overhang_;
 };
 
 /// The two jaws cut to the part, the first one first, where the blanks are. The pocket is the
@@ -60,9 +68,11 @@ private:
 /// round, with a flat floor under each face of the part that looks down; walls are upright, and
 /// each jaw pulls straight back from the part. A pocket that one of `others` stands in is refused,
 /// with the deepest grip depth that keeps clear of it. `relief` is the diameter of the cutter its
-/// inside corners are relieved for (0: sharp). A flat jaw has one upright wall across at each
-/// floor, where the part is widest up to the next, and runs out at both ends. Throws
-/// Error(InvalidArgument) when such jaws cannot hold the part, saying why, and OperationCancelled.
+/// inside corners are relieved for (0: sharp). At `solidStops` the fixed jaw is not cleared behind
+/// the part's overhang, but leaves the part room to move in by the clearance. A flat jaw has one
+/// upright wall across at each floor, where the part is widest up to the next, and runs out at both
+/// ends. Throws Error(InvalidArgument) when such jaws cannot hold the part, saying why, and
+/// OperationCancelled.
 std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& blanks, double gap, double clearance,
                                       double relief, LengthUnit unit, const CancelToken& cancel,
                                       ProgressSink& progress);

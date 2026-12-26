@@ -182,8 +182,9 @@ TEST_CASE("a stop sets the part along the jaws at its own size", "[document][sof
             // The first jaw could not come off the slanted end, so it has no wall there.
             const bool open = std::string(c.name) == "slanted end";
             if (open && fixed == 0 && std::ranges::count(stops, high) > 0) {
-                CHECK_THROWS_MATCHES(cut(in, kGap, clearance, relief), Error,
-                                     MessageMatches(ContainsSubstring("no wall at the stop")));
+                CHECK_THROWS_MATCHES(
+                    cut(in, kGap, clearance, relief), Error,
+                    MessageMatches(ContainsSubstring("pull straight back past the part")));
                 continue;
             }
             const auto jaws = cut(in, kGap, clearance, relief);
@@ -368,8 +369,87 @@ TEST_CASE("a stop that cannot set the part along the jaws is refused with the re
                                     {8, 30, -6},    {8, 10, -6},   {-20, 10, -6}};
     const cad::Model ell = cad::prismSolid(outline, {0, 0, 16});
     const int tongue = faceOf(ell, Vec3::UnitY());
-    CHECK_THAT(refusal(ell, tongue, 0), ContainsSubstring("'One jaw' has no wall at the stop"));
+    CHECK_THAT(refusal(ell, tongue, 0), ContainsSubstring("does not reach into 'One jaw'"));
     CHECK(refusal(ell, tongue, 1).empty());
+}
+
+TEST_CASE("a stop behind an overhang is cleared, or the jaw stays solid there",
+          "[document][softjaws][stops]") {
+    // A square notch turned into the corner at -X, +Y: its short wall looks back at the other jaw.
+    const Vec3 inside(-12, 9, -7);
+    const Vec3 corner(-20, 14, -7);
+    const Vec3 end(-5, 20, -7);
+    const Vec3 up = inside + 4.0 * (corner - inside);
+    const Vec3 out = inside + 4.0 * (end - inside);
+    const std::vector<Vec3> notch{inside, out, up + out - inside, up};
+    cad::Model part = cad::subtracted(block(), cad::prismSolid(notch, {0, 0, 18}));
+    Vec3 shortWall = Vec3(5, 8, 0).normalized();
+    Vec3 longWall = Vec3(-11, 7, 0).normalized();
+    const std::size_t fixed = GENERATE(0U, 1U);
+    const double way = fixed == 0 ? 1.0 : -1.0;
+    if (fixed == 1) {
+        part =
+            cad::transformed(part, Transform3(Eigen::AngleAxisd(std::numbers::pi, Vec3::UnitZ())));
+        shortWall = -shortWall;
+        longWall = -longWall;
+    }
+    const double clearance = GENERATE(0.0, 0.0254, 0.2);
+    const double relief = GENERATE(0.0, 3.3);
+    const bool both = GENERATE(false, true);
+    CAPTURE(fixed, clearance, relief, both);
+    const int face = faceOf(part, shortWall);
+    SoftJawBlanks in = between(part, kGap);
+    in.fixed = fixed;
+    const auto plain = cut(in, kGap, clearance, relief);
+    in.stops = {face};
+    if (both) {
+        in.stops.push_back(faceOf(part, longWall));
+        CHECK_NOTHROW([&] {
+            SoftJawBlanks one = in;
+            one.stops = {in.stops[1]}; // the long wall is no overhang
+            (void)cut(one, kGap, clearance, relief);
+        }());
+    }
+    try {
+        (void)cut(in, kGap, clearance, relief);
+        FAIL("the jaw is cleared there");
+    } catch (const SoftJawStopError& e) {
+        CHECK(e.overhang());
+        CHECK(e.face() == face);
+        CHECK_THAT(e.what(), ContainsSubstring("Face " + std::to_string(face) +
+                                               " so it can pull straight back"));
+    }
+    in.solidStops = {face};
+    const auto jaws = cut(in, kGap, clearance, relief);
+    // More of the fixed jaw is left, and the other one is as it was.
+    CHECK(jaws[fixed].info().volume > plain[fixed].info().volume + 20.0);
+    CHECK(jaws[1 - fixed].info().volume == Catch::Approx(plain[1 - fixed].info().volume));
+    CHECK(overlap(jaws[1 - fixed], plain[1 - fixed]) ==
+          Catch::Approx(plain[1 - fixed].info().volume));
+    const Layers walls = layersOf(jaws[fixed]);
+    const Layers held0 = layersOf(part);
+    // From where it is cut to closed on the part, and lifted out from either.
+    for (const double by : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+        const double x = way * by * clearance;
+        CAPTURE(by);
+        CHECK(shared(walls, {x, 0.0}, held0) < kNone);
+        for (const double z : {0.5, 2.0, 5.0}) {
+            // The walls touch where the jaw is closed, as they do without the stop.
+            const cad::Model lifted = moved(part, {0, 0, z});
+            CHECK(overlap(moved(jaws[fixed], {x, 0, 0}), lifted) <
+                  overlap(moved(plain[fixed], {x, 0, 0}), lifted) + 0.01);
+        }
+    }
+    // The part's own size where it is cut, and it cannot pull straight back.
+    CHECK(shared(walls, {0.0, -way * 0.02}, held0) > kNone);
+    CHECK(shared(walls, {-way * 1.0, 0.0}, held0) > 1.0);
+    // Both jaws moving, neither can stay solid.
+    in.bothMove = true;
+    CHECK_THROWS_MATCHES(cut(in, kGap, clearance, relief), Error,
+                         MessageMatches(ContainsSubstring("both jaws of this vise move")));
+    in.solidStops.clear();
+    CHECK_THROWS_MATCHES(cut(in, kGap, clearance, relief), Error,
+                         MessageMatches(ContainsSubstring("both jaws of this vise move")));
 }
 
 TEST_CASE("a round that the jaw's wall only runs past is no stop", "[document][softjaws][stops]") {
@@ -391,7 +471,7 @@ TEST_CASE("a round that the jaw's wall only runs past is no stop", "[document][s
     SoftJawBlanks in = between(part, kGap);
     in.stops = {round};
     CHECK_THROWS_MATCHES(cut(in, kGap, 0.2), Error,
-                         MessageMatches(ContainsSubstring("no wall at the stop")));
+                         MessageMatches(ContainsSubstring("does not reach into")));
     in.fixed = 1;
     CHECK_NOTHROW(cut(in, kGap, 0.2));
 }
@@ -414,7 +494,7 @@ TEST_CASE("a stop needs some of its wall left in a jaw with a notch or hole ther
     const cad::Model part = cad::boxSolid({-10, -10, -6}, {20, 20, 16});
     // Open to the gap, past the part's end: all the way down, half way, and beside most of it.
     CHECK_THAT(refusal(part, cad::boxSolid({-15, 9, -40}, {20, 3, 50}), clearance),
-               ContainsSubstring("no wall at the stop"));
+               ContainsSubstring("a notch or a hole there"));
     CHECK(refusal(part, cad::boxSolid({-15, 9, -3}, {20, 3, 10}), clearance).empty());
     CHECK(refusal(part, cad::boxSolid({-9, 9, -40}, {20, 3, 50}), clearance).empty());
     // A bolt hole across the end, and one clear of it.
@@ -424,7 +504,7 @@ TEST_CASE("a stop needs some of its wall left in a jaw with a notch or hole ther
         refusal(part, cad::cylinderSolid({-50, 40, -20}, Vec3::UnitX(), 2, 60), clearance).empty());
     // The end of the upper step, with a notch there that leaves the wall of the lower one.
     CHECK_THAT(refusal(stepped(), cad::boxSolid({-30, 29, -3}, {40, 12, 10}), clearance),
-               ContainsSubstring("no wall at the stop"));
+               ContainsSubstring("a notch or a hole there"));
 }
 
 namespace {
@@ -485,7 +565,7 @@ TEST_CASE("a zero picked on a stop's wall is on the part's end, also when the pr
     const bool flat = GENERATE(false, true);
     Held h(0.2);
     h.change([&](Setup& s) {
-        s.workholding->softJaws->stops = {h.face(h.part, Vec3::UnitX())};
+        s.workholding->softJaws->stops = {SoftJawStop{h.face(h.part, Vec3::UnitX())}};
         s.workholding->softJaws->flat = flat;
     });
     const Uuid jaws = h.generate().model;
@@ -533,7 +613,9 @@ TEST_CASE("a zero picked on a stop's wall is on the part's end, also when the pr
 TEST_CASE("a stop follows its face when the part's model is replaced, or is reported",
           "[document][softjaws][stops]") {
     Held h(0.1);
-    h.change([&](Setup& s) { s.workholding->softJaws->stops = {h.face(h.part, Vec3::UnitX())}; });
+    h.change([&](Setup& s) {
+        s.workholding->softJaws->stops = {SoftJawStop{h.face(h.part, Vec3::UnitX())}};
+    });
     h.generate();
     const auto replace = [&](const cad::Model& with) {
         return ::ocam::test::edit(h.doc).replaceModel(h.part, ::ocam::test::imported("New", with));
@@ -572,7 +654,9 @@ TEST_CASE("a self-centring vise takes stops on its first jaw and no flat jaw",
     CHECK_FALSE(fixedSoftJaw(w, w.holdings.front()));
     const WorkholdingTemplate one = ::ocam::test::softJawVise().workholding;
     CHECK(fixedSoftJaw(one, one.holdings.front()) == 0);
-    h.change([&](Setup& s) { s.workholding->softJaws->stops = {h.face(h.part, Vec3::UnitX())}; });
+    h.change([&](Setup& s) {
+        s.workholding->softJaws->stops = {SoftJawStop{h.face(h.part, Vec3::UnitX())}};
+    });
     const auto made = h.generate();
     CHECK(h.doc.project().findModel(made.model)->softJaws->fixed == 0);
     const std::string setup = h.setup.toString();
@@ -617,6 +701,72 @@ TEST_CASE("stops and a flat jaw by commands", "[document][softjaws][stops][comma
               .at("soft_jaws");
     CHECK(got.at("stops").empty());
     CHECK(got.at("moving_jaw") == "part_shape");
+}
+
+TEST_CASE("a jaw stays solid at a stop behind an overhang by commands and in the project",
+          "[document][softjaws][stops][commands]") {
+    // The notch is on the fixed jaw's side with one of the two levers.
+    const auto shortWall = [](double side) {
+        return Vec3(-4.7, -side * 3.0, 0).normalized();
+    };
+    int asked = 0;
+    for (const double side : {-1.0, 1.0}) {
+        Held h(0.05, ::ocam::test::softJawVise(), ::ocam::test::softJawNotchedLever(side));
+        Document& doc = h.doc;
+        const std::string setup = h.setup.toString();
+        const int face = faceOf(*doc.model(h.part), shortWall(side));
+        const std::string id =
+            geometryId(doc.project(), *doc.project().findModel(h.part), GeometryKind::Face, face);
+        commands::run(doc, "setup.workholding", {{"setup", setup}, {"stops", {id}}});
+        const Json generate{{"setup", setup}};
+        try {
+            commands::run(doc, "setup.generate_soft_jaws", generate);
+            FAIL("the wall is behind an overhang, or in the other jaw");
+        } catch (const Error& e) {
+            const std::string why = e.what();
+            CHECK_THAT(why, ContainsSubstring("Face " + std::to_string(face)));
+            if (why.find("keep_solid") == std::string::npos) {
+                CHECK_THAT(why, ContainsSubstring("does not reach into"));
+                continue;
+            }
+            CHECK_THAT(why, ContainsSubstring("pull straight back past the part"));
+        }
+        ++asked;
+        CHECK_THROWS_MATCHES(
+            commands::run(doc, "setup.workholding",
+                          {{"setup", setup},
+                           {"keep_solid",
+                            {geometryId(doc.project(), *doc.project().findModel(h.part),
+                                        GeometryKind::Face, face == 1 ? 2 : 1)}}}),
+            Error, MessageMatches(ContainsSubstring("not one of the stops")));
+        const Json got =
+            commands::run(doc, "setup.workholding", {{"setup", setup}, {"keep_solid", {id}}});
+        CHECK(got.at("soft_jaws").at("stops").at(0).at("keep_solid") == true);
+        const Json made = commands::run(doc, "setup.generate_soft_jaws", generate);
+        CHECK(made.at("model").at("soft_jaws").at("solid_stops") == Json::array({face}));
+        CHECK_FALSE(softJawsOutOfDate(doc, h.holds()));
+        CHECK_NOTHROW(h.generate()); // not asked again
+
+        const auto file = std::filesystem::temp_directory_path() /
+                          ("ocam_solid_" + Uuid::generate().toString() + ".ocam");
+        doc.save(file);
+        const Document again = Document::open(file);
+        std::filesystem::remove(file);
+        CHECK(again.project() == doc.project());
+        CHECK_FALSE(softJawsOutOfDate(again, *again.project().findSetup(h.setup)));
+
+        // The stops given again keep it; without it, or with the stop taken out, it is gone.
+        commands::run(doc, "setup.workholding", {{"setup", setup}, {"stops", {id}}});
+        CHECK(h.holds().workholding->softJaws->stops[0].keepSolid);
+        commands::run(doc, "setup.workholding", {{"setup", setup}, {"keep_solid", Json::array()}});
+        CHECK_FALSE(h.holds().workholding->softJaws->stops[0].keepSolid);
+        CHECK(softJawsOutOfDate(doc, h.holds()));
+        commands::run(doc, "setup.workholding", {{"setup", setup}, {"keep_solid", {id}}});
+        commands::run(doc, "setup.workholding", {{"setup", setup}, {"stops", Json::array()}});
+        commands::run(doc, "setup.workholding", {{"setup", setup}, {"stops", {id}}});
+        CHECK_FALSE(h.holds().workholding->softJaws->stops[0].keepSolid);
+    }
+    CHECK(asked == 1);
 }
 
 TEST_CASE("soft jaws start with the vise's usual gap, clearance and corner relief",

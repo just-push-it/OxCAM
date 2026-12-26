@@ -190,7 +190,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   the part, normally one end: the fixed jaw's wall is exactly the part's size there, and the clearance
   stays everywhere else. **Moving jaw** at **Flat** has one straight wall across. Without them the
   jaws are cut as before. A vise in the library can hold the **Gap**, **Clearance** and **Corner relief**
-  its new soft jaws start with. Scripts use `stops` and `moving_jaw` with `setup.workholding`
+  its new soft jaws start with. Where the fixed jaw is cleared behind an overhang and so has no wall at a stop, OxCAM
+  asks whether to keep it solid there. Scripts use `stops`, `keep_solid` and `moving_jaw` with
+  `setup.workholding`
 - **The Workholding Library and its wizard show lengths in your default units** (#571), the ones in
   Preferences: their fields, tables and texts were always in mm. A value can be typed with either unit,
   now in the tables too. The sizes themselves and the library's files don't change

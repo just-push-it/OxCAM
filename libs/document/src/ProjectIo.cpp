@@ -906,8 +906,11 @@ Json setupJson(const Setup& s) {
             }
             if (!soft->stops.empty()) {
                 Json stops = Json::array();
-                for (const ShapeRef& r : soft->stops) {
+                for (const SoftJawStop& r : soft->stops) {
                     stops.push_back(shapeRefJson(r));
+                    if (r.keepSolid) {
+                        stops.back()["keep_solid"] = true;
+                    }
                 }
                 sj["stops"] = std::move(stops);
             }
@@ -1122,7 +1125,7 @@ Setup setupFrom(const Json& j) {
             soft.clearance = sj.value("clearance", soft.clearance);
             soft.relief = sj.value("corner_relief", soft.relief);
             for (const Json& r : sj.value("stops", Json::array())) {
-                soft.stops.push_back(shapeRefFrom(r));
+                soft.stops.push_back({shapeRefFrom(r), r.value("keep_solid", false)});
             }
             soft.flat = sj.value("moving_jaw", "part_shape") == "flat";
             if (sj.contains("model")) {
@@ -2211,6 +2214,9 @@ Json toJson(const Project& project) {
             if (!soft->stops.empty()) {
                 jaws["stops"] = soft->stops;
             }
+            if (!soft->solidStops.empty()) {
+                jaws["solid_stops"] = soft->solidStops;
+            }
             if (soft->flat) {
                 jaws["moving_jaw"] = "flat";
             }
@@ -2373,6 +2379,7 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
                 spec.clearance = j.value("clearance", 0.0);
                 spec.relief = j.value("corner_relief", 0.0);
                 spec.stops = j.value("stops", spec.stops);
+                spec.solidStops = j.value("solid_stops", spec.solidStops);
                 spec.flat = j.value("moving_jaw", "part_shape") == "flat";
                 spec.fixed = j.value("fixed_jaw", 0);
                 if (j.contains("blanks_model")) {

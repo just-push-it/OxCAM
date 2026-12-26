@@ -760,8 +760,9 @@ Json softJawsJson(const Document& doc, const Setup& s) {
     }
     const SoftJaws& soft = *s.workholding->softJaws;
     Json stops = Json::array();
-    for (const ShapeRef& r : soft.stops) {
+    for (const SoftJawStop& r : soft.stops) {
         stops.push_back(shapeRefJson(doc, r));
+        stops.back()["keep_solid"] = r.keepSolid;
     }
     Json j{{"gap", soft.gap},
            {"clearance", soft.clearance},

@@ -753,8 +753,13 @@ struct StopLine {
     Vec2 a, b;
     Vec2 out;
     std::vector<Vec3> piece; ///< All of it.
+    /// It looks at the other jaw, and this one stays solid behind it (SoftJawStop::keepSolid).
+    bool solid = false;
 };
-using StopFace = std::vector<StopLine>;
+struct StopFace {
+    int face = 0; ///< Of the part (1-based).
+    std::vector<StopLine> lines;
+};
 
 /// The stops below the jaw tops, in the order of SoftJawBlanks::stops. Refuses one that cannot set
 /// the part along the jaws.
@@ -768,9 +773,12 @@ std::vector<StopFace> stopFaces(const Shadow& shadow, const std::vector<int>& st
         }
         if (!upright) {
             throw SoftJawStopError(
-                "the stop is not upright in the vise: pick an upright face of the part", face);
+                fmt::format("Face {} cannot be a stop, because it is not upright in the vise: pick "
+                            "an upright face of the part",
+                            face),
+                face);
         }
-        StopFace lines;
+        std::vector<StopLine> lines;
         bool along = false;
         for (std::size_t t = 0; t < mesh.triangles.size(); ++t) {
             const Vec2 n = mesh.triangleNormal(t).head<2>().normalized();
@@ -809,15 +817,19 @@ std::vector<StopFace> stopFaces(const Shadow& shadow, const std::vector<int>& st
         }
         if (lines.empty()) {
             throw SoftJawStopError(
-                "the stop is above the jaw tops: pick a face that reaches below them", face);
+                fmt::format("Face {} cannot be a stop, because it is above the jaw tops: pick a "
+                            "face that reaches below them",
+                            face),
+                face);
         }
         if (!along) {
             throw SoftJawStopError(
-                "the stop faces straight across the jaws, where the vise already "
-                "sets the part: pick a face at its end",
+                fmt::format("Face {} cannot be a stop, because it faces straight across the jaws, "
+                            "where the vise already sets the part: pick a face at the part's end",
+                            face),
                 face);
         }
-        out.push_back(std::move(lines));
+        out.push_back({face, std::move(lines)});
     }
     return out;
 }
@@ -837,9 +849,65 @@ struct SoftJawCut {
     double open() const { return side * gap / 2.0; }
 };
 
+/// How far beyond a stop's line the clearance can have opened the pocket.
+double beyondStop(const SoftJawCut& jaw) {
+    return 2.0 * jaw.clearance + kSame;
+}
+
+/// The strip from `a` to `b` and `deep` on along `way`.
+Region strip(const Vec2& a, const Vec2& b, const Vec2& way) {
+    Polyline q = Polyline::fromPoints({a, b, b + way, a + way}, true);
+    if (!q.isCounterClockwise()) {
+        q.reverse();
+    }
+    return Region{std::move(q), {}};
+}
+
+/// sweptToGap without what it clears behind an overhang where the jaw stays solid: all of a spot
+/// that such a stop is on.
+Regions clearedToGap(const Regions& r, double to, const SoftJawCut& jaw) {
+    const Regions all = sweptToGap(r, to, jaw.side);
+    Regions at;
+    for (const StopFace& stop : jaw.stops) {
+        for (const StopLine& line : stop.lines) {
+            if (line.solid) {
+                at.push_back(strip(line.a, line.b, beyondStop(jaw) * line.out));
+            }
+        }
+    }
+    if (at.empty()) {
+        return all;
+    }
+    at = geom2d::unite(at, {}, kClip);
+    Regions out = r;
+    for (Region& spot : geom2d::subtract(all, r, kClip)) {
+        if (geom2d::totalArea(geom2d::intersect({spot}, at, kClip)) <= 1e-7) {
+            out.push_back(std::move(spot));
+        }
+    }
+    return filled(geom2d::unite(out, {}, kClip));
+}
+
+/// Everywhere the part is as the jaw comes in by `in` to hold it.
+Regions movedThrough(const Regions& size, const Vec2& in) {
+    Regions out = size;
+    for (const Region& r : size) {
+        const std::vector<Vec2> p = r.outer.discretize(kChord);
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            const Vec2& a = p[i];
+            const Vec2& b = p[(i + 1) % p.size()];
+            if (std::abs(a.y() - b.y()) > 1e-9) {
+                out.push_back(strip(a, b, in));
+            }
+        }
+    }
+    return filled(geom2d::unite(out, {}, kClip));
+}
+
 /// The pocket with the jaw up against the part at the stops: without what the clearance opens
 /// beyond them. `size` is the part's own outline there, and `to` as in sweptToGap. The jaw comes in
 /// by the clearance to hold the part, so the part is that much further in it than when it is cut.
+/// Behind an overhang that takes it off the wall, which so has the part's size where it is cut.
 Regions againstStops(const Regions& pocket, const Regions& size, const SoftJawCut& jaw, double to) {
     if (jaw.stops.empty() || !(jaw.clearance > 0.0) || pocket.empty()) {
         return pocket;
@@ -854,25 +922,25 @@ Regions againstStops(const Regions& pocket, const Regions& size, const SoftJawCu
         r.outer = Polyline(std::move(v), true);
         r.holes.clear();
     }
-    const Regions beyond = geom2d::subtract(pocket, sweptToGap(held, to, jaw.side), kClip);
+    const bool solid = std::ranges::any_of(jaw.stops, [](const StopFace& stop) {
+        return std::ranges::any_of(stop.lines, &StopLine::solid);
+    });
+    const Regions beyond = geom2d::subtract(pocket,
+                                            solid ? clearedToGap(movedThrough(size, in), to, jaw)
+                                                  : sweptToGap(held, to, jaw.side),
+                                            kClip);
     // Beyond each line of the stop, as far as the clearance reaches; on past its ends too, until
     // the wall runs into the one beside it, or it would have a notch there.
-    const double deep = 2.0 * jaw.clearance + kSame;
+    const double deep = beyondStop(jaw);
     Regions at;
     Regions along;
     for (const StopFace& face : jaw.stops) {
-        for (const StopLine& line : face) {
+        for (const StopLine& line : face.lines) {
             const Vec2 t = (line.b - line.a).normalized();
-            const auto quad = [&](const Vec2& a, const Vec2& b) {
-                Polyline q =
-                    Polyline::fromPoints({a, b, b + deep * line.out, a + deep * line.out}, true);
-                if (!q.isCounterClockwise()) {
-                    q.reverse();
-                }
-                return Region{std::move(q), {}};
-            };
-            at.push_back(quad(line.a + in, line.b + in));
-            along.push_back(quad(line.a + in - kFar * t, line.b + in + kFar * t));
+            const Vec2 a = line.solid ? line.a : Vec2(line.a + in);
+            const Vec2 b = line.solid ? line.b : Vec2(line.b + in);
+            at.push_back(strip(a, b, deep * line.out));
+            along.push_back(strip(a - kFar * t, b + kFar * t, deep * line.out));
         }
     }
     at = geom2d::unite(at, {}, kClip);
@@ -963,7 +1031,7 @@ std::vector<Pocket> pocketsOf(const Outlines& part, const SoftJawCut& jaw, const
     const auto swept = [&](std::size_t i, double to, const Regions& box) {
         const auto one = [&](std::size_t k) {
             return geom2d::intersect(
-                againstStops(sweptToGap(part.areas[k], to, side), part.sizes[k], jaw, to), box,
+                againstStops(clearedToGap(part.areas[k], to, jaw), part.sizes[k], jaw, to), box,
                 kClip);
         };
         const Regions r = one(i);
@@ -1167,19 +1235,22 @@ std::pair<double, double> heightsAt(const std::vector<Vec3>& piece, const Vec2& 
 }
 
 /// Whether the finished jaw, in by the clearance, is up against the part somewhere on a stop: on a
-/// wall of its pocket, where the blank has no notch or hole.
+/// wall of its pocket, where the blank has no notch or hole. `finished` null: only the pocket.
 bool reachesStop(const StopFace& stop, const std::vector<Pocket>& pockets, const SoftJawCut& jaw,
-                 const geom3d::Mesh& finished) {
+                 const geom3d::Mesh* finished) {
     constexpr double kTouch = 3e-3; // off the wall [mm]
     const Vec2 in(jaw.side * jaw.clearance, 0.0);
     std::vector<Vec3> corners(3);
     // The jaw's wall at `at`, between two heights, that faces against `out`.
     const auto walled = [&](const Vec2& at, const Vec2& out, double from, double to) {
+        if (!finished) {
+            return true;
+        }
         const Vec2 way(-out.y(), out.x());
-        for (std::size_t t = 0; t < finished.triangles.size(); ++t) {
-            const Vec3 n = finished.triangleNormal(t);
+        for (std::size_t t = 0; t < finished->triangles.size(); ++t) {
+            const Vec3 n = finished->triangleNormal(t);
             for (std::size_t i = 0; i < 3; ++i) {
-                corners[i] = finished.vertices[finished.triangles[t][i]];
+                corners[i] = finished->vertices[finished->triangles[t][i]];
             }
             if (std::abs(n.z()) > 1e-3 || n.head<2>().dot(out) > -0.9 ||
                 std::abs(n.head<2>().dot(corners[0].head<2>() - at)) > kSame) {
@@ -1192,7 +1263,7 @@ bool reachesStop(const StopFace& stop, const std::vector<Pocket>& pockets, const
         }
         return false;
     };
-    for (const StopLine& line : stop) {
+    for (const StopLine& line : stop.lines) {
         const double length = (line.b - line.a).norm();
         const int n = std::max(1, static_cast<int>(length / 0.2));
         const Vec2 way = (line.b - line.a) / length;
@@ -1202,7 +1273,7 @@ bool reachesStop(const StopFace& stop, const std::vector<Pocket>& pockets, const
             }
             for (int i = 0; i < n; ++i) {
                 const Vec2 on = line.a + (line.b - line.a) * ((i + 0.5) / n);
-                const Vec2 at = on + in;
+                const Vec2 at = line.solid ? on : Vec2(on + in);
                 const Vec2 beyond = at + 0.02 * line.out;
                 const auto [low, high] = heightsAt(line.piece, way, way.dot(on));
                 const double from = std::max(pockets[k].floor, low);
@@ -1224,6 +1295,103 @@ bool reachesStop(const StopFace& stop, const std::vector<Pocket>& pockets, const
         }
     }
     return false;
+}
+
+/// The jaw with the spots at stop `s` left solid.
+SoftJawCut withSolid(SoftJawCut jaw, std::size_t s) {
+    for (StopLine& line : jaw.stops[s].lines) {
+        line.solid = jaw.side * line.out.x() < 0.0;
+    }
+    return jaw;
+}
+
+/// Why stop `s` has no wall in the finished jaw.
+SoftJawStopError noWallAt(std::size_t s, const Outlines& part, const std::vector<Pocket>& pockets,
+                          const SoftJawCut& jaw, bool bothMove, const std::string& name,
+                          LengthUnit unit, const CancelToken& cancel) {
+    const StopFace& stop = jaw.stops[s];
+    const auto error = [&](const std::string& why, bool overhang = false) {
+        return SoftJawStopError(fmt::format(fmt::runtime(why), stop.face, name), stop.face,
+                                overhang);
+    };
+    const auto all = [&](const auto& test) {
+        return std::ranges::all_of(stop.lines, [&](const StopLine& line) {
+            return test(line.a, line) && test(line.b, line);
+        });
+    };
+    if (all([&](const Vec2& p, const StopLine&) {
+            return jaw.side * p.x() + jaw.clearance <= jaw.gap / 2.0;
+        })) {
+        return error("Face {} cannot be a stop, because it does not reach into {}, the jaw that "
+                     "has the stops: pick a face on that side of the part");
+    }
+    if (std::ranges::all_of(stop.lines, [&](const StopLine& line) {
+            const Vec2 out = 0.5 * (line.a + line.b) + 0.02 * line.out;
+            return std::ranges::any_of(part.sizes.back(),
+                                       [&](const Region& r) { return r.contains(out); });
+        })) {
+        return error("Face {} cannot be a stop, because it is inside the part's outline, where "
+                     "there is no jaw: pick a face on the outside of the part");
+    }
+    if (reachesStop(stop, pockets, jaw, nullptr)) {
+        return error("Face {} cannot be a stop, because {} has a notch or a hole there and no "
+                     "wall is left: pick another face of the part");
+    }
+    // With another way to cut it, is there a wall?
+    const auto walled = [&](const SoftJawCut& other) {
+        try {
+            return reachesStop(other.stops[s], pocketsOf(part, other, name, unit, cancel), other,
+                               nullptr);
+        } catch (const OperationCancelled&) {
+            throw;
+        } catch (const Error&) {
+            return false;
+        }
+    };
+    const SoftJawCut solid = withSolid(jaw, s);
+    const bool overhangs = std::ranges::any_of(solid.stops[s].lines, &StopLine::solid) &&
+                           std::ranges::none_of(stop.lines, &StopLine::solid);
+    if (overhangs && bothMove) {
+        SoftJawCut sharp = solid;
+        sharp.relief = 0.0;
+        if (walled(sharp)) {
+            return error("Face {} cannot be a stop, because both jaws of this vise move, so {} is "
+                         "cleared there to pull straight back past the part: pick another face");
+        }
+    } else if (overhangs && walled(solid)) {
+        return error("{1} is cleared at Face {0} so it can pull straight back past the part", true);
+    }
+    SoftJawCut sharp = jaw;
+    sharp.relief = 0.0;
+    SoftJawCut both = solid;
+    both.relief = 0.0;
+    if (jaw.relief > 0.0 && (walled(sharp) || (overhangs && !bothMove && walled(both)))) {
+        return error("Face {} cannot be a stop, because the corner relief leaves no wall there: "
+                     "make it smaller, or pick another face of the part");
+    }
+    return error("Face {} cannot be a stop, because {} has no wall there: pick another face of "
+                 "the part");
+}
+
+/// Whether the part can move in by the clearance and goes straight up out of the jaw.
+bool leavesRoom(const Outlines& part, const std::vector<Pocket>& pockets, const SoftJawCut& jaw) {
+    const double past = jaw.open();
+    const Regions half{{Polyline::rectangle({std::min(past, jaw.side * kFar), -kFar},
+                                            {std::max(past, jaw.side * kFar), kFar}),
+                        {}}};
+    for (std::size_t k = 0; k < pockets.size(); ++k) {
+        const Regions wide = geom2d::offset(pockets[k].area, kSame, kClip);
+        // What the pocket holds up to the next one's floor, and all of the ones below it.
+        const double to = k + 1 < pockets.size() ? pockets[k + 1].floor : 0.0;
+        for (std::size_t i = 0; i < part.floors.size() && (i == 0 || part.floors[i] < to); ++i) {
+            const Regions there = geom2d::intersect(
+                movedThrough(part.sizes[i], {jaw.side * jaw.clearance, 0.0}), half, kClip);
+            if (reachesOutside(there, wide)) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 /// Why jaw `j` is not cut where its pocket reaches a bolt, with the deepest grip depth that keeps
@@ -1362,7 +1530,21 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
                   boxes[j].min.y(),
                   boxes[j].max.y()};
     }
-    how.at(in.fixed).stops = stopFaces(shadow, in.stops);
+    SoftJawCut& fixed = how.at(in.fixed);
+    fixed.stops = stopFaces(shadow, in.stops);
+    for (std::size_t s = 0; s < in.stops.size(); ++s) {
+        if (std::ranges::find(in.solidStops, in.stops[s]) == in.solidStops.end()) {
+            continue;
+        }
+        if (in.bothMove) {
+            throw SoftJawStopError(
+                fmt::format("{} cannot stay solid at Face {}, because both jaws of this vise move "
+                            "and each pulls straight back past the part",
+                            in.names[in.fixed], in.stops[s]),
+                in.stops[s]);
+        }
+        fixed = withSolid(std::move(fixed), s);
+    }
     const Outlines outlines = outlinesOf(shadow, clearance, &progress);
 
     std::array<cad::Model, 2> out;
@@ -1435,11 +1617,19 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
         if (!how[j].stops.empty()) {
             const geom3d::Mesh cut = cad::tessellate(out[j], {0.002, 0.1});
             for (std::size_t s = 0; s < how[j].stops.size(); ++s) {
-                if (!reachesStop(how[j].stops[s], pockets, how[j], cut)) {
+                if (!reachesStop(how[j].stops[s], pockets, how[j], &cut)) {
+                    throw noWallAt(s, outlines, pockets, how[j], in.bothMove, in.names[j], unit,
+                                   cancel);
+                }
+            }
+            for (const StopFace& stop : how[j].stops) {
+                if (std::ranges::any_of(stop.lines, &StopLine::solid) &&
+                    !leavesRoom(outlines, pockets, how[j])) {
                     throw SoftJawStopError(
-                        fmt::format("{} has no wall at the stop: pick another face of the part",
-                                    in.names[j]),
-                        in.stops[s]);
+                        fmt::format("{} cannot stay solid at Face {}: the part would not go "
+                                    "straight up out of it",
+                                    in.names[j], stop.face),
+                        stop.face);
                 }
             }
         }

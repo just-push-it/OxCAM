@@ -1484,6 +1484,7 @@ Json modelResult(const Document& doc, const Uuid& id) {
                           {"clearance", soft->clearance},
                           {"corner_relief", soft->relief},
                           {"stops", soft->stops},
+                          {"solid_stops", soft->solidStops},
                           {"moving_jaw", soft->flat ? "flat" : "part_shape"},
                           {"out_of_date", softJawsModelOutOfDate(doc, id)}};
     }
@@ -1723,9 +1724,12 @@ Json setupGenerateSoftJaws(Document& doc, const Json& args) {
     } catch (const SoftJawStopError& e) {
         const Project& p = doc.project();
         refuse(command, "/setup",
-               fmt::format("{} ({})", e.what(),
+               fmt::format("{} ({}){}", e.what(),
                            geometryId(p, *p.findModel(*p.findSetup(id)->modelId),
-                                      GeometryKind::Face, e.face())));
+                                      GeometryKind::Face, e.face()),
+                           e.overhang() ? ": keep_solid of setup.workholding keeps it solid "
+                                          "there, and the part then goes in and out from above"
+                                        : ""));
     } catch (const Error& e) {
         if (e.code() != ErrorCode::InvalidArgument) {
             throw;
