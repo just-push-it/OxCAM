@@ -65,6 +65,30 @@ bool isThere(const fs::path& path) {
     return status.type() != fs::file_type::not_found;
 }
 
+/// Where the new user folder goes: the first of userFolderPlaces() that is free. A folder with
+/// subfolders named like OxCAM's libraries may be the user folder without its marker and settings:
+/// then this stops, so that a new one with old files does not take its place.
+fs::path newUserFolderPlace(const fs::path& profile) {
+    const auto places = userFolderPlaces(profile);
+    for (const fs::path& place : places) {
+        if (!isThere(place)) {
+            return place;
+        }
+        for (const char* library : {"fittings", "machines", "posts", "setup-sheets", "snippets",
+                                    "tool-libraries", "workholding"}) {
+            std::error_code ec;
+            if (fs::is_directory(place / library, ec)) {
+                fail(tr("OxCAM can't tell whether the folder %1 is its own, because the file %2 is "
+                        "missing. If it is, make an empty file with that name in it. If not, "
+                        "rename the folder.")
+                         .arg(shown(place), QString::fromUtf8(kUserFolderMarker.data())));
+            }
+        }
+    }
+    fail(tr("%1 and %2 are there already and are not OxCAM's.")
+             .arg(shown(places[0]), shown(places[1])));
+}
+
 /// Writes a copied file through to the disk: the folder must not look complete after a power cut
 /// while its files are still empty.
 void flush([[maybe_unused]] const fs::path& file) {
@@ -155,12 +179,14 @@ bool hasAnything(const EarlierUserFiles& earlier) {
 
 /// Fills the new folder `copy`, which will be `folder`.
 void fill(const fs::path& copy, const fs::path& folder, const EarlierUserFiles* earlier) {
-    writeFile(copy / kUnfinished, "OxCAM keeps your settings and libraries in this folder.\n");
+    writeFile(copy / kUnfinished, QByteArray(kUserFolderMarkerText.data(),
+                                             static_cast<qsizetype>(kUserFolderMarkerText.size())));
+    const fs::path file = copy / kUserFolderSettings;
+    writeFile(file, {});
     if (earlier) {
         if (isThere(earlier->data)) {
             copyFolder(earlier->data, copy);
         }
-        const fs::path file = copy / "OxCAM.ini";
         QSettings settings(shown(file), QSettings::IniFormat);
         const QStringList keys = earlier->settings->allKeys();
         for (const QString& key : keys) {
@@ -183,6 +209,13 @@ void fill(const fs::path& copy, const fs::path& folder, const EarlierUserFiles* 
 
 fs::path makeUserFolder(const fs::path& profile, const std::vector<EarlierUserFiles>& earlier) {
     if (auto folder = findUserFolder(profile)) {
+        if (!isThere(*folder / kUserFolderMarker)) { // found by its settings: the user deleted it
+            QFile marker(*folder / kUserFolderMarker);
+            if (marker.open(QIODevice::WriteOnly)) {
+                marker.write(kUserFolderMarkerText.data(),
+                             static_cast<qsizetype>(kUserFolderMarkerText.size()));
+            }
+        }
         return *folder;
     }
     if (profile.empty()) {
@@ -198,14 +231,8 @@ fs::path makeUserFolder(const fs::path& profile, const std::vector<EarlierUserFi
     if (auto folder = findUserFolder(profile)) {
         return *folder;
     }
-    const auto places = userFolderPlaces(profile);
-    const auto free = std::find_if(places.begin(), places.end(),
-                                   [](const fs::path& place) { return !isThere(place); });
-    if (free == places.end()) {
-        fail(tr("%1 and %2 are there already and are not OxCAM's.")
-                 .arg(shown(places[0]), shown(places[1])));
-    }
-    const fs::path parent = free->parent_path();
+    const fs::path place = newUserFolderPlace(profile);
+    const fs::path parent = place.parent_path();
     std::error_code ec;
     fs::create_directories(parent, ec);
     check(ec, parent);
@@ -216,13 +243,13 @@ fs::path makeUserFolder(const fs::path& profile, const std::vector<EarlierUserFi
     check(ec, copy);
     try {
         const auto source = std::find_if(earlier.begin(), earlier.end(), hasAnything);
-        fill(copy, *free, source == earlier.end() ? nullptr : &*source);
-        putInPlace(copy, *free);
+        fill(copy, place, source == earlier.end() ? nullptr : &*source);
+        putInPlace(copy, place);
     } catch (...) {
         fs::remove_all(copy, ec);
         throw;
     }
-    return *free;
+    return place;
 }
 
 QString useUserFolder() {

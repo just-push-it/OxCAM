@@ -16,16 +16,22 @@
 
 namespace ocam {
 
-/// The file that says a folder is OxCAM's user folder. It is written last, so a folder with it is
-/// complete. A folder without it is somebody else's (a copy of the source code, projects), whatever
-/// it is called, and OxCAM leaves it alone.
+/// The file that says a folder is OxCAM's user folder. A folder without it and without
+/// kUserFolderSettings is somebody else's (a copy of the source code, projects), whatever it is
+/// called, and OxCAM leaves it alone.
 inline constexpr std::string_view kUserFolderMarker = "oxcam-user-folder.txt";
+/// What it says.
+inline constexpr std::string_view kUserFolderMarkerText =
+    "OxCAM keeps your settings and libraries in this folder.\n";
+/// The settings, which every user folder has from the start: they tell it is OxCAM's when the user
+/// deleted the marker.
+inline constexpr std::string_view kUserFolderSettings = "OxCAM.ini";
 
 /// Where the user folder may be in a Windows profile: "OxCAM", else, when that is somebody else's,
 /// "OxCAM files\OxCAM". The last part is the same because Qt names the settings file by it.
 std::array<std::filesystem::path, 2> userFolderPlaces(const std::filesystem::path& profile);
 
-/// The first of userFolderPlaces(profile) that is OxCAM's.
+/// The first of userFolderPlaces(profile) that is OxCAM's: with the marker, else with the settings.
 std::optional<std::filesystem::path> findUserFolder(const std::filesystem::path& profile);
 
 /// The user's profile folder (%USERPROFILE%, or $HOME). Empty when there is none.

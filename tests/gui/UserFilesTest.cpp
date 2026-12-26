@@ -147,8 +147,9 @@ TEST_CASE("OpenCAM's files are copied when there are none of OxCAM's") {
 TEST_CASE("a new user gets an empty folder") {
     User user;
     const fs::path folder = makeUserFolder(user.profile, {{user.root / "nothing", &user.none}});
-    CHECK(filesOf(folder).size() == 1);
+    CHECK(filesOf(folder).size() == 2);
     CHECK(fs::is_regular_file(folder / kUserFolderMarker));
+    CHECK(fs::is_regular_file(folder / kUserFolderSettings));
 }
 
 TEST_CASE("a folder called OxCAM that is not OxCAM's stays as it is") {
@@ -214,4 +215,47 @@ TEST_CASE("starts at the same time copy once") {
     }
     CHECK(found == std::vector<std::size_t>(6, 200));
     CHECK(user.others().empty());
+}
+
+TEST_CASE("the user folder is still used when its marker was deleted") {
+    User user;
+    const fs::path folder = user.make();
+    put(folder / "posts" / "new.js", "// new");
+    fs::remove(folder / kUserFolderMarker);
+    CHECK(findUserFolder(user.profile) == folder);
+    CHECK(user.make() == folder);
+    CHECK(fs::is_regular_file(folder / kUserFolderMarker));
+    CHECK(text(folder / "posts" / "new.js") == "// new");
+    CHECK_FALSE(fs::exists(user.profile / "OxCAM files"));
+}
+
+TEST_CASE("a folder with libraries but no marker and settings is named, not passed over") {
+    User user;
+    const fs::path folder = user.make();
+    fs::remove(folder / kUserFolderMarker);
+    fs::remove(folder / kUserFolderSettings);
+    CHECK_THROWS_MATCHES(user.make(), Error,
+                         MessageMatches(ContainsSubstring(native(folder).toStdString()) &&
+                                        ContainsSubstring("oxcam-user-folder.txt")));
+    CHECK_FALSE(fs::exists(user.profile / "OxCAM files"));
+    CHECK(user.others().empty());
+
+    put(folder / kUserFolderMarker, ""); // what the message says to do
+    CHECK(user.make() == folder);
+}
+
+TEST_CASE("a copy made after a failed one has what was saved in between") {
+    User user;
+    // A folder that may be the user's stops the copy, and the old places stay in use.
+    fs::create_directories(user.profile / "OxCAM" / "posts");
+    CHECK_THROWS_AS(user.make(), Error);
+    put(user.data / "posts" / "mine.js", "// saved after the failure");
+    user.settings.setValue("showStartHub", true);
+
+    fs::remove_all(user.profile / "OxCAM");
+    const fs::path folder = user.make();
+    CHECK(text(folder / "posts" / "mine.js") == "// saved after the failure");
+    CHECK(QSettings(native(folder / "OxCAM.ini"), QSettings::IniFormat)
+              .value("showStartHub")
+              .toBool());
 }

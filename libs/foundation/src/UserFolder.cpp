@@ -38,10 +38,12 @@ std::optional<std::filesystem::path> findUserFolder(const std::filesystem::path&
     if (profile.empty()) {
         return std::nullopt;
     }
-    for (const std::filesystem::path& place : userFolderPlaces(profile)) {
-        std::error_code ec;
-        if (std::filesystem::is_regular_file(place / kUserFolderMarker, ec)) {
-            return place;
+    for (const std::string_view sign : {kUserFolderMarker, kUserFolderSettings}) {
+        for (const std::filesystem::path& place : userFolderPlaces(profile)) {
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(place / sign, ec)) {
+                return place;
+            }
         }
     }
     return std::nullopt;
