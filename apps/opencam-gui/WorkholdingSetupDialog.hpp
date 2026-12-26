@@ -68,8 +68,11 @@ private:
     /// Rebuilds once the current signal has returned (its widget is replaced).
     void rebuildLater();
     /// Changes the setup's workholding in the snapshot, then rebuilds; false when refused (said).
+    /// Picking stops ends, unless the change is one of `Picking`.
+    enum class Picking { Ends, GoesOn };
     bool place(const std::string& label,
-               const std::function<void(document::SetupWorkholding&)>& change);
+               const std::function<void(document::SetupWorkholding&)>& change,
+               Picking picking = Picking::Ends);
     /// Lets `box` take the formula of the setup's field `key` (DL-0126, #345), set in the snapshot;
     /// `prepare` makes a field the setup has not yet (setupFieldFormula).
     void takeFormula(UnitSpinBox* box, const std::string& key,
@@ -82,6 +85,7 @@ private:
     void addSoftJaws(QFormLayout* form, const document::WorkholdingTemplate& vise,
                      const document::StockHolding& holding, const document::SoftJaws& soft);
     /// Whether clicks in the preview pick stops of the soft jaws (#578): the jaws are not drawn.
+    /// Any change but to the stops ends it, and so does Generate unless it refuses a stop.
     void pickStops(bool on);
     void stopClicked();
     void generateSoftJaws();

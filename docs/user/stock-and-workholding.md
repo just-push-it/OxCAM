@@ -328,7 +328,7 @@ Use the vise in the setup that holds the finished side of the part. Its workhold
 | **Gap** | Between the two jaws while they are cut: the thickness of the spacer you clamp. It is centred on the part. Starts at 1/8 in, or 3 mm in a metric project. |
 | **Clearance** | Added all round the part. 0: the pocket is the part's size. The jaws close by twice this from where they were cut. |
 | **Corner relief** | The diameter of the cutter whose radius the pocket's inside corners must make room for. A groove in the pocket narrower than the cutter is widened to it. 0: the corners are sharp, as on the part. |
-| **Stops** | Faces of the part that set it along the jaws, normally one end. Press **Pick** and click upright faces of the part in the view; click one again to take it out. **✕** removes them all. Empty: the part can move along the jaws by the clearance. |
+| **Stops** | Faces of the part that set it along the jaws, normally one end. Press **Pick** and click upright faces of the part in the view; click one again to take it out. The jaws are hidden until you press **Pick** again, change another field or generate them. **✕** removes the stops. Empty: the part can move along the jaws by the clearance. |
 | **Moving jaw** | **Part shape** cuts it to the part, as the fixed jaw. **Flat** gives it one straight wall across. A self-centring vise doesn't have this choice. |
 | **Generate soft jaws** | Cuts the jaws. |
 

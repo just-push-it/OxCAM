@@ -474,6 +474,7 @@ void WorkholdingSetupDialog::holdingChosen() {
         return;
     }
     softDraft_.reset(); // a bore being typed was for the jaws that were on
+    pickingStops_ = false;
     const QTreeWidgetItem* item = holdings_->currentItem();
     if (!item) {
         return;
@@ -605,6 +606,7 @@ bool WorkholdingSetupDialog::updateCopy(const QString& name) {
             QMessageBox::warning(this, tr("Update from library"), QString::fromUtf8(e.what()));
             return false;
         }
+        pickingStops_ = false;
         rebuild();
         return true;
     }
@@ -736,7 +738,9 @@ void WorkholdingSetupDialog::rebuildLater() {
 }
 
 bool WorkholdingSetupDialog::place(const std::string& label,
-                                   const std::function<void(SetupWorkholding&)>& change) {
+                                   const std::function<void(SetupWorkholding&)>& change,
+                                   Picking picking) {
+    pickingStops_ = pickingStops_ && picking == Picking::GoesOn;
     bool placed = true;
     try {
         document::commands::applyChange(doc_, label, [&](document::Project& p) {
@@ -758,6 +762,7 @@ void WorkholdingSetupDialog::takeFormula(UnitSpinBox* box, const std::string& ke
     // Set in the snapshot as the dialog's other changes are (DL-0126, #345).
     const FormulaCommit commit = [this](const std::string& label,
                                         const std::function<void(document::Project&)>& change) {
+        pickingStops_ = false;
         try {
             document::commands::applyChange(doc_, label, change);
         } catch (const Error& e) {
@@ -889,15 +894,19 @@ void WorkholdingSetupDialog::stopClicked() {
         face.index = shape.index;
         face.signature = cad::signatureOf(*model, face.type, face.index);
         refusedStop_.reset();
-        place("Pick soft jaw stop", [&](SetupWorkholding& h) {
-            auto& stops = h.softJaws->stops;
-            if (std::erase_if(stops, [&](const document::ShapeRef& r) {
-                    return r.modelId == face.modelId &&
-                           cad::matchSubShape(*model, r.type, r.signature, r.index) == face.index;
-                }) == 0) {
-                stops.push_back(face);
-            }
-        });
+        place(
+            "Pick soft jaw stop",
+            [&](SetupWorkholding& h) {
+                auto& stops = h.softJaws->stops;
+                if (std::erase_if(stops, [&](const document::ShapeRef& r) {
+                        return r.modelId == face.modelId &&
+                               cad::matchSubShape(*model, r.type, r.signature, r.index) ==
+                                   face.index;
+                    }) == 0) {
+                    stops.push_back(face);
+                }
+            },
+            Picking::GoesOn);
         break;
     }
     preview_->selectShapes({});
@@ -941,7 +950,9 @@ void WorkholdingSetupDialog::addSoftJaws(QFormLayout* form, const WorkholdingTem
     clear->setVisible(!faces.isEmpty());
     connect(clear, &QToolButton::clicked, this, [this] {
         refusedStop_.reset();
-        place("Remove soft jaw stops", [](SetupWorkholding& h) { h.softJaws->stops.clear(); });
+        place(
+            "Remove soft jaw stops", [](SetupWorkholding& h) { h.softJaws->stops.clear(); },
+            Picking::GoesOn);
     });
     auto* row = new QWidget;
     auto* rowLayout = new QHBoxLayout(row);
@@ -991,10 +1002,11 @@ void WorkholdingSetupDialog::generateSoftJaws() {
             }
         })) {
         // The stop it is about is shown on the part, for another to be picked.
-        pickingStops_ = pickingStops_ || refusedStop_;
+        pickingStops_ = refusedStop_.has_value();
         rebuildLater();
         return;
     }
+    pickingStops_ = false;
     try {
         document::commands::run(doc_, "setup.generate_soft_jaws",
                                 Json{{"setup", setupId_.toString()}});

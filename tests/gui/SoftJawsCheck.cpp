@@ -353,6 +353,34 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
         settle();
         return button != nullptr;
     };
+    const auto stops = [&] {
+        return dialog->findChild<QPushButton*>(QStringLiteral("setupSoftJawStops"));
+    };
+    const auto pressPick = [&] {
+        if (stops()) {
+            stops()->click();
+        }
+        settle();
+        return stops() && stops()->isChecked();
+    };
+    // How many finished jaws the window's view draws, and whether all the rest of the vise is.
+    const auto drawn = [&] {
+        const doc::Document& edited = dialog->edited();
+        test::OcctViewProbe view(WorkholdingSetupDialogProbe(*dialog).preview());
+        int finished = 0;
+        bool rest = true;
+        const auto pose =
+            doc::shownWorkholdingPose(edited, *edited.project().findSetup(dialog->setupId()));
+        for (const doc::PosedPart& p : pose->parts) {
+            if (p.jawSide != 0) {
+                finished += view.drawsModel(p.id) ? 1 : 0;
+            } else if (p.shown) {
+                rest = rest && view.drawsModel(p.id);
+            }
+        }
+        return std::pair(finished, rest);
+    };
+    const std::pair whole(2, true);
     check(field("setupSoftJawGap") && field("setupSoftJawClearance") &&
               field("setupSoftJawRelief") && field("setupSoftJawClearance")->mm() == 0.0 &&
               field("setupSoftJawRelief")->mm() == 0.0,
@@ -364,7 +392,10 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
         field("setupSoftJawRelief")->setValue(6.0);
         settle();
     }
+    check(pressPick() && !drawn().second, "Pick: the jaws are out of the way of the part");
     check(press(), "Generate soft jaws is pressed");
+    check(stops() && !stops()->isChecked() && drawn() == whole,
+          "generated while picking: Pick is off and both jaws are shown");
     check(!dialog->findChild<QComboBox*>(QStringLiteral("setupJawPosition")),
           "no Jaw position with generated jaws");
     check(WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(), "nothing is said");
@@ -507,9 +538,6 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     // A stop picked in the window's view, and a flat moving jaw.
     dialog = main.setUpWorkholding(setupId);
     settle();
-    const auto stops = [&] {
-        return dialog->findChild<QPushButton*>(QStringLiteral("setupSoftJawStops"));
-    };
     auto* moving = dialog->findChild<QComboBox*>(QStringLiteral("setupSoftJawMoving"));
     check(stops() && !stops()->isChecked() && moving && moving->count() == 2 &&
               moving->currentIndex() == 0,
@@ -604,6 +632,60 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     });
     (void)::ocam::test::edit(*document).generateSoftJaws(setupId);
     settle();
+    // Picking lasts while faces are picked, and ends with any other change.
+    const doc::Project generated = document->project();
+    ::ocam::test::edit(*document).modify("Another vise", [&](doc::Project& p) {
+        doc::WorkholdingTemplate other =
+            *p.findWorkholding(p.findSetup(setupId)->workholding->templateId);
+        other.id = Uuid::generate();
+        other.name = "Other vise";
+        p.workholdings.push_back(other);
+    });
+    dialog = main.setUpWorkholding(setupId);
+    settle();
+    check(!stops()->isChecked() && drawn() == whole, "opened: the jaws are shown");
+    pressPick();
+    check(WorkholdingSetupDialogProbe(*dialog).chooseHolding(QStringLiteral("Other vise")),
+          "another vise is chosen");
+    settle();
+    check(stops() && !stops()->isChecked() && drawn().second, "with it the jaws are shown");
+    dialog->reject();
+    dialog = main.setUpWorkholding(setupId);
+    settle();
+    const auto clickFace = [&](int face) {
+        OcctView& view = WorkholdingSetupDialogProbe(*dialog).preview();
+        view.selectShapes({{part, T::Face, face}});
+        emit view.selectionChanged({});
+        settle();
+    };
+    pressPick();
+    clickFace(end);
+    clickFace(top);
+    check(stops()->isChecked() &&
+              stops()->text() == QStringLiteral("Face %1, Face %2").arg(end).arg(top) &&
+              drawn().first == 0,
+          "two faces are picked one after the other");
+    dialog->findChild<QToolButton*>(QStringLiteral("setupSoftJawStopsClear"))->click();
+    settle();
+    check(stops()->isChecked() && stops()->text() == QStringLiteral("Pick"),
+          "cleared: still picking");
+    for (const char* name :
+         {"setupSoftJawGap", "setupSoftJawClearance", "setupSoftJawRelief", "setupGripDepth"}) {
+        const bool on = stops()->isChecked() || pressPick();
+        field(name)->setValue(field(name)->value() + 0.5);
+        settle();
+        check(on && !stops()->isChecked() && drawn() == whole,
+              (std::string(name) + " changed: the jaws are shown").c_str());
+    }
+    pressPick();
+    dialog->findChild<QComboBox*>(QStringLiteral("setupSoftJawMoving"))->setCurrentIndex(1);
+    settle();
+    check(!stops()->isChecked() && drawn() == whole, "Moving jaw changed: the jaws are shown");
+    dialog->reject();
+    settle();
+    document->undo();
+    settle();
+    check(document->project() == generated, "Cancel keeps the project as it was");
     // A model's page: where the model is placed, as every model there.
     view::ProjectSceneOptions page;
     page.setup = setupId;
