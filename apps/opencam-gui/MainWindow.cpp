@@ -34,6 +34,7 @@
 #include "TurretWindow.hpp"
 #include "Units.hpp"
 #include "ViewColors.hpp"
+#include "WaitCursor.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
 
@@ -70,6 +71,7 @@
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFileOpenEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
@@ -2101,6 +2103,48 @@ void MainWindow::openFile(const QString& path) {
     }
 }
 
+void MainWindow::openNextFile() {
+    if (filesToOpen_.isEmpty()) {
+        return;
+    }
+    if (QWidget* dialog = QApplication::activeModalWidget()) {
+        // The start hub asks what to open: this is the answer. Any other dialog may be editing
+        // the project, so the file waits until it closes (eventFilter).
+        if (auto* hub = qobject_cast<StartHub*>(dialog)) {
+            hub->reject();
+        }
+        return;
+    }
+    if (placing_ || sketching_) {
+        return; // it is not in the project yet: endPlacement and endSketch go on from here
+    }
+    const QString path = filesToOpen_.takeFirst();
+    if (!filesToOpen_.isEmpty()) {
+        QTimer::singleShot(0, this, &MainWindow::openNextFile);
+    }
+    if (isMinimized()) {
+        showNormal();
+    }
+    raise();
+    activateWindow();
+    if (path.endsWith(QStringLiteral(".ocam"), Qt::CaseInsensitive)) {
+        std::error_code error;
+        if (doc_->path() && std::filesystem::equivalent(*doc_->path(), toPath(path), error)) {
+            // It is open here already, and stays: not replaced by one still loading.
+            if (loadCancel_ && loadingProject_) {
+                loadCancel_->requestCancel();
+                loadCancel_.reset();
+                statusBar()->clearMessage();
+            }
+            return;
+        }
+        if (!maybeSave()) {
+            return;
+        }
+    }
+    openFile(path);
+}
+
 void MainWindow::openToolLibraryFile(const QString& path) {
     const std::filesystem::path file(QFileInfo(path).absoluteFilePath().toStdU16String());
     try {
@@ -2171,8 +2215,9 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
     }
     auto cancel = std::make_shared<CancelToken>();
     loadCancel_ = cancel;
+    loadingProject_ = false;
     statusBar()->showMessage(tr("Importing %1...").arg(QFileInfo(path).fileName()));
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QApplication::setOverrideCursor(kWaitCursor);
 
     struct Result {
         std::optional<document::ImportedModel> model;
@@ -2242,8 +2287,9 @@ void MainWindow::openProject(const QString& path) {
     }
     auto cancel = std::make_shared<CancelToken>();
     loadCancel_ = cancel;
+    loadingProject_ = true;
     statusBar()->showMessage(tr("Opening %1...").arg(QFileInfo(path).fileName()));
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QApplication::setOverrideCursor(kWaitCursor);
 
     struct Result {
         std::unique_ptr<document::Document> doc;
@@ -2425,6 +2471,18 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     const QEvent::Type type = event->type();
+    if (type == QEvent::FileOpen) {
+        const QString file = static_cast<const QFileOpenEvent*>(event)->file();
+        if (!file.isEmpty()) {
+            askedToOpenFile_ = true;
+            filesToOpen_ << file;
+            openNextFile();
+        }
+        return true;
+    }
+    if (type == QEvent::WindowUnblocked && watched == this && !filesToOpen_.isEmpty()) {
+        QTimer::singleShot(0, this, &MainWindow::openNextFile); // once the dialog is done
+    }
     if ((type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick ||
          type == QEvent::MouseButtonRelease) &&
         watched->isWidgetType()) {
@@ -4122,6 +4180,7 @@ void MainWindow::endPlacement(bool apply) {
     for (QAction* a : editActions_) {
         a->setEnabled(!simulationMode_);
     }
+    QTimer::singleShot(0, this, &MainWindow::openNextFile); // a file that waited for this
     view_->setMachine(std::nullopt);
     // The placement's formulas (DL-0126, #345): the panel's in place of the setup's.
     const auto placementKey = [](const std::string& key) {
@@ -4279,6 +4338,7 @@ void MainWindow::endSketch(bool apply) {
     for (QAction* a : editActions_) {
         a->setEnabled(!simulationMode_);
     }
+    QTimer::singleShot(0, this, &MainWindow::openNextFile); // a file that waited for this
     const document::Sketch* stored = doc_ ? doc_->project().findSketch(sketchId_) : nullptr;
     if (apply && stored && !(editor->sketch() == *stored)) {
         Json fields = document::sketchToJson(editor->sketch());
@@ -4364,7 +4424,7 @@ void MainWindow::showWorkholdingLibrary() {
         dialog.setUseHandler(
             QString::fromStdString(setup->name),
             [this, id](const document::WorkholdingPackage& pkg) {
-                QApplication::setOverrideCursor(Qt::WaitCursor);
+                QApplication::setOverrideCursor(kWaitCursor);
                 try {
                     CancelToken cancel;
                     NullProgress progress;

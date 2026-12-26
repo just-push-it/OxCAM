@@ -1,8 +1,8 @@
-# DL-0131: The Windows installer, signing and updates from the app
+# DL-0131: The Windows installer, the macOS app, signing and updates from the app
 
 - **Status:** installer implemented (#384); updates from the app implemented and switched off until
-  the project has its signing accounts
-- **Module:** packaging/windows, .github/workflows/release.yml, apps/opencam-gui
+  the project has its signing accounts; macOS app and its signing implemented (#590)
+- **Module:** packaging/windows, packaging/macos, .github/workflows/release.yml, apps/opencam-gui
 - **Patent gate:** low; ordinary use of published tools and standard signatures
 - **Author(s):** OxCAM contributors
 
@@ -102,9 +102,30 @@ it.
 - The keys and the signing identity belong to a GitHub environment limited to `v*` tags. A manual
   run of the workflow can't sign.
 
-**macOS and Linux.** For now they get what they had: a `.tar.gz` for macOS, unsigned, and a
-`.tar.gz` and an AppImage for Linux. All of them are in `SHA256SUMS`. A `.dmg` waits for the Apple
-Developer ID, because an unsigned one opens with the same warning as the archive.
+**Linux** has a `.tar.gz` and an AppImage, and all downloads are in `SHA256SUMS`.
+
+**macOS** ([build-macos-dmg.sh](../../.github/scripts/build-macos-dmg.sh)) has `OxCAM.app` in a
+`.dmg`, and the `.tar.gz` for people who only want the command-line program or a folder.
+
+- *The bundle.* `Contents/MacOS` holds `oxcam-gui` and `oxcam-cli`, `Contents/Resources` the data
+  folder, where `dataDirectory()` finds it, with the licences and the icon. Qt, OpenCASCADE and the
+  rest are linked into the programs, so there are no frameworks to carry.
+  [Info.plist](../../packaging/macos/Info.plist.in) names `.ocam` and `.ocamtools`, as the Windows
+  installer does. The oldest macOS it accepts is read from the program itself.
+- *Opening a file.* The Finder sends a running program an event (`QFileOpenEvent`) and starts no second
+  one. `MainWindow` takes it: the start hub gives way to the file, any other dialog, a sketch or
+  a placement on the machine is left to finish first, and unsaved changes are asked about.
+- *Signing.* `oxcam-cli` first, then the bundle, with the hardened runtime, a secure timestamp and no
+  entitlements. Apple notarizes the app and the ticket is attached to it, then the same for the
+  `.dmg`, so the app still has its ticket once it is copied out. The archive's programs are signed and
+  notarized as well, but a bare program can't carry a ticket: macOS asks Apple for it.
+- *The secrets.* `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_NOTARY_KEY_P8`,
+  `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_ISSUER_ID`, repository secrets that only the signing step
+  sees, and only for a pushed `v*` tag. A run started by hand makes unsigned downloads and gets no
+  secrets, and the workflow never runs for pull requests or pushes to main. The certificate is in a keychain made for the
+  step and deleted after it, also when it fails. A release tag without
+  the secrets stops before the build and names the missing ones. The name on the certificate is
+  masked in the logs. Anyone can still read it in the signature of a download.
 
 **Updating from the app.** Help > Check for Updates downloads the installer after the user agrees,
 and runs it only when two independent checks pass. Someone who can replace a release's files on
@@ -169,8 +190,16 @@ Windows. `.github/scripts/test-windows-update.ps1`, in the `ci-msvc-gui` job, up
 an unsigned and an untrusted installer are refused. The test keys are made while the tests run or
 have only their public half in `tests/`; none is in a shipped program (ADR-0009).
 
+`.github/scripts/test-macos-dmg.sh`, on a clean runner, marks the `.dmg` as downloaded, checks the
+signatures, the tickets and what Gatekeeper says, copies OxCAM to Applications, starts it, opens a
+project by its file type with OxCAM running and closed, and posts a program with `oxcam-cli`.
+`gui.file_open` sends the window the Finder's event in each of its states.
+
 ## Known limitations
 
+- The macOS programs need the version of macOS they are built on, 15.
+- The question macOS asks at the first start of a downloaded app is answered for the test, because
+  nobody is there to click it.
 - Until signing is set up, SmartScreen warns about the installer and Windows shows an unknown
   publisher when it asks for permission.
 - No rollback when an upgrade fails halfway: run the installer again. It replaces every file and

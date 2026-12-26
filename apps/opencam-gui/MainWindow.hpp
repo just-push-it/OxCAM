@@ -18,6 +18,7 @@
 #include <QMainWindow>
 #include <QPointF>
 #include <QPointer>
+#include <QStringList>
 #include <array>
 #include <deque>
 #include <filesystem>
@@ -66,6 +67,10 @@ public:
     /// Opens a project (.ocam) or a tool library (.ocamtools), or imports a STEP model into the
     /// current project. Long work runs on a worker thread; loadFinished() reports the outcome.
     void openFile(const QString& path);
+    /// Whether the system has asked this window to open a file. macOS does that with an event
+    /// (QFileOpenEvent) for a double-click in the Finder, where other systems start the program
+    /// with the file as its argument.
+    bool askedToOpenFile() const noexcept { return askedToOpenFile_; }
 
     /// Posts the current setup and shows the program (Setup > Post Process).
     void postProcessSetup();
@@ -120,7 +125,8 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
-    /// Watches the application's mouse clicks for clickOutsideView.
+    /// Watches the application's mouse clicks for clickOutsideView, and for the files the system
+    /// asks to open.
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
@@ -142,6 +148,11 @@ private:
     /// parents from a new one.
     ClickSeen lastClick_;
     QPointer<QWidget> lastClickTarget_;
+    /// The files the system asked to open that wait for their turn: for a dialog to close, or for
+    /// the user to finish or cancel a sketch or a placement.
+    QStringList filesToOpen_;
+    bool askedToOpenFile_ = false;
+    void openNextFile();
     QString selectionText_; ///< The status bar's description of the view's selection.
     /// Starts placeOnMachine and returns its panel (nullptr when the setup cannot be placed).
     SetupPlacementPanel* startPlacement(std::optional<Uuid> setupId);
@@ -396,6 +407,7 @@ private:
     int listener_ = 0;
     bool refreshPending_ = false;
     std::shared_ptr<CancelToken> loadCancel_;
+    bool loadingProject_ = false; ///< What loadCancel_ stops is a project, not a STEP import.
     /// The threads runInBackground started that have not finished, each with what cancels it.
     std::vector<std::pair<QThread*, std::shared_ptr<CancelToken>>> background_;
 

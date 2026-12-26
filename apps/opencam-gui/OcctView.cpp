@@ -46,6 +46,11 @@
 #include <functional>
 #include <type_traits>
 
+#if defined(__APPLE__)
+#define GL_SILENCE_DEPRECATION
+#include <OpenGL/OpenGL.h>
+#endif
+
 namespace ocam::gui {
 namespace {
 
@@ -76,6 +81,23 @@ unsigned int toOcctModifiers(Qt::KeyboardModifiers modifiers) {
     }
     return result;
 }
+
+#if defined(__APPLE__)
+/// OpenCASCADE asks macOS for an accelerated OpenGL renderer and nothing else. A virtual Mac has
+/// only Apple's software renderer.
+bool hasAcceleratedOpenGl() {
+    const CGLPixelFormatAttribute wanted[] = {kCGLPFAAccelerated, kCGLPFADoubleBuffer,
+                                              static_cast<CGLPixelFormatAttribute>(0)};
+    CGLPixelFormatObj format = nullptr;
+    GLint screens = 0;
+    CGLChoosePixelFormat(wanted, &format, &screens);
+    if (!format) {
+        return false;
+    }
+    CGLDestroyPixelFormat(format);
+    return true;
+}
+#endif
 
 // Aspect_Drawable is a pointer (HWND, NSView*) on Windows and macOS but an integer (X11 Window)
 // on Linux; WId is always an integer.
@@ -215,6 +237,9 @@ void OcctView::ensureViewer() {
     }
     occ::handle<Aspect_DisplayConnection> display = new Aspect_DisplayConnection();
     occ::handle<OpenGl_GraphicDriver> driver = new OpenGl_GraphicDriver(display, false);
+#if defined(__APPLE__)
+    driver->ChangeOptions().contextNoAccel = !hasAcceleratedOpenGl();
+#endif
 
     viewer_ = view::makeViewer(driver);
     scene_ = std::make_unique<view::Scene>(viewer_);

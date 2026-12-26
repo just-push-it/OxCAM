@@ -148,6 +148,7 @@ add_library(oxcam_gui_lib STATIC
     UserFiles.hpp
     ViewColors.cpp
     ViewColors.hpp
+    WaitCursor.hpp
     WheelGuard.cpp
     WheelGuard.hpp
     WorkholdingLengths.cpp
