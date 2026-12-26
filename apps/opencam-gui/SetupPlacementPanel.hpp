@@ -65,6 +65,13 @@ public:
     const std::map<std::string, std::string>& formulas() const noexcept { return formulas_; }
     const FieldFormula::NewVariables& newVariables() const noexcept { return newVariables_; }
 
+    /// Whether the placement differs from the one the panel was opened with.
+    bool changed() const {
+        return placement_ != opened_.placement || formulas_ != opened_.formulas;
+    }
+    /// Takes what is typed in the focused field, as leaving it does.
+    void commitTyping();
+
     /// The panel's own undo history (until Done or Cancel): each change to the placement (a
     /// click, a field, a drag) is a step.
     bool canUndo() const noexcept { return !undo_.empty(); }
@@ -161,6 +168,7 @@ private:
     std::vector<Edited> undo_;
     std::vector<Edited> redo_;
     Edited shown_;
+    Edited opened_; ///< As first shown.
     bool restoring_ = false;
     /// The placement when the handle's drag started.
     std::optional<document::SetupPlacement> dragStart_;

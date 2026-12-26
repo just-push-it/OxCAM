@@ -18,6 +18,7 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/geom3d/Bvh.hpp>
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -367,9 +368,22 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
     connect(view_, &OcctView::machineHandleDragged, this, &SetupPlacementPanel::handleDragged);
     connect(showHandle_, &QCheckBox::toggled, this, &SetupPlacementPanel::updateScene);
     refresh();
+    opened_ = edited();
 }
 
 SetupPlacementPanel::~SetupPlacementPanel() = default;
+
+void SetupPlacementPanel::commitTyping() {
+    const QWidget* focus = QApplication::focusWidget();
+    for (std::size_t k = 0; k < 3; ++k) {
+        for (UnitSpinBox* box : {static_cast<UnitSpinBox*>(offset_[k]), rotation_[k]}) {
+            if (focus && (focus == box || box->isAncestorOf(focus))) {
+                box->commitTyped();
+                return;
+            }
+        }
+    }
+}
 
 document::SetupPlacement SetupPlacementPanel::current() const {
     return placement_ ? *placement_ : document::defaultPlacement(machine_);
