@@ -101,6 +101,9 @@ struct Move {
     /// program still has the arc, so compensation cannot start here. Also a lead-out line along
     /// which In control's compensation stays on, to go off with the retract (DL-0142).
     bool ofArc = false;
+    /// Linear, turning: the lead-out along which the nose's compensation goes off (G40), instead of
+    /// with the rapid after it. Its end is the tip's (DL-0051).
+    bool endsCompensation = false;
 
     bool isArc() const noexcept { return kind == MoveKind::ArcCW || kind == MoveKind::ArcCCW; }
     bool operator==(const Move&) const = default;

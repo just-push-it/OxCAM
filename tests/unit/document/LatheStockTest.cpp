@@ -587,12 +587,14 @@ struct PostedNose {
     Vec2 from = Vec2::Zero(); ///< Programmed, before compensation comes on.
     std::vector<Vec2> centre;
     std::vector<Vec2> blocks;
+    std::optional<Vec2> off; ///< The tip at the end of a lead-out along which it goes off.
 };
 PostedNose postedNose(const std::string& gcode, const std::string& name, double nose) {
     PostedNose out;
     std::istringstream lines(gcode.substr(gcode.find("(" + name + ")")));
     Vec2 at = Vec2::Zero();
     double side = 0.0; // of travel: 1 left, -1 right
+    bool goesOff = false;
     for (std::string line; std::getline(lines, line);) {
         if (line.find('(') != std::string::npos) {
             continue;
@@ -605,6 +607,7 @@ PostedNose postedNose(const std::string& gcode, const std::string& name, double 
                 out.from = at;
             } else if (w == "G40" && side != 0.0) {
                 side = 0.0;
+                goesOff = line.find("G0 ") == std::string::npos;
                 lines.setstate(std::ios::eofbit);
             } else if (w.front() == 'X') {
                 to.y() = std::stod(w.substr(1)) / 2.0;
@@ -618,7 +621,10 @@ PostedNose postedNose(const std::string& gcode, const std::string& name, double 
         }
         at = to;
     }
-    REQUIRE(out.blocks.size() >= 3);
+    if (goesOff) {
+        out.off = at;
+    }
+    REQUIRE(out.blocks.size() >= (out.off ? 2 : 3));
     side = out.centre.front().x();
     out.centre.clear();
     const auto off = [&](std::size_t i) { // square to block i, on the tool's side
@@ -626,7 +632,7 @@ PostedNose postedNose(const std::string& gcode, const std::string& name, double 
         return Vec2(side * nose * Vec2(-d.y(), d.x()));
     };
     const std::size_t n = out.blocks.size();
-    if (n > 3 && (out.blocks[n - 2] - out.blocks[n - 3]).norm() < nose - 1e-3) {
+    if (!out.off && n > 3 && (out.blocks[n - 2] - out.blocks[n - 3]).norm() < nose - 1e-3) {
         // On along the block before it, up to the lead-out.
         const Vec2 p = out.blocks[n - 3];
         const Vec2 d = (p - out.blocks[n - 4]).normalized();
@@ -672,6 +678,12 @@ PostedNose checkSimulatedAsPosted(const Document& doc, const std::string& posted
     INFO((out.errors.empty() ? std::string() : out.errors.front()));
     REQUIRE(out.ok());
     INFO(out.gcode);
+    const std::string on = out.gcode.substr(out.gcode.find("nose radius") == std::string::npos
+                                                ? out.gcode.find("NOSE RADIUS")
+                                                : out.gcode.find("nose radius"));
+    const std::size_t offAt = on.find("G40");
+    REQUIRE(offAt != std::string::npos);
+    CHECK(on.find("G40", offAt + 1) == std::string::npos); // once, for each pass
     const PostedNose nose = postedNose(out.gcode, posted, radius);
     if (startsAt) {
         CHECK(nose.centre.front().x() == Approx(*startsAt).margin(1e-3));
@@ -710,6 +722,9 @@ PostedNose checkSimulatedAsPosted(const Document& doc, const std::string& posted
     }
     for (const Vec2& c : nose.centre) {
         go(c - tip, toolpath::MoveKind::Linear);
+    }
+    if (nose.off) {
+        go(*nose.off, toolpath::MoveKind::Linear);
     }
     const auto cut = std::ranges::find_if(op.toolpath.moves, [](const toolpath::Move& m) {
         return m.feedClass == toolpath::FeedClass::Cut;
@@ -1289,6 +1304,167 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
         CHECK((inside ? open - path.blocks[i].y() : path.blocks[i].y() - open) > -6e-3);
         from = path.blocks[i];
     }
+}
+
+TEST_CASE("compensation goes off along a lead-out the nose does not fit in front of (#586)",
+          "[document][lathe][noseComp]") {
+    using Points = std::vector<Vec2>; // (along the pass, height over the start's)
+    constexpr double kUnder = 0.02;   // the stock, a hair under size: nothing is in the way
+    struct Case {
+        const char* what;
+        Points surface;
+        double nose;
+        double lead;
+        bool goesOff = true;
+        std::optional<double> stop = std::nullopt;  ///< The pass stops there along it.
+        std::optional<double> limit = std::nullopt; ///< On the height.
+        double past = 0.0;                          ///< The Past back end.
+        double tipEnd = 30.0;                       ///< The tip's place along it at the end.
+    };
+    const Points plain{{0, 0}, {30, 0}};
+    const Points drop{{0, 0}, {20, 0}, {20, -5}, {30, -5}};
+    const auto [what, shape, nose, lead, goesOff, stop, limit, past,
+                tipEnd] = GENERATE_REF(values<Case>({
+        {"a 1 mm lead-out, 1.6 mm nose", plain, 1.6, 1.0},
+        {"a 0.5 mm lead-out, 0.8 mm nose", plain, 0.8, 0.5},
+        {"a lead-out as long as the nose radius", plain, 0.8, 0.8, false},
+        {"a 1 mm lead-out, 0.8 mm nose", plain, 0.8, 1.0, false},
+        {"up to a Z before the end", plain, 1.6, 1.0, true, 20.0},
+        {"up to a Z just past a shoulder",
+         {{0, 0}, {19.5, 0}, {19.5, 3}, {30, 3}},
+         0.8,
+         0.5,
+         true,
+         20.0},
+        {"up to a Z part of the way up a rise", {{0, 0}, {15, 0}, {30, 5}}, 1.6, 1.0, true, 20.0},
+        {"a limit below a step", drop, 0.8, 1.0, true, std::nullopt, -0.5},
+        {"a limit further below a step", drop, 1.6, 2.0, true, std::nullopt, -2.0},
+        {"a limit at a step's own height", drop, 1.6, 1.0, true, std::nullopt, 0.0},
+        {"a limit on the way up a wall",
+         {{0, 0}, {20, 0}, {20, 5}, {30, 5}},
+         0.8,
+         1.0,
+         true,
+         std::nullopt,
+         0.3},
+        // The stock ends with the part: the pass goes on until the nose has finished its end.
+        {"past the back end, with room for the nose", plain, 1.6, 1.0, true, std::nullopt,
+         std::nullopt, 2.5, 31.6},
+        {"past the back end, with less room than the nose needs", plain, 1.6, 1.0, true,
+         std::nullopt, std::nullopt, 1.0, 31.0},
+        {"past a chamfer at the back end",
+         {{0, 0}, {29, 0}, {30, -1}},
+         0.8,
+         0.5,
+         true,
+         std::nullopt,
+         std::nullopt,
+         2.5,
+         30.8 + 0.8 * std::sqrt(0.5)},
+    }));
+    const bool inside = GENERATE(false, true);
+    const bool away = GENERATE(false, true);
+    INFO(what << (inside ? ", in a bore" : "") << (away ? ", away" : ""));
+    Points surface; // (Z, radius), from the front back
+    for (const Vec2& q : shape) {
+        surface.emplace_back(away ? q.x() - 30.0 : -q.x(), 15.0 + (inside ? -q.y() : q.y()));
+    }
+    if (away) {
+        std::reverse(surface.begin(), surface.end());
+    }
+    const auto solid = [&](double under) {
+        Points outline = surface;
+        const double other = inside ? 25.0 : 0.0;
+        for (Vec2& q : outline) {
+            q.y() += inside ? under : -under;
+        }
+        outline.insert(outline.begin(), Vec2(surface.front().x(), other));
+        outline.emplace_back(surface.back().x(), other);
+        return cad::revolvedAboutZ(outline);
+    };
+    Document doc;
+    const Uuid part = ::ocam::test::edit(doc).addImportedModel(test::imported("part", solid(0.0)));
+    const Uuid stock =
+        // Past the back end there is some to cut, up to the part's end: the pass stops with it.
+        ::ocam::test::edit(doc).addImportedModel(
+            test::imported("stock", solid(past > 0.0 ? -0.1 : kUnder)));
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(part);
+    ::ocam::test::edit(doc).modify("finish", [&](Project& p) {
+        Setup& s = *p.findSetup(setupId);
+        s.machine = "generic-2axis-lathe";
+        s.originFrom.reset();
+        s.wcs = Frame{};
+        s.stock = Stock{};
+        s.stock.kind = StockKind::Model;
+        s.stock.model = stock;
+        tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
+        turn.insert.noseRadius = nose;
+        turn.insert.shape = "V";
+        turn.insert.hand = away ? "L" : "R";
+        turn.insert.orientation = away ? (inside ? 1 : 4) : (inside ? 2 : 3);
+        Operation o;
+        o.name = "Finish";
+        o.type = "turn_finish";
+        o.toolId = turn.id;
+        o.presetId = turn.presets.front().id;
+        o.parameters = Json{{"compensation", "control"},
+                            {"side", inside ? "inside" : "outside"},
+                            {"feed_offset", 2.0 * lead},
+                            {"back_limit", past}};
+        if (away) {
+            o.parameters["direction"] = "away_from_chuck";
+        }
+        if (stop) {
+            const std::string end = away ? "z_front" : "z_back";
+            o.parameters[end + "_from"] = "value";
+            o.parameters[end + "_offset"] = away ? *stop - 30.0 : -*stop;
+        }
+        if (limit) {
+            // The far one of the pass: below it outside, or above it up a wall.
+            const std::string end = (*limit > 0.0) != inside ? "outer" : "inner";
+            o.parameters[end + "_from"] = "value";
+            o.parameters[end + "_offset"] = 2.0 * (15.0 + (inside ? -*limit : *limit));
+        }
+        o.heights = defaultHeights(o);
+        s.operations = {o};
+        p.tools.tools = {turn};
+    });
+    const PostedNose path = checkSimulatedAsPosted(doc, "FINISH", nose, std::nullopt);
+    REQUIRE(path.off.has_value() == goesOff);
+    if (!goesOff) {
+        return;
+    }
+    // From the last compensated block the nose goes straight out, by the length set.
+    const Vec2 tip(away ? -nose : nose, inside ? -nose : nose);
+    const Vec2 last = path.centre.back();
+    const Vec2 out = *path.off + tip;
+    CHECK(out.x() == Approx(last.x()).margin(6e-3));
+    CHECK((inside ? last.y() - out.y() : out.y() - last.y()) > lead - 6e-3);
+    if (shape.size() == 2) {
+        CHECK((inside ? last.y() - out.y() : out.y() - last.y()) == Approx(lead).margin(6e-3));
+    }
+    if (limit && *limit < 0.0) {
+        CHECK((last - tip).y() == Approx(15.0 + (inside ? -*limit : *limit)).margin(6e-3));
+    } else if (!limit) {
+        const double z = stop.value_or(tipEnd);
+        CHECK((last - tip).x() == Approx(away ? z - 30.0 : -z).margin(6e-3));
+    }
+    const auto distance = [](const Vec2& q, const Vec2& a, const Vec2& b) {
+        const double t = std::clamp((q - a).dot(b - a) / (b - a).squaredNorm(), 0.0, 1.0);
+        return (q - a - t * (b - a)).norm();
+    };
+    Points centre = path.centre;
+    centre.push_back(out);
+    double nearest = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i + 1 < centre.size(); ++i) {
+        for (int k = 0; k <= 200; ++k) {
+            const Vec2 c = centre[i] + k / 200.0 * (centre[i + 1] - centre[i]);
+            for (std::size_t n = 0; n + 1 < surface.size(); ++n) {
+                nearest = std::min(nearest, distance(c, surface[n], surface[n + 1]));
+            }
+        }
+    }
+    CHECK(nearest > nose - 6e-3);
 }
 
 TEST_CASE("a tailstock and a steady rest are kept clear of", "[document][lathe][supports]") {

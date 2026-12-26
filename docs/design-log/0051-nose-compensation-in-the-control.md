@@ -93,6 +93,28 @@ else the program is point for point the profile, sharp inside corners included.
   Fanuc 0i-TC alarm list has 041 for overcutting, without saying which shapes give it. The program does
   not depend on it.
 
+**A lead-out the nose does not fit in front of (#586).** With the compensation on along it, a lead-out
+shorter than the nose radius (a 1 mm one with a 1.6 mm nose) ends with the nose 0.6 mm in the part, and a
+last move shorter than the nose (a limit just below a step) runs it into the step. The length is the
+user's, so `shortEnd` keeps it and takes the compensation off along the lead-out: `G40` on that move
+(`Move::endsCompensation`), not on the rapid after it.
+
+- *Where the pass ends:* where the nose's centre stops with a longer lead-out, one radius short of the
+  end's Z, or on the way down to a limit where the tip is on the limit, as in the computer. On the end of
+  the programmed profile that is square to the nose. Where that is an edge the nose is rolling round, a
+  move of a tenth of the radius sets its direction. A pass that goes past the part's back end but stops
+  there with the stock runs on until the nose has finished the end, never past the *Past back end* set.
+- *The lead-out* then runs from that tip straight out to where it ended before, so the program's Z moves
+  by a nose radius on the `G40` move while the nose's does not.
+- *A wall too low for the nose* at a limit: the pass ends at its foot and the lead-out goes up it.
+- *Sources:* the Haas ST/TL lathe programming workbook has the nose compensated at the start of the `G40`
+  move and uncompensated at its end (p. 62), and a last compensated X move of less than twice the nose
+  radius on the diameter overcutting (p. 68 and 72). We could not read Fanuc's chapter on it.
+- *Not covered:* a pass shorter than the nose itself keeps its program.
+
+Every other finish keeps `G40` on the rapid. The generic Fanuc, Haas and Centroid lathe posts write it on
+whichever move it comes with; the MASSO lathe post refuses compensation in the control.
+
 Rough and profile passes stay in the computer: nothing is gained from wear offsets on them.
 
 ## Correctness and tests
@@ -105,6 +127,9 @@ Rough and profile passes stay in the computer: nothing is gained from wear offse
 - **`LatheStockTest` "follows only what the nose reaches":** fillets, grooves, a small step and a
   2 um jog, outside and in a bore, both ways: the nose stays off the part, the program never enters it,
   and the simulation cuts as posted. Shoulders the nose fits are programmed as they are.
+- **`LatheStockTest` "goes off along a lead-out":** lead-outs under and over the nose radius, a Z before
+  the end, on a rise and past a shoulder, limits below, at and above a step, outside and in a bore, both
+  ways: one `G40`, the nose straight out by the length set and off the part, simulated as posted.
 - **`LatheStockTest` "leaves a ramp at the back end":** outside and in a bore, both ways, with Past back
   end at 0, half a nose radius, one and more: the simulation cuts as posted, and the part's end is
   finished only from one nose radius on.

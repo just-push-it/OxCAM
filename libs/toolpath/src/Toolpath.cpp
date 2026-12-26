@@ -790,6 +790,9 @@ Json toJson(const Toolpath& path, double resolution) {
             if (m.ofArc) {
                 j["of_arc"] = true;
             }
+            if (m.endsCompensation) {
+                j["ends_compensation"] = true;
+            }
             break;
         case MoveKind::ArcCW:
         case MoveKind::ArcCCW:
@@ -1001,6 +1004,7 @@ Toolpath toolpathFromJson(const Json& doc) {
             } else if (k == "L") {
                 m.kind = MoveKind::Linear;
                 m.ofArc = j.value("of_arc", false);
+                m.endsCompensation = j.value("ends_compensation", false);
             } else if (k == "CW" || k == "CCW") {
                 m.kind = k == "CW" ? MoveKind::ArcCW : MoveKind::ArcCCW;
                 m.center = vec3From(j.at("c"));

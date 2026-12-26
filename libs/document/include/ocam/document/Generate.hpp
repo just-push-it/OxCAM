@@ -342,7 +342,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // the part's back end, where the control holds it off the lead-out (#576, DL-0051)
 // 88: a turning finish compensated in the control leaves out the corners and grooves its nose does
 // not fit, and cuts under the profile with a negative Stock to leave (#585, DL-0051)
-inline constexpr int kToolpathRevision = 88;
+// 89: a turning finish compensated in the control whose last move or lead-out is too short for the
+// nose takes the compensation off along the lead-out (#586, DL-0051)
+inline constexpr int kToolpathRevision = 89;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
