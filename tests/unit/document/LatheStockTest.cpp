@@ -1121,8 +1121,9 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
         const char* what;
         Points surface;
         const char* insert = "C";
-        bool fits = false;      ///< The program is the surface, point for point.
-        std::size_t blocks = 0; ///< Or has so many blocks, the lead-out included.
+        bool fits = false;       ///< The program is the surface, point for point.
+        std::size_t blocks = 0;  ///< Or has so many blocks, the lead-out included.
+        bool inComputer = false; ///< Only that.
     };
     const auto fillet = [](double radius) {
         Points out{{0, 0}};
@@ -1139,9 +1140,9 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
     };
     const bool inside = GENERATE(false, true);
     const bool away = GENERATE(false, true);
-    const double leave = GENERATE(0.0, -0.3);
-    const double next = 13.4 - 2.0 * leave; // the ridge to the second groove, there still
-    const auto [what, shape, insert, fits, blocks] = GENERATE_REF(values<Case>({
+    const double leave = GENERATE(0.0, -0.3, -0.95); // the last by more than the nose radius
+    const double next = 13.4 - 2.0 * leave;          // the ridge to the second groove, there still
+    const auto [what, shape, insert, fits, blocks, inComputer] = GENERATE_REF(values<Case>({
         {"a square shoulder", {{0, 0}, {15, 0}, {15, 3}, {30, 3}}, "C", true},
         {"a shoulder just over the nose", {{0, 0}, {15, 0}, {15, 0.82}, {30, 0.82}}, "C", true},
         {"a taper into a shoulder", {{0, 0}, {5, 0}, {15, 2}, {15, 5}, {30, 5}}, "C", true},
@@ -1168,6 +1169,21 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
          "V"},
         {"a jog of 2 um in a wall", {{0, 0}, {15, 0}, {15, 2}, {15.002, 2}, {15.002, 4}, {30, 4}}},
         {"a small step up", {{0, 0}, {15, 0}, {15, 0.2}, {30, 0.2}}},
+        // As a section through a modelled bore has them, next to short slanted facets.
+        {"steps of 2 um along a wall",
+         {{0, 0},
+          {14, 0},
+          {14, 0.002},
+          {14.03, 0},
+          {14.03, 0.002},
+          {14.06, 0},
+          {14.06, 0.002},
+          {14.09, 0},
+          {30, 0}},
+         "C",
+         false,
+         0,
+         true},
     }));
     INFO(what << (inside ? ", in a bore" : "") << (away ? ", away" : "") << ", leave " << leave);
     const auto placed = [&](const Points& points) { // (Z, radius), from the front back
@@ -1182,11 +1198,12 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
     };
     const Points partSurface = placed(shape);
     // What the pass is to cut: that surface, or so much under it from its own front face on.
-    Points asked = shape;
-    for (std::size_t n = 0; n < shape.size(); ++n) {
-        const Vec2 in = n > 0 ? Vec2((shape[n] - shape[n - 1]).normalized()) : Vec2(1.0, 0.0);
+    const Points even = inComputer ? Points{shape.front(), shape.back()} : shape;
+    Points asked = even;
+    for (std::size_t n = 0; n < even.size(); ++n) {
+        const Vec2 in = n > 0 ? Vec2((even[n] - even[n - 1]).normalized()) : Vec2(1.0, 0.0);
         const Vec2 on =
-            n + 1 < shape.size() ? Vec2((shape[n + 1] - shape[n]).normalized()) : Vec2(1.0, 0.0);
+            n + 1 < even.size() ? Vec2((even[n + 1] - even[n]).normalized()) : Vec2(1.0, 0.0);
         const Vec2 square = Vec2(in.y() + on.y(), -in.x() - on.x()).normalized();
         asked[n] -= leave / square.dot(Vec2(in.y(), -in.x())) * square;
     }
@@ -1238,11 +1255,12 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
         s.operations = {o};
         p.tools.tools = {turn};
     });
-    const PostedNose path = checkSimulatedAsPosted(doc, "FINISH", kNose, std::nullopt);
     const auto distance = [](const Vec2& q, const Vec2& a, const Vec2& b) {
         const double t = std::clamp((q - a).dot(b - a) / (b - a).squaredNorm(), 0.0, 1.0);
         return (q - a - t * (b - a)).norm();
     };
+    const PostedNose path =
+        inComputer ? PostedNose{} : checkSimulatedAsPosted(doc, "FINISH", kNose, std::nullopt);
     double nearest = std::numeric_limits<double>::infinity();
     for (std::size_t i = 0; i + 1 < path.centre.size(); ++i) {
         for (int k = 0; k <= 200; ++k) {
@@ -1286,8 +1304,110 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
                        ? low
                        : (inside ? std::max(open, low) : std::min(open, low));
         }
-        CHECK((inside ? open - path.blocks[i].y() : path.blocks[i].y() - open) > -6e-3);
+        // Known: further under than the nose radius, the program's corner where a 35 degree
+        // insert's way down meets a narrow groove's wall lies below the floor. The nose stays off
+        // it.
+        if (-leave < kNose) {
+            CHECK((inside ? open - path.blocks[i].y() : path.blocks[i].y() - open) > -6e-3);
+        }
         from = path.blocks[i];
+    }
+    // In the computer the nose runs along the same surface, on every straight stretch it reaches.
+    ::ocam::test::edit(doc).modify("computer", [&](Project& p) {
+        p.setups.back().operations[0].parameters["compensation"] = "computer";
+    });
+    CancelToken cancel;
+    NullProgress progress;
+    const Setup& s = doc.project().setups.back();
+    const toolpath::Toolpath tp = generateToolpath(doc, s, s.operations[0], cancel, progress);
+    double closest = std::numeric_limits<double>::infinity();
+    std::vector<std::pair<Vec2, Vec2>> runs; // of the nose's centre, as `asked`
+    const auto centreAt = [&](const Vec3& tip) {
+        const Vec2 c(tip.z() + (away ? -kNose : kNose), tip.x() + (inside ? -kNose : kNose));
+        return Vec2(away ? c.x() + 30.0 : -c.x(), inside ? 15.0 - c.y() : c.y() - 15.0);
+    };
+    Vec3 at = tp.start;
+    for (const toolpath::Move& m : tp.moves) {
+        if (m.feedClass == toolpath::FeedClass::Cut) {
+            runs.emplace_back(centreAt(at), centreAt(m.end));
+            for (int k = 0; k <= 200; ++k) {
+                const Vec2 c =
+                    runs.back().first + k / 200.0 * (runs.back().second - runs.back().first);
+                for (std::size_t n = 0; n + 1 < asked.size(); ++n) {
+                    closest = std::min(closest, distance(c, asked[n], asked[n + 1]));
+                }
+            }
+        }
+        at = m.end;
+    }
+    CHECK(closest > kNose - 6e-3);
+    // How steeply the insert's end edge lets it down behind a corner. Under size, that slope moves
+    // in square to itself by the value set, the corner by more: the slope stays so far off the
+    // corner.
+    const double edge = tooling::turningShape(doc.project().tools.tools.front()).trailingAngle;
+    const double slope = -leave * (std::sin(edge) + std::cos(edge) - 1.0);
+    const auto offPath = [&](const Vec2& centre) {
+        double off = std::numeric_limits<double>::infinity();
+        for (const auto& [a, b] : runs) {
+            off =
+                std::min(off, (b - a).norm() > 1e-9 ? distance(centre, a, b) : (centre - a).norm());
+        }
+        return off;
+    };
+    std::size_t stretches = 0;
+    for (std::size_t n = 0; n + 1 < asked.size(); ++n) {
+        const Vec2 along = (asked[n + 1] - asked[n]).normalized();
+        const auto rises = [&](std::size_t k) { // an inside corner there
+            const Vec2 a = asked[k] - asked[k - 1];
+            const Vec2 b = asked[k + 1] - asked[k];
+            return a.x() * b.y() - a.y() * b.x() > 0.0;
+        };
+        if (along.y() < 0.0) {
+            continue; // down a groove's front wall
+        }
+        double begin = n > 0 && rises(n) ? kNose : 0.0;
+        // In a groove, from where the edge is clear of its front corner.
+        if (n > 0 && asked[n - 1].y() > asked[n].y() + 0.1) { // along its floor
+            const double down = asked[n - 1].y() - asked[n].y() - kNose;
+            begin = std::max(begin, (down * std::cos(edge) + kNose + slope) / std::sin(edge));
+        } else if (n > 1 && asked[n - 2].y() > asked[n].y() + 0.1) { // up its back wall
+            const Vec2 corner = asked[n - 2];
+            const double over = asked[n].x() - corner.x() - kNose;
+            const double down = (over * std::sin(edge) - kNose - slope) / std::cos(edge);
+            begin = std::max(begin, corner.y() - down - asked[n].y());
+        }
+        const double finish = (asked[n + 1] - asked[n]).norm() -
+                              (n + 2 == asked.size() || rises(n + 1) ? kNose : 0.0);
+        if (finish - begin < 1e-3) {
+            continue;
+        }
+        ++stretches;
+        for (int k = 0; k <= 20; ++k) {
+            const Vec2 on = asked[n] + (begin + k / 20.0 * (finish - begin)) * along;
+            const Vec2 centre = on + kNose * Vec2(-along.y(), along.x());
+            INFO("at " << on.x() << " along the pass, height " << on.y());
+            CHECK(offPath(centre) < 6e-3);
+        }
+    }
+    CHECK(stretches >= (inComputer ? 1 : 2));
+    // And down that slope, from the corner to the floor or the back wall.
+    for (std::size_t n = 1; n + 1 < asked.size(); ++n) {
+        const double drop = asked[n - 1].y() - asked[n].y();
+        if (drop < 0.1) {
+            continue;
+        }
+        const double width = asked[n + 1].x() - asked[n].x();
+        const Vec2 off = (kNose + slope) * Vec2(std::sin(edge), std::cos(edge));
+        const Vec2 down(std::cos(edge), -std::sin(edge));
+        const double begin = slope / std::tan(edge);
+        const double finish =
+            std::min((drop - kNose + off.y()) / -down.y(), (width - kNose - off.x()) / down.x());
+        for (int k = 0; k <= 20 && finish > begin; ++k) {
+            const Vec2 centre = asked[n - 1] + off + (begin + k / 20.0 * (finish - begin)) * down;
+            INFO("down behind the corner at " << asked[n - 1].x() << ", nose at " << centre.x()
+                                              << ", height " << centre.y());
+            CHECK(offPath(centre) < 6e-3);
+        }
     }
 }
 
