@@ -14,6 +14,7 @@
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Document.hpp>
 #include <ocam/document/Sketch.hpp>
+#include <ocam/document/SoftJaws.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Math.hpp>
@@ -587,6 +588,10 @@ public:
     OcctView& preview();
     /// The face shown as the soft jaw stop that was refused.
     std::optional<int> refusedStop() const;
+    /// The soft jaws' reliefs, once they are found.
+    const std::vector<document::SoftJawReliefRow>& reliefs() const;
+    /// Presses a row's x; false when it has none.
+    bool removeRelief(int row);
 
 private:
     WorkholdingSetupDialog& d_;

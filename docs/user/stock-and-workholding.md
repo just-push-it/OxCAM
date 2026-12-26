@@ -332,6 +332,7 @@ Use the vise in the setup that holds the finished side of the part. Its workhold
 | **Corner relief** | The diameter of the cutter whose radius the pocket's inside corners must make room for. A groove in the pocket narrower than the cutter is widened to it. 0: the corners are sharp, as on the part. |
 | **Stops** | Faces of the part that set it along the jaws, normally one end. Press **Pick** and click upright faces of the part in the view; click one again to take it out. The jaws are hidden until you press **Pick** again, change another field or generate them. **✕** removes the stops. Empty: the part can move along the jaws by the clearance. |
 | **Moving jaw** | **Part shape** cuts it to the part, as the fixed jaw. **Flat** gives it one straight wall across. A self-centring vise doesn't have this choice. |
+| **Reliefs** | Every place where the jaws are cut further than the part's outline: see [Reliefs](#reliefs). |
 | **Generate soft jaws** | Cuts the jaws. |
 
 New jaws start with the vise's own **Gap**, **Clearance** and **Corner relief** when it has them in the
@@ -378,11 +379,28 @@ because the part needs the room to move in. In a self-centring vise both jaws mo
 For a second side, pick an end that the first side finished, ideally the one the drawing measures from.
 Then pick the WCS origin on the stop's wall and on the fixed jaw's.
 
+<a id="reliefs"></a>
+**Reliefs.** Each row is one spot in the jaws. Click a row to light the spot up on the part, or click the
+spot to select its row.
+
+- **Corner:** a corner relieved for a cutter. It follows **Corner relief** until you give it a **Size** of its
+  own. **Into** cuts it into one wall only, and the other wall stays whole up to the corner: use it when the
+  relief would take the wall of a stop. **✕** makes the corner sharp. It stays in the list at 0, so you can type
+  a size again.
+- **Overhang:** a spot cleared so that the jaw pulls straight back. On the fixed jaw it has **Keep solid**, the
+  same setting OxCAM asks about at a stop. The face doesn't have to be a stop.
+
+A corner where two floors of the pocket cross has no edge on the part. It is listed, but you can't change it.
+
+If you replace the part's model, a changed corner follows its edge. One that is no longer on the part stays
+in the list, and the jaws are not generated until you remove it. If the reliefs you changed leave a jaw no
+upright side to hold the part by, the jaws are cut and OxCAM warns you.
+
 **Flat moving jaw.** At each floor the wall goes straight across where the part is widest, and out both ends
 of the jaw. A round part touches it along one line only, so it is held less firmly.
 
-When you change the part, the grip depth, the gap, the clearance, the corner relief, the stops or the
-moving jaw, the jaws and the vise stay as they were cut. The setup and its operations warn that the soft jaws are out of date
+When you change the part, the grip depth, the gap, the clearance, the corner relief, the stops, a
+relief or the moving jaw, the jaws and the vise stay as they were cut. The setup and its operations warn that the soft jaws are out of date
 until you press **Generate soft jaws** again. That replaces both models, and operations keep the
 faces and edges picked on them where they are still there; OxCAM says how many were not found.
 

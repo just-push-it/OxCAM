@@ -192,7 +192,7 @@
           "additionalProperties": { "type": "string", "minLength": 1 }
         },
         "soft_jaws": {
-          "description": "The model is generated, not imported (DL-0145): a vise's two soft jaws cut to a part, in the jaws' frame (X the way the vise closes, the first jaw at -X; Y along the jaws; Z up; the origin level with the jaw tops, in the middle of the gap). What they were made from: 'part', the part's file, with its coordinates at 'part_at' in the jaws' frame; the two 'blanks', files of the vise, each with its coordinates 'at' there and, when the file has other solids as well, the jaw's 'solid' in it (from 1); 'gap', 'clearance' and 'corner_relief' (mm) as the setup had them. 'stops': the faces of the part (from 1) its fixed jaw sets it by; 'moving_jaw' as the setup had it (absent: 'part_shape'); 'fixed_jaw': which of the two blanks is the fixed jaw's (absent: 0). 'blanks_model': the model of the two blanks, the stock they are cut from. 'setup_wcs': the WCS the setup that cuts them was given (project frame). The embedded file is what these values give.",
+          "description": "The model is generated, not imported (DL-0145): a vise's two soft jaws cut to a part, in the jaws' frame (X the way the vise closes, the first jaw at -X; Y along the jaws; Z up; the origin level with the jaw tops, in the middle of the gap). What they were made from: 'part', the part's file, with its coordinates at 'part_at' in the jaws' frame; the two 'blanks', files of the vise, each with its coordinates 'at' there and, when the file has other solids as well, the jaw's 'solid' in it (from 1); 'gap', 'clearance' and 'corner_relief' (mm) as the setup had them. 'stops': the faces of the part (from 1) its fixed jaw sets it by; 'solid_stops': the faces, these or others, where it stays solid behind an overhang; 'reliefs': the corners relieved otherwise, by the part's edge or face there, with the cutter's diameter 'size' (mm) and the face whose wall alone is cut 'into' (absent: both); 'moving_jaw' as the setup had it (absent: 'part_shape'); 'fixed_jaw': which of the two blanks is the fixed jaw's (absent: 0). 'blanks_model': the model of the two blanks, the stock they are cut from. 'setup_wcs': the WCS the setup that cuts them was given (project frame). The embedded file is what these values give.",
           "type": "object",
           "required": ["part", "part_at", "blanks", "gap"],
           "properties": {
@@ -218,6 +218,20 @@
             "corner_relief": { "type": "number", "minimum": 0 },
             "stops": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
             "solid_stops": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+            "reliefs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["type", "index", "size"],
+                "properties": {
+                  "type": { "enum": ["face", "edge"] },
+                  "index": { "type": "integer", "minimum": 1 },
+                  "size": { "type": "number", "minimum": 0 },
+                  "into": { "type": "integer", "minimum": 1 }
+                },
+                "additionalProperties": false
+              }
+            },
             "moving_jaw": { "enum": ["part_shape", "flat"] },
             "fixed_jaw": { "enum": [0, 1] },
             "blanks_model": { "$ref": "#/definitions/uuid" },
@@ -461,6 +475,15 @@
           "description": "A soft jaw stop: the fixed jaw stays solid behind the part's overhang at this face, and the part goes in and out from above. Absent = false: the jaw is cleared there to pull straight back.",
           "type": "boolean"
         },
+        "size": {
+          "description": "A soft jaw relief, which always has it: the diameter (mm) of the cutter this corner is relieved for (0: sharp).",
+          "type": "number",
+          "minimum": 0
+        },
+        "into": {
+          "description": "A soft jaw relief: the face beside the corner whose wall alone is cut into. Absent = both walls.",
+          "$ref": "#/definitions/shapeRef"
+        },
         "extend_start": {
           "description": "An open contour: how far the cut runs on past the end it starts from, along its tangent there [mm]. Absent = 0.",
           "type": "number",
@@ -620,7 +643,7 @@
         "holding": { "type": "string" },
         "travel": { "type": "object", "additionalProperties": { "type": "number" } },
         "soft_jaws": {
-          "description": "A vise with soft jaws (DL-0145): how its blanks are cut to the part. 'gap' mm between the jaws while they are cut; 'clearance' mm all round the part; 'corner_relief': the diameter (mm) of the cutter the pocket's inside corners are relieved for (0: sharp). 'stops': upright faces of the part where the fixed jaw's wall has the part's own size, which sets it along the jaws. 'moving_jaw': 'part_shape' (absent: this) or 'flat', one straight wall across. 'model': the finished jaws, a model of 'models' that has 'soft_jaws'; the setup's part then sits in them as they were cut for it. Absent: not generated yet, or deleted. 'blanks' and 'cut_in': their blanks' model and the setup that cuts them, used again when they are generated again.",
+          "description": "A vise with soft jaws (DL-0145): how its blanks are cut to the part. 'gap' mm between the jaws while they are cut; 'clearance' mm all round the part; 'corner_relief': the diameter (mm) of the cutter the pocket's inside corners are relieved for (0: sharp). 'stops': upright faces of the part where the fixed jaw's wall has the part's own size, which sets it along the jaws. 'reliefs': the corners relieved otherwise than 'corner_relief' says. 'solid': faces that are no stops, where the fixed jaw stays solid behind the part's overhang. 'moving_jaw': 'part_shape' (absent: this) or 'flat', one straight wall across. 'model': the finished jaws, a model of 'models' that has 'soft_jaws'; the setup's part then sits in them as they were cut for it. Absent: not generated yet, or deleted. 'blanks' and 'cut_in': their blanks' model and the setup that cuts them, used again when they are generated again.",
           "type": "object",
           "required": ["gap"],
           "properties": {
@@ -628,6 +651,8 @@
             "clearance": { "type": "number", "minimum": 0 },
             "corner_relief": { "type": "number", "minimum": 0 },
             "stops": { "type": "array", "items": { "$ref": "#/definitions/shapeRef" } },
+            "reliefs": { "type": "array", "items": { "$ref": "#/definitions/shapeRef" } },
+            "solid": { "type": "array", "items": { "$ref": "#/definitions/shapeRef" } },
             "moving_jaw": { "enum": ["part_shape", "flat"] },
             "model": { "$ref": "#/definitions/uuid" },
             "blanks": { "$ref": "#/definitions/uuid" },

@@ -914,6 +914,17 @@ Json setupJson(const Setup& s) {
                 }
                 sj["stops"] = std::move(stops);
             }
+            for (const SoftJawRelief& r : soft->reliefs) {
+                Json relief = shapeRefJson(r);
+                relief["size"] = r.size;
+                if (r.into) {
+                    relief["into"] = shapeRefJson(*r.into);
+                }
+                sj["reliefs"].push_back(std::move(relief));
+            }
+            for (const ShapeRef& r : soft->solid) {
+                sj["solid"].push_back(shapeRefJson(r));
+            }
             if (soft->flat) {
                 sj["moving_jaw"] = "flat";
             }
@@ -1126,6 +1137,16 @@ Setup setupFrom(const Json& j) {
             soft.relief = sj.value("corner_relief", soft.relief);
             for (const Json& r : sj.value("stops", Json::array())) {
                 soft.stops.push_back({shapeRefFrom(r), r.value("keep_solid", false)});
+            }
+            for (const Json& r : sj.value("reliefs", Json::array())) {
+                SoftJawRelief relief{shapeRefFrom(r), r.at("size").get<double>(), {}};
+                if (r.contains("into")) {
+                    relief.into = shapeRefFrom(r.at("into"));
+                }
+                soft.reliefs.push_back(std::move(relief));
+            }
+            for (const Json& r : sj.value("solid", Json::array())) {
+                soft.solid.push_back(shapeRefFrom(r));
             }
             soft.flat = sj.value("moving_jaw", "part_shape") == "flat";
             if (sj.contains("model")) {
@@ -2217,6 +2238,15 @@ Json toJson(const Project& project) {
             if (!soft->solidStops.empty()) {
                 jaws["solid_stops"] = soft->solidStops;
             }
+            for (const SoftJawsSpec::Relief& r : soft->reliefs) {
+                Json relief{{"type", r.type == cad::SubShapeType::Edge ? "edge" : "face"},
+                            {"index", r.index},
+                            {"size", r.size}};
+                if (r.into > 0) {
+                    relief["into"] = r.into;
+                }
+                jaws["reliefs"].push_back(std::move(relief));
+            }
             if (soft->flat) {
                 jaws["moving_jaw"] = "flat";
             }
@@ -2380,6 +2410,11 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
                 spec.relief = j.value("corner_relief", 0.0);
                 spec.stops = j.value("stops", spec.stops);
                 spec.solidStops = j.value("solid_stops", spec.solidStops);
+                for (const Json& r : j.value("reliefs", Json::array())) {
+                    spec.reliefs.push_back(
+                        {r.at("type") == "edge" ? cad::SubShapeType::Edge : cad::SubShapeType::Face,
+                         r.at("index").get<int>(), r.at("size").get<double>(), r.value("into", 0)});
+                }
                 spec.flat = j.value("moving_jaw", "part_shape") == "flat";
                 spec.fixed = j.value("fixed_jaw", 0);
                 if (j.contains("blanks_model")) {

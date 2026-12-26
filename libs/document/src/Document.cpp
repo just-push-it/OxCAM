@@ -966,6 +966,13 @@ void forEachShapeRef(Project& project, const std::function<void(ShapeRef&)>& vis
             for (ShapeRef& r : s.workholding->softJaws->stops) {
                 visit(r);
             }
+            for (SoftJawRelief& r : s.workholding->softJaws->reliefs) {
+                visit(r);
+                optional(r.into);
+            }
+            for (ShapeRef& r : s.workholding->softJaws->solid) {
+                visit(r);
+            }
         }
         for (Operation& op : s.operations) {
             for (ShapeRef& r : op.geometry) {
@@ -1263,6 +1270,7 @@ SoftJawsReport Document::generateSoftJaws(const Uuid& setupId, CancelToken& canc
     madeJaws.entry.softJaws = files.spec;
 
     SoftJawsReport report;
+    report.warnings = files.warnings;
     report.model = madeJaws.entry.id;
     report.blanks = madeBlanks.entry.id;
     modify("Generate soft jaws", [&](Project& p) {
