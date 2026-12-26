@@ -312,7 +312,9 @@ jobs:
             echo
             echo "Prebuilt OxCAM ${version} for Windows (x64), Linux (x86_64) and macOS (Apple silicon)."
             echo
-            echo 'On Windows, run the installer (`-setup.exe`). It is not signed yet, so Windows may warn about an unknown publisher.'
+            echo '**Windows:** install OxCAM from the [Microsoft Store](https://apps.microsoft.com/store/detail/9P9F45VCHVS7). The Store may get this version a few days after GitHub, because Microsoft reviews each one.'
+            echo
+            echo 'You can also run the installer below (`-setup.exe`). It is not signed, so Windows shows a warning about an unknown publisher.'
             echo
             echo 'Or unpack the archive and run `bin/oxcam-gui` (on Windows, `bin\oxcam-gui.exe`). `bin/oxcam-cli` is the command-line tool. The archive also contains the bundled posts, tool libraries and the licence.'
             echo
