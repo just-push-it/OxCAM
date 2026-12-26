@@ -283,6 +283,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 - **Tool types are listed alphabetically** (#426) in the Tool Library: the type filter, the **New
   Tool** menu and the tool's **Type** field
+- **Fixed: a sketch or a placement on the machine you had not finished was lost without asking** (#601)
+  when you started or opened another project, closed the window or installed an update. OxCAM now asks
+  about unsaved changes: **Save** finishes it and saves it with the project, and **Cancel** leaves it open
 
 ## 0.5.3
 

@@ -363,6 +363,9 @@
 //                                   (LibrariesMenuCheck)
 //   --file-open-test <dir>          with --smoke-test of the sample project: files the system asks
 //                                   the running program to open (#590) (FileOpenCheck)
+//   --unfinished-edits-test <dir>   with --smoke-test of the sample project: leaving the project
+//                                   while a sketch or a placement is edited (#601)
+//                                   (UnfinishedEditsCheck)
 //   --help-menu-test <template>     with --smoke-test of the sample project: Help > Documentation
 //                                   and Report a Bug (#384), against the bug form <template>;
 //   --help-menu-screenshot <png>    saves the report's window too (HelpMenuCheck)
@@ -572,6 +575,7 @@
 #include "TurningSpindleCheck.hpp"
 #include "TurretPreview.hpp"
 #include "TurretWindow.hpp"
+#include "UnfinishedEditsCheck.hpp"
 #include "UnitFieldsCheck.hpp"
 #include "Units.hpp"
 #include "ViewResizeCheck.hpp"
@@ -8240,6 +8244,12 @@ int main(int argc, char** argv) {
                        "running program to open (#590)."),
         QStringLiteral("dir"));
     parser.addOption(fileOpenTestOption);
+    const QCommandLineOption unfinishedEditsTestOption(
+        QStringLiteral("unfinished-edits-test"),
+        QStringLiteral("With --smoke-test of the sample project: leaving the project while a "
+                       "sketch or a placement is edited (#601)."),
+        QStringLiteral("dir"));
+    parser.addOption(unfinishedEditsTestOption);
     const QCommandLineOption helpMenuTestOption(
         QStringLiteral("help-menu-test"),
         QStringLiteral("With --smoke-test of the sample project: Help > Documentation and Report "
@@ -11134,6 +11144,11 @@ int main(int argc, char** argv) {
                 if (parser.isSet(fileOpenTestOption)) {
                     QApplication::exit(
                         ocam::gui::checkFileOpen(window, parser.value(fileOpenTestOption)));
+                    return;
+                }
+                if (parser.isSet(unfinishedEditsTestOption)) {
+                    QApplication::exit(ocam::gui::checkUnfinishedEdits(
+                        window, parser.value(unfinishedEditsTestOption)));
                     return;
                 }
                 if (parser.isSet(helpMenuTestOption)) {

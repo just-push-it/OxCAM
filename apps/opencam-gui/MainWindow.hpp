@@ -157,7 +157,10 @@ private:
     /// Starts placeOnMachine and returns its panel (nullptr when the setup cannot be placed).
     SetupPlacementPanel* startPlacement(std::optional<Uuid> setupId);
     /// Ends placeOnMachine: `apply` commits the placement; the properties and the view come back.
-    void endPlacement(bool apply);
+    /// False when the project refuses it (said in a message): the panel stays open.
+    bool endPlacement(bool apply);
+    /// Puts the placement as edited in the project (one undo step); false when it is refused.
+    bool storePlacement();
     /// Undo and Redo while placing: the placement panel's own steps.
     void updatePlacementUndo();
     /// A new boundary sketch (DL-0105), on the planar face picked in the view or else on the
@@ -165,8 +168,11 @@ private:
     void newSketch();
     /// The sketch mode (SketchEditor) in the view's place, for a sketch of the project.
     SketchEditor* editSketch(const Uuid& sketchId);
-    /// Ends the sketch mode: `apply` stores the sketch (one undo step).
-    void endSketch(bool apply);
+    /// Ends the sketch mode: `apply` stores the sketch (one undo step). False when the project
+    /// refuses it (said in a message): the editor stays open.
+    bool endSketch(bool apply);
+    /// Puts the sketch as edited in the project; false when it is refused.
+    bool storeSketch();
     /// Undo and Redo while sketching: the editor's own steps.
     void updateSketchUndo();
     /// The dialog of setUpWorkholding, not yet shown (nullptr when the setup cannot have one): it
@@ -190,6 +196,12 @@ private:
     void openProject(const QString& path);
     bool save();
     bool saveAs();
+    /// Asks where to save the project; empty when cancelled.
+    QString askSavePath();
+    bool saveTo(const QString& path);
+    /// Asks about unsaved changes, those of an open sketch or placement among them; false keeps
+    /// the project. Save finishes the sketch or placement; after Discard it stays open until the
+    /// project is replaced.
     bool maybeSave();
 
     void addSetup();
