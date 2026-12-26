@@ -43,7 +43,7 @@ values of the folder they know:
   `PostLibrary::folder()`;
 - the standalone MCP server, `oxcam-cli project post` and Python `Document.post`: the default
   post library folder, `post::userPostFolder()`, in OxCAM's data folder
-  (`%USERPROFILE%\OxCAM\posts`, DL-0147, `~/Library/Application Support/OxCAM/OxCAM/posts`,
+  (normally `%USERPROFILE%\OxCAM\posts`, DL-0147; `~/Library/Application Support/OxCAM/OxCAM/posts`,
   `$XDG_DATA_HOME` or `~/.local/share` + `/OxCAM/OxCAM/posts`). The CLI's `--post-library` and
   Python's `post_library` name another folder, or none (`""`). `agent::PostArgs::postLibrary`
   empty means none, so the library code reads nothing the caller did not name.

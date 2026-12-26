@@ -195,8 +195,9 @@ the file `OxCAM.ini` in the data folder on Windows, and in `~/.config/OxCAM/OxCA
 
 Before 0.6.0 OxCAM kept them elsewhere on Windows: the libraries in `%APPDATA%\OxCAM\OxCAM` and the
 settings in the registry. The first start of a newer version copies them to the data folder. The old
-ones stay as they are, and OxCAM no longer uses them. If you had a folder of your own called `OxCAM`
-in the same place, OxCAM leaves it alone and its data folder is `C:\Users\<your name>\OxCAM files\OxCAM`.
+ones stay as they are, and after a successful copy OxCAM no longer uses them. If you had a folder of
+your own called `OxCAM` in the same place, OxCAM leaves it alone and its data folder is
+`C:\Users\<your name>\OxCAM files\OxCAM`.
 
 OxCAM was called OpenCAM before. The first time OxCAM starts with no settings of its own, it
 copies OpenCAM's settings, and the files of OpenCAM's data folder that it does not have yet.

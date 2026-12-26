@@ -259,3 +259,24 @@ TEST_CASE("a copy made after a failed one has what was saved in between") {
               .value("showStartHub")
               .toBool());
 }
+
+TEST_CASE("a place that can't be looked at stops the copy") {
+    User user;
+    // Whoever runs the test, a link to itself leads nowhere.
+    const fs::path loop = user.root / "loop";
+    std::error_code ec;
+    fs::create_directory_symlink(loop, loop, ec);
+    if (ec) {
+        SKIP("this account can't make links");
+    }
+    // Earlier libraries, which are not none.
+    CHECK_THROWS_MATCHES(makeUserFolder(user.profile, {{loop, &user.none}}), Error,
+                         MessageMatches(ContainsSubstring("loop")));
+    CHECK_FALSE(fs::exists(user.profile / "OxCAM"));
+
+    // A folder that may be the user's.
+    fs::create_directories(user.profile / "OxCAM");
+    fs::create_directory_symlink(loop, user.profile / "OxCAM" / "posts");
+    CHECK_THROWS_MATCHES(user.make(), Error, MessageMatches(ContainsSubstring("posts")));
+    CHECK_FALSE(fs::exists(user.profile / "OxCAM files"));
+}

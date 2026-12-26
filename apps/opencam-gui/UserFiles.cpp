@@ -65,6 +65,16 @@ bool isThere(const fs::path& path) {
     return status.type() != fs::file_type::not_found;
 }
 
+/// Whether it is a folder; false when there is nothing. Throws when it can't be looked at.
+bool isFolder(const fs::path& path) {
+    std::error_code ec;
+    const fs::file_type type = fs::status(path, ec).type();
+    if (type != fs::file_type::not_found) {
+        check(ec, path);
+    }
+    return type == fs::file_type::directory;
+}
+
 /// Where the new user folder goes: the first of userFolderPlaces() that is free. A folder with
 /// subfolders named like OxCAM's libraries may be the user folder without its marker and settings:
 /// then this stops, so that a new one with old files does not take its place.
@@ -76,8 +86,7 @@ fs::path newUserFolderPlace(const fs::path& profile) {
         }
         for (const char* library : {"fittings", "machines", "posts", "setup-sheets", "snippets",
                                     "tool-libraries", "workholding"}) {
-            std::error_code ec;
-            if (fs::is_directory(place / library, ec)) {
+            if (isFolder(place / library)) {
                 fail(tr("OxCAM can't tell whether the folder %1 is its own, because the file %2 is "
                         "missing. If it is, make an empty file with that name in it. If not, "
                         "rename the folder.")
@@ -172,9 +181,16 @@ void removeUnfinished(const fs::path& parent) {
 }
 
 bool hasAnything(const EarlierUserFiles& earlier) {
+    if (!earlier.settings->allKeys().isEmpty()) {
+        return true;
+    }
+    if (!isFolder(earlier.data)) {
+        return false;
+    }
     std::error_code ec;
-    return !earlier.settings->allKeys().isEmpty() ||
-           (fs::is_directory(earlier.data, ec) && !fs::is_empty(earlier.data, ec));
+    const bool empty = fs::is_empty(earlier.data, ec);
+    check(ec, earlier.data);
+    return !empty;
 }
 
 /// Fills the new folder `copy`, which will be `folder`.

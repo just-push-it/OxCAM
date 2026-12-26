@@ -3,6 +3,8 @@
 
 #include "OpenCamSettings.hpp"
 
+#include "UserFiles.hpp"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
@@ -80,7 +82,9 @@ bool importOpenCamSettings(bool copyData) {
     if (!settings.allKeys().isEmpty()) {
         return false;
     }
-    const QSettings old(QSettings::defaultFormat(), QSettings::UserScope, kOpenCam, kOpenCam);
+    // OpenCAM's are where the system keeps settings, also when OxCAM's are in the user folder.
+    const QSettings old(copyData ? QSettings::NativeFormat : QSettings::defaultFormat(),
+                        QSettings::UserScope, kOpenCam, kOpenCam);
     const QStringList keys = old.allKeys();
     if (keys.isEmpty()) {
         return false;
@@ -89,7 +93,7 @@ bool importOpenCamSettings(bool copyData) {
     QString newData;
     if (copyData) {
         oldData = applicationDataFolder(kOpenCam);
-        newData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        newData = userDataFolder();
         if (oldData.isEmpty() || newData.isEmpty() || oldData == newData ||
             !QFileInfo(oldData).isDir()) {
             oldData.clear();

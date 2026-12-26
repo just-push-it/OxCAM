@@ -151,7 +151,7 @@ Assert-That "a setting that named a library in the old folder names the copy ($(
     $library.Line -like '*OxCAM\\tool-libraries\\mine.ocamtools' -and $library.Line -notlike '*Roaming*')
 Assert-That 'nothing unfinished is left' (-not (Get-ChildItem $env:USERPROFILE -Force | Where-Object Name -match '^OxCAM\.copying|oxcam-user-folder'))
 foreach ($each in $windows) { if ($each) { $each.CloseMainWindow() | Out-Null; $each.WaitForExit(30000) | Out-Null } }
-Assert-That 'the settings are used: they have the project' (Select-String -Quiet -SimpleMatch 'my part.ocam' "$folder\OxCAM.ini")
+Assert-That 'the settings are used: they have a project first opened now' (Select-String -Quiet -SimpleMatch 'at once.ocam' "$folder\OxCAM.ini")
 Assert-That 'the old libraries are unchanged' ("$old" -eq "$(@(Get-ChildItem "$env:APPDATA\OxCAM\OxCAM" -Recurse -File | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" }))")
 
 Write-Host 'The file that marks the folder is deleted: the folder is still used'
