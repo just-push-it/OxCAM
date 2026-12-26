@@ -148,7 +148,8 @@ private:
     /// parents from a new one.
     ClickSeen lastClick_;
     QPointer<QWidget> lastClickTarget_;
-    /// The files the system asked to open that wait for their turn, or for a dialog to close.
+    /// The files the system asked to open that wait for their turn: for a dialog to close, or for
+    /// the user to finish or cancel a sketch or a placement.
     QStringList filesToOpen_;
     bool askedToOpenFile_ = false;
     void openNextFile();
@@ -406,6 +407,7 @@ private:
     int listener_ = 0;
     bool refreshPending_ = false;
     std::shared_ptr<CancelToken> loadCancel_;
+    bool loadingProject_ = false; ///< What loadCancel_ stops is a project, not a STEP import.
     /// The threads runInBackground started that have not finished, each with what cancels it.
     std::vector<std::pair<QThread*, std::shared_ptr<CancelToken>>> background_;
 

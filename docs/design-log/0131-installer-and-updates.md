@@ -113,8 +113,8 @@ it.
   [Info.plist](../../packaging/macos/Info.plist.in) names `.ocam` and `.ocamtools`, as the Windows
   installer does. The oldest macOS it accepts is read from the program itself.
 - *Opening a file.* The Finder sends a running program an event (`QFileOpenEvent`) and starts no second
-  one. `MainWindow` takes it: the start hub gives way to the file, any other dialog is left to finish
-  first, and unsaved changes are asked about.
+  one. `MainWindow` takes it: the start hub gives way to the file, any other dialog, a sketch or
+  a placement on the machine is left to finish first, and unsaved changes are asked about.
 - *Signing.* `oxcam-cli` first, then the bundle, with the hardened runtime, a secure timestamp and no
   entitlements. Apple notarizes the app and the ticket is attached to it, then the same for the
   `.dmg`, so the app still has its ticket once it is copied out. The archive's programs are signed and

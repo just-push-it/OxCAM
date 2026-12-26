@@ -5,6 +5,8 @@
 
 #include "Commands.hpp"
 #include "MainWindow.hpp"
+#include "SetupPlacementPanel.hpp"
+#include "SketchEditor.hpp"
 #include "StartHub.hpp"
 #include "probes/Probes.hpp"
 
@@ -19,6 +21,7 @@
 #include <QFile>
 #include <QFileOpenEvent>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QTimer>
 #include <cstdio>
@@ -102,18 +105,58 @@ int checkFileOpen(MainWindow& window, const QString& directory) {
         expect(waitFor([&] { return isOpen(first); }, 30000), "the project opens once it closes");
     }
 
-    // Unsaved changes: Cancel keeps them.
-    window.commands().find(QStringLiteral("setup.add"))->action->trigger();
-    expect(MainWindowProbe(window).document()->isModified(), "the project has unsaved changes");
+    // The project that is open, asked for while another loads: it stays.
+    ask(second);
+    ask(first);
+    waitFor(never, 3000);
+    expect(isOpen(first), "the last project asked for stays, not the one still loading");
+
+    // A placement and a sketch are not in the project until they are finished: the file waits.
+    if (const QPointer<SetupPlacementPanel> placing = MainWindowProbe(window).placeOnMachine()) {
+        ask(second);
+        waitFor(never, 1000);
+        expect(placing && isOpen(first), "a placement stays open, with its project");
+        if (placing) {
+            emit placing->finished(false);
+        }
+        expect(waitFor([&] { return isOpen(second); }, 30000), "the project opens once it ends");
+    } else {
+        expect(false, "the setup is placed on its machine");
+    }
+    ask(first);
+    expect(waitFor([&] { return isOpen(first); }, 30000), "the first project opens again");
+
     int questions = 0;
+    std::size_t drawn = 0; // in the project as the user is asked about it
     QTimer answer;
-    QObject::connect(&answer, &QTimer::timeout, &window, [&questions] {
+    QObject::connect(&answer, &QTimer::timeout, &window, [&] {
         if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
             ++questions;
+            const auto& sketches = MainWindowProbe(window).document()->project().sketches;
+            drawn = sketches.empty() ? 0 : sketches.back().entities.size();
             box->button(QMessageBox::Cancel)->click();
         }
     });
     answer.start(200);
+    if (const QPointer<SketchEditor> sketch = MainWindowProbe(window).newSketch()) {
+        test::SketchEditorProbe(*sketch).draw("rectangle", {{0, 0}, {60, 30}});
+        ask(second);
+        waitFor(never, 1000);
+        expect(sketch && questions == 0 && isOpen(first), "a sketch stays open, with its project");
+        if (sketch) {
+            test::SketchEditorProbe(*sketch).finish(true);
+        }
+        waitFor([&] { return questions > 0; }, 5000);
+        expect(questions == 1 && drawn == 8 && isOpen(first),
+               "once it is finished the user is asked about the changes, the sketch among them");
+    } else {
+        expect(false, "a sketch opens");
+    }
+    questions = 0;
+
+    // Unsaved changes: Cancel keeps them.
+    window.commands().find(QStringLiteral("setup.add"))->action->trigger();
+    expect(MainWindowProbe(window).document()->isModified(), "the project has unsaved changes");
     ask(first);
     waitFor(never, 1000);
     expect(questions == 0 && isOpen(first) && MainWindowProbe(window).document()->isModified(),

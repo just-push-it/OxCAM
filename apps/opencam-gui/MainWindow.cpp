@@ -2115,6 +2115,9 @@ void MainWindow::openNextFile() {
         }
         return;
     }
+    if (placing_ || sketching_) {
+        return; // it is not in the project yet: endPlacement and endSketch go on from here
+    }
     const QString path = filesToOpen_.takeFirst();
     if (!filesToOpen_.isEmpty()) {
         QTimer::singleShot(0, this, &MainWindow::openNextFile);
@@ -2127,7 +2130,13 @@ void MainWindow::openNextFile() {
     if (path.endsWith(QStringLiteral(".ocam"), Qt::CaseInsensitive)) {
         std::error_code error;
         if (doc_->path() && std::filesystem::equivalent(*doc_->path(), toPath(path), error)) {
-            return; // it is open here already
+            // It is open here already, and stays: not replaced by one still loading.
+            if (loadCancel_ && loadingProject_) {
+                loadCancel_->requestCancel();
+                loadCancel_.reset();
+                statusBar()->clearMessage();
+            }
+            return;
         }
         if (!maybeSave()) {
             return;
@@ -2206,6 +2215,7 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
     }
     auto cancel = std::make_shared<CancelToken>();
     loadCancel_ = cancel;
+    loadingProject_ = false;
     statusBar()->showMessage(tr("Importing %1...").arg(QFileInfo(path).fileName()));
     QApplication::setOverrideCursor(kWaitCursor);
 
@@ -2277,6 +2287,7 @@ void MainWindow::openProject(const QString& path) {
     }
     auto cancel = std::make_shared<CancelToken>();
     loadCancel_ = cancel;
+    loadingProject_ = true;
     statusBar()->showMessage(tr("Opening %1...").arg(QFileInfo(path).fileName()));
     QApplication::setOverrideCursor(kWaitCursor);
 
@@ -4169,6 +4180,7 @@ void MainWindow::endPlacement(bool apply) {
     for (QAction* a : editActions_) {
         a->setEnabled(!simulationMode_);
     }
+    QTimer::singleShot(0, this, &MainWindow::openNextFile); // a file that waited for this
     view_->setMachine(std::nullopt);
     // The placement's formulas (DL-0126, #345): the panel's in place of the setup's.
     const auto placementKey = [](const std::string& key) {
@@ -4326,6 +4338,7 @@ void MainWindow::endSketch(bool apply) {
     for (QAction* a : editActions_) {
         a->setEnabled(!simulationMode_);
     }
+    QTimer::singleShot(0, this, &MainWindow::openNextFile); // a file that waited for this
     const document::Sketch* stored = doc_ ? doc_->project().findSketch(sketchId_) : nullptr;
     if (apply && stored && !(editor->sketch() == *stored)) {
         Json fields = document::sketchToJson(editor->sketch());
