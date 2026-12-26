@@ -5159,12 +5159,18 @@ toolpath::Toolpath endedAs(const toolpath::Toolpath& program, double radius,
     const int q = cut.tipQuadrant;
     const double front = q == 1 || q == 4 ? -1.0 : 1.0; // from the tip to the nose's centre, in Z
     const double out = q == 1 || q == 2 ? -1.0 : 1.0;   // and across
-    const double stop = program.moves[a - 1].end.z();
     const double ended = cut.moves[b - 1].end.z();
+    // Compensation that goes off along the lead-out leaves the tip straight under its end.
+    const bool off = program.moves[a].endsCompensation;
+    const double stop = off ? program.moves[a].end.z() : program.moves[a - 1].end.z();
+    if (off && (front * (stop - ended) < 1e-3 ||
+                (out < 0.0 && program.moves[a].end.x() < radius + 1e-6))) {
+        return cut; // the two end alike, as at a limit on the way down or a blind bore's axis
+    }
     // Only a pass that the computer runs on to the end of the program: to the back end, or a limit
     // on the diameter. At a Z back the two end alike.
-    if (std::abs(program.moves[a].end.z() - stop) > 1e-6 ||
-        std::abs(ended + front * radius - stop) > 5e-3) {
+    if (!off && (std::abs(program.moves[a].end.z() - stop) > 1e-6 ||
+                 std::abs(ended + front * radius - stop) > 5e-3)) {
         return cut;
     }
     std::size_t k = b - 1;
