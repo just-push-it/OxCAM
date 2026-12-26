@@ -215,6 +215,8 @@ The setup page's **Workholding** row names it, or says **(none)**. A chuck that 
 has a **Jaws** row under it with the jaw set chosen. **Set up...** opens the setup's workholding
 window, **Workholding: (the setup's name)**. On its left are three boxes, on its right the stock
 held in a view with a **Fit** button, a line naming what is chosen, and any problem in red.
+**Stock** and **Part** next to **Fit** show or hide them in the view. Picking a stop for soft jaws
+shows the part again. The window opens with the size, place and view you left it with.
 
 | Box | What it holds |
 |---|---|

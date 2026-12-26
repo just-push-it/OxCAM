@@ -32,6 +32,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSettings>
 #include <QSplitter>
 #include <QTimer>
 #include <QToolButton>
@@ -118,6 +119,7 @@ WorkholdingSetupDialog::WorkholdingSetupDialog(const document::Document& doc, co
     : QDialog(parent), doc_(doc.snapshot()), setupId_(setupId), unit_(unit) {
     setWindowTitle(tr("Workholding: %1").arg(qs(setup().name)));
     setObjectName(QStringLiteral("workholdingSetupDialog"));
+    setWindowFlags(windowFlags() | Qt::WindowMinMaxButtonsHint);
     resize(1200, 820);
 
     auto* layout = new QVBoxLayout(this);
@@ -166,6 +168,15 @@ WorkholdingSetupDialog::WorkholdingSetupDialog(const document::Document& doc, co
     auto* fitRow = new QHBoxLayout;
     fitRow->addWidget(fit);
     fitRow->addStretch(1);
+    const QSettings settings;
+    stockShown_ = new QCheckBox(tr("Stock"));
+    stockShown_->setObjectName(QStringLiteral("workholdingSetupStock"));
+    stockShown_->setChecked(settings.value(QStringLiteral("workholdingSetupStock"), true).toBool());
+    partShown_ = new QCheckBox(tr("Part"));
+    partShown_->setObjectName(QStringLiteral("workholdingSetupPart"));
+    partShown_->setChecked(settings.value(QStringLiteral("workholdingSetupPart"), true).toBool());
+    fitRow->addWidget(stockShown_);
+    fitRow->addWidget(partShown_);
     viewLayout->addLayout(fitRow);
     summary_ = new QLabel;
     summary_->setObjectName(QStringLiteral("workholdingSetupSummary"));
@@ -214,6 +225,8 @@ WorkholdingSetupDialog::WorkholdingSetupDialog(const document::Document& doc, co
     connect(copies_, &QTreeWidget::itemSelectionChanged, this,
             &WorkholdingSetupDialog::copySelected);
     connect(fit, &QPushButton::clicked, this, [this] { preview_->fitAll(); });
+    connect(stockShown_, &QCheckBox::toggled, this, [this] { updatePreview(); });
+    connect(partShown_, &QCheckBox::toggled, this, [this] { updatePreview(); });
     connect(preview_, &OcctView::selectionChanged, this, [this] { stopClicked(); });
     connect(update_, &QPushButton::clicked, this, [this] {
         if (const QTreeWidgetItem* item = copies_->currentItem()) {
@@ -253,6 +266,15 @@ WorkholdingSetupDialog::WorkholdingSetupDialog(const document::Document& doc, co
     qApp->installEventFilter(this);
     reloadLibrary();
     rebuild();
+    restoreGeometry(settings.value(QStringLiteral("workholdingSetupGeometry")).toByteArray());
+}
+
+void WorkholdingSetupDialog::done(int result) {
+    QSettings settings;
+    settings.setValue(QStringLiteral("workholdingSetupGeometry"), saveGeometry());
+    settings.setValue(QStringLiteral("workholdingSetupStock"), stockShown_->isChecked());
+    settings.setValue(QStringLiteral("workholdingSetupPart"), partShown_->isChecked());
+    QDialog::done(result);
 }
 
 bool WorkholdingSetupDialog::eventFilter(QObject* watched, QEvent* event) {
@@ -647,7 +669,7 @@ void WorkholdingSetupDialog::updatePreview() {
     const document::Project& p = doc_.project();
     const document::Setup& s = setup();
     std::vector<OcctView::ViewModel> models;
-    if (s.modelId) {
+    if (s.modelId && partShown_->isChecked()) {
         const document::ModelEntry* entry = p.findModel(*s.modelId);
         const cad::Model* model = doc_.model(*s.modelId);
         if (entry && model) {
@@ -741,6 +763,7 @@ void WorkholdingSetupDialog::updatePreview() {
     const bool turned = preview_->setReferenceFrame(frame, standing, isometric);
     preview_->setPicking(pickingStops_);
     preview_->setModels(models);
+    preview_->setStockShown(stockShown_->isChecked());
     preview_->setStock(doc_.stockShape(setupId_));
     preview_->markShapes(stops);
     std::vector<OcctView::PickedShape> refused;
@@ -928,6 +951,9 @@ void WorkholdingSetupDialog::pickStops(bool on) {
     if (pickingStops_ != on) {
         pickingStops_ = on;
         refusedStop_.reset();
+        if (on) {
+            partShown_->setChecked(true); // the stops are picked on it
+        }
         rebuildLater();
     }
 }
@@ -1044,6 +1070,8 @@ bool WorkholdingSetupDialog::keepSolidAt(int face) {
     // The face lit on the part, as when it is refused.
     const bool picking = std::exchange(pickingStops_, true);
     refusedStop_ = face;
+    const bool part = partShown_->isChecked();
+    partShown_->setChecked(true);
     updatePreview();
     QMessageBox ask(QMessageBox::Question, tr("Generate soft jaws"),
                     tr("The jaw is cleared at Face %1 so it can pull straight back past the part. "
@@ -1054,6 +1082,7 @@ bool WorkholdingSetupDialog::keepSolidAt(int face) {
     ask.exec();
     pickingStops_ = picking;
     refusedStop_.reset();
+    partShown_->setChecked(part);
     if (ask.clickedButton() != keep) {
         return false;
     }
@@ -1110,6 +1139,9 @@ void WorkholdingSetupDialog::generateSoftJaws() {
     generating_ = false;
     // The stop a refusal is about is shown on the part, for another to be picked.
     pickingStops_ = refusedStop_.has_value();
+    if (pickingStops_) {
+        partShown_->setChecked(true);
+    }
     if (made) {
         try {
             document::commands::run(doc_, "setup.generate_soft_jaws",
