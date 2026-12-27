@@ -193,8 +193,8 @@ TEST_CASE("a turning tool's insert values in an operation's formulas (issue #395
     SECTION("Rough OD's stock to leave from the nose radius") {
         (void)cmd::run(job.doc, "operation.set",
                        Json{{"operation", "Rough OD"},
-                            {"formulas", {{"stock_to_leave", "#tool_corner_radius / 2"}}}});
-        CHECK_THAT(job.parameter(1, "stock_to_leave"), WithinAbs(0.4, 1e-9));
+                            {"formulas", {{"stock_to_leave_x", "#tool_corner_radius / 2"}}}});
+        CHECK_THAT(job.parameter(1, "stock_to_leave_x"), WithinAbs(0.4, 1e-9));
     }
     SECTION("a groove's plunge step from the insert's width") {
         (void)cmd::run(
@@ -210,11 +210,11 @@ TEST_CASE("a turning tool's insert values in an operation's formulas (issue #395
     SECTION("a value the tool does not have is refused, not 0") {
         CHECK_THROWS_WITH(cmd::run(job.doc, "operation.set",
                                    Json{{"operation", "Rough OD"},
-                                        {"formulas", {{"stock_to_leave", "#tool_width"}}}}),
+                                        {"formulas", {{"stock_to_leave_x", "#tool_width"}}}}),
                           ContainsSubstring("not a grooving or parting insert"));
         CHECK_THROWS_WITH(cmd::run(job.doc, "operation.set",
                                    Json{{"operation", "Rough OD"},
-                                        {"formulas", {{"stock_to_leave", "#tool_flutes / 10"}}}}),
+                                        {"formulas", {{"stock_to_leave_x", "#tool_flutes / 10"}}}}),
                           ContainsSubstring("the tool is a turning tool"));
     }
 }

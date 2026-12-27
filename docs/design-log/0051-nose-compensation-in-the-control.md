@@ -86,14 +86,17 @@ else the program is point for point the profile, sharp inside corners included.
   shoulder (the adapter demo's flange has one) fails that: its move is offset a nose radius into the
   wall. Its inside point, up to 5 um, is left out. An ordinary corner, with both sides longer than the
   nose radius takes off them, keeps its program exactly.
-- *A negative Stock to leave:* the program is the profile that much under the part's (`cutUnder`), its
-  inside corners sharp, and what the nose reaches is worked out from that one. The part's own profile was
-  followed before, as if nothing was set.
-  In the computer the path is one nose radius off the profile less the stock, which stops at the nose
-  radius: past it that path too is taken off the profile that much under (#600), smoothed
-  within 3 microns first, as the surface's own steps of a few microns became dips up to 0.45 mm deep. The simulation follows
-  the same one. Behind a front corner the slope the insert's end edge leaves moves in square to
-  itself by the value, less than the corner does: some is left there that the insert could reach.
+- *A short piece of the nose's path (#606):* at some wall heights the path meets its way round the
+  wall's top a few microns before the next point of that. The piece between says nothing about the
+  direction, and joined to the next one it put the corner up to 0.02 mm off, so no touching point was
+  found and the corner stayed sharp. Where that happens, and only there, the direction is taken from
+  the first point over 0.02 mm away. Taken from there everywhere, it put corners between the few-micron
+  steps of a bore that a cross hole meets, and the nose went back and forth along them.
+- *Nearly fits:* a move may come out at most 0.005 mm short once it is offset. It was 1% of its length,
+  0.02 mm on a 2 mm wall.
+- *Stock to leave:* the program is the part's profile moved by its two values, and what the nose reaches
+  is worked out from that one. The path in the computer is one nose radius off the same profile, so the
+  two and the simulation agree ([DL-0149](0149-turning-stock-to-leave.md)).
 - *What controls do in a corner tighter than the nose* is in no Fanuc or Haas manual we could read: the
   Fanuc 0i-TC alarm list has 041 for overcutting, without saying which shapes give it. The program does
   not depend on it.
@@ -139,6 +142,9 @@ Rough and profile passes stay in the computer: nothing is gained from wear offse
   ways: one `G40`, the nose straight out by the length set and off the part, simulated as posted.
 - **`LatheStockTest` "stays off the bottom of a blind bore":** passes along it shorter and longer than the
   nose radius.
+- **`TurningStockTest` "goes round a corner at any wall height":** slopes from -40° to 30° into walls
+  every 0.0043 mm, two noses, on size and under it, outside and in a bore, both ways: the nose, offset as
+  a control does it, stays within 0.01 mm.
 - **`LatheStockTest` "leaves a ramp at the back end":** outside and in a bore, both ways, with Past back
   end at 0, half a nose radius, one and more: the simulation cuts as posted, and the part's end is
   finished only from one nose radius on.
