@@ -898,6 +898,42 @@ TEST_CASE("in control the nose goes round a corner at any wall height (#606)",
     CHECK(worst < 0.01);
 }
 
+TEST_CASE("under size the nose goes round a low wall below a slope (#606)",
+          "[sim][lathe][turning][noseComp]") {
+    struct Wall {
+        double nose = 0.0;
+        double leave = 0.0;
+        double slope = 0.0;
+        double from = 0.0;
+        double to = 0.0;
+    };
+    // Heights that went wrong lie within 0.005 mm of each other.
+    const auto wall = GENERATE(Wall{0.4, -0.3, -45, 0.31, 0.345}, Wall{0.8, -0.3, -40, 0.044, 0.05},
+                               Wall{0.8, -0.3, -35, 0.06, 0.064}, Wall{0.8, -0.3, -30, 0.93, 0.95},
+                               Wall{0.8, -0.02, -45, 1.78, 1.83}, Wall{0.8, -0.05, -45, 1.73, 1.77},
+                               Wall{0.8, -0.05, -20, 0.98, 1.01}, Wall{0.8, -0.05, 5, 0.6, 0.62},
+                               Wall{0.8, -0.1, -45, 1.63, 1.66});
+    const bool inside = GENERATE(false, true);
+    const bool away = GENERATE(false, true);
+    const double rise = 4.0 * std::tan(degToRad(wall.slope));
+    double worst = 0.0;
+    double at = 0.0;
+    for (int k = 0; wall.from + 0.001 * k < wall.to; ++k) {
+        const double height = wall.from + 0.001 * k;
+        const std::vector<Vec2> surface{
+            {0, 5}, {4, 5}, {8, 5 + rise}, {8, 5 + rise + height}, {14, 5 + rise + height}};
+        const double deep = tooDeepInControl(surface, underBy(surface, wall.leave), wall.leave,
+                                             wall.nose, inside, away);
+        if (deep > worst) {
+            worst = deep;
+            at = height;
+        }
+    }
+    INFO("nose " << wall.nose << ", leave " << wall.leave << ", slope " << wall.slope << ", wall "
+                 << at << (inside ? ", in a bore" : "") << (away ? ", away" : ""));
+    CHECK(worst < 0.01);
+}
+
 TEST_CASE("steps outside what a pass cuts leave its points alone (#606)",
           "[sim][lathe][turning][noseComp]") {
     using namespace strategies;

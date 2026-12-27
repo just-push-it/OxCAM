@@ -89,7 +89,9 @@ else the program is point for point the profile, sharp inside corners included.
 - *A short piece of the nose's path (#606):* at some wall heights the path meets its way round the
   wall's top a few microns before the next point of that. The piece between says nothing about the
   direction, and joined to the next one it put the corner up to 0.02 mm off, so no touching point was
-  found and the corner stayed sharp. The direction is taken from the first point over 0.02 mm away.
+  found and the corner stayed sharp. Where that happens, and only there, the direction is taken from
+  the first point over 0.02 mm away. Taken from there everywhere, it put corners between the few-micron
+  steps of a bore that a cross hole meets, and the nose went back and forth along them.
 - *Nearly fits:* a move may come out at most 0.005 mm short once it is offset. It was 1% of its length,
   0.02 mm on a 2 mm wall.
 - *Stock to leave:* the program is the part's profile moved by its two values, and what the nose reaches

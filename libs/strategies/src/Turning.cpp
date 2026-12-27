@@ -1012,24 +1012,35 @@ std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::v
         if (dir * (in.x() * on.y() - in.y() * on.x()) > -1e-6) {
             continue; // straight on, or round a corner of the part
         }
-        // Out of the material, square to each stretch. A piece of a few microns, where the path
-        // meets the way round a low wall's top just before its next point, does not say which way
-        // that goes: the first point further off does (#606).
-        std::size_t back = i - 1;
-        while (back > 0 && (path[i] - path[back]).norm() <= 4.0 * kFits) {
-            --back;
+        // Out of the material, square to each stretch.
+        const auto squareTo = [&](const Vec2& way) {
+            return Vec2(dir * Vec2(way.y(), -way.x()).normalized());
+        };
+        Vec2 square0 = squareTo(in);
+        Vec2 square1 = squareTo(on);
+        Place a = touches(path[i], path[i] - rw * square0, done);
+        Place b = touches(path[i], path[i] - rw * square1, a);
+        const auto missed = [&] {
+            return std::abs(a.away - rw) > 2.0 * kFits || std::abs(b.away - rw) > 2.0 * kFits;
+        };
+        if (missed()) {
+            // A piece of a few microns, where the path meets the way round a low wall's top just
+            // before its next point, does not say which way that goes: the first point further off
+            // does (#606).
+            std::size_t back = i - 1;
+            while (back > 0 && (path[i] - path[back]).norm() <= 4.0 * kFits) {
+                --back;
+            }
+            std::size_t ahead = i + 1;
+            while (ahead + 1 < path.size() && (path[ahead] - path[i]).norm() <= 4.0 * kFits) {
+                ++ahead;
+            }
+            square0 = squareTo(path[i] - path[back]);
+            square1 = squareTo(path[ahead] - path[i]);
+            a = touches(path[i], path[i] - rw * square0, done);
+            b = touches(path[i], path[i] - rw * square1, a);
         }
-        std::size_t ahead = i + 1;
-        while (ahead + 1 < path.size() && (path[ahead] - path[i]).norm() <= 4.0 * kFits) {
-            ++ahead;
-        }
-        const Vec2 came = (path[i] - path[back]).normalized();
-        const Vec2 goes = (path[ahead] - path[i]).normalized();
-        const Vec2 square0 = dir * Vec2(came.y(), -came.x());
-        const Vec2 square1 = dir * Vec2(goes.y(), -goes.x());
-        const Place a = touches(path[i], path[i] - rw * square0, done);
-        const Place b = touches(path[i], path[i] - rw * square1, a);
-        if (std::abs(a.away - rw) > 2.0 * kFits || std::abs(b.away - rw) > 2.0 * kFits) {
+        if (missed()) {
             continue;
         }
         const Vec2 before = a.at;
