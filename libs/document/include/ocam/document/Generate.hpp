@@ -346,7 +346,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // Stock to leave larger than its nose radius (#600, DL-0051)
 // 91: a turning finish compensated in the control whose last move or lead-out is too short for the
 // nose takes the compensation off along the lead-out (#586, DL-0051)
-inline constexpr int kToolpathRevision = 91;
+// 92: turning moves the whole profile by Stock to leave on the diameter and along Z, whatever its
+// angle (#605, DL-0149)
+inline constexpr int kToolpathRevision = 92;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

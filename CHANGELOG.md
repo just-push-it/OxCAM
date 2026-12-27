@@ -8,6 +8,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Stock to leave on a lathe has two values: Stock to leave (Ø) and Stock to leave (Z)** (#605), in
+  Rough, Finish, Groove and Bore soft jaws. The first is on the diameter: 0.6 leaves a 20 mm shaft at
+  20.6 mm. The second is along Z, for faces and shoulders. The whole profile moves by the two, as with U
+  and W on a G71, so with 1.0 and 0.1 a 45° taper ends up 1.2 mm bigger in diameter. Saved projects and
+  operation defaults get the same amounts, with the diameter's doubled (0.3 becomes 0.6 and 0.3), formulas
+  included. Diameters and faces cut as before. Tapers, radii and corners cut a little differently, because
+  the allowance used to be measured square to the surface; they change when you regenerate them. A script
+  that sets `stock_to_leave` on one of these operations has to set `stock_to_leave_x` and
+  `stock_to_leave_z`. **Face** keeps its one value, along Z
 - **One 2D pocket cuts pockets of different depths** (#510). Pick all their floors and each pocket
   is cut to its own floor, one after another. It refused floors at different heights, so every
   depth needed an operation of its own. A stepped pocket is cleared over its whole opening down to

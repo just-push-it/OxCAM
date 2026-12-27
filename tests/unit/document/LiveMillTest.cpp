@@ -1023,7 +1023,7 @@ TEST_CASE("a wrapped pocket's kept toolpath follows the turning before it (#305)
     SECTION("a parameter of the rough before it changes the key") {
         const std::string before = key();
         ::ocam::test::edit(f.doc).modify("leave", [&](Project& p) {
-            p.setups.front().operations[1].parameters["stock_to_leave"] = 0.5;
+            p.setups.front().operations[1].parameters["stock_to_leave_x"] = 1.0;
         });
         CHECK(key() != before);
     }
@@ -1035,7 +1035,7 @@ TEST_CASE("a wrapped pocket's kept toolpath follows the turning before it (#305)
         });
         const std::string before = key();
         ::ocam::test::edit(f.doc).modify("leave", [&](Project& p) {
-            p.setups.front().operations.back().parameters["stock_to_leave"] = 0.5;
+            p.setups.front().operations.back().parameters["stock_to_leave_x"] = 1.0;
         });
         CHECK(key() == before);
     }
