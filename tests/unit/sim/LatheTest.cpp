@@ -140,7 +140,8 @@ TEST_CASE("an ISO holder's angles reach the toolpath", "[sim][lathe][turning]") 
         const tooling::Tool t = toolIn("PSSNR 2525M 12");
         TurnRoughParams rough;
         rough.depthOfCut = 1.0;
-        rough.stockToLeave = 0.0;
+        rough.stockToLeaveX = 0.0;
+        rough.stockToLeaveZ = 0.0;
         LatheStock roughed = bar;
         run(roughed, t, generated(t, turnRough, rough));
         CHECK(deviation(roughed, part).first < 0.01);
@@ -242,7 +243,8 @@ TEST_CASE("face, rough and finish turning bring a bar to the part", "[sim][lathe
 
     strategies::TurnRoughParams rough;
     rough.depthOfCut = 2.0;
-    rough.stockToLeave = 0.3;
+    rough.stockToLeaveX = 0.6;
+    rough.stockToLeaveZ = 0.3;
     strategies::TurnGeometry afterFacing = g;
     afterFacing.left = stock.profile();
     const auto roughed = strategies::turnRough(afterFacing, rough, b.context());
@@ -285,7 +287,8 @@ TEST_CASE("nose-radius compensation on a taper and a radius", "[sim][lathe]") {
     LatheStock stock(stockProfile);
     strategies::TurnRoughParams rough;
     rough.depthOfCut = 1.5;
-    rough.stockToLeave = 0.2;
+    rough.stockToLeaveX = 0.4;
+    rough.stockToLeaveZ = 0.2;
     run(stock, b.tool, strategies::turnRough(g, rough, b.context()));
     run(stock, b.tool, strategies::turnFinish(g, {}, b.context()));
     const auto [gouge, excess] = deviation(stock, part);

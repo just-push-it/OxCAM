@@ -106,8 +106,8 @@ int checkOperationDefaults(const QString& screenshot) {
     save("contour3d", R"({"boundary": "box", "boundary_side": "inside"})");
     // Pencil outside no boundary: nothing to drop.
     save("pencil3d", R"({"boundary_side": "outside", "corner_angle": 30})");
-    // Turning's Clearance, on the Heights tab since #449.
-    save("turn_rough", R"({"clearance": 1.5, "retract": 0.7})");
+    // Turning's Clearance, on the Heights tab since #449, and its one Stock to leave (#605).
+    save("turn_rough", R"({"clearance": 1.5, "retract": 0.7, "stock_to_leave": 0.4})");
     const std::vector<std::string> dropped = migrateOperationDefaults();
     expect(dropped == std::vector<std::string>{"zlevel_rough", "parallel3d"},
            "the two that machined outside a boundary are named");
@@ -125,8 +125,12 @@ int checkOperationDefaults(const QString& screenshot) {
     expect(!has(pencil, strategies::kBoundaryKey) && pencil.value("corner_angle", 0.0) == 30.0,
            "pencil keeps its corner angle");
     const Json turning = operationDefaults("turn_rough");
-    expect(turning == Json{{"clearance_offset", 3.0}, {"feed_offset", 3.0}, {"retract", 0.7}},
-           "rough turning keeps its clearance, on the diameter");
+    expect(turning == Json{{"clearance_offset", 3.0},
+                           {"feed_offset", 3.0},
+                           {"retract", 0.7},
+                           {"stock_to_leave_x", 0.8},
+                           {"stock_to_leave_z", 0.4}},
+           "rough turning keeps its clearance and its stock to leave, on the diameter");
     // The side is gone from the settings too, not only filtered out on reading.
     const QString stored =
         QSettings().value(QStringLiteral("operationDefaults/parallel3d")).toString();
@@ -134,6 +138,7 @@ int checkOperationDefaults(const QString& screenshot) {
 
     // Once: the next start has nothing to say.
     expect(migrateOperationDefaults().empty(), "the next start says nothing");
+    expect(operationDefaults("turn_rough") == turning, "and changes nothing again");
 
     // The window says it once, naming the types.
     MainWindow window;

@@ -248,7 +248,8 @@ TEST_CASE("rough turning between diameters (#449)", "[sim][lathe][turning][heigh
     Bench b{insert(tooling::ToolType::TurningInsert)};
     TurnRoughParams p;
     p.depthOfCut = 2.0;
-    p.stockToLeave = 0.0;
+    p.stockToLeaveX = 0.0;
+    p.stockToLeaveZ = 0.0;
     SECTION("down to the bar less 0.25, exactly") {
         p.limits.inner = 20.0 - 0.125;
         for (const bool across : {false, true}) {
@@ -464,7 +465,8 @@ TEST_CASE(
         TurnRoughParams p;
         p.across = GENERATE(false, true);
         CAPTURE(p.across);
-        p.stockToLeave = 0.3;
+        p.stockToLeaveX = 0.6;
+        p.stockToLeaveZ = 0.3;
         p.backLimit = 1.0;
         // The passes leave a core in front of the part, wider than the profile starts at.
         const Regions part =
@@ -668,7 +670,8 @@ TEST_CASE("the turning parameters' heights (#449)", "[sim][lathe][turning][heigh
         TurnRoughParams p = turnRoughParams(rpm, &preset);
         TurnRoughParams bare;
         bare.depthOfCut = 2.0;
-        bare.stockToLeave = p.stockToLeave;
+        bare.stockToLeaveX = p.stockToLeaveX;
+        bare.stockToLeaveZ = p.stockToLeaveZ;
         bare.retract = p.retract;
         bare.profilePass = p.profilePass;
         bare.common.surfaceSpeed = p.common.surfaceSpeed;
