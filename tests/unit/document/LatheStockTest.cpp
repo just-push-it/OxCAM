@@ -11,6 +11,7 @@
 #include <ocam/cad/Revolve.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/Simulate.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -2005,6 +2006,28 @@ TEST_CASE("turning operations of earlier versions open as they were (#449)",
     }
     const Operation& past = old.project().setups.front().operations[1];
     CHECK(past.parameters.at("z_back_offset").get<double>() == Approx(-kLength));
+}
+
+TEST_CASE("a formula of an earlier turning operation keeps reading its Stock to leave (#605)",
+          "[document][lathe][formula]") {
+    // The project has a variable by that name too. Before version 15 the operation's own came
+    // first, also at its default, which the file leaves out.
+    const int version = GENERATE(14, 15);
+    INFO("version " << version);
+    const Document doc =
+        Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "ranges_project.ocam");
+    Project p = doc.project();
+    p.variables.push_back({"stock_to_leave", "0.4", {}});
+    Operation& rough = p.setups.front().operations.front();
+    rough.type = "turn_rough";
+    rough.parameters = Json::object();
+    rough.formulas = {{"retract", "#stock_to_leave * 2"}};
+    Json saved = toJson(p);
+    saved["version"] = version;
+    const Project opened = projectFromJson(saved);
+    const Operation& op = opened.setups.front().operations.front();
+    CHECK(op.formulas.at("retract") ==
+          (version == 14 ? "#stock_to_leave_z * 2" : "#stock_to_leave * 2"));
 }
 
 TEST_CASE("a Z range of an earlier version past the part's ends cuts what it did (#449)",

@@ -1748,17 +1748,16 @@ void adoptTurningHeights(Project& p, std::vector<Uuid>* zRanges) {
 
 // Version 14 to 15: turning's Stock to leave, the same on a side as along Z, is a value on the
 // diameter and one along Z now (DL-0149), with its formulas. Those that read it read the one
-// along Z, which holds what it did.
-void adoptTurningStockToLeave(Project& p) {
+// along Z, which holds what it did. `earlierFile`: saved before version 15, where the operation's
+// own value came before a variable of the project's by that name, also when left at its default.
+void adoptTurningStockToLeave(Project& p, bool earlierFile) {
     for (Setup& s : p.setups) {
         for (Operation& op : s.operations) {
             const std::map<std::string, std::string> before = op.formulas;
             // Else one of the project's own by that name, in a file that has the two already.
             const bool earlier =
-                before.contains("stock_to_leave") ||
-                (op.parameters.is_object() && op.parameters.contains("stock_to_leave")) ||
-                std::none_of(p.variables.begin(), p.variables.end(),
-                             [](const ProjectVariable& v) { return v.name == "stock_to_leave"; });
+                earlierFile || before.contains("stock_to_leave") ||
+                (op.parameters.is_object() && op.parameters.contains("stock_to_leave"));
             bool renamed = false;
             strategies::adoptTurningStockToLeave(
                 op.type, op.parameters,
@@ -2364,6 +2363,9 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
     const bool beforeControlLeads = doc.is_object() && doc.contains("version") &&
                                     doc.at("version").is_number() &&
                                     doc.at("version").get<double>() < 9.0;
+    const bool beforeTwoStocksToLeave = doc.is_object() && doc.contains("version") &&
+                                        doc.at("version").is_number() &&
+                                        doc.at("version").get<double>() < 15.0;
     projectFormat().upgrade(doc, sourceName);
     projectSchema().validate(doc, sourceName);
     try {
@@ -2497,7 +2499,7 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
         }
         adoptOutlineSides(p);
         adoptTurningHeights(p, earlierZRanges);
-        adoptTurningStockToLeave(p);
+        adoptTurningStockToLeave(p, beforeTwoStocksToLeave);
         adoptBackBoreMethods(p);
         adoptLiveTool(p, notes);
         if (beforeLinkFeed && notes) {

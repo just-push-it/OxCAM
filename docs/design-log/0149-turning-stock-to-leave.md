@@ -2,7 +2,7 @@
 
 - **Status:** implemented (#605)
 - **Module:** strategies (`Turning`), document (`ProjectIo`), apps/opencam-gui (`OperationDefaults`)
-- **Patent gate:** low; the finishing allowance of a G71 or G72 roughing cycle, in every control manual
+- **Patent gate:** low; the finishing allowances of a G71 roughing cycle [1], and a Minkowski sum [2]
 - **Author(s):** OxCAM contributors
 
 ## Problem
@@ -16,14 +16,19 @@ faces, which one value cannot do.
 Rough, Finish, Groove and Bore soft jaws have `stock_to_leave_x`, on the diameter, and
 `stock_to_leave_z`, along Z. Face keeps its one value, which was along Z already.
 
-**The whole profile moves by the two values, whatever its angle,** as U and W move it in a G71. A
-surface at angle *t* to the axis moves square to itself by `X/2 cos t + Z sin t`. Each surface moves
-out of the material: a wall facing the chuck moves the other way in Z than one facing the tailstock.
+**The whole profile moves by the two values, whatever its angle.** They are what U and W are in a G71:
+the stock left for finishing on the X diameter, and in Z [1]. That source does not say how the two act
+on a slope; moving all of the profile by both is our reading. A surface at angle *t* to the axis moves
+square to itself by `X/2 cos t + Z sin t`. Each surface moves out of the material: a wall facing the
+chuck moves the other way in Z than one facing the tailstock.
 
 `movedProfile` does it on the envelope the tool turns (the outermost radius at each Z, or the innermost
 of a bore). For a positive Z value the new radius at a Z is the largest the envelope has within that value
 to either side; for a negative one, the smallest. Then all of it moves by X/2. It is built as the union
 of each stretch of the envelope swept along Z, of the material or, for a negative value, of the air.
+That is the Minkowski sum [2] of the region and a segment along Z, twice the value long. Building it
+from the swept edges is our own derivation, not the convolution of [2]: a point the sweep adds to the
+region left it through its boundary, so the sweep of the boundary covers it.
 
 - A radius keeps its size and moves. A crest that faces both ways gets a flat of twice the Z value.
 - Outside corners stay sharp. Measured square, the allowance rounded them.
@@ -50,8 +55,7 @@ cut as they did. Tapers, radii and corners do not, by the maintainer's decision.
 ## Alternatives considered
 
 - **Blending the two by the surface's angle,** so that equal values stay square to it: earlier projects
-  would cut the same, but no control or CAM system works that way, and a taper would get an amount
-  that neither field shows.
+  would cut the same, but a taper would get an amount that neither field shows.
 
 ## Correctness and tests
 
@@ -64,3 +68,12 @@ cut as they did. Tapers, radii and corners do not, by the maintainer's decision.
 - **`LatheStockTest` "follows only what the nose reaches":** both compensations with pairs of negative
   values, past the nose radius too.
 - **`LatheStockTest` "formulas of earlier turning operations"** and `--check-operation-defaults`: earlier values.
+
+## Sources
+
+1. NPTEL, "Module 7: CNC Programming and Industrial Robotics, Lecture 4: CNC programming: Turning
+   operations", page 3. The page gives no author or year; read 2026-12-26.
+   <https://archive.nptel.ac.in/content/storage2/courses/112103174/module7/lec4/3.html>
+2. R. Wein, A. Baram, E. Flato, E. Fogel, M. Hemmer and S. Morr, "2D Minkowski Sums", in *CGAL User and
+   Reference Manual*, CGAL Editorial Board, edition 6.2.1, 2026.
+   <https://doc.cgal.org/latest/Minkowski_sum_2/index.html>
