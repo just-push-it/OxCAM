@@ -110,6 +110,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Fixed: a turning finish set to In computer did not go under size by more than the nose radius** (#600).
   With a 0.4 mm nose and a **Stock to leave** of -1 mm it stopped at -0.4 mm, without a warning. It now
   cuts the value you set. The simulation of an In control finish shows it too
+- **Fixed: a turning finish or rough down to a drill point cut too deep at the center** (#611). On a 118°
+  point with **Stock to leave** 0, a finish went 0.1 to 0.4 mm into the cone. The cut now ends where the
+  nose touches both sides of it, with the nose on center, and leaves a small tip at the very bottom. A
+  bore with a flat bottom wide enough for the nose cuts as before
 
 ### Stock
 

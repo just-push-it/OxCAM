@@ -10,7 +10,9 @@
 #include <ocam/strategies/Turning.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
@@ -18,6 +20,7 @@
 
 using namespace ocam;
 using namespace ocam::sim;
+using Catch::Approx;
 using Catch::Matchers::ContainsSubstring;
 using geom2d::Polyline;
 using geom2d::Regions;
@@ -388,5 +391,106 @@ TEST_CASE("roughing past the back end makes the same passes longer (#531)",
                 }
             }
         }
+    }
+}
+
+TEST_CASE("a cut down to a drill point ends with the nose against both its sides (#611)",
+          "[sim][lathe][turning][noseComp]") {
+    using namespace strategies;
+    const std::string way = GENERATE("in computer", "in control", "rough");
+    const double nose = GENERATE(0.4, 0.8);
+    const double leave = GENERATE(0.0, -0.3, 0.1);
+    const double slope = GENERATE(20.0, 31.0, 45.0); // 31: a 118 degree point
+    // Of the flat the nose needs at the bottom.
+    const double ofNeeded = GENERATE(0.0, 0.6, 1.5);
+    if (way == "rough" && leave < 0.0) {
+        return;
+    }
+    INFO(way << ", nose " << nose << ", leave " << leave << ", slope " << slope << ", flat "
+             << ofNeeded);
+    const double tilt = degToRad(slope);
+    const double needs = nose * std::tan(tilt / 2.0);
+    const double flat = ofNeeded * needs;
+    const double bottom = 20.0 + (10.0 - flat) * std::tan(tilt);
+    const Regions part{{Polyline::fromPoints({{-bottom - 5.0, 0},
+                                              {-bottom, 0},
+                                              {-bottom, flat + 1e-9},
+                                              {-20, 10},
+                                              {0, 10},
+                                              {0, 30},
+                                              {-bottom - 5.0, 30}},
+                                             true),
+                        {}}};
+    const Regions bar =
+        geom2d::subtract(rect(-bottom - 5.0, 0, 0, 30), rect(-20, 1, -1, 8.5), {1e-3});
+    Bench b{plainInsert(nose)};
+    toolpath::Toolpath tp;
+    if (way == "rough") {
+        TurnRoughParams p;
+        p.side = tooling::TurningSide::Inside;
+        p.stockToLeave = leave;
+        tp = turnRough({part, bar}, p, b.context());
+    } else {
+        TurnFinishParams p;
+        p.side = tooling::TurningSide::Inside;
+        p.inControl = way == "in control";
+        p.stockToLeave = leave;
+        tp = turnFinish({part, bar}, p, b.context());
+    }
+    // The last cut, along the profile, and where it puts the centre of the nose.
+    std::vector<Vec2> pass;
+    Vec3 from = tp.start;
+    bool cutting = false;
+    for (const toolpath::Move& m : tp.moves) {
+        const bool cuts = m.feedClass == toolpath::FeedClass::Cut;
+        if (cuts && !cutting) {
+            pass = {Vec2(from.z(), from.x())};
+        }
+        if (cuts) {
+            pass.emplace_back(m.end.z(), m.end.x());
+        }
+        cutting = cuts;
+        from = m.end;
+    }
+    REQUIRE(pass.size() > 2);
+    std::vector<Vec2> centre;
+    if (way == "in control") {
+        const auto square = [&](std::size_t k) {
+            const Vec2 along = (pass[k + 1] - pass[k]).normalized();
+            return Vec2(-along.y(), along.x());
+        };
+        centre.push_back(pass[0] + nose * square(0));
+        for (std::size_t k = 1; k + 1 < pass.size(); ++k) {
+            const Vec2 u = square(k - 1), v = square(k);
+            centre.push_back(pass[k] + nose * (u + v) / (1.0 + u.dot(v)));
+        }
+        centre.push_back(pass.back() + nose * square(pass.size() - 2));
+    } else {
+        for (const Vec2& q : pass) {
+            centre.emplace_back(q.x() + nose, q.y() - nose);
+        }
+    }
+    // How far the nose stays off the cone's near side and its far side, counted from the axis.
+    const Vec2 along(std::cos(tilt), std::sin(tilt)); // the cone's: across, and back
+    const auto offCone = [&](const Vec2& q, double side) {
+        const Vec2 from10(10.0 - side * q.y(), -20.0 - q.x());
+        return from10.x() * along.y() - from10.y() * along.x();
+    };
+    double near = 1e9, far = 1e9, floor = 1e9;
+    for (const Vec2& q : centre) {
+        if (q.x() < -20.0) {
+            near = std::min(near, offCone(q, 1.0));
+            far = std::min(far, offCone(q, -1.0));
+        }
+        floor = std::min(floor, q.x() + bottom);
+    }
+    CHECK(near > nose + leave - 5e-3);
+    CHECK(far > nose + leave - 5e-3);
+    CHECK(centre.back().y() == Approx(0.0).margin(1e-3));
+    if (flat > (nose + leave) * std::tan(tilt / 2.0)) { // room for the nose on the flat
+        CHECK(floor == Approx(nose + leave).margin(2e-3));
+    } else {
+        CHECK(floor > nose + leave - 5e-3);
+        CHECK(far < 1.05 * nose + leave + 5e-3); // no more is left than the nose must
     }
 }
