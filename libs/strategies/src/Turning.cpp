@@ -1773,7 +1773,14 @@ void cutAgain(toolpath::Toolpath& tp, const Regions& stock, const tooling::Turni
     if (first.front().kind != toolpath::MoveKind::Rapid ||
         (!there &&
          insertMeets(stock, shape.outline, {{{from.z(), from.x()}, {to.z(), to.x()}}}, kInf))) {
-        toolpath::PathBuilder(tp).rapid(tp.start);
+        // Written from where the finish ends: a new PathBuilder is at the start point already.
+        if ((from - tp.start).norm() > 1e-9) {
+            toolpath::Move home;
+            home.kind = toolpath::MoveKind::Rapid;
+            home.feedClass = FeedClass::Rapid;
+            home.end = tp.start;
+            tp.moves.push_back(home);
+        }
         tp.moves.insert(tp.moves.end(), first.begin(), first.end());
         return;
     }

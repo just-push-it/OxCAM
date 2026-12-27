@@ -490,3 +490,39 @@ TEST_CASE("a finish's spring pass repeats its moves (#607)", "[sim][lathe][turni
         CHECK((met.lastMove < once.moves.size() - 1 || met.firstMove == twice.moves.size() - 1));
     }
 }
+
+TEST_CASE("a spring pass goes by the start point where stock is in the way (#607)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    const bool inControl = GENERATE(false, true);
+    // It ends on the larger diameter and leaves over the disc that is still in front of the part.
+    // The Clearance is lower: straight back to it goes through the disc.
+    const Regions part = geom2d::unite(rect(-60, 0, 0, 15), rect(-60, -20, 0, 17.2), {1e-3});
+    const Regions rough = geom2d::unite(rect(-60, 0, 0, 15.3), rect(-60, -20, 0, 17.5), {1e-3});
+    const Regions disc = geom2d::unite(rect(-1, 6, 0, 8), rect(5, 6, 0, 18.1), {1e-3});
+    const Regions bar =
+        geom2d::unite(geom2d::unite(rough, disc, {1e-3}), rect(-60, -50, 0, 30), {1e-3});
+    Bench b{isoTool("SVJBR2525M16", 0.4)};
+    TurnFinishParams p;
+    p.inControl = inControl;
+    p.zRange.emplace();
+    p.zRange->back = -25.0;
+    p.common.clearanceFrom = TurnFrom::Value;
+    p.common.clearance = 16.5;
+    LatheStock stock(bar);
+    const TurnGeometry g{part, stock.profile()};
+    const auto once = turnFinish(g, p, b.context());
+    p.springPass = true;
+    const auto twice = turnFinish(g, p, b.context());
+    CHECK(cut(stock, b.tool, once).empty());
+    REQUIRE(twice.moves.size() == 2 * once.moves.size());
+    const std::size_t home = once.moves.size() - 1;
+    CHECK(twice.moves[home].kind == toolpath::MoveKind::Rapid);
+    CHECK(twice.moves[home].end == twice.start);
+    LatheStock again(bar);
+    CHECK(cut(again, b.tool, twice).empty());
+    auto direct = twice;
+    direct.moves.erase(direct.moves.begin() + static_cast<std::ptrdiff_t>(home));
+    LatheStock through(bar);
+    CHECK_FALSE(cut(through, b.tool, direct).empty());
+}
