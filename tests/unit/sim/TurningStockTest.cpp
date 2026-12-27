@@ -707,3 +707,36 @@ TEST_CASE("a groove the stock to leave closes is named (#605)", "[sim][lathe][tu
     REQUIRE(tp.warnings.size() == 1);
     CHECK_THAT(tp.warnings[0], ContainsSubstring("less Stock to leave (Z) is narrower"));
 }
+
+TEST_CASE("a face groove leaves a crest in its floor what it leaves on the rest (#605)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    const Regions part{{Polyline::fromPoints({{-20, 0},
+                                              {0, 0},
+                                              {0, 5},
+                                              {-5, 5},
+                                              {-2, 6},
+                                              {-5, 7},
+                                              {-5, 15},
+                                              {0, 15},
+                                              {0, 20},
+                                              {-20, 20}},
+                                             true),
+                        {}}};
+    Bench b{groovingInsert()};
+    b.tool.insert.width = 2.0;
+    TurnGrooveParams p;
+    p.side = tooling::TurningSide::Face;
+    p.stockToLeaveX = 2.0;
+    p.stockToLeaveZ = 1.0;
+    const auto tp = turnGroove({part, rect(-20, 0, 0, 20)}, p, b.context());
+    int beside = 0;
+    for (const toolpath::Move& m : tp.moves) {
+        // With 1 mm on each side of the insert.
+        if (m.feedClass == toolpath::FeedClass::Cut && m.end.x() < 7.0 - 1e-6) {
+            ++beside;
+            CHECK(m.end.z() > -1.0 - 1e-3);
+        }
+    }
+    CHECK(beside > 0);
+}

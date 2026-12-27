@@ -2244,6 +2244,15 @@ TEST_CASE("formulas of earlier turning operations keep what they read (#449)",
             touch(old);
         }
     }
+    SECTION("a Stock to leave that is no number is still refused (#605)") {
+        const Document old = opened(Json{{"stock_to_leave", "bad"}}, {});
+        const Setup& setup = old.project().setups.front();
+        CancelToken cancel;
+        NullProgress progress;
+        CHECK_THROWS_WITH(
+            document::generateToolpath(old, setup, setup.operations[1], cancel, progress),
+            ContainsSubstring("must be a number"));
+    }
     SECTION("formulas that read Stock to leave read the one along Z (#605)") {
         const auto formula = [](const Document& d) {
             return d.project().setups.front().operations[1].formulas.at("retract");

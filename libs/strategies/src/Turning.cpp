@@ -2289,6 +2289,19 @@ toolpath::Toolpath faceGrooves(const TurnGeometry& g, const TurnGrooveParams& p,
                     floor = std::max(floor, front(m));
                 }
             }
+            if (across > 1e-6) {
+                // Beside the insert, where that is left: a crest between those too.
+                for (const auto& [from, to] : {std::pair{low, r}, std::pair{r + w, high}}) {
+                    for (const double q : radii) {
+                        for (const double side : {q - 1e-7, q + 1e-7}) {
+                            if (side > from && side < to) {
+                                floor = std::max(floor, front(side));
+                            }
+                        }
+                    }
+                }
+                floor = std::max({floor, front(r + 1e-7), front(r + w - 1e-7)});
+            }
             floor = std::max(floor + p.stockToLeaveZ, zBack);
             if (floor >= std::max(zFeed, leftFront)) {
                 continue;
@@ -3332,8 +3345,10 @@ bool adoptTurningStockToLeave(
     // On a side before: twice that on the diameter.
     for (const auto& [to, factor] :
          {std::pair<std::string, double>{"stock_to_leave_z", 1.0}, {"stock_to_leave_x", 2.0}}) {
-        if (had && values.at(old).is_number()) {
-            values[to] = factor * values.at(old).get<double>();
+        if (had) {
+            // One that is no number stays as it is: generating refuses it.
+            const Json& was = values.at(old);
+            values[to] = was.is_number() ? Json(factor * was.get<double>()) : was;
         }
         if (renamed) {
             renamed(old, to, factor);
