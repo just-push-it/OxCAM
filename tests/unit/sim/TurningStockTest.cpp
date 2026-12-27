@@ -8,7 +8,9 @@
 #include <ocam/sim/Lathe.hpp>
 #include <ocam/sim/Simulate.hpp>
 #include <ocam/strategies/Turning.hpp>
+#include <ocam/tooling/Profile.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
+#include <ocam/toolpath/Compensation.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -75,12 +77,20 @@ struct Bench {
 /// Cuts `tp` into `stock`, and the rapids that went through it on the way.
 std::vector<Collision> cut(LatheStock& stock, const tooling::Tool& tool,
                            const toolpath::Toolpath& tp) {
-    const auto side =
-        tp.tipQuadrant == 2 ? tooling::TurningSide::Inside : tooling::TurningSide::Outside;
+    // As document::latheCutter places it.
+    auto insert = tooling::turningShape(tool, tooling::turningSideOf(tp.tipQuadrant)).outline;
+    if (tooling::turningAwayFromChuck(tp.tipQuadrant)) {
+        insert = tooling::mirroredInZ(insert);
+    }
     std::vector<Collision> rapids;
-    simulateTurning(stock, tooling::turningShape(tool, side).outline, tp, 0,
-                    std::numeric_limits<std::size_t>::max(), nullptr, &rapids);
+    simulateTurning(stock, insert, tp, 0, std::numeric_limits<std::size_t>::max(), nullptr,
+                    &rapids);
     return rapids;
+}
+
+/// The path the tool's tip runs: `tp`, or what the control makes of it in control.
+toolpath::Toolpath tipPath(const toolpath::Toolpath& tp, const tooling::Tool& tool) {
+    return toolpath::noseByControl(tp, tooling::turningShape(tool).noseRadius);
 }
 
 /// A shaft with a collar: Ø24 at the front, a Ø32 collar from Z-20 to Z-30, Ø22 behind it to the
@@ -1093,8 +1103,10 @@ TEST_CASE("a finish's spring pass repeats its moves (#607)", "[sim][lathe][turni
     CHECK(twice.warnings == once.warnings);
     CHECK(twice.moves.back().end == once.moves.back().end);
     // The spring pass's own rapids meet nothing: all but the way in and the way home.
-    for (const Collision& met : cut(stock, b.tool, twice)) {
-        CHECK((met.lastMove < once.moves.size() - 1 || met.firstMove == twice.moves.size() - 1));
+    const std::size_t pass = tipPath(once, b.tool).moves.size() - 1;
+    const auto tip = tipPath(twice, b.tool);
+    for (const Collision& met : cut(stock, b.tool, tip)) {
+        CHECK((met.lastMove < pass || met.firstMove == tip.moves.size() - 1));
     }
 }
 
@@ -1121,17 +1133,17 @@ TEST_CASE("a spring pass goes by the start point where stock is in the way (#607
     const auto once = turnFinish(g, p, b.context());
     p.springPass = true;
     const auto twice = turnFinish(g, p, b.context());
-    CHECK(cut(stock, b.tool, once).empty());
+    CHECK(cut(stock, b.tool, tipPath(once, b.tool)).empty());
     REQUIRE(twice.moves.size() == 2 * once.moves.size());
     const std::size_t home = once.moves.size() - 1;
     CHECK(twice.moves[home].kind == toolpath::MoveKind::Rapid);
     CHECK(twice.moves[home].end == twice.start);
     LatheStock again(bar);
-    CHECK(cut(again, b.tool, twice).empty());
+    CHECK(cut(again, b.tool, tipPath(twice, b.tool)).empty());
     auto direct = twice;
     direct.moves.erase(direct.moves.begin() + static_cast<std::ptrdiff_t>(home));
     LatheStock through(bar);
-    CHECK_FALSE(cut(through, b.tool, direct).empty());
+    CHECK_FALSE(cut(through, b.tool, tipPath(direct, b.tool)).empty());
 }
 
 TEST_CASE("a spring pass in a bore whose front is not faced goes straight back in (#607)",
@@ -1157,15 +1169,17 @@ TEST_CASE("a spring pass in a bore whose front is not faced goes straight back i
     // The first way in goes through that stock, as with one pass. From there to the end the
     // rapids meet nothing that a single finish does not: each contact is one of its own, in
     // either pass.
-    const auto one = cut(stock, b.tool, once);
+    const auto tipOnce = tipPath(once, b.tool);
+    const std::size_t pass = tipOnce.moves.size() - 1;
+    const auto one = cut(stock, b.tool, tipOnce);
     LatheStock again(bar);
-    const auto two = cut(again, b.tool, twice);
+    const auto two = cut(again, b.tool, tipPath(twice, b.tool));
     REQUIRE_FALSE(one.empty());
     CHECK(one[0].firstMove == 0);
     for (const Collision& met : two) {
         CHECK(std::any_of(one.begin(), one.end(), [&](const Collision& own) {
             return met.firstMove == own.firstMove ||
-                   (own.firstMove > 1 && met.firstMove == own.firstMove + back);
+                   (own.firstMove > 1 && met.firstMove == own.firstMove + pass);
         }));
     }
 }
