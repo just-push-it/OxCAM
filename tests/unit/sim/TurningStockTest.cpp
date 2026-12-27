@@ -92,6 +92,47 @@ Regions bush() {
                             rect(-35, 1, 0, 8));
 }
 
+/// The last cut of a pass, as (Z, radius).
+std::vector<Vec2> lastCut(const toolpath::Toolpath& tp) {
+    std::vector<Vec2> pass;
+    Vec3 from = tp.start;
+    bool cutting = false;
+    for (const toolpath::Move& m : tp.moves) {
+        const bool cuts = m.feedClass == toolpath::FeedClass::Cut;
+        if (cuts && !cutting) {
+            pass = {Vec2(from.z(), from.x())};
+        }
+        if (cuts) {
+            pass.emplace_back(m.end.z(), m.end.x());
+        }
+        cutting = cuts;
+        from = m.end;
+    }
+    return pass;
+}
+
+/// Where a bore's `pass` puts the centre of the nose, point for point: in control, as G41 does.
+std::vector<Vec2> noseCentres(const std::vector<Vec2>& pass, double nose, bool inControl) {
+    std::vector<Vec2> centre;
+    if (!inControl) {
+        for (const Vec2& q : pass) {
+            centre.emplace_back(q.x() + nose, q.y() - nose);
+        }
+        return centre;
+    }
+    const auto square = [&](std::size_t k) {
+        const Vec2 along = (pass[k + 1] - pass[k]).normalized();
+        return Vec2(-along.y(), along.x());
+    };
+    centre.push_back(pass[0] + nose * square(0));
+    for (std::size_t k = 1; k + 1 < pass.size(); ++k) {
+        const Vec2 u = square(k - 1), v = square(k);
+        centre.push_back(pass[k] + nose * (u + v) / (1.0 + u.dot(v)));
+    }
+    centre.push_back(pass.back() + nose * square(pass.size() - 2));
+    return centre;
+}
+
 } // namespace
 
 TEST_CASE("outside turning leaves the bar behind the part up its face (#385)",
@@ -437,39 +478,9 @@ TEST_CASE("a cut down to a drill point ends with the nose against both its sides
         p.stockToLeave = leave;
         tp = turnFinish({part, bar}, p, b.context());
     }
-    // The last cut, along the profile, and where it puts the centre of the nose.
-    std::vector<Vec2> pass;
-    Vec3 from = tp.start;
-    bool cutting = false;
-    for (const toolpath::Move& m : tp.moves) {
-        const bool cuts = m.feedClass == toolpath::FeedClass::Cut;
-        if (cuts && !cutting) {
-            pass = {Vec2(from.z(), from.x())};
-        }
-        if (cuts) {
-            pass.emplace_back(m.end.z(), m.end.x());
-        }
-        cutting = cuts;
-        from = m.end;
-    }
+    const std::vector<Vec2> pass = lastCut(tp);
     REQUIRE(pass.size() > 2);
-    std::vector<Vec2> centre;
-    if (way == "in control") {
-        const auto square = [&](std::size_t k) {
-            const Vec2 along = (pass[k + 1] - pass[k]).normalized();
-            return Vec2(-along.y(), along.x());
-        };
-        centre.push_back(pass[0] + nose * square(0));
-        for (std::size_t k = 1; k + 1 < pass.size(); ++k) {
-            const Vec2 u = square(k - 1), v = square(k);
-            centre.push_back(pass[k] + nose * (u + v) / (1.0 + u.dot(v)));
-        }
-        centre.push_back(pass.back() + nose * square(pass.size() - 2));
-    } else {
-        for (const Vec2& q : pass) {
-            centre.emplace_back(q.x() + nose, q.y() - nose);
-        }
-    }
+    const std::vector<Vec2> centre = noseCentres(pass, nose, way == "in control");
     // How far the nose stays off the cone's near side and its far side, counted from the axis.
     const Vec2 along(std::cos(tilt), std::sin(tilt)); // the cone's: across, and back
     const auto offCone = [&](const Vec2& q, double side) {
@@ -493,4 +504,90 @@ TEST_CASE("a cut down to a drill point ends with the nose against both its sides
         CHECK(floor > nose + leave - 5e-3);
         CHECK(far < 1.05 * nose + leave + 5e-3); // no more is left than the nose must
     }
+}
+
+TEST_CASE("a cut down to a curved bore bottom stays out of it (#611)",
+          "[sim][lathe][turning][noseComp]") {
+    using namespace strategies;
+    const bool inControl = GENERATE(true, false);
+    const double nose = GENERATE(0.4, 0.8);
+    const double slope = GENERATE(10.0, 31.0, 68.0);
+    // A round at the centre, tangent to the cone, or a cone that flattens to half its slope.
+    const bool round = GENERATE(true, false);
+    const double size = nose * GENERATE(0.55, 0.7, 1.1, 1.5);
+    const int chords = GENERATE(6, 40);
+    INFO((inControl ? "in control" : "in computer")
+         << ", nose " << nose << ", slope " << slope << (round ? ", round " : ", flattens over ")
+         << size << ", chords " << chords);
+    const double tilt = degToRad(slope);
+    std::vector<Vec2> wall{{-20.0, 10.0}}; // (Z, radius), in to the axis
+    if (round) {
+        const double middle =
+            -20.0 - (10.0 - size * std::sin(tilt)) * std::tan(tilt) + size * std::cos(tilt);
+        for (int k = chords; k >= 0; --k) {
+            const double a = tilt * k / chords;
+            wall.emplace_back(middle - size * std::cos(a), size * std::sin(a));
+        }
+    } else {
+        double z = -20.0 - (10.0 - size) * std::tan(tilt);
+        wall.emplace_back(z, size);
+        for (int k = 1; k <= chords; ++k) {
+            z -= size / chords * std::tan(tilt * (1.0 - 0.5 * (k - 0.5) / chords));
+            wall.emplace_back(z, size * (chords - k) / chords);
+        }
+    }
+    const double back = wall.back().x() - 5.0;
+    std::vector<Vec2> outline(wall.rbegin(), wall.rend());
+    outline.insert(outline.begin(), Vec2(back, 0));
+    outline.insert(outline.end(), {Vec2(0, 10), Vec2(0, 30), Vec2(back, 30)});
+    const Regions part{{Polyline::fromPoints(outline, true), {}}};
+    const Regions bar = geom2d::subtract(rect(back, 0, 0, 30), rect(-20, 1, -1, 8.5), {1e-3});
+    Bench b{plainInsert(nose)};
+    TurnFinishParams p;
+    p.side = tooling::TurningSide::Inside;
+    p.inControl = inControl;
+    const std::vector<Vec2> pass = lastCut(turnFinish({part, bar}, p, b.context()));
+    REQUIRE(pass.size() > 2);
+    const std::vector<Vec2> centre = noseCentres(pass, nose, inControl);
+
+    const auto off = [&](const Vec2& q) { // the wall on either side of the axis
+        double least = 1e9;
+        for (std::size_t k = 0; k + 1 < wall.size(); ++k) {
+            for (const Vec2& at : {q, Vec2(q.x(), -q.y())}) {
+                const Vec2 leg = wall[k + 1] - wall[k];
+                const double t = std::clamp((at - wall[k]).dot(leg) / leg.squaredNorm(), 0.0, 1.0);
+                least = std::min(least, (at - wall[k] - t * leg).norm());
+            }
+        }
+        return least;
+    };
+    const auto wallAt = [&](double r) {
+        std::size_t k = 0;
+        while (k + 2 < wall.size() && wall[k + 1].y() > r) {
+            ++k;
+        }
+        const double t = (wall[k].y() - r) / (wall[k].y() - wall[k + 1].y());
+        return wall[k].x() + t * (wall[k + 1].x() - wall[k].x());
+    };
+    double closest = 1e9, backwards = 0.0, inPart = 0.0;
+    for (std::size_t k = 0; k + 1 < pass.size(); ++k) {
+        const Vec2 goes = centre[k + 1] - centre[k];
+        if (goes.dot(pass[k + 1] - pass[k]) < 0.0) {
+            backwards = std::max(backwards, goes.norm());
+        }
+        for (int i = 0; i <= 200; ++i) {
+            const Vec2 q = centre[k] + goes * i / 200.0;
+            if (q.x() < -20.0) {
+                closest = std::min(closest, off(q));
+            }
+            const Vec2 at = pass[k] + (pass[k + 1] - pass[k]) * i / 200.0;
+            if (inControl && at.x() < -20.0 && at.x() < wallAt(at.y())) {
+                inPart = std::max(inPart, off(at));
+            }
+        }
+    }
+    CHECK(closest > nose - 5e-3);
+    CHECK(inPart < 5e-3);
+    CHECK(backwards < 5e-3);
+    CHECK(centre.back().y() == Approx(0.0).margin(0.02));
 }

@@ -108,7 +108,9 @@ nose is against both sides of it there, `rn / cos t` in front of the point, for 
   `withinReach` now ends it on a flat, square to the axis, that touches the nose there. As in the other
   corners the nose is taken 5% larger, so the move along the flat keeps some length. The corner of
   the flat lies on the cone, not inside the part. Where the bottom is curved, the program follows the
-  nose's tangents instead.
+  nose's tangents instead, with as few corners as stay out of the part. All of it is worked out from
+  the wall where the nose touches it: the nose's path can end in a piece of a few microns, which does
+  not say which way the wall goes.
 - *A flat at least `rn tan(t/2)` in radius* has room for the nose: nothing changes.
 
 **A lead-out the nose does not fit in front of (#586).** With the compensation on along it, a lead-out
@@ -155,6 +157,8 @@ Rough and profile passes stay in the computer: nothing is gained from wear offse
 - **`TurningStockTest` "down to a drill point":** both compensations and roughing, points of 90° to 140°,
   without a flat, with one too narrow and one wide enough: the nose stays off both sides of the cone,
   ends on the axis and leaves no more than it must.
+- **`TurningStockTest` "down to a curved bore bottom":** rounds and curves of 0.55 to 1.5 times the nose at
+  the bottom of a drill point: the program and the nose stay out of the part.
 - **`LatheStockTest` "leaves a ramp at the back end":** outside and in a bore, both ways, with Past back
   end at 0, half a nose radius, one and more: the simulation cuts as posted, and the part's end is
   finished only from one nose radius on.

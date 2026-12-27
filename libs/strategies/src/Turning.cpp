@@ -883,6 +883,9 @@ std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::v
             path.push_back(q);
         }
     }
+    if (!path.empty()) {
+        path.back() = wider.back(); // a blind bore's ends on the axis exactly
+    }
     for (std::size_t i = 1; i + 2 < path.size(); ++i) {
         const Vec2 cut = path[i + 1] - path[i];
         const Vec2 in = path[i] - path[i - 1];
@@ -947,44 +950,67 @@ std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::v
     // flat as wide as it needs there, unless there is one.
     const Vec2 end = profile.back() - profile[profile.size() - 2];
     if (dir < 0.0 && path.size() > 1 && path.back().y() == 0.0 && profile.back().y() < 1e-6) {
-        const Vec2 in = (path.back() - path[path.size() - 2]).normalized();
-        const Vec2 square = Vec2(-in.y(), in.x());
+        // Where it touches the wall.
+        const Vec2 nose = path.back();
+        Place a;
+        for (std::size_t k = done.leg; k + 1 < profile.size(); ++k) {
+            const Vec2 leg = profile[k + 1] - profile[k];
+            const double t = std::clamp((nose - profile[k]).dot(leg) / leg.squaredNorm(),
+                                        k == done.leg ? done.t : 0.0, 1.0);
+            const Vec2 at = profile[k] + t * leg;
+            if ((nose - at).norm() < a.away - 1e-9) {
+                a = {k, t, at, (nose - at).norm()};
+            }
+        }
+        // From the wall itself, not from the path: on a shallow one a micron in Z is many across.
+        Vec2 square = Vec2(std::sqrt(std::max(0.0, rw * rw - a.at.y() * a.at.y())), -a.at.y()) / rw;
+        const Vec2 wall = profile[a.leg + 1] - profile[a.leg];
+        if (a.t > 0.0 && a.t < 1.0 && wall.y() < 0.0) {
+            square = Vec2(-wall.y(), wall.x()).normalized();
+        }
+        const Vec2 last(a.at.x() + (rw + a.at.y() * square.y()) / square.x(), 0.0);
         const double round = std::acos(std::clamp(square.x(), -1.0, 1.0));
-        const Place a = touches(path.back(), path.back() - rw * square, done);
         bool fits = std::abs(end.x()) * rn <= kFits * end.norm();
         for (std::size_t k = a.leg; k + 1 < profile.size() && fits; ++k) {
             const double takes = (k > a.leg ? cornerTakes(k) : 0.0) +
                                  (k + 2 < profile.size() ? cornerTakes(k + 1) : 0.0);
             fits = takes <= 1.01 * (profile[k + 1] - profile[k]).norm() + 1e-4;
         }
-        if (!fits && round > 1e-3 && std::abs(a.away - rw) <= 2.0 * kFits) {
+        if (!fits && round > 1e-3 && std::isfinite(a.away)) {
             // Along the tangents of the nose there: one corner on a straight cone.
             const auto corners = [&](int count) {
                 std::vector<Vec2> at;
                 const double half = 0.5 * round / count;
                 for (int k = 0; k < count; ++k) {
-                    at.push_back(path.back() -
-                                 rw / std::cos(half) *
-                                     (Eigen::Rotation2Dd((2 * k + 1) * half) * square));
+                    at.push_back(last - rw / std::cos(half) *
+                                            (Eigen::Rotation2Dd((2 * k + 1) * half) * square));
                 }
                 return at;
             };
-            std::vector<Vec2> bottom = corners(1);
-            const Vec2 cone = bottom.front() - a.at;
-            for (std::size_t k = a.leg + 1; k < profile.size(); ++k) {
-                const Vec2 q = profile[k] - a.at;
-                if (q.dot(cone) < cone.squaredNorm() &&
-                    std::abs(q.x() * cone.y() - q.y() * cone.x()) > kFits * cone.norm()) {
-                    bottom = corners(std::max(1, static_cast<int>(std::ceil(round / kStep))));
-                    break;
+            // Whether a corner lies in the part: a curved bottom takes several.
+            const auto inside = [&](const Vec2& q) {
+                double wallAt = -kInf;
+                for (std::size_t k = a.leg; k + 1 < profile.size(); ++k) {
+                    const Vec2 leg = profile[k + 1] - profile[k];
+                    const double t = (q.y() - profile[k].y()) / leg.y();
+                    if (t >= 0.0 && t <= 1.0) {
+                        wallAt = std::max(wallAt, profile[k].x() + t * leg.x());
+                    }
                 }
+                return wallAt - q.x() > kFits;
+            };
+            const int most = std::max(1, static_cast<int>(std::ceil(round / kStep)));
+            int count = 1;
+            while (count < most && std::ranges::any_of(corners(count), inside)) {
+                ++count;
             }
+            const std::vector<Vec2> bottom = corners(count);
             for (; next <= a.leg; ++next) {
                 out.push_back(profile[next]);
             }
-            out.push_back(a.at);
+            out.push_back(last - rw * square);
             out.insert(out.end(), bottom.begin(), bottom.end());
-            out.emplace_back(path.back().x() - rw, 0.0);
+            out.emplace_back(last.x() - rw, 0.0);
             return out;
         }
     }
@@ -1898,7 +1924,9 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         // Without the points that repeat, as the program leaves them out.
         std::vector<Vec2> reached =
             withinReach(simplify2(pathOf(0.0), 1e-4), rn, pathOf(larger), larger, dir);
-        reached = upTo(reached, profile.back());
+        if (od || profile.back().y() > 1e-6) { // on the axis they both end there
+            reached = upTo(reached, profile.back());
+        }
         std::vector<Vec2> pass = passOf(reached);
         // What changes outside the pass is not its own.
         if (!std::ranges::equal(
