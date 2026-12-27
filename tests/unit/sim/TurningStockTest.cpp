@@ -526,3 +526,36 @@ TEST_CASE("a spring pass goes by the start point where stock is in the way (#607
     LatheStock through(bar);
     CHECK_FALSE(cut(through, b.tool, direct).empty());
 }
+
+TEST_CASE("a spring pass in a bore whose front is not faced goes back in as the first (#607)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    const bool inControl = GENERATE(false, true);
+    // 3 mm of bar in front of the part, and the Feed 1 mm: the finish starts inside it.
+    const Regions part = rect(-40, 0, 20, 30);
+    const Regions bar = rect(-40, 3, 18, 30);
+    Bench b{isoTool("A20S-SVUBR11", 0.4)};
+    TurnFinishParams p;
+    p.side = tooling::TurningSide::Inside;
+    p.inControl = inControl;
+    LatheStock stock(bar);
+    const TurnGeometry g{part, stock.profile()};
+    const auto once = turnFinish(g, p, b.context());
+    p.springPass = true;
+    const auto twice = turnFinish(g, p, b.context());
+    REQUIRE(twice.moves.size() == 2 * once.moves.size());
+    CHECK(twice.moves[once.moves.size() - 1].end == twice.start);
+    // The first way in goes through that stock, as with one pass. From there to the end the rapids
+    // meet nothing that a single finish does not: each contact is one of its own, in either pass.
+    const auto one = cut(stock, b.tool, once);
+    LatheStock again(bar);
+    const auto two = cut(again, b.tool, twice);
+    REQUIRE_FALSE(one.empty());
+    CHECK(one[0].firstMove == 0);
+    for (const Collision& met : two) {
+        CHECK(std::any_of(one.begin(), one.end(), [&](const Collision& own) {
+            return met.firstMove == own.firstMove ||
+                   (own.firstMove > 1 && met.firstMove == own.firstMove + once.moves.size());
+        }));
+    }
+}
