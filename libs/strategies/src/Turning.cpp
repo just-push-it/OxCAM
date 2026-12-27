@@ -985,12 +985,20 @@ std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::v
         const Vec2 cut = path[i + 1] - path[i];
         const Vec2 in = path[i] - path[i - 1];
         const Vec2 on = path[i + 2] - path[i + 1];
-        const double turn = in.x() * on.y() - in.y() * on.x();
+        const auto across = [](const Vec2& a, const Vec2& b) {
+            return a.x() * b.y() - a.y() * b.x();
+        };
+        const double turn = across(in, on);
         if (cut.norm() > kFits || std::abs(turn) < 1e-3 * in.norm() * on.norm()) {
             continue;
         }
         const Vec2 meet = path[i] + (cut.x() * on.y() - cut.y() * on.x()) / turn * in;
-        if ((meet - path[i]).norm() < 4.0 * kFits) {
+        // What starts the way round a low wall's top is no corner cut off: the path turns back
+        // after it, and joining the two would move the corner (#606). Shorter is the clipping's
+        // noise.
+        const double moved = (meet - path[i]).norm();
+        const bool back = cut.norm() > 1e-5 && across(in, cut) * across(cut, on) < 0.0;
+        if (moved < (back ? 0.5 : 4.0) * kFits) {
             path[i] = meet;
             path.erase(path.begin() + static_cast<std::ptrdiff_t>(i + 1));
         }
@@ -1005,11 +1013,34 @@ std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::v
             continue; // straight on, or round a corner of the part
         }
         // Out of the material, square to each stretch.
-        const Vec2 square0 = dir * Vec2(in.y(), -in.x());
-        const Vec2 square1 = dir * Vec2(on.y(), -on.x());
-        const Place a = touches(path[i], path[i] - rw * square0, done);
-        const Place b = touches(path[i], path[i] - rw * square1, a);
-        if (std::abs(a.away - rw) > 2.0 * kFits || std::abs(b.away - rw) > 2.0 * kFits) {
+        const auto squareTo = [&](const Vec2& way) {
+            return Vec2(dir * Vec2(way.y(), -way.x()).normalized());
+        };
+        Vec2 square0 = squareTo(in);
+        Vec2 square1 = squareTo(on);
+        Place a = touches(path[i], path[i] - rw * square0, done);
+        Place b = touches(path[i], path[i] - rw * square1, a);
+        const auto missed = [&] {
+            return std::abs(a.away - rw) > 2.0 * kFits || std::abs(b.away - rw) > 2.0 * kFits;
+        };
+        if (missed()) {
+            // A piece of a few microns, where the path meets the way round a low wall's top just
+            // before its next point, does not say which way that goes: the first point further off
+            // does (#606).
+            std::size_t back = i - 1;
+            while (back > 0 && (path[i] - path[back]).norm() <= 4.0 * kFits) {
+                --back;
+            }
+            std::size_t ahead = i + 1;
+            while (ahead + 1 < path.size() && (path[ahead] - path[i]).norm() <= 4.0 * kFits) {
+                ++ahead;
+            }
+            square0 = squareTo(path[i] - path[back]);
+            square1 = squareTo(path[ahead] - path[i]);
+            a = touches(path[i], path[i] - rw * square0, done);
+            b = touches(path[i], path[i] - rw * square1, a);
+        }
+        if (missed()) {
             continue;
         }
         const Vec2 before = a.at;
@@ -1022,8 +1053,9 @@ std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::v
         };
         bool fits = true;
         for (std::size_t k = a.leg; k <= b.leg && fits; ++k) {
-            fits = shortened(k) + shortened(k + 1) <=
-                   1.01 * (profile[k + 1] - profile[k]).norm() + 1e-4;
+            const double length = (profile[k + 1] - profile[k]).norm();
+            fits =
+                shortened(k) + shortened(k + 1) <= length + std::min(0.01 * length, kFits) + 1e-4;
         }
         if (fits) {
             continue;

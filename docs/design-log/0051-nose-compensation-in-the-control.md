@@ -86,6 +86,14 @@ else the program is point for point the profile, sharp inside corners included.
   shoulder (the adapter demo's flange has one) fails that: its move is offset a nose radius into the
   wall. Its inside point, up to 5 um, is left out. An ordinary corner, with both sides longer than the
   nose radius takes off them, keeps its program exactly.
+- *A short piece of the nose's path (#606):* at some wall heights the path meets its way round the
+  wall's top a few microns before the next point of that. The piece between says nothing about the
+  direction, and joined to the next one it put the corner up to 0.02 mm off, so no touching point was
+  found and the corner stayed sharp. Where that happens, and only there, the direction is taken from
+  the first point over 0.02 mm away. Taken from there everywhere, it put corners between the few-micron
+  steps of a bore that a cross hole meets, and the nose went back and forth along them.
+- *Nearly fits:* a move may come out at most 0.005 mm short once it is offset. It was 1% of its length,
+  0.02 mm on a 2 mm wall.
 - *Stock to leave:* the program is the part's profile moved by its two values, and what the nose reaches
   is worked out from that one. The path in the computer is one nose radius off the same profile, so the
   two and the simulation agree ([DL-0149](0149-turning-stock-to-leave.md)).
@@ -134,6 +142,9 @@ Rough and profile passes stay in the computer: nothing is gained from wear offse
   ways: one `G40`, the nose straight out by the length set and off the part, simulated as posted.
 - **`LatheStockTest` "stays off the bottom of a blind bore":** passes along it shorter and longer than the
   nose radius.
+- **`TurningStockTest` "goes round a corner at any wall height":** slopes from -40° to 30° into walls
+  every 0.0043 mm, two noses, on size and under it, outside and in a bore, both ways: the nose, offset as
+  a control does it, stays within 0.01 mm.
 - **`LatheStockTest` "leaves a ramp at the back end":** outside and in a bore, both ways, with Past back
   end at 0, half a nose radius, one and more: the simulation cuts as posted, and the part's end is
   finished only from one nose radius on.

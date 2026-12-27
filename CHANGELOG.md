@@ -112,6 +112,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **A warning where the tool rapids through stock that is left** (#449). Roughing, finishing, inside
   grooves and threads say so when a bar still sticks out in front of the part where they come in, or a
   bore is narrower than the **Clearance**. The moves are the same as before
+- **Fixed: a turning finish set to In control could cut too deep in a corner or on a smooth surface**
+  (#606). A corner with a wall lower than the nose is tall stayed sharp at a few exact wall heights, and
+  the nose went up to 0.13 mm too deep there with a 0.8 mm nose. With a negative **Stock to leave**, a
+  surface with steps of about 2 microns in the model was cut up to 0.4 mm too deep. The nose now stays
+  within about 0.01 mm in both cases. Other finishes keep their program
 - **Fixed: a turning finish set to In control could cut into the part at its end** (#586). It happened
   when the lead-out to the **Feed** diameter is shorter than the nose radius, or the last move is, as
   with an **Outer limit** just above a diameter. `G40` is now on the lead-out there, which still ends
