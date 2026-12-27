@@ -1134,6 +1134,8 @@ std::vector<StrategyInfo> buildStrategies() {
                     "Material left on the diameters; negative cuts under them"),
              length("stock_to_leave_z", "Stock to leave (Z)", 0.0, -1.0, 10.0,
                     "Material left on the faces; negative cuts under them"),
+             flag("spring_pass", "Spring pass", false,
+                  "Repeat the final pass at full depth to clean up what tool deflection left"),
              length("back_limit", "Past back end", 0.0, 0.0, 100.0,
                     "How far beyond the part's back end the pass may run")});
     turning("turn_groove", "Turning: groove",

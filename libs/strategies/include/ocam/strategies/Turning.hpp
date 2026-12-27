@@ -102,6 +102,7 @@ struct TurnFinishParams {
     bool awayFromChuck = false; ///< Passes run towards the front (back turning).
     /// The program is the profile itself, and the control compensates the nose (G41/G42).
     bool inControl = false;
+    bool springPass = false;    ///< The whole pass again, move for move.
     double stockToLeaveX = 0.0; ///< On the diameter; negative cuts under the profile.
     double stockToLeaveZ = 0.0; ///< And along Z.
     double backLimit = 0.0;

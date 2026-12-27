@@ -225,6 +225,7 @@ One pass along the profile, from the front back, outside or in a bore.
 | **Direction** | Towards the chuck | As for roughing. |
 | **Stock to leave (Ø)** | 0 mm | Left on diameters. Negative cuts under size: -1.0 takes a 20 mm diameter to 19 mm. |
 | **Stock to leave (Z)** | 0 mm | Left on faces and shoulders, along Z. Negative cuts them back. |
+| **Spring pass** | Off | Repeats the whole pass at the same points, feed and speed, for what deflection left. |
 | **Past back end** | 0 mm | How far beyond the part's back end the pass may run. Not used while **Z back** is set. |
 
 With **In control (G41/G42)**, the program leaves out fillets and grooves the nose does not fit, and

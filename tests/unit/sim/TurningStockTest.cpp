@@ -8,7 +8,9 @@
 #include <ocam/sim/Lathe.hpp>
 #include <ocam/sim/Simulate.hpp>
 #include <ocam/strategies/Turning.hpp>
+#include <ocam/tooling/Profile.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
+#include <ocam/toolpath/Compensation.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -75,12 +77,20 @@ struct Bench {
 /// Cuts `tp` into `stock`, and the rapids that went through it on the way.
 std::vector<Collision> cut(LatheStock& stock, const tooling::Tool& tool,
                            const toolpath::Toolpath& tp) {
-    const auto side =
-        tp.tipQuadrant == 2 ? tooling::TurningSide::Inside : tooling::TurningSide::Outside;
+    // As document::latheCutter places it.
+    auto insert = tooling::turningShape(tool, tooling::turningSideOf(tp.tipQuadrant)).outline;
+    if (tooling::turningAwayFromChuck(tp.tipQuadrant)) {
+        insert = tooling::mirroredInZ(insert);
+    }
     std::vector<Collision> rapids;
-    simulateTurning(stock, tooling::turningShape(tool, side).outline, tp, 0,
-                    std::numeric_limits<std::size_t>::max(), nullptr, &rapids);
+    simulateTurning(stock, insert, tp, 0, std::numeric_limits<std::size_t>::max(), nullptr,
+                    &rapids);
     return rapids;
+}
+
+/// The path the tool's tip runs: `tp`, or what the control makes of it in control.
+toolpath::Toolpath tipPath(const toolpath::Toolpath& tp, const tooling::Tool& tool) {
+    return toolpath::noseByControl(tp, tooling::turningShape(tool).noseRadius);
 }
 
 /// A shaft with a collar: Ø24 at the front, a Ø32 collar from Z-20 to Z-30, Ø22 behind it to the
@@ -996,5 +1006,180 @@ TEST_CASE("steps outside what a pass cuts leave its points alone (#606)",
     if (p.zRange || p.limits.any()) {
         CHECK(small(points(true)));
         CHECK(points(true) == points(false));
+    }
+}
+
+TEST_CASE("a finish's spring pass repeats its moves (#607)", "[sim][lathe][turning]") {
+    using namespace strategies;
+    const std::string where = GENERATE("outside", "in a bore", "in a blind bore");
+    const bool inControl = GENERATE(false, true);
+    const bool away = GENERATE(false, true);
+    const bool limited = GENERATE(false, true);
+    if (away && where == "in a blind bore") {
+        return;
+    }
+    INFO(where << (inControl ? ", in control" : ", in computer") << (away ? ", away" : "")
+               << (limited ? ", between limits" : ""));
+    const bool outside = where == "outside";
+    // A shoulder each, and a dip that a limit makes two passes of.
+    Regions part, bar;
+    if (outside) {
+        part = {{Polyline::fromPoints({{-60, 0},
+                                       {0, 0},
+                                       {0, 15},
+                                       {-10, 15},
+                                       {-20, 12},
+                                       {-30, 15},
+                                       {-40, 15},
+                                       {-40, 20},
+                                       {-60, 20}},
+                                      true),
+                 {}}};
+        bar = rect(-60, 0, 0, 21);
+    } else {
+        part = {{Polyline::fromPoints({{-60, 30},
+                                       {-60, 20},
+                                       {-40, 20},
+                                       {-40, 25},
+                                       {-30, 25},
+                                       {-20, 28},
+                                       {-10, 25},
+                                       {0, 25},
+                                       {0, 30}},
+                                      true),
+                 {}}};
+        bar = rect(-60, 0, 19, 30);
+        if (where == "in a blind bore") {
+            part = geom2d::unite(part, rect(-60, -50, 0, 30), {1e-3});
+            bar = geom2d::unite(bar, rect(-60, -49, 0, 30), {1e-3});
+        }
+    }
+    Bench b{isoTool("SVJBR2525M16", 0.4)};
+    if (!outside) {
+        b.tool = isoTool("A20S-SVUBR11", 0.4);
+    }
+    if (away) {
+        b.tool.insert.hand = "L";
+    }
+    // Roughed: 0.5 mm is left on.
+    bar = geom2d::intersect(bar, geom2d::offset(part, 0.5, {1e-3}));
+    TurnFinishParams p;
+    p.side = outside ? tooling::TurningSide::Outside : tooling::TurningSide::Inside;
+    p.inControl = inControl;
+    p.awayFromChuck = away;
+    if (limited) {
+        (outside ? p.limits.inner : p.limits.outer) = outside ? 14.0 : 26.0;
+    }
+    LatheStock stock(bar);
+    const TurnGeometry g{part, stock.profile()};
+    const auto once = turnFinish(g, p, b.context());
+    p.springPass = true;
+    const auto twice = turnFinish(g, p, b.context());
+    REQUIRE(once.moves.size() > 5);
+
+    const auto feeds = [](const toolpath::Toolpath& tp) {
+        std::vector<std::pair<Vec3, const toolpath::Move*>> out; // from where, and the move
+        Vec3 at = tp.start;
+        for (const toolpath::Move& m : tp.moves) {
+            if (m.kind != toolpath::MoveKind::Rapid) {
+                out.emplace_back(at, &m);
+            }
+            at = m.end;
+        }
+        return out;
+    };
+    const auto first = feeds(once), both = feeds(twice);
+    REQUIRE(both.size() == 2 * first.size());
+    for (std::size_t i = 0; i < both.size(); ++i) {
+        const auto& [from, move] = both[i];
+        const auto& [from1, move1] = first[i % first.size()];
+        CHECK(from == from1);
+        CHECK(move->end == move1->end);
+        CHECK(move->feedClass == move1->feedClass);
+        CHECK(move->feedRate == move1->feedRate);
+        CHECK(move->endsCompensation == move1->endsCompensation);
+    }
+    CHECK(twice.compensation == once.compensation);
+    CHECK(twice.warnings == once.warnings);
+    CHECK(twice.moves.back().end == once.moves.back().end);
+    // The spring pass's own rapids meet nothing: all but the way in and the way home.
+    const std::size_t pass = tipPath(once, b.tool).moves.size() - 1;
+    const auto tip = tipPath(twice, b.tool);
+    for (const Collision& met : cut(stock, b.tool, tip)) {
+        CHECK((met.lastMove < pass || met.firstMove == tip.moves.size() - 1));
+    }
+}
+
+TEST_CASE("a spring pass goes by the start point where stock is in the way (#607)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    const bool inControl = GENERATE(false, true);
+    // It ends on the larger diameter and leaves over the disc that is still in front of the
+    // part. The Clearance is lower: straight back to it goes through the disc.
+    const Regions part = geom2d::unite(rect(-60, 0, 0, 15), rect(-60, -20, 0, 17.2), {1e-3});
+    const Regions rough = geom2d::unite(rect(-60, 0, 0, 15.3), rect(-60, -20, 0, 17.5), {1e-3});
+    const Regions disc = geom2d::unite(rect(-1, 6, 0, 8), rect(5, 6, 0, 18.1), {1e-3});
+    const Regions bar =
+        geom2d::unite(geom2d::unite(rough, disc, {1e-3}), rect(-60, -50, 0, 30), {1e-3});
+    Bench b{isoTool("SVJBR2525M16", 0.4)};
+    TurnFinishParams p;
+    p.inControl = inControl;
+    p.zRange.emplace();
+    p.zRange->back = -25.0;
+    p.common.clearanceFrom = TurnFrom::Value;
+    p.common.clearance = 16.5;
+    LatheStock stock(bar);
+    const TurnGeometry g{part, stock.profile()};
+    const auto once = turnFinish(g, p, b.context());
+    p.springPass = true;
+    const auto twice = turnFinish(g, p, b.context());
+    CHECK(cut(stock, b.tool, tipPath(once, b.tool)).empty());
+    REQUIRE(twice.moves.size() == 2 * once.moves.size());
+    const std::size_t home = once.moves.size() - 1;
+    CHECK(twice.moves[home].kind == toolpath::MoveKind::Rapid);
+    CHECK(twice.moves[home].end == twice.start);
+    LatheStock again(bar);
+    CHECK(cut(again, b.tool, tipPath(twice, b.tool)).empty());
+    auto direct = twice;
+    direct.moves.erase(direct.moves.begin() + static_cast<std::ptrdiff_t>(home));
+    LatheStock through(bar);
+    CHECK_FALSE(cut(through, b.tool, tipPath(direct, b.tool)).empty());
+}
+
+TEST_CASE("a spring pass in a bore whose front is not faced goes straight back in (#607)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    const bool inControl = GENERATE(false, true);
+    // 3 mm of bar in front of the part, and the Feed 1 mm: the finish starts inside it.
+    const Regions part = rect(-40, 0, 20, 30);
+    const Regions bar = rect(-40, 3, 18, 30);
+    Bench b{isoTool("A20S-SVUBR11", 0.4)};
+    TurnFinishParams p;
+    p.side = tooling::TurningSide::Inside;
+    p.inControl = inControl;
+    LatheStock stock(bar);
+    const TurnGeometry g{part, stock.profile()};
+    const auto once = turnFinish(g, p, b.context());
+    p.springPass = true;
+    const auto twice = turnFinish(g, p, b.context());
+    // Less the first pass's way to the start point: that front is cut by then.
+    const std::size_t back = once.moves.size() - 1;
+    REQUIRE(twice.moves.size() == back + once.moves.size());
+    CHECK(twice.moves[back].end == twice.moves.front().end);
+    // The first way in goes through that stock, as with one pass. From there to the end the
+    // rapids meet nothing that a single finish does not: each contact is one of its own, in
+    // either pass.
+    const auto tipOnce = tipPath(once, b.tool);
+    const std::size_t pass = tipOnce.moves.size() - 1;
+    const auto one = cut(stock, b.tool, tipOnce);
+    LatheStock again(bar);
+    const auto two = cut(again, b.tool, tipPath(twice, b.tool));
+    REQUIRE_FALSE(one.empty());
+    CHECK(one[0].firstMove == 0);
+    for (const Collision& met : two) {
+        CHECK(std::any_of(one.begin(), one.end(), [&](const Collision& own) {
+            return met.firstMove == own.firstMove ||
+                   (own.firstMove > 1 && met.firstMove == own.firstMove + pass);
+        }));
     }
 }
