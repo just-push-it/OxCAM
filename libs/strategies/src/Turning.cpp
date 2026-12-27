@@ -15,6 +15,7 @@
 #include "ocam/strategies/Strategies.hpp"
 
 #include <ocam/geom2d/Clip.hpp>
+#include <ocam/toolpath/Compensation.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -1763,16 +1764,32 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     return tp;
 }
 
-/// The spring pass: all the moves of the finish once more. It takes them in over what the finish
-/// left clear, by the start point where the insert would meet the stock on the way there.
+/// The spring pass: all the moves of the finish once more. The tool goes straight back to where
+/// they begin, or by the start point where it would meet stock on the way that the finish has left.
 void cutAgain(toolpath::Toolpath& tp, const Regions& stock, const tooling::TurningShape& shape) {
     const std::vector<toolpath::Move> first = tp.moves;
+    const auto place = [](const Vec3& tip) {
+        return Vec2(tip.z(), tip.x());
+    };
     const Vec3 from = first.back().end;
     const Vec3 to = first.front().end;
     const bool there = (from - to).norm() < 1e-9;
-    if (first.front().kind != toolpath::MoveKind::Rapid ||
-        (!there &&
-         insertMeets(stock, shape.outline, {{{from.z(), from.x()}, {to.z(), to.x()}}}, kInf))) {
+    const auto inTheWay = [&] {
+        // Less all that the insert has gone through, where the control's compensation takes it.
+        const toolpath::Toolpath gone = tp.compensation == toolpath::Compensation::None
+                                            ? tp
+                                            : toolpath::noseByControl(tp, shape.noseRadius);
+        std::vector<std::vector<Vec2>> sweeps;
+        Vec3 at = gone.start;
+        for (const toolpath::Move& m : gone.moves) {
+            sweeps.push_back({place(at), place(m.end)});
+            at = m.end;
+        }
+        const Regions left = geom2d::subtract(
+            stock, geom2d::unite(sweptBy(shape.outline, sweeps), {}, {1e-3}), {1e-3});
+        return insertMeets(left, shape.outline, {{place(from), place(to)}}, kInf).has_value();
+    };
+    if (first.front().kind != toolpath::MoveKind::Rapid || (!there && inTheWay())) {
         // Written from where the finish ends: a new PathBuilder is at the start point already.
         if ((from - tp.start).norm() > 1e-9) {
             toolpath::Move home;

@@ -527,7 +527,7 @@ TEST_CASE("a spring pass goes by the start point where stock is in the way (#607
     CHECK_FALSE(cut(through, b.tool, direct).empty());
 }
 
-TEST_CASE("a spring pass in a bore whose front is not faced goes back in as the first (#607)",
+TEST_CASE("a spring pass in a bore whose front is not faced goes straight back in (#607)",
           "[sim][lathe][turning]") {
     using namespace strategies;
     const bool inControl = GENERATE(false, true);
@@ -543,8 +543,10 @@ TEST_CASE("a spring pass in a bore whose front is not faced goes back in as the 
     const auto once = turnFinish(g, p, b.context());
     p.springPass = true;
     const auto twice = turnFinish(g, p, b.context());
-    REQUIRE(twice.moves.size() == 2 * once.moves.size());
-    CHECK(twice.moves[once.moves.size() - 1].end == twice.start);
+    // Less the first pass's way to the start point: that front is cut by then.
+    const std::size_t back = once.moves.size() - 1;
+    REQUIRE(twice.moves.size() == back + once.moves.size());
+    CHECK(twice.moves[back].end == twice.moves.front().end);
     // The first way in goes through that stock, as with one pass. From there to the end the rapids
     // meet nothing that a single finish does not: each contact is one of its own, in either pass.
     const auto one = cut(stock, b.tool, once);
@@ -555,7 +557,7 @@ TEST_CASE("a spring pass in a bore whose front is not faced goes back in as the 
     for (const Collision& met : two) {
         CHECK(std::any_of(one.begin(), one.end(), [&](const Collision& own) {
             return met.firstMove == own.firstMove ||
-                   (own.firstMove > 1 && met.firstMove == own.firstMove + once.moves.size());
+                   (own.firstMove > 1 && met.firstMove == own.firstMove + back);
         }));
     }
 }

@@ -80,8 +80,10 @@ front to the back.
 once more, so points, feeds, leads and G41/G42 are the first pass's; it is not worked out from the
 stock left, which a second Finish operation is, and which can end that one at an inside corner.
 
-- *Between the passes* the tool takes the finish's own way out, then its own way in. Where the insert
-  would meet the stock on the line from one to the other, it goes by the start point.
+- *Between the passes* the tool takes the finish's own way out, then goes straight back to where the
+  finish begins. It goes by the start point only where the insert would meet stock on that line that the
+  first pass has left: the stock less all that the insert went through (`sweptBy`), In control where
+  `noseByControl` takes it.
 - *Several passes,* between an Outer and an Inner limit, are run as a set twice: each stretch then has
   the passes beside it finished before it is cut again.
 - *Simulating In control:* `latheCutPath` works out the single pass and repeats it. Its corrections at the
@@ -159,7 +161,8 @@ always carry the field, so only those files are filled in.
 
 - **`TurningStockTest` "a finish's spring pass repeats its moves":** outside, in a bore and in a blind one,
   both directions, both compensations, with and without limits: the second pass's feed moves equal the
-  first's, and none of the spring pass's own rapids meets the stock. `LatheStockTest` "nose compensation in the control" has the
+  first's, and the way back meets no stock. Two more have a disc of stock in front of the part, which
+  the tool goes round, and a bore whose front was not faced, where it goes straight back. `LatheStockTest` "nose compensation in the control" has the
   posted and the simulated passes.
 - **Insert outlines (`tests/unit/tooling`):** the nose touches the tip box, the outline is
   counter-clockwise, ID tools are mirrored, and the groove width is right.
