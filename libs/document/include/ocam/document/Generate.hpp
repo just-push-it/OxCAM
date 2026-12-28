@@ -354,6 +354,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 95: a vise on a mill closes on what the earlier setups left between its jaws, not on the block
 // they started from, and toolpaths keep clear of it there (#615, DL-0150)
 // 96: a face groove keeps the tip of a ring in its floor (#623, DL-0048)
+// 97: the turned outline of a bore with a cross hole is the bore's, without steps at the hole
+// (#626, DL-0128)
 // 98: a turning finish In control starts against the front edge and the taper, chamfer or round
 // behind it where the straight stretch between them is too short for the nose (#625, DL-0051)
 inline constexpr int kToolpathRevision = 98;

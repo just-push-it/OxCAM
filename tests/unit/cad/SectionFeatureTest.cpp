@@ -5,17 +5,20 @@
 
 #include <ocam/cad/Features.hpp>
 #include <ocam/cad/Primitives.hpp>
+#include <ocam/cad/Revolve.hpp>
 #include <ocam/cad/Section.hpp>
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/foundation/Units.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::fixtures;
@@ -274,6 +277,72 @@ TEST_CASE("a part that is not round turns to its whole silhouette (#386)",
         CHECK_THAT(outline(profile).max.x(), WithinAbs(kLength, 1e-6));
         // The cross hole's gap at the axis is closed off from outside, so it is filled.
         CHECK_THAT(geom2d::totalArea(profile), WithinRel(kDiameter / 2.0 * kLength, 1e-4));
+    }
+}
+
+TEST_CASE("a cross hole into a bore leaves the bore's outline as it is without it (#626)",
+          "[cad][section][envelope]") {
+    // Ø40, 60 long, bored 35 deep: straight, or from Ø24 at the front to Ø16.
+    const auto bored = [](double front, double back) {
+        return cad::revolvedAboutZ(
+            {{-60, 0}, {-35, 0}, {-35, back}, {0, front}, {0, 20}, {-60, 20}});
+    };
+    const auto crossed = [](const cad::Model& part, double diameter, double z) {
+        return cad::subtracted(
+            part, cad::cylinderSolid(Vec3(-50, 0, z), Vec3::UnitX(), diameter / 2.0, 100.0));
+    };
+    // Every point of the turned outline, in the bore or on the outside diameter.
+    const auto outline = [](const cad::Model& part, bool inBore) {
+        REQUIRE_FALSE(cad::turnsAboutZ(part, Transform3::Identity()));
+        std::vector<Vec2> out;
+        for (const auto& region : cad::axialEnvelope(part, Transform3::Identity(), 1e-3)) {
+            for (const Vec2& p : region.outer.discretize(1e-3)) {
+                if (p.x() > -34.99 && p.x() < -0.01 && (p.y() < 15.0) == inBore) {
+                    out.push_back(p);
+                }
+            }
+        }
+        return out;
+    };
+    const double diameter = GENERATE(3.0, 8.0, 12.0);
+    CAPTURE(diameter);
+    SECTION("a straight bore") {
+        const cad::Model part = crossed(bored(10, 10), diameter, -28);
+        for (const Vec2& p : outline(part, true)) {
+            CHECK_THAT(p.y(), WithinAbs(10.0, 1e-6));
+        }
+        for (const Vec2& p : outline(part, false)) {
+            CHECK_THAT(p.y(), WithinAbs(20.0, 1e-6));
+        }
+        CHECK_THAT(geom2d::totalArea(cad::axialEnvelope(part, Transform3::Identity(), 1e-3)),
+                   WithinAbs(60.0 * 20.0 - 35.0 * 10.0, 1e-4));
+    }
+    SECTION("a tapered bore keeps the small steps, never outside its wall") {
+        const std::vector<Vec2> points = outline(crossed(bored(12, 8), diameter, -20), true);
+        double stepped = 0.0;
+        for (const Vec2& p : points) {
+            const double wall = 12.0 + p.x() * 4.0 / 35.0;
+            CHECK(p.y() <= wall + 1e-4);
+            CHECK(p.y() >= wall - 5e-3);
+            stepped = std::max(stepped, wall - p.y());
+        }
+        CHECK(stepped > 1e-3);
+    }
+    SECTION("a flat in the bore stays") {
+        // Its corners are on the bore, its middle 8 from the axis.
+        const cad::Model round = cad::cylinderSolid(Vec3(0, 0, -35), Vec3::UnitZ(), 10.0, 36.0);
+        const cad::Model part =
+            crossed(cad::subtracted(
+                        cad::cylinderSolid(Vec3(0, 0, -60), Vec3::UnitZ(), 20.0, 60.0),
+                        cad::subtracted(round, cad::boxSolid(Vec3(-15, 8, -40), Vec3(30, 9, 50)))),
+                    diameter, -28);
+        double nearest = 1e9;
+        for (const Vec2& p : outline(part, true)) {
+            nearest = std::min(nearest, p.y());
+        }
+        CHECK_THAT(nearest, WithinAbs(8.0, 5e-3));
+        CHECK_THAT(geom2d::totalArea(cad::axialEnvelope(part, Transform3::Identity(), 1e-3)),
+                   WithinAbs(60.0 * 20.0 - 35.0 * 8.0, 0.1));
     }
 }
 
