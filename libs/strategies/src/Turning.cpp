@@ -923,15 +923,15 @@ std::vector<Vec2> fromFront(std::vector<Vec2> centre, double front) {
     return out;
 }
 
-/// `profile` (from the front back) as a control that offsets it by a nose of radius `rn` can follow
-/// it. Where the nose does not fit, in a corner tighter than it or a narrow groove, a round joins
-/// the two stretches it touches there, wide enough for the nose. It never enters the part: a
-/// control with a smaller nose set, or none, does not cut in there. The rest is left as it is,
-/// point for point. `wider` is the centre path of a slightly larger nose, `rw`, over the same
-/// stretch: the rounds are its, so that their moves keep some length once they are offset. `dir`: 1
-/// outside, -1 in a bore.
-std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::vector<Vec2>& wider,
-                              double rw, double dir) {
+/// `profile` (from the front back) with its corners as a nose of radius `rn` reaches them. Where
+/// the nose does not fit, in a corner tighter than it or a narrow groove, a round joins the two
+/// stretches it touches there, wide enough for the nose. It never enters the part: a control with a
+/// smaller nose set, or none, does not cut in there. The rest is left as it is, point for point.
+/// `wider` is the centre path of a slightly larger nose, `rw`, over the same stretch: the rounds
+/// are its, so that their moves keep some length once they are offset. `dir`: 1 outside, -1 in a
+/// bore.
+std::vector<Vec2> cornersReached(std::vector<Vec2> profile, double rn,
+                                 const std::vector<Vec2>& wider, double rw, double dir) {
     constexpr double kFits = 5e-3; // the offset's and the chords' tolerances
     constexpr double kStep = 0.2;  // of a round, the longest moves once they are offset
     if (profile.size() < 2) {
@@ -1156,6 +1156,104 @@ std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::v
     }
     for (; next < profile.size(); ++next) {
         out.push_back(profile[next]);
+    }
+    return out;
+}
+
+/// `profile` (from the front back) as a control that offsets it by a nose of radius `rn` can follow
+/// it: its corners as the nose reaches them (`cornersReached`, with the same arguments). Where a
+/// first stretch shorter than the nose leads into a taper, a chamfer or a round, the control would
+/// still push the nose into it. The nose then starts against the front edge and what is behind it
+/// at once, and the program goes round it from the one to the other (#625).
+std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::vector<Vec2>& wider,
+                              double rw, double dir) {
+    std::vector<Vec2> out = cornersReached(profile, rn, wider, rw, dir);
+    if (profile.size() < 3 || out.size() < 2) {
+        return out;
+    }
+    const Vec2 edge = profile[0];
+    // A control can follow the pass when no inside corner near the edge takes more off its moves,
+    // once they are offset, than they have.
+    std::vector<Vec2> pass; // without the points it has twice, which have no direction
+    for (const Vec2& q : out) {
+        if (pass.empty() || (q - pass.back()).norm() > 1e-6) {
+            pass.push_back(q);
+        }
+    }
+    const auto takes = [&](std::size_t k) {
+        if (k == 0 || k + 1 >= pass.size()) {
+            return 0.0;
+        }
+        const Vec2 to = (pass[k] - pass[k - 1]).normalized();
+        const Vec2 off = (pass[k + 1] - pass[k]).normalized();
+        const double turn = dir * std::atan2(to.x() * off.y() - to.y() * off.x(), to.dot(off));
+        return turn < 0.0 ? rn * std::tan(std::abs(turn) / 2.0) : 0.0;
+    };
+    bool follows = true;
+    for (std::size_t k = 0; k + 1 < pass.size() && (pass[k] - edge).norm() < 2.0 * rw; ++k) {
+        follows = follows && takes(k) + takes(k + 1) <= (pass[k + 1] - pass[k]).norm() + 1e-6;
+    }
+    const Vec2 leg0 = profile[1] - edge;
+    if (follows || leg0.norm() > rw || leg0.norm() < 1e-9) {
+        return out;
+    }
+    // Out of the part, square to a stretch.
+    const auto squareTo = [&](const Vec2& along) {
+        return Vec2(dir * Vec2(along.y(), -along.x()));
+    };
+    // Whether a nose centred there clears the whole profile.
+    const auto clear = [&](const Vec2& nose) {
+        for (std::size_t j = 0; j + 1 < profile.size(); ++j) {
+            const Vec2 leg = profile[j + 1] - profile[j];
+            const double t = std::clamp((nose - profile[j]).dot(leg) / leg.squaredNorm(), 0.0, 1.0);
+            if ((nose - profile[j] - t * leg).norm() < rw - 1e-6) {
+                return false;
+            }
+        }
+        return true;
+    };
+    // The program round the nose from the edge to where it touches the part, and on from there.
+    const auto from = [&](const Vec2& nose, const Vec2& touch, std::size_t next) {
+        const Vec2 n0 = (nose - edge).normalized(), n1 = (nose - touch).normalized();
+        const double round = std::acos(std::clamp(n0.dot(n1), -1.0, 1.0));
+        const int moves = std::max(1, static_cast<int>(std::ceil(round / 0.15)));
+        std::vector<Vec2> start{edge};
+        for (int k = 1; k < moves; ++k) {
+            start.push_back(nose - rw * (Eigen::Rotation2Dd(-dir * round * k / moves) * n0));
+        }
+        std::vector<Vec2> rest{touch};
+        rest.insert(rest.end(), profile.begin() + static_cast<std::ptrdiff_t>(next), profile.end());
+        rest = cornersReached(rest, rn, wider, rw, dir);
+        start.insert(start.end(), rest.begin(), rest.end());
+        return start;
+    };
+    for (std::size_t j = 1; j + 1 < profile.size(); ++j) {
+        // Against the edge and a point of the profile (a round's are its chords' ends),
+        const Vec2 across = profile[j] - edge;
+        const double half = across.norm() / 2.0;
+        if (j > 1 && half > 1e-9 && half < rw) {
+            const Vec2 nose = edge + across / 2.0 +
+                              std::sqrt(rw * rw - half * half) * squareTo(across.normalized());
+            if (clear(nose)) {
+                return from(nose, profile[j], j + 1);
+            }
+        }
+        // or against the edge and a stretch of it.
+        const Vec2 leg = profile[j + 1] - profile[j];
+        const Vec2 along = leg.normalized();
+        const double above = (edge - profile[j]).dot(squareTo(along));
+        if (above <= 0.0 || above >= rw) {
+            continue;
+        }
+        const double t = (edge - profile[j]).dot(along) + std::sqrt(above * (2.0 * rw - above));
+        if (t < 0.0 || t > leg.norm()) {
+            continue;
+        }
+        const Vec2 touch = profile[j] + t * along;
+        const Vec2 nose = touch + rw * squareTo(along);
+        if (clear(nose)) {
+            return from(nose, touch, j + 1);
+        }
     }
     return out;
 }
