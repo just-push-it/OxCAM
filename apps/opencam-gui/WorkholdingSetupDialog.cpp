@@ -7,6 +7,7 @@
 #include "MachinePartsImportDialog.hpp"
 #include "OcctView.hpp"
 #include "Units.hpp"
+#include "WaitCursor.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 
 #include <ocam/cad/SubShape.hpp>
@@ -42,6 +43,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <set>
 #include <utility>
@@ -67,6 +69,27 @@ enum class Source { None, Project, Library };
 constexpr int kSourceRole = Qt::UserRole;
 constexpr int kIdRole = Qt::UserRole + 1;
 constexpr int kOptionRole = Qt::UserRole + 2;
+
+/// The flat faces of a finished soft jaw (its model has Z up in the vise) that look up, below its
+/// highest one.
+std::vector<int> floorsBelowTop(const cad::Model& jaw) {
+    std::vector<std::pair<int, double>> up;
+    double top = -std::numeric_limits<double>::infinity();
+    for (int f = 1; f <= cad::subShapeCount(jaw, cad::SubShapeType::Face); ++f) {
+        const auto g = cad::subShapeGeometry(jaw, cad::SubShapeType::Face, f);
+        if (g.kind == cad::SubShapeGeometry::Kind::Plane && g.direction.z() > 0.999) {
+            up.emplace_back(f, g.point.z());
+            top = std::max(top, up.back().second);
+        }
+    }
+    std::vector<int> floors;
+    for (const auto& [face, height] : up) {
+        if (height < top - 1e-3) {
+            floors.push_back(face);
+        }
+    }
+    return floors;
+}
 
 QString kindText(const WorkholdingTemplate& t) {
     if (t.jawSet) {
@@ -178,6 +201,11 @@ WorkholdingSetupDialog::WorkholdingSetupDialog(const document::Document& doc, co
     partShown_->setChecked(settings.value(QStringLiteral("workholdingSetupPart"), true).toBool());
     fitRow->addWidget(stockShown_);
     fitRow->addWidget(partShown_);
+    holdingShown_ = new QCheckBox(tr("Workholding"));
+    holdingShown_->setObjectName(QStringLiteral("workholdingSetupHolding"));
+    holdingShown_->setChecked(
+        settings.value(QStringLiteral("workholdingSetupHolding"), true).toBool());
+    fitRow->addWidget(holdingShown_);
     viewLayout->addLayout(fitRow);
     summary_ = new QLabel;
     summary_->setObjectName(QStringLiteral("workholdingSetupSummary"));
@@ -226,6 +254,7 @@ WorkholdingSetupDialog::WorkholdingSetupDialog(const document::Document& doc, co
     connect(copies_, &QTreeWidget::itemSelectionChanged, this,
             &WorkholdingSetupDialog::copySelected);
     connect(fit, &QPushButton::clicked, this, [this] { preview_->fitAll(); });
+    connect(holdingShown_, &QCheckBox::toggled, this, [this] { updatePreview(); });
     connect(stockShown_, &QCheckBox::toggled, this, [this] { updatePreview(); });
     connect(partShown_, &QCheckBox::toggled, this, [this] { updatePreview(); });
     connect(preview_, &OcctView::selectionChanged, this,
@@ -280,6 +309,7 @@ void WorkholdingSetupDialog::done(int result) {
     settings.setValue(QStringLiteral("workholdingSetupGeometry"), saveGeometry());
     settings.setValue(QStringLiteral("workholdingSetupStock"), stockShown_->isChecked());
     settings.setValue(QStringLiteral("workholdingSetupPart"), partShown_->isChecked());
+    settings.setValue(QStringLiteral("workholdingSetupHolding"), holdingShown_->isChecked());
     QDialog::done(result);
 }
 
@@ -516,7 +546,7 @@ void WorkholdingSetupDialog::copySelected() {
 }
 
 bool WorkholdingSetupDialog::useFromLibrary(const WorkholdingPackage& package) {
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QApplication::setOverrideCursor(kWaitCursor);
     try {
         CancelToken cancel;
         NullProgress progress;
@@ -656,7 +686,7 @@ bool WorkholdingSetupDialog::updateCopy(const QString& name) {
             return false;
         }
         const WorkholdingPackage package = *lib;
-        QApplication::setOverrideCursor(Qt::WaitCursor);
+        QApplication::setOverrideCursor(kWaitCursor);
         try {
             CancelToken cancel;
             NullProgress progress;
@@ -688,6 +718,7 @@ void WorkholdingSetupDialog::updatePreview() {
             models.push_back({entry->id, *model, entry->placement.toParent(), false, pickable});
         }
     }
+    const bool partDrawn = !models.empty();
     std::vector<OcctView::PickedShape> stops;
     if (pickingStops_ && s.workholding && s.workholding->softJaws) {
         for (const document::ShapeRef& r : s.workholding->softJaws->stops) {
@@ -729,13 +760,18 @@ void WorkholdingSetupDialog::updatePreview() {
                                         [&](const auto* j) { return j && j->id == body.id; }));
                 };
                 for (const document::PosedPart& body : pose->parts) {
-                    if (!body.shown || (pickingStops_ && isJaw(body))) {
+                    if (!body.shown || !holdingShown_->isChecked() ||
+                        (pickingStops_ && isJaw(body))) {
                         continue;
                     }
                     if (const cad::Model* m = document::posedPartModel(doc_, body)) {
                         models.push_back({body.id, *m, wcsToProject * body.toWcs, true, false,
                                           body.outOfReach ? std::optional<std::uint32_t>(0xD03A2Fu)
                                                           : std::nullopt});
+                        // Finished soft jaws on their own: with the part they stay darker than it.
+                        if (body.jawSide != 0 && !partDrawn) {
+                            models.back().jawFloors = floorsBelowTop(*m);
+                        }
                     }
                 }
                 if (pose->outOfReach) {
@@ -775,7 +811,13 @@ void WorkholdingSetupDialog::updatePreview() {
     preview_->setPicking(pickingStops_);
     preview_->setModels(models);
     preview_->setStockShown(stockShown_->isChecked());
-    preview_->setStock(doc_.stockShape(setupId_));
+    std::optional<document::StockLeft> left;
+    try {
+        left = document::shownStockLeft(doc_, s);
+    } catch (const Error&) {
+        // the first setup's stock shows
+    }
+    preview_->setStock(doc_.stockShape(setupId_), left);
     preview_->markShapes(stops);
     lightSpots();
     if (turned || !fitted_) {
@@ -867,7 +909,7 @@ void WorkholdingSetupDialog::placeSoftBore(const std::function<void(document::So
     document::SoftBore b = s->workholding->softBore ? *s->workholding->softBore
                                                     : softDraft_.value_or(document::SoftBore{});
     apply(b);
-    // What the project file needs of a bore (project.v14.schema.json, soft_bore): a depth, a
+    // What the project file needs of a bore (project.v15.schema.json, soft_bore): a depth, a
     // clamping diameter and, when typed, a diameter, each more than 0.
     const bool complete =
         b.clampDiameter > 0.0 && b.depth > 0.0 && (!b.diameter || *b.diameter > 0.0);

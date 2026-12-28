@@ -18,6 +18,7 @@
 #include <QMainWindow>
 #include <QPointF>
 #include <QPointer>
+#include <QStringList>
 #include <array>
 #include <deque>
 #include <filesystem>
@@ -66,6 +67,10 @@ public:
     /// Opens a project (.ocam) or a tool library (.ocamtools), or imports a STEP model into the
     /// current project. Long work runs on a worker thread; loadFinished() reports the outcome.
     void openFile(const QString& path);
+    /// Whether the system has asked this window to open a file. macOS does that with an event
+    /// (QFileOpenEvent) for a double-click in the Finder, where other systems start the program
+    /// with the file as its argument.
+    bool askedToOpenFile() const noexcept { return askedToOpenFile_; }
 
     /// Posts the current setup and shows the program (Setup > Post Process).
     void postProcessSetup();
@@ -120,7 +125,8 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
-    /// Watches the application's mouse clicks for clickOutsideView.
+    /// Watches the application's mouse clicks for clickOutsideView, and for the files the system
+    /// asks to open.
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
@@ -142,11 +148,19 @@ private:
     /// parents from a new one.
     ClickSeen lastClick_;
     QPointer<QWidget> lastClickTarget_;
+    /// The files the system asked to open that wait for their turn: for a dialog to close, or for
+    /// the user to finish or cancel a sketch or a placement.
+    QStringList filesToOpen_;
+    bool askedToOpenFile_ = false;
+    void openNextFile();
     QString selectionText_; ///< The status bar's description of the view's selection.
     /// Starts placeOnMachine and returns its panel (nullptr when the setup cannot be placed).
     SetupPlacementPanel* startPlacement(std::optional<Uuid> setupId);
     /// Ends placeOnMachine: `apply` commits the placement; the properties and the view come back.
-    void endPlacement(bool apply);
+    /// False when the project refuses it (said in a message): the panel stays open.
+    bool endPlacement(bool apply);
+    /// Puts the placement as edited in the project (one undo step); false when it is refused.
+    bool storePlacement();
     /// Undo and Redo while placing: the placement panel's own steps.
     void updatePlacementUndo();
     /// A new boundary sketch (DL-0105), on the planar face picked in the view or else on the
@@ -154,8 +168,11 @@ private:
     void newSketch();
     /// The sketch mode (SketchEditor) in the view's place, for a sketch of the project.
     SketchEditor* editSketch(const Uuid& sketchId);
-    /// Ends the sketch mode: `apply` stores the sketch (one undo step).
-    void endSketch(bool apply);
+    /// Ends the sketch mode: `apply` stores the sketch (one undo step). False when the project
+    /// refuses it (said in a message): the editor stays open.
+    bool endSketch(bool apply);
+    /// Puts the sketch as edited in the project; false when it is refused.
+    bool storeSketch();
     /// Undo and Redo while sketching: the editor's own steps.
     void updateSketchUndo();
     /// The dialog of setUpWorkholding, not yet shown (nullptr when the setup cannot have one): it
@@ -166,6 +183,9 @@ private:
     void scheduleRefresh();
     void refresh();
     void refreshView();
+    /// The current setup's vise closes on what earlier setups left (DL-0150): works that out in the
+    /// background once their toolpaths are there, then draws the vise where it closes.
+    void closeViseOnCarriedStock();
     void updateTitle();
 
     void newProject();
@@ -179,6 +199,12 @@ private:
     void openProject(const QString& path);
     bool save();
     bool saveAs();
+    /// Asks where to save the project; empty when cancelled.
+    QString askSavePath();
+    bool saveTo(const QString& path);
+    /// Asks about unsaved changes, those of an open sketch or placement among them; false keeps
+    /// the project. Save finishes the sketch or placement; after Discard it stays open until the
+    /// project is replaced.
     bool maybeSave();
 
     void addSetup();
@@ -381,6 +407,7 @@ private:
     std::map<Uuid, QPointer<ToolpathDataDialog>> toolpathData_;
     std::deque<ToolpathJob> jobs_;
     bool jobRunning_ = false;
+    bool closingVise_ = false; ///< closeViseOnCarriedStock is at work.
     ToolpathJob runningJob_;
     std::shared_ptr<CancelToken> jobCancel_;
 
@@ -396,6 +423,7 @@ private:
     int listener_ = 0;
     bool refreshPending_ = false;
     std::shared_ptr<CancelToken> loadCancel_;
+    bool loadingProject_ = false; ///< What loadCancel_ stops is a project, not a STEP import.
     /// The threads runInBackground started that have not finished, each with what cancels it.
     std::vector<std::pair<QThread*, std::shared_ptr<CancelToken>>> background_;
 

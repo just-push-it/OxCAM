@@ -15,6 +15,8 @@ ocam_add_executable(oxcam-gui-test
         CopyHoldersCheck.hpp
         EditToolCheck.cpp
         EditToolCheck.hpp
+        FileOpenCheck.cpp
+        FileOpenCheck.hpp
         Focus.cpp
         Focus.hpp
         FormulaFieldsCheck.cpp
@@ -91,6 +93,8 @@ ocam_add_executable(oxcam-gui-test
         TurningSpindleCheck.hpp
         LoadLimitCheck.cpp
         LoadLimitCheck.hpp
+        UnfinishedEditsCheck.cpp
+        UnfinishedEditsCheck.hpp
         UnitFieldsCheck.cpp
         UnitFieldsCheck.hpp
         OperationDefaultsCheck.cpp
@@ -1572,6 +1576,18 @@ add_test(NAME gui.libraries_menu
             --libraries-menu-test ${PROJECT_BINARY_DIR}/libraries_menu)
 set_tests_properties(gui.libraries_menu PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "libraries menu check: all ok")
+add_test(NAME gui.file_open
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-file_open
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --file-open-test ${PROJECT_BINARY_DIR}/file_open)
+set_tests_properties(gui.file_open PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "file open check: all ok")
+add_test(NAME gui.unfinished_edits
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-unfinished_edits
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --unfinished-edits-test ${PROJECT_BINARY_DIR}/unfinished_edits)
+set_tests_properties(gui.unfinished_edits PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "unfinished edits check: all ok")
 # Help > Documentation and Report a Bug (#384): what the check does is in HelpMenuCheck.cpp.
 add_test(NAME gui.help_menu
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-help_menu

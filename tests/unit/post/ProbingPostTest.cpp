@@ -218,7 +218,7 @@ export default class extends FanucMill {
                                              "probe-end.js", cancel);
     std::vector<std::string> warnings;
     const std::string text = postJobs(f.jobs(), post, "probing", 1001, &warnings);
-    CHECK(warnings.empty());
+    CHECK(warnings.size() == 1); // no probeOn: nothing switches the probe on
     CHECK_THAT(text, ContainsSubstring("G31 X10. Y10. Z-4.02 F100"));
     CHECK_THAT(text, ContainsSubstring("G65 P1300 W1"));
     CHECK_THAT(text, ContainsSubstring("G65 P1300 W2"));
@@ -264,4 +264,34 @@ export default class extends FanucMill {
     CHECK(text.find("M1001") < text.find("G65"));
     CHECK(text.find("M1001", text.find("M1001") + 1) == std::string::npos);
     CHECK(text.find("M1002") > text.rfind("G65"));
+}
+
+TEST_CASE("a program that probes warns once when nothing switches the probe on",
+          "[post][probing]") {
+    // probeEnd is overridden, so the only warning left is the one about switching on.
+    const auto warningsWith = [](const std::string& probeOn) {
+        CancelToken cancel;
+        const PostScript post = PostScript::load(R"js(
+import { FanucMill } from "oxcam:fanuc";
+import { out } from "oxcam:post";
+export const manifest = {
+  id: "probe-on", name: "Probe on", version: "1", engine: 1, machines: ["mill3"],
+};
+export const options = [];
+export default class extends FanucMill {
+  probeEnd(cycle) {}
+  )js" + probeOn + "\n}\n",
+                                                 "probe-on.js", cancel);
+        Probing f;
+        std::vector<PostJob> jobs = f.jobs();
+        jobs[1].path.toolNumber = 21; // a second probe: probeOn is called again
+        std::vector<std::string> warnings;
+        postJobs(jobs, post, "probing", 1001, &warnings);
+        return warnings.size();
+    };
+    CHECK(warningsWith("") == 1);
+    CHECK(warningsWith("probeOn(cycle) {}") == 1);
+    CHECK(warningsWith("probeOn(cycle) { out.block(\"M1001\"); }") == 0);
+    // Written with the next block.
+    CHECK(warningsWith("probeOn(cycle) { this.pending.push(\"M1001\"); }") == 0);
 }

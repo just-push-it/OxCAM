@@ -183,6 +183,7 @@ private:
     OcctView* preview_ = nullptr;
     QCheckBox* stockShown_ = nullptr;
     QCheckBox* partShown_ = nullptr;
+    QCheckBox* holdingShown_ = nullptr;
     QLabel* summary_ = nullptr;
     QLabel* problem_ = nullptr;
 };

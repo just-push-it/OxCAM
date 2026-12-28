@@ -92,7 +92,7 @@ setup, stock and zero made by hand (#558).
   part's size where it was cut: closed, it is c times the closing component of the face's normal away. The
   finished pockets are checked for that sweep at each floor and all those below it, which also means the part lifts straight out;
   if one fails the jaws are refused. The other jaw has to pull back past the part and is always cleared, as are both when both move.
-- **Reliefs one by one** (#578). `reliefs` holds only what the user changed: the part's upright edge or its round
+- **Reliefs one by one** (#578, project format 15). `reliefs` holds only what the user changed: the part's upright edge or its round
   at the corner, the cutter's diameter, and optionally the face beside it whose wall alone is cut. Every other
   corner is cut as before, and with none changed the cut takes the same path through the code as before. A
   corner's place in the pocket is matched to the part by the edge or round nearest to it, within what the

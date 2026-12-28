@@ -87,7 +87,8 @@ struct TurnRoughParams {
     bool across = false;        ///< Level passes across Z, as in facing, instead of along it.
     bool awayFromChuck = false; ///< Passes run towards the front (back turning).
     double depthOfCut = 2.0;    ///< Radial, per pass.
-    double stockToLeave = 0.3;  ///< Left on the profile (radial and axial).
+    double stockToLeaveX = 0.6; ///< Left on the profile, on the diameter.
+    double stockToLeaveZ = 0.3; ///< And along Z.
     double retract = 0.5;       ///< 45 degree pull-off after each pass.
     double backLimit = 0.0;     ///< How far beyond the part's back end passes may run [mm].
     bool profilePass = true;    ///< Finish with a pass along the allowance (even steps out).
@@ -101,7 +102,9 @@ struct TurnFinishParams {
     bool awayFromChuck = false; ///< Passes run towards the front (back turning).
     /// The program is the profile itself, and the control compensates the nose (G41/G42).
     bool inControl = false;
-    double stockToLeave = 0.0;
+    bool springPass = false;    ///< The whole pass again, move for move.
+    double stockToLeaveX = 0.0; ///< On the diameter; negative cuts under the profile.
+    double stockToLeaveZ = 0.0; ///< And along Z.
     double backLimit = 0.0;
 };
 
@@ -110,7 +113,8 @@ inline constexpr double kGrooveStepShare = 0.8; ///< Groove plunge step, of the 
 struct TurnGrooveParams {
     TurnCommon common;
     tooling::TurningSide side = tooling::TurningSide::Outside;
-    double stockToLeave = 0.0;
+    double stockToLeaveX = 0.0; ///< On the diameter: the floor, or a face groove's walls.
+    double stockToLeaveZ = 0.0; ///< Along Z: the walls, or a face groove's floor.
     std::optional<double> step; ///< Sideways step between plunges [mm]; unset: kGrooveStepShare w.
     double peck = 0.0;          ///< Radial peck depth; 0 = single plunge.
     std::optional<TurnZRange> zRange; ///< Unset: every groove.
@@ -168,13 +172,13 @@ geom2d::Regions threadOverrun(const geom2d::Regions& part, const TurnThreadParam
 toolpath::Toolpath turnPartOff(const TurnGeometry& geometry, const TurnPartOffParams& params,
                                const Context& ctx);
 
-/// The OD (or ID) nose-centre path that keeps a round nose of radius `rn` outside `part` grown
-/// by `stockToLeave`, from the part's front to `zBack`, descending towards -Z no steeper than
+/// The OD (or ID) nose-centre path that keeps a round nose of radius `rn` outside `part`, from the
+/// part's front to `zBack`, descending towards -Z no steeper than
 /// the insert's trailing edge (`trailingAngle`) and, with a leading edge ahead of the nose
 /// (`leadAngle` over 90 degrees), rising towards -Z no steeper than that edge allows: it reaches
 /// a shoulder before the nose does. Points (z, r) from front to back.
-std::vector<Vec2> noseCentrePath(const geom2d::Regions& part, double stockToLeave, double rn,
-                                 double trailingAngle, double zBack, tooling::TurningSide side,
+std::vector<Vec2> noseCentrePath(const geom2d::Regions& part, double rn, double trailingAngle,
+                                 double zBack, tooling::TurningSide side,
                                  double leadAngle = kPi / 2.0);
 
 // -- Bar work (DL-0091) ------------------------------------------------------------------------
@@ -229,6 +233,14 @@ TurnPlacedLimits turnLimits(std::string_view operationType, const Json& values,
 bool adoptTurningHeights(std::string_view operationType, Json& values,
                          const std::function<void(const std::string& from, const std::string& to,
                                                   double factor)>& renamed = {});
+/// A turning operation's Stock to leave of earlier versions, the same on a side as along Z, as its
+/// two values: twice it on the diameter (stock_to_leave_x) and it along Z (stock_to_leave_z).
+/// `renamed` as for adoptTurningHeights, called whether or not there was one: formulas read its
+/// name too. Returns whether anything changed.
+bool adoptTurningStockToLeave(
+    std::string_view operationType, Json& values,
+    const std::function<void(const std::string& from, const std::string& to, double factor)>&
+        renamed = {});
 TurnRoughParams turnRoughParams(const Json& values, const tooling::CuttingPreset* preset);
 /// Boring soft jaws (DL-0069): roughing passes in the jaws, `inside` for a bore (an outside grip),
 /// else on their outside, then the profile pass if asked.

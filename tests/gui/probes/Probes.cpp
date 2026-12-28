@@ -534,6 +534,14 @@ bool OcctViewProbe::drawsModel(const Uuid& id) const {
     return it != v_.scene_->models().end() && v_.context_->IsDisplayed(it->second.ais);
 }
 
+int OcctViewProbe::jawFloors(const Uuid& id) const {
+    if (!drawsModel(id)) {
+        return -1;
+    }
+    const auto& floors = v_.scene_->models().at(id).jawFloors;
+    return floors ? static_cast<int>(floors->size()) : -1;
+}
+
 bool OcctViewProbe::drawsStockOverlay() const {
     return v_.scene_ && v_.scene_->stockOverlayShown();
 }

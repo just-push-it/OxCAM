@@ -2394,7 +2394,8 @@ int main(int argc, char** argv) {
             };
             op("Face", "turn_face", Json::object());
             op("Rough", "turn_rough", Json::object(), stepDown(1.5));
-            op("Finish in computer", "turn_finish", Json{{"stock_to_leave", 0.1}});
+            op("Finish in computer", "turn_finish",
+               Json{{"stock_to_leave_x", 0.2}, {"stock_to_leave_z", 0.1}});
             op("Finish in control", "turn_finish", Json{{"compensation", "control"}});
             p.tools.tools = {turn};
         });

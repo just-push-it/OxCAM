@@ -8,6 +8,7 @@
 #include "HelpMenuCheck.hpp"
 #include "MainWindow.hpp"
 #include "ReleaseSigner.hpp"
+#include "SketchEditor.hpp"
 #include "probes/Probes.hpp"
 
 #include <QApplication>
@@ -19,6 +20,7 @@
 #include <QFile>
 #include <QKeyEvent>
 #include <QMessageBox>
+#include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
@@ -247,6 +249,22 @@ int checkAppUpdate(MainWindow& window, const QString& directory) {
     answers.answers = {yes, {QStringLiteral("Save changes"), QMessageBox::Discard}};
     offer();
     expect(runs == 1 && quits == 1, QStringLiteral("Discard at the unsaved changes installs"));
+
+    // So are the changes of a sketch still open, in a project without others.
+    if (const QPointer<SketchEditor> sketch = probe.newSketch(); sketch && probe.save()) {
+        test::SketchEditorProbe(*sketch).draw("rectangle", {{0, 0}, {60, 30}});
+        answers.answers = {yes, {QStringLiteral("Save changes"), QMessageBox::Cancel}};
+        offer();
+        expect(checks == 1 && runs == 0 && quits == 0 && answers.seen.size() == 2 && sketch &&
+                   sketch->canUndo(),
+               QStringLiteral("Cancel at an open sketch's changes stops the update"));
+        if (sketch) {
+            test::SketchEditorProbe(*sketch).finish(false);
+        }
+        probe.renameFirstOperation("Changed again");
+    } else {
+        expect(false, QStringLiteral("a sketch opens"));
+    }
 
     // Cancel in the progress window.
     answers.answers = {yes};

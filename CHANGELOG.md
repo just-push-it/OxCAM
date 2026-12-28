@@ -8,6 +8,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Stock to leave on a lathe has two values: Stock to leave (Ø) and Stock to leave (Z)** (#605), in
+  Rough, Finish, Groove and Bore soft jaws. The first is on the diameter: 0.6 leaves a 20 mm shaft at
+  20.6 mm. The second is along Z, for faces and shoulders. The whole profile moves by the two, as with U
+  and W on a G71, so with 1.0 and 0.1 a 45° taper ends up 1.2 mm bigger in diameter. Saved projects and
+  operation defaults get the same amounts, with the diameter's doubled (0.3 becomes 0.6 and 0.3), formulas
+  included. Diameters and faces cut as before. Tapers, radii and corners cut a little differently, because
+  the allowance used to be measured square to the surface; they change when you regenerate them. A script
+  that sets `stock_to_leave` on one of these operations has to set `stock_to_leave_x` and
+  `stock_to_leave_z`. **Face** keeps its one value, along Z
 - **One 2D pocket cuts pockets of different depths** (#510). Pick all their floors and each pocket
   is cut to its own floor, one after another. It refused floors at different heights, so every
   depth needed an operation of its own. A stepped pocket is cleared over its whole opening down to
@@ -83,6 +92,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   choose another start point or a smaller tool. Contours that were clear do not change
 - **With In computer, a large vertical lead no longer cuts a thin island under it** (#545). It is made
   smaller until it is clear, or left out, with the usual warning
+- **A vise in a second setup closes on what the first setup left** (#615). It closed on the block the
+  first setup started with, so its jaws were off the part by whatever had been machined away, and
+  collision checks and Avoid / trim used them there. Parallels now sit under the part too. With
+  **Jaw position** at **Manual** the opening stays as typed, with the first jaw against the part. The
+  3D view shows the stock of such a setup as the first setup left it, not as the first block. In
+  saved projects with such a setup the vise moves, and toolpaths that keep clear of it change once
+  they are regenerated. A WCS origin measured on that vise, or on a lathe's chuck holding what an
+  earlier setup left, now also follows when a formula or a pattern changes the earlier setup's cuts
 
 ### Turning
 
@@ -103,6 +120,24 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **A warning where the tool rapids through stock that is left** (#449). Roughing, finishing, inside
   grooves and threads say so when a bar still sticks out in front of the part where they come in, or a
   bore is narrower than the **Clearance**. The moves are the same as before
+- **Fixed: a turning finish set to In control could cut too deep in a corner or on a smooth surface**
+  (#606). A corner with a wall lower than the nose is tall stayed sharp at a few exact wall heights, and
+  the nose went up to 0.13 mm too deep there with a 0.8 mm nose. With a negative **Stock to leave**, a
+  surface with steps of about 2 microns in the model was cut up to 0.4 mm too deep. The nose now stays
+  within about 0.01 mm in both cases. Other finishes keep their program
+- **Fixed: a turning finish set to In control could cut into the part at its end** (#586). It happened
+  when the lead-out to the **Feed** diameter is shorter than the nose radius, or the last move is, as
+  with an **Outer limit** just above a diameter. `G40` is now on the lead-out there, which still ends
+  at the **Feed** you set. Operations after such a finish can change by a few hundredths of a millimeter
+- **Fixed: a turning finish set to In computer did not go under size by more than the nose radius** (#600).
+  With a 0.4 mm nose and a **Stock to leave** of -1 mm it stopped at -0.4 mm, without a warning. It now
+  cuts the value you set. The simulation of an In control finish shows it too
+- **Turning Finish has a Spring pass** (#607). It runs the whole finish a second time at the same points,
+  feed and speed, for what deflection left. It is off by default, and finishes without it cut as before
+- **Fixed: a turning finish or rough down to a drill point cut too deep at the center** (#611). On a 118°
+  point with **Stock to leave** 0, a finish went 0.1 to 0.4 mm into the cone. The cut now ends where the
+  nose touches both sides of it, with the nose on center, and leaves a small tip at the very bottom. A
+  bore with a flat bottom wide enough for the nose cuts as before
 
 ### Stock
 
@@ -122,6 +157,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Installing
 
+- **OxCAM for macOS is an app in a disk image** (#590): open the `.dmg`, drag OxCAM to Applications and
+  start it like any other app. It is signed and Apple has checked it, so macOS no longer blocks it.
+  Double-clicking a `.ocam` or `.ocamtools` file opens it in OxCAM. The `.tar.gz` stays, with its
+  programs signed too. Opening a project or importing a STEP file no longer crashes OxCAM on a Mac
 - **OxCAM for Windows has an installer** (#384). It puts OxCAM in Program Files and the Start menu,
   and a double-click on a project (`.ocam`) or a tool library (`.ocamtools`) opens it in OxCAM.
   Run a newer version's installer to update. Updating and uninstalling leave your projects, settings
@@ -204,6 +243,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   and `keep_solid` with `setup.workholding`
 - **The setup's workholding window opens at the size and place you left it** (#593), and **Stock** and
   **Part** next to **Fit** hide them in its view, so the jaws' pockets can be seen
+- **Soft jaws are easy to see without the part** (#616). In the workholding window, with **Part** unticked,
+  the finished jaws are lighter than the vise and the background, with dark outlines, and the floor of the
+  pocket is darker than the jaw tops. With the part shown nothing changes. **Workholding** next to
+  **Stock** and **Part** shows or hides the vise and its jaws
 - **An error while generating soft jaws can be closed right away** (#593). The progress window could stay
   open on top of the message, and had to be cancelled before OK worked. The same goes for importing machine
   and workholding parts, and for exporting setup sheets
@@ -270,6 +313,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   default, takes the place of the time for each move. A time you had saved is not used. Returns are
   no faster than the machine: the field goes up to its max feed, and the posting window says when
   an axis's max rate slows them
+- **A warning when a program probes but never switches the probe on** (#613). None of the posts that
+  come with OxCAM write a code for it, because it depends on the machine and the probe. The **Posted
+  program** window now says so. The G-code does not change. To add your code, write it in `probeOn` in
+  your own copy of the post
 
 ### Documentation
 
@@ -281,6 +328,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 - **Tool types are listed alphabetically** (#426) in the Tool Library: the type filter, the **New
   Tool** menu and the tool's **Type** field
+- **Fixed: a sketch or a placement on the machine you had not finished was lost without asking** (#601)
+  when you started or opened another project, closed the window or installed an update. OxCAM now asks
+  about unsaved changes: **Save** finishes it and saves it with the project, and **Cancel** leaves it open
 
 ## 0.5.3
 

@@ -13,6 +13,7 @@
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/GeometryIds.hpp>
+#include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/SoftJaws.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/geom2d/Clip.hpp>
@@ -28,6 +29,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -649,6 +651,70 @@ TEST_CASE("the reliefs of a setup's soft jaws by commands and in the project",
     run({{"reliefs", Json::array()}, {"keep_solid", Json::array()}});
     CHECK(holds().workholding->softJaws->reliefs.empty());
     CHECK_NOTHROW(commands::run(doc, "setup.generate_soft_jaws", {{"setup", setup}}));
+}
+
+TEST_CASE("a project with soft jaw reliefs and a face kept solid opens again with the same values",
+          "[document][softjaws][reliefs]") {
+    Document doc;
+    const Uuid part = ::ocam::test::edit(doc).addImportedModel(
+        ::ocam::test::imported("Part", cad::boxSolid({0, 0, 0}, {60, 40, 25})));
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(part);
+    const WorkholdingPackage vise = ::ocam::test::softJawVise();
+    CancelToken cancel;
+    NullProgress progress;
+    doc.useWorkholding(vise, importWorkholdingBodies(vise, cancel, progress), setupId);
+    ::ocam::test::edit(doc).modify("Vise", [&](Project& p) {
+        p.findSetup(setupId)->workholding->rotation = 90;
+        p.findSetup(setupId)->workholding->softJaws->relief = 3.0;
+    });
+    const std::vector<Row> corners =
+        ofKind(softJawReliefs(doc, *doc.project().findSetup(setupId), cancel), Row::Kind::Corner);
+    REQUIRE(corners.size() == 4);
+    const int wall = corners[1].faces.at(0);
+    const auto ref = [&](T type, int index) {
+        return ShapeRef{part, type, index, cad::signatureOf(*doc.model(part), type, index)};
+    };
+    // Set as the window does. The jaws are generated with them and keep what they were cut with.
+    ::ocam::test::edit(doc).modify("Reliefs", [&](Project& p) {
+        SoftJaws& set = *p.findSetup(setupId)->workholding->softJaws;
+        set.reliefs = {{ref(T::Edge, corners[0].index), 0.0, {}},
+                       {ref(T::Edge, corners[1].index), 4.0, ref(T::Face, wall)},
+                       {ref(T::Edge, corners[2].index), 5.0, {}}};
+        set.solid = {ref(T::Face, wall)};
+    });
+    ::ocam::test::edit(doc).generateSoftJaws(setupId);
+
+    const auto check = [&](const Project& project) {
+        const SoftJaws& set = *project.findSetup(setupId)->workholding->softJaws;
+        REQUIRE(set.reliefs.size() == 3);
+        CHECK(set.reliefs[0].size == 0.0);
+        CHECK_FALSE(set.reliefs[0].into.has_value());
+        CHECK(set.reliefs[1].size == 4.0);
+        REQUIRE(set.reliefs[1].into.has_value());
+        CHECK(set.reliefs[1].into->index == wall);
+        CHECK(set.reliefs[2].size == 5.0);
+        CHECK_FALSE(set.reliefs[2].into.has_value());
+        REQUIRE(set.solid.size() == 1);
+        CHECK(set.solid[0].index == wall);
+        REQUIRE(set.model.has_value());
+        const SoftJawsSpec& made = *project.findModel(*set.model)->softJaws;
+        CHECK(made.reliefs.size() == 3);
+        CHECK(made.solidStops == std::vector<int>{wall});
+        CHECK(project == doc.project());
+    };
+    check(doc.project());
+    const auto file = std::filesystem::temp_directory_path() /
+                      ("ocam_reopen_" + Uuid::generate().toString() + ".ocam");
+    doc.save(file);
+    std::optional<Document> again;
+    CHECK_NOTHROW(again.emplace(Document::open(file)));
+    std::filesystem::remove(file);
+    REQUIRE(again.has_value());
+    check(again->project());
+    // Builds from before format 15 wrote them in format 14.
+    Json older = toJson(doc.project());
+    older["version"] = 14;
+    check(projectFromJson(older, "older"));
 }
 
 TEST_CASE("only the fixed jaw can be kept solid, whichever it is",

@@ -199,6 +199,7 @@ export class FanucMill {
     this.activeCycle = null;
     this.probeIsOn = false; // probeOn() was called for the tool in the spindle
     this.probeWarned = false;
+    this.probeOnWarned = false;
 
     for (const line of this.header) {
       out.line(this.expand(line, 0, ""));
@@ -790,10 +791,7 @@ export class FanucMill {
     this.leaveInverseTime();
     this.selectPlane();
     this.flushPending();
-    if (!this.probeIsOn) {
-      this.probeIsOn = true;
-      this.probeOn(i);
-    }
+    this.startProbing(i);
     this.probeBegin(i);
     for (const move of i.moves) {
       if (move.kind === "measure") {
@@ -810,6 +808,23 @@ export class FanucMill {
     this.lastFeed = null;
   }
 
+  /// Calls probeOn() before the first cycle after a tool change, and warns once per program when it
+  /// writes nothing: nothing in the program switches the probe on then.
+  startProbing(cycle) {
+    if (this.probeIsOn) {
+      return;
+    }
+    this.probeIsOn = true;
+    const written = out.buffer();
+    out.into(written, () => this.probeOn(cycle));
+    out.append(written);
+    if (written.text === "" && this.pending.length === 0 && !this.probeOnWarned) {
+      this.probeOnWarned = true;
+      warning("The program has no code to switch the probe on: " +
+              `${this.program.post.name} writes none`);
+    }
+  }
+
   /// Calls probeOff() once the probe's cycles are done (a tool change, the program's end).
   endProbing() {
     if (this.probeIsOn) {
@@ -818,7 +833,8 @@ export class FanucMill {
     }
   }
 
-  /// Switches the probe on (for example a macro call or an M code). Nothing here.
+  /// Switches the probe on (for example a macro call or an M code). Nothing here, which
+  /// startProbing() warns about.
   probeOn(cycle) {}
 
   /// Switches the probe off. Nothing here.

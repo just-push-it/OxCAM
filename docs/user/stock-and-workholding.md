@@ -143,7 +143,8 @@ part for its second side this way: setup 2 takes setup 1's stock, with setup 1's
 holes already in it.
 
 The simulation and rest machining start from what the earlier setups cut. On a lathe, turning
-operations start from the outline the earlier setup left.
+operations start from the outline the earlier setup left. A vise closes on what the earlier setups
+left between its jaws, and the stock sits in it on the lowest face they left.
 
 **Workholding: same as source setup** keeps the source setup's workholding, jaws and fixtures
 exactly where they closed there: the stock, the part and the workholding stay one clamped unit.
@@ -215,7 +216,7 @@ The setup page's **Workholding** row names it, or says **(none)**. A chuck that 
 has a **Jaws** row under it with the jaw set chosen. **Set up...** opens the setup's workholding
 window, **Workholding: (the setup's name)**. On its left are three boxes, on its right the stock
 held in a view with a **Fit** button, a line naming what is chosen, and any problem in red.
-**Stock** and **Part** next to **Fit** show or hide them in the view. Picking a stop for soft jaws
+**Stock**, **Part** and **Workholding** next to **Fit** show or hide them in the view. Picking a stop for soft jaws
 shows the part again. The window opens with the size, place and view you left it with.
 
 | Box | What it holds |

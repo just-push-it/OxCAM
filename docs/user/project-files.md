@@ -52,6 +52,11 @@ changes, **New Project**, **Open Project**, **Open Recent**, the start hub's but
 the window ask **Save changes to** the project, with **Save**, **Discard** and **Cancel**.
 **Cancel** goes back to the project. If the save fails, the project stays open.
 
+Changes to a sketch or a
+[placement on the machine](setups.md#placing-the-work-on-the-machine) you have not finished count
+too: **Save** finishes it and saves it with the project, **Discard** drops them, and **Cancel**
+leaves it open as it was.
+
 ### When a project does not open
 
 **Open failed** shows "Could not open" with the file's name and the reason. The file is not an

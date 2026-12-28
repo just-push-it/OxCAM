@@ -49,6 +49,12 @@ void PathBuilder::keepCompensation() {
     }
 }
 
+void PathBuilder::endCompensation() {
+    if (!path_.moves.empty()) {
+        path_.moves.back().endsCompensation = true;
+    }
+}
+
 void PathBuilder::thread(const Vec3& target, double pitch, double feedRate) {
     Move m;
     m.kind = MoveKind::Linear;

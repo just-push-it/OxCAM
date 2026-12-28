@@ -14,6 +14,7 @@ ocam_add_test(document
         CornerHolesTest.cpp
         DocumentTest.cpp
         EditsTest.cpp
+        CarriedViseTest.cpp
         ControlCompensationTest.cpp
         ItemCommandsTest.cpp
         FixturePostTest.cpp
@@ -52,6 +53,7 @@ ocam_add_test(document
         LatheHoleTest.cpp
         LatheMachineTest.cpp
         LiveMillTest.cpp
+        LatheNoseCompTest.cpp
         LatheSimReportsTest.cpp
         LatheStockTest.cpp
         LatheThreadMillTest.cpp

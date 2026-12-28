@@ -187,6 +187,8 @@ public:
     bool showsAsStock(const Uuid& id) const;
     /// Whether a shown model is drawn now (not hidden, as hidden stock is: View > Show Stock).
     bool drawsModel(const Uuid& id) const;
+    /// How many floors a model is drawn with as a vise's jaw; -1 when it is not drawn as one.
+    int jawFloors(const Uuid& id) const;
     /// Whether the stock overlay (a box, cylinder or hex stock) is drawn now.
     bool drawsStockOverlay() const;
     /// Whether it is drawn as its outline only (no fill), as while a pick waits with View > Stock
