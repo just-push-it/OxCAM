@@ -352,7 +352,31 @@ int checkReliefs(MainWindow& window, const Uuid& setupId, int wall,
         p.findSetup(setupId)->workholding->softJaws->relief = 3.0;
     });
     settle();
+    const auto setUp = [&](const Vec3& up) {
+        ::ocam::test::edit(*document).modify(
+            "Up along", [&](doc::Project& p) { p.findSetup(setupId)->workholding->up = up; });
+        settle();
+    };
+    const Vec3 upright = document->project().findSetup(setupId)->workholding->up;
+    setUp(Vec3::UnitX());
     WorkholdingSetupDialog* dialog = main.setUpWorkholding(setupId);
+    settle();
+    auto* turned = dialog->findChild<QTreeWidget*>(QStringLiteral("setupSoftJawReliefs"));
+    check(turned && turned->topLevelItemCount() > 0, "reliefs with the vise up along X");
+    if (turned && turned->topLevelItemCount() > 0) {
+        const Vec3 up = doc::stockAxesOf(*document->project().findSetup(setupId)).col(0);
+        turned->setCurrentItem(turned->topLevelItem(0));
+        settle();
+        emit turned->itemDoubleClicked(turned->topLevelItem(0), 0);
+        settle();
+        const Vec3 seen =
+            test::OcctViewProbe(WorkholdingSetupDialogProbe(*dialog).preview()).viewUp();
+        check(seen.dot(up) > 0.4, "a double click has the vise's up up the view");
+    }
+    dialog->reject();
+    settle();
+    setUp(upright);
+    dialog = main.setUpWorkholding(setupId);
     settle();
     const auto rows = [&]() -> const std::vector<Row>& {
         return WorkholdingSetupDialogProbe(*dialog).reliefs();

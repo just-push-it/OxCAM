@@ -1352,7 +1352,7 @@ void WorkholdingSetupDialog::selectRelief(std::optional<std::size_t> row, bool s
 void WorkholdingSetupDialog::turnToRelief() {
     const document::Setup& s = setup();
     const cad::Model* part = s.modelId ? doc_.model(*s.modelId) : nullptr;
-    if (!part || !relief_ || relief_->missing) {
+    if (!part || !s.workholding || !relief_ || relief_->missing) {
         return;
     }
     using T = cad::SubShapeType;
@@ -1379,8 +1379,8 @@ void WorkholdingSetupDialog::turnToRelief() {
         return;
     }
     // From the jaw's side of it and above, with the vise's up up the view.
-    const Mat3 wcs = s.wcs.normalized().toParent().linear();
-    const Vec3 up = wcs.col(2);
+    const Mat3 vise = document::stockAxesOf(s) * document::holdingFrame(s.workholding->up);
+    const Vec3 up = vise.col(2);
     Vec3 out = Vec3::Zero();
     for (const int f : relief_->faces) {
         const auto g = cad::subShapeGeometry(*part, T::Face, f);
@@ -1397,7 +1397,7 @@ void WorkholdingSetupDialog::turnToRelief() {
         }
     }
     if (out.norm() < 1e-6) {
-        out = -wcs.col(1);
+        out = -vise.col(1);
     }
     preview_->lookFrom(out.normalized() + 1.5 * up, up);
     geom3d::Aabb3 around;
