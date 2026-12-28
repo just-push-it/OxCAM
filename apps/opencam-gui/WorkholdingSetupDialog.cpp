@@ -765,7 +765,13 @@ void WorkholdingSetupDialog::updatePreview() {
     preview_->setPicking(pickingStops_);
     preview_->setModels(models);
     preview_->setStockShown(stockShown_->isChecked());
-    preview_->setStock(doc_.stockShape(setupId_));
+    std::optional<document::StockLeft> left;
+    try {
+        left = document::shownStockLeft(doc_, s);
+    } catch (const Error&) {
+        // the first setup's stock shows
+    }
+    preview_->setStock(doc_.stockShape(setupId_), left);
     preview_->markShapes(stops);
     std::vector<OcctView::PickedShape> refused;
     if (pickingStops_ && s.modelId && refusedStop_) {

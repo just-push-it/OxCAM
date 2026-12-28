@@ -246,12 +246,12 @@ void carryEarlierSetups(const Document& doc, const Setup& setup, sim::Stock& sto
 /// What the earlier setups left of the stock a setup goes on from, along the axes of `frame`
 /// (project frame), as three dexel grids: coarse (a 250th of its longest side, 0.1 to 2 mm), its
 /// flat sides exact. Worked out once and kept in the document's toolpath cache
-/// (ToolpathCache::storeStock) under everything it depends on; with `onlyIfKept` null when it is
+/// (ToolpathCache::storeStock) under everything it depends on; without `cancel` null when it is
 /// not there yet. Null too when the setup's stock is its own or cannot be resolved.
 std::shared_ptr<const StockCheckpoint> stockLeftByEarlierSetups(const Document& doc,
                                                                 const Setup& setup,
                                                                 const Transform3& frame,
-                                                                bool onlyIfKept);
+                                                                CancelToken* cancel);
 
 /// Simulates every enabled operation of a setup. A stock from an earlier setup starts as the
 /// final stock of that setup's simulation, sampled again on this setup's grid

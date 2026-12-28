@@ -300,9 +300,10 @@ void OcctView::setModels(const std::vector<ViewModel>& models) {
     requestRedraw();
 }
 
-void OcctView::setStock(const std::optional<document::StockShape>& stock) {
+void OcctView::setStock(const std::optional<document::StockShape>& stock,
+                        const std::optional<document::StockLeft>& left) {
     ensureViewer();
-    scene_->setStock(stock);
+    scene_->setStock(stock, left);
     requestRedraw();
 }
 

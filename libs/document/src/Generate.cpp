@@ -5058,6 +5058,7 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
     if (isNcInsert(op.type)) {
         return insertToolpath(doc.project(), op);
     }
+    workOutCarriedStock(doc, setup, cancel); // kept, for the vise it keeps clear of
     if (!op.orientation) {
         toolpath::Toolpath tp =
             withCutterWarnings(doc, setup, op, generateIn(doc, setup, setup, op, cancel, progress));
@@ -6321,7 +6322,23 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         if (!cutEarlier) {
             continue;
         }
+        // What its toolpaths depend on besides: what they keep clear of, and the sketches they stay
+        // in.
+        const auto addHolding = [&](const std::optional<Uuid>& id) {
+            if (const WorkholdingTemplate* w = id ? p.findWorkholding(*id) : nullptr;
+                w && !subset.findWorkholding(w->id)) {
+                subset.workholdings.push_back(*w);
+            }
+        };
+        if (sources[k]->workholding) {
+            addHolding(sources[k]->workholding->templateId);
+            addHolding(sources[k]->workholding->jawSet);
+        }
         for (const Operation& o : sources[k]->operations) {
+            if (const Sketch* sk = o.boundarySketch ? p.findSketch(*o.boundarySketch) : nullptr;
+                sk && !subset.findSketch(sk->id)) {
+                subset.sketches.push_back(*sk);
+            }
             const tooling::Tool* tool = o.toolId ? p.tools.findTool(*o.toolId) : nullptr;
             if (!tool) {
                 continue;

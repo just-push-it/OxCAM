@@ -11,6 +11,7 @@
 #include <ocam/cad/occt/ShapeAccess.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/sim/Surface.hpp>
 
 #include <AIS_Point.hxx>
 #include <AIS_TextLabel.hxx>
@@ -38,6 +39,7 @@
 #include <gp_Ax3.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Pln.hxx>
+#include <map>
 #include <numbers>
 #include <span>
 
@@ -53,6 +55,13 @@ constexpr std::uint32_t kDimensionColour = 0x2EC4FF;
 constexpr double kGhostTransparency = 0.6;
 /// A stock model, as the stock overlay of other stock shapes (setStock).
 constexpr double kStockModelTransparency = 0.75;
+
+/// The surface of simulated stock, with an edge along each of its sharp edges. Null when nothing is
+/// left.
+TopoDS_Shape leftShape(const sim::Stock& stock) {
+    const sim::DisplayMesh mesh = sim::buildSurfaceMesh(stock, 250);
+    return cad::meshShape(mesh.positions, mesh.normals, mesh.indices);
+}
 
 /// Whether a toolpath's pattern copies are where they were (#220).
 bool sameTransforms(const std::vector<Transform3>& a, const std::vector<Transform3>& b) {
@@ -265,7 +274,13 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
     return wasEmpty && !shown_.empty();
 }
 
-void Scene::setStock(const std::optional<document::StockShape>& stock) {
+void Scene::setStock(const std::optional<document::StockShape>& stock,
+                     const std::optional<document::StockLeft>& left) {
+    if (stock && left && stock_ && stockLeft_ && left->stock == stockLeft_->stock &&
+        left->toProject.isApprox(stockLeft_->toProject, 1e-12)) {
+        return; // drawn already
+    }
+    stockLeft_.reset();
     if (stock_) {
         context_->Remove(stock_, false);
         stock_.Nullify();
@@ -274,7 +289,24 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
         context_->Remove(stockOutline_, false);
         stockOutline_.Nullify();
     }
-    if (stock) {
+    if (const TopoDS_Shape asLeft = stock && left ? leftShape(*left->stock) : TopoDS_Shape();
+        !asLeft.IsNull()) {
+        occ::handle<AIS_Shape> ais = new AIS_Shape(asLeft);
+        ais->SetLocalTransformation(toTrsf(left->toProject));
+        ais->SetColor(quantity(colors_.stockBox));
+        ais->SetTransparency(0.75);
+        if (colors_.lines) {
+            ais->Attributes()->SetWireAspect(
+                new Prs3d_LineAspect(quantity(*colors_.lines), Aspect_TOL_SOLID, 2.0));
+        }
+        // Behind the part and the jaws where it lies against them.
+        ais->SetPolygonOffsets(Aspect_POM_Fill, 2.0f, 8.0f);
+        context_->Display(ais, AIS_Shaded, -1, false);
+        context_->Deactivate(ais); // not selectable
+        stock_ = ais;
+        stockLeft_ = left;
+        applyStockOverlay();
+    } else if (stock) {
         cad::Model solid;
         // Prepared for a dovetail holding (DL-0113): the box with the tenon and slots, in its
         // own coordinates. When they cannot be made on it, the box (the setup's page says why).

@@ -16,7 +16,9 @@
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Simulate.hpp>
 #include <ocam/document/ToolpathCache.hpp>
+#include <ocam/document/Wcs.hpp>
 #include <ocam/document/Workholding.hpp>
+#include <ocam/foundation/Error.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -233,7 +235,6 @@ TEST_CASE("the vise follows a change in the earlier setup",
         on.box = {1, 0, 2};
         s.originFrom = on;
     });
-    CHECK_FALSE(waitsForCarriedStock(f.doc, f.setup()));
     const auto keyOf = [&] {
         return toolpathInputKey(f.doc, f.setup(), f.setup().operations.front());
     };
@@ -254,4 +255,103 @@ TEST_CASE("the vise follows a change in the earlier setup",
     CHECK_THAT(shownWorkholdingPose(f.doc, f.setup())->opening, WithinAbs(60.0, kNear));
     CHECK_FALSE(waitsForCarriedStock(f.doc, f.setup()));
     CHECK_THAT(shownWorkholdingPose(f.doc, f.setup(), true)->opening, WithinAbs(60.0, kNear));
+}
+
+TEST_CASE("the vise follows a sketch and a pattern in the earlier setup",
+          "[document][workholding][carried-vise]") {
+    TurnedOver f;
+    const auto keyOf = [&] {
+        return toolpathInputKey(f.doc, f.setup(), f.setup().operations.front());
+    };
+    SECTION("the sketch an earlier operation stays in, and the workholding it keeps clear of") {
+        Sketch sketch;
+        sketch.name = "Boundary";
+        f.edit([&](Project& p) {
+            p.sketches.push_back(sketch);
+            p.findSetup(f.first)->operations.back().boundarySketch = sketch.id;
+        });
+        const std::string before = keyOf();
+        f.edit([&](Project& p) {
+            SketchEntity point;
+            point.id = 1;
+            point.at = Vec2(1, 2);
+            p.sketches.back().entities.push_back(point);
+        });
+        const std::string moved = keyOf();
+        CHECK(moved != before);
+        f.edit([&](Project& p) {
+            // Its own workholding, apart from the second setup's.
+            WorkholdingTemplate other =
+                *p.findWorkholding(p.findSetup(f.first)->workholding->templateId);
+            other.id = Uuid::generate();
+            p.workholdings.push_back(other);
+            p.findSetup(f.first)->workholding->templateId = other.id;
+        });
+        const std::string apart = keyOf();
+        f.edit([&](Project& p) { p.workholdings.back().holdings.front().gripDepth += 1.0; });
+        CHECK(keyOf() != apart);
+    }
+    SECTION("a zero on the vise, when the copies of an earlier operation move") {
+        OperationFolder folder;
+        folder.pattern = OperationPattern{};
+        folder.pattern->first.axis = PatternAxis::Y;
+        folder.pattern->first.flip = true; // into the side the fixed jaw closes on
+        folder.pattern->first.spacing = 2.0;
+        f.edit([&](Project& p) {
+            Setup& s = *p.findSetup(f.first);
+            s.folders.push_back(folder);
+            s.operations.back().folder = folder.id;
+            WcsOrigin on;
+            on.from = OriginFrom::FixtureBox;
+            on.box = {1, 0, 2};
+            p.findSetup(f.second)->originFrom = on;
+        });
+        const double opening = setupWorkholdingPose(f.doc, f.setup())->opening;
+        CHECK_THAT(opening, WithinAbs(58.0, kNear));
+        const Vec3 zero = f.setup().wcs.origin;
+        f.edit(
+            [&](Project& p) { p.findSetup(f.first)->folders.back().pattern->first.spacing = 5.0; });
+        CHECK_THAT(setupWorkholdingPose(f.doc, f.setup())->opening, WithinAbs(55.0, kNear));
+        const auto resolved = resolveWcsOrigin(f.doc, f.setup());
+        CHECK_THAT((*resolved - f.setup().wcs.origin).norm(), WithinAbs(0.0, kNear));
+        CHECK((f.setup().wcs.origin - zero).norm() > 1.0);
+    }
+}
+
+TEST_CASE("the vise stays on the part when the second setup's zero moves",
+          "[document][workholding][carried-vise]") {
+    TurnedOver f;
+    const auto inProject = [&] {
+        std::vector<Vec3> at;
+        const auto pose = setupWorkholdingPose(f.doc, f.setup());
+        for (const PosedPart& part : pose->parts) {
+            at.push_back(f.setup().wcs.toParent() * part.toWcs.translation());
+        }
+        return at;
+    };
+    const std::vector<Vec3> before = inProject();
+    f.edit([&](Project& p) { p.findSetup(f.second)->wcs.origin = Vec3(50, 35, 4); });
+    const std::vector<Vec3> after = inProject();
+    REQUIRE(after.size() == before.size());
+    for (std::size_t k = 0; k < after.size(); ++k) {
+        CHECK_THAT((after[k] - before[k]).norm(), WithinAbs(0.0, kNear));
+    }
+}
+
+TEST_CASE("working out what a vise closes on can be cancelled",
+          "[document][workholding][carried-vise]") {
+    TurnedOver f;
+    f.doc.toolpathCache().clear();
+    CancelToken cancelled;
+    cancelled.requestCancel();
+    CHECK_THROWS_AS(workOutCarriedStock(f.doc, f.setup(), cancelled), OperationCancelled);
+    CHECK(waitsForCarriedStock(f.doc, f.setup()));
+    CHECK_FALSE(shownStockLeft(f.doc, f.setup(), true));
+    workOutCarriedStock(f.doc, f.setup(), f.cancel);
+    CHECK_FALSE(waitsForCarriedStock(f.doc, f.setup()));
+    // What views draw: the sides as milled, out to where the block still is under them.
+    const auto left = shownStockLeft(f.doc, f.setup(), true);
+    REQUIRE(left);
+    CHECK(left->stock);
+    CHECK_FALSE(shownStockLeft(f.doc, *f.doc.project().findSetup(f.first)));
 }

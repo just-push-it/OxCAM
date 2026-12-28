@@ -1680,6 +1680,7 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
     if (machineFor(project, *setup).isLathe()) {
         return simulateLatheSetup(doc, *setup, options, cancel, allProgress);
     }
+    workOutCarriedStock(doc, *setup, cancel); // kept, for its vise
     // An earlier simulation of the setup with the same initial stock: it goes on from the last
     // of its leading operations whose stock is still the same.
     const std::vector<std::string> keys = stockInputKeys(doc, *setup, options);
@@ -2071,7 +2072,7 @@ StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const 
 std::shared_ptr<const StockCheckpoint> stockLeftByEarlierSetups(const Document& doc,
                                                                 const Setup& setup,
                                                                 const Transform3& frame,
-                                                                bool onlyIfKept) {
+                                                                CancelToken* cancel) {
     const std::vector<const Setup*> sources = stockSources(doc.project(), setup);
     if (sources.empty()) {
         return nullptr;
@@ -2080,13 +2081,13 @@ std::shared_ptr<const StockCheckpoint> stockLeftByEarlierSetups(const Document& 
     SimulationOptions options;
     options.compare = false;
     std::string text = "stock left|";
-    for (int k = 0; k < 12; ++k) {
+    for (int k = 0; k < 16; ++k) { // by columns: the last one is where it is
         text += fmt::format("{:.9g} ", frame.matrix().data()[k]);
     }
     const std::string key = hashed(text + simulationInputKey(doc, source, options));
     ToolpathCache& cache = doc.toolpathCache();
     const std::uint64_t epoch = cache.stockEpoch(); // before anything is read from the cache
-    if (auto kept = cache.findStock(key); kept || onlyIfKept) {
+    if (auto kept = cache.findStock(key); kept || !cancel) {
         return kept;
     }
     std::optional<geom3d::Mesh> mesh = stockMeshInWcs(doc, setup);
@@ -2099,7 +2100,6 @@ std::shared_ptr<const StockCheckpoint> stockLeftByEarlierSetups(const Document& 
     const double h = std::clamp(bounds.size().maxCoeff() / 250.0, 0.1, 2.0);
     StockCheckpoint left;
     left.stock = sim::Stock::fromMesh(*mesh, bounds, h, true);
-    CancelToken never;
     const bool turned = std::ranges::any_of(sources, [&](const Setup* s) {
         const machine::Machine* m = findMachineFor(doc.project(), *s);
         return m && m->isLathe();
@@ -2108,11 +2108,11 @@ std::shared_ptr<const StockCheckpoint> stockLeftByEarlierSetups(const Document& 
         // What a lathe left is a turned profile: as that setup's simulation has it.
         NullProgress quiet;
         options.resolution = h;
-        const SetupSimulation before = simulateSetup(doc, source.id, options, never, quiet);
+        const SetupSimulation before = simulateSetup(doc, source.id, options, *cancel, quiet);
         left.stock = sim::resampleStock(before.lastStock(true),
                                         frame.inverse() * source.wcs.toParent(), left.stock);
     } else {
-        carryEarlierSetups(doc, setup, left.stock, never, left.warnings, wcs.inverse() * frame);
+        carryEarlierSetups(doc, setup, left.stock, *cancel, left.warnings, wcs.inverse() * frame);
     }
     auto out = std::make_shared<const StockCheckpoint>(std::move(left));
     cache.storeStock(key, out, epoch);

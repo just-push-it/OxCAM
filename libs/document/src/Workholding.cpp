@@ -3520,8 +3520,9 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
         // A vise closes on what the earlier setups left between its jaws (DL-0150), not on the
         // block it was.
         if (closesOnCarriedStock(doc.project(), setup)) {
-            if (const auto left =
-                    stockLeftByEarlierSetups(doc, setup, posingFrame(setup), onlyIfKept)) {
+            CancelToken never;
+            if (const auto left = stockLeftByEarlierSetups(doc, setup, posingFrame(setup),
+                                                           onlyIfKept ? nullptr : &never)) {
                 bounds = closedOnWhatIsLeft(bounds, left->stock, sw.rotation % 180 == 0 ? 0 : 1,
                                             gripDepthInUse(*w, *held, sw));
             }
@@ -4141,13 +4142,52 @@ bool closesOnCarriedStock(const Project& project, const Setup& setup) {
     return machine && !machine->isLathe() && held && held->kind == HoldingKind::Jaws && !ownJaws;
 }
 
+namespace {
+
+std::optional<StockLeft> stockLeftToShow(const Document& doc, const Setup& setup,
+                                         CancelToken* cancel) {
+    if (!closesOnCarriedStock(doc.project(), setup)) {
+        return std::nullopt;
+    }
+    const Setup* vise = &setup;
+    while (const Setup* source = workholdingSource(doc.project(), *vise)) {
+        vise = source;
+    }
+    StockLeft out;
+    out.toProject = posingFrame(*vise);
+    const auto left = stockLeftByEarlierSetups(doc, setup, out.toProject, cancel);
+    if (!left) {
+        return std::nullopt;
+    }
+    out.stock = std::shared_ptr<const sim::Stock>(left, &left->stock);
+    return out;
+}
+
+} // namespace
+
+std::optional<StockLeft> shownStockLeft(const Document& doc, const Setup& setup, bool onlyIfKept) {
+    CancelToken never;
+    return stockLeftToShow(doc, setup, onlyIfKept ? nullptr : &never);
+}
+
+void workOutCarriedStock(const Document& doc, const Setup& setup, CancelToken& cancel) {
+    if (!closesOnCarriedStock(doc.project(), setup)) {
+        return;
+    }
+    (void)stockLeftToShow(doc, setup, &cancel);
+    if (const Setup* source = workholdingSource(doc.project(), setup)) {
+        workOutCarriedStock(doc, *source, cancel);
+    }
+}
+
 bool waitsForCarriedStock(const Document& doc, const Setup& setup) {
     if (const Setup* source = workholdingSource(doc.project(), setup)) {
-        return waitsForCarriedStock(doc, *source);
+        return waitsForCarriedStock(doc, *source) ||
+               (closesOnCarriedStock(doc.project(), setup) && !shownStockLeft(doc, setup, true));
     }
     return closesOnCarriedStock(doc.project(), setup) &&
            !stockSources(doc.project(), setup).empty() &&
-           !stockLeftByEarlierSetups(doc, setup, posingFrame(setup), true);
+           !stockLeftByEarlierSetups(doc, setup, posingFrame(setup), nullptr);
 }
 
 bool jawSetFits(const WorkholdingTemplate& chuck, const WorkholdingTemplate& jawSet) {

@@ -107,6 +107,11 @@ ProjectScene projectScene(const document::Document& doc, const ProjectSceneOptio
             // the simulation and the toolpaths say why
         }
         scene.stock = doc.stockShape(setup->id);
+        try {
+            scene.stockLeft = document::shownStockLeft(doc, *setup, options.onlyKeptStock);
+        } catch (const Error&) {
+            // the first setup's stock shows; the simulation says why
+        }
         // The triad is the setup's WCS. An orientation turns the work, not the WCS (#118): the
         // selected operation's own one shows as its tool axis.
         scene.wcs = setup->wcs;

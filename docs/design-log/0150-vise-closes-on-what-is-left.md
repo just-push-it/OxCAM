@@ -35,11 +35,18 @@ was, so it moves with the stock's side.
 
 **Kept and keyed.** The stock left is kept in the toolpath cache under the source setup's simulation
 key. A toolpath in such a setup depends on the earlier operations through its vise, so its key takes in
-their tools and holders, as for rest machining. A WCS origin measured on the vise is resolved again
-when an earlier operation changes.
+their tools and holders, as for rest machining, and the sketches and workholdings their toolpaths
+stay in and keep clear of. A WCS origin measured on the vise is resolved again when an earlier
+operation or its pattern changes.
 
 **In the window.** Cutting the stock can wait for toolpaths, so the 3D view and the setup page do not:
-they show the vise around the first block until a background job has it, then draw it again.
+they show the vise around the first block until a background job has it, then draw it again. The job,
+generating and simulating work it out with their own cancel (`workOutCarriedStock`).
+
+**The stock drawn.** The 3D view, the workholding window and rendered pictures draw the setup's stock
+from the same dexels (`shownStockLeft`), as one see-through surface with a line along each sharp edge.
+Around the first block, the jaws would go through it. Setups the vise rule does not cover still show
+the first block.
 
 ## Limits
 

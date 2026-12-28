@@ -34,6 +34,8 @@ struct ProjectSceneOptions {
 struct ProjectScene {
     std::vector<SceneModel> models;
     std::optional<document::StockShape> stock;
+    /// Drawn in its place: what earlier setups left of it (document::shownStockLeft).
+    std::optional<document::StockLeft> stockLeft;
     std::optional<document::Frame> wcs; ///< The triad: the setup's WCS.
     /// The selected operation's own tool axis (operationSetup's WCS, #118): a frame to compute
     /// the toolpath in, shown as a tool axis (Scene::setToolAxis), never as a moved WCS.

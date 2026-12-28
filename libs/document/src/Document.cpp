@@ -666,8 +666,9 @@ void Document::keepWcsOrigins(Project& next) {
             (s.stock.kind == StockKind::FromSetup && machine && machine->isLathe()) || onVise;
         const bool same = sameEarlier && sameSetup && (!carriesCuts || sameEarlierCuts) &&
                           sameOriginInputs(project_.setups[i], s);
-        sameEarlierCuts =
-            sameEarlierCuts && sameSetup && project_.setups[i].operations == s.operations;
+        sameEarlierCuts = sameEarlierCuts && sameSetup &&
+                          project_.setups[i].operations == s.operations &&
+                          project_.setups[i].folders == s.folders; // their patterns
         // Once one changed, every setup after it is measured again: its origin may have moved.
         sameEarlier = same;
         if (same || !s.originFrom) {
