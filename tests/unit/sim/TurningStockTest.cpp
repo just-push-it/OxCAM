@@ -1467,7 +1467,8 @@ TEST_CASE("in control a tiny straight bit in front of a taper is not cut into (#
           "[sim][lathe][turning][noseComp]") {
     using namespace strategies;
     // The straight bit at the front, or none, and the taper or chamfer behind it (0: a 1 mm round).
-    const double bit = GENERATE(0.0, 0.005, 0.01, 0.015, 0.02);
+    // Up to about the nose the corner is out of its reach, beyond that it isn't.
+    const double bit = GENERATE(0.0, 0.005, 0.01, 0.015, 0.02, 0.05, 0.2, 0.4, 1.3);
     const double slope = GENERATE(0.0, 10.0, 20.0, 45.0, 75.0);
     const double nose = GENERATE(0.4, 1.2);
     const bool outside = GENERATE(true, false);
@@ -1556,6 +1557,9 @@ TEST_CASE("in control a tiny straight bit in front of a taper is not cut into (#
         CHECK(most(inComputer, inControl) < 0.01);
         if (along == 0.0) { // nor is more left on, but for the wider rounds
             CHECK(most(inControl, inComputer) < 0.03);
+        }
+        if (bit > 0.02) {
+            break; // far longer than what (Z) moves it by
         }
     }
 }
