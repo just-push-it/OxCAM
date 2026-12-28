@@ -968,6 +968,76 @@ public:
         return found;
     }
 
+    /// The corner that names a place at none, and is not one of `others`: where a wall ends at the
+    /// line along which the jaw is cleared behind another one, the corner of the two; otherwise the
+    /// closest one within 1 mm.
+    std::optional<std::size_t> beside(const Vec2& p, double side, double within,
+                                      const std::set<std::size_t>& others) const {
+        constexpr double kReach = 1.0;   // [mm]
+        const auto isHere = [&](int f) { // the wall, on the jaw's side
+            return std::ranges::any_of(lines(f), [&](const StopLine& line) {
+                return side * line.out.x() > 1e-3 && distanceTo({line}, p) < kReach;
+            });
+        };
+        const auto isClearedAt = [&](int f) { // behind it, up to where it reaches along the jaw
+            double low = std::numeric_limits<double>::infinity();
+            double high = -low;
+            for (const StopLine& line : lines(f)) {
+                if (side * line.out.x() >= 0.0) {
+                    return false;
+                }
+                low = std::min({low, line.a.y(), line.b.y()});
+                high = std::max({high, line.a.y(), line.b.y()});
+            }
+            return std::min(std::abs(p.y() - low), std::abs(p.y() - high)) <= within;
+        };
+        std::optional<std::size_t> found;
+        std::pair<bool, double> least{true, kReach};
+        for (std::size_t i = 0; i < all_.size(); ++i) {
+            const std::vector<int>& walls = all_[i].faces;
+            const bool cleared =
+                walls.size() == 2 && ((isHere(walls[0]) && isClearedAt(walls[1])) ||
+                                      (isHere(walls[1]) && isClearedAt(walls[0])));
+            const std::pair<bool, double> at{!cleared, all_[i].distance(p)};
+            if (at < least && !others.contains(i)) {
+                least = at;
+                found = i;
+            }
+        }
+        return found;
+    }
+
+    /// The two walls a place without a corner is at, on the side the jaw is on: walls that cross
+    /// seen from above, one over the other.
+    std::vector<int> wallsAt(const Vec2& p, double side) const {
+        std::vector<int> out;
+        Vec2 first = Vec2::Zero();
+        for (int k = 0; k < 2; ++k) {
+            double least = std::numeric_limits<double>::infinity();
+            int face = 0;
+            Vec2 way = Vec2::Zero();
+            for (int f = 1; f <= faces(); ++f) {
+                for (const StopLine& line : lines(f)) {
+                    if (side * line.out.x() < -1e-3 ||
+                        (k == 1 && (f == out[0] || first.dot(line.out) > std::cos(0.15)))) {
+                        continue;
+                    }
+                    if (const double d = distanceTo({line}, p); d < least) {
+                        least = d;
+                        face = f;
+                        way = line.out;
+                    }
+                }
+            }
+            if (face == 0) {
+                break;
+            }
+            out.push_back(face);
+            first = way;
+        }
+        return out;
+    }
+
     /// The corner with this edge or round, or one above or below it.
     std::optional<std::size_t> find(cad::SubShapeType type, int index) const {
         const auto it = same_.find({type, index});
@@ -1040,6 +1110,7 @@ struct SoftJawCut {
 struct FoundCorner {
     Vec2 tip;
     std::optional<std::size_t> corner; ///< Of the part.
+    bool beside = false;               ///< Not at that corner (Corners::beside).
 };
 
 /// How far beyond a stop's line the clearance can have opened the pocket.
@@ -1167,7 +1238,7 @@ Regions againstStops(const Regions& pocket, const Regions& size, const Regions& 
 /// ones asked for.
 std::optional<Regions> intoOneWall(const Regions& pocket, const Vec2& tip, double r,
                                    const std::vector<int>& walls, int into, const Corners& corners,
-                                   double within) {
+                                   double within, bool beside) {
     constexpr double kShort = 0.03; // [mm]
     const Regions loops = withArcs(pocket);
     const Polyline* loop = nullptr;
@@ -1261,6 +1332,16 @@ std::optional<Regions> intoOneWall(const Regions& pocket, const Vec2& tip, doubl
         const bool isAfter = a > b;
         kept = (isAfter == (face == into)) ? &*before : &*after;
     }
+    if (!kept && beside && walls.size() == 2 && std::ranges::find(walls, into) != walls.end()) {
+        // The walls are not along the faces there: the one closer to each.
+        const auto off = [&](const Wall& w, int face) {
+            return distanceTo(corners.lines(face), w.on);
+        };
+        const int other = walls[into == walls[0] ? 1 : 0];
+        kept = off(*before, into) + off(*after, other) < off(*after, into) + off(*before, other)
+                   ? &*after
+                   : &*before;
+    }
     if (!kept) {
         return std::nullopt;
     }
@@ -1337,12 +1418,20 @@ std::vector<FoundCorner> cornersIn(const Regions& pocket, double r, const SoftJa
         out.push_back({at.second, corner});
     }
     // Where the part has no corner, unless it is what is left between two that are near.
+    std::set<std::size_t> taken;
+    for (const FoundCorner& f : out) {
+        taken.insert(*f.corner);
+    }
     const std::size_t known = out.size();
     for (const Vec2& tip : tips) {
         if (!jaw.corners->nearest(tip, within) &&
             std::none_of(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(known),
                          [&](const FoundCorner& f) { return (f.tip - tip).norm() < 2.0 * r; })) {
-            out.push_back({tip, std::nullopt});
+            const auto corner = jaw.corners->beside(tip, jaw.side, within, taken);
+            if (corner) {
+                taken.insert(*corner);
+            }
+            out.push_back({tip, corner, corner.has_value()});
         }
     }
     return out;
@@ -1383,11 +1472,11 @@ std::optional<Regions> relievedAsSet(const Regions& pocket, const SoftJawCut& ja
     }
     // A size of a corner that is not in this pocket may not fit in it.
     const auto isHere = [&](const SoftJawCut::Changed& c) {
-        const double within = 4.0 * jaw.clearance + 0.05;
+        const double within = 4.0 * jaw.clearance + 1.05; // Corners::beside
         const Vec2& at = (*jaw.corners)[c.corner].at;
         return jaw.side * (at.x() - open) > -within &&
                std::ranges::any_of(pocket, [&](const Region& r) {
-                   return geom2d::closestPoint(r.outer, at).distance < within;
+                   return r.contains(at) || geom2d::closestPoint(r.outer, at).distance < within;
                });
     };
     for (const SoftJawCut::Changed& c : jaw.changed) {
@@ -1416,8 +1505,9 @@ std::optional<Regions> relievedAsSet(const Regions& pocket, const SoftJawCut& ja
             take.push_back(mine);
             if (mine && changed && own->into > 0) {
                 const Corner& corner = (*jaw.corners)[*f.corner];
-                if (const auto one = intoOneWall(pocket, f.tip, r, corner.faces, own->into,
-                                                 *jaw.corners, 2.0 * jaw.clearance + 0.02)) {
+                if (const auto one =
+                        intoOneWall(pocket, f.tip, r, corner.faces, own->into, *jaw.corners,
+                                    2.0 * jaw.clearance + 0.02, f.beside)) {
                     out = geom2d::unite(out, *one, kClip);
                     take.back() = false;
                 } else if (!found) {
@@ -2346,6 +2436,8 @@ std::vector<SoftJawReliefRow> softJawReliefs(const SoftJawBlanks& given, double 
                         row.changed = true;
                     }
                 }
+            } else {
+                row.faces = how[j].corners->wallsAt(f.tip, how[j].side);
             }
             out.push_back(std::move(row));
         }

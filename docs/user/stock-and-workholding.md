@@ -381,7 +381,7 @@ Then pick the WCS origin on the stop's wall and on the fixed jaw's.
 
 <a id="reliefs"></a>
 **Reliefs.** Each row is one spot in the jaws. Click a row to light the spot up on the part, or click the
-spot to select its row.
+spot to select its row. Double-click a row to turn the view to it.
 
 - **Corner:** a corner relieved for a cutter. It follows **Corner relief** until you give it a **Size** of its
   own. **Into** cuts it into one wall only, and the other wall stays whole up to the corner: use it when the
@@ -390,7 +390,8 @@ spot to select its row.
 - **Overhang:** a spot cleared so that the jaw pulls straight back. On the fixed jaw it has **Keep solid**, the
   same setting OxCAM asks about at a stop. The face doesn't have to be a stop.
 
-A corner where two floors of the pocket cross has no edge on the part. It is listed, but you can't change it.
+Where two walls of the pocket cross and the part has no edge within 1 mm, the row has the names of the two
+walls and you can't change it.
 
 If you replace the part's model, a changed corner follows its edge. One that is no longer on the part stays
 in the list, and the jaws are not generated until you remove it. If the reliefs you changed leave a jaw no

@@ -274,6 +274,54 @@ TEST_CASE("a corner of the soft jaws has its own relief", "[document][softjaws][
     }
 }
 
+TEST_CASE("a relief where a stop's wall ends beside a cleared one has the corner of the two",
+          "[document][softjaws][reliefs]") {
+    // The stop has no clearance, the line the jaw is cleared along behind the short wall has.
+    const double clearance = GENERATE(0.0254, 0.05, 0.2);
+    CAPTURE(clearance);
+    const cad::Model part = notched();
+    const int stop = faceOf(part, Vec3(-11, 7, 0));
+    const int behind = faceOf(part, Vec3(5, 8, 0));
+    const int corner = edgeAt(part, -12, 9);
+    const Vec2 at(-8.8, 14);
+    SoftJawBlanks in = between(part);
+    in.stops = {stop};
+    const auto found = [&] {
+        const auto all = ofKind(rows(in, clearance, 3.0), Row::Kind::Corner);
+        for (const Row& r : all) {
+            CHECK(r.index > 0);
+            CHECK(r.faces.size() == 2);
+        }
+        const auto it = std::ranges::find(all, corner, &Row::index);
+        REQUIRE(it != all.end());
+        return *it;
+    };
+    std::vector<int> walls = found().faces;
+    std::ranges::sort(walls);
+    CHECK(walls == std::vector<int>{std::min(stop, behind), std::max(stop, behind)});
+    CHECK(found().jaw == 0U);
+    CHECK(found().size == 3.0);
+    const auto plain = cut(in, clearance, 3.0);
+    for (const double size : {0.0, 2.0, 5.0}) {
+        CAPTURE(size);
+        in.reliefs = {{T::Edge, corner, size, 0}};
+        CHECK(found().changed);
+        CHECK(found().size == size);
+        const auto own = cut(in, clearance, 3.0);
+        CHECK((own[0].info().volume > plain[0].info().volume) == (size < 3.0));
+        CHECK(std::abs(own[0].info().volume - plain[0].info().volume) > 1.0);
+        CHECK(overlap(own[0], cad::boxSolid({at.x() - 6, at.y() - 6, -7}, {12, 12, 8})) -
+                  overlap(plain[0], cad::boxSolid({at.x() - 6, at.y() - 6, -7}, {12, 12, 8})) ==
+              Approx(own[0].info().volume - plain[0].info().volume).margin(1e-3));
+    }
+    for (const int into : {stop, behind}) {
+        CAPTURE(into);
+        in.reliefs = {{T::Edge, corner, 3.0, into}};
+        CHECK(found().into == into);
+        CHECK(cut(in, clearance, 3.0)[0].info().volume < cut(in, clearance, 0.0)[0].info().volume);
+    }
+}
+
 TEST_CASE("a corner of the soft jaws is relieved into one wall", "[document][softjaws][reliefs]") {
     const double clearance = GENERATE(0.0, 0.0254, 0.2);
     const double slant = GENERATE(0.0, 15.0, -15.0);

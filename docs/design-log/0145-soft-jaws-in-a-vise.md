@@ -98,6 +98,10 @@ setup, stock and zero made by hand (#558).
   corner's place in the pocket is matched to the part by the edge or round nearest to it, within what the
   clearance can move it. Into one wall, the circle is moved along that wall until it just touches the line of the
   other, so the wall kept is whole up to the corner. A wall that is not at the corner is refused.
+- **A relief at no corner of the part.** A stop's wall has no clearance and the line the jaw is cleared along
+  behind an overhang has, so where they meet the pocket has a step as high as the clearance, with a relief of
+  its own. It has the name of the corner between the stop and the overhang; otherwise a place within 1 mm of an
+  edge or round has that one's name. This only names it: the walls are cut as before.
 - **The list** is found by the same steps as the cut, without the solids: each circle that takes something out,
   one row for a corner that several floors share, and each spot cleared behind an overhang, with the faces of the
   part there. It is found on a worker while the window stays in use, also where the cut would refuse a stop.

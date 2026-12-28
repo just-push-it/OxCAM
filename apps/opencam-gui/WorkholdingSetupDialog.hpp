@@ -117,6 +117,8 @@ private:
     void showReliefs();
     void fillReliefFields();
     void selectRelief(std::optional<std::size_t> row, bool scroll);
+    /// Turns and zooms the view to the selected row's spot.
+    void turnToRelief();
     /// A click on a spot of the part selects its row.
     void reliefClicked();
     void lightSpots();

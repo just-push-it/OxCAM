@@ -1114,13 +1114,13 @@ void WorkholdingSetupDialog::addReliefs(QFormLayout* form) {
     reliefs_->header()->setStretchLastSection(false);
     reliefs_->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     reliefs_->header()->setSectionResizeMode(1, QHeaderView::Stretch);
-    reliefs_->setFixedHeight(6 * (fontMetrics().height() + 6) + 4);
     connect(reliefs_, &QTreeWidget::itemSelectionChanged, this, [this] {
         const int row = reliefs_->indexOfTopLevelItem(reliefs_->selectedItems().value(0));
         if (row >= 0) {
             selectRelief(static_cast<std::size_t>(row), false);
         }
     });
+    connect(reliefs_, &QTreeWidget::itemDoubleClicked, this, &WorkholdingSetupDialog::turnToRelief);
     form->addRow(tr("Reliefs"), reliefs_);
     auto* fields = new QWidget;
     reliefFields_ = new QFormLayout(fields);
@@ -1308,7 +1308,26 @@ void WorkholdingSetupDialog::fillReliefFields() {
         });
         reliefFields_->addRow(QString(), keep);
     }
-    reliefFields_->parentWidget()->setVisible(reliefFields_->rowCount() > 0);
+    QWidget* fields = reliefFields_->parentWidget();
+    fields->setVisible(reliefFields_->rowCount() > 0);
+    // The list takes the room the fields leave: nothing moves as a row is selected.
+    const auto* form = qobject_cast<const QFormLayout*>(reliefs_->parentWidget()->layout());
+    const int between = form ? form->verticalSpacing() : 0;
+    const LengthSpinBox size(0.0, unit_, 0.0);
+    const QComboBox into;
+    int spare = between + size.sizeHint().height() + reliefFields_->verticalSpacing() +
+                into.sizeHint().height();
+    // From the widgets: the layout does not count new ones until they are shown.
+    for (int row = 0; row < reliefFields_->rowCount(); ++row) {
+        spare -= reliefFields_->itemAt(row, QFormLayout::FieldRole)->widget()->sizeHint().height() +
+                 (row == 0 ? between : reliefFields_->verticalSpacing());
+    }
+    const int height = 6 * (fontMetrics().height() + 6) + 4 + std::max(0, spare);
+    reliefs_->setFixedHeight(height);
+    reliefs_->resize(reliefs_->width(), height);
+    if (!reliefs_->selectedItems().isEmpty()) {
+        reliefs_->scrollToItem(reliefs_->selectedItems().front());
+    }
 }
 
 void WorkholdingSetupDialog::selectRelief(std::optional<std::size_t> row, bool scroll) {
@@ -1328,6 +1347,69 @@ void WorkholdingSetupDialog::selectRelief(std::optional<std::size_t> row, bool s
         partShown_->setChecked(true); // the spot is lit on it
     }
     lightSpots();
+}
+
+void WorkholdingSetupDialog::turnToRelief() {
+    const document::Setup& s = setup();
+    const cad::Model* part = s.modelId ? doc_.model(*s.modelId) : nullptr;
+    if (!part || !relief_ || relief_->missing) {
+        return;
+    }
+    using T = cad::SubShapeType;
+    const Transform3 partToProject = doc_.project().findModel(*s.modelId)->placement.toParent();
+    const auto boxOf = [&](T type, int index) {
+        geom3d::Aabb3 box;
+        for (int k = 0; k < 3; ++k) {
+            const auto [low, high] = cad::subShapeExtent(*part, type, index, Vec3::Unit(k));
+            box.min[k] = low;
+            box.max[k] = high;
+        }
+        return box;
+    };
+    const bool corner = relief_->kind == document::SoftJawReliefRow::Kind::Corner;
+    geom3d::Aabb3 spot;
+    if (relief_->index > 0) {
+        spot = boxOf(relief_->type, relief_->index);
+    } else {
+        for (const int f : relief_->faces) {
+            spot.extend(boxOf(T::Face, f));
+        }
+    }
+    if (spot.isEmpty()) {
+        return;
+    }
+    // From the jaw's side of it and above, with the vise's up up the view.
+    const Mat3 wcs = s.wcs.normalized().toParent().linear();
+    const Vec3 up = wcs.col(2);
+    Vec3 out = Vec3::Zero();
+    for (const int f : relief_->faces) {
+        const auto g = cad::subShapeGeometry(*part, T::Face, f);
+        const Vec3 way = g.kind == cad::SubShapeGeometry::Kind::Plane
+                             ? g.direction
+                             : Vec3(spot.center() - g.point);
+        const Vec3 flat = partToProject.linear() * way;
+        const Vec3 level = flat - flat.dot(up) * up;
+        if (level.norm() > 1e-9) {
+            out += level.normalized();
+        }
+        if (!corner) {
+            break; // the longest
+        }
+    }
+    if (out.norm() < 1e-6) {
+        out = -wcs.col(1);
+    }
+    preview_->lookFrom(out.normalized() + 1.5 * up, up);
+    geom3d::Aabb3 around;
+    const double room = corner ? std::max(8.0, 4.0 * relief_->size) : 8.0;
+    for (int k = 0; k < 8; ++k) {
+        const Vec3 at((k & 1) != 0 ? spot.max.x() : spot.min.x(),
+                      (k & 2) != 0 ? spot.max.y() : spot.min.y(),
+                      (k & 4) != 0 ? spot.max.z() : spot.min.z());
+        around.extend(partToProject * at + Vec3::Constant(room));
+        around.extend(partToProject * at - Vec3::Constant(room));
+    }
+    preview_->fitBox(around);
 }
 
 void WorkholdingSetupDialog::reliefClicked() {
@@ -1594,7 +1676,8 @@ void WorkholdingSetupDialog::fillPlacement() {
     using document::JawSetting;
     delete placement_; // its widgets' signals have returned (rebuildLater)
     placement_ = new QWidget;
-    placementLayout_->addWidget(placement_);
+    // At the top: what is spare below does not spread its rows.
+    placementLayout_->addWidget(placement_, 0, Qt::AlignTop);
     auto* form = new QFormLayout(placement_);
     form->setContentsMargins(0, 0, 0, 0);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);

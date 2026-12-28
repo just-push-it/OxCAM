@@ -88,7 +88,8 @@ struct SoftJawReliefRow {
     /// The part's upright faces (1-based) that meet at the corner, or that are behind the overhang,
     /// the longest first.
     std::vector<int> faces;
-    /// A corner's edge of the part, or its round face (1-based); 0 where the part has none.
+    /// A corner's edge of the part, or its round face (1-based); 0 where the part has none: two
+    /// walls that only cross seen from above, whose relief has the size of all.
     cad::SubShapeType type = cad::SubShapeType::Edge;
     int index = 0;
     double size = 0.0;    ///< A corner's cutter diameter [mm].

@@ -397,6 +397,46 @@ int checkReliefs(MainWindow& window, const Uuid& setupId, int wall,
     }
     check(!size() && !into() && !solid(), "no fields until a row is selected");
     OcctView& view = WorkholdingSetupDialogProbe(*dialog).preview();
+    const auto tops = [&] {
+        std::vector<int> at;
+        for (const char* name :
+             {"setupSoftJawStopsClear", "setupSoftJawReliefs", "setupGenerateSoftJaws"}) {
+            at.push_back(dialog->findChild<QWidget*>(QString::fromLatin1(name))
+                             ->mapTo(dialog, QPoint())
+                             .y());
+        }
+        return at;
+    };
+    const std::vector<int> unselected = tops();
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        const Row& r = found[i];
+        auto* item = list()->topLevelItem(static_cast<int>(i));
+        list()->setCurrentItem(item);
+        settle();
+        check(tops() == unselected, "the rows stay where they are, whatever is selected");
+        view.fitAll();
+        const auto middleOff = [&] {
+            const bool edge = r.index > 0;
+            const Vec3 at = cad::subShapeGeometry(*document->model(part), edge ? r.type : T::Face,
+                                                  edge ? r.index : r.faces.front())
+                                .point;
+            const QPoint seen = test::OcctViewProbe(view).widgetPoint(
+                document->project().findModel(part)->placement.toParent() * at);
+            const QPoint off = seen - view.rect().center();
+            return std::max(std::abs(off.x()) / static_cast<double>(view.width()),
+                            std::abs(off.y()) / static_cast<double>(view.height()));
+        };
+        emit list() -> itemDoubleClicked(item, 0);
+        settle();
+        check(middleOff() < 0.25, "a double click brings its spot to the middle of the view");
+        if (r.kind == Row::Kind::Corner && i == static_cast<std::size_t>(corner)) {
+            WorkholdingSetupDialogProbe(*dialog).snapshot().save(
+                QString::fromStdU16String((out / "relief_turned.png").u16string()));
+        }
+    }
+    list()->setCurrentItem(nullptr);
+    list()->clearSelection();
+    settle();
     view.selectShapes({{part, T::Edge, found[corner].index}});
     emit view.selectionChanged({});
     settle();
